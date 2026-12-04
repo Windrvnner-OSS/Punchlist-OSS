@@ -26,7 +26,7 @@ const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 export const lineOf = (row: ImportRow, idx: number) => row.line ?? idx + 2;
 
 /** A sender key distinguishes a blank from a written name whose marks all fold away (#262). */
-const sender = (name: string) => name.trim() ? `=${matchKey(name)}` : '';
+export const sender = (name: string) => name.trim() ? `=${matchKey(name)}` : '';
 
 /** what the lookup reads of a row: its number (as its reader reads it), its question and who submitted it */
 export type MatchRow = Pick<ImportRow, 'n' | 'text' | 'askedBy'>;

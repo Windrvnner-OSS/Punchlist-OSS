@@ -15,6 +15,7 @@ it('checks deterministic keys against the control collator across scripts', () =
     'Ægir', 'Aegir', 'Œil', 'Oeil', 'Đan', 'Dan', 'Ðan', 'Þór', 'Thor', 'Oﬃce', 'Office',
     'İpek', 'Ipek', 'ıpek', 'ΑΘΉΝΑ', 'αθηνα', 'Νίκος', 'ΝΙΚΟΣ', 'νικοσ',
     'Ёлка', 'Елка', 'Иван', 'иван', '東京', '京東', '王', '李', 'कला', 'किला',
+    'O’Neil', "O'Neil", 'Ħamrun', 'Hamrun', 'Acme\u00ad', 'Acme', 'שָׁלוֹם', 'שלום', 'مُحَمَّد', 'محمد',
     'Lender  A', 'Lender A', 'Acme.', 'Acme'];
   const corpus = [...variants, ...Array.from({ length: 13 }, (_, index) =>
     variants.map((name) => `${name} ${index}`)).flat()];
