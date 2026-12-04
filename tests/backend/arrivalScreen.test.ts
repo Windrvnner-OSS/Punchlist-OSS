@@ -166,14 +166,15 @@ describe('descriptions during arrival screening (#1442)', () => {
     expect(recs.d1.filter((r) => r.name.startsWith('Described') && !kept(r))).toEqual([]);
   });
 
-  it('attaches only the latest draft of a document; an earlier draft is described when it is read', async () => {
-    const { s, recs } = await settledDeal({ affects: describesAll('A draft.') });
+  it('attaches and describes every arriving draft without choosing a newest draft', async () => {
+    const { s, recs } = await settledDeal({ affects: describesAll('A draft.') }, 2_000);
     const draft = (n: number, version: number) =>
       doc(n, `Merger Agreement v${version}.pdf`, { rel: `Drafts/Merger Agreement v${version}.pdf` });
-    recs.d1.push(draft(40, 3), draft(41, 4));
+    recs.d1.push(draft(2_001, 3), draft(2_002, 4));
     val(await s.ai.firstPass('d1'));
-    expect(s.affectCalls.map((c) => sentNames(c))).toEqual([['Merger Agreement v4.pdf']]);
-    expect(recs.d1.find((r) => r.name === 'Merger Agreement v3.pdf')?.summary).toBe('This is Merger Agreement v3.pdf.');
+    const names = ['Merger Agreement v3.pdf', 'Merger Agreement v4.pdf'];
+    expect(s.affectCalls.map((c) => sentNames(c))).toEqual([names]);
+    expect(recs.d1.filter((r) => names.includes(r.name)).map(({ summary }) => summary)).toEqual(['A draft.', 'A draft.']);
   });
 
   it('does not count a failed try against a document when the service could not be reached', async () => {
