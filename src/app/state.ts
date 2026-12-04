@@ -211,7 +211,6 @@ export interface State {
   activity: HostActivity;
   /** Availability projected by the host. */
   can: Capabilities;
-  dealCapabilities: { checkAll: boolean; checklist: boolean };
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
   net: { down: boolean; model?: boolean };
@@ -275,7 +274,6 @@ const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
 export const initialState = (can = capabilities()): State => ({
   activity: initialHostActivity(),
   can,
-  dealCapabilities: { checkAll: can.checkAll, checklist: can.checklist },
   boot: { stage: 'session' },
   net: { down: false },
   user: null,

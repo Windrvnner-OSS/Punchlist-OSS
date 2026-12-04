@@ -32,6 +32,7 @@ const ports = {
 
 it('publishes the mock model capabilities in Store state and leaves absent ports off', () => {
   const { store } = make();
+  expect(store.get()).not.toHaveProperty('dealCapabilities');
   expect(store.get().can).toEqual(demoOffered);
 });
 
@@ -61,7 +62,7 @@ it.each(['layout', 'reword', 'sameMeaning'] as const)('publishes %s when install
   expect(Object.getOwnPropertyDescriptor(store.get().can, method)).toMatchObject({ value: true });
 });
 
-it.each(['checkAll', 'checklist'] as const)('keeps both flags current when %s is installed late', async (method) => {
+it.each(['checkAll', 'checklist'] as const)('publishes %s being added and deleted after boot', async (method) => {
   const { store } = make();
   const service = store.services.ai[method];
   delete store.services.ai[method];
@@ -72,10 +73,13 @@ it.each(['checkAll', 'checklist'] as const)('keeps both flags current when %s is
 
   Object.assign(store.services.ai, { [method]: service });
 
-  // The model-availability flag and the capability flag each publish once, with no loop.
   expect(store.get().can[method]).toBe(true);
-  expect(store.get().dealCapabilities[method]).toBe(true);
-  expect(notify).toHaveBeenCalledTimes(2);
+  expect(notify).toHaveBeenCalledExactlyOnceWith(store.get());
+
+  notify.mockClear();
+  delete store.services.ai[method];
+  expect(store.get().can[method]).toBe(false);
+  expect(notify).toHaveBeenCalledExactlyOnceWith(store.get());
 });
 
 it.each(optionalPorts)('publishes the %s port appearing and disappearing after boot', async (port) => {
