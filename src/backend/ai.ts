@@ -606,7 +606,7 @@ function inWorkers(most: number, parts: number, work: () => Promise<void>) {
 
 /** what a description holds, as the model is asked for it */
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-  + `"keywords": up to ${control.limits.keywordsKept} terms someone would search for to find it. Include the other `
+  + '"keywords": the terms someone would search for to find it. Include the other '
   + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
   + 'these words.';
 
@@ -731,6 +731,8 @@ export function nodeAi(o: AiOptions) {
   const shorts = new Map<string, { from: string; map: Map<string, string[]> }>();
 
   function shortNamesFor(dealId: string): void {
+    // #1587: built-in synonyms and learned initials expand a search only when the control file switches them on
+    if (!control.search.builtInSynonyms) return;
     const path = whereIn(dealId);
     const paths = o.docs.records(dealId).map((rec) => path(rec));
     const from = JSON.stringify(paths);
@@ -1181,7 +1183,7 @@ export function nodeAi(o: AiOptions) {
   function reviewOf(reply: { summary?: unknown; keywords?: unknown } | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
-    return { summary: reply.summary, keywords: strings(keywords).slice(0, control.limits.keywordsKept) };
+    return { summary: reply.summary, keywords: strings(keywords) };
   }
   /**
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws

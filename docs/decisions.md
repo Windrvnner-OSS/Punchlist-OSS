@@ -329,7 +329,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
-- Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
+- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
+  synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
+- A document's description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
@@ -342,9 +344,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
-  `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes (the memo's 12 rows, a tag's
-  30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
+  `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
+  `putAwayKept`, `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
+  (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
+  stay in the code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
