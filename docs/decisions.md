@@ -311,8 +311,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file, once. A link to a file is read as that file; a link to a folder or to nothing is named.
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
-- Word comments and PowerPoint speaker notes are sent to the model with the document and
-  indexed for search (#1782).
+- Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
+  are indexed for search and sent with the document. Connectors that upload raw spreadsheets keep that upload (#1782).
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
   truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
   A control-file switch selects pipeline A (the default) or pipeline B.
