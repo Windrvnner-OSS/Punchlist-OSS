@@ -49,8 +49,8 @@ import {
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
-  aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
-  type PrefsChange,
+  aliveFrom, dismissedFrom, editLocal, localChangeNotice, localEditFailed, prefsFrom,
+  removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
@@ -1398,6 +1398,7 @@ export class Store {
   }
 
   private readonly noticeIntents = new NoticeIntents(this);
+  localNotice: NoticeIntents['createLocal'] = (...args) => this.noticeIntents.createLocal(...args);
   runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
   private readonly onFailure = operationFailureNotices(this, {
     intents: this.noticeIntents, locks: this.rerun,
@@ -2071,24 +2072,34 @@ export class Store {
   }
 
   setPrefs(change: PrefsChange) {
+    const saved = this.savePrefs(change);
+    if (!saved.ok) localEditFailed(this, 'Preferences couldn’t be saved.', saved.error, () => this.setPrefs(change));
+  }
+
+  savePrefs(change: PrefsChange): Result<void> {
     const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
-    if (!saved.ok) {
-      return localEditFailed(this, 'Preferences couldn’t be saved.', saved.error, () => this.setPrefs(change));
-    }
+    if (!saved.ok) return saved;
     const prefs = saved.value;
     this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
+    return ok(undefined);
   }
-  putAway(answerId: string, questionId: string) {
+
+  putAway(answerId: string, questionId: string): Result<void> {
+    const save = () => this.saveDismissal(answerId, questionId);
+    const result = save();
+    if (!result.ok) localChangeNotice(this, 'The suggested question couldn’t be dismissed.', result.error, save);
+    return result;
+  }
+
+  private saveDismissal(answerId: string, questionId: string): Result<void> {
     const key = `${answerId}|${questionId}`;
     const saved = editLocal(this.services.local, 'notThese', (value) => {
       const kept = dismissedFrom(value).filter((entry) => entry !== key);
       return [...kept, key].slice(-control.limits.putAwayKept);
     });
-    if (!saved.ok) {
-      const retry = () => this.putAway(answerId, questionId);
-      return localEditFailed(this, 'The suggested question couldn’t be dismissed.', saved.error, retry);
-    }
+    if (!saved.ok) return saved;
     this.set({ ...this.state, ui: { ...this.state.ui, notThese: saved.value } });
+    return ok(undefined);
   }
   /** Another window changed preferences or the suggestions put away. (Its conversations arrive through `conversations.watch`.) */
   private localChanged(key: string) {

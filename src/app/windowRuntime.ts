@@ -1,3 +1,4 @@
+import { ok } from '../domain/result';
 import { bindFolderRuntime } from './folderReplacement';
 import { initializeKeptImports } from './keptImports';
 import { initializeKeptText, saveKeptDrafts } from './keptText';
@@ -11,7 +12,6 @@ import type { KeptImports } from '../ports';
 export interface RetainedWindowReads {
   localError?: string;
   warnings(): Promise<readonly string[]>;
-  reload(): void;
 }
 
 interface RuntimeOptions {
@@ -63,9 +63,10 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
 
 async function readRetained(store: Store, imports: KeptImports, retained: RetainedWindowReads): Promise<KeptImports> {
   const parts = await imports.read(() => {});
-  const reload = { label: 'Reload', run: retained.reload };
-  if (retained.localError) store.toast(retained.localError, 'warn', reload, 'stays');
-  if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');
+  const reload = (message: string) =>
+    store.toast(message, 'warn', store.localNotice('Reload', () => ok({ kind: 'reloadWindow' })), 'stays');
+  if (retained.localError) reload(retained.localError);
+  if (typeof parts === 'string') reload('The kept imports could not be read');
   for (const warning of await retained.warnings()) store.toast(warning, 'warn', undefined, 'stays');
   return { ...imports, read: async () => parts };
 }

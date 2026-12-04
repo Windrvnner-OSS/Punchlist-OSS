@@ -80,7 +80,7 @@ export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
 ) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
-type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork };
+type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork; local: boolean };
 
 // #1739: An opaque intent is usable only while its notice and actor still belong to the window.
 export class NoticeIntents {
@@ -88,9 +88,17 @@ export class NoticeIntents {
 
   constructor(private readonly store: Store) {}
 
+  createLocal(label: string, work: () => Result<ActionOutcome>) {
+    return this.register(label, async () => work(), true);
+  }
+
   create(label: string, run: NoticeWork) {
+    return this.register(label, run, false);
+  }
+
+  private register(label: string, run: NoticeWork, local: boolean) {
     const intentId = globalThis.crypto.randomUUID();
-    this.intents.set(intentId, { actor: this.store.get().user?.name, run, running: false });
+    this.intents.set(intentId, { actor: this.store.get().user?.name, run, local, running: false });
     return { label, intentId };
   }
 
@@ -109,7 +117,8 @@ export class NoticeIntents {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();
-    if (notice.action?.label === 'Retry' && keepUntilSignedIn(this.store, notice.text, notice.glyph, notice.action)) {
+    if (!intent.local && notice.action?.label === 'Retry'
+      && keepUntilSignedIn(this.store, notice.text, notice.glyph, notice.action)) {
       return fail(signedOut(this.store.readOnly()!));
     }
     intent.running = true;
@@ -129,10 +138,10 @@ async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: s
   const result = await catalog.dispatch({ name: 'RunNotice', input: { intentId } });
   if (!result.ok) return keepNoticeAfter(result) ? 'keep' : 'dismiss';
   if (result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
-  return 'dismiss';
+  return result.value.kind === 'reloadWindow' ? 'reload' : 'dismiss';
 }
 
-export function noticeActions(store: Store, catalog: WindowCatalog) {
+export function noticeActions(store: Store, catalog: WindowCatalog, reload?: () => void) {
   const run = async (t: Notice) => {
     const act = t.action;
     if (act?.opId) {
@@ -140,8 +149,13 @@ export function noticeActions(store: Store, catalog: WindowCatalog) {
       return;
     }
     if (act?.intentId) {
-      if (await runNoticeIntent(store, catalog, act.intentId) === 'keep') return;
-    } else act?.run?.();
+      const outcome = await runNoticeIntent(store, catalog, act.intentId);
+      if (outcome === 'keep') return;
+      await dismiss(t);
+      if (outcome === 'reload') reload?.();
+      return;
+    }
+    act?.run?.();
     await dismiss(t);
   };
   const dismiss = async ({ id, kept }: Notice) => {

@@ -1,3 +1,4 @@
+import { dispatchPreferences } from './windowPreferences';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
@@ -27,6 +28,7 @@ export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
+  | { kind: 'reloadWindow' }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
   | ConfirmationPreview;
@@ -231,6 +233,7 @@ function dispatchWindowAction(
     return dispatchNotice(store, request, dispatch, live);
   }
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
+  return dispatchPreferences(store, request);
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];

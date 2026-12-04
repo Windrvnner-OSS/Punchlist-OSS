@@ -1,3 +1,16 @@
+import { MemoryKeptImports } from '../../src/adapters/keptImports';
+import { Store } from '../../src/app/store';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { windowCatalog } from '../../src/app/windowCatalog';
+import { noticeActions } from '../../src/app/undoNotice';
+import { prepareWindowRuntime } from '../../src/app/windowRuntime';
+import { windowLocal } from '../../src/backend/windowLocal';
+import { fail, resultValue } from '../../src/domain/result';
+import { connectWindowLocal } from '../../src/shell/windowLocal';
+import { memFolder } from '../adapters/memFolder';
+import { emptyDeal, make } from './dealKit';
+import { followDealRoute } from '../../src/shell/dealRoute';
+import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 // The connection card and the dot on the avatar: what each row says, and when the dot shows.
 import { describe, it, expect, vi } from 'vitest';
 import { connection, clockTime, DOT_WAITING_MS, DOT_ONEDRIVE_MS, DOT_QUIET_MS, NOTICE_ONEDRIVE_MS } from '../../src/app/connection';
@@ -270,3 +283,162 @@ it.each(['session', 'deals', 'journal', 'repair'] as const)(
     }
   },
 );
+
+it('merges strict independent preference patches across a stale window revision', async () => {
+  const persisted = windowLocal(memFolder(), vi.fn());
+  const first = await localWindow(persisted);
+  const second = await localWindow(persisted);
+  first.setPrefs({ qaOpen: { deal: 'question' }, qaSeen: { deal: 'seen' } });
+  await first.tookCopy('deal', 'recovered', { question: 'remapped' });
+  const choices = { qaOpen: { deal: 'question', recovered: 'remapped' }, qaSeen: { deal: 'seen' } };
+  const patch = (store: Store, input: unknown) =>
+    createCatalogSession(store, { kind: 'desktop', window: true }).dispatch({ name: 'PatchPreferences', input });
+  expect(await patch(first, { railGroup: 'Active', expanded: false })).toMatchObject({ ok: true });
+  expect(await patch(second, { column: 'priority', hidden: true })).toMatchObject({ ok: true });
+  expect(await patch(first, { theme: 'light' })).toMatchObject({ ok: true });
+  const before = resultValue(persisted.snapshot());
+  for (const input of [{ theme: 'dark', model: null }, { column: 'unknown', hidden: true }, { expanded: true }, {}]) {
+    expect(await patch(second, input)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  }
+  expect(resultValue(persisted.snapshot())).toEqual(before);
+  const reloaded = await localWindow(persisted);
+  expect(reloaded.get().prefs).toMatchObject({
+    ...choices, railOpen: { Active: false }, hideCols: { priority: true }, theme: 'light',
+  });
+});
+
+it.each([
+  ['PatchPreferences', { theme: 'light' }, 'prefs'],
+  ['DismissSuggestion', { answerId: 'a', questionId: 'q' }, 'notThese'],
+] as const)('retries %s locally while signed out and consumes the intent once', async (name, input, key) => {
+  const persisted = windowLocal(memFolder(), vi.fn());
+  const store = await localWindow(persisted);
+  const other = await localWindow(persisted);
+  store.get().signin = { out: true, sso: true, apiKey: false };
+  expect(store.readOnly()).toBeTruthy();
+  const journal = vi.spyOn(store.services.repo, 'transaction');
+  const catalog = createCatalogSession(store, { kind: 'desktop', window: true });
+  const update = store.services.local.update!.bind(store.services.local);
+  let refuse = true;
+  vi.spyOn(store.services.local, 'update').mockImplementation((key, edit) =>
+    refuse ? fail({ kind: 'storageFull', message: 'Disk full' }) : update(key, edit));
+  expect(await catalog.dispatch({ name, input })).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  expect(persisted.read(key)).toBeNull();
+  const intentId = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry')?.action?.intentId;
+  expect(intentId).toBeTruthy();
+  const retry = () => catalog.dispatch({ name: 'RunNotice', input: { intentId } });
+  expect(await retry()).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  other.setPrefs({ landing: 'qa' });
+  refuse = false;
+  const pending = retry();
+  expect(await retry()).toMatchObject({ ok: false, error: { reason: 'busy' } });
+  expect(await pending).toMatchObject({ ok: true });
+  expect(await retry()).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(persisted.read('prefs')).toMatchObject({ landing: 'qa', ...(key === 'prefs' ? input : {}) });
+  if (key === 'notThese') expect(persisted.read(key)).toEqual(['a|q']);
+  refuse = true;
+  expect(await catalog.dispatch({ name, input })).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  const unusedId = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry')?.action?.intentId;
+  expect(unusedId).toBeTruthy();
+  expect(unusedId).not.toBe(intentId);
+  catalog.dispose();
+  refuse = false;
+  const beforeRetiredRetry = resultValue(persisted.snapshot());
+  expect(await catalog.dispatch({ name: 'RunNotice', input: { intentId: unusedId } }))
+    .toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(resultValue(persisted.snapshot())).toEqual(beforeRetiredRetry);
+  expect(journal).not.toHaveBeenCalled();
+});
+
+it('returns a private Reload outcome once after a retained read refusal', async () => {
+  const { store } = make();
+  const imports = new MemoryKeptImports();
+  prepareWindowRuntime(store, {
+    imports: { read: async () => 'unavailable', write: imports.write.bind(imports) },
+    followRoute: () => () => {},
+    retained: { localError: 'Window data refused', warnings: async () => [] },
+  });
+  const catalog = windowCatalog(store);
+  await catalog.dispatch({ name: 'InitializeWindow', input: {} });
+  const [local, kept] = store.get().ui.toasts;
+  const intentId = local.action?.intentId;
+  const unusedId = kept.action?.intentId;
+  try {
+    expect(intentId).toBeTruthy();
+    expect(unusedId).toBeTruthy();
+    const dispatch = vi.spyOn(catalog, 'dispatch');
+    const run = () => catalog.dispatch({ name: 'RunNotice', input: { intentId } });
+    const reload = vi.fn(() => expect(store.get().ui.toasts).not.toContain(local));
+    const actions = noticeActions(store, catalog, reload);
+    const pending = actions.run(local);
+    expect(await run()).toMatchObject({ ok: false, error: { reason: 'busy' } });
+    await pending;
+    await expect(dispatch.mock.results[0].value).resolves.toEqual({ ok: true, value: { kind: 'reloadWindow' } });
+    expect(await run()).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    expect(reload).toHaveBeenCalledOnce();
+  } finally {
+    await catalog.dispatch({ name: 'PageHideWindow', input: { persisted: false } });
+  }
+  expect(await catalog.dispatch({ name: 'RunNotice', input: { intentId: unusedId } }))
+    .toMatchObject({ ok: false, error: { kind: 'notFound' } });
+});
+
+async function localWindow(persisted: ReturnType<typeof windowLocal>) {
+  // Intentionally delay all watch delivery so every stale edit goes through the real bridge CAS loop.
+  const local = resultValue(await connectWindowLocal({
+    on: () => () => {},
+    describe: async () => ({}),
+    pathFor: () => '',
+    call: async () => persisted.snapshot(),
+    persist: (_group, _method, args) => persisted.put(...args as Parameters<typeof persisted.put>),
+  }));
+  const store = new Store({ ...make().store.services, local });
+  await store.boot();
+  return store;
+}
+
+it.each([false, undefined])('opens the rail for the route while respecting an opening choice of %s', async (saved) => {
+  const made = make();
+  const dealId = await emptyDeal(made);
+  const { store } = made;
+  const group = store.get().deals[dealId].group;
+  store.setPrefs({ railOpen: saved === undefined ? {} : { [group]: saved } });
+  // Reflect the opening hash before the UI applies its route.
+  const stop = followDealRoute(store, `#deal-${dealId}`);
+  try {
+    store.ui({ route: { name: 'deal', dealId } });
+    await Promise.resolve();
+    expect(store.get().prefs.railOpen[group]).toBe(saved ?? true);
+    store.ui({ route: { name: 'home' } });
+    store.ui({ route: { name: 'deal', dealId } });
+    await Promise.resolve();
+    expect(store.get().prefs.railOpen[group]).toBe(true);
+    await store.dispatch(EditDeal, { dealId, group: 'pitch' });
+    expect(store.get().prefs.railOpen.pitch).toBe(true);
+  } finally {
+    stop();
+  }
+});
+
+it('keeps an explicit opening fold learned from a stale revision during auto-expand', async () => {
+  const persisted = windowLocal(memFolder(), vi.fn());
+  const store = await localWindow(persisted);
+  const other = await localWindow(persisted);
+  await store.dispatch(CreateDeal, { name: 'Opening deal', folders: [] });
+  const dealId = Object.keys(store.get().deals)[0];
+  const { group } = store.get().deals[dealId];
+  store.setPrefs({ railOpen: {} });
+  expect(resultValue(await windowCatalog(other).dispatch({
+    name: 'PatchPreferences', input: { railGroup: group, expanded: false },
+  }))).toEqual({ kind: 'action', data: null });
+  expect(store.get().prefs.railOpen[group]).toBeUndefined();
+  const stop = followDealRoute(store, `#deal-${dealId}`);
+  try {
+    store.ui({ route: { name: 'deal', dealId } });
+    await Promise.resolve();
+    expect(persisted.read('prefs')).toMatchObject({ railOpen: { [group]: false } });
+    expect(store.get().prefs.railOpen[group]).toBe(false);
+  } finally {
+    stop();
+  }
+});

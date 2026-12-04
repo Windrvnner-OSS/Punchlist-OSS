@@ -77,3 +77,11 @@ export function editLocal<T>(local: LocalStore, key: string, edit: (value: unkno
 export function localEditFailed(store: Store, message: string, error: Failure, retry: () => void) {
   store.toast(`${message} ${error.message}`, 'warn', { label: 'Retry', run: retry }, 'stays');
 }
+
+export function localChangeNotice(store: Store, message: string, error: Failure, save: () => Result<void>) {
+  const retry = store.localNotice('Retry', () => {
+    const result = save();
+    return result.ok ? ok({ kind: 'action', data: null }) : result;
+  });
+  store.toast(`${message} ${error.message}`, 'warn', retry, 'stays');
+}
