@@ -625,15 +625,6 @@
           ]
         }
       ],
-      "src/ui/closeSettled.tsx": [
-        {
-          "source": "useEffect(() => { let live = true; setFresh(false); void store.refreshChecklist(dealId).finally(() => { if (live) setFresh(true); }); return () => { live = false; }; }, [dealId, tries]);",
-          "column": 60,
-          "chains": [
-            [1, 101]
-          ]
-        }
-      ],
       "src/ui/conflict.tsx": [
         {
           "source": "await store.dispatch(ResolveConflict, input, { idempotencyKey: 'resolve-' + c.id }).finally(() => setBusy(false));",
@@ -3842,44 +3833,6 @@
           "chains": [
             [1, 137, 138, 39, 169],
             [1, 137, 138, 39, 170]
-          ]
-        }
-      ],
-      "src/ui/closeSettled.tsx": [
-        {
-          "source": "const outcome = await closeSettledQuestions(store, dealId, pickedIds, 'close-settled-' + dealId)",
-          "column": 27,
-          "chains": [
-            [1, 42, 41, 40],
-            [1, 42, 41, 43, 87],
-            [1, 42, 83]
-          ]
-        },
-        {
-          "source": "disabled={!fresh || !pickedIds.length || busy} onClick={() => void run()}>{pickedIds.length",
-          "column": 76,
-          "chains": [
-            [1, 141, 42, 41, 40],
-            [1, 141, 42, 41, 43, 87],
-            [1, 141, 42, 83]
-          ]
-        },
-        {
-          "source": "const outcome = await closeSettledQuestions(store, q.dealId, [q.id], 'close-settled-' + q.id);",
-          "column": 27,
-          "chains": [
-            [1, 42, 41, 40],
-            [1, 42, 41, 43, 87],
-            [1, 42, 83]
-          ]
-        },
-        {
-          "source": "id=\"q-close-settled\" disabled={!!ro} title={tip} onClick={() => void close()}><span",
-          "column": 74,
-          "chains": [
-            [1, 140, 42, 41, 40],
-            [1, 140, 42, 41, 43, 87],
-            [1, 140, 42, 83]
           ]
         }
       ],
