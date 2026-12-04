@@ -91,7 +91,7 @@ it('keeps cells for a repeated row according to existing matching and undoes its
   const created = Object.values(store.get().questions).find((q) => q.id !== original.id)!;
   expect(first.importedCells).toEqual({ priority: 'Critical' });
   expect(created.n).toBe(2);
-  expect(created.importedCells).toEqual({ number: '1', priority: 'Urgent', askedBy: '.' });
+  expect(created.importedCells).toEqual({ number: '1', priority: 'Urgent' });
 
   const undone = await store.dispatch(UndoLastImport, { dealId });
   expect(undone.ok).toBe(true);

@@ -106,7 +106,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Q&A import keeps a number cell verbatim if its text differs from the question's number. It also keeps unread
-  priority, status and dates, and sender text that names no one, verbatim on the question; the import preview lists them (#1779).
+  priority, status and dates, and sender text that names no one, verbatim on the question. The preview lists what
+  an import changes in them on each existing question (#1779).
 - Export and Update Q&A Log use the question's own fields (#1779).
 - A later import replaces a retained cell with its new text, clears it when the incoming value is represented by
   the question's fields, and leaves it alone when the cell is blank or unmapped (#1779).

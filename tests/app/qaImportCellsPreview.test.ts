@@ -9,7 +9,9 @@ const question = (n: number) => `Confirm covenant headroom for facility ${n}.`;
 it('the preview lists the cells an import would keep, for every question it updates', async () => {
   const { store } = make();
   const dealId = await deal(store);
-  const seed = sheet(headers, Array.from({ length: 2000 }, (_, i) => [String(i + 1), question(i + 1), '', '', 'Lender']));
+  const seed = sheet(headers, Array.from({ length: 2000 }, (_, i) => {
+    return [String(i + 1), question(i + 1), '', '', 'Lender'];
+  }));
   const seeded = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: seed });
   expect(seeded.ok).toBe(true);
 
@@ -22,6 +24,7 @@ it('the preview lists the cells an import would keep, for every question it upda
 
   const kept = preview.value.changes.filter((change) => change.field === 'Other log cells');
   expect(kept).toHaveLength(120);
-  expect(kept[0]).toEqual({ n: 1, field: 'Other log cells', from: '', to: 'number: Q1 · priority: Urgent · status: Pending' });
+  const first = { n: 1, field: 'Other log cells', from: '', to: 'number: Q1 · priority: Urgent · status: Pending' };
+  expect(kept[0]).toEqual(first);
   expect(preview.value.updated).toBe(120);
 });

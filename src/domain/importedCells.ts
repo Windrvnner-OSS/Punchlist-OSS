@@ -20,7 +20,9 @@ export function withImportedCells(question: Question, row: ImportRow): Question 
     if (value !== undefined) cells[field] = value;
   }
   if (!namesSomeone(row.askedBy)) {
-    const sender = row.askedBy.trim() ? row.askedBy : question.importedCells?.askedBy;
+    // a new question already holds the cell as its sender; only a matched one keeps the sender it had
+    const given = row.askedBy.trim() && row.askedBy !== question.askedBy ? row.askedBy : undefined;
+    const sender = given ?? question.importedCells?.askedBy;
     if (sender !== undefined) cells.askedBy = sender;
   }
   if (Object.keys(cells).length) return { ...question, importedCells: cells };
