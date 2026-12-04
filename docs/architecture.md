@@ -251,12 +251,14 @@ folds across stale revisions. Retries replay local intents. Retained-read Reload
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
-An exact deal ID can select any loaded header. A name searches the person's deal list using the existing Project prefix
-and whitespace matching rules, and an ambiguous refusal lists every matching ID and original stored name. Direct read
-actions continue to match stored names exactly. Reference lookup uses deal headers. A command that needs deal records
-loads them after validation and rechecks sign-in before planning. Deal edits that can change checklist items use
-that preparation, while a rename uses the header. Read actions load through their existing workflows. Commands return
-their Store operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
+"Project " prefix rule, and ignores how many spaces lie between words. If several deals match, the refusal lists
+each ID and stored name.
+Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
+Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
+before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
+the exact name in the header. Read actions load through their existing workflows. Commands return their Store
+operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
 the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
@@ -267,7 +269,8 @@ page for approval, binding the matching and numbering records. A new confirmatio
 peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
-Deal deletion captures the repository observation before asking for the exact name and a final approval.
+Deal deletion captures the repository observation before asking for the name typed exactly, character for character,
+and a final approval.
 New work on that deal from the current install invalidates the approval, including work saved while the final
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.

@@ -48,14 +48,27 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
 - The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…**, **Export…**, and **Deleted…**; its filter menu holds Workstream and Reviewed. The list doesn't mark who raised a finding. It is grouped by workstream (A to Z, with "No workstream" last), and open findings marked "May be out of date" come first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
-- "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization, followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go, and matching a name (a duplicate, the name typed to delete a deal) ignores how many spaces lie between words. Deals may share a name; they are told apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
+- "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
+  followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
+  typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
+- Looking up a deal by a typed name, including a typed chat reference, ignores how many spaces lie between words.
+- The chat's deal pointer (#1054) and renames compare the exact deal name.
+- Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
+- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
+- Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
+  when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
+- Labels tell twins apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the
+  confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
 - Search and the sidebar keep the distinguishing words in shortened counterparty labels (#492).
   An ellipsis marks a shortened suffix after those words (#791).
   Search keeps the meaningful name after “Project” and the full question number or page range (#495).
 - Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - The New Deal form has Name and Counterparty; Structure, Sector, and Technology pick lists; and Folders. × closes it, and there is no Cancel. **Create** stays unavailable until there is a name.
-- Before a new deal is made, a duplicate check asks "Is this Project X?" when the folders' files, or the name and counterparty, match a team deal; nothing is refused.
+- A new deal gets the "Is this Project X?" warning when its folders hold a team deal's data room or when its name
+  and non-blank counterparty both match that deal. Both fields use the app's name rule (#262): the en-US base collator
+  compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  **Create Anyway** proceeds with the new deal.
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
 - Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
 - Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
@@ -521,9 +534,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
-  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
-  never on file content.
+  it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
+  typed name apply to deal names only.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base

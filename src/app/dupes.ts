@@ -1,7 +1,8 @@
 import type { Deal } from '../domain/model';
+import { namesMatch } from '../domain/names';
 import type { RoomMatch } from '../ports';
 import type { DealKinds, State } from './state';
-import { cleanName, sameName, withProject } from './commands/deals';
+import { cleanName, withProject } from './commands/deals';
 
 /**
  * Is a new deal one the team already has? Two deals may share a name, and are told apart by their counterparty and
@@ -16,18 +17,22 @@ import { cleanName, sameName, withProject } from './commands/deals';
 export interface TwinFound { dealId: string; room?: RoomMatch; named: boolean }
 export interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
 
-const key = (s: string) => sameName(s).toLocaleLowerCase('en-US');
-
-export function likelyTwin(s: Pick<State, 'deals'>, want: { name: string; counterparty?: string }, room: RoomMatch[] = []): Twin | null {
-  const name = key(withProject(cleanName(want.name))); const cp = key(want.counterparty ?? '');
-  const found = Object.values(s.deals).map((deal): Twin & { score: number } => {
+export function likelyTwin(
+  state: Pick<State, 'deals'>,
+  wanted: { name: string; counterparty?: string },
+  room: RoomMatch[] = [],
+): Twin | null {
+  const name = withProject(cleanName(wanted.name));
+  const counterparty = wanted.counterparty?.trim();
+  const found = Object.values(state.deals).map((deal): Twin & { score: number } => {
     const r = room.find((m) => m.dealId === deal.id);
-    const named = !!cp && key(deal.name) === name && key(deal.counterparty) === cp;
+    const named = !!counterparty && namesMatch(deal.name, name) && namesMatch(deal.counterparty, counterparty);
     return { deal, ...(r ? { room: r } : {}), named, score: (r ? 2 : 0) + (named ? 1 : 0) };
   }).filter((t) => t.score > 0)
     .sort((a, b) => b.score - a.score || (b.room?.matched ?? 0) - (a.room?.matched ?? 0) || b.deal.createdAt.localeCompare(a.deal.createdAt));
   if (!found.length) return null;
-  const { score: _score, ...twin } = found[0]; return twin;
+  const { score: _score, ...twin } = found[0];
+  return twin;
 }
 
 
