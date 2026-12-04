@@ -140,6 +140,14 @@ function leftOutMoved(told: number[] | undefined, repeats: Map<number, string>, 
   return told.length !== now.size || told.some((line) => !now.has(line));
 }
 
+/**
+ * What a settled import keeps of its input: the rows live on the questions, so only the mode and the rows skipped for
+ * having no question text stay on the operation (#1779).
+ */
+function settledImportInput(dealId: DealId, input: z.infer<typeof ImportQuestionsInput>) {
+  return { dealId, mode: input.mode, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }) };
+}
+
 function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
   if (sameQuestionExceptRepeatedCells(existing, proposed)) return false;
   if (!noted.has(proposed.id)) {
@@ -285,10 +293,7 @@ export const ImportQuestions = define({
       index: add.length ? { dealId: d.id, add, remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       // only findings this import wrote: a finding it left alone is never put back (#50)
       inverse: revertOf(d.id, created, restore, wroteFindings, restored),
-      // Applied rows live on questions. Skipped rows stay on the operation (#1779).
-      settledInput: {
-        dealId: d.id, mode: input.mode, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }),
-      },
+      settledInput: settledImportInput(d.id, input),
       message: importedMessage(created.length, updated, back.length, repeats.size),
     });
   },
