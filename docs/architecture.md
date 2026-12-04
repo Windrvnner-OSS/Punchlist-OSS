@@ -113,6 +113,10 @@ updates to the next animation frame (#359).
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
   each, and each cited document no longer in it under its cited name.
+- `ReadSheet` returns sparse row and column default styles as inclusive `{first, last, style}` tracks, even for rows
+  and columns without stored cells. Each style indexes the returned style table. For omitted coordinates, use the row
+  default, then the column default, then style 0. Stored cells already carry their resolved style. Page within the
+  returned `rowCount` and `columnCount`. A range past either count receives a typed `invalid` refusal.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.

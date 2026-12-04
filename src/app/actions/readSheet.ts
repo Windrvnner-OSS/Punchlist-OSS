@@ -8,7 +8,8 @@ const range = z.object({
 
 export const ReadSheet = defineAction({
   name: 'ReadSheet',
-  description: 'Read spreadsheet cells and their file formatting',
+  description: 'Read spreadsheet cells and formatting. Ranges past rowCount or columnCount return a typed invalid '
+    + 'refusal. Page within rowCount and columnCount.',
   confirms: false,
   input: z.object({
     dealId: z.string().min(1).describe('The deal whose spreadsheet is read'),

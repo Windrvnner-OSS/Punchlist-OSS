@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { libreOfficeConverter } from '../../src/backend/convert';
+import { selectSheetRectangle } from '../../src/backend/sheetRead';
+import { partText, readZip, setPart, writeZip } from '../../src/backend/zipParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet } from '../../src/backend/xlsxPreview';
 import { hasOffice, soffice } from './officePrerequisites';
 
@@ -60,6 +62,48 @@ it('reads file styles and types independently of display text', () => {
   expect(empty.layout).toMatchObject({ rowCount: 0, columnCount: 0 });
   expect(empty.layout).not.toHaveProperty('defaultRowHeight');
   expect(empty.layout).not.toHaveProperty('defaultColumnWidth');
+});
+
+it('returns sparse default styles for rows and columns without stored cells', () => {
+  const zip = readZip(readFileSync(fixture('xlsx')));
+  setPart(zip, 'xl/worksheets/sheet1.xml', [
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+    '<cols><col min="3" max="3" style="3"/><col min="8" max="9" style="1"/></cols>',
+    '<sheetData><row r="2" s="3" customFormat="1"><c r="C2" s="2"><v>1</v></c></row>',
+    '<row r="3"><c r="C3"><v>45000</v></c></row><row r="5" s="3" customFormat="1"/></sheetData>',
+    '</worksheet>',
+  ].join(''));
+  const data = readWorkbookSheet(writeZip(zip), 'Quarter 1');
+  const result = selectSheetRectangle(data, {
+    rows: { first: 2, last: 5 },
+    columns: { first: 3, last: 9 },
+  });
+  expect(result).toMatchObject({
+    ok: true,
+    value: {
+      rowCount: 5, columnCount: 9,
+      rowStyles: [{ first: 2, last: 2, style: 3 }, { first: 5, last: 5, style: 3 }],
+      columnStyles: [{ first: 3, last: 3, style: 3 }, { first: 8, last: 9, style: 1 }],
+      cells: [
+        { row: 2, column: 3, style: 2, type: 'number' },
+        { row: 3, column: 3, style: 3, type: 'date' },
+      ],
+    },
+  });
+  expect(data.layout.styles[1].fill).toMatchObject({ pattern: 'darkGrid', foreground: '#FF0000' });
+  expect(data.layout.styles[3]).toMatchObject({ font: { family: 'Calibri' } });
+});
+
+it('returns both colors of a pattern fill', () => {
+  const zip = readZip(readFileSync(fixture('xlsx')));
+  const part = 'xl/styles.xml';
+  const styles = partText(zip, part)!;
+  setPart(zip, part, styles.replace('<fgColor indexed="10"/>', '<fgColor indexed="10"/><bgColor rgb="FF123456"/>'));
+  const { cells, layout } = readWorkbookSheet(writeZip(zip), 'Quarter 1');
+  const cell = cells.find(({ row, column }) => row === 3 && column === 4)!;
+  expect(layout.styles[cell.style].fill).toEqual({
+    pattern: 'darkGrid', foreground: '#FF0000', background: '#123456',
+  });
 });
 
 it.skipIf(!hasOffice).each(['xls', 'ods', 'xlsb'])('re-exports legacy workbooks (.%s)', async (ext) => {

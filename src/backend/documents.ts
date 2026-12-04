@@ -351,11 +351,18 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (d.via !== undefined && d.via !== o.convert.id) {
       throw new Error(`${d.name} was indexed with a different converter (${d.via}) than this PC has (${o.convert.id})`);
     }
-    const work = retained ? sourcePdfs : o.workPath;
-    const out = pageFile(d.docId, work);
-    if (!work || !out) throw new Error(`${d.name} has an id that is not a file name`);
     const convert = o.convert;
     const make = (directory: string) => convert(at, directory, `${d.docId}.pdf`, info, d.name);
+    return convertDocumentPdf(d, o.workPath, make, retained, info);
+  }
+
+  async function convertDocumentPdf(
+    d: { docId: string; name: string }, workPath: string, make: (directory: string) => Promise<string>,
+    retained: boolean, info?: ConvertInfo,
+  ): Promise<string> {
+    const work = retained ? sourcePdfs : workPath;
+    const out = pageFile(d.docId, work);
+    if (!work || !out) throw new Error(`${d.name} has an id that is not a file name`);
     // #1766: The conversion and publication run in one queue, using a staging path discard cannot reach.
     if (retained) return oneConversion(() => retainDocumentPdf(out, make));
     fs.mkdirSync(work, { recursive: true });
@@ -620,7 +627,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     resting.set(abs, Date.now() + REST_MS); return null;
   }
-  function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed) {
+  function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
+    if (!updateRecord) return;
     const { docId, hash, size, pages, via, tracked } = d;
     try {
       say(dealId, {
@@ -631,6 +639,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       });
     } catch { /* found all the same */ }
   }
+  function recordDeparture(dealId: string, d: DocRecord, state: ReturnType<typeof spot>, updateRecord: boolean) {
+    if (!updateRecord || state !== 'left' || !seenHereAt(dealId, d.docId, d.folder, d.rel)) return;
+    try {
+      say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
+    } catch { /* said at the next indexing */ }
+  }
   async function locate(dealId: string, d: DocRecord, updateRecord = true): Promise<string | null> {
     const at = placeOf(dealId, d);
     if (at !== null && fs.existsSync(at) && (await hashWaiting(at)) === d.hash) return at;
@@ -639,11 +653,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     let shut = false;                                                           // in a folder this person may not open
     if (d.folder !== ATTACHED) {
       const now = spot(dealId, d, d.hash); if (now === 'there') return at;      // the folder came back between the two looks
-      if (updateRecord && now === 'left' && seenHereAt(dealId, d.docId, d.folder, d.rel)) {
-        try {
-          say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
-        } catch { /* said at the next indexing */ }
-      }
+      recordDeparture(dealId, d, now, updateRecord);
       shut = now === 'shut';
     }
     for (const c of d.copies ?? []) {
@@ -657,7 +667,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
-      if (updateRecord) recordMove(dealId, d, folder, f);
+      recordMove(dealId, d, folder, f, updateRecord);
       saveHashes(true); return f.abs;
     }
     saveHashes(true); return null;

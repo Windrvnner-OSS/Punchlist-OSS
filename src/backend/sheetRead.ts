@@ -19,7 +19,8 @@ export function readCsvSheet(bytes: Uint8Array): WorkbookSheet {
     layout: {
       sheetNames: [CSV_SHEET], sheet: CSV_SHEET, rowCount: grid.length,
       columnCount: grid.reduce((width, row) => Math.max(width, row.length), 0),
-      styles: [{}], rowHeights: [], columnWidths: [], hiddenRows: [], hiddenColumns: [], merges: [],
+      styles: [{}], rowStyles: [], columnStyles: [],
+      rowHeights: [], columnWidths: [], hiddenRows: [], hiddenColumns: [], merges: [],
     },
     cells: displayGridCells(grid).map((cell) => ({ ...cell, type: 'string', style: 0 })),
   };

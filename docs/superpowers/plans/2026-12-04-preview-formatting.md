@@ -96,6 +96,7 @@ interface SheetCell {
   hidden?: true
 }
 type SheetTrackSize = SheetRange & { size: number }
+type SheetTrackStyle = SheetRange & { style: number }
 type SheetBorder = { style: string; color?: string }
 interface SheetStyle {
   horizontal?: string
@@ -111,7 +112,7 @@ interface SheetStyle {
     strike?: boolean
     color?: string
   }
-  fill?: { pattern: string; foreground: string }
+  fill?: { pattern: string; foreground: string; background?: string }
   borders?: Partial<Record<'top' | 'right' | 'bottom' | 'left', SheetBorder>>
 }
 interface SheetLayout {
@@ -123,6 +124,8 @@ interface SheetLayout {
   defaultFont?: { family?: string; size?: number }
   defaultRowHeight?: number
   defaultColumnWidth?: number
+  rowStyles: SheetTrackStyle[]
+  columnStyles: SheetTrackStyle[]
   rowHeights: SheetTrackSize[]
   columnWidths: SheetTrackSize[]
   hiddenRows: SheetRange[]
@@ -140,7 +143,9 @@ interface SheetReadResult extends SheetLayout {
 - [ ] Add `reads file styles and types independently of display text` and `re-exports legacy workbooks`.
   In the native fixture assert number-looking string vs number, date, boolean, error, explicit alignment,
   vertical, indent, wrap, all font fields, solid and patterned fills, four distinct borders, default and
-  custom track sizes, hidden tracks, merges and a styled blank. Verify absent defaults stay absent. Include an unstyled cell in a styled track.
+  custom track sizes, hidden tracks, merges and a styled blank. Verify absent defaults stay absent. Assert both
+  pattern fill colors and sparse default styles for a cell-less row, a cell-less column span, and a column with
+  an unstyled stored cell inside the requested rectangle.
   Assert exact sheet names `Quarter 1` and `Owner's "Notes"` and an empty worksheet. For real .xls and .ods,
   assert the known text and supported styles as stored in the returned .xlsx. Exercise .xlsb using
   `tests/fixtures/two-sheets.xlsb` through the same converter.
@@ -300,5 +305,4 @@ returns `Result<DocumentFileView>`. Its description is “Read the local PDF for
 - [ ] Build with `npm run build` and run
   `npm run browser -- --jobs 2 reading sourcetext sourceExcerpt transfer-qa transfer-findings checklist`.
 - [ ] Walk the surface inventory, run the reproductions and repeat the cap sweep in
-  `docs/superpowers/follow-up-ui-formatting-draft.md`. Report verified discrepancies and unsupported formatting
-  in the PR. Keep the follow-up issue body local for filing.
+  #1790. Report verified discrepancies and unsupported formatting in the PR.

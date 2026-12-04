@@ -11,7 +11,8 @@ const merge = { rows: { first: 1, last: 2 }, columns: { first: 1, last: 2 } };
 const workbook: WorkbookSheet = {
   layout: {
     sheet: "Owner's Notes", sheetNames: ["Owner's Notes", 'Other'], rowCount: 1048576, columnCount: 16384,
-    styles: [{}], rowHeights: [], columnWidths: [],
+    styles: [{}], rowStyles: [], columnStyles: [],
+    rowHeights: [], columnWidths: [],
     hiddenRows: [{ first: 1048576, last: 1048576 }],
     hiddenColumns: [], merges: [merge],
   },

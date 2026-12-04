@@ -6,8 +6,8 @@ Expose original PDF and converted Word and PowerPoint pages, plus spreadsheet di
 formatting, through the same-PC CLI and app catalog. Add hosted read-only actions `ReadDocumentFile` and
 `ReadSheet`, backed by separate document-service methods. Keep `PageView`, `DocumentService.page`, the
 current viewer, conversation and citation caches, and import dialogs as they are. Record the #1766
-decision in `docs/decisions.md` before implementation under #1735 and #1739. The
-[follow-up issue draft](../follow-up-ui-formatting-draft.md) covers the rebuilt viewer.
+decision in `docs/decisions.md` before implementation under #1735 and #1739.
+Follow-up issue #1790 covers the rebuilt viewer.
 
 ## Approach
 
@@ -28,13 +28,17 @@ A citation is independent of the requested rectangle. A non-cell or out-of-exten
 the cell and `hidden: true` if either its row or column is hidden.
 
 The result includes sheet names, selected sheet, row and column counts, requested rectangle, styles, cells,
-optional file defaults, sparse non-default sizes, merges and hidden tracks. Counts cover the used and
-formatted extent. Preserve leading blanks, styled blanks and absolute coordinates. Omitted cells inside
-the rectangle are ordinary blanks. Include an intersecting merge's anchor separately if it lies outside
-the rectangle. Both bounds of each supplied axis are one-based inclusive positive integers. Refuse
-reversed or out-of-extent ranges. An omitted axis covers its full extent, and omitting both axes returns
-the whole sheet. An empty sheet has a null rectangle and no cells. Callers page by requesting ranges.
-Store sparse coordinates without allocating the Cartesian product of the sheet extent.
+optional file defaults, sparse non-default sizes, merges, hidden tracks and sheet-wide sparse row and column
+default styles. Counts cover the used and formatted extent. Preserve leading blanks, styled blanks and
+absolute coordinates. Each row or column default is an inclusive `{first, last, style}` track indexing
+the returned style table, including tracks with no stored cells. For omitted coordinates, use the row
+default, then the column default, then style 0. Stored cells already carry their resolved style.
+
+Include an intersecting merge's anchor separately if it lies outside the rectangle. Each supplied range
+uses one-based inclusive positive integers. Return a typed `invalid` refusal for reversed ranges or bounds
+past `rowCount` or `columnCount`. An omitted axis covers its full extent, and omitting both axes returns
+the whole sheet. An empty sheet has a null rectangle and no cells. Callers page within the returned
+`rowCount` and `columnCount`. Store sparse coordinates without allocating the Cartesian product of the sheet extent.
 
 The local socket uses newline-delimited JSON and inherited IPC uses the same JSON values. The checked
 host code defines no application-level payload ceiling (`src/host/socketFrames.ts:11,46,90`,
@@ -53,11 +57,17 @@ Extract package and relationship helpers and the existing `numFmt` and `cellXfs`
 `xlsxEdit.ts` into `xlsxParts.ts`. Both consumers use that style table.
 For .xls, .xlsb and .ods, `Converter.previewWorkbook` re-exports to .xlsx. Formatting comes from that
 re-export and can differ from the original. Read display text and coordinates from the same re-export
-revision. For .csv use the existing decoder and parser, plain strings.
+revision.
+
+For workbooks that LibreOffice did not write, the returned display text reflects its own recalculation behavior.
+For .csv use the existing decoder and parser. CSV cells carry no formatting or source type, and the read
+returns their text as plain strings.
 
 Call. Keep explicit horizontal and vertical alignment, indent, wrap, font family and size, bold, italic,
-underline, strike, font color, solid and pattern foreground fills, and all four border sides. Resolve
-workbook styles and color references from the file. Store cell type from the XML cell's `t` and its style.
+underline, strike, font color, solid fills, foreground and background colors for pattern fills,
+and all four border sides.
+Resolve workbook styles and color references from the file. Theme colors require the workbook theme part,
+which Excel always writes. Store cell type from the XML cell's `t` and its style.
 The default horizontal alignment is right for numbers and dates, left for strings and blanks, and centered
 for booleans and errors. Preserve explicit alignment values in the style table for the caller. Read row
 heights in points and column widths in workbook character units. Return the workbook default font when

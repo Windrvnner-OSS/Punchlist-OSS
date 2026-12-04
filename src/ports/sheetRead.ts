@@ -11,6 +11,8 @@ export interface SheetCell extends DisplayCell {
 }
 
 export type SheetTrackSize = SheetRange & { size: number };
+/** Inclusive row or column track with a default index into SheetLayout.styles. */
+export type SheetTrackStyle = SheetRange & { style: number };
 export type SheetBorder = { style: string; color?: string };
 
 export interface SheetStyle {
@@ -27,7 +29,7 @@ export interface SheetStyle {
     strike?: boolean;
     color?: string;
   };
-  fill?: { pattern: string; foreground: string };
+  fill?: { pattern: string; foreground: string; background?: string };
   borders?: Partial<Record<'top' | 'right' | 'bottom' | 'left', SheetBorder>>;
 }
 
@@ -40,6 +42,9 @@ export interface SheetLayout {
   defaultFont?: { family?: string; size?: number };
   defaultRowHeight?: number;
   defaultColumnWidth?: number;
+  /** Sheet-wide defaults for omitted cells. Stored cells carry their resolved style. */
+  rowStyles: SheetTrackStyle[];
+  columnStyles: SheetTrackStyle[];
   rowHeights: SheetTrackSize[];
   columnWidths: SheetTrackSize[];
   hiddenRows: SheetRange[];

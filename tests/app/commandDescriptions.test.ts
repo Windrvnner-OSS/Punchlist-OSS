@@ -76,7 +76,8 @@ describe('command descriptions', () => {
 describe('the catalog', () => {
   it.each([
     ['ReadDocumentFile', 'Read the local PDF for a deal document'],
-    ['ReadSheet', 'Read spreadsheet cells and their file formatting'],
+    ['ReadSheet', 'Read spreadsheet cells and formatting. Ranges past rowCount or columnCount return a typed invalid '
+      + 'refusal. Page within rowCount and columnCount.'],
   ])('describes %s as a read action', (name, description) => {
     expect(ALL.find((entry) => entry.name === name)).toMatchObject({ kind: 'action', description, confirms: false });
   });

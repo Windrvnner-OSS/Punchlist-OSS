@@ -80,6 +80,9 @@ function rowCells(row: ReturnType<typeof rowTracks>[number], columns: Track[], f
   });
 }
 
+const styledTracks = (tracks: Track[]) =>
+  tracks.flatMap(({ range, style }) => style === undefined ? [] : [{ ...range, style }]);
+
 const hiddenTracks = (tracks: Track[]) => tracks.filter(({ hidden }) => hidden).map(({ range }) => range);
 
 const sizedTracks = (tracks: Track[], defaultSize?: number) =>
@@ -122,6 +125,8 @@ export function readWorkbookSheet(bytes: Uint8Array, sheet: string): WorkbookShe
     ...(formats.defaultFont && { defaultFont: formats.defaultFont }),
     ...(defaultRowHeight !== undefined && { defaultRowHeight }),
     ...(defaultColumnWidth !== undefined && { defaultColumnWidth }),
+    rowStyles: styledTracks(rowLayout),
+    columnStyles: styledTracks(columns),
     rowHeights: sizedTracks(rowLayout, defaultRowHeight),
     columnWidths: sizedTracks(columns, defaultColumnWidth),
     hiddenRows: hiddenTracks(rowLayout),

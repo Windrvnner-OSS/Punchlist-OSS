@@ -19,6 +19,7 @@ it('forwards source identifiers and options and returns the service result', asy
   const sheet = {
     sheet: 'Forecast', sheetNames: ['Forecast'], rowCount: 3, columnCount: 3,
     rectangle: { rows: range, columns: range }, styles: [], cells: [], mergeAnchors: [],
+    rowStyles: [], columnStyles: [],
     rowHeights: [], columnWidths: [], merges: [], hiddenRows: [], hiddenColumns: [],
   };
   store.services.docs.readDocumentFile = vi.fn(async () => ok(file));

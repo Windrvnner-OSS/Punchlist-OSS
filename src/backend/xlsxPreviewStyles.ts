@@ -94,7 +94,9 @@ function readFont(xml: string, colorOf: ColorOf): SheetStyle['font'] {
 function readFill(xml: string, colorOf: ColorOf): SheetStyle['fill'] {
   const pattern = attr(firstTag(xml, 'patternFill'), 'patternType');
   const foreground = colorOf(firstTag(xml, 'fgColor'));
-  if (pattern && pattern !== 'none' && foreground) return { pattern, foreground };
+  if (!pattern || pattern === 'none' || !foreground) return;
+  const background = colorOf(firstTag(xml, 'bgColor'));
+  return { pattern, foreground, ...(background !== undefined && { background }) };
 }
 
 function readBorders(xml: string, colorOf: ColorOf): SheetStyle['borders'] {
