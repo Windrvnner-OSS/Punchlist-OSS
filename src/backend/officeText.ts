@@ -9,7 +9,7 @@
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
 import { control } from '../control';
-import { notePart, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
+import { notePart, notesFromParts, type SpeakerNote, wordComments, XML_PREFIX } from './officeMarginalia';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 export const WORD_XML = /\.doc[xm]$/i;
@@ -69,12 +69,14 @@ const plain = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: stri
  */
 function textOf(xml: string, textTag: string, paraTag: string, preserve = false): string {
   const out: string[] = [];
-  const breaks = preserve ? '<w:tab\\s*/>|<w:br\\b[^>]*\\/>|<w:cr\\s*/>|<a:br\\b[^>]*>' : '<w:tab/>|<w:br/>';
-  const pattern = `<${textTag}(?:\\s[^>]*)?>([^<]*)</${textTag}>|</${paraTag}>|${breaks}`;
+  const textName = preserve ? XML_PREFIX + textTag.split(':')[1] : textTag;
+  const paraName = preserve ? XML_PREFIX + paraTag.split(':')[1] : paraTag;
+  const breaks = preserve ? `<${XML_PREFIX}tab\\s*/>|<${XML_PREFIX}(?:br|cr)\\b[^>]*>` : '<w:tab/>|<w:br/>';
+  const pattern = `<${textName}(?:\\s[^>]*)?>([^<]*)</${textName}>|</${paraName}>|${breaks}`;
   for (const [tag, value] of xml.matchAll(new RegExp(pattern, 'g'))) {
     if (value !== undefined) out.push(plain(value));
     else if (tag.startsWith('</')) out.push('\n');
-    else if (preserve) out.push(tag.startsWith('<w:tab') ? '\t' : '\n');
+    else if (preserve) out.push(/^<(?:[\w.-]+:)?tab\b/.test(tag) ? '\t' : '\n');
     else out.push(' ');
   }
   const text = out.join('');
@@ -98,19 +100,18 @@ export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
 export function officeText(bytes: Uint8Array, name: string, requireCompleteWord = false): OfficeText {
   if (/\.ppt[xm]$/i.test(name)) {
     const slidePart = /^ppt\/slides\/slide(\d+)\.xml$/;
-    const parts = unzip(bytes, (n) => slidePart.test(n) || notePart(n));
-    const slides = [...parts].filter(([n]) => slidePart.test(n))
+    const slides = [...unzip(bytes, (n) => slidePart.test(n))]
       .sort(([left], [right]) => Number(slidePart.exec(left)?.[1]) - Number(slidePart.exec(right)?.[1]))
       .map(([, part]) => textOf(part.toString('utf8'), 'a:t', 'a:p'));
-    const notes = notesFromParts(parts, textOf);
+    // Each read has the existing unzip limit, so notes do not take room away from the slide body (#1781).
+    const notes = officeNotes(bytes);
     return {
       text: slides.join('\n'), first: slides[0] ?? '', tracked: 0,
       extra: notes.map((note) => note.text).join('\n'), comments: 0, notes: notes.length,
     };
   }
   const wanted = /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/;
-  const parts = unzip(bytes, (n) => n === 'word/document.xml' || (!requireCompleteWord && n === 'word/comments.xml')
-    || wanted.test(n));
+  const parts = unzip(bytes, (n) => n === 'word/document.xml' || wanted.test(n));
   const doc = parts.get('word/document.xml');
   if (!doc) throw new Error('not a Word document');
   const xml = doc.toString('utf8');
@@ -126,7 +127,9 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
   const others = [...parts].filter(([n]) => wanted.test(n)).map(([, x]) => words(x.toString('utf8')));
   // each tracked change is one element: an insertion, a deletion, a move (from and to), a change of format, or a table cell added or taken out. Counted so, Word's count matches LibreOffice's
   const tracked = (xml.match(/<w:(?:ins|del|moveFrom|moveTo|rPrChange|pPrChange|tblPrChange|trPrChange|tcPrChange|sectPrChange|cellIns|cellDel)[\s>]/g) ?? []).length;
-  const comments = wordComments(parts.get('word/comments.xml')?.toString('utf8') ?? '', textOf);
+  const commentsPart = 'word/comments.xml';
+  const commentsXml = requireCompleteWord ? undefined : unzip(bytes, (name) => name === commentsPart).get(commentsPart);
+  const comments = commentsXml ? wordComments(commentsXml.toString('utf8'), textOf) : [];
   return {
     text: [text, ...others].join('\n'), first: text, tracked,
     extra: comments.join('\n'), comments: comments.length, notes: 0,

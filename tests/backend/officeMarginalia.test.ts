@@ -1,15 +1,21 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { officeNotes, officeText } from '../../src/backend/officeText';
 import { zipOf } from './fixtures/zipOf';
 
-it('counts each Word comment, including replies, and keeps its formatting outside the body', () => {
+vi.mock('../../src/control', async (original) => {
+  const { control } = await original<typeof import('../../src/control')>();
+  return { control: { ...control, limits: { ...control.limits, unzippedMB: 1 } } };
+});
+
+it.each(['w', 'word'])('reads Word comments and replies with the %s prefix', (prefix) => {
   const result = officeText(zipOf({
     'word/document.xml': '<w:p><w:t>Body</w:t></w:p>',
-    'word/comments.xml': '<w:comments><w:comment w:id="1"><w:p><w:t>Main &amp; first</w:t><w:tab/>' +
+    'word/comments.xml': ('<w:comments><w:comment w:id="1"><w:p>' +
+      '<w:pPr><w:tabs><w:tab w:val="left" w:pos="720"/></w:tabs></w:pPr><w:t>Main &amp; first</w:t><w:tab/>' +
       '<w:t>next</w:t><w:br/><w:t>line</w:t></w:p></w:comment>' +
       '<w:comment w:id="2"><w:p><w:t>Reply</w:t></w:p></w:comment>' +
-      '<w:comment w:id="3"><w:p><w:t>Last</w:t></w:p></w:comment></w:comments>',
+      '<w:comment w:id="3"><w:p><w:t>Last</w:t></w:p></w:comment></w:comments>').replaceAll('w:', `${prefix}:`),
   }), 'Memo.docx');
   expect(result).toMatchObject({
     text: 'Body\n', first: 'Body\n', tracked: 0, comments: 3, notes: 0,
@@ -59,4 +65,30 @@ it('labels notes by presentation order even when a hidden slide has a higher par
   expect(indexed.text).toContain('Hidden body');
   expect(indexed.extra).toBe('Hidden note');
   expect(indexed.comments).toBe(0);
+});
+
+
+it('follows PowerPoint notes when the presentation and relationship parts use alternate XML prefixes', () => {
+  const bytes = zipOf({
+    'ppt/presentation.xml': '<pres:sldIdLst><pres:sldId id="256" link:id="rId1"/></pres:sldIdLst>',
+    'ppt/_rels/presentation.xml.rels': '<pkg:Relationship Id="rId1" Target="slides/slide8.xml"/>',
+    'ppt/slides/_rels/slide8.xml.rels': '<pkg:Relationship Type="urn:office/notesSlide" ' +
+      'Target="../notesSlides/notesSlide1.xml"/>',
+    'ppt/notesSlides/notesSlide1.xml': '<pres:sp><pres:ph type="body"/>' +
+      '<draw:p><draw:pPr><draw:tabLst><draw:tab pos="360000"/></draw:tabLst></draw:pPr>' +
+      '<draw:t>Amortization adjustment</draw:t></draw:p></pres:sp>',
+  });
+  expect(officeNotes(bytes)).toEqual([{ slide: 1, text: 'Amortization adjustment' }]);
+});
+
+
+it('keeps reading slide text and notes when the two reads separately fit the unpacking limit', () => {
+  const fill = ' '.repeat(512 * 1024);
+  const bytes = zipOf({
+    'ppt/slides/slide1.xml': `<a:p><a:t>Body</a:t></a:p>${fill}`,
+    'ppt/slides/_rels/slide1.xml.rels': '<Relationship Type="urn:office/notesSlide" ' +
+      'Target="../notesSlides/notesSlide1.xml"/>',
+    'ppt/notesSlides/notesSlide1.xml': `<p:sp><p:ph type="body"/><a:p><a:t>Speaker</a:t></a:p></p:sp>${fill}`,
+  });
+  expect(officeText(bytes, 'Deck.pptx')).toMatchObject({ text: 'Body\n', extra: 'Speaker', notes: 1 });
 });
