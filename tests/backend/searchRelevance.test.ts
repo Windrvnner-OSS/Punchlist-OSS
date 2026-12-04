@@ -3,7 +3,8 @@ import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { searchArm } from './searchRelevance/arms';
 import { formatTable, summarize } from './searchRelevance/metrics';
-import { buildSearchRoom } from './searchRelevance/room';
+import { buildSearchRoom, type LabelledQuestion } from './searchRelevance/room';
+import { searchWithVariants, standInWriter } from './searchRelevance/variants';
 
 it('summarizes each class using all its questions as the denominator', () => {
   expect(summarize([
@@ -40,22 +41,40 @@ it.each([
   expect(await rankFor('ELT')).toEqual(['definition', 'expansion']);
 });
 
-async function measure(seed: number) {
-  const { docs, questions } = buildSearchRoom(seed);
-  const { rankFor } = searchArm(docs);
+async function measure(
+  questions: LabelledQuestion[],
+  docCount: number,
+  rankFor: (query: string) => Promise<string[]>,
+) {
   const rows = [];
   for (const { text, cls, docId } of questions) {
     const ranked = await rankFor(text);
     const position = ranked.indexOf(docId);
     const rank = position === -1 ? null : position + 1;
-    expect(rank === null || (Number.isInteger(rank) && rank > 0 && rank <= docs.length)).toBe(true);
+    expect(rank === null || (Number.isInteger(rank) && rank > 0 && rank <= docCount)).toBe(true);
     rows.push({ cls, rank });
   }
   return summarize(rows, control.limits.docsPerCall);
 }
 
+const standInCases = [
+  { hitRate: 1, wrongRate: 0, label: 'Ceiling' },
+  { hitRate: 0.5, wrongRate: 0, label: 'Partial coverage' },
+  { hitRate: 0.5, wrongRate: 1, label: 'Precision check (every miss writes a wrong variant)' },
+];
+const includeArmB = process.env.PUNCHLIST_RELEVANCE_ARMS?.split(',').some((arm) => arm.trim() === 'b');
+const seedTimeout = 240_000;
+
 async function report(seed: number) {
-  const table = await measure(seed);
+  const { docs, questions } = buildSearchRoom(seed);
+  const ranker = searchArm(docs).rankFor;
+  const kept = new Map<string, Promise<string[]>>();
+  /** one ranking per distinct query text, so the arms that repeat a query do not rank it again */
+  const rankFor = (query: string): Promise<string[]> => {
+    if (!kept.has(query)) kept.set(query, ranker(query));
+    return kept.get(query)!;
+  };
+  const table = await measure(questions, docs.length, rankFor);
   console.info([
     `Arm A | seed ${seed} | first page: ${control.limits.docsPerCall} documents`,
     "Question text stands in for the model's chosen search terms.",
@@ -65,7 +84,17 @@ async function report(seed: number) {
   for (const cls of ['exact', 'identifier']) {
     expect(table.find((row) => row.cls === cls)?.firstPage).toBeGreaterThanOrEqual(0.9);
   }
-  return table;
+  if (includeArmB) {
+    for (const { hitRate, wrongRate, label } of standInCases) {
+      const writer = standInWriter(questions, { hitRate, wrongRate, seed });
+      const variantTable = await measure(questions, docs.length, searchWithVariants(rankFor, writer));
+      console.info([
+        `Arm B | seed ${seed} | first page: ${control.limits.docsPerCall} documents`,
+        `${label} | stand-in writer | hit rate ${hitRate} | wrong rate on a miss ${wrongRate}`,
+        formatTable(variantTable),
+      ].join('\n'));
+    }
+  }
 }
 
 /** The report runs seed 1 by default; PUNCHLIST_RELEVANCE_SEEDS="1,2,3" runs more (about 90 seconds a seed). */
@@ -73,4 +102,4 @@ const seeds = (process.env.PUNCHLIST_RELEVANCE_SEEDS ?? '1').split(',').map(Numb
 
 it.each(seeds)('reports current search relevance for seed %i', async (seed) => {
   await report(seed);
-}, 240_000);
+}, seedTimeout * (includeArmB ? 1 + 2 * standInCases.length : 1));

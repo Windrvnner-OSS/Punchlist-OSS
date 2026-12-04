@@ -40,6 +40,12 @@ function cases(cls: LabelledQuestion['cls']) {
   return room.questions.flatMap((question, index) => question.cls === cls ? [{ question, ...targets[index] }] : []);
 }
 
+it.each(['exact', 'partial', 'paraphrase', 'library'] as const)('labels the target phrase for %s', (cls) => {
+  for (const { question, clause } of cases(cls)) {
+    expect(question.phrase).toBe(clause);
+  }
+});
+
 it('places every exact query word on its target page', () => {
   for (const { question, page, clause } of cases('exact')) {
     const words = indexWords(question.text);

@@ -7,6 +7,7 @@ export interface LabelledQuestion {
   text: string;
   cls: 'exact' | 'partial' | 'identifier' | 'library' | 'paraphrase';
   docId: string;
+  phrase?: string;
 }
 
 type PageSlot = { doc: RoomDoc; pageIndex: number };
@@ -133,7 +134,9 @@ export function buildSearchRoom(seed: number): { docs: RoomDoc[]; questions: Lab
     const { answer, query, rivalTerms } = makeClause(cls, words, index, pairs);
     append(slot, `The controlling provision is ${answer}.`);
     addRivals(rand, rivalPool, slot.doc, rivalTerms);
-    return { text: query.join(' '), cls, docId: slot.doc.id };
+    const question: LabelledQuestion = { text: query.join(' '), cls, docId: slot.doc.id };
+    if (cls !== 'identifier') question.phrase = answer;
+    return question;
   });
   return { docs, questions };
 }
