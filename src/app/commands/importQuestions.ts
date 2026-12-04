@@ -13,7 +13,7 @@ import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '.
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
-import { formKeys, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
@@ -53,39 +53,15 @@ function deletedQuestions(state: State, dealId: string) {
  * Which question each row is, by row index. Look up each row among the live questions, then the deleted ones,
  * and add the suggestions the person accepted.
  */
-// #1770: Rows that read the same match in file order, as an XLOOKUP finding one key twice does: a file's numbers are
-// not the log's. A row that is the only one of its words still prefers the question with its number.
+// #1770: The XLOOKUP of the merge (docs/decisions.md): a row's number is preferred, and rows the number does not settle
+// match in file order.
 function importMatches(
   state: State, dealId: string, rows: ImportRow[], accepted: AcceptedMatch[],
 ): Map<number, string> {
   const deleted = [...deletedQuestions(state, dealId).gone.values()].sort((first, second) => first.n - second.n);
   const pools = [dealQuestions(state, dealId), deleted];
   const known = new Set(pools.flat().map((q) => q.id));
-  const repeated = repeatedRows(rows);
-  const inOrder = matchRowsAmong(rows, (at) => repeated.has(at), pools, true);
-  const taken = new Set(inOrder.values());
-  const open = pools.map((pool) => pool.filter(({ id }) => !taken.has(id)));
-  const byNumber = matchRowsAmong(rows, (at) => !repeated.has(at), open, false);
-  return withAccepted(new Map([...inOrder, ...byNumber]), rows, accepted, known);
-}
-
-/** The rows of a file that read the same as another row of it: the same words from the same sender. */
-function repeatedRows(rows: ImportRow[]) {
-  const places = new Map<string, number[]>();
-  for (const [at, row] of rows.entries()) {
-    const reads = `${formKeys(row.text)[0]}\0${row.askedBy.trim()}`;
-    places.set(reads, [...(places.get(reads) ?? []), at]);
-  }
-  return new Set([...places.values()].filter((same) => same.length > 1).flat());
-}
-
-/** `matchQuestions` for the rows `wanted` picks, by their place in the file. */
-function matchRowsAmong(
-  rows: ImportRow[], wanted: (at: number) => boolean, pools: Question[][], ignoreNumbers: boolean,
-) {
-  const places = [...rows.keys()].filter(wanted);
-  const found = matchQuestions(places.map((at) => rows[at]), pools, undefined, { ignoreNumbers });
-  return new Map([...found].map(([index, id]) => [places[index], id]));
+  return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
 }
 
 /** What an import of no rows, or an issues list of no points, is refused with. */

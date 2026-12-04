@@ -100,8 +100,8 @@ it('keeps a legacy interrupted append without replaying it as an overwrite', asy
   expect(resultValue(await repo.get('op', id))?.envelope.data).toEqual(operation);
 });
 
-// A question asked twice by one sender, numbered differently in the file than in the log, keeps its own row.
-it('imports an unchanged file again without swapping the responses of repeated questions', async () => {
+// #1770: The number is preferred, so a row carrying a number is the question that holds it, whatever the file's order.
+it('matches a row to the question that holds its number when a sender asks the same question twice', async () => {
   const made = make();
   await made.store.boot();
   await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
@@ -110,14 +110,11 @@ it('imports an unchanged file again without swapping the responses of repeated q
     n, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
     response, respondedBy: response ? 'Target' : '', responded: '', status: '' as const,
   });
-  const rows = [row(2, 'First'), row(1, 'Second')];
-  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
-  const responses = () => dealQuestions(made.store.get(), dealId)
-    .filter(({ askedBy }) => askedBy === 'Lender').map(({ n, response }) => [n, response]);
-  const first = responses();
-  const again = resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
-  expect(again.unchanged).toBe(true);
-  expect(responses()).toEqual(first);
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [row(2, 'First'), row(1, 'Second')] }));
+  const responses = () => dealQuestions(made.store.get(), dealId).map(({ n, response }) => [n, response]);
+  expect(responses()).toEqual([[1, 'First'], [2, 'Second']]);
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [row(2, 'First'), row(1, 'Second')] }));
+  expect(responses()).toEqual([[1, 'Second'], [2, 'First']]);
 });
 
 it('keeps a typed edit of a repeated question when the unchanged file is imported again', async () => {
@@ -180,7 +177,7 @@ it('imports an unchanged file again when its first repeated row updated an exist
   expect(responses()).toEqual(first);
 });
 
-// Identical questions from one sender match in file order, like an XLOOKUP that finds the same key twice (#1770).
+// Identical questions from one sender: the number settles which is which, and file order settles the rest (#1770).
 const repeated = (n: number, response: string) => ({
   n, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
   response, respondedBy: 'Target', responded: '', status: '' as const,
@@ -191,7 +188,7 @@ async function importedPair() {
   await made.store.boot();
   await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(made.store.get().deals)[0].id;
-  const rows = [repeated(2, 'First'), repeated(1, 'Second')];
+  const rows = [repeated(1, 'First'), repeated(2, 'Second')];
   resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
   const answers = () => dealQuestions(made.store.get(), dealId).map(({ n, response }) => [n, response]);
   return { made, dealId, rows, answers };
@@ -214,4 +211,53 @@ it('brings back deleted repeated questions each with its own response', async ()
   }
   resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
   expect(answers()).toEqual(before);
+});
+
+const lenderRow = (n: number, response: string, askedBy = 'Lender') => ({ ...repeated(n, response), askedBy });
+const imported = async (rows: ReturnType<typeof lenderRow>[], then: typeof rows) => {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  return { made, dealId, then };
+};
+const answersOf = (made: ReturnType<typeof make>, dealId: string) => dealQuestions(made.store.get(), dealId)
+  .map(({ n, askedBy, response }) => [n, askedBy, response]);
+
+it('brings back the deleted twin under its own number, not the live twin', async () => {
+  const rows = [lenderRow(1, 'First'), lenderRow(2, 'Second')];
+  const { made, dealId } = await imported(rows, rows);
+  const [first] = dealQuestions(made.store.get(), dealId);
+  resultValue(await made.store.dispatch(DeleteQuestion, { dealId, questionId: first.id }));
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  expect(answersOf(made, dealId)).toEqual([[1, 'Lender', 'First'], [2, 'Lender', 'Second']]);
+});
+
+it('keeps each twin with its number when the same rows come back in the other order', async () => {
+  const rows = [lenderRow(1, 'First'), lenderRow(2, 'Second')];
+  const { made, dealId } = await imported(rows, rows);
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [...rows].reverse() }));
+  expect(answersOf(made, dealId)).toEqual([[1, 'Lender', 'First'], [2, 'Lender', 'Second']]);
+});
+
+it('keeps a row naming no sender on its own question when a later row from a sender repeats its words', async () => {
+  const rows = [lenderRow(1, 'A', 'Lender'), lenderRow(2, 'B', '')];
+  const { made, dealId } = await imported(rows, rows);
+  const more = [...rows, lenderRow(3, 'C', 'Lender')];
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: more }));
+  expect(answersOf(made, dealId)).toEqual([[1, 'Lender', 'A'], [2, '', 'B'], [3, 'Lender', 'C']]);
+});
+
+it('keeps each twin with its number in a deal of 2,000 questions', async () => {
+  const made = make();
+  const dealId = await largeDeal(made);
+  const rows = [lenderRow(1, 'First'), lenderRow(2, 'Second')];
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  const [first] = dealQuestions(made.store.get(), dealId).filter(({ askedBy }) => askedBy === 'Lender');
+  resultValue(await made.store.dispatch(DeleteQuestion, { dealId, questionId: first.id }));
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [...rows].reverse() }));
+  const twins = dealQuestions(made.store.get(), dealId).filter(({ askedBy }) => askedBy === 'Lender');
+  expect(twins.map(({ response }) => response).sort()).toEqual(['First', 'Second']);
+  expect(dealQuestions(made.store.get(), dealId)).toHaveLength(QUESTIONS + 2);
 });

@@ -103,9 +103,8 @@ function candidatesFor(index: Map<string, number[]>, cache: Map<string, Candidat
  * one never takes a question from its own sender's row; within that, the number comes first, so a renumbered question
  * keeps its row (docs/decisions.md).
  */
-const passesFor = <Q extends MatchQuestion>(senders: SenderOf<Q>[], ignoreNumbers: boolean) =>
-  [[...senders.keys()], [-1]].flatMap((tiers) => (ignoreNumbers ? [false] : [true, false])
-    .flatMap((sameNumber) => tiers.map((tier) => ({ tier, sameNumber }))));
+const passesFor = <Q extends MatchQuestion>(senders: SenderOf<Q>[]) => [[...senders.keys()], [-1]]
+  .flatMap((tiers) => [true, false].flatMap((sameNumber) => tiers.map((tier) => ({ tier, sameNumber }))));
 
 /**
  * Which question each row is, by row index: the XLOOKUP of the merge (docs/decisions.md). Rows look up questions in
@@ -115,12 +114,12 @@ const passesFor = <Q extends MatchQuestion>(senders: SenderOf<Q>[], ignoreNumber
  * and to line up a kept edit's rows (#1111).
  */
 export function matchQuestions<Q extends MatchQuestion>(
-  rows: MatchRow[], pools: Q[][], senders: SenderOf<Q>[] = OWN_SENDER, { ignoreNumbers = false } = {},
+  rows: MatchRow[], pools: Q[][], senders: SenderOf<Q>[] = OWN_SENDER,
 ): Map<number, string> {
   const questions = pools.flat();
   const matched = new Map<number, string>();
   const taken = new Set<string>();
-  for (const pass of passesFor(senders, ignoreNumbers)) {
+  for (const pass of passesFor(senders)) {
     const index = indexForPass(questions, senders, pass);
     const cache = new Map<string, Candidates>();
     for (const [idx, row] of rows.entries()) {
