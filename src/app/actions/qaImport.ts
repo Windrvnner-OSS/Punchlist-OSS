@@ -22,8 +22,8 @@ const ImportInput = ImportQuestionsInput.extend({
   rows: z.array(ImportQuestionsInput.shape.rows.element).describe('The rows of the log'),
 }).partial({ answerResponded: true, accepted: true });
 
-const previewList = z.enum(['rows', 'changes', 'suggestions']).optional()
-  .describe('The import outcomes, individual field changes, or suggested matches to read');
+const previewList = z.enum(['rows', 'changes', 'suggestions', 'unread']).optional()
+  .describe('The import outcomes, individual field changes, suggested matches, or unread values to read');
 const previewPaging = { list: previewList, page: pageField };
 const PathInput = ImportInput.omit({ rows: true }).extend({ ...QaPath, ...previewPaging }).strict();
 const PreviewInput = z.union([PathInput, ImportInput.extend(previewPaging).strict()]);
@@ -79,11 +79,12 @@ function pagedPreview(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
   const { rows, changes, suggestions, created, updated, restored, ...file } = preview;
-  const { preparedRows, skipped, badDates, unknownValues } = file;
+  const { preparedRows, skipped, badDates, unknownValues, unread = [] } = file;
   // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
   const outcomes = hosted && preparedRows ? rows.map((row, index) => ({ ...row, input: preparedRows[index] })) : rows;
   const fieldsChanged = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
-  const lists = { rows: outcomes, changes: fieldsChanged, suggestions };
+  // #1772: The dates and values a dropped file could not give are read a page at a time, as the window shows them.
+  const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread };
   const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues } : file;
   return {
     ...fields, created, updated, restored, list,

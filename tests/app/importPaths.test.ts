@@ -231,5 +231,10 @@ it('shows the rows, dates and values the file could not give in the approval of 
   if (pending.kind !== 'confirmation') throw new Error('Expected the dropped file to ask for approval');
   expect(pending.impact).toMatchObject(unread);
   expect(pending.impact).toHaveProperty('items.0.input.text', 'Provide A.');
+  const named = value(await peer.dispatch({
+    name: 'PreviewQaImport', input: { dealId, path: file, list: 'unread' },
+  }));
+  if (named.kind !== 'action') throw new Error('Expected the unread values');
+  expect(named.data).toMatchObject({ list: 'unread', items: ['Row 4 Received: 31/31/2026', 'Row 5 Priority: Urgent'] });
   peer.dispose();
 });
