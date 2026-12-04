@@ -48,15 +48,7 @@ it('offers Retry when the session retires while a mounted review awaits its rece
 });
 it('keeps a replacement dialog when a Close Settled write is already admitted', async () => {
   const { store, dealId } = await bigDeal();
-  const row = {
-    id: 'policy', text: 'Insurance policy', result: 'satisfied' as const, docs: [],
-    sources: [{ docId: 'policy-doc', doc: 'Policy.pdf', loc: 'p. 1' }],
-  };
-  store.services.ai.checklist = async () => ({ ok: true, value: [row] });
-  await store.refreshChecklist(dealId);
-  const command = store.commandNamed('CreateQuestion')!;
-  await store.dispatch(command, { dealId, text: 'Is it insured?', linkedItem: row.id });
-  const question = Object.values(store.get().questions).find(({ text }) => text === 'Is it insured?')!;
+  const question = await createSettledQuestion(store, dealId);
   store.ui({ dialog: { kind: 'closeSettled', dealId } });
   const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
   await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
@@ -83,4 +75,39 @@ it('keeps a replacement dialog when a Close Settled write is already admitted', 
   expect(store.get().ui.dialog).toBe(replacement);
   expect(uncheckedSettledPicks(store, dealId).has(question.id)).toBe(true);
   expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Undo')).toBe(true);
+});
+
+async function createSettledQuestion(store: ReturnType<typeof make>['store'], dealId: string) {
+  const row = {
+    id: 'policy', text: 'Insurance policy', result: 'satisfied' as const, docs: [],
+    sources: [{ docId: 'policy-doc', doc: 'Policy.pdf', loc: 'p. 1' }],
+  };
+  store.services.ai.checklist = async () => ({ ok: true, value: [row] });
+  await store.refreshChecklist(dealId);
+  const command = store.commandNamed('CreateQuestion')!;
+  await store.dispatch(command, { dealId, text: 'Is it insured?', linkedItem: row.id });
+  return Object.values(store.get().questions).find(({ text }) => text === 'Is it insured?')!;
+}
+
+it.each([false, true])('submits the checkbox value %s before the next paint', async (checked) => {
+  const { store, dealId } = await bigDeal();
+  const question = await createSettledQuestion(store, dealId);
+  if (checked) {
+    await store.dispatch(store.commandNamed('CreateQuestion')!, {
+      dealId, text: 'Does the policy cover this?', linkedItem: 'policy',
+    });
+    setSettledPick(store, dealId, question.id, false);
+  }
+  store.ui({ dialog: { kind: 'closeSettled', dealId } });
+  const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
+  const go = button(host, '#cs-go');
+  await vi.waitFor(() => expect(go.disabled).toBe(false));
+  const checkbox = host.querySelector<HTMLInputElement>('#cs-list input')!;
+  expect(checkbox.checked).toBe(!checked);
+  await inAct(() => {
+    checkbox.click();
+    go.click();
+  });
+  if (!checked) await vi.waitFor(() => expect(host.querySelector('#cs-count')?.textContent).toBe('0 questions'));
+  await vi.waitFor(() => expect(store.get().questions[question.id].status).toBe(checked ? 'closed' : 'open'));
 });

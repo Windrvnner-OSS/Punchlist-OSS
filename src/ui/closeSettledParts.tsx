@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
+import { closeSettledAdmission } from '../app/closeSettledAdmission';
 import type { settledPreview } from '../app/settledView';
 import type { Store } from '../app/store';
 import { submitWindowCloseSettled } from '../app/windowCloseSettledView';
@@ -20,12 +21,14 @@ export function useCloseSettledReview(store: Store, dealId: string) {
   return { ...review, retry: () => setTries((count) => count + 1) };
 }
 
-export function useCloseSettledSubmit(store: Store, receipt: string | undefined) {
+export function useCloseSettledSubmit(store: Store, dealId: string, receipt: string | undefined) {
   const locked = useRef(false);
   const [submitted, setSubmitted] = useState<ReturnType<typeof settledPreview>>();
   const [outcome, setOutcome] = useState<Awaited<ReturnType<typeof submitWindowCloseSettled>>>();
-  const submit = async (preview: ReturnType<typeof settledPreview>) => {
+  const submit = async (shown: ReturnType<typeof settledPreview>) => {
     if (locked.current || !receipt) return;
+    const preview = closeSettledAdmission(store, dealId, shown);
+    if (!preview.pickedIds.length) return;
     locked.current = true;
     setSubmitted(preview);
     setOutcome(undefined);

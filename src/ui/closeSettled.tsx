@@ -36,7 +36,7 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
   const [offered] = useState(() => settledQuestionIds(store.get(), dealId));
   const [off, setOff] = useState(() => uncheckedSettledPicks(store, dealId));
   const { receipt, error, retry } = useCloseSettledReview(store, dealId);
-  const { submitted, outcome, submit, locked } = useCloseSettledSubmit(store, receipt);
+  const { submitted, outcome, submit, locked } = useCloseSettledSubmit(store, dealId, receipt);
   const busy = submitted !== undefined;
   const fresh = receipt !== undefined;
   const failure = error ?? (fresh && !busy && !settledChecklistAvailable(s, dealId)
