@@ -74,18 +74,22 @@ async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: s
   const result = await catalog.dispatch({ name: 'RunNotice', input: { intentId } });
   if (!result.ok) return keepNoticeAfter(result) ? 'keep' : 'dismiss';
   if (result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
-  return 'dismiss';
+  return result.value.kind === 'reloadWindow' ? 'reload' : 'dismiss';
 }
 
 export function noticeActions(store: Store, catalog: WindowCatalog) {
-  const run = async (t: Notice) => {
+  const run = async (t: Notice, onReload?: () => void) => {
     const act = t.action;
     if (act?.opId) {
       void undoFromNotice(store, t, catalog);
       return;
     }
     if (act?.intentId) {
-      if (await runNoticeIntent(store, catalog, act.intentId) === 'keep') return;
+      const outcome = await runNoticeIntent(store, catalog, act.intentId);
+      if (outcome === 'keep') return;
+      await dismiss(t);
+      if (outcome === 'reload') onReload?.();
+      return;
     }
     await dismiss(t);
   };

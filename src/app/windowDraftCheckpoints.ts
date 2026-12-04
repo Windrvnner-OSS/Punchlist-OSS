@@ -4,7 +4,7 @@ import { actionParseFailure } from './action';
 import { setComposerText } from './composerDrafts';
 import { convKey } from './conversationScope';
 import {
-  fieldCheckpoints, fieldDraftInput, findingEditCheckpoints, findingEditInput, findingDraftInput,
+  checkpointField, fieldDraftInput, findingEditCheckpoints, findingEditInput, findingDraftInput,
   nameCheckpoints, nameDraftInput, newFindingCheckpoints, retainDraft,
 } from './draftCheckpointKeepers';
 import { dispatchMergeCheckpoint, type MergeCheckpointRequest } from './windowMergeCheckpoints';
@@ -33,7 +33,7 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
   const input = parsed.data;
   switch (input.kind) {
     case 'field':
-      retainDraft(fieldCheckpoints(), input.key, input.draft);
+      checkpointField(input.key, input.draft);
       break;
     case 'rename':
       retainDraft(nameCheckpoints(), input.dealId, input.draft);

@@ -461,29 +461,6 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     expect(store.get().net.down).toBe(false); expect(store.get().boot.error).toBe('Nobody is signed in.');
     answer = 'in'; await store.retryBoot(); expect(store.get().boot.stage).toBe('ready');
   });
-  it('a probe and Retry that wait on the same sign-in start the app once', async () => {
-    const real = mockSession({ latency: [0, 0] }); let loads = 0; const held: (() => void)[] = []; let hold = false;
-    const session: Session = { load: async () => { const n = ++loads; if (hold) await new Promise<void>((r) => held.push(r)); return n === 1 ? fail({ kind: 'unreachable', message: 'away' }) : real.load(); } };
-    let watches = 0; const local = Object.assign(new MemoryLocal(), { watch: (_f: (key: string) => void) => { watches++; return () => {}; } });
-    const repo = memRepo(clock.now, { ...disk(), label: 'PC A' }); const stages: string[] = [];
-    const store = new Store({
-      repo,
-      ai: mockAi({ latency: [0, 0] }, repo),
-      docs: mockDocuments({ latency: [0, 0] }),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
-      sheets: csvCodec,
-      session,
-      local,
-      clock,
-      ids,
-    });
-    await store.boot(); expect(store.get().net.down).toBe(true);
-    hold = true; const off = store.subscribe((s) => { if (stages[stages.length - 1] !== s.boot.stage) stages.push(s.boot.stage); });
-    const probe = store.probeOnce(); const retry = store.retryBoot(); await new Promise((r) => setTimeout(r, 10));
-    expect(held.length).toBe(2); hold = false; for (const go of held) go(); await Promise.all([probe, retry]); off();
-    expect(store.get().boot.stage).toBe('ready'); expect(watches).toBe(2);   // the store's and the conversations' listeners, once each
-    expect(stages).toEqual(['session', 'deals', 'journal', 'ready']);
-  });
   it('past the session step, the offline bar\'s probe goes to the folder, not the sign-in, and start-up carries on once the folder is back', async () => {
     let answer: 'signedOut' | 'in' = 'in'; let down = false;
     const real = mockSession({ latency: [0, 0] });

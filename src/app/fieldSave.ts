@@ -1,8 +1,9 @@
 import { checkpointWindowDraft } from './windowCatalog';
-import { retainDraft } from './draftCheckpointKeepers';
 import type { Store } from './store';
 import { isChangedElsewhere } from './changedElsewhere';
-import { type FieldDraft, type FieldValue, joinHandedText, unsavedFields } from './fieldDrafts';
+import {
+  type FieldDraft, type FieldValue, joinHandedText, checkpointField, trackFieldSave, unsavedFields,
+} from './fieldDrafts';
 
 type FieldCommitResult = {
   ok: boolean;
@@ -113,9 +114,10 @@ export class FieldSave {
   private keepText(text: string, durable = false) {
     if (this.keep === undefined || this.input.partial()) return;
     // After unmount the off-screen watch owns the kept revision unless a save moves its base.
-    const kept = this.gone ? unsavedFields.get(this.keep) : undefined;
-    const rev = kept?.base === this.base ? kept.rev : this.baseRev;
-    this.checkpoint(this.keep, { text, base: this.base, rev: this.view.external ? -1 : rev }, durable);
+    const kept = unsavedFields.get(this.keep);
+    const baseRev = this.gone && kept?.base === this.base ? kept.rev : this.baseRev;
+    const rev = this.view.external ? -1 : baseRev;
+    this.checkpoint(this.keep, { text, base: this.base, rev }, durable);
   }
 
   private forgetText(durable = false) {
@@ -124,7 +126,7 @@ export class FieldSave {
 
   private checkpoint(key: string, draft: FieldDraft | null, durable = false) {
     if (this.store) void checkpointWindowDraft(this.store, { kind: 'field', key, draft, durable });
-    else retainDraft(unsavedFields, key, draft);
+    else checkpointField(key, draft);
   }
 
   keepCurrent() {
@@ -235,7 +237,11 @@ export class FieldSave {
     return true;
   }
 
-  async save(text: string, commit: FieldCommit, chosen = false): Promise<FieldSaveOutcome | undefined> {
+  save(text: string, commit: FieldCommit, chosen = false): Promise<FieldSaveOutcome | undefined> {
+    return trackFieldSave(this.saveCurrent(text, commit, chosen));
+  }
+
+  private async saveCurrent(text: string, commit: FieldCommit, chosen: boolean): Promise<FieldSaveOutcome | undefined> {
     if (this.composing()) return undefined;
     this.stopTimer();
     if (!this.shouldSend(text, chosen)) return undefined;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { viewEqual } from './hostView';
 import { isFieldDraft } from './fieldDraftValue';
-import { hasTexts, keptDrafts } from './keptText';
+import { hasTexts, keptDrafts, moveKey } from './keptText';
 
 const text = z.string();
 export const fieldDraftInput = z.strictObject({ text, base: text, rev: z.number().int() });
@@ -34,3 +34,18 @@ export function retainDraft<D>(keeper: Map<string, D>, key: string, draft: D | n
   if (draft === null) keeper.delete(key);
   else if (!viewEqual(keeper.get(key), draft)) keeper.set(key, draft);
 }
+
+/** Repeated checkpoints reuse the acknowledged draft, including when the field's record was copied. */
+export function keepFieldDraft(key: string, draft: z.output<typeof fieldDraftInput>) {
+  const kept = fieldCheckpoints().get(key);
+  const rev = moveKey(key) === key ? draft.rev : -1;
+  if (kept?.text === draft.text && kept.base === draft.base && kept.rev === rev) return;
+  fieldCheckpoints().set(key, draft);
+}
+
+/** Stage or drop a field's draft; the window catalog and the field itself share this one rule. */
+export function checkpointField(key: string, draft: z.output<typeof fieldDraftInput> | null) {
+  if (draft === null) fieldCheckpoints().delete(key);
+  else keepFieldDraft(key, draft);
+}
+

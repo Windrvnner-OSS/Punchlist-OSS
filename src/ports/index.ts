@@ -6,6 +6,7 @@
  */
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { Result } from '../domain/result';
+import type { ConversationStore } from './conversations';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
@@ -13,6 +14,7 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { ModelThread } from './modelThread';
 import type { Seen, Transaction, Version } from './transactions';
+export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from './transactions';
 
@@ -488,49 +490,6 @@ export interface ChecklistDraftMaps {
   movedId: (id: string) => string;
 }
 
-/** One message of a conversation, as it is kept. An answer still waiting (`pending`) is never kept in the synced folder; the window's local store keeps it, so another window shows it waiting. */
-export interface KeptMessage {
-  id: string;
-  role: 'me' | 'ai';
-  text: string;
-  sources?: Source[];
-  state: 'done' | 'pending' | 'failed';
-  at: string;
-  attached?: { doc: string; docId: string }[];
-  /** what the chat agent did for this answer */
-  research?: Research;
-  /** the model service's conversation as this answer left it */
-  thread?: ModelThread;
-  /** the action offered under it */
-  offer?: AnswerOffer;
-}
-/**
- * An action offered as a button under an answer (#1054), once the app has checked what the model proposed
- * (app/answerOffer.ts). `page` is one of a deal's pages, as `Landing` names them.
- */
-export type AnswerOffer =
-  | { kind: 'newDeal' }
-  | { kind: 'page'; dealId: string; page: 'overview' | 'findings' | 'checklist' | 'qa' }
-  | { kind: 'unresolved'; dealId: string }
-  | { kind: 'question'; text: string };
-/**
- * A person's conversations, kept where every PC they use can read them, so a conversation started at the office carries on
- * at home. The desktop backend keeps them in the synced folder (`conversationLog.ts`). Optional: without it,
- * conversations stay in this window's `local` store only (`localConversations` in app/threads.ts). Nobody else's
- * conversations are returned. The Store reads conversations only through this port.
- */
-export interface ConversationStore {
-  /** every conversation of the person signed in, by conversation key, oldest message first */
-  load(): Promise<Result<Record<string, KeptMessage[]>>>;
-  /**
-   * Keep new or changed messages. The synced folder leaves out any still waiting.
-   * A shared-folder refusal carries `keptLocally` when the PC copy committed.
-   */
-  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
-  /** another PC added to the person's conversations; returns a function that stops listening */
-  watch?(onChange: () => void): () => void;
-}
-
 export type { FileSave, FileSystem, SavedFile } from './files';
 
 /** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
@@ -607,9 +566,9 @@ export interface SignInStatus {
  * control file (signIn.sso, signIn.apiKey); `status` says which, so the screen shows only those.
  */
 export interface AiSignIn {
-  /** whether a token or key is held on this PC that has not expired, which ways of signing in are offered, and why
-   * single sign-on stopped opening by itself when the provider kept refusing its token. `firstSetup`: this PC has never
-   * signed in, so the window shows only the sign-in page until it does (decisions: "Intelligence sign-in"). */
+  /** Methods advertised by the desktop bridge before the first status reply. */
+  methods?: Pick<SignInStatus, 'sso' | 'apiKey'>;
+  /** Current credentials, available methods and any SSO problem. First setup shows only the sign-in page. */
   status(): Promise<Result<SignInStatus>>;
   /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
   signIn(): Promise<Result<void>>;

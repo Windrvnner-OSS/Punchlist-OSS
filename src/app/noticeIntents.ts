@@ -62,12 +62,8 @@ export class NoticeIntents {
     return this.register(label, signIn, run, false);
   }
 
-  /** A startup warning may precede loading the local user. Reload belongs to the owning window. */
-  startupReload(reload: () => void) {
-    return this.register('Reload', 'local', async () => {
-      reload();
-      return ok({ kind: 'action', data: null });
-    }, true);
+  createLocal(label: string, work: () => Result<ActionOutcome>, scope: 'actor' | 'window' = 'actor') {
+    return this.register(label, 'local', async () => work(), scope === 'window');
   }
 
   private register(label: string, signIn: NoticeSignIn, run: NoticeWork, sessionBound: boolean) {

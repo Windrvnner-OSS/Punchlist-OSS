@@ -61,7 +61,7 @@ it.each(['layout', 'reword', 'sameMeaning'] as const)('publishes %s when install
   expect(Object.getOwnPropertyDescriptor(store.get().can, method)).toMatchObject({ value: true });
 });
 
-it.each(['checkAll', 'checklist'] as const)('keeps both flags current when %s is installed after boot', async (method) => {
+it.each(['checkAll', 'checklist'] as const)('keeps both flags current when %s is installed late', async (method) => {
   const { store } = make();
   const service = store.services.ai[method];
   delete store.services.ai[method];

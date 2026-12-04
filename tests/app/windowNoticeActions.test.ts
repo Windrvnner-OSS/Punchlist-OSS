@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
-import { localEditFailed } from '../../src/app/localSettings';
+import { localChangeNotice } from '../../src/app/localSettings';
 import { ok } from '../../src/domain/result';
 import { createNoticeIntent, noticeActions } from '../../src/app/undoNotice';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
@@ -10,9 +10,9 @@ test('a preference Retry carries only an intent ID and runs while signed out', a
   const { store } = make();
   await store.boot();
   vi.spyOn(store, 'readOnly').mockReturnValue('Sign in first');
-  const retry = vi.fn();
+  const retry = vi.fn(() => ok(undefined));
   const catalog = windowCatalog(store);
-  localEditFailed(store, 'Could not save preference.', { kind: 'failed', message: 'Disk full' }, retry);
+  localChangeNotice(store, 'Could not save preference.', { kind: 'failed', message: 'Disk full' }, retry);
   try {
     const notice = store.get().ui.toasts.at(-1)!;
     expect(notice.action).toEqual({ label: 'Retry', intentId: expect.any(String) });
@@ -55,12 +55,13 @@ test('a gated background action keeps its intent and metadata after signed-out r
 test('a startup Reload intent is still usable once the window has booted', async () => {
   const { store } = make();
   const reload = vi.fn();
-  store.toast('The startup settings could not be read', 'warn', { label: 'Reload', startupReload: reload }, 'stays');
+  const action = store.localNotice('Reload', () => ok({ kind: 'reloadWindow' }), 'window');
+  store.toast('The startup settings could not be read', 'warn', action, 'stays');
   const notice = store.get().ui.toasts.at(-1)!;
   const catalog = windowCatalog(store);
   try {
     await store.boot();
-    await noticeActions(store, catalog).run(notice);
+    await noticeActions(store, catalog).run(notice, reload);
     expect(reload).toHaveBeenCalledTimes(1);
   } finally {
     retireWindowCatalog(store);

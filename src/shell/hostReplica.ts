@@ -133,6 +133,7 @@ export function composeState(replica: HostReplica | undefined, windowState: Stat
     model: preferredModel(windowState.prefs, status.models, status.sessionDefaultModel),
     ops: buckets.ops as unknown as State['ops'],
     threads: buckets.threads,
+    suggested: buckets.suggested,
     ui: { ...windowState.ui, ...activity },
   };
 }

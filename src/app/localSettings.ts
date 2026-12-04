@@ -1,4 +1,3 @@
-import { noticeEffect } from './noticeIntents';
 import { z } from 'zod';
 import type { LocalStore } from '../ports';
 import { ok, type Failure, type Result } from '../domain/result';
@@ -39,11 +38,6 @@ export function prefsFrom(value: unknown) {
   return parsed.success ? parsed.data : DEFAULT_PREFS;
 }
 
-export function dismissedFrom(value: unknown): string[] {
-  const parsed = z.array(z.string()).safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
-
 export const aliveFrom = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? value as Record<string, unknown> : {};
 
@@ -75,6 +69,17 @@ export function editLocal<T>(local: LocalStore, key: string, edit: (value: unkno
   return saved.ok ? ok(next) : saved;
 }
 
-export function localEditFailed(store: Store, message: string, error: Failure, retry: () => void) {
-  store.toast(`${message} ${error.message}`, 'warn', noticeEffect(store, 'Retry', 'local', retry), 'stays');
+export function localChangeNotice(store: Store, message: string, error: Failure, save: () => Result<void>) {
+  const retry = store.localNotice('Retry', () => {
+    const result = save();
+    return result.ok ? ok({ kind: 'action', data: null }) : result;
+  });
+  store.toast(`${message} ${error.message}`, 'warn', retry, 'stays');
+}
+
+export function savePreferenceChange(store: Store, change: PrefsChange) {
+  const save = () => store.savePrefs(change);
+  const result = save();
+  if (!result.ok) localChangeNotice(store, 'Preferences couldn’t be saved.', result.error, save);
+  return result;
 }

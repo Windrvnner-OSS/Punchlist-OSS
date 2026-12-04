@@ -1,5 +1,6 @@
 import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
+import type { SuggestedEntry } from '../domain/suggested';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
 import type { FamilyLink } from '../domain/familyLink';
@@ -134,8 +135,8 @@ export interface Toast {
 
 /** What kind of deal a new deal is, picked on the New deal form: its structure, sector and technology. */
 export type DealKinds = { product?: string; sector?: string; technology?: string };
-
 export interface UiState extends HostActivity {
+  connectionNow?: number;
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
     | { name: 'chat'; dealId?: DealId; /** which conversation; none for the first one */ conv?: string } | { name: 'question'; dealId: DealId; questionId: QuestionId };
   /** index into the open conversation's document list; null = reading mode closed */
@@ -154,13 +155,8 @@ export interface UiState extends HostActivity {
   /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
    * question is opened from a suggestion under an answer, the message `answer` in this conversation */
   side: null | { kind: 'finding'; id: FindingId } | { kind: 'question'; id: QuestionId; answer: string };
-  /** suggested open questions a person said "not this one" to, as `answer message id|question id`; kept on this PC (Store.putAway) */
-  notThese: string[];
-  /** what the model said, when a person asked, about whether an answer addresses the question suggested under it, as `answer message id|question id`; for this session only */
-  verdicts: Record<string, 'asking' | 'failed' | { verdict: 'yes' | 'partly' | 'no'; why: string }>;
-  /** the open question the model proposed, once an answer finished, as one it may address: answer message id to
-   * the questions' ids and the text each was proposed for; for this session only (#1120) */
-  proposed: Record<string, { id: string; text: string }[]>;
+  /** In-progress or failed checks for this session, keyed by `answer message id|question id`. */
+  verdicts: Partial<Record<string, 'asking' | 'failed'>>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;
@@ -251,6 +247,7 @@ export interface State {
   checklistFailures: Record<string, string>;
   /** local, per user: conversation threads by scope key, and preferences */
   threads: Record<string, Message[]>;
+  suggested: Record<string, SuggestedEntry[]>;
   prefs: Prefs;
   pages: Record<string, PageState>;
   /** ids of the documents loaded in the user's store right now (read-only, from the backend) */
@@ -300,6 +297,7 @@ export const initialState = (can = capabilities()): State => ({
   progress: {},
   ...NO_CHECKLIST_READS,
   threads: {},
+  suggested: {},
   prefs: DEFAULT_PREFS,
   pages: {},
   cached: {},
@@ -314,9 +312,7 @@ export const initialState = (can = capabilities()): State => ({
     docAside: null,
     docOpens: 0,
     side: null,
-    notThese: [],
     verdicts: {},
-    proposed: {},
     ...initialHostActivity(),
     queueSearch: '',
     attachments: [],

@@ -28,10 +28,11 @@ it('keeps the last typed field and import choice when retrying a close before th
   const imports = await import('../../src/app/keptImports');
   imports.initializeKeptImports(storage.keptImports);
   await imports.keptImportsReady;
+  const { checkpointWindow } = await import('../../src/app/windowCheckpoint');
   const { guardWindowClose } = await import('../../src/shell/keptText');
   const window = new EventTarget();
   const failures = vi.fn();
-  guardWindowClose(window, fields.flushFieldDrafts, failures);
+  guardWindowClose(window, () => checkpointWindow(fields.flushFieldDrafts), failures);
   const draft = { text: '  Latest response\n  ', base: '', rev: 0 };
   fields.registerFieldExit(() => fields.unsavedFields.set('q1:response', draft));
   const key = 'qa:deal';
@@ -47,3 +48,47 @@ it('keeps the last typed field and import choice when retrying a close before th
     key, part: 'choices', value: { mode: 'merge' },
   });
 }, processTimeout);
+
+it('refuses a checkpoint when an unreadable import store holds new choices in memory', async () => {
+  vi.resetModules();
+  const imports = await import('../../src/app/keptImports');
+  const { checkpointWindow } = await import('../../src/app/windowCheckpoint');
+  const write = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  imports.initializeKeptImports({ read: async () => 'unavailable', write });
+  await imports.keptImportsReady;
+  expect(checkpointWindow(() => true)).toBe(true);
+  imports.keepImport('qa:deal', { choices: { mode: 'append' } });
+  expect(checkpointWindow(() => true)).toBe(false);
+  expect(checkpointWindow(() => true)).toBe(true);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write).toHaveBeenLastCalledWith([{ key: 'qa:deal', part: 'choices', value: { mode: 'append' } }]);
+});
+
+it('preserves the checkpoint refusal for choices made during a retained read that fails', async () => {
+  vi.resetModules();
+  const imports = await import('../../src/app/keptImports');
+  const { checkpointWindow } = await import('../../src/app/windowCheckpoint');
+  const { deferred } = await import('./hostLifecycleHarness');
+  const read = deferred<'unavailable'>();
+  imports.initializeKeptImports({ read: () => read.promise, write: vi.fn(() => false) });
+  imports.keepImport('qa:deal', { choices: { mode: 'append' } });
+  read.resolve('unavailable');
+  await imports.keptImportsReady;
+  expect(checkpointWindow(() => true)).toBe(false);
+});
+
+it('leaves checkpoint policy to the shared acknowledgment callback', async () => {
+  vi.resetModules();
+  const imports = await import('../../src/app/keptImports');
+  const { guardWindowClose } = await import('../../src/shell/keptText');
+  const write = vi.fn(() => true);
+  imports.initializeKeptImports({ read: async () => [], write });
+  await imports.keptImportsReady;
+  imports.keepImport('qa:deal', { paste: '  Latest paste\n' });
+  const window = new EventTarget();
+  const flushFields = vi.fn(() => false);
+  guardWindowClose(window, flushFields, vi.fn());
+  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
+  expect(flushFields).toHaveBeenCalledOnce();
+  expect(write).not.toHaveBeenCalled();
+});

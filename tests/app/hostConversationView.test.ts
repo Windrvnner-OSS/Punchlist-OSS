@@ -7,6 +7,7 @@ import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { fail, ok } from '../../src/domain/result';
 import type { ConversationStore, KeptMessage } from '../../src/ports';
+import { localConversations } from '../../src/app/threads';
 import { applyViewChange, createHostReplica } from '../../src/shell/hostReplica';
 import { deferred } from '../fixtures/deferred';
 import { make } from './dealKit';
@@ -31,6 +32,7 @@ it.each(['failed', 'storageFull'] as const)('echoes conversations after a %s sav
   let kept: Record<string, KeptMessage[]> = {};
   let watch = () => {};
   const conversations: ConversationStore = {
+    ...localConversations(original.services.local),
     load: async () => ok(kept),
     async save(key, messages) {
       if (kind === 'storageFull') kept = { ...kept, [key]: messages };

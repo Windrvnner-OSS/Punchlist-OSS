@@ -1,4 +1,5 @@
 import { DraftAllButton } from './draftAllButton';
+import { presentationScheduler } from '../app/presentationScheduler';
 import { windowCatalog } from '../app/windowCatalog';
 import { scopeHash } from '../app/conversations';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -147,7 +148,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   // tucked, nothing in the header can take the focus (a Tab or a click while it slides away)
   useEffect(() => { const h = document.querySelector<HTMLElement>('.headrow'); if (!h) return; h.inert = !!tuck; return () => { h.inert = false; }; }, [tuck]);
   // with a question open the panel sizes the list to the room left: it is sized again once the header has moved (--base, 260ms)
-  useEffect(() => store.after(300, () => dispatchEvent(new Event('qa:fit'))), [tuck]);
+  useEffect(() => presentationScheduler.after(300, () => dispatchEvent(new Event('qa:fit'))), [tuck]);
   // coming back, it is sized at once as well, for where the header is going (headerComing), so the page never runs past the window
   useLayoutEffect(() => { if (!tuck) dispatchEvent(new Event('qa:fit')); }, [tuck]);
   // a filter can shorten the list until it no longer scrolls, with no scroll event to say so: the header comes back
@@ -372,7 +373,6 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const hide = s.prefs.hideCols;
   const log = logOf(store, dealId);
   const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
   return (
@@ -409,11 +409,11 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
         <div class="msep" /><div class="mlbl">Show in the List</div>
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
-          const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!hide[k]}
+          const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!s.prefs.hideCols[k]}
           onChange={(e) => {
             // Take the choice before the write: a retry after a refused write runs after the box re-renders.
             const hidden = !(e.currentTarget as HTMLInputElement).checked;
-            store.setPrefs(({ hideCols }) => ({ hideCols: { ...hideCols, [k]: hidden } }));
+            void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { column: k, hidden } });
           }} /><span>{l}</span></label>)}</div>
       </div>}
     </span>

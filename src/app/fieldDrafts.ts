@@ -1,4 +1,4 @@
-import { fieldCheckpoints } from './draftCheckpointKeepers';
+import { fieldCheckpoints, keepFieldDraft } from './draftCheckpointKeepers';
 import { flushKeptDrafts } from './keptText';
 import { isFieldDraft, type FieldDraft } from './fieldDraftValue';
 import type { State } from './state';
@@ -11,6 +11,19 @@ export type ReadField = (state: State) => FieldValue | undefined;
 type Watchable = { get(): State; subscribe(fn: () => void): () => void };
 
 export const unsavedFields = fieldCheckpoints();
+
+export { checkpointField, keepFieldDraft } from './draftCheckpointKeepers';
+
+const savingFields = new Set<Promise<unknown>>();
+
+export function trackFieldSave<T>(save: Promise<T>): Promise<T> {
+  savingFields.add(save);
+  const done = () => { savingFields.delete(save); };
+  void save.then(done, done);
+  return save;
+}
+
+export const pendingFieldSaves = () => savingFields.values();
 
 const fieldExits = new Set<() => void>();
 
@@ -69,7 +82,7 @@ export function handFieldText(keep: string, text: string, record: FieldValue) {
   }
   const kept = unsavedFields.get(keep);
   const unsaved = kept && kept.text !== record.value ? kept : undefined;
-  unsavedFields.set(keep, { text: joinHandedText(unsaved?.text, text), base: unsaved?.base ?? record.value, rev: -1 });
+  keepFieldDraft(keep, { text: joinHandedText(unsaved?.text, text), base: unsaved?.base ?? record.value, rev: -1 });
 }
 
 const watching = new Map<string, () => void>();
@@ -96,7 +109,7 @@ function watchKept(keep: string, store: Watchable, read: ReadField) {
     const now = read(store.get());
     if (!now || now.value !== draft.base) {
       vouched = -1;
-      if (now && draft.rev >= 0) unsavedFields.set(keep, { ...draft, rev: -1 });
+      if (now && draft.rev >= 0) keepFieldDraft(keep, { ...draft, rev: -1 });
       return;
     }
     if (now.rev === draft.rev) {
@@ -105,7 +118,7 @@ function watchKept(keep: string, store: Watchable, read: ReadField) {
     }
     if (draft.rev >= 0 && draft.rev === vouched && now.rev === vouched + 1) {
       vouched = now.rev;
-      unsavedFields.set(keep, { ...draft, rev: now.rev });
+      keepFieldDraft(keep, { ...draft, rev: now.rev });
     }
   };
   watching.set(keep, stop);
