@@ -506,13 +506,6 @@
   {
     "file": "src/ui/issuesList.tsx",
     "kind": "list",
-    "line": "const nw = `calc(${Math.min(6, points.reduce((m, p) => Math.max(m, p.n.length), 1))}ch + .7em)`;   // the digits, and the #; a longer number is cut, and whole on hover",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/issuesList.tsx",
-    "kind": "list",
     "line": "const oneLine = (t: string, most = 78) => (t.length <= most ? t : `${t.slice(0, most).replace(/\\s+\\S*$/, '')}…`);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
