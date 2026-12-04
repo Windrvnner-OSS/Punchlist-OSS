@@ -20,9 +20,10 @@ beforeAll(() => {
     disconnect() {}
   });
 });
-afterEach(() => {
+// Unmount inside act so effect cleanups run now, not on a timer that can fire after the test environment is gone.
+afterEach(async () => {
   for (const screen of screens.splice(0)) {
-    render(null, screen);
+    await act(() => render(null, screen));
     screen.remove();
   }
 });

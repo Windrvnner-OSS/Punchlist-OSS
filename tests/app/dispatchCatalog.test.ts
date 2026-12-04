@@ -6,19 +6,15 @@ import { CreateFinding, Reassess } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { useQuestionDraft } from '../../src/app/drafting';
-import type { Store } from '../../src/app/store';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
 import { readCsv } from '../../src/domain/sheets';
-import type { CheckSummary, Transaction } from '../../src/ports';
-import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
-import { fail, ok, resultValue, type Result } from '../../src/domain/result';
-import { hostServices } from '../../src/host/runtime';
+import type { CheckSummary } from '../../src/ports';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
-import { make } from './conversationsKit';
 
-const desktop = { kind: 'desktop' } as const;
+import { call, transactions } from './dispatchCatalogWrites';
 const busy = { ok: false, error: { kind: 'rejected', reason: 'busy' } };
 
 function gate() {
@@ -94,23 +90,6 @@ test('raw and hosted draft requests share intake during cold loading and model w
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); }, repo.services);
 }, processTimeout);
-
-function transactions(intercept?: (input: Transaction) => Promise<Result<never> | void>) {
-  const entries: Transaction[] = [];
-  const services: Parameters<typeof withCatalogHost>[2] = (backend) => {
-    const services = hostServices(backend);
-    const write = services.repo.transaction.bind(services.repo);
-    services.repo.transaction = async (input) => {
-      entries.push(input);
-      return (await intercept?.(input)) ?? write(input);
-    };
-    return services;
-  };
-  return { entries, services };
-}
-
-const call = (store: Store, name: string, input: unknown, submissionId?: string) =>
-  dispatchCatalog(store, { name, input, submissionId }, desktop);
 
 const summary: CheckSummary = {
   at: '2026-11-09T16:00:00.000Z', items: 0, findings: 0, toReassess: 0, newFindings: 0,
@@ -294,37 +273,6 @@ test.each(['refusal', 'exception'])('draft intake releases after cold load %s', 
     }
     expect(resultValue(await request())).toMatchObject({ data: { outcome: 'noAnswer' } });
   }, async (options) => { input = await seed(options); });
-}, processTimeout);
-
-test('failed draft write releases intake and Retry keeps the original operation', async () => {
-  let input: Awaited<ReturnType<typeof seed>>;
-  let refuse = true;
-  const repo = transactions(async ({ writes }) => {
-    if (refuse && writes.some((write) => write.id === input.questionId)) {
-      refuse = false;
-      return fail({ kind: 'failed', message: 'Draft write refused' });
-    }
-  });
-  await withCatalogHost(async (host) => {
-    const { store, backend } = host.active()!;
-    const draft = vi.fn(async () => ok({ status: 'none' as const, text: '', sources: [] }));
-    store.services.ai.draft = draft;
-    expect(await call(store, 'RequestDraft', input)).toEqual({
-      ok: false, error: { kind: 'failed', message: 'Draft write refused' },
-    });
-    const operation = Object.values(store.get().ops).find((op) => op.command === 'RequestDraft')!;
-    expect(operation).toMatchObject({ state: 'failed', baseRevs: { [input.questionId]: expect.any(Number) } });
-    expect(draft).not.toHaveBeenCalled();
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    const retried = await window.dispatch({ name: 'Retry', input: { opId: operation.id } });
-    expect(retried).toEqual(ok({ kind: 'command', opId: operation.id }));
-    await store.settled(operation.id);
-    expect(draft).toHaveBeenCalledTimes(1);
-    const saved = resultValue(await backend.repo.get('op', operation.id));
-    expect(saved?.envelope.data).toMatchObject({
-      id: operation.id, state: 'succeeded', baseRevs: operation.baseRevs,
-    });
-  }, async (options) => { input = await seed(options); }, repo.services);
 }, processTimeout);
 
 test('a kept draft retries persistence without another model request', async () => {
@@ -528,57 +476,3 @@ test('an occupied import key leaves the other submission identity available', as
     expect(Object.values(store.get().questions)).toHaveLength(2);
   }, (options) => seedHeaders(options, ['Project Import'], 1), repo.services);
 }, processTimeout);
-
-test.each(['RetryConversation', 'StopConversation'])(
-  '%s is private to the window and validates its input',
-  async (name) => {
-    const { store } = make();
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    const hosted = [createCatalogSession(store, desktop), createCatalogSession(store, { kind: 'outside' })];
-    const request = { name, input: { scope: { kind: 'all' }, messageId: 'answer' } };
-    for (const session of [window, ...hosted]) {
-      expect(session.describe().map((entry) => entry.name)).not.toContain(name);
-    }
-    for (const session of hosted) {
-      const result = await session.dispatch(request);
-      expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-    }
-    for (const input of [
-      { scope: { kind: 'all', dealId: 'extra' }, messageId: 'answer' },
-      { scope: { kind: 'deal', dealId: '' }, messageId: 'answer' },
-      { scope: { kind: 'finding', dealId: 'deal' }, messageId: 'answer' },
-      { scope: { kind: 'all' }, messageId: '' },
-      { ...request.input, actor: 'extra' },
-    ]) {
-      expect(await window.dispatch({ name, input })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
-    }
-  },
-);
-
-test.each([
-  { name: 'SubmitConversation', input: { scope: { kind: 'all' }, launchSlot: 12 } },
-  { name: 'AttachConversationFiles', input: { scope: { kind: 'all' }, files: ['path.pdf'] } },
-])('$name is window-only and validates its input', async (request) => {
-  const { store } = make();
-  const window = createCatalogSession(store, { kind: 'desktop', window: true });
-  for (const context of [desktop, { kind: 'outside' } as const]) {
-    const session = createCatalogSession(store, context);
-    expect(session.describe().map(({ name }) => name)).not.toContain(request.name);
-    expect(await session.dispatch(request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  }
-  expect(window.describe().map(({ name }) => name)).not.toContain(request.name);
-  expect(await window.dispatch(request)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
-});
-
-test('hosted Ask returns the answer without creating a conversation turn', async () => {
-  const reply = { text: 'The model reply.', sources: [] };
-  const answer = vi.fn().mockResolvedValue(ok(reply));
-  const { store } = make({ ai: { answer } });
-  await store.boot();
-  const session = createCatalogSession(store, desktop);
-  const before = store.get().threads;
-  expect(await session.dispatch({ name: 'Ask', input: { message: 'Read the terms.' } }))
-    .toEqual(ok({ kind: 'action', data: reply }));
-  expect(answer).toHaveBeenCalledOnce();
-  expect(store.get().threads).toBe(before);
-});

@@ -92,9 +92,11 @@ function documentKey(event: KeyboardEvent, typing: boolean) {
 
 function zoomKey(event: KeyboardEvent) {
   const { key } = event;
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || !['=', '+', '-', '0'].includes(key)) return false;
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || !['=', '+', '-', '_', '0'].includes(key)) return false;
   event.preventDefault();
-  document.dispatchEvent(new CustomEvent('page-zoom', { detail: key === '0' ? 0 : key === '-' ? -1 : 1 }));
+  // #1739: Shift+Minus reports an underscore and still zooms out.
+  const step = key === '0' ? 0 : key === '-' || key === '_' ? -1 : 1;
+  document.dispatchEvent(new CustomEvent('page-zoom', { detail: step }));
   return true;
 }
 

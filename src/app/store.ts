@@ -19,7 +19,6 @@ import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
-import type { ActionOutcome } from './dispatchCatalog';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
@@ -27,15 +26,16 @@ import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import {
   discardApproved, discardCandidate, interruptedOperations, isInterrupted,
-  operationChanged, originalMissing, pendingInLiveWindow,
-  readJournalOperation, withOperationLock, writeDiscard,
+  pendingInLiveWindow, readJournalOperation, writeDiscard,
 } from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
 import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
-import { OperationRetry, retryCommand } from './operationRetry';
-import { showOperationFailure } from './operationFailure';
-import { keepsUnchangedReceipt, pendingJournal, settleUnchangedOperation } from './operationJournal';
+import { OperationRetry } from './operationRetry';
+import { operationFailureNotices } from './operationNotice';
+import {
+  keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
+} from './operationJournal';
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, schemaOfKind } from './storeRecords';
@@ -77,11 +77,11 @@ import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
-import { NoticeIntents, type NoticeWork, withdrawRemovedUndo } from './undoNotice';
+import { NoticeIntents, withdrawRemovedUndo, type NoticeWork } from './undoNotice';
 
 type Listener = (s: State) => void;
 
-type DispatchOptions = {
+export type DispatchOptions = {
   idempotencyKey?: string;
   submissionId?: string;
   quiet?: boolean;
@@ -1393,73 +1393,20 @@ export class Store {
     }
   }
 
-  private onFailure(
-    error: Failure, command: Command<any>, input: unknown, opId: string,
-    opts: DispatchOptions, baseRevs: Record<string, number>, recoveryInput = input,
-  ) {
-    showOperationFailure(this, error, command, input, opts, {
-      offline: () => this.netDown(),
-      field: FIELD_SAVES.has(command.name),
-      retryDraft: () => this.keptRetryNotice(),
-      reload: () => this.noticeIntents.create('Reload', () => this.reloadForNotice(command, input)),
-      retry: () => this.retryNotice(command, input, opId, opts.idempotencyKey, baseRevs, recoveryInput),
-    });
-  }
-
-  private async reloadForNotice(command: Command<any>, input: unknown) {
-    const reloaded = await this.reloadTargets(command.targets(this.state, input));
-    return reloaded ? ok({ kind: 'action' as const, data: null })
-      : fail({ kind: 'unreachable', message: 'Could not reload the records' });
-  }
-
   private readonly noticeIntents = new NoticeIntents(this);
 
   createNoticeIntent(label: string, run: NoticeWork) {
     return this.noticeIntents.create(label, run);
   }
 
-  runNotice(intentId: string, retry: Parameters<NoticeWork>[0], live: () => boolean) {
-    return this.noticeIntents.run(intentId, retry, live);
-  }
-
-  private retryNotice(
-    command: Command<any>, input: unknown, opId: string,
-    idempotencyKey: string | undefined, baseRevs: Record<string, number>, recoveryInput: unknown,
-  ) {
-    const actor = this.state.user?.name;
-    // #1739: The notice keeps the admitted input even if the original form changes later.
-    const savedInput = structuredClone(input);
-    const savedRecovery = structuredClone(recoveryInput);
-    const quietRefusal = () => true;
-    return this.noticeIntents.create('Retry', async (retry, live) => {
-      const read = await this.readJournalOperation(opId);
-      if (!read.ok) return read;
-      const admit = () => live() && this.state.user?.name === actor ? undefined : operationChanged(opId);
-      const stale = admit();
-      if (stale) return stale;
-      if (read.value) return retry(opId);
-      const validateFreshRetry = () => this.validateFreshNotice(opId, command.name, baseRevs, admit);
-      const options = { idempotencyKey, freshRetryId: opId, validateFreshRetry, quietRefusal, admit };
-      const result = await withOperationLock(this.rerun, opId, async () => {
-        // #1739: Even without a pending Undo row, reuse the original journal CAS.
-        const selected = command.name === Undo.name
-          ? await retryCommand(this, command.name, savedRecovery, opId, actor) : ok(command);
-        return selected.ok ? this.dispatchParsed(selected.value, savedInput, options) : selected;
-      });
-      return result.ok ? ok({ kind: 'command', ...result.value }) : result;
-    });
-  }
-
-  private async validateFreshNotice(
-    opId: string, name: string, baseRevs: Record<string, number>, admit: NonNullable<DispatchOptions['admit']>,
-  ): Promise<Result<void>> {
-    const opts = { quietRefusal: () => true };
-    const bases = await this.operationRetry.checkBases({ baseRevs }, opts, '; make the change again');
-    if (!bases.ok) return bases;
-    const latest = await this.readJournalOperation(opId);
-    if (!latest.ok) return latest;
-    return admit() ?? this.commandAdmission(name, opts) ?? (latest.value ? operationChanged(opId) : ok(undefined));
-  }
+  runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
+  private readonly onFailure = operationFailureNotices(this, {
+    intents: this.noticeIntents, locks: this.rerun,
+    checkBases: (...args) => this.operationRetry.checkBases(...args),
+    reload: (ids) => this.reloadTargets(ids), offline: () => this.netDown(),
+    field: (name) => FIELD_SAVES.has(name), retryDraft: () => this.keptRetryNotice(),
+    recoverPending: (operation, attempted) => this.recoverPending(operation, attempted),
+  });
 
   /** History for one record, loaded on demand. */
   loadAudit(recordId: string) { return this.auditHistory.load(recordId); }
@@ -1545,26 +1492,18 @@ export class Store {
     return ok({ opId, unchanged: true });
   }
 
-  /** Save one operation before its records; Retry updates that same entry with its actual revision. */
-  private async journalPending<I, In>(
-    command: Command<I, In>, input: I, opId: string, targets: string[], plan: Plan,
-    opts: ExecuteOptions, startedAt: string, previousRev: number | null,
-  ) {
-    const pending = pendingJournal({
-      command: command.name, input, opId, targets, plan, opts, startedAt, windowId: this.windowId,
-      revisionOf: (id) => this.revOf(id),
-    });
-    const { operation, baseRevs } = pending;
-    const result = await settleResult(() => this.services.repo.transaction({
-      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: previousRev }],
-    }));
-    if (!result.ok) {
-      this.onFailure(result.error, command, input, opId, opts, baseRevs, operation.input);
-      return result;
-    }
-    this.unwritten.delete(opId);
-    this.set({ ...this.state, ops: { ...this.state.ops, [opId]: operation } });
-    return ok({ operation, baseRevs, pendingRev: result.value[opId] });
+  private readonly journalPending = pendingJournalWriter(this, {
+    windowId: this.windowId, revisionOf: (id) => this.revOf(id), onFailure: this.onFailure,
+    recoverPending: (operation, attempted) => this.recoverPending(operation, attempted),
+    project: (id, operation) => {
+      this.unwritten.delete(id);
+      this.set({ ...this.state, ops: { ...this.state.ops, [id]: operation } });
+    },
+  });
+
+  private recoverPending(operation: Operation, attempted: Operation) {
+    if (!pendingAfterLostReply(operation, attempted) || this.state.ops[operation.id]?.state === 'pending') return;
+    this.set({ ...this.state, ops: { ...this.state.ops, [operation.id]: this.interruptWrite(operation) } });
   }
 
   /** Reuse the saved journal entry, checking its original bases after the target queue drains. */
