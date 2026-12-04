@@ -22,6 +22,7 @@ import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
+import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
@@ -305,9 +306,10 @@ export class Store {
     settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
-    services.ai = watchModel(services.ai, (model) => {
+    services.ai = observeServices(watchModel(services.ai, (model) => {
       if (!!this.state.net.model !== model) this.set({ ...this.state, net: { ...this.state.net, model } });
-    }, (dealCapabilities) => this.set({ ...this.state, dealCapabilities }));
+    }, (dealCapabilities) => this.set({ ...this.state, dealCapabilities })), () => this.refreshCapabilities());
+    this.services = observeServices(services, () => this.refreshCapabilities());
     this.peerReloads = new PeerReloads({
       getState: () => this.state,
       setState: (state, peer) => this.set(state, peer),
@@ -1664,7 +1666,10 @@ export class Store {
     else delete s.conflicts[l.id];
   }
 
-  boot(options: { retry?: boolean } = {}): Promise<void> { return this.startup.boot(options); }
+  boot(options: { retry?: boolean } = {}): Promise<void> {
+    this.refreshCapabilities();
+    return this.startup.boot(options);
+  }
   retryBoot(): Promise<void> { return this.startup.retryBoot(); }
 
   private finishBootJournal(recovered: State['ops'], held: string[]) {
@@ -2134,6 +2139,10 @@ export class Store {
   }
 
   // ---- connectivity -------------------------------------------------------
+  private refreshCapabilities = () => {
+    const can = projectCapabilities(this.services, this.state.can);
+    if (can !== this.state.can) this.set({ ...this.state, can });
+  };
   /**
    * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
    * is read-only (decisions: "Intelligence sign-in"). When someone signs in after the app opened signed out, the session

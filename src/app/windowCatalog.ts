@@ -7,6 +7,12 @@ import { importKey } from './keptImports';
 import { fail, ok, type Failure } from '../domain/result';
 import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
 import type { ImportRow } from '../domain/importExport';
+import type { WindowConversationRequest } from './windowConversationIntents';
+import type { ComposerSubmission } from './windowComposerSend';
+import type { ConversationFiles } from './windowConversationAttachments';
+import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
+import type { WindowDiligenceRequest } from './windowDiligenceIntents';
+import type { DraftCheckpoint, WindowDraftRequest } from './windowDraftCheckpoints';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { connectedServices } from './installCatalog';
 import type { WindowDealRead } from './actions/windowDealReads';
@@ -14,6 +20,7 @@ import type { WindowDealOperation } from './actions/windowDealOperations';
 import type { WindowRecordRequest } from './windowRecordRequests';
 import type { WindowStartupRequest } from './windowStartup';
 import type { Store } from './store';
+import { reportDraftRefusal } from './windowCheckpointOutcome';
 import { folderAdmission } from './folderReplacement';
 import { savePreferenceChange } from './localSettings';
 
@@ -34,6 +41,12 @@ export type WindowRequest =
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
+  | WindowConversationRequest
+  | WindowDiligenceRequest
+  | WindowUnresolvedRequest
+  | WindowDraftRequest
+  | { name: 'SubmitConversation'; input: ComposerSubmission }
+  | { name: 'AttachConversationFiles'; input: ConversationFiles }
   | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput };
 
 export type WindowCatalog = {
@@ -129,6 +142,13 @@ export async function submitWindowQaImport(
     return { ok: false, error: { kind: 'rejected', message }, restore: form };
   }
   return ok(undefined);
+}
+
+/** Stage the local draft in the owning session before returning to the editor. */
+export async function checkpointWindowDraft(store: Store, input: DraftCheckpoint) {
+  const outcome = await windowCatalog(store).dispatch({ name: 'CheckpointDraft', input });
+  if (input.durable && !outcome.ok) reportDraftRefusal(store, outcome.error);
+  return outcome;
 }
 
 export async function commitWindowField(

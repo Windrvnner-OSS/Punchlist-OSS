@@ -6,8 +6,9 @@ import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/comma
 import {
   answerQuestionChoices, answerText, answerWasUsed, composerScope, composerText, convKey, findingFromAnswer,
   pastConversationList, questionFromAnswer, responseToReplace, scopeHash, scopeValid,
-  sendTyped, setComposerText, useAnswer, type Scope,
+  setComposerText, useAnswer, type Scope,
 } from '../../src/app/conversations';
+import { sendTyped } from '../../src/app/windowComposerSend';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
 import { runSlashCommand, slashCommands } from '../../src/app/slashCommands';
 import { setLogQuestion, showsLogQuestion } from '../../src/app/refusedCommands';
@@ -517,3 +518,15 @@ it('offers a typed question again after the app closes mid-save, and logs it onc
   expect(texts).toHaveLength(2001);
   await next.repo.close();
 }, 30_000);
+
+it('retries a refused draft save after a send has flushed the keeper (#1739)', async () => {
+  const { store, scope, navigate } = await start();
+  const elsewhere = convKey({ kind: 'all' });
+  setComposerText(elsewhere, 'Typed in another box');
+  setComposerText(convKey(scope), 'Send this one');
+  vi.spyOn(local, 'write').mockReturnValueOnce(fail({ kind: 'storageFull', message: 'Disk full' }));
+  await sendTyped(store, scope, { navigate });
+  expect(keptComposer().get(elsewhere)).toBeUndefined();
+  await vi.waitFor(() => expect(keptComposer().get(elsewhere)).toBe('Typed in another box'));
+  expect(store.get().ui.toasts.some(({ text }) => text.includes('Disk full'))).toBe(true);
+});

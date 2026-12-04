@@ -133,7 +133,7 @@ export function selectUnresolved(
   preview: UnresolvedPreview | null,
   off: ReadonlySet<string>,
   linked: ApprovedLinks,
-): SelectedUnresolved & { linkedPoints: Set<string>; draftPoints: Set<string> } {
+): Pick<UnresolvedPreview, 'points' | 'links'> & { linkedPoints: Set<string>; draftPoints: Set<string> } {
   const links = preview?.links.filter((link) => isApprovedLink(link, linked.get(link.point.key))) ?? [];
   const linkedPoints = new Set(links.map((link) => link.point.key));
   const points = preview?.points.filter((point) => !off.has(point.key) && !linkedPoints.has(point.key)) ?? [];

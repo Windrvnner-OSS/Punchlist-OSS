@@ -7,8 +7,8 @@ import { DocName } from './docName';
 import { ReadOnlyContext } from './editField';
 import { FoldersBody, FoldersActs } from './foldersParts';
 import { versionsWord, dealHash, dealLabel, type DealKinds } from '../app/state';
-import { keepNewDeal } from '../app/newDealDraft';
 import { useNewDealDraft } from './useNewDealDraft';
+import { keepNewDeal } from '../app/newDealDraft';
 import { PickList } from './pickList';
 import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName } from '../app/commands/deals';
 import {
@@ -175,7 +175,12 @@ function useDealFormReceipts(
 export function NewDealDialog() {
   const store = useStore(); const s = useAppState();
   const nd = s.ui.newDeal!; const existing = nd.forDeal ? s.deals[nd.forDeal] : null;
-  const [path, setPath] = useState('');
+  const [path, setPathState] = useState('');
+  const typedPath = useRef(path);
+  const setPath = (next: string | ((now: string) => string)) => {
+    typedPath.current = typeof next === 'function' ? next(typedPath.current) : next;
+    setPathState(typedPath.current);
+  };
   const [pasting, setPasting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (patch: Partial<typeof nd>) => store.ui((ui) => ({ newDeal: ui.newDeal ? { ...ui.newDeal, ...patch } : null }));
@@ -245,12 +250,16 @@ export function NewDealDialog() {
   const create = async (anyway = false) => {
     if (creating() || kept.busy()) return;     // a folder still being read is part of what is being created
     if (needName) return;
-    const typedTaken = () => setPath('');
+    const typedTaken = () => {
+      if (typedPath.current === path) setPath('');
+    };
     const submit = { form: nd, typed: path, existing: existing ?? undefined, anyway, addPath, typedTaken };
     if (headerOnlyDeal({ form: nd, typed: path, existing: existing ?? undefined })) return createHeader();
     const { done, deal } = await submitDealForm(store, submit);
     if (!done) return;
-    close();
+    const current = store.get().ui.newDeal;
+    if (current?.saved) kept.settle(current.saved, current, typedPath.current);
+    store.ui({ newDeal: null });
     if (deal) location.hash = dealHash(store.get().prefs, deal.id);
   };
 

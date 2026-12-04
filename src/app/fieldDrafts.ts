@@ -1,23 +1,18 @@
-import { keptDrafts, flushKeptDrafts, moveKey } from './keptText';
-import { differsFromResponse, isFieldDraft, type FieldDraft } from './fieldDraftValue';
-import type { Question } from '../domain/model';
+import { fieldCheckpoints, keepFieldDraft } from './draftCheckpointKeepers';
+import { flushKeptDrafts } from './keptText';
+import { isFieldDraft, type FieldDraft } from './fieldDraftValue';
 import type { State } from './state';
 
 export type { FieldDraft } from './fieldDraftValue';
+export { typedResponse } from './typedResponse';
 
 export type FieldValue = { value: string; rev: number };
 export type ReadField = (state: State) => FieldValue | undefined;
 type Watchable = { get(): State; subscribe(fn: () => void): () => void };
 
-export const unsavedFields = keptDrafts('edit-field', isFieldDraft);
+export const unsavedFields = fieldCheckpoints();
 
-/** Repeated checkpoints reuse the acknowledged draft, including when the field's record was copied. */
-export function keepFieldDraft(key: string, draft: FieldDraft) {
-  const kept = unsavedFields.get(key);
-  const rev = moveKey(key) === key ? draft.rev : -1;
-  if (kept?.text === draft.text && kept.base === draft.base && kept.rev === rev) return;
-  unsavedFields.set(key, draft);
-}
+export { checkpointField, keepFieldDraft } from './draftCheckpointKeepers';
 
 const savingFields = new Set<Promise<unknown>>();
 
@@ -48,12 +43,6 @@ export const staleKept = (value: unknown) => (isFieldDraft(value) ? { ...value, 
 export const keepsUnsaved = (keep: string) => unsavedFields.has(keep);
 export const unsavedText = (keep: string) => unsavedFields.get(keep)?.text;
 export const unsavedBase = (keep: string) => unsavedFields.get(keep)?.base;
-
-/** Text typed into a question's response box that still differs from the saved response. */
-export function typedResponse(question: Question): boolean {
-  const text = unsavedText(`${question.id}:response`);
-  return differsFromResponse(question, text);
-}
 
 /** A save may have landed after the field went away. Restore just the text the record still does not hold. */
 export function restoreFieldDraft(keep: string | undefined, value: string): FieldDraft | undefined {
