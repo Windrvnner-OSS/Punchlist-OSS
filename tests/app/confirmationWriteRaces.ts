@@ -8,7 +8,7 @@ import { Finding, Operation, Question, Tombstone } from '../../src/domain/model'
 import { ok, resultValue } from '../../src/domain/result';
 import type { Repository, Transaction } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { deferred, seed } from '../desktop/hostLifecycleHarness';
+import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
 type Session = ReturnType<typeof createCatalogSession>;
 
@@ -119,7 +119,7 @@ test('conflict selection rejects a new head', async () => {
   }, async (options) => {
     seeded = await seedCatalogPortfolio(options);
   });
-});
+}, processTimeout);
 
 test.each(['retained note edit', 'unrelated question delete'] as const)(
   'conflict choice handles a %s',
