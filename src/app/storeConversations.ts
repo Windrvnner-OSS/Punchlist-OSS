@@ -194,8 +194,8 @@ export class ConversationThreads {
     const state = this.store.get();
     if (person !== state.user?.name) return fail(signedOut('Sign in to save suggestions'));
     if (result.ok || keptOnPc(result)) {
-      this.unsavedSuggestions.delete(write);
       this.retireSupersededVerdicts(write);
+      this.unsavedSuggestions.delete(write);
     } else {
       this.unsavedSuggestions.add(write);
     }
@@ -205,12 +205,19 @@ export class ConversationThreads {
     return result;
   }
 
-  /** A saved verdict replaces an earlier unsaved verdict for the same answer and question (#1739). */
-  private retireSupersededVerdicts({ key, entry }: SuggestionWrite) {
+  /**
+   * A saved verdict replaces an earlier unsaved verdict for the same answer and question (#1739). The set keeps
+   * writes in the order they first failed, so a retried write retires only the pending writes before it.
+   */
+  private retireSupersededVerdicts(saved: SuggestionWrite) {
+    const { key, entry } = saved;
     if (!entry.verdict) return;
-    for (const pending of [...this.unsavedSuggestions]) {
-      if (pending.key === key && pending.entry.verdict && sameSuggestionPair(pending.entry, entry)) {
-        this.unsavedSuggestions.delete(pending);
+    const pending = [...this.unsavedSuggestions];
+    const position = pending.indexOf(saved);
+    const older = position < 0 ? pending : pending.slice(0, position);
+    for (const write of older) {
+      if (write.key === key && write.entry.verdict && sameSuggestionPair(write.entry, entry)) {
+        this.unsavedSuggestions.delete(write);
       }
     }
   }
