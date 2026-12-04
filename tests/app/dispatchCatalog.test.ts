@@ -16,6 +16,7 @@ import { fail, ok, resultValue, type Result } from '../../src/domain/result';
 import { hostServices } from '../../src/host/runtime';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { make } from './conversationsKit';
 
 const desktop = { kind: 'desktop' } as const;
 const busy = { ok: false, error: { kind: 'rejected', reason: 'busy' } };
@@ -527,3 +528,29 @@ test('an occupied import key leaves the other submission identity available', as
     expect(Object.values(store.get().questions)).toHaveLength(2);
   }, (options) => seedHeaders(options, ['Project Import'], 1), repo.services);
 }, processTimeout);
+
+test.each(['RetryConversation', 'StopConversation'])(
+  '%s is private to the window and validates its input',
+  async (name) => {
+    const { store } = make();
+    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    const hosted = [createCatalogSession(store, desktop), createCatalogSession(store, { kind: 'outside' })];
+    const request = { name, input: { scope: { kind: 'all' }, messageId: 'answer' } };
+    for (const session of [window, ...hosted]) {
+      expect(session.describe().map((entry) => entry.name)).not.toContain(name);
+    }
+    for (const session of hosted) {
+      const result = await session.dispatch(request);
+      expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    }
+    for (const input of [
+      { scope: { kind: 'all', dealId: 'extra' }, messageId: 'answer' },
+      { scope: { kind: 'deal', dealId: '' }, messageId: 'answer' },
+      { scope: { kind: 'finding', dealId: 'deal' }, messageId: 'answer' },
+      { scope: { kind: 'all' }, messageId: '' },
+      { ...request.input, actor: 'extra' },
+    ]) {
+      expect(await window.dispatch({ name, input })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    }
+  },
+);

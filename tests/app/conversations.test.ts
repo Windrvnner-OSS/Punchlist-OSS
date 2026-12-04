@@ -13,7 +13,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import {
-  ask, retry, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
+  ask, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
 } from '../../src/app/conversations';
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
@@ -21,6 +21,7 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { deal, make } from './conversationsKit';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -397,11 +398,12 @@ describe('attachments', () => {
     await ask(store, scope, 'Do the consents cover the change of control?');
     const failed = store.get().threads[convKey(scope)].at(-1)!; expect(failed.state).toBe('failed');
     gone = [seen[0][0].docId];
-    await retry(store, scope, failed.id);
+    await windowCatalog(store).dispatch({ name: 'RetryConversation', input: { scope, messageId: failed.id } });
     expect(seen).toHaveLength(1); expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('failed');
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Couldn’t find Consent 1.pdf — attach it again');
     gone = [];
-    await Promise.all([retry(store, scope, failed.id), retry(store, scope, failed.id)]);   // pressed twice: asked once
+    const request = { name: 'RetryConversation', input: { scope, messageId: failed.id } } as const;
+    await Promise.all([windowCatalog(store).dispatch(request), windowCatalog(store).dispatch(request)]);
     expect(seen.map((x) => x.length)).toEqual([MAX_ATTACHED, MAX_ATTACHED]);
     expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('done');
   });

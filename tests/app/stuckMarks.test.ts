@@ -7,7 +7,8 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ask, askVerdict, convKey, loadPage, retry, type Scope } from '../../src/app/conversations';
+import { ask, askVerdict, convKey, loadPage, type Scope } from '../../src/app/conversations';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
@@ -73,7 +74,9 @@ describe('a chat reply', () => {
     const reply = made.store.get().threads[convKey(scope)].at(-1)!;
     expect(reply).toMatchObject({ role: 'ai', state: 'failed' });
     answer.restore();
-    await retry(made.store, scope, reply.id);
+    await windowCatalog(made.store).dispatch({
+      name: 'RetryConversation', input: { scope, messageId: reply.id },
+    });
     expect(made.store.get().threads[convKey(scope)].at(-1)).toMatchObject({ id: reply.id, state: 'done' });
   });
 

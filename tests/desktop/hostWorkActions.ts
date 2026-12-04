@@ -1,4 +1,5 @@
-import { retry, submitConversation } from '../../src/app/conversations';
+import { submitConversation } from '../../src/app/conversations';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { runDraftAll } from '../../src/app/actions/draftAll';
 import { updateQaLog } from '../../src/app/qaLog';
@@ -40,7 +41,9 @@ export function unattendedRequest({ store }: FolderRuntime, request: Request): P
       })();
     case 'retry answer': {
       const { dealId, messageId } = request[1];
-      return retry(store, { kind: 'deal', dealId }, messageId).then(() => ok(undefined));
+      return windowCatalog(store).dispatch({
+        name: 'RetryConversation', input: { scope: { kind: 'deal', dealId }, messageId },
+      });
     }
     case 'draft all':
       return store.loadDeal(request[1], { gaps: false }).then(() => runDraftAll(store, request[1]));
