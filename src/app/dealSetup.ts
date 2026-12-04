@@ -47,16 +47,16 @@ type DealFormSubmit = {
   addPath: (path: string) => Promise<boolean | undefined>;
   /** the typed path is now on the form, so its field can be cleared */
   typedTaken: () => void;
+  /** The form as it was written, for the dialog's kept draft to settle only that. */
+  onSaved?: (saved: DealForm) => void;
 };
-
-type DealFormResult = { done: boolean; deal?: Deal; saved?: DealForm };
 
 /**
  * Create, or Add and Index: add the typed path first (#36), then add the folders to the deal, or ask about a
  * likely twin, or create the deal. The form stays busy from the press until the deal is written. Done is false
  * when the form stays open (a failed read, a twin to ask about, or an error it now shows).
  */
-export async function submitDealForm(store: Store, submit: DealFormSubmit): Promise<DealFormResult> {
+export async function submitDealForm(store: Store, submit: DealFormSubmit): Promise<{ done: boolean; deal?: Deal }> {
   try {
     return await submitSteps(store, submit);
   } catch (error) {
@@ -66,7 +66,7 @@ export async function submitDealForm(store: Store, submit: DealFormSubmit): Prom
   }
 }
 
-async function submitSteps(store: Store, submit: DealFormSubmit): Promise<DealFormResult> {
+async function submitSteps(store: Store, submit: DealFormSubmit): Promise<{ done: boolean; deal?: Deal }> {
   const { form, existing, anyway } = submit;
   patchDealForm(store, { busy: true, error: '' });
   if (!(await takeTypedPath(submit))) {
@@ -89,7 +89,10 @@ async function submitSteps(store: Store, submit: DealFormSubmit): Promise<DealFo
   }
   const saved = { ...form, folders };
   const { deal, message } = await createDealFromForm(store, saved);
-  if (deal) return { done: true, deal, saved };
+  if (deal) {
+    submit.onSaved?.(saved);
+    return { done: true, deal };
+  }
   patchDealForm(store, { busy: false, error: message });
   return { done: false };
 }

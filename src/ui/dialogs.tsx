@@ -15,6 +15,7 @@ import {
   removeWaitingFolder, restoreDealFolder,
 } from '../app/dealFolders';
 import { submitDealForm } from '../app/dealSetup';
+import type { DealForm } from '../app/dealFolders';
 import { checklistListCounts } from '../app/dealCounts';
 import { TwinConfirm } from './twin';
 import type { Folder } from '../domain/model';
@@ -125,9 +126,9 @@ export function NewDealDialog() {
   const nd = s.ui.newDeal!; const existing = nd.forDeal ? s.deals[nd.forDeal] : null;
   const [path, setPathState] = useState('');
   const typedPath = useRef(path);
-  const setPath = (next: string) => {
-    typedPath.current = next;
-    setPathState(next);
+  const setPath = (next: string | ((now: string) => string)) => {
+    typedPath.current = typeof next === 'function' ? next(typedPath.current) : next;
+    setPathState(typedPath.current);
   };
   const [pasting, setPasting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -160,7 +161,7 @@ export function NewDealDialog() {
   // A path typed while the scan was running stays too: only the path that was added is cleared (#35).
   const addTyped = async () => {
     const typed = path;
-    if (await addPath(typed) && typedPath.current === typed) setPath('');
+    if (await addPath(typed)) setPath((now) => (now === typed ? '' : now));
   };
   // "paste a path" shows the path field and puts the focus in it
   const pastePath = () => {
@@ -197,8 +198,11 @@ export function NewDealDialog() {
     const typedTaken = () => {
       if (typedPath.current === path) setPath('');
     };
+    let saved: DealForm | undefined;
+    const onSaved = (form: DealForm) => { saved = form; };
     const submit = { form: nd, typed: path, existing: existing ?? undefined, anyway, addPath, typedTaken };
-    const { done, deal, saved } = await submitDealForm(store, submit);
+    Object.assign(submit, { onSaved });
+    const { done, deal } = await submitDealForm(store, submit);
     if (!done) return;
     const current = store.get().ui.newDeal;
     if (saved && current) kept.settle(saved, current, typedPath.current);
