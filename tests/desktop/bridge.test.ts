@@ -63,6 +63,20 @@ const storeOn = (services: ReturnType<typeof bridged>) => new Store({
 });
 
 describe('desktop bridge', () => {
+  it('round-trips kept suggestion facts over the conversations channel', async () => {
+    const backend = backendAt(tmp());
+    const { api } = channel({
+      repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
+      conversations: backend.conversations,
+    });
+    const available = await api.describe();
+    expect(available.conversations).toEqual(expect.arrayContaining(['saveSuggested', 'loadSuggested']));
+    const conversations = bridged(api, available).conversations!;
+    const entry = { answer: 'answer-1', question: 'question-1', text: 'Is the lease signed?', proposed: true } as const;
+    expect(await conversations.saveSuggested('deal:d1:c1', entry)).toEqual(ok(undefined));
+    expect(await conversations.loadSuggested()).toEqual(ok({ 'deal:d1:c1': [entry] }));
+  });
+
   it('runs the Store on the real backend: what is saved through the bridge is on disk for the next start', async () => {
     const root = tmp(); const b = backendAt(root);
     const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, sheets: b.sheets, session: b.session, conversations: b.conversations });

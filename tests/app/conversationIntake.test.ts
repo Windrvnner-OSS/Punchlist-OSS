@@ -23,7 +23,7 @@ it('preserves the first edit to restored composer text while its submission is b
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async () => {
       entered();
@@ -66,7 +66,7 @@ it('accepts a locally kept question and preserves composer edits made while its 
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async (_key, messages) => {
       if (messages.at(-1)?.state === 'pending') {
@@ -103,7 +103,7 @@ it('preserves composer text moved to a recovered copy while chat intake is savin
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async (_key, messages) => {
       if (messages.at(-1)?.state === 'pending') {
@@ -196,7 +196,7 @@ it('keeps an accepted question retryable when sign-in is lost during its local s
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async () => {
       entered();

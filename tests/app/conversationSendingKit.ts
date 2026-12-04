@@ -6,6 +6,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import type { Scope } from '../../src/app/conversations';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
+import { localConversations } from '../../src/app/threads';
 import { ok } from '../../src/domain/result';
 import type { ConversationStore, DocumentService } from '../../src/ports';
 import { disk, memRepo } from '../adapters/memRepo';
@@ -23,14 +24,19 @@ export const answer: Message = {
   text: `The agreement covers the contracted capacity. [1]\n\nReview {the offtake finding|${id('f', 1)}}.`,
 };
 
-export async function start(docs: Partial<DocumentService> = {}, conversations?: ConversationStore) {
+export async function start(
+  docs: Partial<DocumentService> = {},
+  messages?: Pick<ConversationStore, 'load' | 'save'>,
+) {
+  const local = new MemoryLocal();
+  const conversations = messages && { ...localConversations(local), ...messages };
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, disk());
   const asked = vi.fn(async () => ok({ text: answer.text, sources }));
   const store = new Store({
     repo, ai: { ...mockAi(opts, repo), answer: asked }, docs: { ...mockDocuments(opts), ...docs },
     fs: { pickFolders: null, pathFor: null, save: async () => ok('saved' as const) },
-    sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids, conversations,
+    sheets: csvCodec, session: mockSession(opts), local, clock, ids, conversations,
   });
   await store.boot();
   expect((await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] })).ok).toBe(true);

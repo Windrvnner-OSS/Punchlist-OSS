@@ -9,7 +9,9 @@ import type { Message } from './state';
 import { Source } from '../domain/model';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { modelThreadSchema } from '../ports/modelThread';
-import { ok } from '../domain/result';
+import { fail, ok } from '../domain/result';
+import { decodeSuggested } from '../domain/suggested';
+import { groupSuggestionPairs, suggestionPair } from '../domain/suggestionPair';
 
 /** The exchanges in thread order, including a final question whose answer has yet to appear. */
 export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {
@@ -110,6 +112,23 @@ const Kept = z.object({
   thread: Thread.optional(),
   offer: Offer.optional(),
 });
+const SUGGESTIONS_KEY = 'threadsSuggested';
+const SuggestionFacts = z.array(z.unknown().transform(decodeSuggested)).catch([])
+  .transform((facts) => facts.filter((fact) => fact !== null));
+const KeptSuggestions = z.record(z.string(), SuggestionFacts).catch({});
+
+function readLocalSuggestions(local: LocalStore) {
+  const facts = KeptSuggestions.parse(local.read(SUGGESTIONS_KEY));
+  return Object.fromEntries(Object.entries(facts).map(([key, entries]) => {
+    // The local store already has one write order, with the newest fact at the end.
+    const pairs = groupSuggestionPairs(entries, (entry) => entry);
+    return [key, pairs.map((pair) => {
+      pair.reverse();
+      return suggestionPair(pair[0], (matches) => pair.find(matches));
+    })];
+  }));
+}
+
 /**
  * Conversations kept in the window's local store, for a Store given no ConversationStore (the browser demo). A save adds
  * messages to a conversation by id and never writes the whole set back, so two windows asking in one conversation each
@@ -138,6 +157,22 @@ export function localConversations(local: LocalStore): ConversationStore {
       });
       return saved.ok ? ok(undefined) : saved;
     },
-    ...(local.watch ? { watch: (onChange: () => void) => local.watch!((key) => { if (key === 'threads') onChange(); }) } : {}),
+    async loadSuggested() {
+      return ok(readLocalSuggestions(local));
+    },
+    async saveSuggested(key, entry) {
+      const fact = decodeSuggested(entry);
+      if (!fact) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
+      const saved = editLocal(local, SUGGESTIONS_KEY, (raw) => {
+        const all = KeptSuggestions.parse(raw);
+        return { ...all, [key]: [...(all[key] ?? []), fact] };
+      });
+      return saved.ok ? ok(undefined) : saved;
+    },
+    ...(local.watch ? {
+      watch: (onChange: () => void) => local.watch!((key) => {
+        if (key === 'threads' || key === SUGGESTIONS_KEY) onChange();
+      }),
+    } : {}),
   };
 }
