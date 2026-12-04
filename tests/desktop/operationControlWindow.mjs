@@ -136,5 +136,6 @@ export async function useFolder(page, folder) {
       throw error;
     });
   await reloaded;
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return switched;
 }

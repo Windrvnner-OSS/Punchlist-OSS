@@ -8,7 +8,8 @@ import { insideGate } from '../../scripts/gate-dir.mjs';
 import { checkFolderControlHandoff, checkOperationControls, useFolder } from './operationControlWindow.mjs';
 import { checkDescribeFailure, checkFirstFolder } from './setupWindow.mjs';
 import { checkSettingsReplacement } from './folderReplacement.mjs';
-import { checkWindowClose } from './closeWindow.mjs';
+import { checkDelayedFolderRollback } from './folderRollback.mjs';
+import { checkWindowClose, openQuestionResponse, responseBox } from './closeWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -115,22 +116,6 @@ async function forceDesktopExit(app) {
     process.kill(-child.pid, 'SIGKILL');
   }
   await exited;
-}
-
-const responseBox = '.qpanel [aria-label="Response"]';
-async function openQuestionResponse(page, dealId) {
-  await page.evaluate((id) => { location.hash = '#qa-' + id; }, dealId);
-  await page.waitForFunction(
-    (id) => store.get().dealLoad[id] === 'loaded' && document.querySelector('.qapage'),
-    dealId,
-  );
-  const questionId = await page.evaluate((id) => {
-    const question = Object.values(store.get().questions).find((record) => record.dealId === id);
-    store.ui({ selectedQuestion: question.id });
-    return question.id;
-  }, dealId);
-  await page.waitForSelector(responseBox);
-  return questionId;
 }
 
 let app = await launch();
@@ -350,6 +335,8 @@ if (!await checkSettingsReplacement(app, page, { root, home, shared, dealId }, s
   if (!fileFixture) fs.chmodSync(locked, 0o700);
 }
 
+await checkDelayedFolderRollback(page, { root, shared }, say);
+
 // 5 one copy of the app per user: a second start hands over to the first and exits
 {
   // The second copy can exit while Playwright is still attaching to it; Playwright then rejects a call of its own that no
@@ -364,7 +351,8 @@ if (!await checkSettingsReplacement(app, page, { root, home, shared, dealId }, s
 await app.close();
 
 const closeCsv = path.join(root, 'Close test.csv');
-fs.writeFileSync(closeCsv, 'Number,Question,Submitted by,Other contact\n1,What consents are outstanding?,Counsel,Analyst');
+fs.writeFileSync(closeCsv, 'Number,Question,Submitted by,Other contact\n'
+  + '1,What consents are outstanding?,Counsel,Analyst');
 await checkWindowClose(started, { dealId, csv: closeCsv }, say);
 
 // 6 a connected folder that has gone (OneDrive unlinked) brings back the connect page, saying which folder, and nothing is written

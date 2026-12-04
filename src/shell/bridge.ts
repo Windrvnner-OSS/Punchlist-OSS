@@ -133,7 +133,11 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
     ...(available.sheets ? { sheets: of('sheets') as unknown as SpreadsheetCodec } : {}),
     ...(available.qaLogs ? { qaLogs: of('qaLogs') as unknown as QaLogFiles } : {}),
     ...(available.place ? { place: of('place') as unknown as SharedPlace } : {}),
-    ...(available.signin ? { signin: of('signin') as unknown as AiSignIn } : {}),
+    ...(available.signin ? {
+      signin: Object.assign(of('signin'), {
+        methods: { sso: available.signin.includes('signIn'), apiKey: available.signin.includes('paste') },
+      }) as unknown as AiSignIn,
+    } : {}),
     ...(available.conversations ? { conversations: { ...of('conversations'), watch: watch('conversations') } as unknown as ConversationStore } : {}),
   };
 }

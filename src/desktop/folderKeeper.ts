@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
+import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 
 /**
  * How long quitting waits for the backend's writes in flight (#1739). A write cut off at quit is recovered at next
@@ -76,7 +77,6 @@ export function unusable(folder: string): string | null {
 }
 
 /** why a change of folder ended without one: the backend before it had not finished writing */
-const STILL_SAVING = 'The Punchlist folder wasn’t changed: the app is still saving to the folder it had';
 /** what the system's codes mean, in the words the screen uses: no error codes or system calls on screen (design.md) */
 const REASONS: Record<string, string> = {
   EACCES: 'you don’t have permission to it',
@@ -98,7 +98,7 @@ export function plainReason(e: unknown): string {
 }
 
 /** A switch is refused if the old backend is still saving at this deadline. */
-export const CHANGE_WAIT_MS = 60_000;
+export const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
 /** A failed folder is retried at this interval while the connect page is open. */
 export const REOPEN_EVERY_MS = 30_000;
 
@@ -304,6 +304,10 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       return fail({ kind: 'failed', message: STILL_SAVING });
     }
+    return this.finishSwitch(next, before, made, wasFailed);
+  }
+
+  private async finishSwitch(next: string, before: B | null, made: string | undefined, wasFailed: typeof this.failed) {
     let candidate: B | null = null;
     try {
       if (this.closed) throw new Error('The app is closing');

@@ -145,8 +145,8 @@ async function openOldControls(page, dealId) {
   return opId;
 }
 
-async function checkHeldControls(page, opId, draft, selection, say) {
-  await selection.wait('preparing');
+async function checkHeldControls(page, opId, draft, selection, admitted, say) {
+  await page.waitForFunction(() => document.body.inert);
   await page.evaluate(() => document.querySelector('#hask').focus());
   await page.keyboard.insertText('Do not insert during replacement');
   const attempt = () => page.evaluate(async () => ({
@@ -159,7 +159,17 @@ async function checkHeldControls(page, opId, draft, selection, say) {
   say('replacement-holds-typing-and-fresh-admission-during-preparation',
     preparing.active && preparing.frozen && preparing.dispatch.error?.kind === 'failed' && preparing.draft === draft,
     JSON.stringify(preparing));
+  // A bridge round trip lets main receive any premature place.use before the journal reply is released.
+  await page.evaluate(() => window.punchlist.call('place', 'get', []));
+  say('replacement-drains-pending-journal-before-native-switch', await selection.phase() === null);
 
+  await admitted.release();
+  const queued = await page.evaluate(async () => ({
+    admitted: await window.admittedEdit, queued: await window.queuedEdit,
+  }));
+  say('replacement-refuses-queued-continuation-and-keeps-admitted-edit',
+    queued.admitted.ok && queued.queued.error?.kind === 'failed', JSON.stringify(queued));
+  await selection.wait('preparing');
   await selection.publish();
   await selection.wait('published');
   const published = await attempt();
@@ -171,12 +181,6 @@ async function checkHeldControls(page, opId, draft, selection, say) {
     return toast?.includes('Couldn’t discard') && toast?.includes('Catalog session is no longer available');
   });
   await page.getByRole('button', { name: 'Apply Choice', includeHidden: true }).evaluate((button) => button.click());
-  const queued = await page.evaluate(async () => {
-    window.finishAdmittedEdit();
-    return { admitted: await window.admittedEdit, queued: await window.queuedEdit };
-  });
-  say('replacement-refuses-queued-continuation-and-keeps-admitted-edit',
-    queued.admitted.ok && queued.queued.error?.kind === 'notFound', JSON.stringify(queued));
   const stale = await page.evaluate((id) => ({
     noticeRan: !!window.testOldNoticeRan,
     interrupted: store.get().ops[id]?.state === 'interrupted',
@@ -185,26 +189,47 @@ async function checkHeldControls(page, opId, draft, selection, say) {
     stale.interrupted && !stale.noticeRan, JSON.stringify(stale));
 }
 
-async function queueOriginalEdits(page, dealId) {
-  await page.evaluate(async (id) => {
-    const repo = store.services.repo;
-    const transact = repo.transaction.bind(repo);
-    let committed;
-    const entered = new Promise((resolve) => { committed = resolve; });
-    const finishing = new Promise((resolve) => { window.finishAdmittedEdit = resolve; });
-    repo.transaction = async (transaction) => {
-      const saved = await transact(transaction);
-      if (transaction.writes.some((write) => write.kind === 'deal' && write.id === id)) {
-        committed();
-        await finishing;
+async function holdPendingJournalReply(app, dealId) {
+  await app.evaluate(({ ipcMain }, dealId) => {
+    const channel = 'punchlist:call';
+    const original = ipcMain._invokeHandlers.get(channel);
+    const reply = new Promise((resolve) => { globalThis.releaseTestJournal = resolve; });
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, async (event, service, method, args, token) => {
+      const pending = service === 'repo' && method === 'transaction'
+        && args[0].writes?.some(({ kind, data }) =>
+          kind === 'op' && data.state === 'pending' && data.dealId === dealId);
+      const result = await original(event, service, method, args, token);
+      if (pending && result.ok) {
+        ipcMain.removeHandler(channel);
+        ipcMain.handle(channel, original);
+        globalThis.testJournalDurable = true;
+        await reply;
       }
-      return saved;
-    };
+      return result;
+    });
+  }, dealId);
+  return {
+    release: () => app.evaluate(() => globalThis.releaseTestJournal()),
+    wait: async () => {
+      const deadline = Date.now() + 15000;
+      while (!await app.evaluate(() => globalThis.testJournalDurable)) {
+        if (Date.now() >= deadline) throw new Error('The pending journal reply was never held');
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+    },
+  };
+}
+
+async function queueOriginalEdits(app, page, dealId) {
+  const admitted = await holdPendingJournalReply(app, dealId);
+  await page.evaluate((id) => {
     const edit = store.commandNamed('EditDeal');
     window.admittedEdit = store.dispatch(edit, { dealId: id, counterparty: 'Admitted before switching' });
-    await entered;
     window.queuedEdit = store.dispatch(edit, { dealId: id, counterparty: 'Queued during switching' });
   }, dealId);
+  await admitted.wait();
+  return admitted;
 }
 
 async function checkReplacementRetry(app, page, fixture, say) {
@@ -214,13 +239,14 @@ async function checkReplacementRetry(app, page, fixture, say) {
   await page.fill('#hask', draft);
   await pickReplacement(app, page, folder);
   const opId = await openOldControls(page, dealId);
-  await queueOriginalEdits(page, dealId);
+  const admitted = await queueOriginalEdits(app, page, dealId);
   const selection = await holdNativeReply(app);
   const moved = page.waitForEvent('load');
   await page.locator('#s-shared-use').evaluate((button) => button.click());
   try {
-    await checkHeldControls(page, opId, draft, selection, say);
+    await checkHeldControls(page, opId, draft, selection, admitted, say);
   } finally {
+    await admitted.release();
     await selection.publish();
     await selection.release();
   }
@@ -292,6 +318,7 @@ async function holdNativeReply(app) {
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     },
+    phase: () => app.evaluate(() => globalThis.replacementPhase),
     publish: () => app.evaluate(() => globalThis.publishTestFolder()),
     release: () => app.evaluate(() => globalThis.releaseFolderReply()),
   };

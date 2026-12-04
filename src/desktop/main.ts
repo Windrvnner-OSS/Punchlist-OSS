@@ -111,7 +111,12 @@ function installBridgeHandlers() {
   }));
   ipcMain.handle('punchlist:describe', guarded(ownWindow, (_event, id: string) => {
     if (!ownsFolder(id)) throw new Error('The window no longer owns the Punchlist folder.');
-    return bridge.describe();
+    const available = bridge.describe();
+    if (available.signin) {
+      available.signin = available.signin.filter((method) =>
+        (method !== 'signIn' || signin?.sso) && (method !== 'paste' || control.signIn.apiKey));
+    }
+    return available;
   }));
   ipcMain.handle('punchlist:call', guarded(ownWindow,
     (_event, service: string, method: string, args: unknown, id: string) => callBridge(service, method, args, id)));
@@ -222,6 +227,11 @@ function serveOn(b: Backend | null) {
   b.repo.watch(send('repo'));
   b.conversations.watch?.(send('conversations'));
   stopTrim = startTrim(b);
+  if (documentId && !documentHasBackend && documentGeneration === generation) {
+    // A Connect document must start over when its folder becomes available, including delayed rollback.
+    generation++;
+    restart();
+  }
 }
 
 /** the window starts again, on the app or on the connect page, after the answer under way has reached it */
@@ -232,10 +242,7 @@ const place = {
   async get() {
     // The connected folder was away at launch, or the backend could not start on it: it is looked at again here, as the
     // connect page asks every few seconds, and the window starts again on the app once the backend runs.
-    if (keeper.reopen() && !documentHasBackend) {
-      generation++;
-      restart();
-    }
+    keeper.reopen();
     const now = keeper.state();
     // the team's folders are looked for on each call: a shortcut a person has just added shows up when the connect page looks again
     return ok({
