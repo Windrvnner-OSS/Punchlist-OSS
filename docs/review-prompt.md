@@ -74,8 +74,8 @@ verdict, and no criteria in your own words.
 > 9. Changing or reinterpreting content handed to the app, or machinery beyond the simplest version of the stated
 >    need, even when the issue asked for it, unless a stated requirement or a recorded decision does; including
 >    an acceptance criterion that asks for more than the need did, or code that guesses (similarity scores,
->    thresholds, inferred structure, text repair, fallbacks) where an exact rule or the person's choice would do. Each such rule must cite the
->    decision that asks for it.
+>    thresholds, inferred structure, text repair, fallbacks) where an exact rule or the person's choice would do.
+>    Each such rule must cite the decision that asks for it.
 >    A requirement, issue, or acceptance criterion that does not trace to a stated requirement or a recorded
 >    decision, or that handles an input the app does not receive, is a blocker.
 >    A cap or limit that no service refusal or decision sets, on what the model reads (pages, documents, sizes, words,
