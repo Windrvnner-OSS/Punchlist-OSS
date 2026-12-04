@@ -1,8 +1,10 @@
 import type { Operation } from '../domain/model';
 import { ok, settled } from '../domain/result';
 import type { Clock, Repository } from '../ports';
-import type { Plan } from './command';
-import { journalInput, journalTargets, writeDiscard } from './operationControls';
+import type { Command, Plan } from './command';
+import { journalInput, journalTargets, readJournalOperation, writeDiscard } from './operationControls';
+import type { operationFailureNotices } from './operationNotice';
+import type { ExecuteOptions, Store } from './store';
 
 type UnchangedOperation = {
   command: string;
@@ -50,7 +52,7 @@ type PendingOperation = {
   revisionOf(id: string): number | undefined;
 };
 
-export function pendingJournal(facts: PendingOperation) {
+function pendingJournal(facts: PendingOperation) {
   const { command, input, opId, targets, plan, opts, startedAt, windowId, revisionOf } = facts;
   const opTargets = journalTargets(plan, targets);
   const baseRevs: Record<string, number> = {};
@@ -65,4 +67,40 @@ export function pendingJournal(facts: PendingOperation) {
     state: 'pending', window: windowId, startedAt, idempotencyKey: opts.idempotencyKey,
   };
   return { operation, baseRevs };
+}
+
+// #1739: Only the pending write attempted by this Store can be recovered from its missing receipt.
+export function pendingAfterLostReply(operation: Operation, attempted: Operation) {
+  return operation.state === 'pending' && operation.id === attempted.id && operation.window === attempted.window
+    && operation.startedAt === attempted.startedAt && operation.command === attempted.command;
+}
+
+type JournalRuntime = Pick<PendingOperation, 'windowId' | 'revisionOf'> & {
+  onFailure: ReturnType<typeof operationFailureNotices>;
+  project(opId: string, operation: Operation): void;
+  recoverPending(operation: Operation, attempted: Operation): void;
+};
+
+// Save one operation before its records. Retry updates that same entry with its actual revision.
+export function pendingJournalWriter(store: Store, runtime: JournalRuntime) {
+  return async function journalPending<I, In>(
+    command: Command<I, In>, input: I, opId: string, targets: string[], plan: Plan,
+    opts: ExecuteOptions, startedAt: string, previousRev: number | null,
+  ) {
+    const { operation, baseRevs } = pendingJournal({
+      ...runtime, command: command.name, input, opId, targets, plan, opts, startedAt,
+    });
+    const repo = store.services.repo;
+    const result = await settled(() => repo.transaction({
+      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: previousRev }],
+    }));
+    if (!result.ok) {
+      const read = await readJournalOperation(repo, opId);
+      if (read.ok && read.value) runtime.recoverPending(read.value.operation, operation);
+      runtime.onFailure(result.error, command, input, opId, opts, baseRevs, operation);
+      return result;
+    }
+    runtime.project(opId, operation);
+    return ok({ operation, baseRevs, pendingRev: result.value[opId] });
+  };
 }
