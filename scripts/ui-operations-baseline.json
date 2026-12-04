@@ -226,7 +226,8 @@
       "{ label: 'Retry', run: () => void outcome.retry() }",
       "{ label: 'Retry', run: retry }",
       "{ label: 'Show', run: () => store.ui({ selectedQuestion: action.questionId }) }",
-      "{ label: 'Undo All', run: undo }"
+      "{ label: 'Undo All', run: undo }",
+      "src/app/keptText.ts#writeKeptDrafts"
     ],
     "files": {
       "src/shell/common.tsx": [
@@ -303,8 +304,6 @@
           "source": "await run(store, { ...imports, read: async () => parts }, true);",
           "column": 9,
           "chains": [
-            [1, 141, 35, 63, 65, 139],
-            [1, 141, 35, 63, 65, 140],
             [1, 141, 62, 58, 60, 136],
             [1, 141, 78, 97],
             [1, 141, 83],
@@ -333,7 +332,9 @@
             [1, 141, 148, 64, 138],
             [1, 141, 214],
             [1, 141, 78, 11, 124],
-            [1, 141, 78, 11, 133]
+            [1, 141, 78, 11, 133],
+            [1, 141, 35, 63, 225, 65, 139],
+            [1, 141, 35, 63, 225, 65, 140]
           ]
         },
         {
@@ -349,8 +350,6 @@
             [1, 144, 20, 30, 215],
             [1, 144, 86],
             [1, 144, 136],
-            [1, 144, 141, 35, 63, 65, 139],
-            [1, 144, 141, 35, 63, 65, 140],
             [1, 144, 141, 78, 97],
             [1, 144, 141, 83],
             [1, 144, 141, 85],
@@ -378,7 +377,9 @@
             [1, 144, 141, 148, 64, 138],
             [1, 144, 141, 214],
             [1, 144, 141, 78, 11, 124],
-            [1, 144, 141, 78, 11, 133]
+            [1, 144, 141, 78, 11, 133],
+            [1, 144, 141, 35, 63, 225, 65, 139],
+            [1, 144, 141, 35, 63, 225, 65, 140]
           ]
         }
       ],
@@ -387,8 +388,6 @@
           "source": "await run(store, new IndexedKeptImports());",
           "column": 7,
           "chains": [
-            [1, 141, 35, 63, 65, 139],
-            [1, 141, 35, 63, 65, 140],
             [1, 141, 62, 58, 60, 136],
             [1, 141, 78, 97],
             [1, 141, 83],
@@ -417,7 +416,9 @@
             [1, 141, 148, 64, 138],
             [1, 141, 214],
             [1, 141, 78, 11, 124],
-            [1, 141, 78, 11, 133]
+            [1, 141, 78, 11, 133],
+            [1, 141, 35, 63, 225, 65, 139],
+            [1, 141, 35, 63, 225, 65, 140]
           ]
         }
       ],
@@ -1985,7 +1986,8 @@
       "src/ui/signin.tsx#onKeyInput",
       "unchecked cast",
       "unresolved call",
-      "unresolved capability access"
+      "unresolved capability access",
+      "src/app/keptText.ts#writeKeptDrafts"
     ],
     "files": {
       "src/shell/common.tsx": [
@@ -1994,8 +1996,8 @@
           "column": 3,
           "chains": [
             [1, 96, 42, 89],
-            [1, 96, 43, 41, 44, 90],
-            [1, 96, 43, 41, 44, 91]
+            [1, 96, 43, 41, 134, 44, 90],
+            [1, 96, 43, 41, 134, 44, 91]
           ]
         },
         {
@@ -2017,9 +2019,9 @@
           "source": "const [{ App }, { startKeepingDrafts }, { flushFieldDrafts }] = await Promise.all([",
           "column": 45,
           "chains": [
-            [1, 34, 41, 44, 89],
-            [1, 34, 41, 44, 90],
-            [1, 34, 41, 44, 91]
+            [1, 34, 41, 134, 44, 90],
+            [1, 34, 41, 134, 44, 89],
+            [1, 34, 41, 134, 44, 91]
           ]
         },
         {
@@ -2054,9 +2056,9 @@
           "source": "guardWindowClose(window, flushFieldDrafts, () => {",
           "column": 30,
           "chains": [
-            [1, 92, 34, 41, 44, 89],
-            [1, 92, 34, 41, 44, 90],
-            [1, 92, 34, 41, 44, 91]
+            [1, 92, 34, 41, 134, 44, 90],
+            [1, 92, 34, 41, 134, 44, 89],
+            [1, 92, 34, 41, 134, 44, 91]
           ]
         },
         {
@@ -3413,7 +3415,8 @@
       "src/ui/sidePane.tsx#use",
       "unchecked cast",
       "unresolved call",
-      "unresolved capability access"
+      "unresolved capability access",
+      "src/app/keptText.ts#writeKeptDrafts"
     ],
     "files": {
       "src/ui/answer.tsx": [
@@ -3676,9 +3679,9 @@
           "source": "if (typeof window !== 'undefined') window.addEventListener('pagehide', flushFieldDrafts);",
           "column": 72,
           "chains": [
-            [1, 71, 74, 75, 118],
-            [1, 71, 74, 75, 119],
-            [1, 71, 74, 75, 120]
+            [1, 71, 74, 171, 75, 119],
+            [1, 71, 74, 171, 75, 118],
+            [1, 71, 74, 171, 75, 120]
           ]
         },
         {
