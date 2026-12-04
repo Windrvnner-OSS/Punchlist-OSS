@@ -9,7 +9,7 @@ import { sheetPart } from '../../src/domain/sheets';
 import { nodeDocuments, docIdFor, hashBytes, walk } from '../../src/backend/documents';
 import { roomPath, ATTACHED } from '../../src/backend/roomPath';
 import {
-  holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList,
+  holdFolder, libreOfficeConverter, shortExt, pdfPages, pdfLook, readChangeList, type Converter,
 } from '../../src/backend/convert';
 import type { Folder } from '../../src/backend/logRepository';
 import { nodeFolder } from '../../src/backend/nodeFolder';
@@ -758,7 +758,7 @@ const [input, output] = fs.readFileSync(path.join(user, 'punchlist-job.txt'), 'u
 const src = fileURLToPath(input);
 fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).length + '\\n');
 if (output !== '-') fs.writeFileSync(fileURLToPath(output), 'stub PDF');
-fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 'ok 0 4');
+fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 'ok 0 4\\nConverted comment text');
 `, { mode: 0o755 });
     const deep = path.join(dir, 'vdr', '04 Redlines', 'Lender comments'); const file = put(deep, LONG, TRACKED); const profile = path.join(dir, 'lo');
     const lo = libreOfficeConverter({ soffice: fake, profile }); expect((await lo.changes!(file)).tracked).toBe(0);
@@ -776,7 +776,8 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(fs.readFileSync(seen, 'utf8').trim().split('\n').pop()!.split('\t')[0]).toBe(path.join(held, 'punchlist-in-2.docx')); fs.rmSync(path.join(held, 'punchlist-in.docx'));
     const info = {};
     await lo(file, dir, 'converted.pdf', info);
-    expect(info).toEqual({ tracked: 0, comments: 4 });
+    expect(info).toEqual({ tracked: 0, comments: 4, commentText: 'Converted comment text' });
+    expect(fs.existsSync(path.join(held, 'punchlist-done.txt'))).toBe(false);
     expect([shortExt('a.DOCX '), shortExt('.csv'), shortExt('Notes.v12 final'), shortExt('a.verylongext'), shortExt('Notes.')]).toEqual(['.docx', '.csv', '', '', '']);
   });
 
@@ -2345,4 +2346,25 @@ it('decodes comment line breaks, tabs and literal backslashes from the macro lis
   const line = ['C', 'Comment', '', '', String.raw`Review\nFirst\tSecond\\nLast`].join('\t');
   const parsed = readChangeList(`N\t0\n${line}\nP\tTerms\tTerms\n`);
   expect(parsed.passages[0].changes[0].text).toBe('Review\nFirst\tSecond\\nLast');
+});
+
+it('indexes comments from converter-only Word files without adding them to the cited pages', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  put(vdr, 'Terms.odt', 'Terms');
+  const standIn = standInConverter();
+  const convert: Converter = Object.assign(async (...args: Parameters<Converter>) => {
+    Object.assign(args[3] ?? {}, { comments: 1, commentText: 'Convertiblemargin' });
+    return standIn.convert(...args);
+  }, { id: standIn.convert.id });
+  const office = pc(root, 'office', undefined, { index: true, convert });
+  await indexAll(office, vdr);
+  const [record] = office.docs.records('d1');
+  expect(record).toMatchObject({ comments: 1, pages: 3 });
+  const index = wordIndex(office.local);
+  const score = index.score('d1', new Set(['convertiblemargin']), [{ docId: record.docId, named: new Set() }]);
+  expect(score.get(record.docId)).toBeGreaterThan(0);
+  const page = await office.docs.pageText('d1', record.docId, 'p. 1');
+  expect(page).toContain('Terms.odt');
+  expect(page).not.toContain('Convertiblemargin');
 });

@@ -711,10 +711,11 @@ export function nodeDocuments(o: DocumentsOptions) {
    * The words a document read as a PDF uses most, added to this PC's word index; undefined when its text could not be
    * read, which is not the same as having none (#1056).
    */
-  function lookWords(dealId: string, docId: string, look: { texts: string[] | undefined }) {
+  function lookWords(dealId: string, docId: string, look: { texts: string[] | undefined }, extra?: string) {
     if (look.texts === undefined) return undefined;
-    o.index?.add(dealId, docId, countPages(look.texts));
-    return topWords(look.texts.join('\n'));
+    const searchable = extra ? [...look.texts, extra] : look.texts;
+    o.index?.add(dealId, docId, countPages(searchable));
+    return topWords(searchable.join('\n'));
   }
   /**
    * A paged document read as a PDF: its pages, its words (`lookWords`), and what converting it
@@ -726,7 +727,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const look = await pdfLook(fs.readFileSync(pdf), Infinity);
       const converted = pdf !== file ? info : undefined;
-      return { pages: look.pages, words: lookWords(dealId, doc.docId, look), converted };
+      return { pages: look.pages, words: lookWords(dealId, doc.docId, look, converted?.commentText), converted };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
   const textAt = pageTextReader({

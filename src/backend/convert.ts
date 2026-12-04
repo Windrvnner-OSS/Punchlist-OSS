@@ -72,7 +72,7 @@ function looksRight(file: string): boolean {
  * tracked changes (or "-" for none), and the document's own name, which its file-name fields are set to
  * (`NameFields`). It opens the file out of sight; writes the list if asked; writes the PDF, which shows a
  * document's tracked changes as markup (a document with none is unchanged). When converting a Word file, the second
- * small file reports "ok" followed by the tracked change and comment counts.
+ * small file reports "ok" followed by the tracked change and comment counts, then comment text for search.
  *
  * The list is one line per thing, fields separated by tabs: "N" and the number of tracked changes; "C", kind, author, time
  * and words for each change or comment; and after the changes of a paragraph, "P" with the paragraph as it was and as it is.
@@ -107,7 +107,7 @@ Sub Run
     note = "ok " & had
     If Left(out, 1) <> "-" Then
       NameFields doc, shown
-      note = note & " " & CountComments(doc)
+      note = note & " " & CommentIndex(doc)
     End If
   End If
   If Left(out, 1) <> "-" And (filter = "impress_pdf_Export" Or filter = "draw_pdf_Export") Then
@@ -189,18 +189,22 @@ Sub Done(note As String, userUrl As String, sfa As Object)
   Dim t As Object
   t = createUnoService("com.sun.star.io.TextOutputStream")
   t.setOutputStream(sfa.openFileWrite(userUrl & "/punchlist-done.txt"))
+  t.setEncoding("UTF-8")
   t.writeString(note) : t.closeOutput()
   StarDesktop.terminate()
 End Sub
 
-Function CountComments(doc As Object) As Long
-  Dim fields As Object, field As Object, count As Long
+Function CommentIndex(doc As Object) As String
+  Dim fields As Object, field As Object, count As Long, text As String
   fields = doc.TextFields.createEnumeration()
   Do While fields.hasMoreElements()
     field = fields.nextElement()
-    If field.supportsService("com.sun.star.text.TextField.Annotation") Then count = count + 1
+    If field.supportsService("com.sun.star.text.TextField.Annotation") Then
+      count = count + 1
+      text = text & Chr(10) & field.Content
+    End If
   Loop
-  CountComments = count
+  CommentIndex = count & text
 End Function
 
 Sub ListChanges(doc As Object, sfa As Object, url As String)
@@ -431,6 +435,7 @@ export const editJob = (url: string, sheet: string, steps: SheetEdit[]) => [url,
 export interface ConvertInfo {
   tracked?: number;
   comments?: number;
+  commentText?: string;
 }
 
 /**
@@ -501,13 +506,14 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   // programs open (260 characters for the whole path), so it opens a copy under a short name in its own settings folder
   async function job(
     file: string, out: string | null, list: string | null, shownAs = path.basename(file),
-  ): Promise<{ had?: number; comments?: number }> {
+  ): Promise<{ had?: number; comments?: number; commentText?: string }> {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
     const done = path.join(user, 'punchlist-done.txt'); fs.rmSync(done, { force: true });
     sweep(user);                                                                                    // a copy that a run that was stopped left behind
     // the first free name: a leftover that could not be removed (still held) does not stop this run
     let copy = ''; for (let n = 1; !copy || fs.existsSync(copy); n++) copy = path.join(user, `punchlist-in${n > 1 ? `-${n}` : ''}${shortExt(file)}`);
+    let note: string;
     try {
       fs.copyFileSync(file, copy);
       const jobLines = [
@@ -516,14 +522,21 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       ];
       fs.writeFileSync(path.join(user, 'punchlist-job.txt'), jobLines.join('\n'));
       await start('macro:///Standard.Punchlist.Run');
-    } finally { try { fs.rmSync(copy, { force: true }); } catch { /* still held by a LibreOffice being stopped: cleared at the next run */ } }
-    const note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : 'failed: nothing was reported';
+      note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : 'failed: nothing was reported';
+    } finally {
+      fs.rmSync(done, { force: true });
+      try {
+        fs.rmSync(copy, { force: true });
+      } catch { /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
+    }
     if (!note.startsWith('ok')) throw new Error(note.replace(/^failed: /, '') || 'it did not finish');
-    const [, had, count] = note.split(' ');
+    const header = note.split('\n', 1)[0];
+    const [, had, count] = header.split(' ');
     const comments = Number(count);
+    const commentText = note.slice(header.length + 1);
     return {
       ...(had === undefined ? {} : { had: Number(had) }),
-      ...(comments ? { comments } : {}),
+      ...(comments ? { comments, ...(commentText ? { commentText } : {}) } : {}),
     };
   }
   const convert = (file: string, outDir: string, outName: string, info?: ConvertInfo, shownAs?: string) =>
