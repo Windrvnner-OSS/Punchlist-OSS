@@ -1,5 +1,4 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
-import { exportQaLog } from './qaLogWriteFixture';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -19,7 +18,7 @@ import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
 import { columns, files, firstWrittenLog, newCsvLog, headers, importedLog, LOG, PATH } from './qaLogFixture';
-
+import { exportQaLog } from './qaLogWriteFixture';
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 

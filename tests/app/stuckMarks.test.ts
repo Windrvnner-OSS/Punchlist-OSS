@@ -15,7 +15,7 @@ import { responseMergeView, selectResponseMerge, watchResponseMerges } from '../
 import { importKey, initializeKeptImports, keepImport, keptImportsReady } from '../../src/app/keptImports';
 import { initializeKeptText } from '../../src/app/keptText';
 import { QaImportLayout } from '../../src/app/qaImportLayout';
-import { locate, openLocate, useLocated } from '../../src/app/relink';
+import { locate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { clearQaImport, loadQaImport, submitQaImport } from '../../src/app/qaImport';
@@ -26,6 +26,7 @@ import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { largeDeal, make } from './dealKit';
+import { locating } from './locateFixture';
 import { recoveryApp, type RecoveryApp } from './recoveryKit';
 
 /** Makes `target[name]` reject, and returns the way back to the real service. */
@@ -321,18 +322,6 @@ describe('the Q&A import layout', () => {
 });
 
 describe('Locate and Use these folders', () => {
-  const folder = { path: 'D:/VDR', label: 'VDR', files: 1, size: '0.1 GB' };
-
-  async function locating() {
-    const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
-    await made.store.boot();
-    await made.store.dispatch(CreateDeal, { name: 'Locate recovery', folders: [folder] });
-    const dealId = Object.keys(made.store.get().deals)[0];
-    const place = { dealId, folder: folder.path, local: 'E:/VDR' };
-    openLocate(made.store);
-    return { ...made, place };
-  }
-
   it('Locate stops being busy with an error, and locates on the next press', async () => {
     const made = await locating();
     const docs = made.store.services.docs;

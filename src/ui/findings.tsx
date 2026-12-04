@@ -1,4 +1,4 @@
-import { windowCatalog } from '../app/windowCatalog';
+import { openFindingsDialog } from './findingsMenuActions';
 import { briefParts, scopeHash } from '../app/conversations';
 import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
@@ -132,14 +132,8 @@ function FindingsMore({ dealId, empty, restorable }: { dealId: string; empty: bo
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.fhead .fmore');
-  // focus the ⋯ button first, so closing the dialog returns there
-  const importIssues = () => {
-    wrap.current?.querySelector('button')?.focus();
-    setOpen(false);
-    void windowCatalog(store).dispatch({ name: 'OpenIssuesImport', input: { dealId } });
-  };
-  const openDialog = (kind: 'exportFindings' | 'deleted') => {
-    wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } });
+  const openDialog = (kind: 'importIssues' | 'exportFindings' | 'deleted') => {
+    openFindingsDialog(store, dealId, kind, wrap.current, () => setOpen(false));
   };
   return (
     <span class="colwrap fmore" ref={wrap}>
@@ -147,7 +141,7 @@ function FindingsMore({ dealId, empty, restorable }: { dealId: string; empty: bo
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" role="menu">
         {can.issuesList && <button type="button" class="mi" role="menuitem" id="f-import"
-          onClick={importIssues}>Import…</button>}
+          onClick={() => openDialog('importIssues')}>Import…</button>}
         <button type="button" class="mi" role="menuitem" id="f-export" disabled={empty}
           onClick={() => openDialog('exportFindings')}>Export…</button>
         <div class="msep" />
