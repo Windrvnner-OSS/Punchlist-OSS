@@ -13,6 +13,11 @@ export interface LabelledQuestion {
 type PageSlot = { doc: RoomDoc; pageIndex: number };
 type Clause = { answer: string; query: string[]; rivalTerms: string[] };
 
+/**
+ * Every size in this file (400 questions a class, 4 words a concept, 3,000 background words, 50 long documents, the
+ * rival count) is a test parameter chosen for deal scale, not a product decision. The numbers a report prints are
+ * only meaningful relative to them.
+ */
 const CLASSES = ['exact', 'partial', 'identifier', 'library', 'paraphrase'] as const;
 const QUESTION_COUNT = 400 * CLASSES.length;
 const WORDS_PER_CONCEPT = 4;
@@ -106,6 +111,9 @@ function addRivals(rand: () => number, pool: PageSlot[], target: RoomDoc, terms:
     used.add(slot.doc.id);
   }
 }
+
+/** how many distinct abbreviation pairs the library questions draw on (they repeat across the 400 questions) */
+export const libraryPairCount = (): number => libraryPairs().length;
 
 export function buildSearchRoom(seed: number): { docs: RoomDoc[]; questions: LabelledQuestion[] } {
   const rand = random(seed);

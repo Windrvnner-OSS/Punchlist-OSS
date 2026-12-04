@@ -24,6 +24,7 @@ export function standInWriter(
   };
 }
 
+/** the rank offset of reciprocal rank fusion: a test parameter, not a product decision */
 const RANK_OFFSET = 60;
 
 export function fuse(lists: string[][]): string[] {

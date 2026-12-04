@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { searchArm } from './searchRelevance/arms';
 import { formatTable, summarize } from './searchRelevance/metrics';
-import { buildSearchRoom, type LabelledQuestion } from './searchRelevance/room';
+import { buildSearchRoom, type LabelledQuestion, libraryPairCount, RIVAL_PAGES } from './searchRelevance/room';
 import { searchWithVariants, standInWriter } from './searchRelevance/variants';
 
 it('summarizes each class using all its questions as the denominator', () => {
@@ -57,6 +57,15 @@ async function measure(
   return summarize(rows, control.limits.docsPerCall);
 }
 
+const CLASS_NOTES = [
+  'exact, identifier: the question uses the passage\'s own words.',
+  'partial: ties by construction (the passage and each rival page share one of the question\'s three words).',
+  'library: an abbreviation the control file expands; the 400 questions reuse a few long forms, which long documents',
+  `  can share (${libraryPairCount()} distinct pairs), so long documents can outrank their targets.`,
+  'paraphrase: zero by construction (no word shared with the passage); a reference line, not a finding.',
+  `Every question has ${RIVAL_PAGES} rival pages elsewhere; room sizes are test parameters.`,
+].join('\n');
+
 const standInCases = [
   { hitRate: 1, wrongRate: 0, label: 'Ceiling' },
   { hitRate: 0.5, wrongRate: 0, label: 'Partial coverage' },
@@ -78,6 +87,7 @@ async function report(seed: number) {
   console.info([
     `Arm A | seed ${seed} | first page: ${control.limits.docsPerCall} documents`,
     "Question text stands in for the model's chosen search terms.",
+    CLASS_NOTES,
     formatTable(table),
   ].join('\n'));
 
@@ -99,6 +109,7 @@ async function report(seed: number) {
 
 /** The report runs seed 1 by default; PUNCHLIST_RELEVANCE_SEEDS="1,2,3" runs more (about 90 seconds a seed). */
 const seeds = (process.env.PUNCHLIST_RELEVANCE_SEEDS ?? '1').split(',').map(Number);
+if (!seeds.every(Number.isInteger)) throw new Error('PUNCHLIST_RELEVANCE_SEEDS must list whole numbers, like 1,2,3');
 
 it.each(seeds)('reports current search relevance for seed %i', async (seed) => {
   await report(seed);

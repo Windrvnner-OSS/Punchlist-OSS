@@ -64,8 +64,8 @@ The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,00
 of 1,000 documents and 12,000 pages through `AiService.rankDocuments`, and prints, for each class of question, how
 often the right document is first, within the first page of results (`limits.docsPerCall`) and found at all. It runs
 seed 1 by default and takes about 90 seconds a seed. `PUNCHLIST_RELEVANCE_SEEDS=1,2,3` runs more seeds, and
-`PUNCHLIST_RELEVANCE_ARMS=b` also compares a stand-in query-variant writer (no model is called), which takes several
-minutes.
+`PUNCHLIST_RELEVANCE_ARMS=b` also runs a stand-in query-variant writer that knows each answer (no model is called), so
+its tables are bounds, a best case and a worst case, not a model's result. It takes several minutes.
 
 The static checks scan tracked files for secrets and attribution.
 They also scan the text each branch commit adds, and its commit message, so a secret or attribution added and then
