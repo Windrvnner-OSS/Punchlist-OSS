@@ -16,6 +16,7 @@ import { DraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
+import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
@@ -164,6 +165,9 @@ const rows = (): Row[] => {
     noReadDeal(GetChecklistItem, { item: 'i' }),
     noReadDeal(ListDocuments),
     noReadDeal(GetDocument, { document: 'd' }),
+    noReadDeal(ListFamilies),
+    onDeal(ListFamilies, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ListFamilies.run(made.store, { deal: dealId }))),
     ...familyWriteRows(),
     onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),
