@@ -133,7 +133,7 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
   ['UseAsResponse', ask('answer.tsx', 'role="alertdialog"', 'its prompt')],
   ['UseAsResponse', ask('sidePane.tsx', 'role="alertdialog"', 'its prompt')],
   ['AcceptDraft', ask('qa.tsx', '· Confirm', 'Replace Your Text')],
-  ['DraftAll', ask('qa.tsx', '· confirm', 'Draft all, in its long and short labels', 2)],
+  ['DraftAll', ask('draftAllButton.tsx', '· confirm', 'Draft all, in its long and short labels', 2)],
 ];
 
 /** The confirms that guard something that is not a command, and what. */

@@ -18,6 +18,11 @@ import { memRepo } from '../adapters/memRepo';
 import * as appState from '../../src/app/state';
 import { fail, ok, type Failure } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
+import { deferred } from '../desktop/hostLifecycleHarness';
+import { initializeKeptText } from '../../src/app/keptText';
+import { windowCatalog } from '../../src/app/windowCatalog';
+
+initializeKeptText(new MemoryLocal());
 
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
@@ -370,5 +375,81 @@ describe('the window running draft all', () => {
     }
     await draftAll(store, dealId);
     expect(toastTexts(store).at(-1)).toBe('Nothing left to draft');
+  });
+});
+
+describe('local catalog diligence controls', () => {
+  it('stops only the owning deal claim synchronously and waits for its workers to drain', async () => {
+    const release = deferred<void>();
+    const asked: string[] = [];
+    const store = make(async (input) => {
+      asked.push(input.questionId);
+      await release.promise;
+      return standIn(input);
+    });
+    const dealId = await largeDeal(store, 9);
+    const window = windowCatalog(store);
+    const stop = { name: 'StopDraftAll', input: { dealId } } as const;
+    const run = DraftAll.run(store, { dealId });
+    try {
+      await vi.waitFor(() => expect(asked).toHaveLength(4));
+      const other = make();
+      expect(await windowCatalog(other).dispatch(stop)).toMatchObject({ ok: false });
+      const stopping = window.dispatch(stop);
+      expect(store.get().activity.batch?.stopping).toBe(true);
+      expect(await stopping).toMatchObject({ ok: true });
+      expect(await window.dispatch(stop)).toMatchObject({ ok: false });
+      expect(await DraftAll.run(store, { dealId })).toMatchObject({ ok: false });
+    } finally {
+      release.resolve();
+      await run;
+    }
+    expect(asked).toHaveLength(4);
+    expect(await DraftAll.run(store, { dealId })).toMatchObject({ ok: true });
+    expect(new Set(asked)).toEqual(new Set(Object.keys(store.get().questions)));
+  });
+
+  it('requires the local confirmation, pauses at sign-out and protects text held before debounce', async () => {
+    const release = deferred<void>();
+    const waiting = deferred<void>();
+    const signedBackIn = deferred<void>();
+    const asked: string[] = [];
+    const store = make(async (input) => {
+      asked.push(input.questionId);
+      await release.promise;
+      return standIn(input);
+    });
+    const dealId = await largeDeal(store, 9);
+    const input = { name: 'ConfirmDraftAll', input: { dealId } } as const;
+    const window = windowCatalog(store);
+    expect(await window.dispatch(input)).toMatchObject({ ok: false });
+    const { unsavedFields } = await import('../../src/app/fieldDrafts');
+    const target = questionAt(store, dealId, 9);
+    const key = `${target.id}:response`;
+    const readOnly = vi.spyOn(store, 'readOnly').mockReturnValue(null);
+    vi.spyOn(store, 'wait').mockImplementation(() => {
+      waiting.resolve();
+      return signedBackIn.promise;
+    });
+    store.ui({ route: { name: 'qa', dealId }, confirmDraftAll: true });
+    const run = window.dispatch(input);
+    try {
+      await vi.waitFor(() => expect(asked).toHaveLength(4));
+      readOnly.mockReturnValue('Sign in');
+      release.resolve();
+      await Promise.race([waiting.promise, run]);
+      expect(asked).toHaveLength(4);
+      unsavedFields.set(key, { text: 'Typed locally', base: target.response, rev: target.rev });
+      readOnly.mockReturnValue(null);
+      signedBackIn.resolve();
+      expect(await run).toMatchObject({ ok: true });
+      expect(store.get().questions[target.id]).toEqual(target);
+      expect(new Set(asked)).toEqual(new Set(Object.keys(store.get().questions).filter((id) => id !== target.id)));
+    } finally {
+      release.resolve();
+      signedBackIn.resolve();
+      await run;
+      unsavedFields.delete(key);
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { DraftAllButton } from './draftAllButton';
 import { scopeHash } from '../app/conversations';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
@@ -26,7 +27,7 @@ import { createdRecord } from '../app/createdRecord';
 import { EditDeal } from '../app/commands/deals';
 import { DiscardDraft } from '../app/commands/drafts';
 import {
-  canRequestDraft, draftAll, draftReplacesResponse, requestDraft, stopDraftAll, typingIn, useQuestionDraft,
+  canRequestDraft, draftReplacesResponse, requestDraft, typingIn, useQuestionDraft,
 } from '../app/drafting';
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
@@ -903,21 +904,6 @@ function usePanelFit<T extends HTMLElement>(key: string) {
     fit(); addEventListener('resize', fit); addEventListener('qa:fit', fit); return () => { removeEventListener('resize', fit); removeEventListener('qa:fit', fit); };   // qa:fit: the header row tucked away or came back
   });
   return ref;
-}
-
-function DraftAllButton({ dealId, eligible }: { dealId: string; eligible: number }) {
-  const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
-  const b = s.ui.batch;
-  // every state in the same wrapper, so the button stays the same element and keeps the focus as its state changes
-  // each state has a short label for a narrow window, so the controls stay on one row at 1024px with four-digit counts;
-  // its name for a screen reader is the full sentence whatever the window
-  if (b && b.dealId === dealId) return <span class="needs"><button class="btn sm pri" type="button" id="qa-draftall" aria-label={`Drafting ${b.done} of ${b.total}, ${b.stopping ? 'stopping' : 'stop'}`} onClick={() => stopDraftAll(store, dealId)}><span class="long">Drafting {b.done} of {b.total} · {b.stopping ? 'Stopping' : 'Stop'}</span><span class="short">{b.stopping ? 'Stopping' : `${b.done}/${b.total} · Stop`}</span></button></span>;
-  if (s.ui.confirmDraftAll) return <span class="needs"><button class="btn sm pri" type="button" id="qa-draftall" aria-label={`Draft ${eligible} question${eligible === 1 ? '' : 's'}, confirm`} onBlur={() => store.ui({ confirmDraftAll: false })} onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); store.ui({ confirmDraftAll: false }); } }} onClick={() => { store.ui({ confirmDraftAll: false }); void draftAll(store, dealId, typedResponse); }}><span class="long">Draft {eligible} question{eligible === 1 ? '' : 's'} · confirm</span><span class="short">Draft {eligible} · confirm</span></button></span>;
-  // off, it says why: on hover (the wrapper takes the pointer from the disabled button) and to a screen reader, as Create does in the new-deal dialog
-  const why = ro ?? (!eligible ? 'Nothing left to draft' : null);
-  return <span class="needs" title={why ?? undefined}><button class="btn sm pri" type="button" id="qa-draftall"
-    disabled={!!why} aria-description={why ?? undefined} onClick={() => store.ui({ confirmDraftAll: true })}><span
-    class="long">Draft All Open</span><span class="short">Draft All</span></button></span>;
 }
 
 /**
