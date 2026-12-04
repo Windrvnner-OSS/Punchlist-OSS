@@ -47,8 +47,6 @@ type DealFormSubmit = {
   addPath: (path: string) => Promise<boolean | undefined>;
   /** the typed path is now on the form, so its field can be cleared */
   typedTaken: () => void;
-  /** The form as it was written, for the dialog's kept draft to settle only that. */
-  onSaved?: (saved: DealForm) => void;
 };
 
 /**
@@ -90,7 +88,8 @@ async function submitSteps(store: Store, submit: DealFormSubmit): Promise<{ done
   const saved = { ...form, folders };
   const { deal, message } = await createDealFromForm(store, saved);
   if (deal) {
-    submit.onSaved?.(saved);
+    // The dialog's kept draft settles only the form the deal was made from.
+    patchDealForm(store, { saved });
     return { done: true, deal };
   }
   patchDealForm(store, { busy: false, error: message });

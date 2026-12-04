@@ -15,7 +15,6 @@ import {
   removeWaitingFolder, restoreDealFolder,
 } from '../app/dealFolders';
 import { submitDealForm } from '../app/dealSetup';
-import type { DealForm } from '../app/dealFolders';
 import { checklistListCounts } from '../app/dealCounts';
 import { TwinConfirm } from './twin';
 import type { Folder } from '../domain/model';
@@ -198,14 +197,11 @@ export function NewDealDialog() {
     const typedTaken = () => {
       if (typedPath.current === path) setPath('');
     };
-    let saved: DealForm | undefined;
-    const onSaved = (form: DealForm) => { saved = form; };
     const submit = { form: nd, typed: path, existing: existing ?? undefined, anyway, addPath, typedTaken };
-    Object.assign(submit, { onSaved });
     const { done, deal } = await submitDealForm(store, submit);
     if (!done) return;
     const current = store.get().ui.newDeal;
-    if (saved && current) kept.settle(saved, current, typedPath.current);
+    if (current?.saved) kept.settle(current.saved, current, typedPath.current);
     store.ui({ newDeal: null });
     if (deal) location.hash = dealHash(store.get().prefs, deal.id);
   };

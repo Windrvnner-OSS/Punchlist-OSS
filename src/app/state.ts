@@ -166,7 +166,7 @@ export interface UiState extends HostActivity {
   /** `changed` and `versions`: only the questions changed in the Q&A log, or in two versions (shown while there are any) */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed' | 'versions'; workstream: string; text: string };
   toasts: Toast[];
-  newDeal: null | { name: string; folders: { path: string; label: string; files: number; size: string }[]; error: string; busy: boolean; forDeal?: DealId; kinds?: DealKinds; counterparty?: string; /** a likely duplicate the form is asking about */ twin?: import('./dupes').TwinFound };
+  newDeal: null | { name: string; folders: { path: string; label: string; files: number; size: string }[]; error: string; busy: boolean; forDeal?: DealId; kinds?: DealKinds; counterparty?: string; /** a likely duplicate the form is asking about */ twin?: import('./dupes').TwinFound; /** the form as the deal was made from it */ saved?: { name: string; counterparty?: string; kinds?: DealKinds; folders: { path: string; label: string; files: number; size: string }[] } };
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
   deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; seen?: Seen; reading?: true };
