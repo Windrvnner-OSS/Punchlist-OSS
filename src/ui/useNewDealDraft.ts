@@ -19,7 +19,9 @@ export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions
     void checkpointWindowDraft(store, { kind: 'newDeal', draft });
   };
   const [waiting, setWaiting] = useState<string[]>([]);
-  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting));
+  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting, (latest) => {
+    void checkpointWindowDraft(store, { kind: 'newDeal', draft: latest, durable: true });
+  }));
   useLayoutEffect(() => {
     const left = draft.open(nd);
     if (left) {

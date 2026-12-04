@@ -11,7 +11,7 @@ import {
 import { createDealFromForm, findDealTwin, openDeleteDeal } from '../../src/app/dealSetup';
 import { matchingDealKinds } from '../../src/app/dupes';
 import { locate, openLocate } from '../../src/app/relink';
-import { initializeKeptText, readKeptDraft } from '../../src/app/keptText';
+import { flushKeptDrafts, initializeKeptText, readKeptDraft } from '../../src/app/keptText';
 import { fail, ok, type Result } from '../../src/domain/result';
 import { KEPT_TEXT_KEY } from '../../src/ports';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
@@ -121,6 +121,7 @@ describe('folder actions run without a window', () => {
     expect(keptNewDeal()).toMatchObject({
       name: 'Lucérne', path: 'D:/Transactions/Still typing', folders: [debt, permits], reading: [],
     });
+    expect(flushKeptDrafts()).toBe(true);
     expect(readKeptDraft(local.read(KEPT_TEXT_KEY), 'new-deal', 'new')).toEqual(keptNewDeal());
   });
 

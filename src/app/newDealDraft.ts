@@ -109,7 +109,11 @@ export class NewDealDraftSession {
   private queued: string[] = [];
   private live = true;
 
-  constructor(private keeps: boolean, private show: (waiting: string[]) => void) {}
+  /** `late` keeps a folder whose read ended after its form closed; the window passes its admitted checkpoint. */
+  constructor(
+    private keeps: boolean, private show: (waiting: string[]) => void,
+    readonly late: (draft: KeptNewDeal) => void = keepNewDeal,
+  ) {}
 
   open(form: DraftFields) {
     if (!this.keeps) return null;

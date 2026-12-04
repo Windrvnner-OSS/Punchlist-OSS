@@ -8,7 +8,6 @@ import type { NewDealDraftSession } from './newDealDraft';
 import type { State, UiState } from './state';
 import type { Store } from './store';
 import { settled } from './settled';
-import { checkpointWindowDraft } from './windowCatalog';
 
 export type DealForm = NonNullable<UiState['newDeal']>;
 export function removeWaitingFolder(folders: DealForm['folders'], index: number) {
@@ -100,9 +99,7 @@ export async function readDealFolder(
   draft.started(path);
   const result = await settled(() => store.services.docs.scanFolder(path));
   const folder = result.ok ? { path, label: guessLabel(path), ...result.value } : null;
-  const apply = draft.finished(path, folder, (latest) => {
-    void checkpointWindowDraft(store, { kind: 'newDeal', draft: latest, durable: true });
-  });
+  const apply = draft.finished(path, folder, draft.late);
   if (!apply) return false;
   if (!folder) {
     patchDealForm(store, { error: `Couldn’t read ${path}` });
