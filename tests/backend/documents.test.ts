@@ -338,10 +338,13 @@ describe('documents on real folders', () => {
     expect(p.log).toEqual(['Indexed 5 files']); expect(a.done).toEqual(['d1']);
     const recs = a.docs.records('d1'); const by = (n: string) => a.docs.records('d1').find((r) => r.name === n)!;
     expect(recs.map((r) => r.name).sort()).toEqual(['Credit Agreement.pdf', 'Energy Yield Report.pdf', 'Model v12.xlsx', 'Notes.docx', 'Shareholders Agreement.pdf']);
+    const { birthtimeMs, mtimeMs } = fs.statSync(path.join(vdr, '01 Legal/Credit Agreement.pdf'));
     expect(by('Credit Agreement.pdf')).toEqual({
       docId: idOf(FA), hash: hashBytes(FA), name: 'Credit Agreement.pdf', folder: vdr,
       rel: '01 Legal/Credit Agreement.pdf', size: FA.length, pages: 3,
-      words: ['agreement', 'credit', '1', '2', '3'], seen: expect.any(String),
+      words: ['agreement', 'credit', '1', '2', '3'],
+      times: { office: { ...(birthtimeMs ? { created: birthtimeMs } : {}), modified: mtimeMs } },
+      properties: expect.objectContaining({ PDFFormatVersion: '1.4' }),
     });
     expect([by('Energy Yield Report.pdf').pages, by('Notes.docx').pages, by('Model v12.xlsx').pages]).toEqual([2, undefined, undefined]);   // a spreadsheet has cells, not pages; a Word file has none until it is first converted
     expect(by('Notes.docx').words).toEqual(['note', 'three', 'two']);
