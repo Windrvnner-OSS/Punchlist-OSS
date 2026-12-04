@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { initializeKeptText, readKeptDraft } from '../../src/app/keptText';
+import { flushKeptDrafts, initializeKeptText, readKeptDraft } from '../../src/app/keptText';
 import { NewDealDraftSession, keptNewDeal } from '../../src/app/newDealDraft';
 import type { Store } from '../../src/app/store';
 import { checkpointWindowDraft, windowCatalog } from '../../src/app/windowCatalog';
@@ -31,12 +31,15 @@ it('admits standalone draft snapshots only in the owning window', async () => {
     await expect(cli.dispatch({ name: 'CheckpointDraft', input })).resolves.toMatchObject({ ok: false });
     expect(saved(map, key)).toBeUndefined();
     const checkpoint = checkpointWindowDraft(store, input);
-    expect(saved(map, key)).toEqual(value);
     await expect(checkpoint).resolves.toMatchObject({ ok: true });
+    // The keeper saves after its short delay and on close; flushing stands in for either.
+    expect(flushKeptDrafts()).toBe(true);
+    expect(saved(map, key)).toEqual(value);
   }
   await expect(windowCatalog(store).dispatch({
     name: 'CheckpointDraft', input: { kind: 'rename', dealId, draft: null },
   })).resolves.toMatchObject({ ok: true });
+  expect(flushKeptDrafts()).toBe(true);
   expect(saved('deal-name', dealId)).toBeUndefined();
 });
 
@@ -48,13 +51,17 @@ it('keeps the newest snapshot in memory after a local storage refusal and persis
     checkpointWindowDraft(store, { kind: 'newDeal', draft });
   const initial = { ...submitted, path: '', reading: [] };
   await expect(checkpoint(initial)).resolves.toMatchObject({ ok: true });
+  expect(flushKeptDrafts()).toBe(true);
   const write = vi.spyOn(local, 'write').mockReturnValueOnce(fail({ kind: 'storageFull', message: 'Disk full' }));
   session.settle(submitted, latest, 'D:\\Room', checkpoint);
   expect(keptNewDeal()).toMatchObject({ ...latest, path: 'D:\\Room' });
+  expect(flushKeptDrafts()).toBe(false);
   expect(saved('new-deal', 'new')).toEqual(initial);
   await expect(checkpoint(keptNewDeal())).resolves.toMatchObject({ ok: true });
+  expect(flushKeptDrafts()).toBe(true);
   expect(saved('new-deal', 'new')).toMatchObject({ ...latest, path: 'D:\\Room' });
   session.settle(latest, latest, '', checkpoint);
+  expect(flushKeptDrafts()).toBe(true);
   expect(saved('new-deal', 'new')).toBeUndefined();
   write.mockRestore();
 });

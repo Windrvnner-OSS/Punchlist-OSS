@@ -141,8 +141,9 @@ it('checkpoints held IME text while an older field write is pending and refused'
   const pending = save.save('First edit', () => new Promise((resolve) => { refuse = resolve; }));
   compose('active');
   type('契約');
-  const { readKeptDraft } = await import('../../src/app/keptText');
+  const { readKeptDraft, flushKeptDrafts } = await import('../../src/app/keptText');
   const latest = { text: '契約', base: original, rev: 1 };
+  flushKeptDrafts();
   expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toEqual(latest);
   refuse({ ok: false });
   await pending;
@@ -169,7 +170,8 @@ it('keeps newer field text over the revision acknowledged by an older write', as
   save.receive({ value: 'First edit', rev: 2 });
   land({ ok: true });
   await pending;
-  const { readKeptDraft } = await import('../../src/app/keptText');
+  const { readKeptDraft, flushKeptDrafts } = await import('../../src/app/keptText');
+  flushKeptDrafts();
   expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toEqual({
     text: 'Second edit', base: 'First edit', rev: 2,
   });

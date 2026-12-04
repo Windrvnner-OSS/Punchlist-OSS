@@ -9,7 +9,6 @@ import {
 } from './draftCheckpointKeepers';
 import { dispatchMergeCheckpoint, type MergeCheckpointRequest } from './windowMergeCheckpoints';
 import type { CatalogRequest } from './dispatchCatalog';
-import { flushKeptDrafts } from './keptText';
 import { keepNewDeal, newDealDraftInput } from './newDealDraft';
 import type { Store } from './store';
 import { scopeInput } from './windowConversationScope';
@@ -52,7 +51,6 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
       setComposerText(convKey(input.scope), input.text);
       break;
   }
-  return flushKeptDrafts()
-    ? ok({ kind: 'action' as const, data: null })
-    : fail({ kind: 'failed', message: 'The draft could not be saved on this PC' });
+  // #1739: The kept-text keeper saves after its short delay and on close, as before.
+  return ok({ kind: 'action' as const, data: null });
 }
