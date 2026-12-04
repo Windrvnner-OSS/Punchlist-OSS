@@ -22,6 +22,7 @@ import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders
 import { windowImports } from './windowImports';
 import type { ChecklistFormOutcome } from './windowChecklistImport';
 import type { IssuesFormOutcome } from './windowIssuesImport';
+import type { QaImportFormOutcome } from './windowQaImport';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -32,7 +33,7 @@ export type ActionOutcome =
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
   | ConfirmationPreview
-  | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome;
+  | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome | QaImportFormOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
@@ -228,6 +229,11 @@ function dispatchWindowAction(
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
   // #1739: These file actions use the local picker and are reachable only from the window session.
   if (request.name === 'ExportQuestions' || request.name === 'ExportFindings') {
+    return dispatchInProcess(store, request, { kind: 'desktop' });
+  }
+  // #1739: The window can preview prepared rows. Native paths require the selected-file form.
+  if (request.name === 'PreviewQaImport' && request.input && typeof request.input === 'object'
+    && 'rows' in request.input && !('path' in request.input)) {
     return dispatchInProcess(store, request, { kind: 'desktop' });
   }
   if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input);

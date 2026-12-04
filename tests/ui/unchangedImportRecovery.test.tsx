@@ -3,9 +3,8 @@ import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
+import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { keptImport, keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
 import { ImportQuestions, lastImport } from '../../src/app/commands/importQuestions';
@@ -44,9 +43,10 @@ it('finishes an unchanged import without replaying rows over a later edit or hid
         answered: false, makeLog: true, touched: true,
       },
     });
-    await act(() => render(
-      <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-    ));
+    await act(() => {
+      app.store.ui({ dialog: { kind: 'importQa', dealId } });
+      render(<StoreContext.Provider value={app.store}><SelectedQaImport /></StoreContext.Provider>, screen);
+    });
     await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
     const transact = app.repo.transaction.bind(app.repo);
     app.repo.transaction = async (transaction) => operationWrite(transaction, 'KeepQaLog', 'succeeded')
@@ -134,9 +134,10 @@ async function openPortfolioImport(app: ReturnType<typeof recoveryApp>, dealId: 
       answered: true, makeLog: true, touched: true,
     },
   });
-  await act(() => render(
-    <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-  ));
+  await act(() => {
+    app.store.ui({ dialog: { kind: 'importQa', dealId } });
+    render(<StoreContext.Provider value={app.store}><SelectedQaImport /></StoreContext.Provider>, screen);
+  });
   await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
 }
 

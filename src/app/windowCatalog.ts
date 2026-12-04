@@ -1,9 +1,6 @@
 import type { ConfirmationAnswer } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
-import { importKey } from './keptImports';
-import { fail, ok } from '../domain/result';
-import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
-import type { ImportRow } from '../domain/importExport';
+import type { RetainedQaImportInput } from './qaImport';
 import type { WindowExportRequest } from './windowExport';
 import type { WindowFolderRequest } from './windowFolders';
 import type { WindowImportRequest } from './windowImports';
@@ -42,26 +39,4 @@ export function retireWindowCatalog(store: Store, preserved = false) {
   if (preserved) return;
   windows.get(store)?.dispose();
   windows.delete(store);
-}
-
-// #1739: The fresh-file workflow still owns its freshly prepared rows. A retained form sends only intent and choices.
-export async function submitWindowQaImport(
-  store: Store, dealId: string, current: QaKept, rows: ImportRow[], submission: string | undefined,
-): ReturnType<typeof submitQaImport> {
-  if (!submission) {
-    if (qaSubmissionIdentity(importKey.qa(dealId))) {
-      return fail({ kind: 'conflict', message: 'The saved import changed. Open it again before importing.' });
-    }
-    return submitQaImport(store, dealId, current, rows);
-  }
-  const { sheet, headerRow } = current.table;
-  const result = await windowCatalog(store).dispatch({
-    name: 'SubmitRetainedQaImport', input: { dealId, submission, sheet, headerRow, choices: current.choices },
-  });
-  if (!result.ok) return result;
-  if (result.value.kind === 'qaImportRestore') {
-    const { message, form } = result.value;
-    return { ok: false, error: { kind: 'rejected', message }, restore: form };
-  }
-  return ok(undefined);
 }

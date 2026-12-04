@@ -6,7 +6,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
+import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActions';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
@@ -16,7 +16,6 @@ import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { ResolveDialog } from '../../src/ui/resolve';
 import { windowCatalog } from '../../src/app/windowCatalog';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
@@ -321,7 +320,8 @@ describe('Q&A import', () => {
     const { store, dealId } = await bigDeal();
     const read = store.services.sheets.read;
     const calls = rejectingPort(store.services.sheets, 'read');
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
+    store.ui({ dialog: { kind: 'importQa', dealId } });
+    const host = await mount(store, <SelectedQaImport />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     expect(calls.count).toBe(1);
@@ -334,7 +334,8 @@ describe('Q&A import', () => {
 
   it('stops importing and says why when keeping the file rejects, and the next file reads', async () => {
     const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
+    store.ui({ dialog: { kind: 'importQa', dealId } });
+    const host = await mount(store, <SelectedQaImport />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
@@ -353,7 +354,8 @@ describe('Q&A import', () => {
 
   it('stops importing and says why when Start over rejects, and Start over works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
+    store.ui({ dialog: { kind: 'importQa', dealId } });
+    const host = await mount(store, <SelectedQaImport />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());

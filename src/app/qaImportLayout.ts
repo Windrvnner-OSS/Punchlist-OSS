@@ -39,7 +39,9 @@ export class QaImportLayout {
 
   cancel() {
     this.request++;
-    if (this.current.asking) this.show({ ...this.current, asking: false });
+    if (this.current.asking || this.current.reading) {
+      this.show({ ...this.current, asking: false, reading: false, wantedSheet: undefined });
+    }
   }
 
   /** A manual heading edit takes over from an outstanding proposal only (#380): a sheet read in flight still lands. */
@@ -66,7 +68,7 @@ export class QaImportLayout {
   }
 
   replace(table: ImportTable | null, mapping = table?.mapping ?? null, accepted: AcceptedMatch[] = []) {
-    this.cancel();
+    this.request++;
     this.show(layoutView(restoreImportColumnPicks(table, mapping), mapping, accepted));
   }
 
@@ -75,7 +77,7 @@ export class QaImportLayout {
     const before = this.current.table;
     const picks = before?.columnPicks ?? [];
     if (!before || !picks.length) return this.replace(proposal, proposal.mapping, this.acceptedFor(proposal));
-    this.cancel();
+    this.request++;
     const { table, mapping } = applyImportColumnPicks(before, proposal, picks);
     this.show(layoutView(table, mapping, this.acceptedFor(table)));
   }
@@ -111,8 +113,9 @@ export class QaImportLayout {
     if (this.request !== mine) return;
     const columnPicks = this.current.table?.columnPicks ?? [];
     const { table, mapping } = applyImportColumnPicks(beforeWithPositions, read.value, columnPicks);
-    this.show(layoutView(table, mapping, this.acceptedFor(table)));
+    // #1739: Record the accepted heading before the catalog projects the draft, which may have newer text.
     accept?.(read.value);
+    this.show(layoutView(table, mapping, this.acceptedFor(table)));
   }
 
   private acceptedFor(table: ImportTable) {

@@ -43,6 +43,7 @@ import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
 import { openResolve } from './resolve';
 import { focusSearchResult } from './nav';
+import { windowCatalog } from '../app/windowCatalog';
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
@@ -374,7 +375,12 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
   useDismiss(open, () => setOpen(false), '.colwrap');
   const hide = s.prefs.hideCols;
   const log = logOf(store, dealId);
-  const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
+  const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => {
+    wrap.current?.querySelector('button')?.focus();
+    setOpen(false);
+    if (kind === 'importQa') void windowCatalog(store).dispatch({ name: 'SelectQaImport', input: { dealId } });
+    else store.ui({ dialog: { kind, dealId } });
+  };
   return (
     <span class="colwrap" ref={wrap}>
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>

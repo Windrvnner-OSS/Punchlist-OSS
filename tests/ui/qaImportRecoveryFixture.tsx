@@ -2,9 +2,8 @@ import { afterEach, beforeAll, expect, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
-import { waitForImportView } from './qaImportTestActions';
+import { SelectedQaImport, waitForImportView } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
-import { ImportDialog } from '../../src/ui/qaImport';
 import type { WindowCatalog } from '../../src/app/windowCatalog';
 import { App } from '../../src/ui/app';
 import { importKey, keptImport, keepImport, keptImportsReady } from '../../src/app/keptImports';
@@ -47,9 +46,10 @@ export async function openImport(app: RecoveryApp, dealId: string) {
   const screen = document.createElement('div');
   document.body.append(screen);
   screens.push(screen);
-  await act(() => render(
-    <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-  ));
+  await act(() => {
+    app.store.ui({ dialog: { kind: 'importQa', dealId } });
+    render(<StoreContext.Provider value={app.store}><SelectedQaImport /></StoreContext.Provider>, screen);
+  });
   await vi.waitFor(() => expect(screen.innerHTML).toContain('id="im-go"'));
   expect(screen.querySelector<HTMLButtonElement>('#im-go')?.disabled).toBe(false);
   return screen;

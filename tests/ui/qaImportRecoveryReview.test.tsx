@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
 import { act } from 'preact/test-utils';
+import { CreateQuestion } from '../../src/app/commands/questions';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { importKey, keepImport, keptImport } from '../../src/app/keptImports';
 import { failRecoveryWrite, operationWrite, recoveryApp, recoveryDeal } from '../app/recoveryKit';
@@ -26,6 +27,48 @@ it('an ordinary open restores the mapping edited after Retry', async () => {
     await act(() => app.store.ui({ dialog: { kind: 'importQa', dealId } }));
     await waitForImportView(screen, () => Boolean(response()));
     expect(response().value).toBe('1');
+  } finally {
+    app.store.closing();
+    await app.repo.close();
+  }
+});
+
+it('honors a pending file selection when the deal records arrive before the picker closes', async () => {
+  const app = recoveryApp();
+  try {
+    const dealId = await recoveryDeal(app);
+    app.store.ui({ dialog: { kind: 'importQa', dealId } });
+    const catalog = windowCatalog(app.store);
+    const opened = await catalog.dispatch({ name: 'OpenQaImport', input: { dealId, fresh: true } });
+    if (!opened.ok || opened.value.kind !== 'qaImportForm') throw new Error('Expected a Q&A import form');
+    const { form } = opened.value;
+    const { version } = form.current;
+    expect((await app.store.dispatch(CreateQuestion, { dealId, text: 'Confirm consent' })).ok).toBe(true);
+    const file = new File(['Question,Response\nConfirm consent,Executed'], 'Lenders.csv');
+    const change = { kind: 'load', version, file } as const;
+    await expect(catalog.dispatch({ name: 'QaImportForm', input: { id: form.id, change } }))
+      .resolves.toMatchObject({ ok: true });
+    expect(form.current.view.plan.preview?.updated).toBe(1);
+  } finally {
+    app.store.closing();
+    await app.repo.close();
+  }
+});
+
+it('opens on file selection when a kept layout cannot be displayed and leaves the draft intact', async () => {
+  const app = recoveryApp();
+  try {
+    const dealId = await recoveryDeal(app);
+    const { table, choices } = await preparedImport(app, dealId);
+    const key = importKey.qa(dealId);
+    const retained = { table: { ...table, columnPicks: [null] }, choices };
+    keepImport(key, retained);
+    app.store.ui({ dialog: { kind: 'importQa', dealId } });
+    const result = await windowCatalog(app.store).dispatch({ name: 'OpenQaImport', input: { dealId, fresh: false } });
+    expect(result).toMatchObject({
+      ok: true, value: { kind: 'qaImportForm', form: { current: { view: { table: null } } } },
+    });
+    expect(keptImport(key)).toEqual(retained);
   } finally {
     app.store.closing();
     await app.repo.close();
@@ -79,6 +122,8 @@ it.each(receiptSteps)('a stale form cannot submit a replacement at the %s stage'
     keepImport(key, { submission });
     const writes = vi.spyOn(app.repo, 'transaction');
     try {
+      await clickAndWaitForImportIdle(screen, '#im-go');
+      expect(screen.textContent).toContain('The saved import is no longer available');
       await clickAndWaitForImportIdle(screen, '#im-go');
       expect(screen.textContent).toContain('The saved import is no longer available');
       expect(writes).not.toHaveBeenCalled();

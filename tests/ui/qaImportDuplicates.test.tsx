@@ -4,9 +4,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
+import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -60,9 +59,10 @@ async function dialog() {
   const screen = document.createElement('div');
   document.body.append(screen);
   screens.push(screen);
-  await act(() => render(
-    <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-  ));
+  await act(() => {
+    app.store.ui({ dialog: { kind: 'importQa', dealId } });
+    render(<StoreContext.Provider value={app.store}><SelectedQaImport /></StoreContext.Provider>, screen);
+  });
   await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
   return { app, dealId, screen, get: <T extends Element>(id: string) => screen.querySelector<T>(id)! };
 }

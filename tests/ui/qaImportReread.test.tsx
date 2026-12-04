@@ -5,10 +5,9 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
+import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
-import { ImportDialog } from '../../src/ui/qaImport';
-import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
+import { keepImport, keptImport, importKey, keptImportsReady } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
 import { ImportQuestions, UndoLastImport } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
@@ -95,11 +94,14 @@ async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternate
   const screen = document.createElement('div');
   document.body.append(screen);
   screens.push(screen);
-  const show = () => act(() => render(
-    <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-  ));
+  const show = async () => {
+    await act(() => {
+      app.store.ui({ dialog: { kind: 'importQa', dealId } });
+      render(<StoreContext.Provider value={app.store}><SelectedQaImport /></StoreContext.Provider>, screen);
+    });
+    await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
+  };
   await show();
-  await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
   const get = <T extends Element>(id: string) => screen.querySelector<T>(id)!;
   const heading = async (row: number) => {
     const field = get<HTMLInputElement>('#im-header');
@@ -290,6 +292,62 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await vi.waitFor(() => expect(get<HTMLButtonElement>('#im-ask').textContent).not.toContain('Asking'));
       expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('1');
       expect(get('#im-line').textContent).toBe('Import 2,000 questions · 2,000 new');
+    } finally {
+      await done();
+    }
+  });
+
+  it('keeps the accepted preview if Start Over fails during a reread', async () => {
+    const { app, dealId, get, heading, letGo, done } = await dialog();
+    const key = importKey.qa(dealId);
+    const kept = keptImport(key)!;
+    keepImport(key, { submission: { key: 'qa-import:reset', table: kept.table, choices: kept.choices, rows: [] } });
+    let refuse!: () => void;
+    const release = vi.spyOn(app.store, 'releaseImportResult').mockImplementation(() => new Promise((resolve) => {
+      refuse = () => resolve(fail({ kind: 'failed', message: 'Journal busy' }));
+    }));
+    try {
+      await heading(3);
+      await act(() => get<HTMLButtonElement>('#im-restart').click());
+      await act(() => get<HTMLButtonElement>('#im-restart-ask-go').click());
+      await vi.waitFor(() => expect(release).toHaveBeenCalledOnce());
+      await letGo(3);
+      await act(async () => refuse());
+      await vi.waitFor(() => expect(get('#im-line').textContent).toContain('Journal busy'));
+      expect(keptImport(key)?.table).toMatchObject({ headerRow: 1 });
+      expect(get<HTMLInputElement>('#im-header').value).toBe('3');
+    } finally {
+      release.mockRestore();
+      await done();
+    }
+  });
+
+  it('keeps a column edit when the dialog closes during a heading read (#741)', async () => {
+    const { get, heading, letGo, pickResponse, reopen, done } = await dialog();
+    try {
+      await heading(3);
+      await pickResponse('');
+      await reopen();
+      expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('');
+      await letGo(3);
+      expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('');
+      expect(get('#im-line').textContent).not.toBe('Reading the file');
+    } finally {
+      await done();
+    }
+  });
+
+  it('keeps an unused heading typed while another heading is being read (#380)', async () => {
+    const { get, heading, letGo, reopen, done } = await dialog();
+    try {
+      await heading(2);
+      await heading(0);
+      await letGo(2);
+      await vi.waitFor(() => expect(get('#im-line').textContent).not.toBe('Reading the file'));
+      expect(get<HTMLInputElement>('#im-header').value).toBe('0');
+      expect(get('#im-header-unused').textContent).toBe('Not used');
+      await reopen();
+      expect(get<HTMLInputElement>('#im-header').value).toBe('0');
     } finally {
       await done();
     }

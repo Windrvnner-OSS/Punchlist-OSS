@@ -1,6 +1,15 @@
 /** Dialog idle is a proxy for busy !== 'importing'. A closed dialog is also idle. */
 import { onTestFinished } from 'vitest';
+import { h } from 'preact';
 import { act } from 'preact/test-utils';
+import './keptTextSession';
+import { useAppState } from '../../src/ui/hooks';
+import { ImportDialog } from '../../src/ui/qaImport';
+
+export function SelectedQaImport() {
+  const { dialog } = useAppState().ui;
+  return dialog?.kind === 'importQa' ? h(ImportDialog, { dealId: dialog.dealId }) : null;
+}
 
 export async function clickAndWaitForImportIdle(screen: HTMLElement, selector: string) {
   await act(() => screen.querySelector<HTMLButtonElement>(selector)!.click());
