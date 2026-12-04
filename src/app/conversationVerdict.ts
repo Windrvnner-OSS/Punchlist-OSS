@@ -10,7 +10,7 @@ const verdict = z.object({ verdict: z.enum(['yes', 'partly', 'no']), why: z.stri
 export async function askVerdict(store: Store, dealId: string, questionId: string, message: Message) {
   const question = store.get().questions[questionId];
   const key = `${message.id}|${questionId}`;
-  if (!store.services.ai.addresses || question?.dealId !== dealId || store.get().ui.verdicts[key] === 'asking') return;
+  if (!store.get().can.addresses || question?.dealId !== dealId || store.get().ui.verdicts[key] === 'asking') return;
   const set = (value: State['ui']['verdicts'][string]) => {
     store.ui((ui) => ({ verdicts: { ...ui.verdicts, [key]: value } }));
   };
