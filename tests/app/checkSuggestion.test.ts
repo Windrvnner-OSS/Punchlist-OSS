@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { expect, it, vi } from 'vitest';
+import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { CreateQuestion, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
-import { askVerdict, convKey, suggestions } from '../../src/app/conversations';
+import { askVerdict, convKey } from '../../src/app/conversations';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
@@ -33,11 +34,17 @@ async function setup() {
   };
   store.setThread(conversation, [prompt, answer]);
   val(await store.keepSuggested(conversation, proposal(questionId)));
-  return { store, addresses, scope, dealId, conversation, answerId: answer.id, questionId };
+  return { store, addresses, dealId, conversation, answerId: answer.id, questionId };
 }
 
+it('rejects extra fields in a saved suggestion check', () => {
+  const input = { conversation: 'conversation', answerId: 'answer', questionId: 'question' };
+  expect(CheckSuggestion.input.safeParse(input).success).toBe(true);
+  expect(CheckSuggestion.input.safeParse({ ...input, answer: 'An extra answer' }).success).toBe(false);
+});
+
 it('keeps the result with the question text and restores it without asking the model again', async () => {
-  const { store, addresses, scope, dealId, conversation, questionId } = await setup();
+  const { store, addresses, dealId, conversation, questionId } = await setup();
   const check = askVerdict(store, windowCatalog(store), conversation, questionId, answer.id);
   const key = `${answer.id}|${questionId}`;
   expect(store.get().ui.verdicts[key]).toBe('asking');
@@ -46,10 +53,10 @@ it('keeps the result with the question text and restores it without asking the m
   await reopened.boot();
   await reopened.loadDeal(dealId, { gaps: false });
   val(await reopened.conversationsRestored());
-  expect(suggestions(reopened.get(), scope).get(answer.id)).toEqual([questionId]);
+  const cards = suggestedCards(reopened.get(), conversation).cards.get(answer.id);
+  expect(cards).toMatchObject([{ question: { id: questionId }, verdict }]);
   expect(reopened.get().suggested[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
   expect(reopened.get().ui.verdicts[key]).toBeUndefined();
-  expect(suggestedCards(reopened.get(), conversation).cards.get(answer.id)?.[0].verdict).toEqual(verdict);
   expect(addresses).toHaveBeenCalledExactlyOnceWith({ dealId, question: text, answer: answer.text });
   expect(reopened.get().questions[questionId]).toMatchObject({ status: 'open', response: '' });
 });

@@ -7,7 +7,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import {
-  ask, retry, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
+  ask, retry, convKey, conversationDocs, docIndex, useAnswer, answerText, askVerdict, type Scope,
 } from '../../src/app/conversations';
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
@@ -210,13 +210,17 @@ describe('conversations', () => {
     const q = Object.values(store.get().questions).find((x) => x.n === 1)!;
     const scope: Scope = { kind: 'deal', dealId };
     await ask(store, scope, 'What are the three biggest issues?'); await ask(store, scope, 'Which of these would hold up financial close?');
-    const [, first, , second] = store.get().threads[convKey(scope)];
-    expect([...suggestions(store.get(), scope)]).toEqual([[second.id, [q.id]]]);   // not under the first answer as well
-    expect(suggestions(store.get(), { kind: 'question', dealId, questionId: q.id }).size).toBe(0);
+    const key = convKey(scope);
+    const [, first, , second] = store.get().threads[key];
+    const cards = suggestedCards(store.get(), key).cards;
+    expect([...cards.keys()]).toEqual([second.id]);
+    expect(cards.get(second.id)).toMatchObject([{ question: { id: q.id } }]);
+    const questionKey = convKey({ kind: 'question', dealId, questionId: q.id });
+    expect(suggestedCards(store.get(), questionKey).cards.size).toBe(0);
     expect(store.get().questions[q.id].response).toBe('');                         // suggesting changes nothing
     await useAnswer(store, dealId, q.id, second);
     expect(store.get().questions[q.id]).toMatchObject({ response: answerText(second), status: 'open' });
-    expect(suggestions(store.get(), scope).size).toBe(0);                          // nor under the earlier answer, now that it has this one
+    expect(suggestedCards(store.get(), key).cards.size).toBe(0);
     expect(first.text).toMatch(/\{[^|}]+\|f_/);                                   // the first answer names findings: links leave as words
     expect(answerText(first)).not.toMatch(/[{}|]|f_[0-9A-Z]{26}/);
   });
@@ -230,12 +234,14 @@ describe('conversations', () => {
     await ask(store, scope, 'Which of these would hold up financial close?');
     const answer = store.get().threads[convKey(scope)][1];
     await store.dispatch(SetResponse, { dealId, questionId: q.id, response: `${answerText(answer)} ` });
-    expect([...suggestions(store.get(), scope)]).toEqual([[answer.id, [q.id]]]);
+    const cards = suggestedCards(store.get(), convKey(scope)).cards;
+    expect([...cards.keys()]).toEqual([answer.id]);
+    expect(cards.get(answer.id)).toMatchObject([{ question: { id: q.id } }]);
   });
   it('restores 2,500 proposal pairs across 100 answers and a 2,400-question deal', async () => {
     const { store, kv, local } = make();
     const dealId = await deal(store);
-    const scope = { kind: 'deal', dealId, conv: 'due-diligence' } as const;
+    const scope = { kind: 'deal', dealId, conv: 'cduediligence' } as const;
     const key = convKey(scope);
     const loadedAt = '2026-12-04T11:00:00.000Z';
     const questions = dealList().items.map((text, index) => ({
@@ -272,9 +278,10 @@ describe('conversations', () => {
     const byPair = (first: SuggestedEntry, second: SuggestedEntry) =>
       first.answer.localeCompare(second.answer) || first.question.localeCompare(second.question);
     expect([...reopened.get().suggested[key]].sort(byPair)).toEqual(entries.sort(byPair));
-    const shown = suggestions(reopened.get(), scope);
+    const shown = suggestedCards(reopened.get(), key).cards;
     expect(shown.size).toBe(100);
-    expect(new Set([...shown.values()].flat())).toEqual(new Set(questions.map(({ id }) => id)));
+    const shownIds = [...shown.values()].flat().map(({ question }) => question.id);
+    expect(new Set(shownIds)).toEqual(new Set(questions.map(({ id }) => id)));
   });
   it('keeps the verdict on a suggested question without changing the question', async () => {
     let asked: { question: string; answer: string } | null = null;

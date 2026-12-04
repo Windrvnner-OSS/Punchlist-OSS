@@ -6,7 +6,7 @@
 import { settled } from './settled';
 import type { Question } from '../domain/model';
 import type { SuggestedEntry } from '../domain/suggested';
-import { convKey, scopeOfKey, type Scope } from './conversationScope';
+import { scopeOfKey, type Scope } from './conversationScope';
 import { dealQuestions, type Message, type State } from './state';
 import type { Store } from './store';
 import { answeredTexts, answerText } from './threads';
@@ -109,12 +109,6 @@ function visibleSuggestions(state: State, key: string, scope: Scope | null) {
   if (scope?.kind !== 'deal' && scope?.kind !== 'finding') return new Map<string, SuggestedEntry[]>();
   if (!state.deals[scope.dealId]) return new Map<string, SuggestedEntry[]>();
   return suggestedFor(state, key, scope.dealId, answeredTexts(state.threads[key] ?? []));
-}
-
-/** The open question IDs each answer may address, on a deal's or a finding's conversation. */
-export function suggestions(state: State, scope: Scope): Map<string, string[]> {
-  const visible = visibleSuggestions(state, convKey(scope), scope);
-  return new Map([...visible].map(([answer, entries]) => [answer, entries.map(({ question }) => question)]));
 }
 
 type KeptSuggestion = Omit<SuggestedEntry, 'answer' | 'putAway'> & {

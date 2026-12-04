@@ -2,10 +2,12 @@
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { convKey, suggestions } from '../../src/app/conversations';
+import { convKey } from '../../src/app/conversations';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, type Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
+import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { localConversations } from '../../src/app/threads';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { conversationLog } from '../../src/backend/conversationLog';
@@ -47,7 +49,7 @@ async function proposed() {
   store.setThread(key, messages);
   const entry = { answer, question, text, proposed: true, order: 0 } as const;
   val(await store.keepSuggested(key, entry));
-  expect(suggestions(store.get(), scope).get(answer)).toEqual([question]);
+  expect(suggestedCards(store.get(), key).cards.get(answer)).toMatchObject([{ question: { id: question } }]);
   return { store, port, scope, key, entry, answer, question };
 }
 
@@ -56,17 +58,38 @@ it('keeps one dismissal through concurrent repeats and reload, and removes the c
   const writes = vi.spyOn(store.services.local, 'write');
   const results = await Promise.all([dismiss(store, key, answer, question), dismiss(store, key, answer, question)]);
   expect(results.map(({ ok }) => ok)).toEqual([true, true]);
-  expect(suggestions(store.get(), scope).size).toBe(0);
+  expect(suggestedCards(store.get(), key).cards.size).toBe(0);
   const again = new Store(store.services);
   await again.boot();
   await again.loadDeal(scope.dealId);
   val(await again.conversationsRestored());
   expect(again.get().suggested[key]).toEqual([{ ...entry, putAway: true }]);
-  expect(suggestions(again.get(), scope).size).toBe(0);
+  expect(suggestedCards(again.get(), key).cards.size).toBe(0);
   val(await dismiss(again, key, answer, question));
   expect(writes.mock.calls.filter(([name]) => name === 'threadsSuggested')).toHaveLength(1);
   expect(again.get().questions[question]).toMatchObject({ response: '', status: 'open' });
 });
+
+it.each(['missing', 'another deal'])('refuses a question id from %s when the deal is loaded', async (source) => {
+  const { store, port, scope, key, entry, answer } = await proposed();
+  const questionId = source === 'missing'
+    ? 'q_01HZZZZZZZZZZZZZZZZ0000099'
+    : await questionOnAnotherDeal(store);
+  expect(store.get().dealLoad[scope.dealId]).toBe('loaded');
+  expect(await dismiss(store, key, answer, questionId)).toMatchObject({
+    ok: false, error: { kind: 'notFound' },
+  });
+  expect(val(await port.loadSuggested())[key]).toEqual([entry]);
+});
+
+async function questionOnAnotherDeal(store: Store) {
+  const name = 'Project Another Deal';
+  val(await store.dispatch(CreateDeal, { name, folders: [] }));
+  const dealId = Object.values(store.get().deals).find((deal) => deal.name === name)!.id;
+  await store.loadDeal(dealId, { gaps: false });
+  val(await store.dispatch(CreateQuestion, { dealId, text: 'Which records were provided?' }));
+  return dealQuestions(store.get(), dealId)[0].id;
+}
 
 it('uses the requested conversation when two conversations share an answer id', async () => {
   const { store, key, entry, answer } = await proposed();
@@ -117,7 +140,7 @@ it('discovers and dismisses a saved suggestion from a cold hosted catalog', asyn
 });
 
 it('retries the exact refused dismissal after reloading the conversation', async () => {
-  const { store, port, scope, key, entry, answer, question } = await proposed();
+  const { store, port, key, entry, answer, question } = await proposed();
   const local = store.services.local;
   const write = local.write.bind(local);
   const refusal = vi.spyOn(local, 'write').mockImplementation((name, value) => name === 'threadsSuggested'
@@ -125,7 +148,7 @@ it('retries the exact refused dismissal after reloading the conversation', async
   expect(await dismiss(store, key, answer, question)).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
   expect(val(await port.loadSuggested())[key]).toEqual([entry]);
   val(await store.loadConversations());
-  expect(suggestions(store.get(), scope).size).toBe(0);
+  expect(suggestedCards(store.get(), key).cards.size).toBe(0);
   const retry = store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'))?.action;
   expect(retry?.label).toBe('Retry');
   refusal.mockRestore();

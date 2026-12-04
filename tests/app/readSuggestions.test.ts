@@ -8,6 +8,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
+import { fail, ok } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
@@ -104,6 +105,79 @@ it('discovers the hosted read and waits for both conversation restoration and th
     history.resolve();
     questions.resolve();
     listSpy.mockRestore();
+  }
+});
+
+it('restores messages while a refused suggestion read is retried quietly', async () => {
+  const { store, conversation, question } = await seeded();
+  const port = localConversations(store.services.local);
+  const retryStarted = deferred<void>();
+  const retry = deferred<void>();
+  const load = vi.fn(port.load);
+  const loadSuggested = vi.fn(port.loadSuggested)
+    .mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'Suggestion read refused' }))
+    .mockImplementationOnce(async () => {
+      retryStarted.resolve();
+      await retry.promise;
+      return port.loadSuggested();
+    });
+  const cold = new Store({ ...store.services, conversations: { ...port, load, loadSuggested } });
+  onTestFinished(() => cold.dispose());
+  try {
+    await cold.boot();
+    const restored = cold.conversationsRestored();
+    await Promise.race([restored, retryStarted.promise]);
+    expect(cold.get().threads[conversation]).toEqual(exchange('first'));
+    expect(cold.get().suggested[conversation]).toBeUndefined();
+    expect(loadSuggested).toHaveBeenCalledTimes(2);
+    retry.resolve();
+    expect(await restored).toEqual(ok(undefined));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(cold.get().suggested[conversation]).toEqual([{
+      answer: 'first', question: question.id, text: question.text, proposed: true, verdict,
+    }]);
+    expect(cold.get().ui.toasts).toEqual([]);
+  } finally {
+    retry.resolve();
+  }
+});
+
+it('waits for a warm reload’s suggestion retry before reading a newly available conversation', async () => {
+  const { store, dealId, question } = await seeded();
+  const port = localConversations(store.services.local);
+  const loadSuggested = vi.fn(port.loadSuggested);
+  const reader = new Store({ ...store.services, conversations: { ...port, loadSuggested } });
+  onTestFinished(() => reader.dispose());
+  await reader.boot();
+  val(await reader.conversationsRestored());
+  const conversation = convKey({ kind: 'deal', dealId, conv: 'c0002' });
+  const thread = exchange('peer');
+  val(await port.save(conversation, thread));
+  val(await port.saveSuggested(conversation, { answer: 'peer', question: question.id, putAway: true }));
+  const retryStarted = deferred<void>();
+  const retry = deferred<void>();
+  loadSuggested
+    .mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'Suggestion read refused' }))
+    .mockImplementationOnce(async () => {
+      retryStarted.resolve();
+      await retry.promise;
+      return port.loadSuggested();
+    });
+  const refresh = reader.loadConversations();
+  try {
+    await retryStarted.promise;
+    expect(reader.get().threads[conversation]).toEqual(thread);
+    const read = peerFor(reader).dispatch(request(conversation));
+    const nextTurn = new Promise((resolve) => setImmediate(resolve, 'pending'));
+    expect(await Promise.race([read, nextTurn])).toBe('pending');
+    retry.resolve();
+    val(await refresh);
+    expect(val(await read)).toMatchObject({
+      kind: 'action', data: { peer: [{ question: question.id, putAway: true, visible: false }] },
+    });
+  } finally {
+    retry.resolve();
+    await refresh;
   }
 });
 

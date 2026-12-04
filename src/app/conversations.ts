@@ -16,7 +16,6 @@ export { conversationDocs, docIndex, findDoc, type DocRef } from './conversation
 export { answerText, withoutFindingLinks } from './threads';
 export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
 export { convKey, dealIdOf, filesDealOf, scopeHash, scopeOfKey, scopeValid, type Scope } from './conversationScope';
-export { suggestions } from './suggestedQuestion';
 import { readPage } from './actions/readCitedPage';
 import type { DocRef } from './conversationDocs';
 import { dealQuestions, type State, type Message } from './state';

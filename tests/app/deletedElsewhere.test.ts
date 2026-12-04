@@ -139,9 +139,8 @@ describe('a deal deleted on one PC while another has changes to it that have not
     val(await port.saveSuggested(key, { answer, question, text: proposal.text, verdict }));
     await run(B, CreateQuestion, { dealId, text: 'Work saved before the other PC sees it' });
     await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
-    if (refuseRead) {
-      vi.spyOn(port, 'loadSuggested').mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'Read refused' }));
-    }
+    const refusal = fail({ kind: 'unreachable', message: 'Read refused' });
+    if (refuseRead) vi.spyOn(port, 'loadSuggested').mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
     await syncAll(A, B);
     if (refuseRead) await retryRecoveryRead(B);
     const notice = 'adoe deleted Project Proseware · a copy is kept here';

@@ -11,7 +11,7 @@ export const CheckSuggestion = defineAction({
   name: 'CheckSuggestion',
   description: 'Check whether a saved answer addresses an open question and keep the verdict with the conversation',
   confirms: false,
-  input: z.object({
+  input: z.strictObject({
     conversation: z.string().min(1).describe('The key of the deal or finding conversation'),
     answerId: z.string().min(1).describe('The id of the finished answer'),
     questionId: z.string().min(1).describe('The id of the open Q&A question'),

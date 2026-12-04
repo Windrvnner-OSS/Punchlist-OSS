@@ -66,12 +66,6 @@ type QuestionCheckProps = {
   close: () => void;
 };
 
-/**
- * A suggested open question, to check before an answer becomes its response: the question in full, its details, its
- * response now and the answer that would take its place. Nothing changes until a person chooses Use as response
- * (asked again first when that would replace a response); "Not this one" puts the suggestion away. Once used, the pane
- * stays open and shows the question with its new response; undone, it is back to the check.
- */
 /** Once the answer is the response, the focus goes to what the pane now says unless it is elsewhere on the page. */
 function focusUsed(box: HTMLElement | null) {
   const active = document.activeElement;
@@ -80,6 +74,12 @@ function focusUsed(box: HTMLElement | null) {
   }
 }
 
+/**
+ * A suggested open question, to check before an answer becomes its response: the question in full, its details, its
+ * response now and the answer that would take its place. Nothing changes until a person chooses Use as response
+ * (asked again first when that would replace a response); "Not this one" puts the suggestion away. Once used, the pane
+ * stays open and shows the question with its new response; undone, it is back to the check.
+ */
 function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
   const store = useStore();
   const [replace, setReplace] = useState<string | null>(null);

@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
-import { answerPickerTags, ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
+import { answerPickerTags, ask, convKey, type Scope } from '../../src/app/conversations';
 import { suggestedCards, suggestedInPane } from '../../src/app/suggestedQuestion';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
@@ -40,7 +40,8 @@ async function fixture(suggest: Suggest, conversations?: (local: Store['services
   const byText = (text: string) => Object.values(store.get().questions).find((q) => q.text === text)!;
   const scope: Scope = { kind: 'deal', dealId };
   const answers = () => (store.get().threads[convKey(scope)] ?? []).filter((m) => m.role === 'ai');
-  return { store, dealId, scope, byText, answers };
+  const cards = (on = store) => suggestedCards(on.get(), convKey(scope)).cards;
+  return { store, dealId, scope, byText, answers, cards };
 }
 
 it('dispatches the selected model proposal through the window catalog', async () => {
@@ -58,7 +59,7 @@ it('dispatches the selected model proposal through the window catalog', async ()
         questionId: question.id, text: OPERATING, order: 0,
       },
     });
-    expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([question.id]);
+    expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([question.id]);
   } finally {
     dispatch.mockRestore();
   }
@@ -95,7 +96,8 @@ it('restores the exact proposal under its answer in a new Store', async () => {
   await second.boot();
   await second.loadDeal(env.dealId);
   val(await second.conversationsRestored());
-  expect([...suggestions(second.get(), env.scope)]).toEqual([[answer.id, [question.id]]]);
+  expect([...env.cards(second).keys()]).toEqual([answer.id]);
+  expect(env.cards(second).get(answer.id)).toMatchObject([{ question: { id: question.id } }]);
   expect(val(await localConversations(second.services.local).loadSuggested())).toEqual({
     [convKey(env.scope)]: [{ answer: answer.id, question: question.id, text: question.text, proposed: true, order: 0 }],
   });
@@ -122,7 +124,7 @@ it.each(['browser reload', 'two-PC fold'])('keeps the model’s proposal order a
   await second.boot();
   await second.loadDeal(env.dealId);
   val(await second.conversationsRestored());
-  expect(suggestions(second.get(), env.scope).get(answer.id)).toEqual(expected);
+  expect(env.cards(second).get(answer.id)?.map(({ question }) => question.id)).toEqual(expected);
 });
 
 it.each(['replaced answer', 'changed person'])('discards a late proposal after a %s', async (change) => {
@@ -155,7 +157,7 @@ it.each(['replaced answer', 'changed person'])('discards a late proposal after a
     held.resolve();
     await asking;
   }
-  expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+  expect(env.cards().size).toBe(0);
   expect(val(await localConversations(env.store.services.local).loadSuggested())).toEqual({});
 });
 
@@ -170,7 +172,7 @@ it('retries all exact proposals after a local refusal and a reload', async () =>
   const key = convKey(env.scope);
   expect(val(await localConversations(local).loadSuggested())).toEqual({});
   val(await env.store.loadConversations());
-  expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual(
+  expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual(
     [INSURANCE, OPERATING].map((text) => env.byText(text).id),
   );
   const notice = env.store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'));
@@ -196,7 +198,7 @@ it('publishes a proposal committed on this PC while the shared folder is unavail
     };
   });
   await ask(env.store, env.scope, 'What does the base case assume?');
-  expect(suggestions(env.store.get(), env.scope).size).toBe(1);
+  expect(env.cards().size).toBe(1);
   expect(env.store.get().ui.toasts).toContainEqual(expect.objectContaining({
     text: expect.stringContaining('It is kept on this PC'), sticky: true, action: undefined,
   }));
@@ -210,7 +212,8 @@ it('suggests the question the model named, given the open questions by id and te
   });
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
-  expect([...suggestions(env.store.get(), env.scope)]).toEqual([[answer.id, [env.byText(OPERATING).id]]]);
+  expect([...env.cards().keys()]).toEqual([answer.id]);
+  expect(env.cards().get(answer.id)).toMatchObject([{ question: { id: env.byText(OPERATING).id } }]);
   expect(asked).toEqual([{
     dealId: env.dealId, answer: ANSWER,
     questions: [INSURANCE, OPERATING].map((text) => ({ id: env.byText(text).id, text })),
@@ -221,7 +224,7 @@ it('no proposal, a place out of range, or a failed call gives no card, however m
   for (const reply of [ok([]), ok(['q_not_offered']), fail({ kind: 'failed' as const, message: 'no' })]) {
     const env = await fixture(async () => reply);
     await ask(env.store, env.scope, 'What does the base case assume?');
-    expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+    expect(env.cards().size).toBe(0);
     // a failed call is not saved as a verdict of its own
     expect(env.store.get().suggested).toEqual({});
   }
@@ -233,14 +236,15 @@ it('offers each question under the newest answer that proposed it, and never one
   await ask(env.store, env.scope, 'And who sets it?');
   const [first, second] = env.answers();
   const operating = env.byText(OPERATING);
-  expect([...suggestions(env.store.get(), env.scope)]).toEqual([[second.id, [operating.id]]]);
+  expect([...env.cards().keys()]).toEqual([second.id]);
+  expect(env.cards().get(second.id)).toMatchObject([{ question: { id: operating.id } }]);
   val(await windowCatalog(env.store).dispatch({
     name: 'DismissSuggestion',
     input: { conversation: convKey(env.scope), answerId: second.id, questionId: operating.id },
   }));
-  expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+  expect(env.cards().size).toBe(0);
   val(await env.store.dispatch(SetResponse, { dealId: env.dealId, questionId: operating.id, response: ANSWER }));
-  expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+  expect(env.cards().size).toBe(0);
   expect(env.store.get().suggested[convKey(env.scope)]).toContainEqual({
     answer: first.id, question: operating.id, text: OPERATING, proposed: true, order: 0,
   });
@@ -280,11 +284,11 @@ it('a question edited to another meaning while the call is pending, or after it,
     }
     await asking;
     if (when === 'after') {
-      expect(suggestions(env.store.get(), env.scope).size).toBe(1);
+      expect(env.cards().size).toBe(1);
       val(await edit());
     }
     expect(env.store.get().questions[q.id].text).toBe(LOCKUP);
-    expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+    expect(env.cards().size).toBe(0);
     // a stale proposal is dropped when the reply arrives, never kept to be hidden later
     if (when === 'pending') expect(env.store.get().suggested).toEqual({});
   }
@@ -306,7 +310,7 @@ it('a question closed or deleted while the call is pending, or after it, is not 
       : await env.store.dispatch(DeleteQuestion, { dealId: env.dealId, questionId: q.id }));
     release();
     await asking;
-    expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+    expect(env.cards().size).toBe(0);
     expect(env.store.get().suggested).toEqual({});
   }
 });
@@ -320,16 +324,16 @@ it('edited back to the same text, the proposal holds again; a dismissal stays by
     dealId: env.dealId, questionId: q.id, field: 'text', value,
   });
   val(await edit('Which lock-up ratio was agreed?'));
-  expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+  expect(env.cards().size).toBe(0);
   val(await edit(OPERATING));
-  expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([q.id]);
+  expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([q.id]);
   // put away, then reworded and put back: it was put away for this answer and question, so it stays away
   val(await windowCatalog(env.store).dispatch({
     name: 'DismissSuggestion', input: { conversation: convKey(env.scope), answerId: answer.id, questionId: q.id },
   }));
   val(await edit('Which lock-up ratio was agreed?'));
   val(await edit(OPERATING));
-  expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+  expect(env.cards().size).toBe(0);
 });
 
 it('every question the model named is suggested under the answer, each with its own freshness', async () => {
@@ -337,12 +341,12 @@ it('every question the model named is suggested under the answer, each with its 
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
   const both = [env.byText(INSURANCE).id, env.byText(OPERATING).id];
-  expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual(both);
+  expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual(both);
   // one is edited to another meaning: only the other is still offered
   val(await env.store.dispatch(EditQuestionField, {
     dealId: env.dealId, questionId: both[0], field: 'text', value: 'When does the EPC guarantee expire?',
   }));
-  expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([both[1]]);
+  expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([both[1]]);
 });
 
 let unofferedId = '';
@@ -355,7 +359,7 @@ it('an id the model names that was not offered is not suggested, though that que
   val(await env.store.dispatch(SetResponse, { dealId: env.dealId, questionId: q.id, response: ANSWER }));
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
-  expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([env.byText(OPERATING).id]);
+  expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([env.byText(OPERATING).id]);
   // the id that was not offered is never kept
   expect(env.store.get().suggested[convKey(env.scope)].map((entry) => entry.question)).toEqual([
     env.byText(OPERATING).id,

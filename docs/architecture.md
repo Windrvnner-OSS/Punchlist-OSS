@@ -81,7 +81,8 @@ updates to the next animation frame (#359).
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
-  `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
+  `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
+  `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
   (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
@@ -547,6 +548,7 @@ combines facts for each pair. Any dismissal puts the suggestion away. A proposal
 matches its wording. `ReadSuggestions` returns the kept entries through the catalog. The browser demo keeps the same
 facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
 of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
+`KeepSuggestionProposal` is available only through the window catalog.
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open

@@ -70,14 +70,13 @@ export class ConversationThreads {
   }
 
   startRestore() {
-    this.restore = this.store.track(this.load(true));
-    return this.restore;
+    return this.store.track(this.load(true));
   }
 
   async restored(): Promise<Result<void>> {
     const restoring = this.restore ?? this.startRestore();
     const result = await restoring;
-    // #1739: Refuse this intake and let the next attempt retry the unavailable history.
+    // #1739: Let the next attempt retry unavailable history.
     if (!result.ok && this.restore === restoring) this.restore = undefined;
     return result;
   }
@@ -236,7 +235,9 @@ export class ConversationThreads {
   /** A pending answer from a session that ended is shown as failed, ready to retry. */
   load(resume = false): Promise<Result<void>> {
     const person = this.store.get().user?.name;
-    return this.inSuggestionOrder(() => this.loadThreads(person, resume));
+    // #1120: Catalog reads wait for the latest reload, including a suggestion read still being retried.
+    this.restore = this.inSuggestionOrder(() => this.loadThreads(person, resume));
+    return this.restore;
   }
 
   private async loadThreads(person: string | undefined, resume: boolean): Promise<Result<void>> {
@@ -244,7 +245,6 @@ export class ConversationThreads {
       settled(() => this.port.load()), settled(() => this.port.loadSuggested()),
     ]);
     if (!result.ok) return result;
-    if (!suggested.ok) return suggested;
     // #1739: A read under the previous identity cannot publish into the active session.
     if (person !== this.store.get().user?.name) return fail(signedOut('Sign in to load conversations'));
     const current = this.store.get().threads;
@@ -257,9 +257,23 @@ export class ConversationThreads {
       threads[key] = combined.list;
       if (combined.unkept) unkept.push(key);
     }
-    const entries = [...this.unsavedSuggestions].reduce(withSuggestion, suggested.value);
+    const entries = suggested.ok ? this.mergeUnsavedSuggestions(suggested.value) : undefined;
     this.store.publishThreads(threads, entries);
     for (const key of unkept) this.store.track(this.keep(key, threads[key]));
+    return suggested.ok ? ok(undefined) : this.retrySuggestionRead(person);
+  }
+
+  private mergeUnsavedSuggestions(saved: State['suggested']) {
+    return [...this.unsavedSuggestions].reduce(withSuggestion, saved);
+  }
+
+  /** #1120: Messages are already readable. A second refusal leaves the restore eligible for its usual retry. */
+  private async retrySuggestionRead(person: string | undefined): Promise<Result<void>> {
+    const suggested = await settled(() => this.port.loadSuggested());
+    if (!suggested.ok) return suggested;
+    const state = this.store.get();
+    if (person !== state.user?.name) return fail(signedOut('Sign in to load conversations'));
+    this.store.publishThreads(state.threads, this.mergeUnsavedSuggestions(suggested.value));
     return ok(undefined);
   }
 }
