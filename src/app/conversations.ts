@@ -423,12 +423,31 @@ export function sheetCitation(cell: string | undefined): { column: string; row: 
 }
 
 export const pageKeyFor = (dealId: string, ref: { doc: string; docId: string; loc: string }) => `${dealId}|${docKey(ref)}|${ref.loc}`;
+type PageReference = { doc: string; docId: string; loc: string };
+const pendingPages = new WeakMap<Store, Map<string, Promise<void>>>();
+
 /** Load a page for reading mode; cached in state so the panel is a pure view. */
-export async function loadPage(store: Store, dealId: string, ref: { doc: string; docId: string; loc: string }) {
+export function loadPage(store: Store, dealId: string, ref: PageReference, retry = false): Promise<void> {
   const key = pageKeyFor(dealId, ref);
-  const cur = store.get().pages[key];
-  if (cur && cur !== 'failed') return;
+  const pending = pendingPages.get(store) ?? new Map<string, Promise<void>>();
+  const reading = pending.get(key);
+  if (reading) return reading;
+  const current = store.get().pages[key];
+  if (current === 'loading' || (current && current.kind !== 'failed' && !(retry && current.kind === 'missing'))) {
+    return Promise.resolve();
+  }
+  const read = Promise.resolve().then(() => readWindowPage(store, dealId, ref, key)).finally(() => pending.delete(key));
+  pending.set(key, read);
+  pendingPages.set(store, pending);
   store.setPage(key, 'loading');
-  const r = await readPage(store, dealId, ref);
-  store.setPage(key, r.ok ? r.value : r.error.kind === 'notFound' ? { kind: 'missing', message: r.error.message } : 'failed');
+  return read;
+}
+
+async function readWindowPage(store: Store, dealId: string, ref: PageReference, key: string) {
+  const result = await readPage(store, dealId, ref);
+  if (result.ok) store.setPage(key, result.value);
+  else {
+    const kind = result.error.kind === 'notFound' ? 'missing' : 'failed';
+    store.setPage(key, { kind, message: result.error.message });
+  }
 }
