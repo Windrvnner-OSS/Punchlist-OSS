@@ -53,7 +53,8 @@ test('starts one window draft and reports an early refusal once', async () => {
     const dealId = await deal(store);
     const { requestDraft } = await import('../../src/app/windowDraftRequests');
     requestDraft(store, { id: derivedId('q', ['absent']), dealId });
-    await vi.waitFor(() => expect(store.get().ui.toasts.filter(({ text }) => text === 'Question not found')).toHaveLength(1));
+    const refusals = () => store.get().ui.toasts.filter(({ text }) => text === 'Question not found');
+    await vi.waitFor(() => expect(refusals()).toHaveLength(1));
     resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What is the agreement?' }));
     const [target] = Object.values(store.get().questions);
     const request = { name: 'RequestQuestionDraft', input: { dealId, questionId: target.id } } as const;
@@ -77,7 +78,7 @@ const successfulDraft = () => ({
   ok: true as const, value: { status: 'found' as const, text: 'The agreement is in the room.', sources: [] },
 });
 
-test('accepts a shown draft after saving a whitespace-only replacement and lets Undo restore the saved value', async () => {
+test('accepts after saving a whitespace-only replacement and undoes to the saved value', async () => {
   const { SetResponse } = await import('../../src/app/commands/questions');
   const { store } = make({ ai: { draft: async () => successfulDraft() } });
   try {
@@ -100,6 +101,23 @@ test('accepts a shown draft after saving a whitespace-only replacement and lets 
     expect(store.get().questions[questionId].response).toBe(successfulDraft().value.text);
     expect(await store.undo(accepted.opId)).toMatchObject({ ok: true });
     expect(store.get().questions[questionId]).toMatchObject({ response: '', draft: shown.draft });
+  } finally {
+    await store.quiesce();
+  }
+});
+
+test('reports a catalog parse refusal from the draft control exactly once', async () => {
+  const { store } = make();
+  try {
+    const dealId = await deal(store);
+    const questionId = '';
+    const request = { name: 'RequestQuestionDraft', input: { dealId, questionId } } as const;
+    const result = await windowCatalog(store).dispatch(request);
+    if (result.ok) throw new Error('Expected a parse refusal');
+    const { requestDraft } = await import('../../src/app/windowDraftRequests');
+    requestDraft(store, { dealId, id: questionId });
+    const reports = () => store.get().ui.toasts.filter(({ text }) => text === result.error.message);
+    await vi.waitFor(() => expect(reports()).toHaveLength(1));
   } finally {
     await store.quiesce();
   }

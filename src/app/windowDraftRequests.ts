@@ -1,11 +1,14 @@
 import { shownDraftBase, type DraftAcceptanceBase } from './draftAcceptanceBase';
 import type { Question } from '../domain/model';
 import type { Store } from './store';
-import { windowCatalog } from './windowCatalog';
+import { windowApprovalFailure, windowCatalog } from './windowCatalog';
 
 /** The Q&A panel shows the draft once its request starts and observes its later result in state. */
 export function requestDraft(store: Store, { dealId, id: questionId }: Pick<Question, 'dealId' | 'id'>): void {
-  void windowCatalog(store).dispatch({ name: 'RequestQuestionDraft', input: { dealId, questionId } });
+  const report = windowApprovalFailure(store);
+  void windowCatalog(store).dispatch({ name: 'RequestQuestionDraft', input: { dealId, questionId } }).then((result) => {
+    if (!result.ok && !('reason' in result.error && result.error.reason === 'busy')) report(result.error);
+  });
 }
 
 type DraftReplacement = { typed: string; over: string; elsewhere: boolean; base?: DraftAcceptanceBase };
