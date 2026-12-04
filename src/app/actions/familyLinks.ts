@@ -3,7 +3,7 @@ import type { FamilyLink } from '../../domain/familyLink';
 import { fail, notFound, ok, rejected, versionsOpen, type Result } from '../../domain/result';
 import type { DocListing, DraftFamily, FamilyLinkProblem } from '../../ports';
 import { defineAction } from '../action';
-import { WriteFamilyLinks, type FamilyLinkFields } from '../commands/familyLinks';
+import { autoLink, WriteFamilyLinks, type FamilyLinkFields } from '../commands/familyLinks';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 import { dealField, resolveDeal } from './reads';
@@ -116,10 +116,72 @@ function occupiedFamily(
   return shown?.mode === 'linked' ? shown.name : member?.docId;
 }
 
+const noFamily = (docId: string) => fail(rejected(`Document ${docId} is not in a draft family`));
+
+function unlinkDocuments({ docs, memberships }: FamilySelection): Result<FamilyLinkFields[]> {
+  if (!docs.length) return fail(rejected('Choose at least one document to unlink'));
+  const selected = new Set(docs);
+  const families = new Set<DraftFamily>();
+  const changes: FamilyLinkFields[] = [];
+  for (const docId of docs) {
+    const family = memberships.get(docId);
+    if (!family) return noFamily(docId);
+    if (family.mode === 'linked') families.add(family);
+    changes.push({ docId, mode: 'alone', family: null, current: false });
+  }
+  for (const family of families) {
+    const left = family.drafts.filter(({ docId }) => !selected.has(docId));
+    if (left.length === 1) changes.push(autoLink(left[0].docId));
+  }
+  return ok(changes);
+}
+
+/** #1803: A linked family with competing current drafts falls back to automatic grouping until repaired. */
+function linkedMembers(docId: string, { links, memberships, problems }: FamilySelection) {
+  const link = links.get(docId);
+  if (link?.mode !== 'linked' || link.family === null) return null;
+  const family = memberships.get(docId);
+  if (family?.mode === 'linked') return { key: link.family, docs: family.drafts.map((draft) => draft.docId) };
+  const competing = [...problems].flatMap(([member, problem]) => {
+    const other = links.get(member);
+    return problem === 'severalCurrent' && other?.mode === 'linked' && other.family === link.family ? [member] : [];
+  });
+  return competing.length ? { key: link.family, docs: [...new Set([docId, ...competing])] } : null;
+}
+
+function chooseCurrent(selection: FamilySelection): Result<FamilyLinkFields[]> {
+  const { docs: [docId], memberships, links, problems } = selection;
+  const manual = linkedMembers(docId, selection);
+  if (manual) return ok(manual.docs.map((member) => linked(member, manual.key, member === docId)));
+  const family = memberships.get(docId);
+  if (!family) return noFamily(docId);
+  const earlier = family.drafts.filter((draft) => {
+    const link = links.get(draft.docId);
+    return draft.docId !== docId && link?.mode === 'auto' && link.current && problems.get(draft.docId) !== 'conflict';
+  });
+  return ok([autoLink(docId, true), ...earlier.map((draft) => autoLink(draft.docId))]);
+}
+
 export const LinkDocuments = defineAction({
   name: 'LinkDocuments',
   description: 'Link at least two documents into one draft family',
   confirms: false,
   input: docsInput,
   run: (store, { deal, docs }) => changeFamilies(store, deal, docs, linkDocuments),
+});
+
+export const UnlinkDocuments = defineAction({
+  name: 'UnlinkDocuments',
+  description: 'Remove documents from their draft families',
+  confirms: false,
+  input: docsInput,
+  run: (store, { deal, docs }) => changeFamilies(store, deal, docs, unlinkDocuments),
+});
+
+export const SetCurrentDraft = defineAction({
+  name: 'SetCurrentDraft',
+  description: 'Choose which document is current in its draft family',
+  confirms: false,
+  input: z.object({ deal: dealField, doc: docField }),
+  run: (store, { deal, doc }) => changeFamilies(store, deal, [doc], chooseCurrent),
 });
