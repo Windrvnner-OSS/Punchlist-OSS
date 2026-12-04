@@ -18,6 +18,18 @@ export const DiscardOperation = {
   input: z.strictObject({ opId: OpId.describe('The id of the operation to discard') }),
 } as const;
 
+export const Retry = {
+  name: 'Retry',
+  kind: 'action',
+  description: 'Retry a failed or interrupted operation',
+  confirms: false,
+  input: z.strictObject({ opId: OpId.describe('The id of the operation to retry') }),
+} as const;
+
+export function retryConfirmationRefusal() {
+  return rejected('This action needs a new confirmation');
+}
+
 export type JournalRecord = { operation: Operation; revision: number };
 
 export async function readJournalOperation(
@@ -66,14 +78,15 @@ export async function writeDiscard(
   return saved.ok ? ok(discarded) : saved;
 }
 
-function originalMissing(opId: string) {
+export function originalMissing(opId: string) {
   return fail(notFound('The saved action is no longer available', opId));
 }
 
 export async function discardCandidate(
-  store: Store, opId: string, inLiveWindow: (operation: Operation) => boolean, revision?: number,
+  store: Store, opId: string, inLiveWindow: (operation: Operation) => boolean,
+  readOperation: (opId: string) => Promise<Result<JournalRecord | null>>, revision?: number,
 ): Promise<Result<JournalRecord>> {
-  const read = await readJournalOperation(store.services.repo, opId);
+  const read = await readOperation(opId);
   if (!read.ok) return read;
   if (!read.value) return originalMissing(opId);
   if (revision !== undefined && revision !== read.value.revision) return operationChanged(opId);
@@ -86,7 +99,7 @@ export async function discardCandidate(
   return ok(read.value);
 }
 
-function operationChanged(recordId: string) {
+export function operationChanged(recordId: string) {
   return fail({ kind: 'conflict', message: 'The saved action changed', recordId });
 }
 
@@ -138,9 +151,27 @@ export async function undoOperation(
     if (!ready.ok) return ready;
   }
   if (!live()) return originalMissing(input.opId);
-  const targets = new Set(undoTargets(store, read.value.operation));
-  let current: Result<JournalRecord> = read;
-  const command: typeof Undo = {
+  const command = queuedUndo(store, input, read.value, actor);
+  const result = await store.dispatchParsed(command, input, { submissionId });
+  return result.ok ? ok({ kind: 'command', ...result.value }) : result;
+}
+
+// #1739: Hosted Undo retries carry the revision of the original operation into the inverse transaction.
+export async function retainedUndo(store: Store, input: unknown, actor: string | undefined) {
+  const parsed = z.strictObject({ opId: OpId, originalRevision: z.number().int().positive() }).safeParse(input);
+  if (!parsed.success) return fail(rejected('The original action revision could not be read'));
+  const read = await undoRecord(store, parsed.data.opId);
+  if (!read.ok) return read;
+  if (read.value.revision !== parsed.data.originalRevision) return operationChanged(parsed.data.opId);
+  return ok(queuedUndo(store, parsed.data, read.value, actor, parsed.data.originalRevision));
+}
+
+function queuedUndo(
+  store: Store, input: { opId: string }, record: JournalRecord, actor: string | undefined, revision?: number,
+): typeof Undo {
+  const targets = new Set(undoTargets(store, record.operation));
+  let current: Result<JournalRecord> = ok(record);
+  return {
     ...Undo,
     targets: () => [...targets],
     async prepare() {
@@ -154,11 +185,10 @@ export async function undoOperation(
         || undoTargets(store, current.value.operation).some((id) => !targets.has(id))) {
         return operationChanged(input.opId);
       }
+      if (revision !== undefined && current.value.revision !== revision) return operationChanged(input.opId);
       return planUndo(state, current.value.operation, ctx, current.value.revision);
     },
   };
-  const result = await store.dispatchParsed(command, input, { submissionId });
-  return result.ok ? ok({ kind: 'command', ...result.value }) : result;
 }
 
 type DropOperation = (id: string, revision: number, operation: Operation) => Promise<Result<void> | undefined>;
@@ -175,19 +205,6 @@ export async function discardApproved(
     if (!read.ok) return read;
     return await drop(opId, revision, read.value.operation) ?? ok(undefined);
   });
-}
-
-export async function discardWithNotice(
-  store: Store, locked: Set<string>, opId: string, drop: () => Promise<Result<void> | undefined>,
-) {
-  if (locked.has(opId)) return;
-  try {
-    const discarded = await withOperationLock(locked, opId, drop);
-    if (discarded && !discarded.ok) store.toast(`Couldn’t discard · ${discarded.error.message}`, 'warn');
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    store.toast(`Couldn’t discard · ${message}`, 'warn');
-  }
 }
 
 // #1739: Journal the caller's words so an interruption keeps the work without replaying approval.

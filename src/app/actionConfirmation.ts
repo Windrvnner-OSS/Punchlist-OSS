@@ -1,5 +1,4 @@
-import { randomUUID } from 'node:crypto';
-import { isDeepStrictEqual } from 'node:util';
+import { sameConfirmationValue } from './confirmationValues';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { AffectedRecord } from './confirmationPolicy';
@@ -49,7 +48,7 @@ export function confirmationRegistry(signal?: AbortSignal) {
     check?: Continuation['check'],
   ): Result<ConfirmationPreview> {
     if (!live()) return missingReceipt();
-    const receipt = randomUUID();
+    const receipt = globalThis.crypto.randomUUID();
     pending.set(receipt, { stage, perform, check });
     return ok(structuredClone<ConfirmationPreview>({ kind: 'confirmation', receipt, stage, affected, impact }));
   }
@@ -193,7 +192,7 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
       if (refused) return refused;
       if (current.user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
       const latest = observe(current);
-      if (!latest.ok || !isDeepStrictEqual(latest.value, observed)) {
+      if (!latest.ok || !sameConfirmationValue(latest.value, observed)) {
         return observedConflict(current, observed, preview.value, latest.ok ? latest.value : undefined);
       }
       let next = 0;
@@ -224,7 +223,7 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
 }
 
 function matchesWriteSet(before: Plan, after: Plan, reserved: Set<string>, keys: string[]): boolean {
-  return keys.every((key) => reserved.has(key)) && isDeepStrictEqual(writeSet(before), writeSet(after));
+  return keys.every((key) => reserved.has(key)) && sameConfirmationValue(writeSet(before), writeSet(after));
 }
 
 function targetsOf<I>(

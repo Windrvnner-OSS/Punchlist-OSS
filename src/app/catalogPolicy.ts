@@ -34,6 +34,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
   ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
 
+  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
+
   // #1739: File workflows remain on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',

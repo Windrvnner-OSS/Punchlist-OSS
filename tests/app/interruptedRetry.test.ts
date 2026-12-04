@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import './interruptedControlCases';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -12,6 +14,13 @@ import {
   copyRecoveryDisk, expectReleasedImport, failRecoveryWrite, holdRecoveryWrite, operationWrite,
   recoveryApp, recoveryDeal, type RecoveryApp,
 } from './recoveryKit';
+
+async function discardFromWindow(app: RecoveryApp, opId: string) {
+  const window = createCatalogSession(app.store, { kind: 'desktop', window: true });
+  const preview = await window.dispatch({ name: 'DiscardOperation', input: { opId } });
+  if (!preview.ok || preview.value.kind !== 'confirmation') return preview;
+  return window.confirm(preview.value.receipt, { kind: 'approve' });
+}
 
 async function interruptedResponse() {
   const app = recoveryApp();
@@ -128,8 +137,12 @@ describe('Retry of interrupted work from Home', () => {
     expect(next.store.interruptedOps()).toHaveLength(1);
     const retry = next.store.get().ui.toasts.find((notice) => notice.text === 'Couldn’t save ·')!.action!;
     next.repo.transaction = original;
-    retry.run!();
-    retry.run!();
+    expect(retry).toEqual({ label: 'Retry', intentId: expect.any(String) });
+    const window = createCatalogSession(next.store, { kind: 'desktop', window: true });
+    const request = { name: 'RunNotice', input: { intentId: retry.intentId } };
+    const first = window.dispatch(request);
+    await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false });
+    await expect(first).resolves.toMatchObject({ ok: true });
     await vi.waitFor(() => expect(Object.values(next.store.get().questions)).toHaveLength(1));
     expect(next.store.interruptedOps()).toEqual([]);
     const restarted = recoveryApp(copyRecoveryDisk(next.saved));
@@ -154,13 +167,13 @@ describe('Retry of interrupted work from Home', () => {
     const retry = await next.store.retryOp(pending.id);
     expect(retry).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
     expect(next.store.get().ops[pending.id].state).toBe('interrupted');
-    await next.store.discardOp(pending.id);
+    await discardFromWindow(next, pending.id);
     expect(next.store.get().ops[pending.id].state).toBe('interrupted');
     const journal = await next.repo.get('op', pending.id);
     expect(journal.ok && journal.value?.envelope.data).toMatchObject({ state: 'pending' });
 
     next.repo.transaction = original;
-    await next.store.discardOp(pending.id);
+    await discardFromWindow(next, pending.id);
     expect(next.store.interruptedOps()).toEqual([]);
     const restarted = await restartWithoutOpening(copyRecoveryDisk(next.saved));
     expect(restarted.store.interruptedOps()).toEqual([]);
@@ -243,7 +256,7 @@ describe('Retry of interrupted work from Home', () => {
     const [operation] = app.store.interruptedOps();
     expect(operation).toMatchObject({ state: 'interrupted', input: { text: 'Request the waiver.' } });
     app.repo.transaction = original;
-    await app.store.discardOp(operation.id);
+    await discardFromWindow(app, operation.id);
     expect(app.store.interruptedOps()).toEqual([]);
     await app.repo.close();
   });
@@ -334,7 +347,7 @@ describe('Retry of interrupted work from Home', () => {
     const peer = await restartWithoutOpening(saved);
     expect(await peer.store.retryOp(pending.id)).toMatchObject({ ok: true });
     expect(next.store.get().ops[pending.id].state).toBe('interrupted');
-    await next.store.discardOp(pending.id);
+    await discardFromWindow(next, pending.id);
     const journal = await next.repo.get('op', pending.id);
     expect(journal.ok && journal.value?.envelope.data).toMatchObject({ state: 'succeeded' });
     expect(next.store.interruptedOps()).toEqual([]);
@@ -358,7 +371,7 @@ describe('Retry of interrupted work from Home', () => {
 
     expect(await next.store.retryOp(pending.id)).toMatchObject({ ok: false, error: { kind: 'failed' } });
     if (action === 'Retry') await next.store.retryOp(pending.id);
-    else await next.store.discardOp(pending.id);
+    else await discardFromWindow(next, pending.id);
     expect(refused).toBe(true);
     expect(next.store.get().ops[pending.id].state).toBe('succeeded');
     expect(next.store.interruptedOps()).toEqual([]);
@@ -410,13 +423,13 @@ describe('Retry of interrupted work from Home', () => {
       if (name === 'ops.json') throw new Error('Journal temporarily locked for reads');
       return read(name);
     };
-    await next.store.discardOp(pending.id);
+    await discardFromWindow(next, pending.id);
     expect(next.store.get().ops[pending.id].state).toBe('interrupted');
     saved.local.read = read;
     expect(await next.repo.get('op', pending.id)).toMatchObject({
       ok: true, value: { envelope: { data: { state: 'succeeded' } } },
     });
-    await next.store.discardOp(pending.id);
+    await discardFromWindow(next, pending.id);
     expect(next.store.interruptedOps()).toEqual([]);
     await next.repo.close();
     await peer.repo.close();
@@ -433,7 +446,7 @@ describe('Retry of interrupted work from Home', () => {
       ? Promise.resolve({ ok: false, error: changedElsewhere('conflict') })
       : transaction(change);
     expect(await peer.store.retryOp(pending.id)).toMatchObject({ ok: false, error: { kind: 'conflict' } });
-    await next.store.discardOp(pending.id);
+    await discardFromWindow(next, pending.id);
     expect(next.store.interruptedOps()).toEqual([]);
     await next.repo.close();
     await peer.repo.close();

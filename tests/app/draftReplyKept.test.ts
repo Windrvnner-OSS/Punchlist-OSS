@@ -16,6 +16,7 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { Store } from '../../src/app/store';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { FIRM } from '../../src/app/state';
 import { memRepo, disk, refuse, toAQuestion, quota, type Disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
@@ -277,6 +278,9 @@ describe('what waiting replies must not do', () => {
     const sticky = () => w.store.get().ui.toasts.filter((t) => t.sticky);
     expect(sticky().map((t) => [t.text, t.action?.label])).toEqual([['Draft not saved: storage is full ·',
       'Retry Now']]);
+    expect(sticky()[0].action).toMatchObject({ intentId: expect.any(String) });
+    expect(sticky()[0].action?.run).toBeUndefined();
+
     for (let i = 0; i < 3; i++) { for (const t of sticky()) w.store.dismissToast(t.id); await pause(120); expect(sticky()).toEqual([]); }
   });
 
@@ -575,9 +579,14 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     const back = refuse(w.repo.shared, toAQuestion, quota);
     w.answer(); await w.store.settled(opId);
     await until(() => w.store.hasKeptReply(opId));
-    const sticky = w.store.get().ui.toasts.filter((t) => t.sticky);
-    back(); for (const t of sticky) t.action?.run?.();
+    const notice = w.store.get().ui.toasts.find(({ action }) => action?.label === 'Retry Now');
+    back();
+    const result = await windowCatalog(w.store).dispatch({
+      name: 'RunNotice', input: { intentId: notice?.action?.intentId },
+    });
+    expect(result).toMatchObject({ ok: true });
     await until(() => w.now(q.id).draft?.status === 'found');
+    expect(draftLines(w, q.id)).toHaveLength(1);
   });
 
   it('another window writes a stopped reply once this one stops stamping, and Retry here does not write it a second time', async () => {

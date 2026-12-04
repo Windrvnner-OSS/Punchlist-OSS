@@ -1,4 +1,4 @@
-import type { z } from 'zod';
+import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
 import {
@@ -14,6 +14,9 @@ import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
+import {
+  isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
+} from './qaImport';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -21,6 +24,8 @@ export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
+  | { kind: 'qaImportRestore'; form: QaKept; message: string }
+  | QaImportReopened
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -64,27 +69,48 @@ function adaptInput(
 }
 
 export function parseHostedRequest(store: Store, request: CatalogRequest) {
-  const entry = hostedEntry(request.name);
-  const policy = hostedPolicy(request.name);
+  return parseCatalogRequest(store, request, { mode: 'hosted' });
+}
+
+type CatalogMode = { mode: 'hosted' } | { mode: 'inProcess'; context: CallContext };
+
+function parseCatalogRequest(store: Store, request: CatalogRequest, selection: CatalogMode) {
+  const { name } = request;
+  const hosted = selection.mode === 'hosted';
+  const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, selection.context.kind);
+  const entry = hosted ? hostedEntry(name) : CATALOG.find((candidate) => candidate.name === name);
   if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
   // #1739: Folder selection belongs to the separate file intake workflow.
-  const creation = entry.name === 'CreateDeal' ? { input: request.input } : undefined;
-  if (creation && isFolderCreation(creation.input)) {
-    return fail(notFound('Catalog entry not found', request.name));
-  }
-  if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
-    const refused = store.commandAdmission(entry.name);
-    if (refused) return refused;
-  }
+  const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
+  if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
+  const refused = catalogAdmission(store, entry, policy, hosted);
+  if (refused) return refused;
   const input = creation ? creation.input : request.input;
-  const schema = hostedInput(entry);
-  const adapted = adaptInput(store, { ...entry, input: schema }, input, policy.reference, true);
+  const parsed = parseCatalogInput(store, entry, input, policy.reference, hosted);
+  return parsed.ok ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId }) : parsed;
+}
+
+function parseCatalogInput(
+  store: Store, entry: Parameters<typeof hostedInput>[0], input: unknown, slot: ReferenceSlot | undefined,
+  hosted: boolean,
+) {
+  const schema = hosted ? hostedInput(entry) : entry.input;
+  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot, hosted);
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
     return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
   }
-  return ok({ entry, policy, input: structuredClone(parsed.data), submissionId: request.submissionId });
+  return ok(hosted ? structuredClone(parsed.data) : parsed.data);
+}
+
+function catalogAdmission(
+  store: Store, entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { writeAction?: boolean }, hosted: boolean,
+) {
+  if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
+    const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
+    return store.commandAdmission(entry.name, { quiet });
+  }
 }
 
 function isFolderCreation(input: unknown): boolean {
@@ -112,53 +138,93 @@ function prepareChecklistEdit(store: Store, input: ReturnType<typeof EditDeal.in
   return Promise.resolve(ok(undefined));
 }
 
-/** #1739: The context comes from the host. Submission identity travels separately from schema input. */
+/** #1739: Keep existing in-process callers on their original schemas during migration. */
 export async function dispatchCatalog(
   store: Store, request: CatalogRequest, context: CallContext,
 ): Promise<Result<ActionOutcome>> {
-  const { name } = request;
-  const policy = admittedPolicy(name, context.kind);
-  const entry = policy && CATALOG.find((candidate) => candidate.name === name);
-  if (!policy || !entry) return fail(notFound('Catalog entry not found', name));
-  if (entry.kind === 'command' || policy.writeAction) {
-    const refused = store.commandAdmission(name);
-    if (refused) return refused;
+  const session = createCatalogSession(store, context, undefined, 'inProcess');
+  try {
+    return await session.dispatch(request);
+  } finally {
+    session.dispose();
   }
-  const input = adaptInput(store, entry, request.input, policy.reference);
-  if (!input.ok) return input;
-  if (entry.kind === 'action') {
-    const outcome = await entry.run(store, input.value, 'hosted');
-    return outcome.ok ? ok({ kind: 'action', data: outcome.value }) : outcome;
+}
+
+async function dispatchRetainedImport(
+  store: Store, request: CatalogRequest, live: () => boolean,
+): Promise<Result<ActionOutcome>> {
+  const input = retainedQaImportInput.safeParse(request.input);
+  if (!input.success) return actionParseFailure(input.error);
+  const result = await submitRetainedQaImport(store, input.data, live);
+  if (result.ok) return ok({ kind: 'action', data: null });
+  return result.restore ? ok({ kind: 'qaImportRestore', form: result.restore, message: result.error.message }) : result;
+}
+
+const runNoticeInput = z.strictObject({ intentId: z.uuid() });
+const dismissNoticeInput = z.strictObject({ noticeId: z.number().int().positive() });
+
+// #1739: A window can act on its local notices through the same session.
+async function dispatchNotice(
+  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
+  live: () => boolean,
+): Promise<Result<ActionOutcome>> {
+  if (request.name === 'DismissNotice') {
+    const input = dismissNoticeInput.safeParse(request.input);
+    if (!input.success) return actionParseFailure(input.error);
+    const dismissed = store.dismissToast(input.data.noticeId);
+    return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
   }
-  const prepare = recordsLoader(policy.loadRecords);
-  const outcome = await store.dispatch(entry, input.value, { submissionId: request.submissionId }, policy.loadRecords
-    ? (input) => prepare(store, input)
-    : undefined);
-  return outcome.ok ? ok({ kind: 'command', ...outcome.value }) : outcome;
+  const input = runNoticeInput.safeParse(request.input);
+  if (!input.success) return actionParseFailure(input.error);
+  return store.runNotice(input.data.intentId, (opId) => dispatch({ name: 'Retry', input: { opId } }), live);
 }
 
 /** #1739: Both hosted transports keep a catalog session for each peer on its current Store. */
-export function createCatalogSession(store: Store, context: CallContext, signal?: AbortSignal) {
+export function createCatalogSession(
+  store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
+) {
   const confirmations = confirmationRegistry(signal);
+  const live = () => confirmations.live() && !store.quiescing;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+    if (mode === 'inProcess') return dispatchInProcess(store, request, context);
+    if (!live()) return fail(notFound('Catalog session is no longer available'));
+    const windowAction = context.kind === 'desktop' && context.window
+      ? dispatchWindowAction(store, request, dispatch, live) : undefined;
+    if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, confirmations);
+    return runHostedRequest(store, parsed.value, confirmations, context);
   }
 
   return {
-    describe: () => describeCatalog(context.kind),
+    describe: () => describeCatalog(context.kind, mode),
     dispatch, confirm: confirmations.confirm, dispose: confirmations.dispose,
   };
+}
+
+function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {
+  const parsed = parseCatalogRequest(store, request, { mode: 'inProcess', context });
+  return parsed.ok ? executeHostedRequest(store, parsed.value) : parsed;
+}
+
+function dispatchWindowAction(
+  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
+  live: () => boolean,
+) {
+  if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
+    return dispatchNotice(store, request, dispatch, live);
+  }
+  if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
 
 function runHostedRequest(
-  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
+  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, context: CallContext,
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
+  if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations, context);
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -168,6 +234,20 @@ function runHostedRequest(
   }
   if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
   return executeHostedRequest(store, request);
+}
+
+async function retryOperation(
+  store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry, context: CallContext,
+): Promise<Result<ActionOutcome>> {
+  const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
+    if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+    if (context.kind === 'outside' && !hostedPolicy(operation.command) && !isCorrelatedQaImport(operation)) {
+      return fail(notFound('Catalog entry not found', operation.command));
+    }
+  });
+  if (!result.ok) return result;
+  const { reopened, ...command } = result.value;
+  return ok(reopened ?? { kind: 'command', ...command });
 }
 
 async function guardHostedRequest(

@@ -151,9 +151,11 @@ it('merges kept notices from clients even when their notifications arrive late',
   const clients = delayedClients(disk);
   const first = await storeFor(clients.first);
   const second = await storeFor(clients.second);
-  const firstNotice = first.toast('A deal copy was kept.', 'warn', undefined, 'kept');
-  second.toast('An unsaved response was recovered.', 'warn', undefined, 'kept');
-  first.dismissToast(firstNotice);
+  first.keepNotice({ text: 'A deal copy was kept.', glyph: 'warn' });
+  second.keepNotice({ text: 'An unsaved response was recovered.', glyph: 'warn' });
+  const firstNotice = first.get().ui.toasts.find((notice) => notice.text === 'A deal copy was kept.');
+  expect(firstNotice?.kept).toBe(true);
+  expect(first.dismissToast(firstNotice!.id)).toMatchObject({ ok: true });
   clients.deliver();
   const reopened = await storeFor(client(windowStorage(folder)));
   expect(reopened.get().ui.toasts.filter((notice) => notice.kept).map((notice) => notice.text))

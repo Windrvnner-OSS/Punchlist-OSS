@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { ulidIds } from '../../src/adapters/mocks';
 import { composeBackend } from '../../src/backend/compose';
-import { Question } from '../../src/domain/model';
+import { Operation, Question } from '../../src/domain/model';
 import { resultValue, type Result } from '../../src/domain/result';
 import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import { connectLocal } from '../../src/host/localSocket';
@@ -74,6 +75,44 @@ test('both transports share a hosted catalog and keep confirmation receipts priv
   } finally {
     await outside.close();
     await other.close();
+    await host.close();
+  }
+}, processTimeout);
+
+test('the public socket retries a durable operation once and the inherited peer sees it settled', async () => {
+  const options = fixture();
+  const input = await seed(options);
+  const backend = composeBackend(options.backendOptions(options.folder));
+  const opId = ulidIds.next('op');
+  try {
+    const question = resultValue(await backend.repo.get('question', input.questionId))!;
+    const operation = Operation.parse({
+      id: opId, command: 'EditQuestionField', input, dealId: input.dealId, targets: [input.questionId],
+      state: 'interrupted', startedAt: new Date(base).toISOString(), baseRevs: { [input.questionId]: question.rev },
+    });
+    resultValue(await backend.repo.transaction({
+      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: null }],
+    }));
+  } finally {
+    await backend.close();
+  }
+  const host = await processHost(options);
+  const connect = await connector();
+  const outside = resultValue(await connect(options.install, 'outside'));
+  try {
+    const names = resultValue(await outside.catalog.describe());
+    expect(names).toContainEqual(expect.objectContaining({ name: 'Retry', confirms: false }));
+    const request = { name: 'Retry', input: { opId } };
+    await expect(outside.catalog.dispatch(request)).resolves.toMatchObject({
+      ok: true, value: { kind: 'command', opId },
+    });
+    expect(await callerRequest(host, 'catalog.dispatch', request)).toMatchObject({ ok: false });
+    const durable = await readDurable(options, input.questionId);
+    expect(durable.text).toBe(input.value);
+    expect(durable.operation).toMatchObject({ id: opId, state: 'succeeded' });
+    expect(durable.audit.filter((entry) => entry.opId === opId)).toHaveLength(1);
+  } finally {
+    await outside.close();
     await host.close();
   }
 }, processTimeout);

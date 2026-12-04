@@ -1,4 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
+import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
 import { Tombstone, type Deal, type Question, type RecordKind } from '../domain/model';
 import { fail, notFound, ok, rejected, settled, type Result } from '../domain/result';
@@ -256,7 +256,7 @@ export async function prepareConflict(
       if (!conflict || conflict.dealId !== input.dealId) {
         return fail(notFound('There is nothing to choose here any more', input.recordId));
       }
-      if (notes && !isDeepStrictEqual(observedNotes(state, conflict.id), notes.notes)) {
+      if (notes && !sameConfirmationValue(observedNotes(state, conflict.id), notes.notes)) {
         return fail({ kind: 'conflict', message: 'The retained notes changed', recordId: conflict.id });
       }
       const row = bucketOf(state, conflict.kind)?.[conflict.id];
@@ -388,7 +388,7 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const linked = question.linkedFinding;
         const sameFinding = !linked || state.findings[linked]?.rev === (op?.resultRevs?.[linked] ?? findingRev);
         if (!current || current.rev !== expected || current.response !== savedText
-          || !isDeepStrictEqual(current.draft, question.draft) || state.user?.name !== actor || !sameFinding) {
+          || !sameConfirmationValue(current.draft, question.draft) || state.user?.name !== actor || !sameFinding) {
           return Promise.resolve(fail(changedElsewhere('conflict')));
         }
         const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: current.response });

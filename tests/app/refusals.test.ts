@@ -42,7 +42,8 @@ import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
-import type { Failure } from '../../src/domain/result';
+import { Operation } from '../../src/domain/model';
+import { type Failure, resultValue } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { failDealLoads, largeDeal, make, QUESTIONS, refusal, twoDealsOfOneName, withTwinQuestion } from './dealKit';
 
@@ -284,9 +285,14 @@ describe('the refusals of the actions', () => {
   it('refuses a retry of an interrupted change while nobody is signed in', async () => {
     const { made, dealId, questionId } = await sharedDeal();
     const state = made.store.get();
-    const op = {
-      id: 'op_retry', command: 'RequestDraft', dealId, state: 'interrupted', input: { dealId, questionId },
-    };
+    const op = Operation.parse({
+      id: made.store.services.ids.next('op'), command: 'RequestDraft', dealId,
+      state: 'interrupted', input: { dealId, questionId },
+      startedAt: made.store.services.clock.now(), targets: [questionId],
+    });
+    resultValue(await made.store.services.repo.transaction({
+      writes: [{ kind: 'op', id: op.id, data: op, expectedRev: null }],
+    }));
     (made.store as any).set({
       ...state, ops: { ...state.ops, [op.id]: op }, signin: { out: true, sso: true, apiKey: false },
     });

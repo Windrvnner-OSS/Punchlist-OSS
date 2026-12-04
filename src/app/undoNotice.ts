@@ -5,9 +5,15 @@
  * is room. A refusal for good leaves it gone. The UI shows the notice and its button; this file decides. The
  * signed-out rule, `keepUntilSignedIn`, is shared with a failed save's Retry in the store.
  */
+import { fail, notFound, signedOut, type Failure, type Result } from '../domain/result';
 import type { Plan } from './command';
 import type { Store } from './store';
+import { windowCatalog, type WindowCatalog } from './windowCatalog';
 import type { State } from './state';
+import { showReopenedQaImport } from './qaImport';
+import type { ActionOutcome } from './dispatchCatalog';
+import { commandBusy } from './actionKeys';
+import { settled } from './settled';
 
 type Notice = State['ui']['toasts'][number];
 type NoticeAction = Notice['action'];
@@ -49,6 +55,11 @@ export function replaceNoticeDealNames(
 /** Undo refusals that can clear, so the notice comes back with its Undo to try again. */
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
+function keepNoticeAfter(error: Failure) {
+  return CAN_CLEAR.has(error.kind) || error.kind === 'failed'
+    || (error.kind === 'rejected' && error.reason === 'busy');
+}
+
 /**
  * Signed out, nothing can run: says so, and shows the notice again with its action, to stay until it is used after
  * sign-in or dismissed (it would otherwise go after `Store.TOAST_MS`). Returns whether it was signed out.
@@ -63,13 +74,95 @@ export function keepUntilSignedIn(
   return true;
 }
 
+export type NoticeWork = (
+  retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
+) => Promise<Result<ActionOutcome>>;
+
+type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork };
+
+// #1739: An opaque intent is usable only while its notice and actor still belong to the window.
+export class NoticeIntents {
+  private readonly intents = new Map<string, NoticeIntent>();
+
+  constructor(private readonly store: Store) {}
+
+  create(label: string, run: NoticeWork) {
+    const intentId = globalThis.crypto.randomUUID();
+    this.intents.set(intentId, { actor: this.store.get().user?.name, run, running: false });
+    return { label, intentId };
+  }
+
+  prune(notices: Notice[]) {
+    const visible = new Set(notices.map(({ action }) => action?.intentId));
+    for (const id of this.intents.keys()) {
+      if (!visible.has(id)) this.intents.delete(id);
+    }
+  }
+
+  async run(intentId: string, retry: Parameters<NoticeWork>[0], live: () => boolean) {
+    const intent = this.intents.get(intentId);
+    const state = this.store.get();
+    const notice = state.ui.toasts.find(({ action }) => action?.intentId === intentId);
+    if (!live() || !intent || !notice || intent.actor !== state.user?.name) {
+      return fail(notFound('The notice action is no longer available'));
+    }
+    if (intent.running) return commandBusy();
+    if (notice.action?.label === 'Retry' && keepUntilSignedIn(this.store, notice.text, notice.glyph, notice.action)) {
+      return fail(signedOut(this.store.readOnly()!));
+    }
+    intent.running = true;
+    try {
+      const result = await settled(() => intent.run(retry, live));
+      if (result.ok || !keepNoticeAfter(result.error)) this.intents.delete(intentId);
+      if (!result.ok) this.store.toast(result.error.message, 'warn');
+      return result;
+    } finally {
+      intent.running = false;
+    }
+  }
+}
+
+// #1739: The notice stays available while a retryable failure or another click owns the intent.
+async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: string) {
+  const result = await catalog.dispatch({ name: 'RunNotice', input: { intentId } });
+  if (!result.ok) return keepNoticeAfter(result.error) ? 'keep' : 'dismiss';
+  if (result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
+  return 'dismiss';
+}
+
+export function noticeActions(store: Store, catalog: WindowCatalog) {
+  const run = async (t: Notice) => {
+    const act = t.action;
+    if (act?.opId) {
+      void undoFromNotice(store, t, catalog);
+      return;
+    }
+    if (act?.intentId) {
+      if (await runNoticeIntent(store, catalog, act.intentId) === 'keep') return;
+    } else act?.run?.();
+    await dismiss(t);
+  };
+  const dismiss = async ({ id, kept }: Notice) => {
+    if (!kept) {
+      store.hideToast(id);
+      return;
+    }
+    const result = await catalog.dispatch({ name: 'DismissNotice', input: { noticeId: id } });
+    if (!result.ok) store.toast(result.error.message, 'warn');
+  };
+  return { run, dismiss };
+}
+
 /** A notice's Undo, pressed or reached with Ctrl Z. */
-export async function undoFromNotice(store: Store, notice: UndoNotice): Promise<void> {
-  store.dismissToast(notice.id);   // at once: the panel the undo changes takes back the focus the button had
+export async function undoFromNotice(
+  store: Store, notice: UndoNotice, catalog: WindowCatalog = windowCatalog(store),
+): Promise<void> {
+  // #1739: Hide the notice before the panel that Undo changes takes focus.
+  void catalog.dispatch({ name: 'DismissNotice', input: { noticeId: notice.id } });
   const opId = notice.action?.opId;
   if (!opId) return;   // only a notice with an Undo comes here; its callers check
   if (keepUntilSignedIn(store, notice.text, notice.glyph, notice.action, notice)) return;
-  const result = await store.undo(opId);
+  const result = await catalog.dispatch({ name: 'Undo', input: { opId } });
   if (!result.ok && CAN_CLEAR.has(result.error.kind)) {
     store.toast(notice.text, notice.glyph, notice.action, false, undefined, notice.cut, notice.dealIds);
   }

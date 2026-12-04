@@ -5,6 +5,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
+import { checkFolderControlHandoff, checkOperationControls } from './operationControlWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -140,6 +141,10 @@ let app = await launch(); let page = await app.firstWindow();
     await page.screenshot({ path: path.join(shots, `desktop-connect-${theme}-${w}x${h}.png`) });
   }
   say('first-start-asks-for-folder', offered === shared && !fs.existsSync(shared), String(offered));
+  const beforeFolder = await page.evaluate(async () => ({
+    store: Boolean(window.store), repo: Boolean((await window.punchlist.describe()).repo),
+  }));
+  say('before-folder-no-operation-session', !beforeFolder.store && !beforeFolder.repo);
   await page.click('#cf-use');
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 20000 });
   const saved = JSON.parse(fs.readFileSync(path.join(home, 'local', 'settings.json'), 'utf8')).sharedFolder;
@@ -218,6 +223,7 @@ let dealId;
 {
   const asked = await page.evaluate((id) => store.dispatch(store.commandNamed('CreateQuestion'), { dealId: id, text: 'Please confirm the lock-up ratio.\nAnd the test date.' }), dealId);
   say('question-saved', asked.ok, JSON.stringify(asked));
+  await checkOperationControls(page, dealId, say);
   // screenshots to look at by eye: both themes at both sizes screens are checked at
   await shown(app);
   for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
@@ -315,7 +321,7 @@ let dealId;
     const r = await page.evaluate((f) => window.punchlist.call('place', 'use', [f]), folder).catch((e) => { if (/context was destroyed/i.test(String(e?.message))) return { ok: true }; throw e; });
     await reloaded; return r;
   };
-  const moved = await use(other);
+  const moved = await checkFolderControlHandoff(app, page, other, dealId, say);
   const leaked = fs.readdirSync(other, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(other, f)).isFile() && fs.readFileSync(path.join(other, f), 'utf8').includes('Project Desktop'));
   const deals = await page.evaluate(() => window.punchlist.call('repo', 'list', ['deal']));
   say('change-folder-starts-clean', moved.ok && leaked.length === 0 && deals.ok && deals.value.length === 0, JSON.stringify({ moved, leaked, deals: deals.ok && deals.value.length }));

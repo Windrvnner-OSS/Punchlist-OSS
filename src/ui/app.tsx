@@ -1,8 +1,12 @@
+import { createContext } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { dealRows, dismissInterrupted, interruptedView, railDealGroups } from '../app/dealView';
-import { retryInterruptedImport } from '../app/qaImport';
+import { showReopenedQaImport } from '../app/qaImport';
+import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { commandLabel, commandPlace } from '../app/commandLabels';
-import { latestUndoNotice, replaceNoticeDealNames, shownNotices, undoFromNotice } from '../app/undoNotice';
+import {
+  replaceNoticeDealNames, noticeActions, shownNotices,
+} from '../app/undoNotice';
 import { StoreContext, useAppState, useStore, lastInput, nameDir } from './hooks';
 import { Icon } from './icons';
 import { Notice, NoticeWords } from './notice';
@@ -34,125 +38,169 @@ import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
-import { takeNavPatch, closeDocument, takeFocusAfter, followHash } from './nav';
+import { takeNavPatch, takeFocusAfter, followHash } from './nav';
 import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
 import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { bindTipTime } from './tip';
-import { closeFindOnEscape, openFindOnCtrlF } from './docFind';
+import { useShellKeys } from './shellKeys';
 import { openNewDeal } from '../app/dealFolders';
 import { BootFailed } from './bootFailed';
 
-export function App({ store }: { store: Store }) {
+const CatalogContext = createContext<WindowCatalog | null>(null);
+
+export function App({ store, catalog = windowCatalog(store) }: { store: Store; catalog?: WindowCatalog }) {
   useLayoutEffect(() => bindTipTime(store), [store]);
-  return <StoreContext.Provider value={store}><Shell /></StoreContext.Provider>;
+  return <StoreContext.Provider value={store}>
+    <CatalogContext.Provider value={catalog}><Shell /></CatalogContext.Provider>
+  </StoreContext.Provider>;
 }
 
 function Shell() {
-  const store = useStore(); const s = useAppState();
-  useEffect(() => {
-    const apply = () => {
-      const route = routeFromHash(location.hash); const was = store.get().ui.route;
-      const navigation = dealUiOnRouteChange(was, route, takeNavPatch());
-      store.ui({ route, doc: null, docAside: null, side: null, queueSearch: '', dialog: null,
-        searchFocus: null, ...navigation });
-      // the link or button that was pressed is gone with the old page: focus goes to what opened the document being closed, else to the new page, not to nowhere
-      const backTo = takeFocusAfter();
-      requestAnimationFrame(() => { const back = backTo.map((sel) => document.querySelector<HTMLElement>(sel)).find(Boolean); if (back) back.focus(); else if (!document.activeElement || document.activeElement === document.body) document.getElementById('view')?.focus({ preventScroll: true }); });
-    };
-    return followHash(store, apply);
-  }, []);
-  useLayoutEffect(() => {                                 // title and body classes change with the frame they describe
-    const r = s.ui.route; const d = 'dealId' in r && r.dealId ? s.deals[r.dealId] : null;
-    const f = r.name === 'finding' ? s.findings[r.findingId] : null; const q = r.name === 'question' ? s.questions[r.questionId] : null;
-    document.title = d ? `${r.name === 'qa' ? 'Q&A · ' : f ? f.title + ' · ' : q ? `Q${q.n} · ` : ''}${d.name} — Punchlist` : r.name === 'chat' ? 'Ask — Punchlist' : 'Punchlist';
-    document.body.classList.toggle('booting', s.boot.stage !== 'ready');
-    document.body.classList.toggle('offline', s.net.down);
-  }, [s.ui.route, s.deals, s.findings, s.questions, s.boot.stage, s.net.down]);
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement; const typing = /INPUT|TEXTAREA|SELECT/.test(t.tagName) || t.isContentEditable;
-      const st = store.get().ui;
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'k') {
-        e.preventDefault();                                             // Ctrl K puts the cursor in search, or takes it out again; it does nothing over a dialog
-        if (st.palette) { store.ui({ palette: false }); (document.activeElement as HTMLElement | null)?.blur?.(); } else if (!document.querySelector('.scrim') && store.get().boot.stage === 'ready') store.ui({ palette: true });
-        return;
-      }
-      // Ctrl Enter saves the form being typed in, as its main button would: the card whose buttons row holds the field
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === 'Enter' && typing) {
-        let card: HTMLElement | null = t; while (card && !card.querySelector(':scope > .cacts')) card = card.parentElement;
-        const b = card?.querySelector<HTMLButtonElement>(':scope > .cacts .btn.pri');
-        if (b) { e.preventDefault(); if (!b.disabled) b.click(); return; }
-      }
-      if (document.querySelector('.scrim')) return; // a dialog owns the keyboard
-      // Ctrl Z takes back the last action while its message is still showing, the same as its Undo button
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
-        const t = latestUndoNotice(st);
-        if (t) { e.preventDefault(); void undoFromNotice(store, t); }
-        return;
-      }
-      if (closeFindOnEscape(e, typing, t)) return;     // Escape closes the find pill first, then the document
-      // Escape closes the document; from the composer too, where it has no other meaning
-      if (e.key === 'Escape' && isReading(st) && (!typing || t.id === 'pask')) { closeDocument(store); return; }
-      // and the finding or question open beside the conversation
-      if (e.key === 'Escape' && st.side && (!typing || t.id === 'pask')) { store.ui({ side: null }); return; }
-      // Left and Right step through the documents being read
-      if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && isReading(st) && !typing && !document.querySelector('[role="menu"], [data-menu]')) { const b = document.querySelector<HTMLButtonElement>(e.key === 'ArrowRight' ? '#doc-next' : '#doc-prev'); if (b && !b.disabled) { e.preventDefault(); b.click(); } return; }
-      // Page Up and Page Down step through the pages of the document being read, scrolling a zoomed page first
-      if ((e.key === 'PageUp' || e.key === 'PageDown') && isReading(st) && !typing && !document.querySelector('[role="menu"], [data-menu]')) { if (document.querySelector('#page-next')) { e.preventDefault(); document.dispatchEvent(new CustomEvent('page-key', { detail: e.key === 'PageDown' ? 1 : -1 })); } return; }
-      // Ctrl + and Ctrl − zoom the page, not the whole window, and Ctrl 0 puts it back to its own size
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && isReading(st) && ['=', '+', '-', '_', '0'].includes(e.key)) { e.preventDefault(); document.dispatchEvent(new CustomEvent('page-zoom', { detail: e.key === '0' ? 0 : e.key === '-' || e.key === '_' ? -1 : 1 })); return; }
-      if (openFindOnCtrlF(e, isReading(st), typing, t)) return;
-      // Up and Down move through the queue, but never away from an open form (an edit, a closing note): that would throw it away
-      if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && !typing && !e.defaultPrevented && !document.querySelector('[role="menu"], [data-menu], [data-holds-work]') && document.body.classList.contains('queued')) { const b = document.querySelector<HTMLElement>(`.qarrows [data-qstep="${e.key === 'ArrowDown' ? 1 : -1}"]`); if (b) { e.preventDefault(); if (!(e.repeat && b.hasAttribute('data-wraps'))) b.click(); } }   // a held key stops at the end rather than cycling round
-    };
-    document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey);
-  }, []);
-  const ready = s.boot.stage === 'ready';
-  const r = s.ui.route;
-  const routeDeal = 'dealId' in r && r.dealId ? s.deals[r.dealId] : null;
-  const scope = scopeOfRoute(r);
-  // read-only while nobody is signed in to Intelligence: every control that would change something is off, with the reason on hover
+  const store = useStore();
+  const s = useAppState();
+  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
+  useShellRoute(store);
+  useWindowAppearance(s);
+  useShellKeys(store, catalog);
   const ro = s.signin?.out ? store.readOnly() : null;
   return (
     <SignedOutContext.Provider value={ro}><ReadOnlyContext.Provider value={ro}>
-      <div id="app">
-        <a class="skip" id="skip" href="#view" onClick={(e) => { e.preventDefault(); document.getElementById('view')?.focus(); }}>Skip to the page</a>
-        <Rail />
-        <section class="stage">
-          <main class={`view homeview ${r.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`} id="view" tabIndex={-1}>
-            {s.boot.error && !ready ? <BootFailed message={s.boot.error} retry={() => store.retryBoot()} />
-              : !ready ? <BootShell />
-              : r.name === 'home' ? <Home />
-              : scope ? <ConversationPage scope={scope} />
-              : !routeDeal ? <NotFound />
-              : r.name === 'qa' ? <QaPage key={routeDeal.id} dealId={routeDeal.id} />
-              : r.name === 'overview' ? <OverviewPage key={routeDeal.id} dealId={routeDeal.id} />
-              : r.name === 'checklist' ? <ChecklistPage key={routeDeal.id} dealId={routeDeal.id} />
-              : <DealPage key={routeDeal.id} dealId={routeDeal.id} />}
-            {/* keyed by deal: going to another deal starts its pages afresh, so a rename box or a half-typed field never carries over to the wrong deal */}
-          </main>
-          {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
-        </section>
-      </div>
-      <Notices />
-      {s.ui.addDeal && <AddDealDialog />}
-      {s.ui.removeDeal && <RemoveDealDialog dealId={s.ui.removeDeal} />}
-      {s.ui.newDeal && <NewDealDialog />}
-      {s.ui.deleteDeal && s.deals[s.ui.deleteDeal.dealId] && <DeleteDealDialog />}
-      {s.ui.dialog && s.deals[s.ui.dialog.dealId] && (s.ui.dialog.kind === 'importQa' ? <ImportDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'exportQa' ? <ExportQaDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'deleted' ? <DeletedDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'importIssues' ? <IssuesListDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'placeKept' ? <PlaceKeptDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'closeSettled' ? <CloseSettledDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'undoImport' ? <UndoImportDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'addUnresolved' ? <AddUnresolvedDialog dealId={s.ui.dialog.dealId} /> : s.ui.dialog.kind === 'resolveQa' ? <ResolveDialog key="rsv" dealId={s.ui.dialog.dealId} questionId={s.ui.dialog.questionId} /> : <ExportFindingsDialog dealId={s.ui.dialog.dealId} />)}
-      {s.ui.settings && <SettingsDialog />}
-      {s.ui.firmChecklist && <FirmChecklistDialog />}
-      {s.ui.locate && <LocateDialog />}
+      <ShellStage state={s} store={store} />
+      <Notices catalog={catalog} />
+      <ShellDialogs state={s} />
     </ReadOnlyContext.Provider></SignedOutContext.Provider>
   );
 }
 
-/**
- * Read-only while nobody is signed in (decisions: "Intelligence sign-in"): the offline bar's capsule says so and stays until
- * someone signs in, with Sign in as its one, filled, action. With single sign-on the only way, Sign in opens its
- * window; otherwise Settings, at its sign-in row.
- */
+function ShellStage({ state: s, store }: { state: State; store: Store }) {
+  const ready = s.boot.stage === 'ready';
+  const route = s.ui.route;
+  const scope = scopeOfRoute(route);
+  return (
+      <div id="app">
+        <a class="skip" id="skip" href="#view" onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('view')?.focus();
+        }}>Skip to the page</a>
+        <Rail />
+        <section class="stage">
+          <main class={`view homeview ${route.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`}
+            id="view" tabIndex={-1}>
+            <ShellPage state={s} store={store} />
+          </main>
+          {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
+        </section>
+      </div>
+  );
+}
+
+function ShellPage({ state, store }: { state: State; store: Store }) {
+  if (state.boot.stage !== 'ready') {
+    return state.boot.error ? <BootFailed message={state.boot.error} retry={() => store.retryBoot()} />
+      : <BootShell />;
+  }
+  const route = state.ui.route;
+  if (route.name === 'home') return <Home />;
+  const scope = scopeOfRoute(route);
+  if (scope) return <ConversationPage scope={scope} />;
+  const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
+  if (!deal) return <NotFound />;
+  // A deal key keeps in-progress edits with their own page.
+  if (route.name === 'qa') return <QaPage key={deal.id} dealId={deal.id} />;
+  if (route.name === 'overview') return <OverviewPage key={deal.id} dealId={deal.id} />;
+  if (route.name === 'checklist') return <ChecklistPage key={deal.id} dealId={deal.id} />;
+  return <DealPage key={deal.id} dealId={deal.id} />;
+}
+
+function ShellDialogs({ state: s }: { state: State }) {
+  return (
+    <>
+      {s.ui.addDeal && <AddDealDialog />}
+      {s.ui.removeDeal && <RemoveDealDialog dealId={s.ui.removeDeal} />}
+      {s.ui.newDeal && <NewDealDialog />}
+      {s.ui.deleteDeal && s.deals[s.ui.deleteDeal.dealId] && <DeleteDealDialog />}
+      {s.ui.dialog && s.deals[s.ui.dialog.dealId] && <DealDialog dialog={s.ui.dialog} />}
+      {s.ui.settings && <SettingsDialog />}
+      {s.ui.firmChecklist && <FirmChecklistDialog />}
+      {s.ui.locate && <LocateDialog />}
+    </>
+  );
+}
+
+function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) {
+  const { dealId } = dialog;
+  switch (dialog.kind) {
+    case 'importQa': return <ImportDialog dealId={dealId} />;
+    case 'exportQa': return <ExportQaDialog dealId={dealId} />;
+    case 'deleted': return <DeletedDialog dealId={dealId} />;
+    case 'importIssues': return <IssuesListDialog dealId={dealId} />;
+    case 'placeKept': return <PlaceKeptDialog dealId={dealId} />;
+    case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
+    case 'undoImport': return <UndoImportDialog dealId={dealId} />;
+    case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
+    case 'resolveQa': return <ResolveDialog key="rsv" dealId={dealId} questionId={dialog.questionId} />;
+    default: return <ExportFindingsDialog dealId={dealId} />;
+  }
+}
+
+function useShellRoute(store: Store) {
+  useEffect(() => {
+    const apply = () => {
+      const route = routeFromHash(location.hash);
+      const was = store.get().ui.route;
+      const navigation = dealUiOnRouteChange(was, route, takeNavPatch());
+      store.ui({ route, doc: null, docAside: null, side: null, queueSearch: '', dialog: null,
+        searchFocus: null, ...navigation });
+      // Return focus to the opener, or to the page when the opener is gone.
+      const backTo = takeFocusAfter();
+      requestAnimationFrame(() => {
+        const back = firstFocusTarget(backTo);
+        if (back) back.focus();
+        else if (!document.activeElement || document.activeElement === document.body) {
+          document.getElementById('view')?.focus({ preventScroll: true });
+        }
+      });
+    };
+    return followHash(store, apply);
+  }, []);
+}
+
+function firstFocusTarget(selectors: string[]): HTMLElement | null {
+  const [selector, ...remaining] = selectors;
+  if (!selector) return null;
+  return document.querySelector<HTMLElement>(selector) ?? firstFocusTarget(remaining);
+}
+
+function useWindowAppearance(s: State) {
+  useLayoutEffect(() => {
+    document.title = windowTitle(s);
+    document.body.classList.toggle('booting', s.boot.stage !== 'ready');
+    document.body.classList.toggle('offline', s.net.down);
+  }, [s.ui.route, s.deals, s.findings, s.questions, s.boot.stage, s.net.down]);
+}
+
+function windowTitle(state: State) {
+  const route = state.ui.route;
+  const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
+  if (!deal) return route.name === 'chat' ? 'Ask — Punchlist' : 'Punchlist';
+  return `${windowTitleDetail(state)}${deal.name} — Punchlist`;
+}
+
+function windowTitleDetail(state: State) {
+  const route = state.ui.route;
+  if (route.name === 'qa') return 'Q&A · ';
+  if (route.name === 'finding') {
+    const finding = state.findings[route.findingId];
+    return finding ? `${finding.title} · ` : '';
+  }
+  if (route.name === 'question') {
+    const question = state.questions[route.questionId];
+    return question ? `Q${question.n} · ` : '';
+  }
+  return '';
+}
+
 function SignInBar() {
   const store = useStore();
   const [hidden, setHidden] = useState(false);   // until it shows again: the account row still says Read-only
@@ -309,8 +357,10 @@ export function middleName(name: string): string {
  * reading bar at the bottom. Up to three toasts stack as a deck: the newest in front and the
  * older ones peeking behind it; pointing at the deck or tabbing into it spreads them, so each keeps its Undo.
  */
-export function Notices() {
-  const store = useStore(); const s = useAppState();
+export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {}) {
+  const store = useStore();
+  const s = useAppState();
+  const catalog = supplied ?? windowCatalog(store);
   const shown = shownNotices(s.ui);
   const newest = shown[shown.length - 1];
   // The clock stops while the pointer or the keyboard focus is on a toast. The two are tracked apart (leaving with
@@ -328,28 +378,20 @@ export function Notices() {
     const reach = () => { const r = n.getBoundingClientRect(); document.documentElement.style.setProperty('--notices-h', r.height ? `${Math.ceil(r.bottom)}px` : '0px'); };
     place(); reach(); const ro = new ResizeObserver(place); ro.observe(v); const rn = new ResizeObserver(reach); rn.observe(n); return () => { ro.disconnect(); rn.disconnect(); };
   }, []);
-  const run = (t: typeof shown[number]) => {
-    const act = t.action;
-    if (act?.opId) {
-      void undoFromNotice(store, t);
-      return;
-    }
-    act?.run?.();
-    store.dismissToast(t.id);
-  };
+  const { run, dismiss } = noticeActions(store, catalog);
   return (
     <div class="notices" ref={root}>
       {s.net.down && <NetBar />}
       {s.signin?.out && <SignInBar />}
-      <InterruptedBar />
+      <InterruptedBar catalog={catalog} />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
         {shown.map((t) => {
           const words = t.cut ? t.text : replaceNoticeDealNames(s, t, middleName);
           return (
             <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
               tip={t.more ?? (t.cut || words !== t.text ? t.text : undefined)} full={t.text}
-              actions={t.action ? [{ label: t.action.label, run: () => run(t) }] : []}
-              onClose={() => store.dismissToast(t.id)}>
+              actions={t.action ? [{ label: t.action.label, run: () => void run(t) }] : []}
+              onClose={() => void dismiss(t)}>
               {/* the whole text on hover when it is shortened: a long deal name, or a line that doesn't fit */}
               <NoticeWords text={words} cut={t.cut} />
             </Notice>);
@@ -359,7 +401,6 @@ export function Notices() {
   );
 }
 
-/** Offline: says so until the connection is back, with Retry Now; ✕ hides it until the next time. */
 function NetBar() {
   const store = useStore();
   const [hidden, setHidden] = useState(false);
@@ -373,7 +414,7 @@ function NetBar() {
 }
 
 /** Hidden and overflowed actions stay counted, and Show starts the next group with the first hidden action (#565). */
-function InterruptedBar() {
+function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
   const s = useAppState();
   const [first, setFirst] = useState<string>();
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -391,7 +432,8 @@ function InterruptedBar() {
   return (
     <div class="intbar" role="status" ref={bar}>
       {showing.map((op) => (
-        <Interrupted key={op.id} id={op.id} what={commandLabel(op.command, op.input)} where={commandPlace(s, op.input)}
+        <Interrupted catalog={catalog} key={op.id} id={op.id} what={commandLabel(op.command, op.input)}
+          where={commandPlace(s, op.input)}
           covered={covered.includes(op.id)} onHide={() => hide(op.id)} />))}
       {hidden.length > 0 && (
         <Notice glyph="warn" actions={[{ label: 'Show', run: show }]}>
@@ -401,31 +443,53 @@ function InterruptedBar() {
   );
 }
 
-function Interrupted({ id, what, where, covered, onHide }: {
+function Interrupted({ catalog, id, what, where, covered, onHide }: {
+  catalog: WindowCatalog;
   id: string; what: string; where: string; covered: boolean; onHide: () => void;
 }) {
   const store = useStore();
   // Discard drops what was typed into the action, so it asks first in the app's confirm (#1055)
-  const [asking, setAsking] = useState(false);
+  const [receipt, setReceipt] = useState<string>();
+  const previewing = useRef(false);
   const place = where ? ` · ${where}` : '';
   const named = `${what}${place}`;
   const text = `${what} interrupted${place}`;
-  const discard = () => {
-    setAsking(false);
-    void store.discardOp(id);
+  const retry = async () => {
+    const result = await catalog.dispatch({ name: 'Retry', input: { opId: id } });
+    if (result.ok && result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
+    else if (!result.ok) store.toast(result.error.message, 'warn');
+  };
+  const askDiscard = async () => {
+    // #1739: Keep one receipt from preview through the dialog's answer.
+    if (previewing.current) return;
+    previewing.current = true;
+    const result = await catalog.dispatch({ name: 'DiscardOperation', input: { opId: id } });
+    if (result.ok && result.value.kind === 'confirmation') {
+      setReceipt(result.value.receipt);
+      return;
+    }
+    previewing.current = false;
+    if (!result.ok) store.toast(`Couldn’t discard · ${result.error.message}`, 'warn');
+  };
+  const answerDiscard = async (kind: 'approve' | 'cancel') => {
+    if (!receipt) return;
+    setReceipt(undefined);
+    const result = await catalog.confirm(receipt, { kind });
+    previewing.current = false;
+    if (!result.ok) store.toast(`Couldn’t discard · ${result.error.message}`, 'warn');
   };
   return (
     <>
       <Notice id={`interrupted-${id}`} class={covered ? 'intop intop-covered' : 'intop'}
         glyph="warn" full={text} onClose={onHide}
         actions={[
-          { label: 'Retry', run: () => void retryInterruptedImport(store, id) },
-          { label: 'Discard', run: () => setAsking(true) },
+          { label: 'Retry', run: () => void retry() },
+          { label: 'Discard', run: () => void askDiscard() },
         ]}>
         <NoticeWords text={text} />
       </Notice>
-      {asking && <AskFirst ask="Discard this interrupted action?" text={named} go="Discard"
-        onKeep={() => setAsking(false)} onGo={discard} />}
+      {receipt && <AskFirst ask="Discard this interrupted action?" text={named} go="Discard"
+        onKeep={() => void answerDiscard('cancel')} onGo={() => void answerDiscard('approve')} />}
     </>
   );
 }
