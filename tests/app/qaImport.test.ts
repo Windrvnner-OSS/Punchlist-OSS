@@ -1,10 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import {
-  importKey, initializeKeptImports, keptImport, keptImportsReady,
-} from '../../src/app/keptImports';
+import { importKey, keptImport } from '../../src/app/keptImports';
 import {
   keptQaImport, loadQaImport, prepareQaImport, qaImportMakesLog, submitQaImport, summarizeQaImport, type QaChoices,
 } from '../../src/app/qaImport';
@@ -17,29 +14,11 @@ import { dealQuestions, qaChanged, qaKept, qaVersions } from '../../src/app/stat
 import { ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { suggestMapping } from '../../src/domain/importExport';
+import { NAME, choicesFor, csvFile, useKeptPort } from './qaImportKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
-import {
-  copyRecoveryDisk, failRecoveryWrite, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal,
-} from './recoveryKit';
+import { copyRecoveryDisk, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
 
-const NAME = 'Portfolio lender requests.csv';
 const PATH = `/synthetic/${NAME}`;
-
-async function useKeptPort(port = new MemoryKeptImports()) {
-  initializeKeptImports(port);
-  await keptImportsReady;
-  return port;
-}
-
-async function csvFile(rows: string[][]) {
-  const encoded = await csvCodec.write('Sheet1', rows);
-  if (!encoded.ok) throw new Error(encoded.error.message);
-  return new File([encoded.value.bytes.slice().buffer], NAME);
-}
-
-function choicesFor(table: ImportTable, path: string | null, makeLog = false): QaChoices {
-  return { mapping: table.mapping, path, mode: 'append', answered: true, makeLog, touched: true };
-}
 
 function questionsGrid(questions: string[]) {
   const dates = ['30/09/2026', '01/10/2026', '15/10/2026', '31/31/2026'];
@@ -505,65 +484,3 @@ it('refuses an Append whose repeats changed after the window listed them, and wr
     await app.repo.close();
   }
 });
-
-
-it('keeps 50 skipped rows on the import operation and on a resumed unchanged receipt', async () => {
-  const port = await useKeptPort();
-  const app = recoveryApp();
-  const dealId = await recoveryDeal(app);
-  const key = importKey.qa(dealId);
-  const questions = portfolioQuestions().slice(0, 2000);
-  const seedTable = await readSkippedFixture(app, questions.map((text, index) => [String(index + 1), text]));
-  const seed = {
-    dealId, mode: 'merge' as const,
-    rows: prepareQaImport(seedTable, seedTable.mapping).prepared.rows,
-  };
-  try {
-    expect((await app.store.dispatch(ImportQuestions, seed)).ok).toBe(true);
-    expect(dealQuestions(app.store.get(), dealId)).toHaveLength(2000);
-    const grid = questions.slice(0, 1000).map((text, index) => index % 20 === 0
-      ? [String(index + 1), '', ' missing question ', 'unheaded']
-      : [String(index + 1), text, 'new note']);
-    const table = await readSkippedFixture(app, grid);
-    const choices: QaChoices = { ...choicesFor(table, null), mode: 'merge', answered: false };
-    const { prepared } = prepareQaImport(table, choices.mapping);
-    const skippedRows = Array.from({ length: 50 }, (_, index) => ({
-      line: index * 20 + 2,
-      cells: [
-        { heading: 'Number', value: String(index * 20 + 1) },
-        { heading: 'Note', value: ' missing question ' },
-        { heading: '', value: 'unheaded' },
-      ],
-    }));
-    const submit = () => submitQaImport(app.store, dealId, { table, choices }, prepared.rows);
-    expect(await submit()).toEqual(ok(undefined));
-    const changed = Object.values(app.store.get().ops).find((op) => op.command === 'ImportQuestions'
-      && (op.input as { skippedRows?: unknown }).skippedRows);
-    expect(changed?.input).toEqual({ dealId, mode: 'merge', skippedRows });
-
-    const allow = failRecoveryWrite(app, (tx) => operationWrite(tx, 'ImportQuestions', 'succeeded'), 'Write refused');
-    try {
-      expect(await submit()).toMatchObject({ ok: false });
-      expect(keptImport(key)?.submission).toMatchObject({ skippedRows });
-    } finally {
-      allow();
-    }
-    await useKeptPort(port);
-    const saved = keptQaImport(key);
-    if (!saved) throw new Error('The import was not retained');
-    expect(await submitQaImport(app.store, dealId, saved, prepared.rows)).toEqual(ok(undefined));
-    const receipt = Object.values(app.store.get().ops).find((op) => op.command === 'ImportQuestions'
-      && op.id !== changed?.id && (op.input as { skippedRows?: unknown }).skippedRows);
-    expect(receipt?.input).toMatchObject({ dealId, mode: 'merge', rows: prepared.rows, skippedRows });
-  } finally {
-    app.store.closing();
-    await app.repo.close();
-  }
-}, 120_000);
-
-async function readSkippedFixture(app: ReturnType<typeof recoveryApp>, rows: string[][]) {
-  const file = await csvFile([['Number', 'Question', 'Note', ''], ...rows]);
-  const read = await readImportBytes(app.store, file.name, new Uint8Array(await file.arrayBuffer()));
-  if (!read.ok) throw new Error(read.error.message);
-  return read.value;
-}

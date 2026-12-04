@@ -187,7 +187,12 @@ function keepRawCells(
       if (columns.length) row.columns = columns;
     }
   }
+  // in row order, as the file reads; the sort keeps each row's own order
+  prepared.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
 }
+
+const fieldName = (field: ImportField) => IMPORT_FIELDS.find(([key]) => key === field)?.[1] ?? field;
+type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
 
 /**
  * Apply a column mapping to a raw table. Rows without a question are skipped and counted; so are values that could not be read.
@@ -212,13 +217,11 @@ export function prepareImport(
     get(r, k).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
   );
   const out: Prepared = { rows: [], skipped: 0, skippedRows: [], badDates: 0, unknownValues: 0, unread: [] };
-  const nameOf = (k: ImportField) => IMPORT_FIELDS.find(([f]) => f === k)?.[1] ?? k;
-  type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
   const cells: Record<'received' | 'responded', DateCell[]> = { received: [], responded: [] };
   for (const [at, r] of table.entries()) {
     const text = get(r, 'text'); if (!text) { out.skipped++; continue; }
     const line = lines?.[at] ?? at + 2;
-    const unread = (k: ImportField, v: string) => out.unread.push(`Row ${line} ${nameOf(k)}: ${v}`);
+    const unread = (k: ImportField, v: string) => out.unread.push(`Row ${line} ${fieldName(k)}: ${v}`);
     const date = (k: 'received' | 'responded') => {
       const raw = read(r, k);
       const c = {
@@ -271,8 +274,6 @@ export function prepareImport(
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }
   keepRawCells(out, table, get, mapping, o, lines);
-  // in row order, as the file reads; the sort keeps each row's own order
-  out.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
   return out;
 }
 
