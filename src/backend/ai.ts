@@ -57,7 +57,8 @@ import { addToTally } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
-import type { DocRecord, Review, Stated } from './documents';
+import type { DocRecord, Review } from './documents';
+import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
@@ -1176,25 +1177,17 @@ export function nodeAi(o: AiOptions) {
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
-  /** An in-document clue as written by the model, without interpretation (#1799). */
-  function statedClue(value: unknown): Stated | undefined {
-    if (!isObject(value) || typeof value.page !== 'number' || typeof value.quote !== 'string') return undefined;
-    return value.quote.trim() ? { page: value.page, quote: value.quote } : undefined;
-  }
-
   type DescriptionReply = { summary?: unknown; keywords?: unknown; version?: unknown; date?: unknown };
 
   /** a description as a reply gave it, or null when it has no summary */
   function reviewOf(reply: DescriptionReply | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
-    const version = statedClue(reply.version);
-    const date = statedClue(reply.date);
-    const stated = { ...(version ? { version } : {}), ...(date ? { date } : {}) };
+    const stated = statedOf(reply);
     return {
       summary: reply.summary,
       keywords: strings(keywords).slice(0, control.limits.keywordsKept),
-      ...(version || date ? { stated } : {}),
+      ...(stated ? { stated } : {}),
     };
   }
   /**
@@ -1366,27 +1359,9 @@ export function nodeAi(o: AiOptions) {
   };
   const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
 
-  /** Keep each family together at its highest-ranked hit, in the ranking's existing order (#1802). */
   function draftsInOrder(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
     const found = families(all.map((rec) => ({ docId: rec.docId, path: roomPath(rec) })), linkReads(dealId) ?? []);
-    const familyOf = new Map(found.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
-    const grouped = new Map<Family, DocRecord[]>();
-    const output: DocRecord[][] = [];
-    for (const doc of order) {
-      const family = familyOf.get(doc.docId);
-      if (!family) {
-        output.push([doc]);
-        continue;
-      }
-      let group = grouped.get(family);
-      if (!group) {
-        group = [];
-        grouped.set(family, group);
-        output.push(group);
-      }
-      group.push(doc);
-    }
-    return output.flat();
+    return keepFamiliesTogether(found, order);
   }
   /** each blackline of a deal, by id, with its clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
   const cleanOf = (dealId: string) => kindsOf(dealId).pairs;
