@@ -18,11 +18,53 @@ describe('a likely duplicate deal', () => {
     expect(likelyTwin({ deals: deals() }, { name: 'Lucerne', counterparty: 'Someone new' })).toBeNull();
     expect(likelyTwin({ deals: deals() }, { name: 'Proseware', counterparty: 'Northwind Partners' })).toBeNull();   // the counterparty of another deal, not of a Proseware
   });
-  it('takes the same name with the same counterparty, however it is spelled', () => {
-    const t = likelyTwin({ deals: deals() }, { name: ' project  lucerne', counterparty: 'northwind partners ' });
-    expect(t?.deal.counterparty).toBe('Northwind Partners'); expect(t).toMatchObject({ named: true });
-    expect(t?.room).toBeUndefined();
+  it('matches capitals and trims edge spaces in both fields', () => {
+    const twin = likelyTwin({ deals: deals() }, { name: ' project LUCERNE ', counterparty: ' NORTHWIND PARTNERS ' });
+    expect(twin).toMatchObject({ named: true, deal: { counterparty: 'Northwind Partners' } });
+    expect(twin?.room).toBeUndefined();
   });
+
+  it.each(['LUCERNE', 'lucerne'])('matches the accented deal name Lucérne with %s', (name) => {
+    const existing = deal(1, 'Project Lucérne', 'Acme');
+    expect(likelyTwin({ deals: { [existing.id]: existing } }, { name, counterparty: 'Acme' }))
+      .toMatchObject({ named: true, deal: { id: existing.id } });
+  });
+
+  it.each([
+    { name: 'Project  Lucerne', counterparty: 'Acme' },
+    { name: 'Lucerne.', counterparty: 'Acme' },
+    { name: 'Lucerne', counterparty: 'Acme.' },
+    { name: 'Lucerne', counterparty: 'South Capital' },
+  ])('keeps distinct names or counterparties apart: $name / $counterparty', (wanted) => {
+    const existing = deal(1, 'Project Lucerne', 'Acme');
+    expect(likelyTwin({ deals: { [existing.id]: existing } }, wanted)).toBeNull();
+  });
+
+  it('keeps internal spacing significant in the counterparty', () => {
+    const existing = deal(1, 'Project Lucerne', 'North Capital');
+    const wanted = { name: 'Lucerne', counterparty: 'North  Capital' };
+    expect(likelyTwin({ deals: { [existing.id]: existing } }, wanted)).toBeNull();
+  });
+
+  it.each([undefined, '', '   '])('never names a match with blank wanted counterparty %j', (counterparty) => {
+    const existing = deal(1, 'Project Lucerne');
+    const state = { deals: { [existing.id]: existing } };
+    const wanted = { name: 'Lucerne', counterparty };
+    expect(likelyTwin(state, wanted)).toBeNull();
+    expect(likelyTwin(state, wanted, [room(existing.id)])).toMatchObject({ named: false });
+  });
+
+  it('finds the matching counterparty among 2,001 deals with spelling variants', () => {
+    const variants = ['Project Lucérne', 'PROJECT LUCERNE', 'Project lucerne'];
+    const list = Array.from({ length: 2_000 }, (_, index) =>
+      deal(index + 10, variants[index % variants.length], `Sponsor ${index + 2}`));
+    const existing = deal(1, 'Project Lucerne', 'Sponsór 1');
+    list.push(existing);
+    const state = { deals: Object.fromEntries(list.map((entry) => [entry.id, entry])) };
+    const wanted = { name: 'LUCERNE', counterparty: 'sponsor 1' };
+    expect(likelyTwin(state, wanted)).toMatchObject({ named: true, deal: { id: existing.id } });
+  });
+
   it('puts the data room first, and the closest data room among several', () => {
     const d = deals(); const ids = Object.keys(d);
     const t = likelyTwin({ deals: d }, { name: 'Lucerne', counterparty: 'Northwind Partners' }, [room(ids[5], 150), room(ids[7], 190)]);

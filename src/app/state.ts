@@ -5,6 +5,7 @@ import type { VersionConflict } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
+import { dealTwinGroups, dealTwins } from './dealNameKeys';
 import type { FamilyLink } from '../domain/familyLink';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
@@ -590,53 +591,15 @@ const findingStatusListed = (f: Finding, status: State['ui']['findingFilter']['s
   status === 'all' || (status === 'reassess' ? f.status === 'open' && !!f.updated : f.status === status)
 );
 
-/**
- * What tells a deal from another of the same name: its counterparty and the day it was created, as "Northwind LP · Nov
- * 15, 2026". Empty when no other deal has its name.
- */
-/** The form of a deal's name that dealTwin compares: two deals whose keys match share a name. */
-export const dealNameKey = (n: string) => n.trim().toLocaleLowerCase('en-US');
-/**
- * What tells each deal of one name from the others (`group`: every deal with that name), worked out for the whole group at
- * once: `full` is its counterparty and the day it was made; `short`, where room is short (the sidebar), only what this deal
- * has and its twins do not: its counterparty, else the day it was made, else both.
- */
-export function dealTwins(group: Deal[]): Map<string, { full: string; short: string }> {
-  const out = new Map<string, { full: string; short: string }>(); if (group.length < 2) { for (const d of group) out.set(d.id, { full: '', short: '' }); return out; }
-  const day = (x: Deal) => { const made = new Date(x.createdAt); return isNaN(+made) ? '' : made.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
-  const rows = group.map((d) => ({ d, cp: d.counterparty.trim(), day: day(d) }));
-  const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
-  const cps = new Map<string, number>(), days = new Map<string, number>(); for (const r of rows) { if (r.cp) count(cps, dealNameKey(r.cp)); if (r.day) count(days, r.day); }
-  for (const { d, cp, day: dd } of rows) {
-    const full = [cp, dd].filter(Boolean).join(' · ');
-    out.set(d.id, { full, short: cp && cps.get(dealNameKey(cp)) === 1 ? cp : dd && days.get(dd) === 1 ? dd : full });
-  }
-  return out;
-}
-
 /** Group names once for a screen that may need labels for many deals. */
 export function dealTwinLabels(deals: Iterable<Deal>) {
-  const named = new Map<string, Deal[]>();
-  for (const deal of deals) {
-    const key = dealNameKey(deal.name);
-    const matches = named.get(key) ?? [];
-    matches.push(deal);
-    named.set(key, matches);
-  }
-  const labels = new Map<string, ReturnType<typeof dealTwins>>();
+  const groupFor = dealTwinGroups(deals);
   function labelFor(deal: Deal, short: 'focus'): TwinFocus | undefined;
   function labelFor(deal: Deal, short?: boolean): string;
   function labelFor(deal: Deal, short: boolean | 'focus' = false): string | TwinFocus | undefined {
-    const key = dealNameKey(deal.name);
-    const matches = named.get(key);
-    if (!matches || matches.length < 2) return short === 'focus' ? undefined : '';
-    let group = labels.get(key);
-    if (!group) {
-      group = dealTwins(matches);
-      labels.set(key, group);
-    }
-    const label = group.get(deal.id);
-    if (!label) return short === 'focus' ? undefined : '';
+    const group = groupFor(deal.name);
+    const label = group?.get(deal.id);
+    if (!group || !label) return short === 'focus' ? undefined : '';
     if (short === 'focus') return distinguishingWords(label.short, [...group.values()].map((twin) => twin.short));
     return short ? label.short : label.full;
   }
@@ -644,8 +607,9 @@ export function dealTwinLabels(deals: Iterable<Deal>) {
 }
 
 export function dealTwin(s: Pick<State, 'deals'>, d: Deal, short = false): string {
-  const k = dealNameKey(d.name); const group = [d, ...Object.values(s.deals).filter((x) => x.id !== d.id && dealNameKey(x.name) === k)];
-  const t = dealTwins(group).get(d.id); return (short ? t?.short : t?.full) ?? '';
+  const matches = Object.values(s.deals).filter((other) => other.id !== d.id && namesMatch(other.name, d.name));
+  const label = dealTwins([d, ...matches]).get(d.id);
+  return (short ? label?.short : label?.full) ?? '';
 }
 
 /**
