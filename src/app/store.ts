@@ -1626,7 +1626,9 @@ export class Store {
       return { id: v.id, by: v.by, from: v.from, at: v.at, ...marks, data, raw: v.data, ...drafts };
     });
     const first = firstReadableVersionData(read) as { dealId?: string } | null;
-    return { kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read };
+    return {
+      kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,
+    };
   }
   /**
    * Put one loaded record into the buckets, with its unchosen versions if it has any. While a record is in a clash it
