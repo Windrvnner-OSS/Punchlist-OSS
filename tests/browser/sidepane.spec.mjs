@@ -199,18 +199,17 @@ for (const [w, h, scheme] of [[1280, 736, 'light'], [1024, 640, 'dark']]) {
     return Object.keys(store.get().ops).length;
   }, scheme === 'dark');
   await page.click(scheme === 'light' ? '#side-not' : '.msgs .suggest button[aria-label="Not this one"]');
+  await page.waitForSelector('#sidepane', { state: 'detached' });
   if (scheme === 'dark') {
     await page.waitForFunction(() => {
       const toast = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
       return toast?.text.startsWith('Conversation not saved');
     });
-    const keptForRetry = await page.evaluate(() =>
-      !!document.querySelector('#sidepane') && !document.querySelector('.msgs .suggest'));
-    say(`dismissal-refusal-keeps-the-pane-open-for-retry-${w}-${scheme}`, keptForRetry);
+    await page.evaluate(() => store.loadConversations());
+    const hiddenForRetry = await page.evaluate(() => !document.querySelector('#sidepane, .msgs .suggest'));
+    say(`dismissal-refusal-hides-the-card-and-pane-before-retry-${w}-${scheme}`, hiddenForRetry);
     await page.click('.toast:has-text("Conversation not saved") .tundo');
     await page.evaluate(() => store.loadConversations());
-  } else {
-    await page.waitForSelector('#sidepane', { state: 'detached' });
   }
   await page.waitForFunction(() => !document.querySelector('.msgs .suggest'));
   say(`dismissal-writes-no-deal-operation-${w}-${scheme}`,

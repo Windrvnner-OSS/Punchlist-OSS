@@ -9,7 +9,7 @@ export const ReadSuggestions = defineAction({
   name: 'ReadSuggestions',
   description: 'Read the kept suggestions for each answer in a conversation',
   confirms: false,
-  input: z.object({ conversation: z.string().min(1).describe('The key of the conversation') }),
+  input: z.strictObject({ conversation: z.string().min(1).describe('The key of the conversation') }),
   async run(store, { conversation }) {
     const scope = scopeOfKey(conversation);
     const missing = () => fail(notFound('Conversation not found', conversation));

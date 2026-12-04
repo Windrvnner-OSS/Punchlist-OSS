@@ -158,16 +158,22 @@ function keptByAnswer(state: State, key: string, visible: ReadonlySet<SuggestedE
   return Object.fromEntries(kept);
 }
 
+type OrderedProposal = SuggestedEntry & { order: number };
+
+function isOrderedProposal(entry: SuggestedEntry): entry is OrderedProposal {
+  return entry.proposed === true && entry.order !== undefined;
+}
+
 function proposalsByAnswer(entries: SuggestedEntry[]) {
-  const proposals = new Map<string, SuggestedEntry[]>();
+  const proposals = new Map<string, OrderedProposal[]>();
   for (const entry of entries) {
-    if (!entry.proposed) continue;
+    if (!isOrderedProposal(entry)) continue;
     const forAnswer = proposals.get(entry.answer);
     if (forAnswer) forAnswer.push(entry);
     else proposals.set(entry.answer, [entry]);
   }
   for (const forAnswer of proposals.values()) {
-    forAnswer.sort((left, right) => (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER));
+    forAnswer.sort((left, right) => left.order - right.order);
   }
   return proposals;
 }

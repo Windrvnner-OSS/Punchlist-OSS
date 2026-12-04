@@ -197,7 +197,7 @@ it('accepts a delete-versus-edit conflict whose deleted version has no raw value
 it('carries kept suggestion entries in the snapshot and in subsequent bucket changes', () => {
   const { store } = make();
   const key = 'deal:d_01HXXXXXXXXXXXXXXXXV000000';
-  const proposal = { answer: 'answer', question: 'question', text: 'Who signed?', proposed: true } as const;
+  const proposal = { answer: 'answer', question: 'question', text: 'Who signed?', proposed: true, order: 0 } as const;
   store.publishThreads({ [key]: [] }, { [key]: [proposal] });
   const publisher = createHostChanges(store, 'host');
   const replica = createHostReplica(publisher.snapshot());

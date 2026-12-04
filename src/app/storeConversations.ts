@@ -57,6 +57,7 @@ function replaceSuggestion(suggested: State['suggested'], key: string, entry: Su
 export class ConversationThreads {
   private readonly port: ConversationStore;
   private restore: Promise<Result<void>> | undefined;
+  private reloaded: Promise<void> = Promise.resolve();
   private suggestionWork: Promise<unknown> = Promise.resolve();
   private readonly unsavedSuggestions = new Set<SuggestionWrite>();
   private readonly unsavedThreads = new Map<string, Message[]>();
@@ -70,10 +71,12 @@ export class ConversationThreads {
   }
 
   startRestore() {
-    return this.store.track(this.load(true));
+    this.restore = this.load(true);
+    return this.store.track(this.restore);
   }
 
   async restored(): Promise<Result<void>> {
+    await this.reloaded;
     const restoring = this.restore ?? this.startRestore();
     const result = await restoring;
     // #1739: Let the next attempt retry unavailable history.
@@ -235,9 +238,17 @@ export class ConversationThreads {
   /** A pending answer from a session that ended is shown as failed, ready to retry. */
   load(resume = false): Promise<Result<void>> {
     const person = this.store.get().user?.name;
-    // #1120: Catalog reads wait for the latest reload, including a suggestion read still being retried.
-    this.restore = this.inSuggestionOrder(() => this.loadThreads(person, resume));
-    return this.restore;
+    const loading = this.inSuggestionOrder(() => this.loadThreads(person, resume));
+    if (!resume) this.waitForReload(loading);
+    return loading;
+  }
+
+  /** #1120: Wait for refreshed suggestions, and keep the last restore result if a background read fails. */
+  private waitForReload(loading: Promise<Result<void>>) {
+    const restoring = this.restore;
+    this.reloaded = loading.then((result) => {
+      if (result.ok && (this.restore === restoring || this.restore === undefined)) this.restore = loading;
+    }, () => undefined);
   }
 
   private async loadThreads(person: string | undefined, resume: boolean): Promise<Result<void>> {

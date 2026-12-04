@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { dismissAndCheckPane } from '../../src/app/dismissInWindow';
 import { convKey } from '../../src/app/conversations';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -11,7 +12,7 @@ import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { localConversations } from '../../src/app/threads';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { conversationLog } from '../../src/backend/conversationLog';
-import { fail } from '../../src/domain/result';
+import { fail, signedOut } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
@@ -145,7 +146,8 @@ it('retries the exact refused dismissal after reloading the conversation', async
   const write = local.write.bind(local);
   const refusal = vi.spyOn(local, 'write').mockImplementation((name, value) => name === 'threadsSuggested'
     ? fail({ kind: 'storageFull', message: 'Disk full' }) : write(name, value));
-  expect(await dismiss(store, key, answer, question)).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  store.ui({ side: { kind: 'question', id: question, answer } });
+  expect(await dismissAndCheckPane(store, key, answer, question)).toBe(true);
   expect(val(await port.loadSuggested())[key]).toEqual([entry]);
   val(await store.loadConversations());
   expect(suggestedCards(store.get(), key).cards.size).toBe(0);
@@ -155,6 +157,26 @@ it('retries the exact refused dismissal after reloading the conversation', async
   retry!.run!();
   await store.quiesce();
   expect(val(await port.loadSuggested())[key]).toEqual([{ ...entry, putAway: true }]);
+});
+
+it('leaves a newly opened pane in place when a dismissal finishes', async () => {
+  const { store, key, answer, question } = await proposed();
+  store.ui({ side: { kind: 'question', id: question, answer } });
+  const result = dismissAndCheckPane(store, key, answer, question);
+  const otherPane = { kind: 'question', id: question, answer: 'another-answer' } as const;
+  store.ui({ side: otherPane });
+  expect(await result).toBe(false);
+  expect(store.get().ui.side).toBe(otherPane);
+  expect(suggestedCards(store.get(), key).cards.size).toBe(0);
+});
+
+it('keeps the pane open when admission refuses a dismissal before the card is hidden', async () => {
+  const { store, key, answer, question } = await proposed();
+  store.ui({ side: { kind: 'question', id: question, answer } });
+  vi.spyOn(store, 'commandAdmission').mockReturnValue(fail(signedOut('Sign in to make changes')));
+
+  expect(await dismissAndCheckPane(store, key, answer, question)).toBe(false);
+  expect(suggestedCards(store.get(), key).cards.get(answer)).toMatchObject([{ question: { id: question } }]);
 });
 
 it('accepts a locally kept dismissal without a proposal and shares it when the folder returns', async () => {

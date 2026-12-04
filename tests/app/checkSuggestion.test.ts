@@ -19,7 +19,7 @@ const answer: Message = {
   id: 'answer', role: 'ai', state: 'done', text: 'The June version was signed.', at: '2026-11-01T00:00:01Z',
 };
 const verdict = { verdict: 'yes', why: 'It names the signed version.' } as const;
-const proposal = (question: string) => ({ answer: answer.id, question, text, proposed: true } as const);
+const proposal = (question: string) => ({ answer: answer.id, question, text, proposed: true, order: 0 } as const);
 
 async function setup() {
   const { store } = make();

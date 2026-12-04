@@ -4,7 +4,7 @@
  * width on the right (ui.css). Escape or the close button puts it away; "Open finding page" goes to the finding's page.
  * A suggested open question opens here too, to be checked before an answer becomes its response.
  */
-import { dismissedBesideSame } from '../app/dismissInWindow';
+import { dismissAndCheckPane } from '../app/dismissInWindow';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput, fmtDate } from './hooks';
 import { Icon } from './icons';
@@ -97,7 +97,7 @@ function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
     else setReplace(response);
   };
   const notThis = async () => {
-    if (await dismissedBesideSame(store, conversation, answer.id, q.id)) close();
+    if (await dismissAndCheckPane(store, conversation, answer.id, q.id)) close();
   };
   // read from the question itself, so an Undo puts the check back
   if (answerWasUsed(q, answer)) return (

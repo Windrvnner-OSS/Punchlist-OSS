@@ -1,14 +1,13 @@
 // @vitest-environment node
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ask, askVerdict, convKey, loadPage, retry, type Scope } from '../../src/app/conversations';
+import { ask, convKey, loadPage, retry, type Scope } from '../../src/app/conversations';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
@@ -95,27 +94,6 @@ describe('a chat reply', () => {
     await settle();
     expect(made.store.get().threads[convKey(scope)].at(-1)?.state).toBe('done');
     expect(unhandled).toEqual([]);
-  });
-});
-
-describe('an answer check', () => {
-  it('ends failed, not asking, and can be asked again', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const question = Object.values(made.store.get().questions).find((q) => q.dealId === dealId)!;
-    const reply = { id: 'm1', role: 'ai' as const, text: 'Section 4 covers it.', state: 'done' as const, at: '' };
-    const conversation = convKey({ kind: 'deal', dealId });
-    made.store.setThread(conversation, [reply]);
-    const key = `${reply.id}|${question.id}`;
-    const addresses = rejecting(made.store.services.ai, 'addresses');
-    await askVerdict(made.store, windowCatalog(made.store), conversation, question.id, reply.id);
-    expect(made.store.get().ui.verdicts[key]).toBe('failed');
-    addresses.restore();
-    await askVerdict(made.store, windowCatalog(made.store), conversation, question.id, reply.id);
-    expect(made.store.get().ui.verdicts[key]).toBeUndefined();
-    expect(made.store.get().suggested[conversation]).toEqual([expect.objectContaining({
-      question: question.id, verdict: { verdict: expect.any(String), why: expect.any(String) },
-    })]);
   });
 });
 

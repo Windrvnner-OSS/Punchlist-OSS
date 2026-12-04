@@ -7,7 +7,7 @@ it('keeps conversations and valid suggestion facts when a sibling fact is damage
   const conversations = localConversations(local);
   const answer = { id: 'a1', role: 'ai', state: 'done', text: 'The answer', at: '2026-11-19' } as const;
   await conversations.save('deal:d1:c1', [answer]);
-  const proposal = { answer: 'a1', question: 'q1', text: 'Original wording?', proposed: true } as const;
+  const proposal = { answer: 'a1', question: 'q1', text: 'Original wording?', proposed: true, order: 0 } as const;
   const dismissal = { answer: 'a1', question: 'q1', putAway: true } as const;
   local.write('threadsSuggested', { 'deal:d1:c1': [proposal, { ...dismissal, putAway: 'bad' }] });
   expect(await conversations.loadSuggested()).toEqual({ ok: true, value: { 'deal:d1:c1': [proposal] } });

@@ -258,8 +258,9 @@ describe('conversations', () => {
     }).flat();
     const entries = Array.from({ length: 2500 }, (_, index): SuggestedEntry => {
       const answerIndex = Math.floor(index / 25);
-      const question = questions[(answerIndex * 24 + index % 25) % questions.length];
-      return { answer: `answer-${answerIndex}`, question: question.id, text: question.text, proposed: true };
+      const order = index % 25;
+      const question = questions[(answerIndex * 24 + order) % questions.length];
+      return { answer: `answer-${answerIndex}`, question: question.id, text: question.text, proposed: true, order };
     });
     val(local.write('threads', { [key]: messages }));
     val(local.write('threadsSuggested', { [key]: entries }));

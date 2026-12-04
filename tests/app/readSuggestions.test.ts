@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
@@ -46,7 +47,7 @@ async function seeded() {
   const question = await openQuestion(store, dealId, 'Which version was signed?');
   store.setThread(conversation, exchange('first'));
   val(await store.keepSuggested(conversation, {
-    answer: 'first', question: question.id, text: question.text, proposed: true,
+    answer: 'first', question: question.id, text: question.text, proposed: true, order: 0,
   }));
   val(await store.keepSuggested(conversation, {
     answer: 'first', question: question.id, text: question.text, verdict,
@@ -97,7 +98,7 @@ it('discovers the hosted read and waits for both conversation restoration and th
     expect(val(await read)).toEqual({
       kind: 'action',
       data: { first: [{
-        question: question.id, text: question.text, status: 'open', proposed: true,
+        question: question.id, text: question.text, status: 'open', proposed: true, order: 0,
         verdict, putAway: false, visible: true,
       }] },
     });
@@ -134,7 +135,7 @@ it('restores messages while a refused suggestion read is retried quietly', async
     expect(await restored).toEqual(ok(undefined));
     expect(load).toHaveBeenCalledTimes(1);
     expect(cold.get().suggested[conversation]).toEqual([{
-      answer: 'first', question: question.id, text: question.text, proposed: true, verdict,
+      answer: 'first', question: question.id, text: question.text, proposed: true, order: 0, verdict,
     }]);
     expect(cold.get().ui.toasts).toEqual([]);
   } finally {
@@ -181,15 +182,51 @@ it('waits for a warm reload’s suggestion retry before reading a newly availabl
   }
 });
 
+it('keeps a completed restore usable after a background reload fails', async () => {
+  const { store, conversation, question } = await seeded();
+  const port = localConversations(store.services.local);
+  const load = vi.fn(port.load);
+  const reader = new Store({ ...store.services, conversations: { ...port, load } });
+  onTestFinished(() => reader.dispose());
+  await reader.boot();
+  val(await reader.conversationsRestored());
+
+  const refusal = fail({ kind: 'unreachable', message: 'Background read refused' });
+  load.mockResolvedValueOnce(refusal);
+  expect(await reader.loadConversations()).toEqual(refusal);
+  expect(await reader.conversationsRestored()).toEqual(ok(undefined));
+  expect(val(await peerFor(reader).dispatch(request(conversation)))).toMatchObject({
+    data: { first: [{ question: question.id, visible: true }] },
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
+it('uses a successful background reload after the initial restore failed', async () => {
+  const { store, conversation, question } = await seeded();
+  const port = localConversations(store.services.local);
+  const load = vi.fn(port.load)
+    .mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'Initial read refused' }));
+  const reader = new Store({ ...store.services, conversations: { ...port, load } });
+  onTestFinished(() => reader.dispose());
+  await reader.boot();
+
+  val(await reader.loadConversations());
+  expect(await reader.conversationsRestored()).toEqual(ok(undefined));
+  expect(val(await peerFor(reader).dispatch(request(conversation)))).toMatchObject({
+    data: { first: [{ question: question.id, visible: true }] },
+  });
+  expect(load).toHaveBeenCalledTimes(2);
+});
+
 it('returns all kept entries with original wording and the window visibility rules', async () => {
   const { store, dealId, conversation, question } = await seeded();
   const answered = await openQuestion(store, dealId, 'Who signed?');
   const edited = await openQuestion(store, dealId, 'When was it signed?');
   const closed = await openQuestion(store, dealId, 'Where was it signed?');
   store.setThread(conversation, [...exchange('first'), ...exchange('second', 1)]);
-  for (const target of [question, answered, edited, closed]) {
+  for (const [order, target] of [question, answered, edited, closed].entries()) {
     val(await store.keepSuggested(conversation, {
-      answer: 'second', question: target.id, text: target.text, proposed: true,
+      answer: 'second', question: target.id, text: target.text, proposed: true, order,
     }));
   }
   const peer = peerFor(store);
@@ -207,14 +244,26 @@ it('returns all kept entries with original wording and the window visibility rul
     kind: 'action',
     data: {
       first: [{
-        question: question.id, text: question.text, status: 'open', proposed: true,
+        question: question.id, text: question.text, status: 'open', proposed: true, order: 0,
         verdict, putAway: false, visible: false,
       }],
       second: [
-        { question: question.id, text: question.text, status: 'open', proposed: true, putAway: true, visible: false },
-        { question: answered.id, text: answered.text, status: 'open', proposed: true, putAway: false, visible: false },
-        { question: edited.id, text: edited.text, status: 'open', proposed: true, putAway: false, visible: false },
-        { question: closed.id, text: closed.text, status: 'closed', proposed: true, putAway: false, visible: false },
+        {
+          question: question.id, text: question.text, status: 'open', proposed: true,
+          order: 0, putAway: true, visible: false,
+        },
+        {
+          question: answered.id, text: answered.text, status: 'open', proposed: true,
+          order: 1, putAway: false, visible: false,
+        },
+        {
+          question: edited.id, text: edited.text, status: 'open', proposed: true,
+          order: 2, putAway: false, visible: false,
+        },
+        {
+          question: closed.id, text: closed.text, status: 'closed', proposed: true,
+          order: 3, putAway: false, visible: false,
+        },
       ],
     },
   });
@@ -271,4 +320,10 @@ it('reads every kept pair across 100 answers and 2,000 questions, including 2,50
     expect(data[message.id].filter(({ putAway }) => putAway)).toHaveLength(25);
   }
   expect(data[answers[99].id].filter(({ visible }) => visible)).toHaveLength(QUESTIONS - 25);
+});
+
+it('refuses unrecognized fields on the read action itself', () => {
+  const input = request('deal:d1:c1').input;
+  expect(ReadSuggestions.input.safeParse(input).success).toBe(true);
+  expect(ReadSuggestions.input.safeParse({ ...input, extra: true }).success).toBe(false);
 });

@@ -74,7 +74,9 @@ describe('desktop bridge', () => {
     const available = await api.describe();
     expect(available.conversations).toEqual(expect.arrayContaining(['saveSuggested', 'loadSuggested']));
     const conversations = bridged(api, available).conversations!;
-    const entry = { answer: 'answer-1', question: 'question-1', text: 'Is the lease signed?', proposed: true } as const;
+    const entry = {
+      answer: 'answer-1', question: 'question-1', text: 'Is the lease signed?', proposed: true, order: 0,
+    } as const;
     expect(await conversations.saveSuggested('deal:d1:c1', entry)).toEqual(ok(undefined));
     expect(await conversations.loadSuggested()).toEqual(ok({ 'deal:d1:c1': [entry] }));
   });

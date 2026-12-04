@@ -28,7 +28,7 @@ it('shows the stored verdict and Check Again after reopening the conversation', 
     id: 'answer', role: 'ai', state: 'done', text: 'The June version.', at: '2026-11-01T00:00:01Z',
   };
   store.setThread(conversation, [prompt, answer]);
-  val(await store.keepSuggested(conversation, { answer: answer.id, question, text, proposed: true }));
+  val(await store.keepSuggested(conversation, { answer: answer.id, question, text, proposed: true, order: 0 }));
   const addresses = vi.spyOn(store.services.ai, 'addresses')
     .mockResolvedValue(ok({ verdict: 'yes', why: 'It names the signed version.' }));
   await askVerdict(store, windowCatalog(store), conversation, question, answer.id);

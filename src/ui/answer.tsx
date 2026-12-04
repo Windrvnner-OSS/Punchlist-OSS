@@ -1,7 +1,7 @@
 // An answer in a conversation, the actions under it, the suggested question under it, and using it as a question's
 // response.
 import { windowCatalog } from '../app/windowCatalog';
-import { dismissedBesideSame } from '../app/dismissInWindow';
+import { dismissAndCheckPane } from '../app/dismissInWindow';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput } from './hooks';
 import type { Store } from '../app/store';
@@ -246,7 +246,7 @@ function SuggestedQuestion({ question, conversation, answer, verdict, askUse }: 
     if (verdict !== 'asking') void askVerdict(store, windowCatalog(store), conversation, question.id, answer.id);
   };
   const dismiss = async () => {
-    if (await dismissedBesideSame(store, conversation, answer.id, question.id) && beside) store.ui({ side: null });
+    if (await dismissAndCheckPane(store, conversation, answer.id, question.id)) store.ui({ side: null });
   };
   const checkBeside = () => store.ui({ side: { kind: 'question', id: question.id, answer: answer.id } });
   return (

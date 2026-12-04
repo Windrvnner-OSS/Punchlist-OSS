@@ -18,6 +18,6 @@ export function decodeSuggested(raw: unknown): SuggestedEntry | null {
   if (!parsed.success) return null;
   const { proposed, putAway, verdict, text, order } = parsed.data;
   const facts = Number(!!proposed) + Number(!!putAway) + Number(!!verdict);
-  if (order !== undefined && !proposed) return null;
+  if (Boolean(proposed) !== (order !== undefined)) return null;
   return facts === 1 && (text !== undefined || putAway) ? parsed.data : null;
 }

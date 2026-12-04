@@ -8,7 +8,7 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 const key = 'deal:d1:c1';
 const pair = { answer: 'a1', question: 'q1' };
-const proposal = { ...pair, text: 'Is it signed?', proposed: true } as const;
+const proposal = { ...pair, text: 'Is it signed?', proposed: true, order: 0 } as const;
 const dismissal = { ...pair, putAway: true } as const;
 const verdict = { ...pair, text: proposal.text, verdict: { verdict: 'yes', why: 'Signed copy.' } } as const;
 const message = { id: pair.answer, role: 'ai', text: 'Signed on Monday.', state: 'done', at: '2026-11-01' } as const;
