@@ -55,7 +55,7 @@ import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import { addToTally } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
-import type { DocRecord, Review } from './documents';
+import type { DocRecord, Review, Stated } from './documents';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
@@ -121,7 +121,7 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
-  addressesPrompt, answerHistory, checkPrompt, documentImpactPrompt, fencedArrivals, findingAbout,
+  addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
@@ -601,7 +601,9 @@ function inWorkers(most: number, parts: number, work: () => Promise<void>) {
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + `"keywords": up to ${control.limits.keywordsKept} terms someone would search for to find it. Include the other `
   + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
-  + 'these words.';
+  + 'these words.\n'
+  + '"version" and "date": the version and date written inside the document, each as an object with numeric '
+  + '"page" and exact "quote", or null if absent. Use the document itself and leave the words as written.';
 
 /** the longest text the model is asked to write, as a person reads it */
 const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
@@ -1170,11 +1172,26 @@ export function nodeAi(o: AiOptions) {
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
+  /** An in-document clue as written by the model, without interpretation (#1799). */
+  function statedClue(value: unknown): Stated | undefined {
+    if (!isObject(value) || typeof value.page !== 'number' || typeof value.quote !== 'string') return undefined;
+    return value.quote.trim() ? { page: value.page, quote: value.quote } : undefined;
+  }
+
+  type DescriptionReply = { summary?: unknown; keywords?: unknown; version?: unknown; date?: unknown };
+
   /** a description as a reply gave it, or null when it has no summary */
-  function reviewOf(reply: { summary?: unknown; keywords?: unknown } | null | undefined): Review | null {
+  function reviewOf(reply: DescriptionReply | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
-    return { summary: reply.summary, keywords: strings(keywords).slice(0, control.limits.keywordsKept) };
+    const version = statedClue(reply.version);
+    const date = statedClue(reply.date);
+    const stated = { ...(version ? { version } : {}), ...(date ? { date } : {}) };
+    return {
+      summary: reply.summary,
+      keywords: strings(keywords).slice(0, control.limits.keywordsKept),
+      ...(version || date ? { stated } : {}),
+    };
   }
   /**
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
@@ -1182,9 +1199,9 @@ export function nodeAi(o: AiOptions) {
    */
   async function review(doc: DocRecord, fileId: string): Promise<Review | null> {
     const prompt = `Describe the document ${doc.name}.\n${describeFields()}\n`
-      + 'Reply as JSON: {"summary": "…", "keywords": ["…"]}';
+      + `Reply as JSON: {${DESCRIPTION_SHAPE}}`;
     const input = { kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId], prompt };
-    return reviewOf(await askJson<{ summary?: unknown; keywords?: unknown }>(input, ['summary', 'keywords']));
+    return reviewOf(await askJson<DescriptionReply>(input, ['summary', 'keywords']));
   }
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
@@ -1750,6 +1767,7 @@ export function nodeAi(o: AiOptions) {
     ranking: searchRanking,
     tree: (dealId) => treeKit({
       dealId, records: o.docs.records(dealId), shut: shutOf(dealId), clean: cleanOf(dealId), where: whereIn(dealId),
+      describe: (ids) => describeSoon(dealId, ids),
       rank: (not, query) => {
         shortNamesFor(dealId);
         return ranked(dealId, query, not, true);

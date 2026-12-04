@@ -327,8 +327,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
-- Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
-  least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
+- Reading a document or listing its draft family queues the existing description, with the page and exact quote for
+  any version or date the model reads inside it (#1799).
+- A description is tried at most `limits.describeTries` times (default 3, at least 1), resting `timings.describeRest`
+  (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
   default and least there (a most only for a percentage, a file name length, or a time: a timer holds

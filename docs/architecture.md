@@ -269,8 +269,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
 - **Search covers all indexed documents.** It expands abbreviations learned from document paths (`shortNames.ts`)
   alongside the control file’s synonym library.
-- **Descriptions are queued when documents are read.** A check or search can continue while the descriptions
-  run in the background.
+- **Descriptions are queued when documents are read or their family is listed.** The existing description
+  stores the model's exact quotes and pages for the version and date written inside the document when present.
+  A check or search can continue while descriptions run in the background (#1799).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
   Inline routes cache documents locally.

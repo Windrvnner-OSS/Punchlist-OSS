@@ -80,13 +80,19 @@ export interface DocRecord extends DocPlace {
   words?: string[];
   summary?: string;
   keywords?: string[];
+  stated?: Review['stated'];
   undescribed?: { tries: number; at: string };
   /** when any PC first saw it, at any place */
   seen?: string;
 }
-export interface Review { summary: string; keywords: string[] }
+export interface Stated { page: number; quote: string }
+export interface Review {
+  summary: string;
+  keywords: string[];
+  stated?: { version?: Stated; date?: Stated };
+}
 interface DocLine extends Partial<Pick<DocRecord,
-  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords'
+  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords' | 'stated'
 >> {
   v: 1;
   pc: string;
@@ -107,6 +113,15 @@ interface DocLine extends Partial<Pick<DocRecord,
   /** an absent place seen only by idle PCs is cleared when another read a day later still finds it absent */
   missed?: { folder: string; rel: string };
 }
+/** #1799: The first description keeps both the summary and the words read from the document with it. */
+function takeDescription(record: DocRecord, line: DocLine): void {
+  if (line.summary === undefined || record.summary !== undefined) return;
+  record.summary = line.summary;
+  record.keywords = line.keywords ?? [];
+  if (line.stated) record.stated = line.stated;
+  delete record.undescribed;
+}
+
 /** How a candidate folder on this PC compares with a folder the deal already has: of `checked` recorded documents, `matched` are there. */
 export interface FolderMatch { folder: string; matched: number; checked: number }
 
@@ -474,7 +489,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (main) Object.assign(d, { folder: main.folder, rel: main.rel, name: main.name });
     const copies = seen.slice(1).map((p) => ({ folder: p.folder, rel: p.rel, name: p.name })); if (copies.length) d.copies = copies; else delete d.copies;
     const firstSeen = [...sg.places.values()].map((p) => p.first).sort()[0]; if (firstSeen) d.seen = firstSeen;          // when the app first saw it anywhere, for ordering drafts
-    if (l.summary !== undefined && d.summary === undefined) { Object.assign(d, { summary: l.summary, keywords: l.keywords ?? [] }); delete d.undescribed; } // what it is: the first word
+    takeDescription(d, l);
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
   }
@@ -1440,7 +1455,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */
-    describe: (dealId: string, docId: string, r: Review) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, summary: r.summary, keywords: r.keywords }); },
+    describe(dealId: string, docId: string, review: Review) {
+      const record = known(dealId, docId);
+      if (record && record.summary === undefined) say(dealId, { docId, ...review });
+    },
     /** Note that the model was asked what a document is and gave nothing usable: one more try, counted on every PC. Nothing for a document that has a summary. */
     undescribed: (dealId: string, docId: string) => { const d = known(dealId, docId); if (d && d.summary === undefined) say(dealId, { docId, tried: (d.undescribed?.tries ?? 0) + 1 }); },
     /**

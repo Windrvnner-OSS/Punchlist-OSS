@@ -164,6 +164,7 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
+  tree.describeFamilies?.(view.files.items.map(({ docId }) => docId));
   const listing = folderText(run, view, tree.dealId);
   if ('root' in shown) return declined(run, key, `No folder:\n${asData(shown.notFound)}\n${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;

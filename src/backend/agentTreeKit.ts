@@ -7,7 +7,7 @@
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
 import { roomPath } from './roomPath';
-import { families } from './families';
+import { families, type Family } from './families';
 import { withFamilies, type DocLine } from './agentTree';
 
 export interface TreeKitInput {
@@ -19,6 +19,7 @@ export interface TreeKitInput {
   clean: Map<string, string | null | false>;
   /** a document's path from the data room's own folder, name last */
   where(rec: DocRecord): string;
+  describe?(docIds: string[]): void;
   /** the deal's own keyword ranking of the documents that answer to the words, best first, leaving out `not` */
   rank(not: Set<string>, query: string): DocRecord[];
 }
@@ -27,6 +28,7 @@ export interface TreeKit {
   docs: DocLine[];
   /** the documents this person may open: what a read may name */
   records: DealDoc[];
+  describeFamilies?(docIds: string[]): void;
   find(query: string): DealDoc[];
   /** the closed folders holding documents that answer to the query, named once each */
   closed(query: string): string[];
@@ -37,6 +39,15 @@ function hiddenIds(input: TreeKitInput): Set<string> {
   const hidden = new Set(input.shut.keys());
   for (const [id, clean] of input.clean) if (typeof clean === 'string' && input.shut.has(clean)) hidden.add(id);
   return hidden;
+}
+
+/** #1799: Listing one member queues the unread drafts of the same family. */
+function familyDescriptions(found: Family[], queue: (docIds: string[]) => void) {
+  const byId = new Map(found.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
+  return (docIds: string[]) => {
+    const shown = new Set(docIds.flatMap((docId) => byId.get(docId) ?? []));
+    if (shown.size) queue([...shown].flatMap((family) => family.drafts.map(({ docId }) => docId)));
+  };
 }
 
 export function treeKit(input: TreeKitInput): TreeKit {
@@ -55,6 +66,7 @@ export function treeKit(input: TreeKitInput): TreeKit {
   return {
     dealId: input.dealId,
     docs: withFamilies(listed, found),
+    ...(input.describe ? { describeFamilies: familyDescriptions(found, input.describe) } : {}),
     records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),
     closed: (query) => {
