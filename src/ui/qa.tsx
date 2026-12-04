@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 import { scopeHash } from '../app/conversations';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
@@ -17,13 +18,11 @@ import {
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
 import { ConflictView } from './conflict';
-import { AskFirst, DialogHead } from './dialogs';
+import { DialogHead } from './dialogs';
 import { AskedFor } from './askedFor';
-import {
-  CreateQuestion, SetQuestionStatus, SetResponse, DeleteQuestion, RenumberQuestion,
-} from '../app/commands/questions';
+import { QuestionLoadFailure, QuestionRenumber, QuestionResponseField, useQuestionRecordActions }
+  from './questionRecordActions';
 import { createdRecord } from '../app/createdRecord';
-import { EditDeal } from '../app/commands/deals';
 import { DiscardDraft } from '../app/commands/drafts';
 import {
   canRequestDraft, draftAll, draftReplacesResponse, requestDraft, stopDraftAll, typingIn, useQuestionDraft,
@@ -52,8 +51,9 @@ export function QaPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const ro = useContext(ReadOnlyContext);                 // why nothing on this deal can be changed just now, if it cannot: what cannot be used is shown as off, with the reason on hover
   const d = s.deals[dealId];
-  // the checklist too, where the deal has one: a question whose item it has settled is offered to be closed
-  useEffect(() => { void store.loadDealWithChecklist(dealId); }, [dealId]);
+  useEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'checklist' } });
+  }, [dealId]);
   if (!d) return null;
   const load = s.dealLoad[dealId];
   const F = s.ui.qaFilter;
@@ -187,17 +187,16 @@ export function QaPage({ dealId }: { dealId: string }) {
     reveal(j); focusRow(list[j].id);
   };
   const cols = ['auto', !hide.priority && 'auto', !hide.askedBy && 'auto', wide ? 'minmax(170px,1.1fr)' : 'minmax(0,1fr)', wide && !hide.response && 'minmax(140px,1fr)',   /* the two text columns keep a width worth reading; names and dates give way first */ wide && !hide.respondedBy && 'auto', wide && !hide.responded && 'auto', wide && !hide.status && 'auto'].filter(Boolean).join(' ');
-  // While the new question is being saved the detail pane still shows the previous one. It is made inert for
-  // that moment so nothing typed lands in the wrong question — with a real backend the save takes a while.
   const [adding, setAdding] = useState(false);
   const add = async () => {
     if (adding) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
     setAdding(true);
     const workstream = workstreamForNew(F.workstream);   // the one the list is filtered to
-    const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })
-      .finally(() => setAdding(false));   // a rejection must not leave the question list inert (#1633)
-    if (!r.ok) return;
+    const r = await windowCatalog(store).dispatch({
+      name: 'CreateQuestion', input: { dealId, text: '', workstream },
+    }).finally(() => setAdding(false));
+    if (!r.ok || r.value.kind !== 'command') return;
     const qid = createdRecord(store.get(), r.value.opId, 'questions')?.id;
     // the filter is left as the person set it: the open question is listed whatever the filter, marked if outside it
     if (qid) { store.ui({ selectedQuestion: qid }); requestAnimationFrame(() => (document.querySelector('.det textarea.qtext') as HTMLElement | null)?.focus()); }
@@ -220,7 +219,7 @@ export function QaPage({ dealId }: { dealId: string }) {
               <span>Submitted By</span>}<span>Question</span>{!hide.response &&
               <span>Response</span>}{!hide.respondedBy && <span>Responded By</span>}{!hide.responded &&
               <span>Response Date</span>}{!hide.status && <span>Status</span>}</div>}
-            {load === 'failed' ? <p class="loadfail" style="padding:16px 12px">Couldn’t load this deal’s questions. <button type="button" class="tundo" onClick={() => void store.retryDeal(dealId)}>Retry</button></p>
+            {load === 'failed' ? <QuestionLoadFailure store={store} dealId={dealId} />
               : load !== 'loaded' ? Array.from({ length: 7 }, (_, i) => <div class="phrow" key={i}><i /><i /></div>)
               : list.length ? [...(shownFrom ? [<div key="vtop" aria-hidden="true" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (
                 <button type="button" key={r.id} role="option" data-q={r.id}
@@ -575,18 +574,11 @@ function headerInUse(head: HTMLElement): boolean {
 function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted }: { q: Question; busy?: boolean; onClose: () => void; onKeyDown: (e: KeyboardEvent) => void; pos: number; of: number; step: (by: number) => void; nextId: string | null; onDeleted: (id: string) => void }) {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext); const nav = useNavRoom(q.id); const panel = usePanelFit<HTMLElement>(q.id);   // the header's lines are known before the panel is sized
   const field = (name: EditableQuestionField) => questionFieldCommit(store, q, name);
-  const setStatus = (status: QuestionStatus) => void store.dispatch(SetQuestionStatus, { dealId: q.dealId, questionId: q.id, status });
-  // Delete asks first; an ask left open for another question is not carried over to this one
-  const [asking, setAsking] = useState(false); useLayoutEffect(() => setAsking(false), [q.id]);
-  // the Delete button goes with the question: the focus it held goes to the list, not to nowhere
-  const del = async () => { const r = await store.dispatch(DeleteQuestion, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'qdel-' + q.id }); const on = store.get().ui.selectedQuestion; if (r.ok && nextId && store.get().questions[nextId] && (on === q.id || !on || !store.get().questions[on])) store.ui({ selectedQuestion: nextId });   /* only if the person is still on the deleted question: one they opened while the delete was saving stays open */   /* the panel stays open on the neighboring question; with none left it closes */
-    if (r.ok) onDeleted(q.id);
-    if (r.ok) requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) (document.querySelector<HTMLElement>('.md .li[tabindex="0"]') ?? document.getElementById('view'))?.focus({ preventScroll: true }); }); };
+  const { setStatus, askDelete, renumber, confirmDelete } = useQuestionRecordActions(store, q, nextId, onDeleted);
   const prov = q.response && q.provenance && q.provenance.origin !== 'human' ? (q.provenance.origin === 'ai' ? `Drafted by ${AI_LABEL}` : 'From a conversation') : '';
   // What the response box holds, saved or not, as the box last said. A draft is not offered, and a waiting draft does not
   // take the box's place, while it holds text, so typed work is never hidden behind a draft or written over one.
-  // What the box said is for this showing of this question only: `visit` counts the questions shown, so nothing said on an
-  // earlier visit (or by a box going away after the next question is shown) carries over.
+  // `visit` ignores edits from an earlier opening of this question.
   const shownId = useRef(q.id); const visit = useRef(0);
   if (shownId.current !== q.id) { shownId.current = q.id; visit.current++; }
   const [box, setBox] = useState({ id: q.id, v: 0, text: '', over: '', elsewhere: false, focused: false });
@@ -663,13 +655,14 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
           {/* Delete before Discuss, so it is never next to Close */}
           <span class="needs" title={ro ?? undefined}><button type="button" class="btn sm ico del"
             aria-label="Delete question" disabled={!!ro} title={ro ?? 'Delete'}
-            onClick={() => setAsking(true)}><Icon name="trash" size={15} /></button></span>
+            onClick={askDelete}><Icon name="trash" size={15} /></button></span>
           <a class="btn sm" id="q-discuss"
             href={`#${scopeHash({ kind: 'question', dealId: q.dealId, questionId: q.id })}`}>Discuss</a>
           <CloseDetail onClose={onClose} />
         </div>
       </div>
-      {sharedNumbers(s, q.dealId).has(q.n) && <p class="loadfail qwarn" id="q-samenumber" role="status">Another question is also numbered {q.n}. <button type="button" class="linkb" id="q-renumber" onClick={() => void store.dispatch(RenumberQuestion, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'renumber-' + q.id })}>Make this one Q{nextQuestionNumber(s, q.dealId)}</button></p>}
+      {sharedNumbers(s, q.dealId).has(q.n)
+        && <QuestionRenumber number={q.n} next={nextQuestionNumber(s, q.dealId)} renumber={renumber} />}
       <div class="qcol qleft">
         <div class="qlbl">Question<AskedFor q={q} /></div>
         <EditField keep={`${q.id}:text`} read={readQuestion(q.id, 'text')} label="Question" multiline className="qtext" placeholder="Type the question" value={q.text} rev={q.rev} commit={field('text')} />
@@ -695,11 +688,18 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
         {/* the box keeps one place in the tree whether a draft is under it or not, so it is never drawn afresh mid-typing */}
         {drafting ? <DraftBox q={q} />
           : <div class={`qstack${stacked ? ' stacked' : ''}`}><span class="rtyping" onFocusCapture={() => { typingIn.add(q.id); left.current = false; setBox((b) => ({ id: q.id, v: visit.current, text: mine(b) ? b.text : '', over: mine(b) ? b.over : q.response, elsewhere: mine(b) && b.elsewhere, focused: true })); }}
-              onBlurCapture={() => { typingIn.delete(q.id); left.current = !!q.draft && !q.response.trim() && !holds; setBox((b) => (mine(b) ? { ...b, focused: false } : b)); }}><EditField keep={`${q.id}:response`} read={readQuestion(q.id, 'response')} label="Response" multiline className="rtext" placeholder="Type the response" value={q.response} rev={q.rev} onText={(text, over, elsewhere) => setBox((b) => (mine(b) && b.text === text && b.over === over && b.elsewhere === elsewhere ? b : { id: q.id, v: visit.current, text, over, elsewhere, focused: mine(b) && b.focused }))} commit={(v, over) => store.dispatch(SetResponse, { dealId: q.dealId, questionId: q.id, response: v }, { quiet: true, over })} /></span>
+              onBlurCapture={() => {
+                typingIn.delete(q.id);
+                left.current = !!q.draft && !q.response.trim() && !holds;
+                setBox((box) => (mine(box) ? { ...box, focused: false } : box));
+              }}><QuestionResponseField store={store} question={q} onText={(text, over, elsewhere) => setBox((box) => (
+                mine(box) && box.text === text && box.over === over && box.elsewhere === elsewhere ? box
+                  : { id: q.id, v: visit.current, text, over, elsewhere, focused: mine(box) && box.focused }
+              ))} /></span>
             {stacked && <><div class="qlbl qlbl2"><span class="sub">{stackLabel(q)}</span><span class="grow" /><DraftActions q={q} typed={typed} over={typedOver} elsewhere={mine(box) && box.elsewhere} /></div><DraftBox q={q} /></>}</div>}
       </div>
       {q.received && <span class="sr-only">{fmtDate(q.received)}</span>}
-      {asking && <AskFirst ask={`Delete Q${q.n}?`} go="Delete" why="It can be restored from Deleted" onKeep={() => setAsking(false)} onGo={() => { setAsking(false); void del(); }} />}
+      {confirmDelete}
     </section>
   );
 }
