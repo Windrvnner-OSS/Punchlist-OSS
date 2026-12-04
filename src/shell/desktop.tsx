@@ -26,7 +26,13 @@ const page = (el: preact.JSX.Element) => {
   document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   render(<div id="app" class="connect"><section class="stage"><main class="view homeview" id="view" tabIndex={-1}>{el}</main></section></div>, document.getElementById('root')!);
 };
-async function startApp() {
+
+const startup = await startupConnection(services, !!available.repo, () => location.reload());
+if (startup.stage === 'signin') {
+  page(<SignInPage form={startup.form} />);
+} else if (startup.stage === 'connect') {
+  page(<ConnectPage form={startup.form} />);
+} else {
   const local = await connectWindowLocal(api);
   const windowLocal = local.ok ? local.value : { read: () => null, write: () => local };
   const store = new Store({
@@ -36,19 +42,10 @@ async function startApp() {
   const warn = (message: string) => store.toast(message, 'warn', undefined, 'stays');
   const imports = bridgedKeptImports(api, warn);
   const parts = await imports.read(() => {});
-  const reload = { label: 'Reload', run: () => location.reload() };
+  const reload = { label: 'Reload' as const, startupReload: () => location.reload() };
   if (!local.ok) store.toast(local.error.message, 'warn', reload, 'stays');
   if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');
   const warnings = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
   if (warnings?.ok) for (const warning of warnings.value) warn(warning);
   await run(store, { ...imports, read: async () => parts }, true);
-}
-
-const startup = await startupConnection(services, !!available.repo, () => location.reload());
-if (startup.stage === 'signin') {
-  page(<SignInPage form={startup.form} />);
-} else if (startup.stage === 'connect') {
-  page(<ConnectPage form={startup.form} />);
-} else {
-  await startApp();
 }

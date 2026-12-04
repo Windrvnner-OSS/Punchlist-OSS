@@ -1,3 +1,4 @@
+import { retireWindowCatalog } from '../../src/app/windowCatalog';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { Question } from '../../src/domain/model';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -403,7 +404,7 @@ it('moves kept text and attachments only for an in-order recovered-ID event', as
     return () => { listeners.delete(listener); };
   };
   const { startKeepingDrafts } = await import('../../src/app/startKeepingDrafts');
-  const stopKeeping = startKeepingDrafts(window);
+  await startKeepingDrafts(window);
   const src = renamedSource(authority.store.get());
   const ready = deferred<void>();
   const repaired = deferred<void>();
@@ -430,7 +431,7 @@ it('moves kept text and attachments only for an in-order recovered-ID event', as
     expect(window.get().ui.attachments[1]).toEqual(attachments[1]);
   } finally {
     client.close();
-    stopKeeping();
+    retireWindowCatalog(window);
     flushKeptDrafts();
     src.publisher.dispose();
     window.dispose();

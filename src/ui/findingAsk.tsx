@@ -2,6 +2,7 @@
  * A finding's links (linking design, sections 6 and 13; decisions, Checklist): the checklist item that raised it, the
  * questions asked about it or its item, and Ask the counterparty, with the Checklist pane's card.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useContext, useEffect, useState } from 'preact/hooks';
 import { askedAbout, findingAskTarget } from '../app/asking';
 import { findingItem, pageHash } from '../app/state';
@@ -72,7 +73,7 @@ export function FindingLinks({ dealId, f, pane }: { dealId: string; f: Finding; 
   // the check's rows name the item of a finding written before findings named it: read once, as the Q&A page does
   const unread = s.checklists[dealId] === undefined;
   useEffect(() => {
-    if (unread) void store.refreshChecklist(dealId);
+    if (unread) void windowCatalog(store).dispatch({ name: 'RefreshChecklist', input: { dealId } });
   }, [dealId]);
   const item = findingItem(s, f);
   const asked = askedAbout(s, dealId, item?.id ?? null, f);

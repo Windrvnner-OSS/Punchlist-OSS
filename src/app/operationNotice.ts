@@ -6,7 +6,7 @@ import { isInterrupted, operationChanged, readJournalOperation, withOperationLoc
 import { showOperationFailure } from './operationFailure';
 import { retryCommand, type OperationRetry } from './operationRetry';
 import type { DispatchOptions, Store } from './store';
-import type { NoticeIntents, NoticeWork } from './undoNotice';
+import type { NoticeIntents, NoticeWork } from './noticeIntents';
 
 type NoticeRuntime = {
   intents: NoticeIntents;
@@ -26,6 +26,7 @@ type RetryIntent = {
   idempotencyKey?: string;
   baseRevs: Record<string, number>;
   pending?: Operation;
+  retryApproved?: boolean;
 };
 
 const quietRefusal = () => true;
@@ -36,7 +37,7 @@ function retryNotice(store: Store, runtime: NoticeRuntime, intent: RetryIntent) 
   const actor = store.get().user?.name;
   const savedInput = structuredClone(intent.input);
   const savedRecovery = pending ? structuredClone(pending.input) : savedInput;
-  return runtime.intents.create('Retry', async (retry, live) => {
+  return runtime.intents.create('Retry', 'intelligence', async (retry, live) => {
     const admit = () => live() && store.get().user?.name === actor ? undefined : operationChanged(opId);
     const next = await withOperationLock(runtime.locks, opId, async () => {
       const read = await readJournalOperation(store.services.repo, opId);
@@ -52,7 +53,13 @@ function retryNotice(store: Store, runtime: NoticeRuntime, intent: RetryIntent) 
     });
     if (!next.ok) return next;
     if (next.value.kind === 'command') return ok(next.value);
-    return retryRetained(store, opId, retry);
+    const replay = intent.retryApproved ? async () => {
+      const result = await store.retryOp(opId, {
+        admit, quietRefusal, approved: { command: intent.command, input: savedInput },
+      });
+      return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+    } : retry;
+    return retryRetained(store, opId, replay);
   });
 }
 
@@ -67,7 +74,8 @@ async function replayFreshNotice(store: Store, runtime: NoticeRuntime, intent: R
   const { command, opId, idempotencyKey } = intent;
   const { actor, admit, savedInput, savedRecovery } = fresh;
   const validateFreshRetry = () => validateFreshNotice(store, runtime, intent, admit);
-  const options = { idempotencyKey, freshRetryId: opId, validateFreshRetry, quietRefusal, admit };
+  const approval = intent.retryApproved ? { retryApproved: true, hostedRequest: savedInput } : {};
+  const options = { idempotencyKey, freshRetryId: opId, validateFreshRetry, quietRefusal, admit, ...approval };
   // #1739: Even without a pending Undo row, reuse the original journal CAS.
   const selected = command.name === Undo.name
     ? await retryCommand(store, command.name, savedRecovery, opId, actor) : ok(command);
@@ -108,13 +116,13 @@ export function operationFailureNotices(store: Store, runtime: NoticeRuntime) {
     offline: runtime.offline,
     field: runtime.field(command.name),
     retryDraft: runtime.retryDraft,
-    reload: () => runtime.intents.create('Reload', async () => {
+    reload: () => runtime.intents.create('Reload', 'local', async () => {
       const reloaded = await runtime.reload(command.targets(store.get(), input));
       return reloaded ? ok({ kind: 'action', data: null })
         : fail({ kind: 'unreachable', message: 'Could not reload the records' });
     }),
     retry: () => retryNotice(store, runtime, {
-      command, input, opId, idempotencyKey: opts.idempotencyKey, baseRevs, pending,
+      command, input, opId, idempotencyKey: opts.idempotencyKey, baseRevs, pending, retryApproved: opts.retryApproved,
     }),
   });
 }

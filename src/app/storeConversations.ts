@@ -1,3 +1,4 @@
+import { noticeEffect } from './noticeIntents';
 import { fail, ok, signedOut, type Result } from '../domain/result';
 import type { ConversationStore } from '../ports';
 import { settled } from './settled';
@@ -41,9 +42,8 @@ export class ConversationThreads {
       this.keepFailed = false;
       return r;
     }
-    const retry = intake ? undefined : {
-      label: 'Retry', run: () => void this.store.track(this.keep(key, this.store.get().threads[key] ?? messages)),
-    };
+    const retry = intake ? undefined : noticeEffect(this.store, 'Retry', 'local', () =>
+      this.store.track(this.keep(key, this.store.get().threads[key] ?? messages)));
     if (!this.store.services.conversations) {
       this.store.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
       return r;

@@ -1,13 +1,21 @@
-import type { ConfirmationAnswer } from './actionConfirmation';
+import { sameConfirmationTarget, type ConfirmationAnswer, type ConfirmationPreview } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import { importKey } from './keptImports';
-import { fail, ok } from '../domain/result';
+import { fail, ok, type Failure } from '../domain/result';
 import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
 import type { ImportRow } from '../domain/importExport';
+import type { WindowDealRead } from './actions/windowDealReads';
+import type { WindowDealOperation } from './actions/windowDealOperations';
+import type { WindowRecordRequest } from './windowRecordRequests';
+import type { WindowStartupRequest } from './windowStartup';
 import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
-type WindowRequest =
+export type WindowRequest =
+  | WindowRecordRequest
+  | WindowDealOperation
+  | WindowDealRead
+  | WindowStartupRequest
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
@@ -21,7 +29,7 @@ export type WindowCatalog = {
 const windows = new WeakMap<Store, Session>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
-export function windowCatalog(store: Store): WindowCatalog {
+export function windowCatalog(store: Store): WindowCatalog & Pick<Session, 'hasReceipt'> {
   let session = windows.get(store);
   if (!session) {
     session = createCatalogSession(store, { kind: 'desktop', window: true });
@@ -30,11 +38,35 @@ export function windowCatalog(store: Store): WindowCatalog {
   return session;
 }
 
+export async function approveWindowReceipt(
+  catalog: WindowCatalog, receipt: string, retry?: { request: WindowRequest; previous: ConfirmationPreview },
+) {
+  const result = await catalog.confirm(receipt, { kind: 'approve' });
+  if (result.ok || !retry) return { result };
+  const { kind } = result.error;
+  if (kind !== 'unreachable' && kind !== 'failed') return { result };
+  const refreshed = await catalog.dispatch(retry.request);
+  if (!refreshed.ok || refreshed.value.kind !== 'confirmation') return { result };
+  if (sameConfirmationTarget(retry.previous, refreshed.value)) return { result, preview: refreshed.value };
+  await catalog.confirm(refreshed.value.receipt, { kind: 'cancel' });
+  return { result };
+}
+
+// A failed write can already have a notice with Retry. Keep that notice in front of the window.
+export function windowApprovalFailure(store: Store) {
+  const previous = store.get().ui.toasts.at(-1)?.id ?? 0;
+  return (error: Failure) => {
+    const reported = store.get().ui.toasts.some(({ id, text, more }) =>
+      id > previous && (text === error.message || more === error.message));
+    if (!reported) store.toast(error.message, 'warn');
+  };
+}
+
 export function retireWindowCatalog(store: Store, preserved = false) {
   // #1739: A page restored from the back-forward cache still owns its mounted catalog.
   if (preserved) return;
+  windowCatalog(store);
   windows.get(store)?.dispose();
-  windows.delete(store);
 }
 
 // #1739: The fresh-file workflow still owns its freshly prepared rows. A retained form sends only intent and choices.
@@ -57,4 +89,27 @@ export async function submitWindowQaImport(
     return { ok: false, error: { kind: 'rejected', message }, restore: form };
   }
   return ok(undefined);
+}
+
+export async function commitWindowField(
+  store: Store, request: Extract<WindowRequest, { base: string }>,
+): Promise<import('../domain/result').Result<{ opId: string; unchanged?: boolean }>> {
+  const result = await windowCatalog(store).dispatch(request);
+  if (!result.ok) return result;
+  if (result.value.kind !== 'command') {
+    if (result.value.kind === 'confirmation') {
+      await windowCatalog(store).confirm(result.value.receipt, { kind: 'cancel' });
+    }
+    return fail({ kind: 'rejected', message: 'The field was not saved' });
+  }
+  return ok({ opId: result.value.opId, unchanged: result.value.unchanged });
+}
+
+
+export function dealLayerFields(field: 'product' | 'sector' | 'technology', value: string) {
+  switch (field) {
+    case 'product': return { product: value };
+    case 'sector': return { sector: value };
+    case 'technology': return { technology: value };
+  }
 }

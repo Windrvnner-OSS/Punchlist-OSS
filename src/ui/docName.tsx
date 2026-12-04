@@ -11,7 +11,7 @@
  */
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { showTip, hideTip } from './tip';
-import { useStore } from './hooks';
+import { presentationScheduler } from '../app/presentationScheduler';
 import { graphemes } from '../domain/graphemes';
 
 /**
@@ -50,7 +50,6 @@ export function DocName({ name, playOnShow = false }: { name: string; playOnShow
   const root = useRef<HTMLSpanElement>(null);
   const slideTimer = useRef<(() => void) | null>(null);
   const holdTimer = useRef<(() => void) | null>(null);
-  const store = useStore();
   const shown = displayName(name);
   // the space where the name is split ends the start, not the end: when the start is shortened it goes with it, so "…"
   // sits against the end rather than a space away
@@ -72,15 +71,15 @@ export function DocName({ name, playOnShow = false }: { name: string; playOnShow
     const over = el.querySelector<HTMLElement>('.dni')!.getBoundingClientRect().width - width;
     if (over <= 1 || over > MAX_SPEED * MAX_SLIDE_S) { stop(); return; }
     const dur = Math.max(0.6, Math.min(MAX_SLIDE_S, over / 90));
-    slideTimer.current = store.after(START_MS, () => {
+    slideTimer.current = presentationScheduler.after(START_MS, () => {
       el.style.setProperty('--dur', `${dur}s`);
       el.style.setProperty('--dx', `${-over}px`);
     });
-    holdTimer.current = store.after(START_MS + dur * 1000 + HOLD_MS, stop);
+    holdTimer.current = presentationScheduler.after(START_MS + dur * 1000 + HOLD_MS, stop);
   };
   useLayoutEffect(() => {
     const el = root.current;
-    const cancelPlay = playOnShow ? store.after(600, play) : null;
+    const cancelPlay = playOnShow ? presentationScheduler.after(600, play) : null;
     return () => {
       cancelPlay?.();
       stop();

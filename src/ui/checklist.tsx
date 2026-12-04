@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 import { scopeHash } from '../app/conversations';
 import {
   checklistSourcePreview, checklistFilterSplit, findingsRaisedOnItem, checklistView, gapSearches,
@@ -19,14 +20,13 @@ import { focusSearchResult, navigate } from './nav';
 import { ReadOnlyContext } from './editField';
 import { MoreMenu, MenuItem, ChoiceCheck } from './moreMenu';
 import { CreateQuestion } from '../app/commands/questions';
-import { RestoreFinding } from '../app/commands/findings';
 import { findingHistory } from '../app/findings';
 import { localYmd, type Finding } from '../domain/model';
 import { askedAbout, askedAtGap, checklistAsk } from '../app/asking';
 import { AskCard, AskedList, STATUS } from './askCounterparty';
 import { useChecklistDraft } from './checklistDraft';
 import { checklistQuestionTarget } from '../app/checklistQuestion';
-import { AddDealItems, SetItemsOff, offeredItems, unlistedItems } from '../app/commands/checklist';
+import { offeredItems, unlistedItems } from '../app/commands/checklist';
 import { openAddUnresolved } from '../app/addUnresolved';
 import { unreadChecklist } from '../app/settledView';
 
@@ -141,7 +141,8 @@ function ChecklistUnread({ dealId }: { dealId: string }) {
   const store = useStore();
   const s = useAppState();
   return <p class="loadfail">{unreadChecklist(s, dealId)}{' '}
-    <button type="button" class="tundo" id="ck-retry" onClick={() => void store.refreshChecklist(dealId)}>
+    <button type="button" class="tundo" id="ck-retry"
+      onClick={() => void windowCatalog(store).dispatch({ name: 'RefreshChecklist', input: { dealId } })}>
       Retry
     </button></p>;
 }
@@ -155,7 +156,9 @@ function ChecklistUnread({ dealId }: { dealId: string }) {
 export function ChecklistPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const d = s.deals[dealId];
-  useEffect(() => { void store.loadDeal(dealId); void store.refreshChecklist(dealId); }, [dealId]);
+  useEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'checklist' } });
+  }, [dealId]);
   const listRef = useToSidebarBottom<HTMLDivElement>(!!s.ui.selectedChecklist);   // beside the open item's pane, the list ends where the pane does
   // an item opened from elsewhere (search) may be far down a list of 2,000: once it is listed, a row not wholly in sight is
   // brought to the middle of the list, clear of its faded edges. A row chosen in the list itself (clicked, or reached by the
@@ -209,7 +212,7 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
         <CkHead filters={filters} on={on} offOpen={offOpen} seg={Array.isArray(rows) && counts.all > 0}
           acts={counts.all > 0} more={counts.all > counts.off ? <CkMore dealId={d.id} /> : null} />
         {rows === 'failed' ? <ChecklistUnread dealId={d.id} />
-          : rows === undefined && s.can.checklist ? <div class="ph"><i /><i /><i /><i /></div>
+          : rows === undefined && s.dealCapabilities.checklist ? <div class="ph"><i /><i /><i /><i /></div>
           // with nothing checked yet, the same lines as Overview and Findings: add folders, or how indexing stands
           : !counts.all ? (!d.folders.length ? <NoRoom deal={d} />
             : d.stage === 'indexing' && s.ui.indexStalled.includes(d.id) ? null
@@ -260,9 +263,21 @@ function AddThemLine({ dealId }: { dealId: string }) {
   // read again on pressing, so it adds what is missing then, never what another PC added meanwhile. The line then goes,
   // and the focus it had goes to the list, not to the page
   const add = async () => {
-    if (busy) return; const now = offeredItems(store.get(), dealId); if (!now.length) return; setBusy(true);
-    try { const r = await store.dispatch(AddDealItems, { dealId, items: now }, { idempotencyKey: `ck-add-them-${dealId}` }); if (r.ok) requestAnimationFrame(() => { const a = document.activeElement; if (!a || a === document.body || !a.isConnected || a.id === 'view') document.querySelector<HTMLElement>('#ck-rows [tabindex="0"]')?.focus(); }); }
-    finally { setBusy(false); }
+    if (busy) return;
+    const items = offeredItems(store.get(), dealId);
+    if (!items.length) return;
+    setBusy(true);
+    try {
+      const result = await windowCatalog(store).dispatch({ name: 'AddDealItems', input: { dealId, items } });
+      if (result.ok && result.value.kind === 'command') requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (!active || active === document.body || !active.isConnected || active.id === 'view') {
+          document.querySelector<HTMLElement>('#ck-rows [tabindex="0"]')?.focus();
+        }
+      });
+    } finally {
+      setBusy(false);
+    }
   };
   return <p class="loadfail qnote" id="ck-add-them" role="status">{n === 1 ? 'One item from the firm’s list is'
     : `${n.toLocaleString('en-US')} items from the firm’s list are`} not on this deal. <button type="button"
@@ -297,7 +312,9 @@ function Row({ r, dealId, wide, flaggedAbove, unlisted, on, off, tab, group, ope
     open: () => void }) {
   const store = useStore(); const s = useAppState(); const st = itemStanding(s, dealId, r); const k = st.kind; const f = r.findingId ? s.findings[r.findingId] : undefined;
   const asked = askedAbout(s, dealId, r.id, f).map((q) => `Q${q.n} ${STATUS[q.status]}`).join(' · ');
-  useEffect(() => { if (k === 'person' && f) void store.loadAudit(f.id); }, [k, f?.id]);   // who closed its finding
+  useEffect(() => {
+    if (k === 'person' && f) void windowCatalog(store).dispatch({ name: 'LoadAudit', input: { recordId: f.id } });
+  }, [k, f?.id]);
   const by = k === 'person' && f ? findingHistory(s, f.id).closedBy : '';
   const { parts, more } = checklistSourcePreview(r);
   const where = parts.join(', ') + (more ? ` and ${more} more` : '');
@@ -329,8 +346,9 @@ function FindingResult({ standing, readOnly }: { standing: ItemStanding; readOnl
   else if (gone) status = 'Deleted';
 
   const restore = () => {
-    if (gone) void store.dispatch(RestoreFinding, { dealId: gone.dealId, findingId: gone.id },
-      { idempotencyKey: 'restore-' + gone.id });
+    if (gone) void windowCatalog(store).dispatch({
+      name: 'RestoreFinding', input: { dealId: gone.dealId, findingId: gone.id },
+    });
   };
   return <>
     <div class="lbl">Finding{status && ` · ${status}`}</div>
@@ -350,11 +368,20 @@ function Detail({ r, dealId, off, locked, onClose }: { r: ChecklistRow; dealId: 
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
   // only an item the deal holds can be turned off: never deleted, so its findings and questions stay, and Undo turns it on again
   const why2 = locked ?? itemClash(s, r.id);
-  const turnOff = async () => { setMore(false); const res = await store.dispatch(SetItemsOff, { dealId, off: [r.id] }, { idempotencyKey: 'ck-off-' + r.id }); if (res.ok) requestAnimationFrame(() => document.getElementById('ck-on')?.focus()); };   // the item stays listed, dimmed, and its pane open on Turn on
-  // turned on, the item stays open in this pane, with the focus on its Turn off
+  const turnOff = async () => {
+    setMore(false);
+    const result = await windowCatalog(store).dispatch({ name: 'SetItemsOff', input: { dealId, off: [r.id] } });
+    if (result.ok && result.value.kind === 'command') requestAnimationFrame(() => {
+      document.getElementById('ck-on')?.focus();
+    });
+  };
   const turnOn = async () => {
-    const res = await store.dispatch(SetItemsOff, { dealId, on: [r.id] }, { idempotencyKey: 'ck-on-' + r.id }); if (!res.ok) return;
-    requestAnimationFrame(() => { const a = document.activeElement; if (!a || a === document.body) document.getElementById('ck-more')?.focus(); });
+    const result = await windowCatalog(store).dispatch({ name: 'SetItemsOff', input: { dealId, on: [r.id] } });
+    if (!result.ok || result.value.kind !== 'command') return;
+    requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (!active || active === document.body) document.getElementById('ck-more')?.focus();
+    });
   };
   const raised = useMemo(
     () => off ? findingsRaisedOnItem(s, dealId, r.id) : [], [off, s.findings, dealId, r.id],
