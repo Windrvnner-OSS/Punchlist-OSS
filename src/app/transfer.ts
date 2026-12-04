@@ -13,8 +13,11 @@ import {
   workstreamHead, qaStatusOnly, qaWorkstream, qaWorkstreamChoices,
 } from './state';
 import type { Question, Finding } from '../domain/model';
-import { questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, sameWords, type Mapping, type ImportRow } from '../domain/importExport';
-import { ImportQuestions, duplicateRows, importMatches } from './commands/importQuestions';
+import {
+  questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, sameText, sameWords,
+  type Mapping, type ImportRow,
+} from '../domain/importExport';
+import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
 import { ok, fail, type Result } from '../domain/result';
@@ -201,7 +204,7 @@ export async function readImportFile(
   return t;
 }
 
-// ---- import: what a merge would change, worked out before anything is written ----
+// ---- import: what an import would change, worked out before anything is written ----
 
 export interface ImportChange {
   n: number;
@@ -211,7 +214,17 @@ export interface ImportChange {
   /** A change between values that match after whitespace is collapsed and trimmed. */
   spacing?: true;
 }
+export interface ImportPreviewRow {
+  line: number;
+  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion';
+  n: number;
+  changes: ImportChange[];
+  suggestion?: Suggestion;
+  match?: 'same-text-and-blank-sender';
+}
+
 export interface ImportPreview {
+  rows: ImportPreviewRow[];
   created: number;
   updated: number;
   /** deleted questions a row matches, brought back */
@@ -219,8 +232,6 @@ export interface ImportPreview {
   changes: ImportChange[];
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
-  /** in append, rows that repeat a question (same text and sender), each with that question: left out unless added */
-  duplicates: Suggestion[];
 }
 const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['askedBy', 'Submitted by'], ['received', 'Received'], ['workstream', 'Workstream'], ['priority', 'Priority'], ['status', 'Status'], ['response', 'Response'], ['respondedBy', 'Responded by'], ['responded', 'Date']];
 
@@ -230,51 +241,71 @@ const PREVIEW_FIELDS: [keyof Question, string][] = [['text', 'Question'], ['aske
  * plan the import runs, the preview cannot disagree with the result.
  */
 export function previewImport(
-  store: Store, dealId: string, mode: 'merge' | 'append', rows: ImportRow[], answerResponded = false,
+  store: Store, dealId: string, rows: ImportRow[], answerResponded = false,
   accepted: AcceptedMatch[] = [],
 ): Result<ImportPreview> {
-  const s = store.get();
-  if (!rows.length) return ok({ created: 0, updated: 0, restored: 0, changes: [], suggestions: [], duplicates: [] });
-  const input = { dealId, mode, rows, answerResponded, accepted };
-  const context = store.planContext('preview');
-  const planned = ImportQuestions.plan(s, input, context);
-  if (!planned.ok) return planned;
-  let created = 0, updated = 0, restored = 0; const changes: ImportChange[] = [];
-  for (const u of planned.value.upserts) {
-    if (u.kind !== 'question') continue;
-    const next = u.record as Question; const was = s.questions[next.id];
-    if (s.tombstones[next.id]) { restored++; continue; }
-    if (u.expectedRev === null || !was) { created++; continue; }
-    updated++;
-    for (const [k, label] of PREVIEW_FIELDS) {
-      const from = String(was[k] ?? ''), to = String(next[k] ?? '');
-      if (from !== to) changes.push({ n: next.n, field: label, from, to, ...(sameWords(from, to) ? { spacing: true as const } : {}) });
-    }
-  }
-  changes.sort((a, b) => a.n - b.n);
-  const suggestions = mode === 'merge' ? suggestionsFor(s, dealId, rows, accepted) : [];
-  const duplicates = duplicatesFor(s, dealId, mode, rows, accepted);
-  return ok({ created, updated, restored, changes, suggestions, duplicates });
+  const input = { dealId, rows, answerResponded, accepted };
+  const state = store.get();
+  const plan = ImportQuestions.plan(state, input, store.planContext('preview'));
+  return plan.ok ? ok(importPreviewOf(state, input, plan.value as ImportPlan)) : plan;
 }
 
-/** The rows an append leaves out as repeats (#1676), each with the question it repeats, in the file's order. */
-export function duplicatesFor(
-  s: State, dealId: string, mode: 'merge' | 'append', rows: ImportRow[], accepted: AcceptedMatch[],
-): Suggestion[] {
-  const live = new Map(dealQuestions(s, dealId).map((q) => [q.id, q]));
-  return [...duplicateRows(s, dealId, mode, rows, accepted)].map(([idx, id]) => {
-    const question = live.get(id)!;
-    const { n, text: questionText } = question;
-    return { line: lineOf(rows[idx], idx), text: rows[idx].text, questionId: id, n, questionText };
+export function importPreviewOf(state: State, input: ImportInput, plan: ImportPlan): ImportPreview {
+  const live = new Map(dealQuestions(state, input.dealId).map((question) => [question.id, question]));
+  const suggestions = rowSuggestions(input.rows, [...live.values()], plan.matches);
+  const writes = new Map(plan.upserts.filter((write) => write.kind === 'question')
+    .map(({ record }) => [record.id, record as Question]));
+  const rows = input.rows.map((row, index): ImportPreviewRow => {
+    const line = lineOf(row, index);
+    const id = plan.rowIds.get(index)!;
+    const was = live.get(id);
+    return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
   });
+  const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
+  return {
+    rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
+    restored: count('restored'), changes: importFieldChanges(rows), suggestions: [...suggestions.values()],
+  };
 }
 
-/**
- * Where each row that matched no question could slot in, leaving out what the person already accepted. The rows are
- * matched exactly as the import matches them, deleted questions included.
- */
-function suggestionsFor(s: State, dealId: string, rows: ImportRow[], accepted: AcceptedMatch[]): Suggestion[] {
-  return suggestMatches(rows, dealQuestions(s, dealId), importMatches(s, dealId, 'merge', rows, accepted));
+/** #1771: The file's display lines can repeat in supplied rows, so keep the matcher results by row index. */
+function rowSuggestions(rows: ImportRow[], live: Question[], matched: ReadonlyMap<number, string>) {
+  const indexed = rows.map((row, index) => ({ ...row, line: index + 2 }));
+  return new Map(suggestMatches(indexed, live, matched).map((suggestion) => {
+    const index = suggestion.line - 2;
+    return [index, { ...suggestion, line: lineOf(rows[index], index) }];
+  }));
+}
+
+/** The window's overwrite list shows live edits. Hosted change pages include the fields restored with a question. */
+export function importFieldChanges(rows: ImportPreviewRow[], includeRestored = false) {
+  const changes = rows.filter(({ outcome }) => outcome === 'updated' || (includeRestored && outcome === 'restored'))
+    .flatMap((row) => row.changes);
+  return changes.sort((first, second) => first.n - second.n);
+}
+
+function previewRow(
+  state: State, row: ImportRow, line: number, was: Question | undefined, next: Question | undefined,
+  suggestion: Suggestion | undefined,
+): ImportPreviewRow {
+  const n = (next ?? was)!.n;
+  const match = was && !was.askedBy.trim() && !row.askedBy.trim() && sameText(was.text, row.text)
+    ? 'same-text-and-blank-sender' : undefined;
+  if (!next) return { line, outcome: 'unchanged', n, changes: [], match };
+  if (was) return { line, outcome: 'updated', n, changes: importChanges(was, next), match };
+  const deleted = state.tombstones[next.id];
+  if (deleted) {
+    return { line, outcome: 'restored', n, changes: importChanges(deleted.snapshot as Question, next) };
+  }
+  return { line, outcome: suggestion ? 'unmatched-with-suggestion' : 'new', n, changes: [], suggestion };
+}
+
+function importChanges(was: Question, next: Question): ImportChange[] {
+  return PREVIEW_FIELDS.flatMap(([key, field]) => {
+    const from = String(was[key] ?? '');
+    const to = String(next[key] ?? '');
+    return from === to ? [] : [{ n: next.n, field, from, to, ...(sameWords(from, to) ? { spacing: true } : {}) }];
+  });
 }
 
 /**

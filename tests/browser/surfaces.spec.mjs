@@ -39,7 +39,14 @@ for (const scheme of ['light', 'dark']) {
   await page.keyboard.press('Escape');
   // Q&A: menus over a full list
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-add');
-  await page.evaluate(async (dealId) => { const cmd = store.commandNamed('ImportQuestions'); await store.dispatch(cmd, { dealId, mode: 'append', rows: Array.from({ length: 14 }, (_, i) => ({ n: null, text: `Question ${i + 1}: please provide the executed copy of the agreement and any side letters`, askedBy: 'Lender ' + 'ABC'[i % 3], received: '', workstream: 'Legal', priority: 'High', response: '', respondedBy: '', responded: '', status: '' })) }, { quiet: true }); }, id);
+  await page.evaluate((dealId) => {
+    const rows = Array.from({ length: 14 }, (_, index) => ({
+      n: null, text: `Question ${index + 1}: please provide the executed copy of the agreement and any side letters`,
+      askedBy: 'Lender ' + 'ABC'[index % 3], received: '', workstream: '', priority: 'High',
+      response: '', respondedBy: '', responded: '', status: '',
+    }));
+    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
+  }, id);
   await page.waitForSelector('.md .li');
   await page.click('#qa-cols'); await page.waitForSelector('#colmenu'); await page.waitForTimeout(300); await check('more-menu', '#colmenu');
   await page.click('#qa-export'); await page.waitForSelector('.xdlg'); await page.waitForTimeout(400); await check('export-qa-dialog', '.scrim .dlg'); await page.keyboard.press('Escape');

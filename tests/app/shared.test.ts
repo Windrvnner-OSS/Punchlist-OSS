@@ -128,11 +128,20 @@ describe('a clash belongs to one record', () => {
     const m = make(); const d = await deal(m, 'Proseware');
     const a = await question(m, d, 'First'); const b = await question(m, d, 'Second'); await question(m, d, 'Third');
     await peer(m, b, { text: 'Second, reworded at home' });
-    const fine = await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n1,First,Answered in the file\n2,Second,\n4,A fourth,\n') });
+    const fine = await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+      '#,Question,Response\n'
+      + '1,First,Answered in the file\n'
+      + '2,Second,\n'
+      + '4,A fourth,\n',
+    ) });
     expect(fine.ok).toBe(true);
     expect(m.store.get().questions[a].response).toBe('Answered in the file');
     expect(dealQuestions(m.store.get(), d)).toHaveLength(4);
-    const stopped = await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n2,Second,Overwritten by the file\n3,Third,Also answered\n') });
+    const stopped = await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+      '#,Question,Response\n'
+      + '2,Second,Overwritten by the file\n'
+      + '3,Third,Also answered\n',
+    ) });
     expect(stopped.ok).toBe(false); expect(!stopped.ok && stopped.error.message).toBe('Q2 has two versions. Choose one first');
     expect(dealQuestions(m.store.get(), d).find((q) => q.n === 3)!.response).toBe('');     // all or nothing: the other row did not land either
   });
@@ -548,7 +557,11 @@ describe('the same number given twice', () => {
   });
   it('an import row on a number two questions hold, with wording that matches neither, is a question of its own; neither is touched', async () => {
     const m = make(); const d = await deal(m, 'Proseware'); await question(m, d, 'One'); const b = await question(m, d, 'Two'); await twin(m, b, 'Two, added at home');
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n1,One,Answered\n2,"Two, reworded",Which of them?\n') })).ok).toBe(true);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+      '#,Question,Response\n'
+      + '1,One,Answered\n'
+      + '2,"Two, reworded",Which of them?\n',
+    ) })).ok).toBe(true);
     expect(dealQuestions(m.store.get(), d).map((q) => `${q.n}: ${q.text} | ${q.response}`)).toEqual(['1: One | Answered', '2: Two | ', '2: Two, added at home | ', '3: Two, reworded | Which of them?']);
   });
   it('the app\'s own export merges back after two questions came to share a number: each row is matched by its wording', async () => {
@@ -557,15 +570,17 @@ describe('the same number given twice', () => {
     const t = readCsv(file.value.bytes); if (!t.ok) throw new Error('csv');
     const rows = prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows; expect(rows.map((r) => r.n)).toEqual([1, 2, 2]);
     const before = JSON.stringify(m.store.get().questions);
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows })).ok).toBe(true);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows })).ok).toBe(true);
     expect(JSON.stringify(m.store.get().questions)).toBe(before);                     // nothing in the file differs
     // a response written in the file against one of them lands on that one only
     const edited = rows.map((r) => (r.text === 'Two, added at home' ? { ...r, response: 'From the file' } : r));
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: edited })).ok).toBe(true);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: edited })).ok).toBe(true);
     expect([m.store.get().questions[b].response, m.store.get().questions[c].response]).toEqual(['', 'From the file']);
-    // two rows that read as the same one of them: the second is another question under that number, as for any repeated number
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: [rows[1], { ...rows[1], response: 'Again' }] })).ok).toBe(true);
-    expect(dealQuestions(m.store.get(), d).filter((q) => q.n === 2).map((q) => q.response).sort()).toEqual(['', 'Again', 'From the file']);
+    // two rows that read as the same one of them: the second becomes a new question with the next free number
+    const repeats = [rows[1], { ...rows[1], response: 'Again' }];
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: repeats })).ok).toBe(true);
+    expect(dealQuestions(m.store.get(), d).filter(({ n }) => n >= 2).map(({ n, response }) => [n, response]))
+      .toEqual([[2, ''], [2, 'From the file'], [3, 'Again']]);
   });
   it('findings have no code: two made at once on two PCs are simply two findings, ' +
     'with nothing to renumber', async () => {

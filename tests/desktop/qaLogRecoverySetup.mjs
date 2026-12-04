@@ -81,7 +81,7 @@ export async function seedDeals(page) {
         n: row + 1, line: row + 2, text, response, askedBy: '', received: '', workstream: '', priority: '',
         respondedBy: '', responded: '', status: '',
       }));
-      await dispatch('ImportQuestions', { dealId: deal.id, mode: 'append', rows });
+      await dispatch('ImportQuestions', { dealId: deal.id, rows });
       const { file, sheet } = log;
       const headers = columns.map((label, column) => ({ label, column }));
       await dispatch('KeepQaLog', {

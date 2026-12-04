@@ -17,7 +17,15 @@ const id = await page.evaluate(async () => {
   const run = (n, i) => store.dispatch(store.commandNamed(n), i, { quiet: true });
   await run('CreateDeal', { name: 'Logged', folders: [] }); const dealId = Object.values(store.get().deals).find((d) => d.name.endsWith('Logged')).id;
   await store.loadDeal(dealId);
-  await run('ImportQuestions', { dealId, mode: 'append', rows: [{ n: 1, text: 'What is the DSCR?', response: 'Ours' }, { n: 2, text: 'Who is the EPC contractor?', response: '' }].map((r, k) => ({ line: k + 2, askedBy: 'Lender A', received: '', workstream: '', priority: '', respondedBy: '', responded: '', status: '', ...r })) });
+  const original = [
+    { n: 1, text: 'What is the DSCR?', response: 'Ours' },
+    { n: 2, text: 'Who is the EPC contractor?', response: '' },
+  ];
+  const rows = original.map((row, index) => ({
+    line: index + 2, askedBy: 'Lender A', received: '', workstream: '',
+    priority: '', respondedBy: '', responded: '', status: '', ...row,
+  }));
+  await run('ImportQuestions', { dealId, rows });
   const headers = ['No.', 'Question', 'Response'].map((label, column) => ({ label, column }));
   await run('KeepQaLog', { dealId, log: {
     name: 'Log', file: 'Log.xlsx', folder: 'X:\\Deals\\Logged', sheet: 'Log', headerRow: 1, headers,

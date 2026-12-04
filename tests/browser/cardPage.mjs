@@ -31,7 +31,7 @@ export async function findingPage(browser) {
   await page.click('#nd-create');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
-  await run(page, 'ImportQuestions', { dealId: id, mode: 'append', rows: logRows(2000) });
+  await run(page, 'ImportQuestions', { dealId: id, rows: logRows(2000) });
   await page.evaluate(() => store.ui({ toasts: [] }));
   await page.click('.flagrow >> nth=0');
   await page.waitForSelector('#f-edit');

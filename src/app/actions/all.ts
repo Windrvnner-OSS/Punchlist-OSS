@@ -18,6 +18,7 @@ import { ExportQuestions } from './exportQuestions';
 import { KeepImportedLog } from './keepImportedLog';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { GetDeal, ListDeals } from './readDeals';
 import { RankDocuments } from './rankDocuments';
 import { GetDocument, ListDocuments } from './readDocuments';
@@ -37,6 +38,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
   ReadDocumentFile, ReadSheet,
   ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
-  PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
+  PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
+  PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
   ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];

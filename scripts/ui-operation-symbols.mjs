@@ -323,9 +323,9 @@ function visitScreen(root, source, resolve, forbidden) {
     for (const chain of chains) {
       const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
       const location = lines[line].trim();
-      const key = JSON.stringify([location, character, chain]);
-      const occurrence = (occurrences.get(key) ?? 0) + 1;
-      occurrences.set(key, occurrence);
+      // #1739: A hit is numbered by its position among the file's hits of the same chain, never by its line text.
+      const occurrence = (occurrences.get(chain) ?? 0) + 1;
+      occurrences.set(chain, occurrence);
       hits.push({ file, line: line + 1, column: character + 1, source: location, chain, occurrence });
     }
     ts.forEachChild(node, visit);
