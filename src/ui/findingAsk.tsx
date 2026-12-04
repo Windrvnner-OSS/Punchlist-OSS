@@ -6,7 +6,7 @@ import { windowCatalog } from '../app/windowCatalog';
 import { useContext, useEffect, useState } from 'preact/hooks';
 import { askedAbout, findingAskTarget } from '../app/asking';
 import { findingItem, pageHash } from '../app/state';
-import { CreateQuestion } from '../app/commands/questions';
+import { logLinkedQuestion } from '../app/windowLinkedQuestion';
 import type { Finding } from '../domain/model';
 import { AskCard, AskedList, useLogQuestion } from './askCounterparty';
 import { ReadOnlyContext } from './editField';
@@ -83,10 +83,9 @@ export function FindingLinks({ dealId, f, pane }: { dealId: string; f: Finding; 
   const log = async () => {
     if (draft.busy || !draft.text.trim() || why) return;
     const text = draft.text.trim();
-    await draft.log(text, () => store.dispatch(CreateQuestion, {
+    await draft.log(text, () => logLinkedQuestion(store, {
       dealId, text, askOrigin: { kind: 'finding', findingId: f.id, itemId: target.links.linkedItem ?? null },
-    },
-      { idempotencyKey: 'f-q-' + f.id }));
+    }));
   };
   // Escape sets the question aside only where Ask the counterparty can bring it back, as on the Checklist
   const setAside = () => {

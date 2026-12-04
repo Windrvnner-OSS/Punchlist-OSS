@@ -585,3 +585,30 @@ test('rename retains the displayed name base on Enter and Keep Mine', async () =
     expect(input.close).toHaveBeenCalledTimes(1);
   });
 });
+
+test('linked Ask logs exactly once through the record catalog', async () => {
+  await usingWindow(async ({ store }) => {
+    const { logLinkedQuestion } = await import('../../src/app/windowLinkedQuestion');
+    const dealId = await deal(store);
+    const other = await deal(store, 'Other');
+    resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Original', workstream: 'Legal' }));
+    const [findingId] = Object.keys(store.get().findings);
+    await store.dispatch(AddDealItems, {
+      dealId, items: [{ text: 'Read the signed agreement', from: [{ layer: 'broad', value: '' }] }],
+    });
+    const [itemId] = Object.keys(store.get().items);
+    const finding = { kind: 'finding', findingId, itemId: null } as const;
+    const checklist = { kind: 'checklist', itemId, findingId } as const;
+    const input = { dealId, text: 'What changed?', askOrigin: finding };
+    const outcomes = await Promise.all([logLinkedQuestion(store, input), logLinkedQuestion(store, input)]);
+    expect(outcomes.some((outcome) => outcome.ok)).toBe(true);
+    expect(await logLinkedQuestion(store, { ...input, dealId: other })).toMatchObject({ ok: false });
+    expect(await logLinkedQuestion(store, { ...input, askOrigin: { ...finding, itemId } }))
+      .toMatchObject({ ok: false });
+    resultValue(await logLinkedQuestion(store, { ...input, askOrigin: checklist }));
+    expect(Object.values(store.get().questions)).toMatchObject([
+      { dealId, linkedFinding: findingId, workstream: 'Legal' },
+      { dealId, linkedItem: { id: itemId }, linkedFinding: findingId, workstream: 'Legal' },
+    ]);
+  });
+});
