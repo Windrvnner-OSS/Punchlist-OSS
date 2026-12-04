@@ -1,3 +1,4 @@
+import { watchResearchElapsed } from '../app/editorPresentationTime';
 /**
  * What the chat agent did to find an answer (decisions page, Conversations). While it works, a
  * "Researching" button with the time so far; answered, "Researched · N steps · N of M documents searched · time" (the
@@ -73,7 +74,7 @@ function ResearchLabel({ research, working, since, sources = [], onOpen, dealId,
   const [, tick] = useState(0);
   const store = useStore();
   useEffect(() => {
-    if (working) return store.repeat(1000, () => tick((n) => n + 1));
+    if (working) return watchResearchElapsed(store, () => tick((n) => n + 1));
   }, [working]);
   const steps = research?.steps ?? [];
   const ms = working ? researchElapsedMs(since, store.now()) : research?.ms ?? 0;
