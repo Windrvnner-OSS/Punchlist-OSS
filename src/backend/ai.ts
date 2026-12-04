@@ -48,7 +48,9 @@ import { keepsPlaces, keepsSourcePlaces, draftCitationStart, withoutMarkers } fr
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
-import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
+import type {
+  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocument,
+} from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
@@ -81,7 +83,7 @@ import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
 import { families, type Draft } from './families';
-import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
+import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
@@ -2513,6 +2515,18 @@ export function nodeAi(o: AiOptions) {
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: AiService = {
+    async rankDocuments(dealId: string, query: string): Promise<Result<RankedDocument[]>> {
+      return attempt('The ranked documents could not be read', async () => {
+        const ranked = await searchRanking([dealId], query);
+        let attachedRoom: string | undefined;
+        return ranked.map(({ rec }, index) => ({
+          docId: rec.docId,
+          name: rec.name,
+          folder: shownFolder(rec, rec.folder === ATTACHED ? (attachedRoom ??= o.docs.attachedRoom(dealId)) : ''),
+          rank: index + 1,
+        }));
+      });
+    },
     async answer(i) {
       const deals = i.dealId ? [i.dealId] : [...(i.dealIds ?? await dealIds())]; const must: Record<string, string[]> = {}; let about = '';
       // on Home, the person's own attached files are searched beside their deals, and what goes with this message is read from the first turn

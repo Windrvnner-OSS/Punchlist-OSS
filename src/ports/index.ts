@@ -75,7 +75,12 @@ export interface Repository {
 /** a point `AiService.phrase` puts as a question: a checklist gap or an open finding, by its record id (#1162) */
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
 
+export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
+
 export interface AiService {
+  /** One deal's keyword ranking before chat batching, with one-based positions. */
+  rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocument[]>>;
+
   /**
    * `read`, where the backend gives it, is how many documents the answer was read from, out of how many the deal (or deals) hold.
    * `research`, where the backend gives it, is what it did to find the answer (the chat agent's steps), shown above the answer.
