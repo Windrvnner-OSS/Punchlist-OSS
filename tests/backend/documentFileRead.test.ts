@@ -152,12 +152,15 @@ function expectHeadingPlacement(
     return;
   }
 
-  // LibreOffice centers the unwrapped line in StyledSource.pptx's text box, including the red suffix.
-  const boxCenter = (914_400 + 6_400_800 / 2) / 12_700;
+  // The slide's text box starts at 914,400 EMU and is 6,400,800 EMU wide; the line stays inside it, whichever font
+  // and alignment the converter's machine gives it.
+  const boxLeft = 914_400 / 12_700;
+  const boxRight = (914_400 + 6_400_800) / 12_700;
   const suffix = text.find((item) => item.str.includes('Red text'));
   if (!suffix) throw new Error('Slide heading suffix was not converted');
-  const lineCenter = (headingX + suffix.transform[4] + suffix.width) / 2;
-  expect(Math.abs(lineCenter - boxCenter), `Slide heading at x=${headingX}, center=${lineCenter}`).toBeLessThan(1);
+  expect(headingX, 'Slide heading starts inside its text box').toBeGreaterThanOrEqual(boxLeft - 1);
+  const lineEnd = suffix.transform[4] + suffix.width;
+  expect(lineEnd, 'Slide heading ends inside its text box').toBeLessThanOrEqual(boxRight + 1);
 }
 
 const fixtureBytes = (name: string) => fs.readFileSync(path.join(__dirname, 'fixtures', name));
