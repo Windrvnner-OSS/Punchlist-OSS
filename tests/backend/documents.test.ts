@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { deckWithNotes, wordWithComments } from './fixtures/zipOf';
 import { ownFilesId } from '../../src/domain/model';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import path from 'node:path';
@@ -537,7 +538,7 @@ describe('documents on real folders', () => {
     const rates = (x: ReturnType<typeof pc>) => x.docs.records('d1').find((r) => r.name === 'Rates.csv')!;
     for (const [i, at] of ['2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z'].entries()) {
       sayEmpty(at);
-      fs.rmSync(path.join(root, 'local-office', 'words6-d1.jsonl'), { force: true });
+      fs.rmSync(path.join(root, 'local-office', 'words7-d1.jsonl'), { force: true });
       const restarted = pc(root, 'office', undefined, { index: true });
       expect(rates(restarted).words).toEqual([]);
       await indexAll(restarted, vdr);
@@ -551,7 +552,7 @@ describe('documents on real folders', () => {
     put(vdr, 'Rates.csv', 'Tenor,Margin\nSenior term loan,2.25\n');
     const a = pc(root, 'office', undefined, { index: true });
     await indexAll(a, vdr);
-    const current = path.join(root, 'local-office', 'words6-d1.jsonl');
+    const current = path.join(root, 'local-office', 'words7-d1.jsonl');
     fs.renameSync(current, path.join(root, 'local-office', 'words-d1.jsonl'));      // what the older build left
     const restarted = pc(root, 'office', undefined, { index: true });
     expect(val(await restarted.docs.freshen!('d1'))).toBe('running');
@@ -573,7 +574,7 @@ describe('documents on real folders', () => {
     await indexAll(pc(root, 'office', undefined, { index: true, convert: flakyConverter(down) }), vdr);
     // what an earlier build left: an empty record, and an index that lacks the file while another document keeps it
     const docId = idOf(MODEL);
-    const indexFile = path.join(root, 'local-office', 'words6-d1.jsonl');
+    const indexFile = path.join(root, 'local-office', 'words7-d1.jsonl');
     const others = fs.readFileSync(indexFile, 'utf8').split('\n').filter((l) => l && JSON.parse(l).d !== docId);
     fs.writeFileSync(indexFile, `${others.join('\n')}\n`);
     const emptied = { v: 1, pc: 'office', at: '2026-12-01T00:00:00.000Z', docId, hash: hashBytes(MODEL),
@@ -620,7 +621,7 @@ describe('documents on real folders', () => {
     expect(expected.counts.size).toBeGreaterThan(200_000);
     const record = a.docs.records('d1').find((r) => r.name === 'Names.csv')!;
     expect(record.words).toEqual(topWords(text));
-    const lines = fs.readFileSync(path.join(root, 'local-office', 'words6-d1.jsonl'), 'utf8').trim().split('\n');
+    const lines = fs.readFileSync(path.join(root, 'local-office', 'words7-d1.jsonl'), 'utf8').trim().split('\n');
     const line = lines.map((l) => JSON.parse(l)).find((l) => l.d === record.docId);
     expect(line.n).toEqual([expected.length]);
     expect(line.t).toBe(expected.title.join(' '));
@@ -633,7 +634,7 @@ describe('documents on real folders', () => {
     put(vdr, 'Report.pdf', pdf('quarterly report', 3));
     put(vdr, 'Notes.docx', NOTES);
     await indexAll(pc(root, 'office', undefined, { index: true }), vdr);
-    const lines = fs.readFileSync(path.join(root, 'local-office', 'words6-d1.jsonl'), 'utf8').trim().split('\n')
+    const lines = fs.readFileSync(path.join(root, 'local-office', 'words7-d1.jsonl'), 'utf8').trim().split('\n')
       .map((l) => JSON.parse(l));
     expect(lines.find((l) => l.d === idOf(pdf('quarterly report', 3)))?.p).toHaveLength(3);
     expect(lines.find((l) => l.d === idOf(NOTES))?.p).toHaveLength(1);
@@ -753,8 +754,11 @@ describe('documents on real folders', () => {
 const fs = require('fs'), path = require('path'), { fileURLToPath } = require('url');
 const user = path.join(fileURLToPath(process.argv.find((a) => a.startsWith('-env:UserInstallation=')).slice(22)), 'user');
 if (process.argv.includes('--terminate_after_init')) { fs.mkdirSync(path.join(user, 'basic', 'Standard'), { recursive: true }); fs.writeFileSync(path.join(user, 'basic', 'Standard', 'script.xlb'), '</library:library>'); process.exit(0); }
-const src = fileURLToPath(fs.readFileSync(path.join(user, 'punchlist-job.txt'), 'utf8').split('\\n')[0]);
-fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).length + '\\n'); fs.writeFileSync(path.join(user, 'punchlist-done.txt'), 'ok');
+const [input, output] = fs.readFileSync(path.join(user, 'punchlist-job.txt'), 'utf8').split('\\n');
+const src = fileURLToPath(input);
+fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).length + '\\n');
+if (output !== '-') fs.writeFileSync(fileURLToPath(output), 'stub PDF');
+fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 'ok 0 4');
 `, { mode: 0o755 });
     const deep = path.join(dir, 'vdr', '04 Redlines', 'Lender comments'); const file = put(deep, LONG, TRACKED); const profile = path.join(dir, 'lo');
     const lo = libreOfficeConverter({ soffice: fake, profile }); expect((await lo.changes!(file)).tracked).toBe(0);
@@ -770,6 +774,9 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     fs.rmSync = ((p: fs.PathLike, o?: fs.RmOptions) => { if (String(p).endsWith('punchlist-in.docx')) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); real(p, o); }) as typeof fs.rmSync;
     try { await next.changes!(file); } finally { fs.rmSync = real; }
     expect(fs.readFileSync(seen, 'utf8').trim().split('\n').pop()!.split('\t')[0]).toBe(path.join(held, 'punchlist-in-2.docx')); fs.rmSync(path.join(held, 'punchlist-in.docx'));
+    const info = {};
+    await lo(file, dir, 'converted.pdf', info);
+    expect(info).toEqual({ tracked: 0, comments: 4 });
     expect([shortExt('a.DOCX '), shortExt('.csv'), shortExt('Notes.v12 final'), shortExt('a.verylongext'), shortExt('Notes.')]).toEqual(['.docx', '.csv', '', '', '']);
   });
 
@@ -2303,4 +2310,28 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
     fs.rmSync(file);
     expect(val(await office.docs.changes('d1', docId))).toBe(listed);
   });
+});
+
+
+it('keeps comment and note counts across indexing, attaching, copying and a second PC', async () => {
+  const root = tmp();
+  const vdr = path.join(root, 'vdr');
+  const office = pc(root, 'office', undefined, { index: true });
+  const home = pc(root, 'home', undefined, { index: true });
+  const files = [
+    { name: 'Review.docx', bytes: wordWithComments(3), counts: { comments: 3 } },
+    { name: 'Deck.pptx', bytes: deckWithNotes(6, 2), counts: { notes: 3 } },
+  ];
+  for (const file of files) put(vdr, file.name, file.bytes);
+  for (const computer of [office, office, home]) {
+    await indexAll(computer, vdr);
+    for (const file of files) {
+      expect(computer.docs.records('d1').find((doc) => doc.name === file.name)).toMatchObject(file.counts);
+    }
+  }
+  for (const file of files) val(await office.docs.attach('d2', file));
+  val(await office.docs.carryAttached!('d2', 'd3'));
+  for (const file of files) {
+    expect(home.docs.records('d3').find((doc) => doc.name === file.name)).toMatchObject(file.counts);
+  }
 });
