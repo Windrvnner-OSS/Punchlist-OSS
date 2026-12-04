@@ -23,6 +23,7 @@ const shared = [
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
+  'ReadDocumentFile', 'ReadSheet',
 ];
 
 const confirmed = [

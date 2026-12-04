@@ -176,6 +176,7 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       keep(dealId, done ? null : cur.folders);
       return { folders: cur.folders, log: cur.log, done };
     }),
+    readDocumentFile: async () => unavailable('Document file reads are unavailable in the mock service.'),
     readSheet: async () => unavailable('Spreadsheet source reads are unavailable in the mock service.'),
     page: async (dealId, ref, loc) => {
       const doc = ref.doc; const id = ref.docId;

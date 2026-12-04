@@ -349,6 +349,8 @@ export interface SheetPreview { name: string; first: number; rows: string[][] }
  */
 export interface IndexTiming { files: number; brought: number; known: number; bytes: number; totalMs: number; readMs: number; workMs: number; atOnce: number }
 
+export type DocumentFileView = { path: string; pages: number; page: number };
+
 export interface DocumentService {
   scanFolder(path: string): Promise<Result<{ files: number; size: string }>>;
   /** start indexing; progress is read back through poll() */
@@ -371,6 +373,8 @@ export interface DocumentService {
   freshen?(dealId: string, opts?: { quietUntil?: number }): Promise<Result<'same' | 'running' | 'unknown'>>;
   /** Display data from the indexed revision of a spreadsheet, optionally limited to a requested rectangle. */
   readSheet(dealId: string, ref: DocumentRef, options: SheetPreviewOptions): Promise<Result<SheetReadResult>>;
+  /** Local PDF and one-based page. Converted files stay until the next startup sweep. */
+  readDocumentFile(dealId: string, ref: DocumentRef, page?: number): Promise<Result<DocumentFileView>>;
   /**
    * One page of one document, for reading mode. The document is addressed by id. It may no longer be in the store: the backend fetches it from the data
    * room again, by its recorded location or else by content hash. `notFound` means no such file exists.

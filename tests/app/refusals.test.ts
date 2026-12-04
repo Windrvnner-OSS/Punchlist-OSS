@@ -30,6 +30,8 @@ import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
+import { ReadSheet } from '../../src/app/actions/readSheet';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
@@ -98,6 +100,8 @@ const noDeal = (action: Action<any, any, any>, input: object): Row => ({
 
 /** The rows of the document and indexing actions: a cited page, indexing, new documents, search (#1629). */
 const documentRows = (): Row[] => [
+  noDeal(ReadDocumentFile, { ...gone, doc: 'Escrow.pdf', docId: 'doc_escrow' }),
+  noDeal(ReadSheet, { ...gone, doc: 'Escrow.xlsx', docId: 'doc_escrow' }),
   noDeal(ReadCitedPage, { ...gone, doc: 'Escrow.pdf', docId: mockDocId('nope', 'Escrow.pdf'), loc: 'p. 1' }),
   noDeal(IndexingProgress, gone),
   noDeal(IndexDeal, gone),

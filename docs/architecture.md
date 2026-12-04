@@ -82,7 +82,10 @@ updates to the next animation frame (#359).
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
-  (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
+  (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
+  returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
