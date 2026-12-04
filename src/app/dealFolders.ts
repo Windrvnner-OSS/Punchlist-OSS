@@ -1,3 +1,4 @@
+import { fail, notFound } from '../domain/result';
 import type { Deal, DealId, Folder } from '../domain/model';
 import {
   AddFolders, FOLDER_LABEL_MAX, folderInside, foldersWithRemoved, overlap, RestoreFolder,
@@ -93,13 +94,16 @@ export async function restoreDealFolder(store: Store, dealId: string, removed: R
   return result.ok;
 }
 
-export function addDealFolders(store: Store, dealId: string, folders: DealForm['folders']) {
-  return store.dispatch(AddFolders, { dealId, folders, indexHere: true }, { idempotencyKey: 'nd-create', quiet: true });
+export function addDealFolders(store: Store, dealId: string, folders: DealForm['folders'], live = () => true) {
+  const admit = () => live() ? undefined : fail(notFound('The folder form is no longer available'));
+  return store.dispatch(AddFolders, { dealId, folders, indexHere: true }, {
+    idempotencyKey: 'nd-create', quiet: true, admit,
+  });
 }
 
 /** A scan that outlives this form can still land in its kept draft. */
 export async function readDealFolder(
-  store: Store, draft: NewDealDraftSession, form: DealForm, path: string, existing?: Deal,
+  store: Store, draft: NewDealDraftSession, form: DealForm, path: string, existing?: Deal, live = () => true,
 ) {
   path = path.trim();
   if (!path) return;
@@ -120,7 +124,7 @@ export async function readDealFolder(
   draft.started(path);
   const result = await settled(() => store.services.docs.scanFolder(path));
   const folder = result.ok ? { path, label: guessLabel(path), ...result.value } : null;
-  if (!draft.finished(path, folder)) return false;
+  if (!draft.finished(path, folder) || !live()) return false;
   if (!folder) {
     patchDealForm(store, { error: `Couldn’t read ${path}` });
     return false;

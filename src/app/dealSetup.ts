@@ -1,9 +1,10 @@
-import { fail, rejected, resultValue } from '../domain/result';
+import { fail, notFound, rejected, resultValue } from '../domain/result';
 import { settled } from './settled';
 import { CreateDeal } from './commands/deals';
 import { createdRecord } from './createdRecord';
 import { addDealFolders, folderListed, patchDealForm, type DealForm } from './dealFolders';
 import { likelyTwin, type TwinFound } from './dupes';
+import { sameConfirmationValue } from './confirmationValues';
 import type { Store } from './store';
 import type { Deal } from '../domain/model';
 
@@ -19,12 +20,12 @@ export async function findDealTwin(store: Store, form: Pick<DealForm, 'name' | '
   return { dealId: twin.deal.id, ...(twin.room ? { room: twin.room } : {}), named: twin.named } satisfies TwinFound;
 }
 
-export async function createDealFromForm(store: Store, form: DealForm) {
+export async function createDealFromForm(store: Store, form: DealForm, active = () => true) {
   const { name, folders, kinds, counterparty } = form;
   const result = await store.dispatch(CreateDeal, {
     name, folders, ...kinds, indexHere: true,
     ...(counterparty?.trim() ? { counterparty } : {}),
-  }, { idempotencyKey: 'nd-create', quiet: true });
+  }, { idempotencyKey: 'nd-create', quiet: true, admit: () => active() ? undefined : changedForm() });
   if (!result.ok) {
     const { error } = result;
     const message = error.kind === 'invalid' ? Object.values(error.fields ?? {})[0] ?? error.message : error.message;
@@ -47,7 +48,8 @@ type DealFormSubmit = {
   addPath: (path: string) => Promise<boolean | undefined>;
   /** the typed path is now on the form, so its field can be cleared */
   typedTaken: () => void;
-  onTwin?: (twin: TwinFound) => void;
+  active?: () => boolean;
+  onTwin?: (twin: TwinFound, reviewed: DealForm) => void;
 };
 
 /**
@@ -60,37 +62,66 @@ export async function submitDealForm(store: Store, submit: DealFormSubmit): Prom
     return await submitSteps(store, submit);
   } catch (error) {
     // the form stays busy on success on purpose, so a step that rejects must end it here (#1632)
-    patchDealForm(store, { busy: false, error: error instanceof Error ? error.message : String(error) });
+    if (!submit.active || submit.active()) {
+      patchDealForm(store, { busy: false, error: error instanceof Error ? error.message : String(error) });
+    }
     return { done: false };
   }
 }
 
 async function submitSteps(store: Store, submit: DealFormSubmit): Promise<{ done: boolean; deal?: Deal }> {
-  const { form, existing, anyway } = submit;
+  const { form, existing, active } = submit;
   patchDealForm(store, { busy: true, error: '' });
-  if (!(await takeTypedPath(submit))) {
+  const taken = await takeTypedPath(submit);
+  if (active && !active()) return { done: false };
+  if (!taken) {
     patchDealForm(store, { busy: false });
     return { done: false };
   }
   const folders = store.get().ui.newDeal?.folders ?? form.folders;
-  if (existing) {
-    const result = await addDealFolders(store, existing.id, folders);
-    if (result.ok) return { done: true };
-    patchDealForm(store, { busy: false, error: result.error.message });
-    return { done: false };
-  }
+  if (!existing) return createReviewedDeal(store, submit, { ...form, folders });
+  const result = await addDealFolders(store, existing.id, folders, active);
+  if (result.ok) return { done: true };
+  if (!active || active()) patchDealForm(store, { busy: false, error: result.error.message });
+  return { done: false };
+}
+
+async function createReviewedDeal(store: Store, submit: DealFormSubmit, reviewed: DealForm) {
+  const { active, anyway, onTwin } = submit;
+  const current = () => (!active || active()) && sameDealCreation(store.get().ui.newDeal, reviewed);
+  if (!current()) return refuseChangedForm(store, submit);
   if (!anyway) {
-    const twin = await findDealTwin(store, { name: form.name, counterparty: form.counterparty, folders });
+    const twin = await findDealTwin(store, reviewed);
+    if (!current()) return refuseChangedForm(store, submit);
     if (twin) {
-      if (submit.onTwin) submit.onTwin(twin);
+      if (onTwin) onTwin(twin, reviewed);
       else patchDealForm(store, { busy: false, twin });
       return { done: false };
     }
   }
-  const { deal, message } = await createDealFromForm(store, { ...form, folders });
+  const { deal, message } = await createDealFromForm(store, reviewed, current);
+  if (active && !active()) return { done: false };
   if (deal) return { done: true, deal };
   patchDealForm(store, { busy: false, error: message });
   return { done: false };
+}
+
+const changedFormMessage = 'The deal changed. Review the current form before creating it.';
+
+function changedForm() {
+  return fail(notFound(changedFormMessage));
+}
+
+function refuseChangedForm(store: Store, { active }: DealFormSubmit) {
+  if (!active || active()) patchDealForm(store, { busy: false, error: changedFormMessage });
+  return { done: false };
+}
+
+// #1739: Only fields used by creation bind the duplicate review to the form.
+export function sameDealCreation(current: DealForm | null, reviewed: DealForm) {
+  if (!current || current.forDeal !== reviewed.forDeal) return false;
+  const fields = ({ name, counterparty, kinds, folders }: DealForm) => ({ name, counterparty, kinds, folders });
+  return sameConfirmationValue(fields(current), fields(reviewed));
 }
 
 /** A typed path already listed needs no read. False when it could not be read, and the form stops. */

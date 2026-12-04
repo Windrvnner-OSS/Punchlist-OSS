@@ -6,7 +6,7 @@ import {
   chosenDealFolder, dealFormNeedsName, droppedFolderPaths, patchDealForm, pickDealFolders, readDealFolder,
   removeWaitingFolder, renameWaitingFolder, restoreDealFolder, waitingFolderOverlap, type DealForm,
 } from './dealFolders';
-import { submitDealForm } from './dealSetup';
+import { sameDealCreation, submitDealForm } from './dealSetup';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
 import type { TwinFound } from './dupes';
 import type { NewDealDraftSession } from './newDealDraft';
@@ -158,7 +158,7 @@ async function scanFolder(store: Store, draft: NewDealDraftSession, path: string
   if (!form || !live()) return;
   const existing = form.forDeal ? store.get().deals[form.forDeal] : undefined;
   if (form.forDeal && !existing) return;
-  return readDealFolder(store, draft, form, path, existing);
+  return readDealFolder(store, draft, form, path, existing, () => live() && !!openForm(store, draft));
 }
 
 async function submitFolders(
@@ -170,10 +170,10 @@ async function submitFolders(
   let typedTaken: true | undefined;
   let preview: Result<ActionOutcome> | undefined;
   const result = await submitDealForm(store, {
-    form, typed, existing,
+    form, typed, existing, active: () => session.live() && !!openForm(store, draft),
     addPath: (path) => scanFolder(store, draft, path, session.live),
     typedTaken: () => { typedTaken = true; },
-    onTwin: (twin) => { preview = warnAboutTwin(store, draft, twin, session, typedTaken); },
+    onTwin: (twin, reviewed) => { preview = warnAboutTwin(store, draft, twin, reviewed, session, typedTaken); },
   });
   return preview ?? submitted(result, typedTaken);
 }
@@ -189,18 +189,26 @@ async function backFromTwin(store: Store, { confirmations }: Session, receipt: s
   return confirmations.confirm(receipt, { kind: 'cancel' });
 }
 
-function warnAboutTwin(store: Store, draft: NewDealDraftSession, twin: TwinFound, session: Session, typedTaken?: true) {
-  let displayed: DealForm | null;
+function warnAboutTwin(
+  store: Store, draft: NewDealDraftSession, twin: TwinFound, reviewed: DealForm, session: Session, typedTaken?: true,
+) {
+  const active = () => session.live() && !!openForm(store, draft);
   const preview = session.confirmations.publish('approve', [], async () => {
-    if (!session.live() || !displayed || openForm(store, draft) !== displayed) return closed();
+    if (!active()) return closed();
+    const current = openForm(store, draft);
+    if (!current || current.twinReceipt !== receipt) return closed();
+    if (!sameDealCreation(current, reviewed)) {
+      patchDealForm(store, { twin: undefined, twinReceipt: undefined });
+      return closed();
+    }
     patchDealForm(store, { twin: undefined, twinReceipt: undefined });
     const result = await submitDealForm(store, {
-      form: displayed, typed: '', anyway: true, addPath: async () => false, typedTaken: () => {},
+      form: reviewed, typed: '', anyway: true, active, addPath: async () => false, typedTaken: () => {},
     });
     return submitted(result);
   }, { typedTaken });
-  patchDealForm(store, { busy: false, ...(preview.ok && { twin, twinReceipt: preview.value.receipt }) });
-  displayed = store.get().ui.newDeal;
+  const receipt = preview.ok ? preview.value.receipt : undefined;
+  patchDealForm(store, { busy: false, ...(receipt && { twin, twinReceipt: receipt }) });
   return preview;
 }
 

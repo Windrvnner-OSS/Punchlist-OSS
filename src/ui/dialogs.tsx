@@ -161,30 +161,13 @@ export function NewDealDialog() {
     ? `${existing.name} has ${versionsWord(conflict.versions.length).toLowerCase()}. Choose one first`
     : inherited;
 
-  const addPath = (path: string) => dispatch({ name: 'ScanDealFolder', input: { draft: kept.draft, path } });
-  // what was typed stays in the field unless it was added: a path that could not be read can be corrected, not retyped.
-  // A path typed while the scan was running stays too: only the path that was added is cleared (#35).
-  const addTyped = async () => {
-    const typed = path;
-    if (folderRequestTookPath(await addPath(typed))) setPath((now) => (now === typed ? '' : now));
-  };
+  const { addPath, addTyped, create, finish } = dealFolderActions(store, kept.draft, path, setPath, close);
   // "paste a path" shows the path field and puts the focus in it
   const pastePath = () => {
     setPasting(true);
     requestAnimationFrame(() => document.getElementById('nd-path')?.focus());
   };
   const needName = dealFormNeedsName(nd);
-  const finish = (result: Awaited<ReturnType<WindowCatalog['dispatch']>>) => {
-    if (!result.ok || result.value.kind !== 'folderWorkflow' || !result.value.done) return;
-    close();
-    if (result.value.dealId) location.hash = dealHash(store.get().prefs, result.value.dealId);
-  };
-  const create = async () => {
-    const result = await dispatch({ name: 'SubmitDealFolders', input: { draft: kept.draft, typed: path } });
-    if (folderRequestTookPath(result)) setPath((now) => (now === path ? '' : now));
-    finish(result);
-  };
-
   const askRemove = (f: Folder) => setRemoving({ path: f.path, label: f.label.trim() || folderName(f.path) });
   const paste = pasting && <PasteField path={path} setPath={setPath} add={() => void addTyped()} busy={scanning} />;
   const busy = nd.busy || scanning;
@@ -204,14 +187,7 @@ export function NewDealDialog() {
       <div class="shead"><h2 id="nd-title">{heading.title}</h2><button
         type="button" class="x" id="nd-x" aria-label="Close" title="Close (Esc)" onClick={dismiss}><Icon name="close"
         size={15} /></button></div>
-      {!existing && <> <div class="ndtop"><div><label class="lbl" for="nd-name">Name</label>
-        <input class="field" id="nd-name" placeholder="Project name" maxLength={dealNameRoom(nd.name)} value={nd.name}
-          onInput={(e) => set({ name: (e.currentTarget as HTMLInputElement).value })} onKeyDown={enterToBrowse} /></div>
-        <div><label class="lbl" for="nd-cp">Counterparty</label>
-        <input class="field" id="nd-cp" value={nd.counterparty ?? ''}
-          onInput={(e) => set({ counterparty: (e.currentTarget as HTMLInputElement).value })}
-          onKeyDown={enterToBrowse} /></div></div>
-        <Kinds kinds={nd.kinds ?? {}} set={(k) => set({ kinds: { ...nd.kinds, ...k } })} /></>}
+      {!existing && <NewDealFields nd={nd} set={set} />}
       {/* Folders: the deal's folders, those waiting under To Add, then the drop area */}
       {existing
         ? <FoldersBody deal={existing} locked={locked} ask={askRemove} waiting={nd.folders}
@@ -227,6 +203,45 @@ export function NewDealDialog() {
           busy={busy} create={create} />}
     </Modal>
   );
+}
+
+function NewDealFields({ nd, set }: { nd: DealForm; set: (patch: Partial<DealForm>) => void }) {
+  return (
+    <> <div class="ndtop"><div><label class="lbl" for="nd-name">Name</label>
+        <input class="field" id="nd-name" placeholder="Project name" maxLength={dealNameRoom(nd.name)} value={nd.name}
+          onInput={(e) => set({ name: (e.currentTarget as HTMLInputElement).value })} onKeyDown={enterToBrowse} /></div>
+        <div><label class="lbl" for="nd-cp">Counterparty</label>
+        <input class="field" id="nd-cp" value={nd.counterparty ?? ''}
+          onInput={(e) => set({ counterparty: (e.currentTarget as HTMLInputElement).value })}
+          onKeyDown={enterToBrowse} /></div></div>
+        <Kinds kinds={nd.kinds ?? {}} set={(k) => set({ kinds: { ...nd.kinds, ...k } })} /></>
+  );
+}
+
+function dealFolderActions(
+  store: ReturnType<typeof useStore>, draft: ReturnType<typeof useNewDealDraft>['draft'],
+  path: string, setPath: (update: (current: string) => string) => void, close: () => void,
+) {
+  const { dispatch } = windowCatalog(store);
+  const addPath = (path: string) => dispatch({ name: 'ScanDealFolder', input: { draft: draft, path } });
+  // what was typed stays in the field unless it was added: a path that could not be read can be corrected, not retyped.
+  // A path typed while the scan was running stays too: only the path that was added is cleared (#35).
+  const addTyped = async () => {
+    const typed = path;
+    if (folderRequestTookPath(await addPath(typed))) setPath((now) => (now === typed ? '' : now));
+  };
+  const finish = (result: Awaited<ReturnType<WindowCatalog['dispatch']>>) => {
+    if (!result.ok || result.value.kind !== 'folderWorkflow' || !result.value.done) return;
+    close();
+    if (result.value.dealId) location.hash = dealHash(store.get().prefs, result.value.dealId);
+  };
+  const create = async () => {
+    const result = await dispatch({ name: 'SubmitDealFolders', input: { draft: draft, typed: path } });
+    if (folderRequestTookPath(result)) setPath((now) => (now === path ? '' : now));
+    finish(result);
+  };
+
+  return { addPath, addTyped, create, finish };
 }
 
 function NewDealFolderBox({ folders, onDrop, browse, pastePath, paste, dispatch }: {
