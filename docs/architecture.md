@@ -228,10 +228,9 @@ candidate and reopens the previous folder.
 
 Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
 correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
-fields supplied by confirmation or follow-ups. Desktop file selection and native exports keep their own paths. Window
+fields supplied by confirmation or follow-ups. Window
 and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
-Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
-restores its worksheet and choices for a separate Import request.
+Hosted Undo checks the original journal revision in the inverse transaction.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
 and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
@@ -251,6 +250,42 @@ replacement checkpoints both stores and drains executing writes before calling t
 it on refusal and retires it on commit. If the original backend recovers after the new document reaches Connect,
 publication restarts that document. Preference patches project after acknowledgment. Opening addresses preserve explicit
 folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
+
+The window catalog accepts local file and folder selections. New Deal and Folders reuse the kept draft, folder
+scan, overlap checks, and folder commands. New Deal checks for a likely duplicate against the accepted creation
+fields and folders. Create Anyway uses a receipt bound to those fields and checks them again in the write queue.
+Locate Folders reuses the folder location and relink workflow.
+
+Checklist, issues-list, and Q&A imports mount app-owned forms through the window catalog. The forms project the
+current source, choices, and review, and reuse the existing file readers, kept drafts, and import commands.
+A Q&A heading edit identifies its mounted source and worksheet. Accepting a proposed match and submitting use
+the rendered preview version. Desktop file intake uses the selected-file capability. Retry for an interrupted Q&A
+import restores its saved worksheet and choices. The window sends a separate Import request to finish the
+retained submission.
+
+Q&A log controls use the existing linked-workbook update, folder picker, and response version commands. The
+window catalog issues receipts for placing retained workbook edits and undoing the latest Q&A import. Canceling
+placement leaves the workbook and retained edits available for the next update. Undo rechecks its import and
+affected questions before writing.
+
+Resolve submits the workbook update identity from the versions on screen and reads the current choices at
+submission. The log update's operation ID identifies the workbook version.
+The worker and version command check that identity, and a merge checks that versions remain before drafting.
+After a successful write, the app posts the Undo notice and advances the owning review to the
+next unresolved question. The Q&A table projects whether the selected question opens in the conflict or detail
+panel and which neighbor the detail panel opens after deletion.
+
+Close Settled opens a window receipt for the mounted review of that deal and refreshes the checklist. Submit
+sends the receipt and reads the current picks among the displayed questions, locking the choices while the app
+revalidates them.
+The window reuses `CloseSettledQuestions` for bulk and single closes, including the checklist refresh before
+writing, refusal if any submitted question is no longer settled, and the status command's Undo. A refusal keeps
+the choices. A successful write clears only the review that submitted it.
+
+The window session runs Q&A and findings exports and memo generation through the existing conversion and save
+workers. The native picker returns an opaque destination ID. A retired session cannot start a write with a
+late picker result. Memo Retry and Save As carry the pending attempt, and Open carries the written-file ID only
+after the save succeeds.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.

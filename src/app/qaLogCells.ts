@@ -1,3 +1,5 @@
+import { matchesQaLogPick } from './qaLogVersion';
+import type { QaLog } from '../domain/model';
 import { localYmd, type Question } from '../domain/model';
 import { cellValue, holds, matchRows, readLogCells, type LogWrite } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
@@ -56,11 +58,11 @@ export async function takeLogEdits(
 
 /** A choice made while saving counts toward the update it answers. */
 export function includeLateLogPicks(
-  questions: Question[], chosen: Set<string>, at: string | undefined, sent: LogWrite['sent'], kept: LogWrite['sent'],
+  questions: Question[], chosen: Set<string>, last: QaLog['last'], sent: LogWrite['sent'], kept: LogWrite['sent'],
 ) {
   for (const question of questions) {
     const { id, logPick } = question;
-    if (chosen.has(id) || !logPick || logPick.of !== at) continue;
+    if (chosen.has(id) || !logPick || !matchesQaLogPick(last, question)) continue;
     includePickedCells(id, logPick.sent, sent, kept);
   }
 }

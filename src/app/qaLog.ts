@@ -8,6 +8,8 @@
  * Submitted by, not a write into their file.
  */
 import { control } from '../control';
+import { matchesQaLogPick, qaLogVersion } from './qaLogVersion';
+import { versionFieldSide, type VersionFields } from './versionFieldSide';
 import { readCells } from './qaLogCells';
 import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
 import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
@@ -43,13 +45,13 @@ export const logOf = (store: Store, dealId: string): QaLog | undefined => store.
 /** Opening a changed question marks its current log update seen and forgets marks from older updates. */
 export function markQaLogSeen(store: Store, questionId: string) {
   const state = store.get();
-  const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.at;
-  const at = updateOf(questionId);
+  const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.version;
+  const version = updateOf(questionId);
   const question = state.questions[questionId];
-  if (at === undefined || !question || !qaChanged(state, question).length) return;
+  if (version === undefined || !question || !qaChanged(state, question).length) return;
   const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
   store.setPrefs(({ qaSeen }) => {
-    const next = { ...qaSeen, [questionId]: at };
+    const next = { ...qaSeen, [questionId]: version };
     for (const [id, when] of stale) {
       if (next[id] === when && id !== questionId) delete next[id];
     }
@@ -142,7 +144,7 @@ export async function keepImportedLog(
 export function withPicks(log: QaLog, qs: Question[]): { sent: Record<string, Record<string, string>>; kept: Record<string, Record<string, string>> } {
   const sent: Record<string, Record<string, string>> = { ...(log.last?.sent ?? {}) }; const kept: Record<string, Record<string, string>> = { ...(log.last?.kept ?? {}) };
   for (const q of qs) {
-    if (!q.logPick || q.logPick.of !== log.last?.at) continue;
+    if (!q.logPick || !matchesQaLogPick(log.last, q)) continue;
     sent[q.id] = { ...sent[q.id], ...q.logPick.sent };
     if (kept[q.id]) { const rest = Object.fromEntries(Object.entries(kept[q.id]).filter(([k]) => !(k in q.logPick!.sent))); if (Object.keys(rest).length) kept[q.id] = rest; else delete kept[q.id]; }
   }
@@ -161,20 +163,42 @@ export type VersionPick = 'app' | 'log' | 'merged';
  * the AI drafted it (`drafted`) keeps the AI's label; once a person changes its words it is theirs. `pick` may name
  * a version per field (`fields`: Status or Priority, say, where the person chose the other side's). One step with Undo.
  */
-export async function chooseVersion(store: Store, dealId: string, questionId: string, pick: VersionPick, o: { merged?: string; drafted?: string; fields?: Record<string, 'app' | 'log'>; /** the update whose versions the person was shown (its `last.at`) */ seen?: string } = {}): Promise<Result<{ opId: string }>> {
-  const s = store.get(); const q = s.questions[questionId]; const log = logOf(store, dealId);
-  if (!q || q.dealId !== dealId || !log) return fail({ kind: 'notFound', message: 'Question not found' });
-  const shown = qaKept(s, q); if (!Object.keys(shown).length) return fail({ kind: 'rejected', message: `Q${q.n} is no longer in two versions` });
-  // an update since the person was shown the versions may have changed them: they look again before choosing
-  if (o.seen !== undefined && o.seen !== log.last?.at) return fail({ kind: 'rejected', message: 'The Q&A log was updated since. Look at the versions again' });
-  const side = (k: string) => o.fields?.[k] ?? (pick === 'log' ? 'log' : 'app');
-  const theirs = Object.fromEntries(Object.entries(shown).filter(([k]) => side(k) === 'log' && !(pick === 'merged' && k === 'response')));
+type VersionSelection = {
+  merged?: string;
+  drafted?: string;
+  fields?: VersionFields;
+  /** The update shown to the person, which the command checks again at admission. */
+  seen?: string;
+  live?: () => boolean;
+};
+
+export async function chooseVersion(
+  store: Store, dealId: string, questionId: string, pick: VersionPick, o: VersionSelection = {},
+): Promise<Result<{ opId: string }>> {
+  const s = store.get();
+  const q = s.questions[questionId];
+  const version = qaLogVersion(logOf(store, dealId)?.last);
+  if (!q || q.dealId !== dealId) return fail({ kind: 'notFound', message: 'Question not found' });
+  if (o.seen !== undefined && o.seen !== version) {
+    return fail(rejected('The Q&A log was updated since. Look at the versions again'));
+  }
+  const shown = qaKept(s, q);
+  if (!version || !Object.keys(shown).length) return fail(rejected(`Q${q.n} is no longer in two versions`));
+  const theirs = Object.fromEntries(Object.entries(shown).filter(([key]) =>
+    versionFieldSide(pick, o.fields, key) === 'log' && !(pick === 'merged' && key === 'response')));
   const set = readCells(store, q, theirs);
   if (pick === 'merged') set.response = o.merged ?? '';
   // Every cell shown is recorded as what the log holds of the app's. The file is not read again here (a full read of the
   // workbook per choice, and none at all while the drive is out of reach): the next update settles it. Where the cell still
   // says what was shown, the app's goes in; where someone changed it again since, it is neither, and stays in two versions.
-  const r = await store.dispatch(ChooseQaVersion, { dealId, questionId, of: log.last!.at, set, sent: shown, ...(pick === 'merged' && o.drafted !== undefined && o.merged === o.drafted ? { origin: 'ai' as const } : {}) }, { quiet: true });
+  const drafted = pick === 'merged' && o.drafted !== undefined && o.merged === o.drafted;
+  const r = await store.dispatch(ChooseQaVersion, {
+    dealId, questionId, of: version, set, sent: shown, ...(drafted ? { origin: 'ai' as const } : {}),
+  }, {
+    quiet: true,
+    admit: () => o.live?.() === false
+      ? fail({ kind: 'rejected', message: 'The Q&A log review is no longer available' }) : undefined,
+  });
   return r.ok ? ok({ opId: r.value.opId }) : r;
 }
 
@@ -187,31 +211,46 @@ async function pickFolder(store: Store): Promise<Result<string | null>> {
 }
 
 /** where the log is now, when it has moved: the folder picker, for a person to choose; null when they cancel */
-export async function chooseLogFolder(store: Store, dealId: string): Promise<Result<string | null>> {
+export async function chooseLogFolder(
+  store: Store, dealId: string, live = () => true,
+): Promise<Result<string | null>> {
   const log = logOf(store, dealId); if (!log) return fail({ kind: 'notFound', message: 'This deal has no Q&A log yet' });
   const r = await pickFolder(store); if (!r.ok || !r.value) return r;
-  const set = await store.dispatch(SetQaLogFolder, { dealId, name: log.name, folder: r.value }); return set.ok ? ok(r.value) : set;
+  // #1739: A folder pick belongs to the link shown when the picker opened.
+  const admit = () => live() && sameLogLink(logOf(store, dealId), log)
+    ? undefined : fail(rejected('The linked Q&A log changed. Choose its folder again'));
+  const set = await store.dispatch(SetQaLogFolder, { dealId, name: log.name, folder: r.value }, { admit });
+  return set.ok ? ok(r.value) : set;
 }
 
 /** a deal with no log imported: one is made in the app's own layout (as Export writes it), in a folder a person picks */
-async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
-  const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
+async function startLog(store: Store, dealId: string, live: () => boolean): Promise<Result<QaLog | null>> {
+  const files = store.services.qaLogs!;
+  const d = store.get().deals[dealId];
+  if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
+  // #1739: A picker opened before reassociation cannot replace the new link.
+  const current = () => live() && !!store.get().deals[dealId] && !logOf(store, dealId);
+  const folder = await pickFolder(store);
+  if (!folder.ok) return folder;
+  if (!folder.value || !current()) return ok(null);
   const folderPath = folder.value;
   const grid = questionsSheet(dealQuestions(store.get(), dealId));
   const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
   if (!workbook.ok) return workbook;
-  const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
+  if (!current()) return ok(null);
+  const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');
   const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`;
   const { ext, bytes } = workbook.value;
   const made = await settled(() => files.create!({ folder: folderPath, file: `${name}.${ext}`, bytes }));
   if (!made.ok) return made;
+  if (!current()) return ok(null);
   const columns = grid[0].map(String);
   const log = {
     name, file: made.value.file, folder: folder.value, sheet: ext === 'csv' ? CSV_SHEET : 'Q&A log', headerRow: 1,
     mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
-  const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
+  const admit = () => current() ? undefined : fail(rejected('The linked Q&A log changed'));
+  const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true, admit });
   if (!r.ok) return r;
   return ok(log);
 }
@@ -225,36 +264,29 @@ function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
   return sameContent(currentLink, capturedLink);
 }
 
-export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
-  return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
-    async () => {
-      const { retryLink: _, ...result } = await writeQaLogSettled(store, dealId, place, logOf(store, dealId));
-      return result;
-    });
-}
-
 /** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
 async function writeQaLogSettled(
-  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined, live = () => true,
 ): Promise<WriteResult> {
   try {
-    return await writeQaLog(store, dealId, place, linked);
+    return await writeQaLog(store, dealId, place, linked, live);
   } catch (error) {
     return fail({ kind: 'failed', message: errorText(error) });
   }
 }
 
 async function writeQaLog(
-  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
+  store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined, live: () => boolean,
 ): Promise<WriteResult> {
   const files = store.services.qaLogs;
   if (!files) return fail(rejected('Q&A logs are updated from the desktop app'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
+  if (!live()) return ok({ status: 'canceled' });
   let created = false;
   if (!linked) {
     if (logOf(store, dealId)) return ok({ status: 'canceled' });
-    const started = await startLog(store, dealId);
+    const started = await startLog(store, dealId, live);
     if (!started.ok) return started;
     if (!started.value) return ok({ status: 'canceled' });
     linked = started.value;
@@ -263,12 +295,12 @@ async function writeQaLog(
   // Read a fresh baseline on each retry, including any export recorded while the workbook was busy.
   const log = logOf(store, dealId);
   if (!log || !sameLogLink(log, linked)) return ok(changedLog);
-  return writeLogFile(store, dealId, place, files, log, created);
+  return writeLogFile(store, dealId, place, files, log, created, live);
 }
 
 async function writeLogFile(
   store: Store, dealId: string, place: PlaceKept | undefined,
-  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean,
+  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean, live: () => boolean,
 ): Promise<WriteResult> {
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
@@ -276,7 +308,7 @@ async function writeLogFile(
   const held = withPicks(log, qs).sent;
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
-  const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
+  const written = await writeLinkedLog(files, log, read.value, qs, sent, place, () => live() && current());
   if (!written.ok) return written;
   // #1739: A busy save retries the association it used, including one created by this update.
   if (written.value.status === 'later') return { ...ok(written.value), retryLink: log };
@@ -300,6 +332,7 @@ export type QaLogUpdateOutcome =
 
 type UpdateOptions = {
   place?: PlaceKept;
+  live?: () => boolean;
   /** Offers the outcome to the caller, also for background attempts. A waiting notice may supply its dismissal. */
   announce?: (outcome: QaLogUpdateOutcome) => (() => void) | undefined;
 };
@@ -307,7 +340,11 @@ type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number; dismiss
 type LogUpdates = { running: Map<string, Promise<void>>; waiting: Map<string, WaitingUpdate> };
 const logUpdates = new WeakMap<Store, LogUpdates>();
 
-async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (updates: LogUpdates) => Promise<T>) {
+type WriteLog = (place: PlaceKept | undefined, linked: QaLog | undefined, live?: () => boolean) => Promise<WriteResult>;
+
+export async function runLogUpdate<T>(
+  store: Store, dealId: string, busy: T, run: (updates: LogUpdates, write: WriteLog) => Promise<T>,
+) {
   let updates = logUpdates.get(store);
   if (!updates) {
     updates = { running: new Map(), waiting: new Map() };
@@ -317,7 +354,8 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
   let finished!: () => void;
   updates.running.set(dealId, new Promise((resolve) => { finished = resolve; }));
   try {
-    return await store.track(run(updates));
+    const write: WriteLog = (place, linked, live) => writeQaLogSettled(store, dealId, place, linked, live);
+    return await store.track(run(updates, write));
   } finally {
     updates.running.delete(dealId);
     finished();
@@ -375,7 +413,7 @@ async function retryWhenIdle(store: Store, dealId: string, options: UpdateOption
 async function attemptQaLog(
   store: Store, dealId: string, options: UpdateOptions, automatic: boolean, original?: QaLog,
 ) {
-  const result = await runLogUpdate<QaLogUpdateOutcome>(store, dealId, { kind: 'busy' }, async (updates) => {
+  const result = await runLogUpdate<QaLogUpdateOutcome>(store, dealId, { kind: 'busy' }, async (updates, write) => {
     const queued = updates.waiting.get(dealId);
     // #1739: A stale notice cannot cancel the replacement association's queued update.
     const stale = original && !sameLogLink(logOf(store, dealId), original);
@@ -385,9 +423,9 @@ async function attemptQaLog(
       queued.dismiss?.();
     }
     const linked = original ?? logOf(store, dealId);
-    const result = await writeUpdate(store, dealId, options.place, linked, stale);
+    const result = await writeUpdate(store, options, linked, stale, write);
     const outcome = updateOutcome(store, dealId, options, updates, result, queued?.tries ?? 0);
-    const dismiss = options.announce?.(outcome);
+    const dismiss = options.live?.() === false ? undefined : options.announce?.(outcome);
     const next = updates.waiting.get(dealId);
     if (next && outcome.kind === 'retrying') next.dismiss = dismiss;
     return outcome;
@@ -396,11 +434,12 @@ async function attemptQaLog(
   return result;
 }
 
-function writeUpdate(store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
-  stale: boolean | undefined): Promise<WriteResult> {
+function writeUpdate(store: Store, options: UpdateOptions, linked: QaLog | undefined,
+  stale: boolean | undefined, write: WriteLog): Promise<WriteResult> {
   if (stale) return Promise.resolve(ok(changedLog));
-  if (store.quiescing) return Promise.resolve(ok({ status: 'canceled' }));
-  return writeQaLogSettled(store, dealId, place, linked);
+  const live = () => !store.quiescing && options.live?.() !== false;
+  if (!live()) return Promise.resolve(ok({ status: 'canceled' }));
+  return write(options.place, linked, live);
 }
 
 function updateOutcome(

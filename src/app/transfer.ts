@@ -23,7 +23,7 @@ import {
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, notFound, type Result } from '../domain/result';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
 
@@ -82,7 +82,11 @@ export function qaExportView(state: State, dealId: string, filter: QaExportFilte
   const allFirms = firms.every(firmSelected);
   const workstreams = qaWorkstreamChoices(rows);
   const workstream = selectedWorkstream(workstreams, filter.workstream);
-  return { firms, allFirms, firmSelected, firmCounts: orderedCounts, firmsTotal, total, workstreams, workstream };
+  const selectAllFirms = (on: boolean) => on ? firms : [];
+  return {
+    firms, allFirms, firmSelected, selectAllFirms, firmCounts: orderedCounts, firmsTotal, total,
+    workstreams, workstream,
+  };
 }
 
 /** The workstream is compared as the Findings list heads it (trimmed, "No workstream" for none), so an export opened from a filtered list holds what the list shows. */
@@ -121,13 +125,15 @@ async function saveSheet(
   fileName: string,
   sheetName: string,
   table: (string | number)[][],
+  live?: () => boolean,
 ): Promise<Result<Omit<SheetExport, 'rows'>>> {
+  if (live && !live()) return exportRetired();
   const fit = fitCells(table);
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
-  const { ext, bytes } = file.value;
+  const { ext } = file.value;
   const savedName = `${safeFileName(fileName)}.${ext}`;
-  const saved = await settled(() => store.services.fs.save(savedName, bytes, MIME[ext]));
+  const saved = await settled(() => saveExport(store, savedName, file.value, live));
   if (!saved.ok) return saved;
   const status = saved.value === 'canceled' ? 'canceled' : 'saved';
   if (status === 'saved' && fit.cut) {
@@ -138,6 +144,20 @@ async function saveSheet(
   }
   const path = typeof saved.value === 'object' ? { path: saved.value.path } : {};
   return ok({ status, fileName: savedName, cellsCut: fit.cut, ...path });
+}
+
+const exportRetired = () => fail(notFound('Catalog session is no longer available'));
+
+async function saveExport(
+  store: Store, name: string, { ext, bytes }: { ext: keyof typeof MIME; bytes: Uint8Array }, live?: () => boolean,
+) {
+  if (live && !live()) return exportRetired();
+  const { fs } = store.services;
+  if (!live || !fs.pickSave || !fs.writePicked) return fs.save(name, bytes, MIME[ext]);
+  const picked = await fs.pickSave(name.slice(0, -(ext.length + 1)), [{ label: 'Spreadsheet', ext }]);
+  if (!live()) return exportRetired();
+  if (!picked.ok) return picked;
+  return picked.value ? fs.writePicked(picked.value.id, bytes) : ok('canceled' as const);
 }
 
 /** The file name of a Q&A log includes the canonical firm when only one is selected. */
@@ -156,6 +176,7 @@ export async function exportQuestions(
   store: Store,
   dealId: string,
   filter: QaExportFilter,
+  live?: () => boolean,
 ): Promise<Result<SheetExport>> {
   const state = store.get();
   const deal = state.deals[dealId];
@@ -163,7 +184,7 @@ export async function exportQuestions(
   const rows = questionRowsFor(state, dealId, filter);
   if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
   const fileName = qaFileName(deal.name, dealQuestions(state, dealId), filter);
-  const saved = await saveSheet(store, fileName, 'Q&A log', questionsSheet(rows));
+  const saved = await saveSheet(store, fileName, 'Q&A log', questionsSheet(rows), live);
   return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
 
@@ -172,13 +193,14 @@ export async function exportFindings(
   store: Store,
   dealId: string,
   filter: FindingExportFilter,
+  live?: () => boolean,
 ): Promise<Result<SheetExport>> {
   const state = store.get();
   const deal = state.deals[dealId];
   if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = findingRowsFor(state, dealId, filter);
   if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const saved = await saveSheet(store, `${deal.name} findings`, 'Findings', findingsSheet(rows));
+  const saved = await saveSheet(store, `${deal.name} findings`, 'Findings', findingsSheet(rows), live);
   return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
 
@@ -247,7 +269,7 @@ export interface ImportChange {
 }
 export interface ImportPreviewRow {
   line: number;
-  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion';
+  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion' | 'waiting-on-conflict';
   n: number;
   changes: ImportChange[];
   suggestion?: Suggestion;
@@ -260,6 +282,8 @@ export interface ImportPreview {
   updated: number;
   /** deleted questions a row matches, brought back */
   restored: number;
+  /** rows whose question has two versions: left as it is until a person chooses one (#1739) */
+  waiting?: number;
   changes: ImportChange[];
   /** the changes to a question's retained log cells ("Other log cells"), apart from `changes` (#1779) */
   cellChanges?: ImportChange[];
@@ -292,13 +316,15 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
     const line = lineOf(row, index);
     const id = plan.rowIds.get(index)!;
     const was = live.get(id);
+    if (plan.waiting.has(index)) return { line, outcome: 'waiting-on-conflict', n: was!.n, changes: [] };
     return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
   });
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
   const cellChanges = retainedCellChanges(state, live, writes);
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
-    restored: count('restored'), changes: importFieldChanges(rows),
+    restored: count('restored'), ...(plan.waiting.size ? { waiting: plan.waiting.size } : {}),
+    changes: importFieldChanges(rows),
     ...(cellChanges.length ? { cellChanges } : {}), suggestions: [...suggestions.values()],
   };
 }

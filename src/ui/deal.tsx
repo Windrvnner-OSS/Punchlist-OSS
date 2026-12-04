@@ -16,7 +16,6 @@ import { dealFacts, type DealFact } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
 import { ConflictView } from './conflict';
-import { runMemo } from '../app/memo';
 import { openDeleteDeal } from '../app/dealSetup';
 import { DealRename } from '../app/dealRename';
 import { num } from './counts';
@@ -151,7 +150,9 @@ function DealMenu({ deal: d, lit, rename }: { deal: Deal; lit: boolean; rename: 
   return <MoreMenu id="deal-more" menuId="deal-menu" lit={lit} busy={busy} items={(done) => <>
     {s.can.checkAll && <CheckAgain deal={d} signedOut={signedOut} done={done} />}
     {s.can.memo && <MenuItem id="deal-memo" off={making} why={making ? null : signedOut}
-      onClick={() => act(done, () => void runMemo(store, d.id))}>{busy ? `${busy}…` : 'Deal Memo…'}</MenuItem>}
+      onClick={() => act(done, () => {
+        void windowCatalog(store).dispatch({ name: 'MakeDealMemo', input: { dealId: d.id } });
+      })}>{busy ? `${busy}…` : 'Deal Memo…'}</MenuItem>}
     <MenuItem id="deal-rename" why={locked} onClick={() => act(done, rename)}>Rename</MenuItem>
     <div class="msep" />
     <MenuItem id="deal-delete" className="ddel" why={ro ?? deleteWaits(s, d.id)}

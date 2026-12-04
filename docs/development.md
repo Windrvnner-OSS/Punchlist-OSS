@@ -88,15 +88,13 @@ used only in such a call, and UI code reads `import.meta` only as `import.meta.e
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
 The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
 composition into app workers. It reports the file, location and resolved symbol chain. The first group in
-`scripts/ui-operations-baseline.json` lists the remaining Q&A draft Discard paths. The second covers file workflows,
-imports, logs and exports outside the migrated recovery path.
+`scripts/ui-operations-baseline.json` is empty: the window reaches no app worker, port or Store method except through
+the validated catalog, and a test pins the list empty.
 The check follows approved display methods and class constructors to detect operations reached through them.
 The scanner recognizes the validated synchronous close entry by its declaration. It recognizes install dispatch,
 startup and mount at their shell composition sites. In the browser demo it also recognizes the named test
 globals, index fixture and peer controls. The scanner still follows operations reached through screen props,
 casts, aliases, wrappers, and form or lifecycle callbacks.
-Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
-including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
 A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
 editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
 It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
@@ -105,6 +103,11 @@ once to a group that followed it in the merge base, with the same file, symbol c
 in the prior baseline, current baseline and current source.
 The focused window catalog suites in `tests/app` cover record requests, deal operations, document reads, startup,
 and toast intents. The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
+
+Use `node scripts/check-ui-operations.mjs --list` to inspect what the full tree still reaches.
+
+The conversation and draft migration projects window capabilities through `state.can` (#1810).
+
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.

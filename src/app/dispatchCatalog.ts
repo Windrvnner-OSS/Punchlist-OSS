@@ -3,7 +3,7 @@ import { dispatchPreferences } from './windowPreferences';
 import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
-import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
+import { fail, invalid, notFound, ok, rejected, type Failure, type Result } from '../domain/result';
 import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
 import {
   prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
@@ -11,6 +11,9 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
+import { ExportQuestions, runExportQuestions } from './actions/exportQuestions';
+import { ExportFindings, runExportFindings } from './actions/exportFindings';
+import { dispatchWindowMemo } from './actions/dealMemo';
 import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealReads';
 import { loadedDeal } from './actions/loadedDeal';
 import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
@@ -26,6 +29,14 @@ import { previewDiscard, undoOperation } from './operationControls';
 import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
+import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders';
+import { windowCloseSettled, type CloseSettledReview } from './windowCloseSettled';
+import { windowImports } from './windowImports';
+import { createWindowQaPanelQuestion, type QaPanelOutcome } from './windowQaPanel';
+import { dispatchWindowQaLog } from './windowQaLog';
+import type { ChecklistFormOutcome } from './windowChecklistImport';
+import type { IssuesFormOutcome } from './windowIssuesImport';
+import type { QaImportFormOutcome } from './windowQaImport';
 import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
@@ -40,7 +51,7 @@ import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string; base?: unknown };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
+  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string; nextQuestionId?: string }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | { kind: 'reloadWindow' }
@@ -48,9 +59,10 @@ export type ActionOutcome =
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | ComposerSent
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
-  | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
   | import('./windowResponseMerge').WindowMergeOutcome
-  | ConfirmationPreview;
+  | QaImportReopened
+  | ConfirmationPreview | CloseSettledReview | QaPanelOutcome
+  | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome | QaImportFormOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
@@ -224,6 +236,9 @@ export function createCatalogSession(
     if (!live()) return dispatchLateWindowCheckpoint(store, request);
   }
   const cleanup = new Set<() => void>();
+  const imports = isWindow ? windowImports(store) : undefined;
+  const closeSettled = isWindow ? windowCloseSettled(store, live) : undefined;
+  if (imports) cleanup.add(imports.dispose);
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -249,7 +264,8 @@ export function createCatalogSession(
     if (!admitted()) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (isWindow) {
-      return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
+      const workflow = closeSettled?.(request) ?? imports?.dispatch(request);
+      return workflow ?? dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
@@ -339,11 +355,43 @@ async function dispatchWindowAction(
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
     ?? dispatchWindowConversation(store, request, live);
   if (windowOutcome) return windowOutcome;
+  const files = dispatchWindowFileWorkflow(store, request, live, confirmations);
+  if (files) return files;
   if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);
   return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
+}
+
+function dispatchWindowFileWorkflow(
+  store: Store, request: CatalogRequest, live: () => boolean, confirmations: ConfirmationRegistry,
+) {
+  // #1739: These file actions use the local picker and are reachable only from the window session.
+  if (request.name === 'ExportQuestions' || request.name === 'ExportFindings') {
+    return runWindowExport(store, request, live);
+  }
+  if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input, live);
+  if (request.name === 'AddQaPanelQuestion') return createWindowQaPanelQuestion(store, request.input);
+  return dispatchWindowQaLog(store, request, { live, confirmations })
+    ?? dispatchWindowFolders(store, request, { live, confirmations });
+}
+
+const exporting = new WeakSet<Store>();
+
+async function runWindowExport(store: Store, request: CatalogRequest, live: () => boolean) {
+  const parsed = parseCatalogRequest(store, request, { mode: 'inProcess', context: { kind: 'desktop' } });
+  if (!parsed.ok) return parsed;
+  if (exporting.has(store)) return fail(rejected('An export is already running'));
+  exporting.add(store);
+  try {
+    const result = request.name === 'ExportQuestions'
+      ? await runExportQuestions(store, ExportQuestions.input.parse(parsed.value.input), live)
+      : await runExportFindings(store, ExportFindings.input.parse(parsed.value.input), live);
+    return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
+  } finally {
+    exporting.delete(store);
+  }
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
@@ -403,7 +451,7 @@ async function guardHostedRequest(
   if (!confirms) return run();
   // #1773: Changing accepted matches prepares a fresh receipt for this deal.
   const replace = entry.name === 'ApplyQaImport' ? `ApplyQaImport:${(input as { dealId: string }).dealId}` : undefined;
-  return confirmations.publish('approve', affected, run, impact, undefined, replace);
+  return confirmations.publish('approve', affected, run, impact, undefined, undefined, replace);
 }
 
 async function executeHostedRequest(store: Store, { entry, policy, input, submissionId }: ParsedRequest) {

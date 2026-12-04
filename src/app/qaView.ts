@@ -3,6 +3,7 @@ import { selectedWorkstream } from '../domain/order';
 import { workstreamPickList } from './workstreamPick';
 import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
+import { qaPanelView } from './qaPanelWorkflow';
 import { eligibleForDraft, hasLogVersion } from './drafting';
 import {
   dealQuestions, findingListed, listedFindings, qaChanged, qaListed, qaVersions, qaWorkstreamChoices,
@@ -38,10 +39,12 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
   const selected = rows.find((question) => question.id === selectedQuestion);
   const outsideFilter = selected && !qaListed(state, selected, qaFilter) ? selected.id : undefined;
   const list = rows.filter((question) => question.id === outsideFilter || qaListed(state, question, qaFilter));
+  const shown = state.dealLoad[dealId] === 'loaded' ? selected ?? null : null;
   return {
     list,
     outsideFilter,
-    selected: state.dealLoad[dealId] === 'loaded' ? selected ?? null : null,
+    selected: shown,
+    panel: qaPanelView(state, shown, list),
     hasQuestions: rows.length > 0,
     // Status is shown for a row in two versions even if every row has the same saved status.
     oneStatus: list.length > 0
@@ -181,6 +184,14 @@ export function changedColumnCells(
   }
   for (const [column, cell] of cells) cell.names = (names.get(column) ?? []).join(', ');
   return cells;
+}
+
+export function visibleQaRows(list: Question[], from: number, to: number) {
+  return list.slice(from, to);
+}
+
+export function positiveRowHeights(heights: number[]) {
+  return heights.filter((height) => height > 0);
 }
 
 /** The row the list treats as selected: the open question, else the keyboard's row if listed, else the first. */

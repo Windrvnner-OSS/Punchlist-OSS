@@ -6,7 +6,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
+import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActions';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
@@ -16,14 +16,13 @@ import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { ResolveDialog } from '../../src/ui/resolve';
-import { IssuesListDialog } from '../../src/ui/issuesList';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
 import { ConflictView } from '../../src/ui/conflict';
 import { fail, resultValue } from '../../src/domain/result';
 import { largeDeal, make } from '../app/dealKit';
+import { twoVersions } from '../app/qaLogAppFixture';
 
 /** What each wrapped app function does in place of the real one; unset, the real one runs. */
 const swapped = vi.hoisted(() => {
@@ -41,11 +40,11 @@ const swapped = vi.hoisted(() => {
 const { plan } = swapped;
 vi.mock('../../src/app/addUnresolved', async (original) =>
   swapped.wrap(await original(), ['prepareUnresolved', 'retryUnresolved', 'submitUnresolved']));
+vi.mock('../../src/app/windowCloseSettledView', async (original) =>
+  swapped.wrap(await original(), ['submitWindowCloseSettled']));
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
 vi.mock('../../src/app/drafting', async (original) => swapped.wrap(await original(), ['keepResponseVersion']));
-vi.mock('../../src/app/state', async (original) => swapped.wrap(await original(), ['qaKept']));
-vi.mock('../../src/app/qaLog', async (original) => swapped.wrap(await original(), ['logOf']));
 vi.mock('../../src/app/issuesList', async (original) =>
   swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
 vi.mock('../../src/app/qaImport', async (original) =>
@@ -53,10 +52,11 @@ vi.mock('../../src/app/qaImport', async (original) =>
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
-// Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
-// ignored here, not asserted: 'Close settled' rejects the catalog request, 'Resolve two versions' rejects
-// keepResponseVersion, and 'Start-up failure' rejects retryBoot.
-// Every rejection a port can produce is tested at the port, with its text shown.
+// Four tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
+// ignored here, not asserted: 'Close settled' (submitWindowCloseSettled), 'Resolve two versions' (keepResponseVersion)
+// and 'Keep a version of a clash' (store.dispatch) all end in Store.dispatch, which turns a throw into a failed result
+// (store.ts:381 and :396), and 'Start-up failure' (retryBoot) ends in Store.boot, which catches its own failures
+// (StoreBoot). Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class {
@@ -179,32 +179,23 @@ describe('Close settled questions', () => {
     plan.settledChecklistAvailable = () => true;
     plan.settledPreview = () => ({ close, out: [], pickedIds: questions.map((q) => q.id) });
     const calls = { count: 0 };
-    const catalog = windowCatalog(store);
-    const dispatch = catalog.dispatch;
-    const rejectClose = reject(calls, 'CloseSettledQuestions');
-    const mock = vi.spyOn(catalog, 'dispatch').mockImplementation((request) =>
-      request.name === 'CloseSettledQuestions' ? rejectClose() : dispatch(request));
-    try {
-      const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
-      await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
-      await click(button(host, '#cs-go'));
-      expect(calls.count).toBe(1);
-      expect(button(host, '#cs-go').disabled).toBe(false);
-      await click(button(host, '#cs-go'));
-      expect(calls.count).toBe(2);
-      expect(button(host, '#cs-go').disabled).toBe(false);
-    } finally {
-      mock.mockRestore();
-    }
+    plan.submitWindowCloseSettled = reject(calls, 'submitWindowCloseSettled');
+    store.ui({ dialog: { kind: 'closeSettled', dealId } });
+    const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
+    await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
+    await click(button(host, '#cs-go'));
+    expect(calls.count).toBe(1);
+    expect(button(host, '#cs-go').disabled).toBe(false);
+    await click(button(host, '#cs-go'));
+    expect(calls.count).toBe(2);
+    expect(button(host, '#cs-go').disabled).toBe(false);
   });
 });
 
 describe('Resolve two versions', () => {
   it('enables Keep again when the service rejects, and Keep works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const question = Object.values(store.get().questions)[0]!;
-    plan.qaKept = () => ({ response: 'The log’s reply' });
-    plan.logOf = () => ({ last: { at: 'update-1' } });
+    const { store, dealId, q } = await twoVersions();
+    const question = q();
     const calls = { count: 0 };
     plan.keepResponseVersion = reject(calls, 'keepResponseVersion');
     const host = await mount(store, <ResolveDialog dealId={dealId} questionId={question.id} />);
@@ -238,12 +229,21 @@ const paste = async (host: HTMLElement, text: string) => {
   await click(button(host, '#il-paste-next'));
 };
 
+async function mountIssues(store: ReturnType<typeof make>['store'], dealId: string) {
+  const host = await mount(store, <App store={store} />);
+  await inAct(async () => {
+    const opened = await windowCatalog(store).dispatch({ name: 'OpenIssuesImport', input: { dealId } });
+    expect(opened.ok).toBe(true);
+  });
+  return host;
+}
+
 describe('Issues list', () => {
   it('enables Import again when the read rejects, and the next read works', async () => {
     const { store, dealId } = await bigDeal();
     const attach = store.services.docs.attach;
     const calls = rejectingPort(store.services.docs, 'attach');
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
+    const host = await mountIssues(store, dealId);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control\n2. Data room gaps');
     expect(calls.count).toBe(1);
@@ -261,7 +261,7 @@ describe('Issues list', () => {
     const second = held<never>();
     const reads = [first, second];
     store.services.docs.attach = () => reads.shift()!.promise;
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
+    const host = await mountIssues(store, dealId);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control');
     const input = host.querySelector<HTMLInputElement>('#il-file')!;
@@ -278,17 +278,23 @@ describe('Issues list', () => {
 
   it('enables Import again when the import rejects, and Import works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
+    const host = await mountIssues(store, dealId);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control\n2. Data room gaps');
     await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
-    const calls = rejectingPort(store.services.repo, 'transaction');
+    const repo = store.services.repo;
+    const transaction = repo.transaction;
+    const findingsBefore = Object.keys(store.get().findings).length;
+    const calls = rejectingPort(repo, 'transaction');
     await click(button(host, '#il-go'));
     expect(calls.count).toBe(1);
     expect(button(host, '#il-go').disabled).toBe(false);
-    await click(button(host, '#il-go'));
-    expect(calls.count).toBe(2);
-    expect(button(host, '#il-go').disabled).toBe(false);
+    repo.transaction = transaction;
+    await inAct(() => button(host, '#il-go').click());
+    await vi.waitFor(() => {
+      expect(host.querySelector('#il-go'), host.querySelector('#il-line')?.textContent ?? '').toBeNull();
+    });
+    expect(Object.keys(store.get().findings)).toHaveLength(findingsBefore + 2);
   });
 });
 
@@ -313,7 +319,8 @@ describe('Q&A import', () => {
     const { store, dealId } = await bigDeal();
     const read = store.services.sheets.read;
     const calls = rejectingPort(store.services.sheets, 'read');
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
+    store.ui({ dialog: { kind: 'importQa', dealId } });
+    const host = await mount(store, <SelectedQaImport />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     expect(calls.count).toBe(1);
@@ -326,7 +333,8 @@ describe('Q&A import', () => {
 
   it('stops importing and says why when keeping the file rejects, and the next file reads', async () => {
     const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
+    store.ui({ dialog: { kind: 'importQa', dealId } });
+    const host = await mount(store, <SelectedQaImport />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
@@ -345,7 +353,8 @@ describe('Q&A import', () => {
 
   it('stops importing and says why when Start over rejects, and Start over works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
+    store.ui({ dialog: { kind: 'importQa', dealId } });
+    const host = await mount(store, <SelectedQaImport />);
     await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
     await pickFile(host);
     await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());

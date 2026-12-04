@@ -104,6 +104,99 @@ async function checkMovedResponse(page, dealId) {
   assert.deepEqual(result.value.rows[0], ['1', book.question, 'Leave in Notes', response]);
 }
 
+async function pickImport(page, source) {
+  await page.evaluate(() => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.id = 'picker-proof';
+    document.body.append(input);
+  });
+  const input = page.locator('#picker-proof');
+  await input.setInputFiles(source);
+  return input.evaluate((node) => {
+    const selected = window.punchlist.pathFor(node.files[0]);
+    node.remove();
+    return selected;
+  });
+}
+
+async function checkImportPicker({ app, page }) {
+  const source = path.join(logFolder, book.file);
+  const read = () => page.evaluate((file) => window.punchlist.call('fs', 'readPath', [file]), source);
+  assert.equal((await read()).ok, false);
+  const other = app.waitForEvent('window');
+  await app.evaluate(({ BrowserWindow }, { url, preload }) => {
+    const window = new BrowserWindow({ show: false, webPreferences: { preload, sandbox: true } });
+    void window.loadURL(url).catch(() => {});
+  }, { url: page.url(), preload: path.resolve('dist-desktop/preload.cjs') });
+  const foreign = await other;
+  try {
+    await foreign.waitForFunction(() => !!window.punchlist);
+    assert.equal(await pickImport(foreign, source), source);
+    await assert.rejects(foreign.evaluate(() => window.punchlist.describe()), /Refused/);
+    assert.equal((await read()).ok, false);
+  } finally {
+    await foreign.close();
+  }
+  assert.equal(await pickImport(page, source), source);
+  const picked = await read();
+  assert(picked.ok, JSON.stringify(picked));
+  assert.deepEqual(Buffer.from(picked.value.bytes), fs.readFileSync(source));
+  assert.equal((await read()).ok, false);
+}
+
+async function checkPickedSave({ app, page }) {
+  const output = path.join(room, 'Picked.xlsx');
+  await app.evaluate(({ dialog }, file) => {
+    const show = dialog.showSaveDialog;
+    dialog.showSaveDialog = async (...args) => {
+      const name = args[1]?.defaultPath;
+      if (name?.endsWith('Cancel picker.xlsx')) return { canceled: true };
+      if (name?.endsWith('Picker proof.xlsx')) return { canceled: false, filePath: file };
+      return show(...args);
+    };
+  }, output);
+  await app.evaluate((_, file) => {
+    const fs = process.getBuiltinModule('node:fs');
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (target, ...args) => {
+      if (target !== file) return write(target, ...args);
+      fs.writeFileSync = write;
+      throw Object.assign(new Error('Workbook is open'), { code: 'EBUSY' });
+    };
+  }, output);
+  const rows = [['Question', 'Response'], [addedQuestion, addedAnswer]];
+  const result = await page.evaluate(async ({ rows, output }) => {
+    const call = (service, method, ...args) => window.punchlist.call(service, method, args);
+    const formats = [{ label: 'Excel workbook', ext: 'xlsx' }];
+    const canceled = await call('fs', 'pickSave', 'Cancel picker', formats);
+    const picked = await call('fs', 'pickSave', 'Picker proof', formats);
+    const generated = await call('sheets', 'write', 'Picked', rows);
+    if (!picked.ok || !picked.value || !generated.ok) throw new Error(JSON.stringify({ picked, generated }));
+    const { id, ext } = picked.value;
+    const { bytes } = generated.value;
+    const pathWrite = await call('fs', 'writePicked', output, bytes);
+    const locked = await call('fs', 'writePicked', id, bytes);
+    const saved = await call('fs', 'writePicked', id, bytes);
+    const repeated = await call('fs', 'writePicked', id, new Uint8Array([0]));
+    return { canceled, ext, pathWrite, locked, saved, repeated };
+  }, { rows, output });
+  assert.deepEqual(result.canceled, { ok: true, value: null });
+  assert.equal(result.ext, 'xlsx');
+  assert.equal(result.pathWrite.ok, false);
+  assert.deepEqual(result.locked, {
+    ok: false, error: { kind: 'failed', message: 'Couldn’t save the file · Open elsewhere' },
+  });
+  assert.deepEqual(result.saved, { ok: true, value: { path: output } });
+  assert.equal(result.repeated.ok, false);
+  const inspected = await page.evaluate(({ folder, file }) =>
+    window.punchlist.call('qaLogs', 'read', [{ folder, file }, { sheet: 'Picked', headerRow: 1 }]),
+  { folder: room, file: path.basename(output) });
+  assert(inspected.ok, JSON.stringify(inspected));
+  assert.deepEqual(inspected.value.columns, rows[0]);
+  assert.deepEqual(inspected.value.rows, rows.slice(1));
+}
+
 let desktop;
 try {
   const original = prepareFiles();
@@ -124,6 +217,10 @@ try {
   await checkRecovery(desktop.page, csvDeal, csv);
   await checkRecovery(desktop.page, bookDeal, book);
   await checkMovedResponse(desktop.page, bookDeal);
+  await checkImportPicker(desktop);
+  console.log('PASS desktop-import-picker-scope');
+  await checkPickedSave(desktop);
+  console.log('PASS desktop-picked-save-workbook');
   console.log('PASS desktop-qalog-recovery');
 } finally {
   await desktop?.app.close().catch(() => undefined);

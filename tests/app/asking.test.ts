@@ -2,7 +2,8 @@
 import { expect, it } from 'vitest';
 import { askedAbout, askedAtGap, checklistAsk, findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
-import { CloseSettledQuestions, closeSettledQuestions } from '../../src/app/commands/closeSettled';
+import { CloseSettledQuestions } from '../../src/app/commands/closeSettled';
+import { closeSettledOutcome } from '../../src/app/windowCloseSettledView';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
@@ -117,8 +118,8 @@ async function closeFixture() {
 
 it('refuses stale single and bulk closes, and closes and undoes a fresh selection', async () => {
   const { store, dealId, ids, statuses, rows } = await closeFixture();
-  const run = (questionIds: string[]) =>
-    closeSettledQuestions(store, dealId, questionIds, `close-settled-${dealId}`);
+  const run = async (questionIds: string[]) =>
+    closeSettledOutcome(await store.dispatch(CloseSettledQuestions, { dealId, questionIds }, { quiet: true }));
   const offered = settledQuestionIds(store.get(), dealId);
   expect([...offered]).toEqual(ids);
   rows([agreement, asGap(insurance)]);
@@ -188,7 +189,8 @@ it('reads the checklist after queued work finishes and refuses a selection that 
     dealId, questionId: ids[0], field: 'text', value: 'Provide the signed direct agreement and lender consent letters.',
   });
   await pending.held;
-  const close = closeSettledQuestions(store, dealId, ids, `close-settled-${dealId}`);
+  const close = store.dispatch(CloseSettledQuestions, { dealId, questionIds: ids }, { quiet: true })
+    .then(closeSettledOutcome);
   await new Promise((resolve) => setTimeout(resolve, 0));
   rows([agreement, asGap(insurance)]);
   pending.release();

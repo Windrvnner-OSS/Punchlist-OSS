@@ -1,3 +1,10 @@
+import type { WindowCloseSettledRequest } from './windowCloseSettled';
+import type { WindowExportRequest } from './windowExport';
+import type { WindowQaPanelRequest } from './windowQaPanel';
+import type { WindowQaLogRequest } from './windowQaLog';
+import type { WindowFolderRequest } from './windowFolders';
+import type { WindowImportRequest } from './windowImports';
+import { resolveProjection } from './resolveSelection';
 import type { PreferenceRequest } from './windowPreferences';
 import type { ProposalRequest } from './windowSuggestions';
 import type { LifecycleRequest } from './windowLifecycle';
@@ -47,25 +54,36 @@ export type WindowRequest =
   | WindowDraftRequest
   | { name: 'SubmitConversation'; input: ComposerSubmission }
   | { name: 'AttachConversationFiles'; input: ConversationFiles }
-  | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput };
+  | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput }
+  | { name: 'MakeDealMemo'; input: { dealId: string } }
+  | WindowCloseSettledRequest
+  | WindowExportRequest
+  | WindowQaLogRequest
+  | WindowQaPanelRequest
+  | WindowFolderRequest
+  | WindowImportRequest;
 
 export type WindowCatalog = {
   dispatch(request: WindowRequest): ReturnType<Session['dispatch']>;
   confirm(receipt: string, answer: ConfirmationAnswer): ReturnType<Session['confirm']>;
 };
 
-const windows = new WeakMap<Store, Session>();
+type WindowView = Session & { resolveView: typeof resolveProjection };
+const windows = new WeakMap<Store, WindowView>();
 const retired = new WeakSet<Store>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
-export function windowCatalog(store: Store): WindowCatalog & Pick<Session, 'hasReceipt'> {
+export function windowCatalog(store: Store): WindowCatalog & Pick<WindowView, 'hasReceipt' | 'resolveView'> {
   return owningSession(store);
 }
 
-function owningSession(store: Store): Session {
+function owningSession(store: Store): WindowView {
   let session = windows.get(store);
   if (!session) {
-    session = createCatalogSession(store, { kind: 'desktop', window: true });
+    session = {
+      ...createCatalogSession(store, { kind: 'desktop', window: true }),
+      resolveView: resolveProjection,
+    };
     windows.set(store, session);
     if (retired.has(store)) session.dispose();
   }

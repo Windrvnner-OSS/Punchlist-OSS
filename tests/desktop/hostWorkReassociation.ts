@@ -1,8 +1,9 @@
+import { exportQaLog } from '../app/qaLogWriteFixture';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { SetQaLogFolder } from '../../src/app/commands/qaLogs';
-import { exportQaLog, logOf, updateQaLog } from '../../src/app/qaLog';
+import { logOf, updateQaLog } from '../../src/app/qaLog';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';

@@ -19,7 +19,7 @@ export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions
     void checkpointWindowDraft(store, { kind: 'newDeal', draft });
   };
   const [waiting, setWaiting] = useState<string[]>([]);
-  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting, (latest) => {
+  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting, store, (latest) => {
     void checkpointWindowDraft(store, { kind: 'newDeal', draft: latest, durable: true });
   }));
   useLayoutEffect(() => {
@@ -37,11 +37,9 @@ export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions
   }, [nd.name, nd.counterparty, nd.kinds, nd.folders, path, waiting]);
   return {
     waiting,
-    keepNow: () => draft.keep(nd, path, checkpoint),
+    keepNow: (current: NewDeal, typed: string) => draft.keep(current, typed, checkpoint),
     settle: (saved: Parameters<NewDealDraftSession['settle']>[0], current: NewDeal, typed: string) =>
       draft.settle(saved, current, typed, checkpoint),
-    readEach: (paths: string[]) => draft.readEach(paths, read),
-    busy: () => draft.busy(),
     draft,
   };
 }

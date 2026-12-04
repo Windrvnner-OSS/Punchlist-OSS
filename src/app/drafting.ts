@@ -190,8 +190,9 @@ export function keepResolvedMerges(store: Store, hand: typeof handFieldText): ()
 
 export async function keepResponseVersion(
   store: Store, dealId: string, questionId: string, pick: VersionPick,
-  shown: { merged: string; fields: MergeFields; seen?: string },
+  shown: { merged: string; fields: MergeFields; seen?: string }, live?: () => boolean,
 ) {
+  if (choosing.has(questionId)) return fail(rejected('Already in progress'));
   const merge = pick === 'merged';
   const { merged, fields, seen } = shown;
   if (merge && (merging.has(questionId) || !merged.trim())) return fail(rejected('There is no merged draft to keep'));
@@ -201,7 +202,7 @@ export async function keepResponseVersion(
   choosing.add(questionId);
   try {
     const result = await chooseVersion(store, dealId, questionId, pick, {
-      merged, seen, drafted: draft?.ai, fields: merge ? fields : {},
+      merged, seen, drafted: draft?.ai, fields: merge ? fields : {}, live,
     });
     if (result.ok) {
       if (draft?.text === merged && mergeDrafts().get(questionId) === draft) mergeDrafts().delete(questionId);

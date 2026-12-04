@@ -3,6 +3,7 @@ import { DealId, QuestionId } from '../domain/model';
 import { fail, ok, rejected } from '../domain/result';
 import { changedElsewhere } from './changedElsewhere';
 import { responseMergeView, selectResponseMerge } from './drafting';
+import { qaLogVersion } from './qaLogVersion';
 import { qaKept, type State } from './state';
 import type { Store } from './store';
 import { windowWriteAdmission } from './windowWriteAdmission';
@@ -24,7 +25,7 @@ export type WindowMergeOutcome = { kind: 'responseMerge' } & (
 function mergeSnapshot(state: State, { dealId, questionId, seen, rev }: MergeSelection) {
   const question = state.questions[questionId];
   if (question?.dealId !== dealId || question.rev !== rev) return;
-  if ((state.deals[dealId]?.qaLogs[0]?.last?.at ?? null) !== seen) return;
+  if ((qaLogVersion(state.deals[dealId]?.qaLogs[0]?.last) ?? null) !== seen) return;
   const kept = qaKept(state, question);
   if (!Object.keys(kept).length) return;
   return { question, log: kept.response };

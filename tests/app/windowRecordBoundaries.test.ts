@@ -67,19 +67,24 @@ test.each(boundaries)('Close Settled leaves the reviewed questions open after %s
       id: question.id, text: question.text, result: 'satisfied', docs: [],
       sources: [{ docId: 'report', doc: 'Report.pdf', loc: 'p. 1' }],
     };
+    store.services.ai.checklist = async () => ok([row]);
+    store.ui({ dialog: { kind: 'closeSettled', dealId } });
+    const catalog = windowCatalog(store);
+    const review = resultValue(await catalog.dispatch({ name: 'ReviewCloseSettled', input: { dealId } }));
+    if (review.kind !== 'closeSettledReview') throw new Error('Expected a Close Settled review');
     store.services.ai.checklist = async () => {
       entered.resolve();
       await release.promise;
       return ok([row]);
     };
-    const closing = windowCatalog(store).dispatch({
-      name: 'CloseSettledQuestions', input: { dealId, questionIds: [question.id] }, base: 'bulk',
+    const closing = catalog.dispatch({
+      name: 'SubmitCloseSettled', input: { receipt: review.receipt, questionIds: [question.id] },
     });
     await entered.promise;
     const restore = crossBoundary(store, change);
     try {
       release.resolve();
-      expect(resultValue(await closing)).toMatchObject({ kind: 'closeSettledRefused', outcome: { kind: 'failed' } });
+      expect(await closing).toMatchObject({ ok: false });
       expect(store.get().questions[question.id].status).toBe('open');
     } finally {
       restore();

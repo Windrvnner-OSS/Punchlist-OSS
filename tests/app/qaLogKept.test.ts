@@ -2,6 +2,7 @@
 // log's name and the archive refused a copy of it, comes back at the next update: cell by cell, against the
 // archive copy it was made from. The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary
 // folder; the other people's saves and the archive's refusal are stand-ins.
+import { exportQaLog } from './qaLogWriteFixture';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { trackPaths } from '../backend/openedPaths';
@@ -15,7 +16,7 @@ import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { dealQuestions, FIRM } from '../../src/app/state';
-import { keepImportedLog, exportQaLog } from '../../src/app/qaLog';
+import { keepImportedLog } from '../../src/app/qaLog';
 import { changedKeptCells, unplacedKeptCount } from '../../src/app/qaLogFile';
 import type { KeptAsk } from '../../src/domain/keptMerge';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';

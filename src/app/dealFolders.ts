@@ -1,17 +1,41 @@
-import type { Deal, Folder } from '../domain/model';
+import { fail, notFound } from '../domain/result';
+import type { Deal, DealId, Folder } from '../domain/model';
 import {
   AddFolders, FOLDER_LABEL_MAX, folderInside, foldersWithRemoved, overlap, RestoreFolder,
 } from './commands/deals';
 import { windowsPath } from '../domain/sheets';
 import { liveFolders } from './indexing';
 import type { NewDealDraftSession } from './newDealDraft';
-import type { State, UiState } from './state';
+import type { DealKinds, State, UiState } from './state';
 import type { Store } from './store';
+import type { TwinFound } from './dupes';
 import { settled } from './settled';
 
-export type DealForm = NonNullable<UiState['newDeal']>;
-export function removeWaitingFolder(folders: DealForm['folders'], index: number) {
-  return folders.filter((_, at) => at !== index);
+export type DealForm = {
+  name: string;
+  folders: { path: string; label: string; files: number; size: string }[];
+  error: string;
+  busy: boolean;
+  forDeal?: DealId;
+  kinds?: DealKinds;
+  counterparty?: string;
+  /** A likely duplicate and the window receipt that can approve creation. */
+  twin?: TwinFound;
+  twinReceipt?: string;
+  /** The fields acknowledged by the deal creation. */
+  saved?: Pick<DealForm, 'name' | 'counterparty' | 'kinds' | 'folders'>;
+};
+
+export function dealFormNeedsName(form: DealForm) {
+  return !form.forDeal && !form.name.trim();
+}
+
+export function renameWaitingFolder(folders: DealForm['folders'], path: string, label: string) {
+  return folders.map((folder) => folder.path === path ? { ...folder, label } : folder);
+}
+
+export function removeWaitingFolder(folders: DealForm['folders'], path: string) {
+  return folders.filter((folder) => folder.path !== path);
 }
 
 type FolderName = Pick<Folder, 'path' | 'label'>;
@@ -72,13 +96,16 @@ export async function restoreDealFolder(store: Store, dealId: string, removed: R
   return result.ok;
 }
 
-export function addDealFolders(store: Store, dealId: string, folders: DealForm['folders']) {
-  return store.dispatch(AddFolders, { dealId, folders, indexHere: true }, { idempotencyKey: 'nd-create', quiet: true });
+export function addDealFolders(store: Store, dealId: string, folders: DealForm['folders'], live = () => true) {
+  const admit = () => live() ? undefined : fail(notFound('The folder form is no longer available'));
+  return store.dispatch(AddFolders, { dealId, folders, indexHere: true }, {
+    idempotencyKey: 'nd-create', quiet: true, admit,
+  });
 }
 
 /** A scan that outlives this form can still land in its kept draft. */
 export async function readDealFolder(
-  store: Store, draft: NewDealDraftSession, form: DealForm, path: string, existing?: Deal,
+  store: Store, draft: NewDealDraftSession, form: DealForm, path: string, existing?: Deal, live = () => true,
 ) {
   path = path.trim();
   if (!path) return;
@@ -100,7 +127,7 @@ export async function readDealFolder(
   const result = await settled(() => store.services.docs.scanFolder(path));
   const folder = result.ok ? { path, label: guessLabel(path), ...result.value } : null;
   const apply = draft.finished(path, folder, draft.late);
-  if (!apply) return false;
+  if (!apply || !live()) return false;
   if (!folder) {
     patchDealForm(store, { error: `Couldn’t read ${path}` });
     return false;
@@ -122,12 +149,12 @@ export function patchDealForm(store: Store, patch: Partial<DealForm>) {
 }
 
 /** Null asks the shell to open its file input. An empty selection leaves the form as it was. */
-export function pickDealFolders(store: Store) {
+export function pickDealFolders(store: Store, active = () => true) {
   const fs = store.services.fs;
   if (!fs.pickFolders) return null;
   return settled(() => fs.pickFolders!()).then((result) => {
     if (result.ok) return result.value;
-    patchDealForm(store, { error: result.error.message });
+    if (active()) patchDealForm(store, { error: result.error.message });
     return [];
   });
 }

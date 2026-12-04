@@ -3,7 +3,7 @@
  * nothing; the apply brings the previewed items in, to the firm's list and then to each deal that uses it.
  */
 import { z } from 'zod';
-import { defineAction } from '../action';
+import { actionParseFailure, defineAction } from '../action';
 import { ListReviewRevisions } from '../commands/checklist';
 import {
   bringInReviewed, checklistReviewPlan, checklistSelection, reviewChecklistPlan, undoBringIn,
@@ -108,14 +108,24 @@ export const ApplyChecklistImport = defineAction({
   description: 'Bring in the items of a previewed checklist, to the firm\'s list and each deal that uses it',
   confirms: false,
   input: ApplyInput,
-  async run(store, input) {
-    if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
-    const review = { items: input.items, rewords: input.rewords ?? [] };
-    const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));
-    const target = { layer: input.layer, name: input.name ?? '' };
-    return bringInReviewed(store, target, items, input.file, input.revisions);
-  },
+  run: (store, input) => applyReviewedChecklist(store, input),
 });
+
+export function applyChecklist(store: Store, input: z.infer<typeof ApplyInput>, live: () => boolean) {
+  const parsed = ApplyInput.safeParse(input);
+  if (!parsed.success) return Promise.resolve(actionParseFailure(parsed.error));
+  return applyReviewedChecklist(store, parsed.data, live);
+}
+
+async function applyReviewedChecklist(
+  store: Store, input: z.infer<typeof ApplyInput>, live?: () => boolean,
+) {
+  if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
+  const review = { items: input.items, rewords: input.rewords ?? [] };
+  const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));
+  const target = { layer: input.layer, name: input.name ?? '' };
+  return bringInReviewed(store, target, items, input.file, input.revisions, live);
+}
 
 /** The window's Undo all of a bring-in: the list first, then each deal's operations; what changed since is named. */
 export const UndoChecklistImport = defineAction({

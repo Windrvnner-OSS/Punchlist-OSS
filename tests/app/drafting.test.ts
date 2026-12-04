@@ -11,7 +11,8 @@ import {
   responseMergeView, selectResponseMerge, setResponseMergeSide, useQuestionDraft, watchResponseMerges,
 } from '../../src/app/drafting';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
-import { keepImportedLog } from '../../src/app/qaLog';
+import { qaLogVersion } from '../../src/app/qaLogVersion';
+import { keepImportedLog, logOf } from '../../src/app/qaLog';
 import { wordingHash } from '../../src/domain/model';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
@@ -150,11 +151,12 @@ async function mergeFixture(others: number[] = []) {
   expect(hasLogVersion(store.get(), question(165))).toBe(true);
   const model = vi.fn<NonNullable<AiService['merge']>>().mockResolvedValue(ok({ text: MERGED }));
   store.services.ai.merge = model;
-  return { store, repo, dealId, model, question, q: question(165) };
+  const seen = qaLogVersion(logOf(store, dealId)?.last)!;
+  return { store, repo, dealId, model, question, q: question(165), seen };
 }
 
 it('drafts the displayed versions once, keeps edits and field choices, and preserves the choice’s Undo', async () => {
-  const { store, dealId, model, q } = await mergeFixture();
+  const { store, dealId, model, q, seen } = await mergeFixture();
   expect(await lastQuestionEditor(store, q.id)).toBe(store.get().user?.name);
   expect(selectResponseMerge(store, q, LOG_RESPONSE)).toMatchObject({ busy: true });
   expect(selectResponseMerge(store, q, LOG_RESPONSE)).toMatchObject({ busy: true });
@@ -177,7 +179,7 @@ it('drafts the displayed versions once, keeps edits and field choices, and prese
   });
   expect(stale).toMatchObject({ ok: false, error: { kind: 'rejected' } });
   expect(responseMergeView(q.id)).toMatchObject({ draft: { text: TYPED }, fields: { priority: 'log' } });
-  const used = await keepResponseVersion(store, dealId, q.id, 'merged', { merged: TYPED, fields, seen: LOG_DATE });
+  const used = await keepResponseVersion(store, dealId, q.id, 'merged', { merged: TYPED, fields, seen });
   if (!used.ok) throw new Error(used.error.message);
   expect(store.get().questions[q.id])
     .toMatchObject({ response: TYPED, priority: 'High', provenance: { origin: 'human' } });
@@ -259,9 +261,9 @@ const CONFLICTS = Array.from({ length: 111 }, (_, index) => index * 2);   // wit
 const RESOLVED_AT = '2026-11-21T09:30:00.000Z';
 
 /** Another PC resolves a question by taking the log's version. */
-async function resolveElsewhere(repo: RecoveryApp['repo'], question: Question, response: string) {
+async function resolveElsewhere(repo: RecoveryApp['repo'], question: Question, response: string, seen: string) {
   const coworker = { ...ELSEWHERE, at: RESOLVED_AT };
-  const pick = { of: LOG_DATE, sent: { response, ...(response === LOG_RESPONSE ? { priority: 'High' } : {}) } };
+  const pick = { of: seen, sent: { response, ...(response === LOG_RESPONSE ? { priority: 'High' } : {}) } };
   const priority = response === LOG_RESPONSE ? 'High' : question.priority;
   repo.peer.change('question', question.id, {
     ...question, response, priority, logPick: pick, updatedAt: coworker.at,
@@ -270,14 +272,14 @@ async function resolveElsewhere(repo: RecoveryApp['repo'], question: Question, r
 }
 
 it('keeps a hand-edited merge in the response box when another PC resolves its question (#939)', async () => {
-  const { store, repo, q, question } = await mergeFixture(CONFLICTS);
+  const { store, repo, q, question, seen } = await mergeFixture(CONFLICTS);
   const stop = keepResolvedMerges(store, handFieldText);
   try {
     selectResponseMerge(store, q, LOG_RESPONSE);
     await vi.waitFor(() => expect(responseMergeView(q.id).draft?.text).toBe(MERGED));
     editResponseMerge(q.id, TYPED);
     for (const index of CONFLICTS.slice(0, 40)) editResponseMerge(question(index).id, `Typed for ${index}`);
-    await resolveElsewhere(repo, q, LOG_RESPONSE);
+    await resolveElsewhere(repo, q, LOG_RESPONSE, seen);
     await vi.waitFor(() => expect(store.get().questions[q.id].response).toBe(LOG_RESPONSE));
 
     const resolved = store.get().questions[q.id];
@@ -298,13 +300,13 @@ it('keeps a hand-edited merge in the response box when another PC resolves its q
 });
 
 it('keeps unsaved response text first and adds the merge after it when resolved elsewhere', async () => {
-  const { store, repo, q } = await mergeFixture();
+  const { store, repo, q, seen } = await mergeFixture();
   const stop = keepResolvedMerges(store, handFieldText);
   try {
     const unsaved = { text: 'Seller counsel confirmed the permit list.', base: APP_RESPONSE, rev: q.rev };
     unsavedFields.set(`${q.id}:response`, unsaved);
     editResponseMerge(q.id, TYPED);
-    await resolveElsewhere(repo, q, APP_RESPONSE);
+    await resolveElsewhere(repo, q, APP_RESPONSE, seen);
     await vi.waitFor(() => expect(hasLogVersion(store.get(), store.get().questions[q.id])).toBe(false));
     expect(unsavedFields.get(`${q.id}:response`))
       .toEqual({ text: `${unsaved.text}\n\n${TYPED}`, base: APP_RESPONSE, rev: -1 });
@@ -315,15 +317,15 @@ it('keeps unsaved response text first and adds the merge after it when resolved 
 });
 
 it('clears an untouched AI merge and a merge matching the response when resolved elsewhere', async () => {
-  const { store, repo, q, question } = await mergeFixture([12]);
+  const { store, repo, q, question, seen } = await mergeFixture([12]);
   const other = question(12);
   const stop = keepResolvedMerges(store, handFieldText);
   try {
     selectResponseMerge(store, q, LOG_RESPONSE);
     await vi.waitFor(() => expect(responseMergeView(q.id).draft?.text).toBe(MERGED));
     editResponseMerge(other.id, LOG_RESPONSE);
-    await resolveElsewhere(repo, q, LOG_RESPONSE);
-    await resolveElsewhere(repo, other, LOG_RESPONSE);
+    await resolveElsewhere(repo, q, LOG_RESPONSE, seen);
+    await resolveElsewhere(repo, other, LOG_RESPONSE, seen);
     await vi.waitFor(() => expect(responseMergeView(other.id).hasDraft).toBe(false));
     expect(responseMergeView(q.id).hasDraft).toBe(false);
     expect(unsavedFields.size).toBe(0);
@@ -333,21 +335,21 @@ it('clears an untouched AI merge and a merge matching the response when resolved
 });
 
 it('drops a typed merge when this PC keeps another version, and keeps it when that choice is refused', async () => {
-  const { store, repo, dealId, q, question } = await mergeFixture([12]);
+  const { store, repo, dealId, q, question, seen } = await mergeFixture([12]);
   const stop = keepResolvedMerges(store, handFieldText);
   try {
     editResponseMerge(q.id, TYPED);
-    const kept = await keepResponseVersion(store, dealId, q.id, 'app', { merged: TYPED, fields: {}, seen: LOG_DATE });
+    const kept = await keepResponseVersion(store, dealId, q.id, 'app', { merged: TYPED, fields: {}, seen });
     expect(kept).toMatchObject({ ok: true });
     expect(responseMergeView(q.id).hasDraft).toBe(false);
     expect(unsavedFields.size).toBe(0);
 
     const other = question(12);
     editResponseMerge(other.id, TYPED);
-    await resolveElsewhere(repo, other, `${LOG_RESPONSE} (12)`);
+    await resolveElsewhere(repo, other, `${LOG_RESPONSE} (12)`, seen);
     await vi.waitFor(() => expect(unsavedFields.has(`${other.id}:response`)).toBe(true));
     const refused = await keepResponseVersion(store, dealId, other.id, 'merged', {
-      merged: TYPED, fields: {}, seen: LOG_DATE,
+      merged: TYPED, fields: {}, seen,
     });
     expect(refused.ok).toBe(false);
     expect(unsavedFields.get(`${other.id}:response`)?.text).toBe(TYPED);
@@ -396,7 +398,7 @@ it('has no editor name, and does not reject, when the audit read rejects', async
 });
 
 it('hands off newer merged text and retains newer sides when Keep finishes during close', async () => {
-  const { store, dealId, q } = await mergeFixture();
+  const { store, dealId, q, seen } = await mergeFixture();
   expect(await store.dispatch(EditQuestionField, {
     dealId, questionId: q.id, field: 'priority', value: 'Low',
   })).toMatchObject({ ok: true });
@@ -415,7 +417,7 @@ it('hands off newer merged text and retains newer sides when Keep finishes durin
   try {
     editResponseMerge(q.id, MERGED);
     const fields = setResponseMergeSide(q.id, {}, 'priority', 'log');
-    const kept = keepResponseVersion(store, dealId, q.id, 'merged', { merged: MERGED, fields, seen: LOG_DATE });
+    const kept = keepResponseVersion(store, dealId, q.id, 'merged', { merged: MERGED, fields, seen });
     await visible;
     const catalog = windowCatalog(store);
     await expect(catalog.dispatch({

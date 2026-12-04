@@ -4,14 +4,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
+import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActions';
 import { StoreContext } from '../../src/ui/hooks';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImports';
 import { readImportBytes } from '../../src/app/transfer';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
-import { recoveryApp, recoveryDeal } from '../app/recoveryKit';
+import { holdRecoveryWrite, recoveryApp, recoveryDeal } from '../app/recoveryKit';
 
 const EXISTING = 2000;
 const REPEATED = 50;
@@ -24,9 +23,11 @@ const rowFor = (n: number) => ({
 });
 
 /** The first 50 questions again, then 20 new ones. */
-const csv = () => [
+const repeatedText = (index: number, suggestMatch: boolean) =>
+  textOf(index + 1) + (suggestMatch && index === 0 ? '?' : '');
+const csv = (suggestMatch: boolean) => [
   'Question,Submitted by',
-  ...Array.from({ length: REPEATED }, (_, i) => `${textOf(i + 1)},Counsel`),
+  ...Array.from({ length: REPEATED }, (_, i) => `${repeatedText(i, suggestMatch)},Counsel`),
   ...Array.from({ length: NEW }, (_, i) => `${textOf(EXISTING + i + 1)},Counsel`),
 ].join('\n');
 
@@ -45,13 +46,14 @@ afterEach(() => {
 });
 
 /** The import dialog on a deal of 2,000 questions, with the file above ready to import. */
-async function dialog() {
+async function dialog(suggestMatch = false) {
   const app = recoveryApp();
   const dealId = await recoveryDeal(app);
   await keptImportsReady;
   const rows = Array.from({ length: EXISTING }, (_, i) => rowFor(i + 1));
   expect((await app.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
-  const read = await readImportBytes(app.store, 'Q&A.csv', Uint8Array.from(new TextEncoder().encode(csv())));
+  const bytes = Uint8Array.from(new TextEncoder().encode(csv(suggestMatch)));
+  const read = await readImportBytes(app.store, 'Q&A.csv', bytes);
   if (!read.ok) throw new Error(read.error.message);
   const choices = {
     mapping: read.value.mapping, path: null, answered: false, makeLog: false, touched: true,
@@ -60,9 +62,10 @@ async function dialog() {
   const screen = document.createElement('div');
   document.body.append(screen);
   screens.push(screen);
-  await act(() => render(
-    <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-  ));
+  await act(() => {
+    app.store.ui({ dialog: { kind: 'importQa', dealId } });
+    render(<StoreContext.Provider value={app.store}><SelectedQaImport /></StoreContext.Provider>, screen);
+  });
   await vi.waitFor(() => expect(screen.querySelector('#im-go')).not.toBeNull());
   return { app, dealId, screen, get: <T extends Element>(id: string) => screen.querySelector<T>(id)! };
 }
@@ -83,5 +86,20 @@ describe('an import of rows the deal already has', () => {
     expect(after).toHaveLength(EXISTING + NEW);
     expect(after.slice(0, EXISTING)).toEqual(before);
     expect(after.at(-1)).toMatchObject({ n: EXISTING + NEW, text: textOf(EXISTING + NEW) });
+  });
+
+  it('locks suggested matches while the import writes', async () => {
+    const { app, dealId, get } = await dialog(true);
+    const accept = () => get<HTMLButtonElement>('#im-suggest [data-accept]');
+    expect(accept().disabled).toBe(false);
+    const write = holdRecoveryWrite(app, (tx) => tx.writes.some(({ kind }) => kind === 'question'));
+    await act(() => get<HTMLButtonElement>('#im-go').click());
+    await write.entered;
+    try {
+      expect(accept().disabled).toBe(true);
+    } finally {
+      await act(() => write.release());
+    }
+    await vi.waitFor(() => expect(dealQuestions(app.store.get(), dealId)).toHaveLength(EXISTING + NEW + 1));
   });
 });

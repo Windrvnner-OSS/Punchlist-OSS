@@ -33,7 +33,7 @@ it.each([false, true])('persists a late New deal folder before the keeper delay 
   let reading!: Promise<unknown>;
   act(() => { reading = readDealFolder(store, kept.draft, nd, path); });
   act(() => {
-    kept.keepNow();
+    kept.keepNow(nd, path);
     render(null, host);
   });
   if (closing) await store.quiesce();

@@ -1,4 +1,5 @@
 import { KeepQaLog, RecordQaLogExport } from '../../src/app/commands/qaLogs';
+import { qaLogVersion } from '../../src/app/qaLogVersion';
 import type { Store } from '../../src/app/store';
 import { suggestMapping } from '../../src/domain/importExport';
 import { resultValue } from '../../src/domain/result';
@@ -15,5 +16,6 @@ export async function keepResponseLog(store: Store, dealId: string, questionId: 
     dealId, name: 'QA', last: { archive: 'Archive.csv', at: logMarker, by: 'Deal team', sent: {},
       kept: { [questionId]: { response: 'Log text' } } },
   }));
-  return { dealId, questionId, seen: logMarker, rev: store.get().questions[questionId].rev };
+  const seen = qaLogVersion(store.get().deals[dealId].qaLogs[0].last) ?? null;
+  return { dealId, questionId, seen, rev: store.get().questions[questionId].rev };
 }

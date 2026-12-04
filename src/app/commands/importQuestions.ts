@@ -19,6 +19,7 @@ import { numbering } from './questions';
 import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
 import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
@@ -102,10 +103,23 @@ const revertOf = (
 
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
+/**
+ * A question in two versions cannot be edited until a person chooses one, and a response also writes the question's
+ * linked finding, so an import leaves such a row as it is and the preview lists it as waiting on the conflict.
+ * The rest of the file is imported (#1739).
+ */
+function waitsOnConflict(state: State, existing: Question, row: ImportRow): boolean {
+  if (conflictFor(state, existing.id)) return true;
+  const finding = existing.linkedFinding;
+  return !!finding && row.response.trim() !== '' && !!conflictFor(state, finding);
+}
+
 export interface ImportPlan extends Plan {
   /** Preview metadata lives only on the in-memory plan (#1771). */
   rowIds: Map<number, string>;
   matches: Map<number, string>;
+  /** The rows whose question is waiting on a conflict, by row index (#1739) */
+  waiting: Set<number>;
 }
 
 /**
@@ -168,9 +182,15 @@ export const ImportQuestions = define({
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
     const rowIds = new Map<number, string>();
+    const waiting = new Set<number>();
     for (const [idx, row] of input.rows.entries()) {
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
       const id = matchOf.get(idx); let existing = id ? work.get(id) : undefined;
+      if (id && existing && waitsOnConflict(state, existing, row)) {    // #1739: it stays as it is until chosen
+        rowIds.set(idx, id);
+        waiting.add(idx);
+        continue;
+      }
       if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
         const was = gone.get(id)!;
         const n = numbers.has(was.n) ? ++maxN : was.n;
@@ -252,7 +272,7 @@ export const ImportQuestions = define({
     for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
-    const preview = { rowIds, matches: matchOf };
+    const preview = { rowIds, matches: matchOf, waiting };
     if (!upserts.length) {
       return ok({ ...preview, upserts, audit: [], message: 'Nothing in the file differs from the log' });
     }
@@ -370,14 +390,20 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
 export const UndoLastImport = define({
   name: 'UndoLastImport',
   description: 'Take back a deal\'s last import, leaving alone any question changed since',
-  // The window asks first: the Undo the last import dialog (src/ui/qa.tsx, mounted in src/ui/app.tsx)
+  // #1739: The window supplies the import identity from the confirmation receipt.
   confirms: true,
-  input: z.object({ dealId: DealId }),
+  input: z.object({
+    dealId: DealId,
+    importId: z.string().optional().describe('The import the caller reviewed, refused if it is no longer the last'),
+  }),
   targets: (s, i) => lastImport(s, i.dealId)?.targets ?? [],
   plan(state, input, ctx) {
     const w = undoLastImportPlan(state, input.dealId);
     if (!w.ok) return w;
     const { op, keep, named, removed } = w.value;
+    if (input.importId !== undefined && op.id !== input.importId) {
+      return fail(rejected('The last import changed. Review it again'));
+    }
     // the notice is one line: the count leads, then the numbers, and what does not fit shows on hover
     const kept = named.length ? `, except ${named.length} changed since: ${named.slice(0, NAMED).map((n) => `Q${n}`).join(', ')}${named.length > NAMED ? ` and ${named.length - NAMED} more` : ''}` : '';
     const r = RevertImport.plan(state, keep, ctx);

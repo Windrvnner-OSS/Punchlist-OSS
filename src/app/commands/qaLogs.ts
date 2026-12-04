@@ -86,7 +86,7 @@ export const RecordQaLogExport = define({
   input: z.object({
     dealId: DealId,
     name: z.string().min(1).describe('The name of the log'),
-    last: QaLog.shape.last.unwrap().describe('What the update wrote to the log\'s file'),
+    last: QaLog.shape.last.unwrap().omit({ version: true }).describe('What the update wrote to the log\'s file'),
     dealRev: z.number().int().optional()
       .describe('The deal revision when the linked Q&A log was checked for this write'),
     source: z.object({
@@ -99,7 +99,8 @@ export const RecordQaLogExport = define({
   plan(state, input, ctx) {
     const deal = state.deals[input.dealId];
     if (!deal) return fail(notFound('Deal not found', input.dealId));
-    const logs = deal.qaLogs.map((log) => (log.name === input.name ? { ...log, last: input.last } : log));
+    const last = { ...input.last, version: ctx.opId };
+    const logs = deal.qaLogs.map((log) => log.name === input.name ? { ...log, last } : log);
     const expectedRev = input.source?.dealRev ?? input.dealRev ?? deal.rev;
     // #1739: A queued export must still be updating the association it read.
     if (input.dealRev !== undefined
@@ -149,7 +150,7 @@ export const ChooseQaVersion = define({
   input: z.object({
     dealId: DealId,
     questionId: QuestionId,
-    /** the update the choice answers: its `last.at` */
+    /** the update the choice answers: its version identity */
     of: z.string().describe('The update of the log that the choice answers'),
     set: z.record(z.string(), z.string())
       .describe('By field, the values the app takes; empty to keep the app\'s version'),
@@ -162,7 +163,9 @@ export const ChooseQaVersion = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; const log = d?.qaLogs[0]; if (!d || !log?.last) return fail(notFound('This deal has no Q&A log yet', input.dealId));
     // a choice made against an update that another has replaced since is about cells the person no longer sees
-    if (log.last.at !== input.of) return fail(rejected('The Q&A log was updated since. Open the question again'));
+    if (log.last.version !== input.of) {
+      return fail(rejected('The Q&A log was updated since. Open the question again'));
+    }
     const q = state.questions[input.questionId]; if (!q || q.dealId !== d.id) return fail(notFound('Question not found', input.questionId));
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     const r = applyVersion(q, input.set, ctx, linked, input.origin);
@@ -202,7 +205,9 @@ export const RestoreQaVersion = define({
   plan(state, input, ctx) {
     const q = state.questions[input.questionId]; if (!q || q.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
     // once an update has written the choice into the file, putting the question back would not bring the two versions back
-    if (state.deals[input.dealId]?.qaLogs[0]?.last?.at !== input.of) return fail(rejected('The Q&A log was updated since, with this choice in it. Change the question instead'));
+    if (state.deals[input.dealId]?.qaLogs[0]?.last?.version !== input.of) {
+      return fail(rejected('The Q&A log was updated since, with this choice in it. Change the question instead'));
+    }
     const upserts: any[] = [{ kind: 'question', record: { ...input.snapshot, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }];
     const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
     if (input.finding && linked) upserts.push({ kind: 'finding', record: { ...input.finding, rev: linked.rev, updatedAt: ctx.at }, expectedRev: linked.rev });

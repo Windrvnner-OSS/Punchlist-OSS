@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { closeSettledOutcome } from '../../src/app/windowCloseSettledView';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { ok, resultValue } from '../../src/domain/result';
@@ -34,12 +35,11 @@ test('closes only selected settled questions with one prewrite refresh and Undo'
     for (const [questionIds, base, suffix] of [
       [[all[0]], undefined, all[0]], [[all[0]], 'bulk', dealId], [all, 'bulk', dealId],
     ] as const) {
+      const request = base
+        ? await reviewClose(store, dealId, [...questionIds])
+        : { name: 'CloseThisQuestion' as const, input: { dealId, questionId: questionIds[0] } };
       refresh.mockClear();
       const before = store.get().questions;
-      const request = {
-        name: 'CloseSettledQuestions' as const, input: { dealId, questionIds: [...questionIds] },
-        ...(base ? { base } : {}),
-      };
       const result = resultValue(await catalog.dispatch(request));
       if (result.kind !== 'command') throw new Error('Expected a close write');
       expect(refresh).toHaveBeenCalledTimes(1);
@@ -55,12 +55,20 @@ test('closes only selected settled questions with one prewrite refresh and Undo'
   }, async (options) => { ({ dealId } = await seedCatalogPortfolio(options)); });
 }, processTimeout);
 
+async function reviewClose(store: import('../../src/app/store').Store, dealId: string, questionIds: string[]) {
+  store.ui({ dialog: { kind: 'closeSettled', dealId } });
+  const review = resultValue(await windowCatalog(store).dispatch({ name: 'ReviewCloseSettled', input: { dealId } }));
+  if (review.kind !== 'closeSettledReview') throw new Error('Expected a Close Settled review');
+  return { name: 'SubmitCloseSettled' as const, input: { receipt: review.receipt, questionIds } };
+}
+
 async function refuseDeferredCloses(
   store: import('../../src/app/store').Store, dealId: string, questionIds: string[], rows: ChecklistRow[],
 ) {
   const catalog = windowCatalog(store);
-  const request = { name: 'CloseSettledQuestions' as const, input: { dealId, questionIds }, base: 'bulk' as const };
   for (const retire of [false, true]) {
+    store.services.ai.checklist = async () => ok(rows);
+    const request = await reviewClose(store, dealId, questionIds);
     const entered = gate<void>();
     const release = gate<void>();
     store.services.ai.checklist = async () => {
@@ -73,9 +81,7 @@ async function refuseDeferredCloses(
     await entered.promise;
     if (retire) retireWindowCatalog(store);
     release.resolve();
-    expect(resultValue(await close)).toMatchObject({
-      kind: 'closeSettledRefused', outcome: retire ? { kind: 'failed' } : { kind: 'changed', count: 1 },
-    });
+    expect(closeSettledOutcome(await close)).toMatchObject(retire ? { kind: 'failed' } : { kind: 'changed', count: 1 });
     expect(store.get().questions).toEqual(before);
   }
 }

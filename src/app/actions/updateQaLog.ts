@@ -9,7 +9,7 @@ import { updateQaLog, type QaLogUpdateOutcome } from '../qaLog';
 export type UpdateQaLogData = QaLogUpdateOutcome extends infer Outcome
   ? Outcome extends unknown ? Omit<Outcome, 'retry'> : never : never;
 
-function withoutRetry(outcome: QaLogUpdateOutcome): UpdateQaLogData {
+export function withoutRetry(outcome: QaLogUpdateOutcome): UpdateQaLogData {
   if (!('retry' in outcome)) return outcome;
   const { retry: _retry, ...data } = outcome;
   return data;

@@ -1,24 +1,102 @@
 import { z } from 'zod';
-import { ok } from '../domain/result';
-import { closeDisposition, closeSettledInput, writeSettledQuestions } from './commands/closeSettled';
-import type { Store } from './store';
+import { DealId, QuestionId } from '../domain/model';
+import { samePerson } from '../domain/names';
+import { fail, notFound, ok } from '../domain/result';
+import { commandBusy } from './actionKeys';
+import { clearSettledPicks } from './closeSettledPicks';
+import { commandParseFailure } from './command';
+import { writeSettledQuestions } from './commands/closeSettled';
 import { windowWriteAdmission } from './windowWriteAdmission';
+import type { CatalogRequest } from './dispatchCatalog';
+import type { Store } from './store';
 
-export const windowCloseSettled = z.strictObject({
-  name: z.literal('CloseSettledQuestions'),
-  input: closeSettledInput.strict(),
-  base: z.literal('bulk').optional(),
-});
+const closeRequest = z.discriminatedUnion('name', [
+  z.strictObject({ name: z.literal('ReviewCloseSettled'), input: z.strictObject({ dealId: DealId }) }),
+  z.strictObject({
+    name: z.literal('SubmitCloseSettled'),
+    input: z.strictObject({
+      receipt: z.uuid(),
+      questionIds: z.array(QuestionId).min(1).refine((ids) => new Set(ids).size === ids.length),
+    }),
+  }),
+  z.strictObject({
+    name: z.literal('CloseThisQuestion'), input: z.strictObject({ dealId: DealId, questionId: QuestionId }),
+  }),
+]);
 
-export type WindowCloseRefusal = { kind: 'closeSettledRefused'; outcome: ReturnType<typeof closeDisposition> };
+export type WindowCloseSettledRequest = z.infer<typeof closeRequest>;
+export type CloseSettledReview = { kind: 'closeSettledReview'; receipt: string };
 
-export async function dispatchWindowCloseSettled(
-  store: Store, { input, base }: z.output<typeof windowCloseSettled>, live: () => boolean,
+const unavailable = () => fail(notFound('The Close Settled review is no longer available'));
+
+function runClose(
+  store: Store, dealId: string, questionIds: string[], key: string, current: () => boolean,
 ) {
-  const admit = windowWriteAdmission(store, live);
-  const { dealId, questionIds } = input;
-  const scope = base === 'bulk' || questionIds.length !== 1 ? dealId : questionIds[0];
-  const result = await writeSettledQuestions(store, input, 'close-settled-' + scope, admit);
-  return result.ok ? ok({ kind: 'command' as const, ...result.value })
-    : ok<WindowCloseRefusal>({ kind: 'closeSettledRefused', outcome: closeDisposition(result.error) });
+  const admit = windowWriteAdmission(store, current);
+  return writeSettledQuestions(store, { dealId, questionIds }, 'close-settled-' + key, admit);
+}
+
+type Review = { receipt: string; dealId: string; current: () => boolean; submitting: boolean };
+
+function beginReview(store: Store, dealId: string, live: () => boolean): Review | undefined {
+  const { user, ui: { dialog } } = store.get();
+  if (dialog?.kind !== 'closeSettled' || dialog.dealId !== dealId || !live()) return;
+  const current = () => live() && samePerson(store.get().user?.name, user?.name)
+    && store.get().ui.dialog === dialog;
+  return { dealId, receipt: crypto.randomUUID(), current, submitting: false };
+}
+
+async function closeOne(store: Store, dealId: string, questionId: string, live: () => boolean) {
+  const result = await runClose(store, dealId, [questionId], questionId, live);
+  return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+}
+
+// #1739: The checklist review belongs to its window, deal, and signed-in user.
+export function windowCloseSettled(store: Store, live: () => boolean) {
+  let review: Review | undefined;
+
+  async function open(dealId: string) {
+    if (!store.get().deals[dealId]) return unavailable();
+    const opened = beginReview(store, dealId, live);
+    if (!opened) return unavailable();
+    if (review?.current() && review.submitting) return commandBusy();
+    review = opened;
+    await store.refreshChecklist(dealId);
+    if (review !== opened || !opened.current()) return unavailable();
+    return ok<CloseSettledReview>({ kind: 'closeSettledReview', receipt: opened.receipt });
+  }
+
+  async function submit(receipt: string, questionIds: string[]) {
+    const active = review;
+    if (!active || active.receipt !== receipt || !active.current()) return unavailable();
+    if (active.submitting) return commandBusy();
+    const current = () => review === active && active.current();
+    active.submitting = true;
+    try {
+      const result = await runClose(store, active.dealId, questionIds, active.dealId, current);
+      if (!result.ok) return result;
+      if (current()) {
+        clearSettledPicks(store, active.dealId);
+        store.ui({ dialog: null });
+      }
+      if (review === active) review = undefined;
+      return ok({ kind: 'command' as const, ...result.value });
+    } finally {
+      active.submitting = false;
+    }
+  }
+
+  function dispatch(request: WindowCloseSettledRequest) {
+    switch (request.name) {
+      case 'ReviewCloseSettled': return open(request.input.dealId);
+      case 'SubmitCloseSettled': return submit(request.input.receipt, request.input.questionIds);
+      case 'CloseThisQuestion': return closeOne(store, request.input.dealId, request.input.questionId, live);
+    }
+  }
+
+  return (request: CatalogRequest) => {
+    if (!closeRequest.options.some((schema) => schema.shape.name.value === request.name)) return;
+    const parsed = closeRequest.safeParse(request);
+    return parsed.success ? dispatch(parsed.data) : Promise.resolve(commandParseFailure(parsed.error));
+  };
 }

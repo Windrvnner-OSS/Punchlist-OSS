@@ -250,7 +250,7 @@ export class Store {
 
   /** the timers and the clock screens use (#1407) */
   private readonly time: Time;
-  private readonly lifetime: StoreLifetime;
+  readonly lifetime: StoreLifetime;
   readonly after = (ms: number, fn: () => unknown, unref?: boolean) =>
     this.lifetime.after(ms, fn, unref);
   readonly repeat = (ms: number, fn: () => unknown) => this.lifetime.repeat(ms, fn);

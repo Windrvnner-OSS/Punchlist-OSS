@@ -9,6 +9,7 @@ import { hostedInput } from './catalog';
 import { commandParseFailure, type Command } from './command';
 import { AddDealItems, SetItemsOff, Wanted } from './commands/checklist';
 import { ResolveConflict } from './commands/conflicts';
+import { DiscardDraft } from './commands/drafts';
 import { CreateDeal, createDealInput, DealEditInput, EditDeal, RemoveFolder } from './commands/deals';
 import { AttachDocumentToFinding, CreateFinding, DeleteFinding, EditFinding, Reassess, RestoreFinding, ReviewFinding,
   SetFindingStatus } from './commands/findings';
@@ -26,7 +27,6 @@ import { reassess } from './findings';
 import type { State } from './state';
 import type { ExecuteOptions, Store } from './store';
 import { dispatchWindowMerge, windowMergeRequest } from './windowResponseMerge';
-import { dispatchWindowCloseSettled, windowCloseSettled } from './windowCloseSettled';
 import { dispatchWindowDraftAcceptance, windowAcceptDraft } from './windowDraftAcceptance';
 import { dispatchWindowDraftRequest, windowDraftStart } from './windowQuestionActions';
 import { windowWriteAdmission } from './windowWriteAdmission';
@@ -102,12 +102,12 @@ export const windowRecordRequest = z.union([
   windowAnswerWrite,
   windowDraftStart,
   windowAcceptDraft,
-  windowCloseSettled,
   windowMergeRequest,
   fieldEntry('EditQuestionField', strictInput(EditQuestionField)),
   fieldEntry('SetResponse', strictInput(SetResponse)),
   entry('SetQuestionStatus', strictInput(SetQuestionStatus)),
   entry('RenumberQuestion', strictInput(RenumberQuestion)),
+  entry('DiscardDraft', strictInput(DiscardDraft)),
   entry('DeleteQuestion', strictInput(DeleteQuestion)),
   entry('RestoreQuestion', strictInput(RestoreQuestion)),
   entry('CreateFinding', z.union([findingCreate, cardFinding])),
@@ -200,7 +200,6 @@ async function editDeal(store: Store, request: EditRequest, confirmations: Confi
 function dispatchDiligenceRecord(store: Store, request: ParsedRequest, live: () => boolean) {
   if (request.name === 'RequestQuestionDraft') return dispatchWindowDraftRequest(store, request.input, live);
   if (request.name === 'AcceptDraft') return dispatchWindowDraftAcceptance(store, request, live);
-  if (request.name === 'CloseSettledQuestions') return dispatchWindowCloseSettled(store, request, live);
   if (request.name === 'SelectResponseMerge') return dispatchWindowMerge(store, request.input, live);
 }
 
@@ -255,6 +254,8 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
       return run(SetQuestionStatus, input);
     case 'RenumberQuestion':
       return run(RenumberQuestion, input, { idempotencyKey: `renumber-${input.questionId}` });
+    case 'DiscardDraft':
+      return run(DiscardDraft, input, { idempotencyKey: `discard-${input.questionId}` });
     case 'RestoreQuestion':
       return run(RestoreQuestion, input, restoreOptions(input.questionId, input.copy));
     case 'AddDealItems':

@@ -39,7 +39,10 @@ afterEach(() => {
 });
 
 /** A deal with 2,000 questions whose checklist cannot be read, and the screen mounted over it. */
-async function unreadableDeal(screen: (dealId: string) => preact.ComponentChild, read?: { checklist: 'works' }) {
+async function unreadableDeal(
+  screen: (dealId: string, store: ReturnType<typeof make>['store']) => preact.ComponentChild,
+  read?: { checklist: 'works' },
+) {
   const checklist = async () => fail({ kind: 'failed', message: GONE });
   const made = make(read ? {} : { ai: { checklist } });
   const dealId = await largeDeal(made);
@@ -47,7 +50,7 @@ async function unreadableDeal(screen: (dealId: string) => preact.ComponentChild,
   const host = document.createElement('div');
   document.body.append(host);
   screens.push(host);
-  const shown = <StoreContext.Provider value={made.store as never}>{screen(dealId)}</StoreContext.Provider>;
+  const shown = <StoreContext.Provider value={made.store as never}>{screen(dealId, made.store)}</StoreContext.Provider>;
   await act(() => render(shown, host));
   await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
   return host;
@@ -61,7 +64,11 @@ describe('a checklist that could not be read', () => {
   });
 
   it('is shown in Close settled with its text and Retry', async () => {
-    const host = await unreadableDeal((dealId) => <CloseSettledDialog dealId={dealId} />);
+    // #1739: The review belongs to the open Close Settled dialog.
+    const host = await unreadableDeal((dealId, store) => {
+      store.ui({ dialog: { kind: 'closeSettled', dealId } });
+      return <CloseSettledDialog dealId={dealId} />;
+    });
     expect(host.querySelector('#cs-failed')?.textContent).toBe(`${GONE} Retry`);
     expect(host.querySelector('#cs-retry')).not.toBeNull();
   });

@@ -7,7 +7,7 @@
  */
 import type { Plan } from './command';
 import type { Store } from './store';
-import { windowCatalog, type WindowCatalog } from './windowCatalog';
+import type { WindowCatalog } from './windowCatalog';
 import type { State } from './state';
 import { showReopenedQaImport } from './qaImport';
 import { keepNoticeAfter } from './noticeIntents';
@@ -50,9 +50,6 @@ export function replaceNoticeDealNames(
   }
   return text;
 }
-
-/** Undo refusals that can clear, so the notice comes back with its Undo to try again. */
-const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
 
 /**
@@ -106,7 +103,7 @@ export function noticeActions(store: Store, catalog: WindowCatalog) {
 
 /** A notice's Undo, pressed or reached with Ctrl Z. */
 export async function undoFromNotice(
-  store: Store, notice: UndoNotice, catalog: WindowCatalog = windowCatalog(store),
+  store: Store, notice: UndoNotice, catalog: WindowCatalog,
 ): Promise<void> {
   // #1739: Hide the notice before the panel that Undo changes takes focus.
   void catalog.dispatch({ name: 'DismissNotice', input: { noticeId: notice.id } });
@@ -114,7 +111,7 @@ export async function undoFromNotice(
   if (!opId) return;   // only a notice with an Undo comes here; its callers check
   if (keepUntilSignedIn(store, notice.text, notice.glyph, notice.action, notice)) return;
   const result = await catalog.dispatch({ name: 'Undo', input: { opId } });
-  if (!result.ok && CAN_CLEAR.has(result.error.kind)) {
+  if (!result.ok && (result.error.kind === 'storageFull' || result.error.kind === 'unreachable')) {
     store.toast(notice.text, notice.glyph, notice.action, false, undefined, notice.cut, notice.dealIds);
   }
 }

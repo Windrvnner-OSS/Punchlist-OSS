@@ -127,6 +127,24 @@ it('stops before the model call when a file selection changes during attachment'
   expect(read).not.toHaveBeenCalled();
 });
 
+it('leaves a joined finding that has two versions as it is and imports the other points (#1739)', async () => {
+  const { store, dealId, byTitle } = await seedDeal();
+  const conflicted = byTitle.get(POINTS[0].title)!;
+  const other = byTitle.get(POINTS[1].title)!;
+  const state = { ...store.get(), conflicts: { ...store.get().conflicts, [conflicted]: {} as never } };
+  const points = [{ ...POINTS[0], join: conflicted }, { ...POINTS[1], join: other }];
+  const plan = ImportIssuesList.plan(
+    state, { dealId, doc: DOC.docId, list: DOC.doc, points }, store.planContext('preview'),
+  );
+  if (!plan.ok) throw new Error(plan.error.message);
+  expect(plan.value.upserts.map(({ record }) => record.id)).toEqual([other]);
+  expect(plan.value.message).toContain('1 point waits on a finding in two versions');
+  const only = ImportIssuesList.plan(
+    state, { dealId, doc: DOC.docId, list: DOC.doc, points: points.slice(0, 1) }, store.planContext('preview'),
+  );
+  expect(only.ok && only.value.message).toBe('1 point waits on a finding in two versions');
+});
+
 it('keeps an attached name with surrounding spaces as given, and the import agrees with the preview', async () => {
   const { store, dealId, byTitle } = await seedDeal();
   const prior = byTitle.get(POINTS[8].title)!;

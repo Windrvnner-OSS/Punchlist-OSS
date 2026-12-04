@@ -30,7 +30,7 @@ function refusal(closeBlocked: CloseBlocked) {
   return fail(error);
 }
 
-const isCloseRefusal = (error: Failure): error is CloseRefusal =>
+export const isCloseRefusal = (error: Failure): error is CloseRefusal =>
   error.kind === 'rejected' && 'closeBlocked' in error;
 
 const refresh = (store: Pick<Store, 'refreshChecklist'>, { dealId }: { dealId: string }) =>
@@ -68,10 +68,3 @@ export function closeDisposition(error: Failure): Exclude<CloseOutcome, { kind: 
   return isCloseRefusal(error) ? error.closeBlocked : { kind: 'failed', message: error.message };
 }
 
-/** Let each control show its own wording for a checklist refusal. */
-export async function closeSettledQuestions(
-  store: Store, dealId: string, questionIds: string[], idempotencyKey: string,
-): Promise<CloseOutcome> {
-  const result = await writeSettledQuestions(store, { dealId, questionIds }, idempotencyKey);
-  return result.ok ? { kind: 'closed' } : closeDisposition(result.error);
-}

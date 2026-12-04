@@ -221,7 +221,24 @@ for (const size of SIZES) { // #2: questions whose item the checklist has settle
   // a stray close loses no uncheck: opened again, the same question is still unchecked (lost work first)
   await page.keyboard.press('Escape'); await page.waitForSelector('.lnkdlg', { state: 'detached' }); await page.click('#qa-settled-review'); await page.waitForSelector('#cs-list .lrow');
   const kept = await page.evaluate(() => [...document.querySelectorAll('#cs-list .lrow input')].map((i) => i.checked).join());
-  await page.click('#cs-go'); await page.waitForFunction(() => !document.querySelector('.lnkdlg'));
+  await page.evaluate(() => {
+    const original = store.services.ai.checklist;
+    store.services.ai.checklist = async (...args) => {
+      await new Promise((resolve) => { window.finishCloseChecklistRead = resolve; });
+      store.services.ai.checklist = original;
+      return original(...args);
+    };
+  });
+  await page.click('#cs-go');
+  await page.waitForFunction(() => !!window.finishCloseChecklistRead);
+  const locked = await page.evaluate(() => {
+    const inputs = [...document.querySelectorAll('#cs-list .lrow input')];
+    inputs[1].click();
+    return inputs.every((input) => input.disabled) && inputs.map((input) => input.checked).join() === 'true,false';
+  });
+  say('Close Settled locks the submitted checkboxes during checklist revalidation', locked);
+  await page.evaluate(() => window.finishCloseChecklistRead());
+  await page.waitForFunction(() => !document.querySelector('.lnkdlg'));
   const after = await page.evaluate((qs) => qs.map((q) => store.get().questions[q].status), ids.qs);
   const toast = await page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.textContent).join('|'));
   // the one left open offers Close this question in its panel, named by what settled it; it closes on its own

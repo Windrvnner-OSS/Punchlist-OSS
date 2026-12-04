@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { SetResponse } from '../../src/app/commands/questions';
 import { editResponseMerge, responseMergeView } from '../../src/app/drafting';
+import { qaLogVersion } from '../../src/app/qaLogVersion';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import type { State } from '../../src/app/state';
@@ -39,8 +40,11 @@ test('portfolio Close Settled and response merge preserve unrelated records byte
     }]);
     const catalog = windowCatalog(store);
     const beforeClose = records(store.get(), selected.id);
+    store.ui({ dialog: { kind: 'closeSettled', dealId } });
+    const review = resultValue(await catalog.dispatch({ name: 'ReviewCloseSettled', input: { dealId } }));
+    if (review.kind !== 'closeSettledReview') throw new Error('Expected a Close Settled review');
     const close = resultValue(await catalog.dispatch({
-      name: 'CloseSettledQuestions', input: { dealId, questionIds: [selected.id] }, base: 'bulk',
+      name: 'SubmitCloseSettled', input: { receipt: review.receipt, questionIds: [selected.id] },
     }));
     expect(close.kind).toBe('command');
     expect(store.get().questions[selected.id].status).toBe('closed');
@@ -85,7 +89,8 @@ async function expectReuseWithFieldConflict(store: Store, shown: Awaited<ReturnT
   resultValue(await store.dispatch(RecordQaLogExport, {
     dealId, name: 'QA', last: { ...last, at, kept: { [questionId]: { priority: 'High' } } },
   }));
+  const seen = qaLogVersion(store.get().deals[dealId].qaLogs[0].last) ?? null;
   expect(resultValue(await windowCatalog(store).dispatch({
-    name: 'SelectResponseMerge', input: { ...shown, seen: at, again: false },
+    name: 'SelectResponseMerge', input: { ...shown, seen, again: false },
   }))).toEqual({ kind: 'responseMerge', outcome: 'reuse', text: 'Newer typed text', busy: false });
 }

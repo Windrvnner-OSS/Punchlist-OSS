@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { exportQaLog } from './qaLogWriteFixture';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,7 @@ import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { SetResponse } from '../../src/app/commands/questions';
 import { importKey, initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
 import { loadQaImport, submitQaImport } from '../../src/app/qaImport';
-import { exportQaLog, logOf } from '../../src/app/qaLog';
+import { logOf } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { nodeQaLogs } from '../../src/backend/qaLogs';

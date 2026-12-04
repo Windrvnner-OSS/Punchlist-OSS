@@ -144,6 +144,15 @@ export function checklistPaste(paste: string): ChecklistText | null {
 /** The lines in a paste box, as the paste step counts them: none while it holds only spaces */
 export const pastedLineCount = (paste: string) => checklistPaste(paste)?.lines.length ?? 0;
 
+// #1739: Review keeps compact reading positions while the worksheet displays physical row numbers.
+export function checklistOmissions(tied: TiedOut | null, table: ImportTable | null) {
+  return tied?.left.map((position, index) => ({
+    position,
+    line: (position === 1 ? table?.headerRow : table?.lines?.[position - 2]) ?? position,
+    text: tied.leftText[index],
+  })) ?? [];
+}
+
 export function checklistSourceLines(text: ChecklistText | null, table: ImportTable | null) {
   return text?.lines ?? (table ? tableLines(table.columns, table.rows) : null);
 }

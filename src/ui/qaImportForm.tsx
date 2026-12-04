@@ -10,66 +10,72 @@ import { showTip, hideTip } from './tip';
 import { num, plural } from './counts';
 import { titleStyle } from './titleStyle';
 import { HeadingRowField } from './headingRowField';
-import { IMPORT_FIELDS, type Mapping, type ImportField, type Prepared } from '../domain/importExport';
-import { previewFields, unreadSummary, type QaPreviewRow } from '../app/qaImport';
-import { offersSheetPicker } from '../app/listRead';
-import { logChoice } from '../app/qaLog';
+import { IMPORT_FIELDS, type Mapping, type ImportField } from '../domain/importExport';
+import type { QaPreviewRow } from '../app/qaImport';
+import type { QaImportView } from '../app/qaImportFormSession';
 import { SERVICE, AI_LABEL } from '../control';
-import type { ImportTable, ImportChange } from '../app/transfer';
+import type { ImportChange } from '../app/transfer';
 import type { Suggestion } from '../domain/qaMatch';
-import type { Store } from '../app/store';
-import type { Busy, ImportPlan, QaImportActions, QaImportState } from './qaImport';
+import type { SendQaIntent } from './qaImport';
 
-type ReadQa = QaImportState & { table: ImportTable; mapping: Mapping };
+type Table = NonNullable<QaImportView['table']>;
+type ReadQa = QaImportView & { table: Table; mapping: Mapping };
+type ImportPlan = QaImportView['plan'];
 
-export function QaImportForm({ store, dealId, qa, plan, actions }: {
-  store: Store;
-  dealId: string;
+export function QaImportForm({ qa, send, restart, setRestart }: {
   qa: ReadQa;
-  plan: ImportPlan;
-  actions: QaImportActions;
+  send: SendQaIntent;
+  restart: boolean;
+  setRestart: (value: boolean) => void;
 }) {
-  const { table, mapping, busy } = qa;
+  const { table, mapping, busy, plan } = qa;
   const importing = busy === 'importing';
-  const onMakeLog = (on: boolean) => {
-    qa.touched.current = true;
-    qa.setMakeLog(on);
-  };
+  const accept = ({ line, questionId }: Suggestion) => send({ kind: 'accept', line, questionId });
   return (
     <>
-      <FileRow table={table} importing={importing} onChange={actions.changeFile}
-        onStartOver={() => qa.setRestart(true)} />
-      {logChoice(store, dealId, qa.path) === 'new' && (
-        <MakeLogRow makeLog={qa.makeLog} importing={importing} onPick={onMakeLog} />
+      <FileRow table={table} importing={importing} onChange={() => {
+        setRestart(false);
+        send({ kind: 'change' });
+      }} onStartOver={() => setRestart(true)} />
+      {qa.offerMakeLog && (
+        <MakeLogRow makeLog={qa.makeLog} importing={importing}
+          onPick={(checked) => send({ kind: 'makeLog', checked })} />
       )}
-      <HeadingsRow importKey={qa.key} table={table} busy={busy} wantedSheet={qa.wantedSheet} actions={actions} />
+      <HeadingsRow qa={qa} send={send} />
       <ColumnsRow table={table} mapping={mapping} unapplied={qa.unapplied}
-        importing={importing} onMap={actions.pickColumn} />
-      <PreviewRow mapping={mapping} rows={plan.previewRows} />
-      {mapping.response != null && <AnsweredRow answered={qa.answered} importing={importing} onPick={qa.setAnswered} />}
+        importing={importing} onMap={(field, value) => send({ kind: 'column', field, value })} />
+      <PreviewRow mapping={mapping} rows={plan.previewRows} shown={plan.fields} />
+      {mapping.response != null && (
+        <AnsweredRow answered={qa.answered} importing={importing}
+          onPick={(checked) => send({ kind: 'answered', checked })} />
+      )}
       {!!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
       {!!plan.preview?.suggestions.length && (
-        <SuggestionsRow qa={qa} suggestions={plan.preview.suggestions} label="Could Match" id="im-suggest"
+        <SuggestionsRow disabled={importing} accept={accept} suggestions={plan.preview.suggestions}
+          label="Could Match" id="im-suggest"
           heads={['Row', 'In the file', 'Could be']} button="Accept" />
       )}
-      {qa.restart
+      {restart
         ? <LeaveFoot id="im-restart-ask" ask="Clear this import and start over?" go="Start Over"
-          keep={() => qa.setRestart(false)} leave={actions.startOver} />
-        : <ImportFoot qa={qa} plan={plan} onImport={() => void actions.run()} />}
+          keep={() => setRestart(false)} leave={() => {
+            setRestart(false);
+            send({ kind: 'startOver' });
+          }} />
+        : <ImportFoot qa={qa} plan={plan} onImport={() => send({ kind: 'submit' })} />}
     </>
   );
 }
 
 /** The file's name and size, whether the model proposed its layout, and the "change" and "start over" links */
 function FileRow({ table, importing, onChange, onStartOver }: {
-  table: ImportTable;
+  table: Table;
   importing: boolean;
   onChange: () => void;
   onStartOver: () => void;
 }) {
   return (
     <div class="srow"><div class="k">File</div><div class="imfile">
-      {table.name} · {plural(table.rows.length, 'row')}
+      {table.name} · {plural(table.rowCount, 'row')}
       {table.proposedByAi ? ` · layout proposed by ${AI_LABEL}` : ''}{' '}
       <button type="button" class="linkb" id="im-back" disabled={importing} onClick={onChange}>change</button>{' '}
       <button type="button" class="linkb" id="im-restart" disabled={importing} onClick={onStartOver}>start over</button>
@@ -92,24 +98,22 @@ function MakeLogRow({ makeLog, importing, onPick }: {
 }
 
 /** Where the table is: its sheet and heading row, which the person can change or ask the model to find */
-function HeadingsRow({ importKey, table, busy, wantedSheet, actions }: {
-  importKey: string; table: ImportTable; busy: Busy; wantedSheet?: string; actions: QaImportActions;
-}) {
+function HeadingsRow({ qa, send }: { qa: ReadQa; send: SendQaIntent }) {
+  const { table, busy, wantedSheet, heading, canAsk } = qa;
   const importing = busy === 'importing';
   const sheet = (busy === 'reading' && wantedSheet) || table.sheet;
   return (
     <div class="srow"><div class="k">Headings</div><div class="imwhere">
-      {offersSheetPicker(table) && <label><span>Sheet</span>
+      {table.offersSheet && <label><span>Sheet</span>
         <select class="field" id="im-sheet" aria-label="Sheet" value={sheet} disabled={importing}
-          onChange={(e) => void actions.reread({ sheet: chosenOf(e) })}>
+          onChange={(e) => send({ kind: 'sheet', sheet: chosenOf(e) })}>
           {table.sheets.map((sheet) => <option key={sheet} value={sheet}>{sheet}</option>)}
         </select>
       </label>}
-      <HeadingRowField id="im-header" importKey={importKey} table={table} sheet={sheet} disabled={importing}
-        onEdit={actions.cancelProposal}
-        read={(headerRow, accept) => actions.reread({ sheet, headerRow }, accept)} />
-      {actions.canAsk && (
-        <button type="button" class="linkb" id="im-ask" disabled={!!busy} onClick={() => void actions.askAi(table)}>
+      {heading && <HeadingRowField id="im-header" view={heading} disabled={importing}
+        onInput={(text) => send({ kind: 'heading', text })} />}
+      {canAsk && (
+        <button type="button" class="linkb" id="im-ask" disabled={!!busy} onClick={() => send({ kind: 'ask' })}>
           {busy === 'asking' ? `Asking ${SERVICE}` : `Ask ${SERVICE} to Find the Table`}
         </button>
       )}
@@ -119,7 +123,7 @@ function HeadingsRow({ importKey, table, busy, wantedSheet, actions }: {
 
 /** Which of the file's columns holds each field. The question must have one; any other can be "not in file" */
 function ColumnsRow({ table, mapping, unapplied, importing, onMap }: {
-  table: ImportTable;
+  table: Table;
   mapping: Mapping;
   unapplied: ImportField[];
   importing: boolean;
@@ -163,8 +167,9 @@ function ColumnPick({ field, label, columns, value, unapplied, importing, onMap 
 }
 
 /** The first rows with a question, in the mapped columns */
-function PreviewRow({ mapping, rows }: { mapping: Mapping; rows: QaPreviewRow[] }) {
-  const shown = previewFields(mapping);
+function PreviewRow({ mapping, rows, shown }: {
+  mapping: Mapping; rows: QaPreviewRow[]; shown: ImportPlan['fields'];
+}) {
   return (
     <div class="srow top"><div class="k">Preview</div><div class="imprev"><table>
       <thead><tr>{shown.map(([field, label]) => <th key={field} data-k={field}>{titleStyle(label)}</th>)}</tr></thead>
@@ -211,17 +216,18 @@ function AnsweredRow({ answered, importing, onPick }: {
 
 /**
  * Rows listed with the question each is or could be, and one button each. Rows that matched no question could slot in
- * as a question (nothing is applied until the person accepts it; a row left alone is added as a new question).
+ * as a question (nothing is applied until the person accepts it; a row left alone is added as a new question). In an
+ * append, rows that repeat a question are left out until the person adds them (#1676).
  */
-function SuggestionsRow({ qa, suggestions, label, id, heads, button }: {
-  qa: ReadQa;
+function SuggestionsRow({ accept, suggestions, label, id, heads, button, disabled }: {
+  accept: (suggestion: Suggestion) => void;
   suggestions: Suggestion[];
   label: string;
   id: string;
   heads: [string, string, string];
   button: string;
+  disabled: boolean;
 }) {
-  const accept = (s: Suggestion) => qa.reader.acceptMatch(qa.table, s);
   return (
     <div class="srow top"><div class="k">{label}</div><div class="imprev imsug" id={id}><table>
       <thead><tr><th>{heads[0]}</th><th>{heads[1]}</th><th>{heads[2]}</th><th /></tr></thead>
@@ -230,7 +236,8 @@ function SuggestionsRow({ qa, suggestions, label, id, heads, button }: {
           <td>{s.line}</td>
           <td title={s.text}>{s.text}</td>
           <td title={s.questionText}>Q{s.n}: {s.questionText}</td>
-          <td><button class="btn sm" type="button" data-accept={s.line} onClick={() => accept(s)}>{button}</button></td>
+          <td><button class="btn sm" type="button" data-accept={s.line} disabled={disabled}
+            onClick={() => accept(s)}>{button}</button></td>
         </tr>)}
       </tbody>
     </table></div></div>
@@ -264,25 +271,19 @@ function changeText(change: { field: string }, value: string) {
 
 /** The footer: what Import will do (or why it can't), and the Import button */
 function ImportFoot({ qa, plan, onImport }: { qa: ReadQa; plan: ImportPlan; onImport: () => void }) {
-  const { error, warning, busy, mapping } = qa;
-  const { total, dryError } = plan;
+  const { error, warning, busy, canSubmit } = qa;
+  const { dryError } = plan;
   const failed = !!(error || warning || dryError);
-  const unread = !failed && !busy ? unreadText(plan.prepared) : '';
-  const blocked = !total || mapping.text == null || !!busy || !!dryError || !!warning;
+  const unread = !failed && !busy ? plan.unread : '';
   return (
     <div class="xfoot">
       <span id="im-line" class={failed ? 'err' : ''} role={failed ? 'alert' : undefined} {...unreadTipProps(unread)}>
         {footLine(qa, plan)}
       </span>
       <span class="grow" />
-      <button class="btn sm pri" type="button" id="im-go" disabled={blocked} onClick={onImport}>Import</button>
+      <button class="btn sm pri" type="button" id="im-go" disabled={!canSubmit} onClick={onImport}>Import</button>
     </div>
   );
-}
-
-/** Which dates and values were not read, for the tooltip on the line that counts them */
-function unreadText(prepared: Prepared | null) {
-  return unreadSummary(prepared?.unread ?? []);
 }
 
 /** The footer line takes the focus and shows the unread dates and values on hover or focus, when there are some */
@@ -313,19 +314,21 @@ function footLine(qa: ReadQa, plan: ImportPlan) {
 }
 
 /** "Import 2,000 questions · 1,950 new · 50 existing will change", then what was left out or not read */
-function importSummary(plan: ImportPlan) {
+export function importSummary(plan: ImportPlan) {
   const { preview, total } = plan;
   return [
     `Import ${plural(total, 'question')}`,
     preview ? `${num(preview.created)} new` : '',
     preview ? `${num(preview.updated)} existing will change` : '',
     preview?.restored ? `${num(preview.restored)} deleted brought back` : '',
-    ...leftOutNotes(plan.prepared),
+    // #1739: Rows whose question is in two versions are left as they are until a person chooses one
+    preview?.waiting ? `${num(preview.waiting)} waiting on a conflict` : '',
+    ...leftOutNotes(plan.leftOut),
   ].filter(Boolean);
 }
 
 /** The rows, dates and values the file holds that the import leaves out or could not read */
-function leftOutNotes(prepared: Prepared | null): string[] {
+function leftOutNotes(prepared: ImportPlan['leftOut']): string[] {
   if (!prepared) return [];
   return [
     prepared.skipped ? `${plural(prepared.skipped, 'row')} without a question left out` : '',

@@ -1,6 +1,10 @@
+import {
+  closeQaOnEscape, draftSub, Heads, intoPanel, moveQaCursor, qaGridColumns, qaHeaderSpace, QaListHead,
+  qaListClass, qaRowTip, renderQaOption, STATUS_LABEL, useQaDeleteReturn, useQaHeaderFit,
+  useQaHeaderScroll, useShowQaPanel, type QaOptionProps,
+} from './qaPageParts';
 import { DraftAllButton } from './draftAllButton';
 import { presentationScheduler } from '../app/presentationScheduler';
-import { windowCatalog } from '../app/windowCatalog';
 import { scopeHash } from '../app/conversations';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
@@ -11,11 +15,11 @@ import { questionFieldCommit, type EditableQuestionField } from '../app/question
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { PageTop } from './deal';
-import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
+import { sharedNumbers, nextQuestionNumber, showsResponder, type State }
   from '../app/state';
 import {
-  changedColumnCells, hasLogVersion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
-  qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
+  openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  positiveRowHeights, qaPageView, qaRowMark, visibleQaRows, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
 import { shownWorkstream } from '../app/workstreamPick';
 import { settledQuestion } from '../app/settledView';
@@ -26,7 +30,6 @@ import { AskedFor } from './askedFor';
 import { QuestionLoadFailure, QuestionRenumber, QuestionResponseField, useQuestionRecordActions }
   from './questionRecordActions';
 import { createdRecord } from '../app/createdRecord';
-import { DiscardDraft } from '../app/commands/drafts';
 import {
   canRequestDraft, draftReplacesResponse, requestDraft, shownDraftBase, typingIn, useQuestionDraft,
 } from '../app/drafting';
@@ -38,17 +41,19 @@ import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { chooseLogFolder, logOf, markQaLogSeen } from '../app/qaLog';
-import { UndoLastImport, lastImport, undoLastImportPlan } from '../app/commands/importQuestions';
+import { logOf } from '../app/qaLog';
+import { lastImport } from '../app/commands/importQuestions';
+import type { UndoImportDialog as UndoImportView } from '../app/windowUndoImport';
 import { Modal } from './dialogs';
 import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
-import { openResolve } from './resolve';
+import { openResolve } from '../app/resolveWorkflow';
 import { focusSearchResult } from './nav';
+import { windowCatalog } from '../app/windowCatalog';
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
-export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
+export { STATUS_LABEL };
 const QA_FILTER_LABEL = { ...STATUS_LABEL, all: 'All', changed: 'Changed', versions: 'Two Versions' };
 export function QaPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
@@ -68,25 +73,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   // In the full table nothing is selected, so the keyboard has a place of its own: the row the arrows last reached.
   const [cursor, setCursor] = useState<string | null>(null);
   const at = selectedRowId(list, sel?.id ?? null, cursor);
-  // A long list draws only the rows in view and a margin around them (deals run to 2,000 questions, and
-  // drawing every row made opening one take a quarter of a second). Space above and below stands in for the rest, sized by
-  // the rows' measured height, and one hidden row holds each column's widest value, so the columns keep their widths as it scrolls.
-  const LONG = 200, MARGIN = 30; const big = list.length > LONG;
-  const rowH = useRef(58); const [win, setWin] = useState({ from: 0, to: 80 });
-  const span = (top: number, height: number) => { const from = Math.max(0, Math.floor(top / rowH.current) - MARGIN); return { from, to: from + Math.ceil(height / rowH.current) + 2 * MARGIN }; };
-  const onScroll = () => {
-    const l = listRef.current; if (!l) return; tuckOn(l); if (!big) return;
-    const w = span(l.scrollTop, l.clientHeight);
-    const reachedTop = w.from === 0 && win.from !== 0;   // the first rows are always drawn at the top, never left as space
-    if (reachedTop || Math.abs(w.from - win.from) > MARGIN / 3) setWin(w);
-  };
-  /** the row at `i` drawn and scrolled into view, for the keyboard and for the open question */
-  const reveal = (i: number) => {
-    const l = listRef.current; if (!big || !l || i < 0) return;
-    if (i >= win.from + 2 && i < win.to - 2) return;
-    l.scrollTop = Math.max(0, i * rowH.current - l.clientHeight / 2); setWin(span(l.scrollTop, l.clientHeight));
-  };
-  const shownFrom = big ? Math.min(win.from, Math.max(0, list.length - 1)) : 0; const shownTo = big ? Math.min(list.length, win.to) : list.length;
+  const listRef = useRef<HTMLDivElement>(null);
   // The page reopens as it was left, per deal: the pane open on its question, or closed. Kept with the person's other view choices.
   const [readyFor, setReadyFor] = useState<string | null>(null); const ready = readyFor === dealId;
   useLayoutEffect(() => {
@@ -99,150 +86,71 @@ export function QaPage({ dealId }: { dealId: string }) {
     if (!ready) return;
     void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { dealId, questionId: sel?.id ?? null } });
   }, [ready, sel?.id, dealId]);
-  useEffect(() => {
-    if (sel) markQaLogSeen(store, sel.id);
-  }, [sel?.id]);
-  const twice = sharedNumbers(s, dealId);                 // numbers two questions hold: both rows are marked
-  const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
-  const tip = (r: Question) => {
-    const label = mark(r);
-    const note = qaRowDraft(r, hide.response).showRowNote ? rowDraftNote(r) : '';
-    return label && note ? `${label} · ${note}` : label || note;
-  };
-  // the rows' height, measured from those drawn, so the space standing in for the rest is about right; the open question stays drawn
-  // Measured once, from the first rows drawn: a height that kept changing would move every row the space stands in for.
-  const measured = useRef(false);
-  useLayoutEffect(() => {
-    const l = listRef.current; if (!big || !l || measured.current) return;
-    const hs = [...l.querySelectorAll<HTMLElement>('.li:not(.vsize)')].map((e) => e.getBoundingClientRect().height).filter((h) => h > 0);
-    if (hs.length < 20) return;
-    measured.current = true; rowH.current = hs.reduce((a, b) => a + b, 0) / hs.length; onScroll();
-  });
-  // A filter changes the list under a scroll position the browser may have moved (a short list clamps it), with no scroll
-  // event to say so: the rows to draw are worked out again from where the list now is, or it could show nothing.
-  useLayoutEffect(() => { const l = listRef.current; if (big && l) setWin(span(l.scrollTop, l.clientHeight)); }, [list.length, F.status, F.workstream, F.text, big]);
-  useLayoutEffect(() => { if (sel) reveal(list.findIndex((r) => r.id === sel.id)); }, [sel?.id, big]);
-  const listRef = useRef<HTMLDivElement>(null);
-  // Scrolling down the list tucks the deal's header row (name, tabs, deal buttons) away so more rows fit; scrolling up, or
-  // reaching the top, brings it back. The trail, the ask box, the controls and the column heads stay (#593, design C).
-  // `tuck` is the height the header row gives back, which the list takes; 0 is not tucked.
-  const [tuck, setTuck] = useState(0); const lastTop = useRef(0); const settling = useRef(0);
-  // where the scroll last turned, so a slow scroll in small steps (a trackpad) adds up to a tuck or an untuck
-  const turnedAt = useRef(0); const going = useRef(0);
-  const tuckOn = (l: HTMLElement) => {
-    const top = l.scrollTop, was = lastTop.current; lastTop.current = top;
-    const dir = Math.sign(top - was); if (dir && dir !== going.current) { going.current = dir; turnedAt.current = was; }
-    // the list grows or shrinks as the header moves, which moves its scroll position: not the person scrolling
-    if (performance.now() < settling.current) { turnedAt.current = top; return; }
-    const set = (h: number) => { settling.current = performance.now() + 400; turnedAt.current = top; setTuck(h); };
-    // at the end of the list a scroll up is the list growing under it (sized again late on a slow machine), not the person
-    const atEnd = top >= l.scrollHeight - l.clientHeight - 1;
-    if (tuck && (top < 24 || (top < turnedAt.current - 12 && !atEnd))) { set(0); return; }
-    const head = document.querySelector<HTMLElement>('.headrow'); if (tuck || !head || top < 24 || top < turnedAt.current + 8) return;
-    const typing = headerInUse(head);
-    // what the list moves up by: the header row (its 1px rule and bottom margin stay) and the trail's margin, which goes to 0
-    const trail = document.querySelector<HTMLElement>('.home.qapage .trail');
-    const amount = head.offsetHeight - 1 + (trail ? parseFloat(getComputedStyle(trail).marginBottom) : 0);
-    // only when the list still has room to scroll once it has taken that height, or it would come straight back
-    if (!typing && l.scrollHeight - l.clientHeight > amount + 48) { headerGave = amount; set(amount); }
-  };
-  // tucked, nothing in the header can take the focus (a Tab or a click while it slides away)
-  useEffect(() => { const h = document.querySelector<HTMLElement>('.headrow'); if (!h) return; h.inert = !!tuck; return () => { h.inert = false; }; }, [tuck]);
-  // with a question open the panel sizes the list to the room left: it is sized again once the header has moved (--base, 260ms)
+  useMarkSelectedLogSeen(store, sel?.id);
+  const header = useQaHeaderScroll();
+  const { big, rowH, shownFrom, shownTo, onScroll, reveal } = useQaRowWindow(
+    listRef, list, F, sel?.id, header.tuckOn,
+  );
+  const { tuck } = header;
+  useQaHeaderFit(listRef, list.length, header);
   useEffect(() => presentationScheduler.after(300, () => dispatchEvent(new Event('qa:fit'))), [tuck]);
-  // coming back, it is sized at once as well, for where the header is going (headerComing), so the page never runs past the window
-  useLayoutEffect(() => { if (!tuck) dispatchEvent(new Event('qa:fit')); }, [tuck]);
-  // a filter can shorten the list until it no longer scrolls, with no scroll event to say so: the header comes back
-  useLayoutEffect(() => { const l = listRef.current; if (tuck && l && l.scrollTop < 24) setTuck(0); }, [list.length, tuck]);
-
+  const twice = sharedNumbers(s, dealId);
+  const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
+  const tip = (r: Question) => qaRowTip(r, mark(r), hide.response);
   const select = (id: string) => store.ui({ selectedQuestion: id });
   const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor, s.ui.searchFocus);
-  const escClose = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } };
+  const escClose = (event: KeyboardEvent) => closeQaOnEscape(event, close);
   // the open question's place in the list, and a step to the one before or after it (the panel's arrows)
   const selAt = selectedRowIndex(list, sel?.id ?? null);
   const step = (by: number) => { const r = list[selAt + by]; if (r) select(r.id); };
-  // A question deleted from the panel moves the panel to its neighbor. If the delete is undone while the panel is still
-  // there, the panel goes back to the question that came back; once the person has moved on, it stays where they are.
-  const back = useRef<{ id: string; to: string | null } | null>(null);
-  useLayoutEffect(() => {
-    const b = back.current; if (!b) return;
-    if ((sel?.id ?? null) !== b.to) back.current = null;
-    else if (s.questions[b.id]) { back.current = null; select(b.id); }
-  });
-  // the panel is at the top of the page: opening a question from far down the table brings the top into view
-  // opening a question shows the page from its top, where the question now is; stepping keeps the panel in view
-  const wasOpen = useRef(false);
-  useLayoutEffect(() => {
-    const v = document.getElementById('view'); const p = document.querySelector('.qpanel');
-    if (sel && v && p && (!wasOpen.current || p.getBoundingClientRect().top < v.getBoundingClientRect().top)) v.scrollTo({ top: 0 });
-    wasOpen.current = !!sel;
-  }, [sel?.id]);
+  const back = useQaDeleteReturn(s.questions, sel?.id ?? null, select);
+  useShowQaPanel(sel?.id);
   // opening or changing the open question re-flows the list: keep its row where the person can see it
-  const onKey = (e: KeyboardEvent) => {
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'PageDown', 'PageUp'].includes(e.key)) return;
-    const i = list.findIndex((r) => r.id === at); const rowH = listRef.current?.querySelector('.li')?.getBoundingClientRect().height || 58;   // a page is the rows that fit, less one, so the last row seen stays in view
-    const page = Math.max(1, Math.floor((listRef.current?.clientHeight ?? 400) / rowH) - 1);
-    const to = e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : i + (e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : e.key === 'PageDown' ? page : -page);
-    const j = Math.max(0, Math.min(list.length - 1, to));
-    if (!list[j]) return;
-    e.preventDefault();
-    if (sel) select(list[j].id); else setCursor(list[j].id);      // with the pane open the arrows change the open question; in the full table they only move, and Enter opens
-    reveal(j); focusRow(list[j].id);
+  const onKey = (event: KeyboardEvent) => {
+    const row = moveQaCursor(event, listRef.current, list, at);
+    if (!row) return;
+    if (sel) select(row.id);
+    else setCursor(row.id);
+    reveal(row.index);
+    focusRow(row.id);
   };
-  const cols = ['auto', !hide.priority && 'auto', !hide.askedBy && 'auto', wide ? 'minmax(170px,1.1fr)' : 'minmax(0,1fr)', wide && !hide.response && 'minmax(140px,1fr)',   /* the two text columns keep a width worth reading; names and dates give way first */ wide && !hide.respondedBy && 'auto', wide && !hide.responded && 'auto', wide && !hide.status && 'auto'].filter(Boolean).join(' ');
+  const cols = qaGridColumns(hide, wide);
+  const showHeads = wide && load === 'loaded' && list.length > 0;
+  // While the new question is being saved the detail pane still shows the previous one. It is made inert for
+  // that moment so nothing typed lands in the wrong question — with a real backend the save takes a while.
   const [adding, setAdding] = useState(false);
   const add = async () => {
     if (adding) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
     setAdding(true);
-    const workstream = workstreamForNew(F.workstream);   // the one the list is filtered to
-    const r = await windowCatalog(store).dispatch({
-      name: 'CreateQuestion', input: { dealId, text: '', workstream },
+    const result = await windowCatalog(store).dispatch({
+      name: 'AddQaPanelQuestion', input: { dealId, workstream: F.workstream },
     }).finally(() => setAdding(false));
-    if (!r.ok || r.value.kind !== 'command') return;
-    const qid = createdRecord(store.get(), r.value.opId, 'questions')?.id;
-    // the filter is left as the person set it: the open question is listed whatever the filter, marked if outside it
-    if (qid) { store.ui({ selectedQuestion: qid }); requestAnimationFrame(() => (document.querySelector('.det textarea.qtext') as HTMLElement | null)?.focus()); }
+    if (result.ok && result.value.kind === 'qaPanelAdded' && result.value.added) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.det textarea.qtext')?.focus());
+    }
   };
 
   return (
     <div class={`home top wide qapage ${tuck ? 'tuck' : ''}`} style={tuck ? `--tuck:${tuck}px` : undefined}>
       <PageTop deal={d} route="qa" noAsk={!!sel} placeholder="Ask what is still open, or type / for commands" />
-      {sel && (s.conflicts[sel.id]
-        ? <ConflictPanel key={sel.id} q={sel} busy={adding} onClose={close} onKeyDown={escClose} />
-        : <Detail q={sel} busy={adding} onClose={close} onKeyDown={escClose} pos={selAt + 1} of={list.length} step={step} nextId={(list[selAt + 1] ?? list[selAt - 1])?.id ?? null} onDeleted={(id) => { back.current = { id, to: store.get().ui.selectedQuestion }; }} />)}
+      {renderQaSelectedPanel({
+        panel: view.panel, store, busy: adding, close, onKeyDown: escClose, step, back,
+      })}
       <section class="tracker">
         <SettledLine dealId={dealId} />
         <QaTools dealId={dealId} view={view} ro={ro} onAdd={() => void add()} />
-        {wide && load === 'loaded' && list.length > 0 && <Heads listRef={listRef} />}
-        <div class={`md ${wide ? 'wide' : ''} ${hide.priority ? 'nopr' : ''} ${hide.askedBy ? 'noby' : ''}`} onKeyDown={(e) => { if (e.key === 'Escape' && sel && !e.defaultPrevented) { e.preventDefault(); close(); } }}>
-          <div class="list" role="listbox" aria-label="Questions" ref={listRef} onKeyDown={onKey} onScroll={onScroll} style={`grid-template-columns:${cols}`}>
-            {wide && load === 'loaded' && list.length > 0 && <div class="lh" aria-hidden="true" data-sizes><span
-              class="n">#</span>{!hide.priority && <span>Priority</span>}{!hide.askedBy &&
-              <span>Submitted By</span>}<span>Question</span>{!hide.response &&
-              <span>Response</span>}{!hide.respondedBy && <span>Responded By</span>}{!hide.responded &&
-              <span>Response Date</span>}{!hide.status && <span>Status</span>}</div>}
+        {showHeads && <Heads listRef={listRef} />}
+        <div class={qaListClass(hide, wide)} onKeyDown={sel ? escClose : undefined}>
+          <div class="list" role="listbox" aria-label="Questions" ref={listRef}
+            onKeyDown={onKey} onScroll={onScroll} style={`grid-template-columns:${cols}`}>
+            {showHeads && <QaListHead hide={hide} />}
             {load === 'failed' ? <QuestionLoadFailure store={store} dealId={dealId} />
               : load !== 'loaded' ? Array.from({ length: 7 }, (_, i) => <div class="phrow" key={i}><i /><i /></div>)
-              : list.length ? [...(shownFrom ? [<div key="vtop" aria-hidden="true" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (
-                <button type="button" key={r.id} role="option" data-q={r.id}
-                  class={`li ${sel?.id === r.id ? 'on' : ''} ${r.id === outsideFilter ? 'offfilter' : ''} `
-                    + (qaVersions(s, r) ? 'cfrow' : '')}
-                  title={tip(r) || undefined} aria-description={tip(r) || undefined}
-                  data-conflict={s.conflicts[r.id] ? '' : undefined}
-                  data-samenumber={!s.conflicts[r.id] && twice.has(r.n) ? '' : undefined}
-                  tabIndex={at === r.id ? 0 : -1} aria-selected={sel?.id === r.id} onClick={(e) => {
-                    if (!s.conflicts[r.id] && hasLogVersion(s, r)) openResolve(store, dealId, r.id);
-                    else if (sel?.id === r.id && e.detail === 0) intoPanel();
-                    else select(r.id);
-                  }}>
-                  <QaRow r={r} hide={hide} wide={wide} versions={qaVersions(s, r)} changed={qaChanged(s, r)}
-                    was={d.qaLogs[0]?.last?.changed?.[r.id]} mark={mark(r)} {...rowDraftProps(r)} />
-                </button>)), ...(big ? [<div key="vend" aria-hidden="true" style={{ height: `${(list.length - shownTo) * rowH.current}px` }} />, <Sizer key="vsize" list={list} wide={wide} hide={hide} />] : [])]
-              : <p class="emptyline" id="qa-empty" style="padding:28px 12px">{view.hasQuestions ? <>Nothing matches
-                {F.text || F.workstream ? <>. <button type="button" class="linkb" id="qa-clear"
-                  onClick={() => store.ui({ qaFilter: { ...F, text: '', workstream: '' } })}>Clear the filter</button>
-                </> : '.'}</> : 'No questions yet.'}</p>}
+            : <QaListRows hasQuestions={view.hasQuestions} list={list} big={big}
+              shownFrom={shownFrom} shownTo={shownTo} rowH={rowH}
+              options={{ store, s, dealId, hide, wide, outsideFilter, twice, at, selectedId: sel?.id,
+                previous: d.qaLogs[0]?.last?.changed, mark, tip, select }} />}
           </div>
         </div>
       </section>
@@ -250,7 +158,116 @@ export function QaPage({ dealId }: { dealId: string }) {
   );
 }
 
+function renderQaSelectedPanel({ panel, store, busy, close, onKeyDown, step, back }: {
+  panel: ReturnType<typeof qaPageView>['panel']; store: ReturnType<typeof useStore>; busy: boolean; close: () => void;
+  onKeyDown: (event: KeyboardEvent) => void; step: (by: number) => void; back: ReturnType<typeof useQaDeleteReturn>;
+}) {
+  if (!panel) return null;
+  const { question } = panel;
+  if (panel.kind === 'conflict') {
+    return <ConflictPanel key={question.id} q={question} busy={busy} onClose={close} onKeyDown={onKeyDown} />;
+  }
+  return <Detail q={question} busy={busy} onClose={close} onKeyDown={onKeyDown}
+    pos={panel.index + 1} of={panel.count} step={step} nextId={panel.neighbor}
+    onDeleted={(id) => { back.current = { id, to: store.get().ui.selectedQuestion }; }} />;
+}
+
+type QaFilter = State['ui']['qaFilter'];
+
+function useQaRowWindow(
+  listRef: RefObject<HTMLDivElement | null>, list: Question[], F: QaFilter,
+  selectedId: string | undefined, tuckOn: (list: HTMLElement) => void,
+) {
+  // A long list draws only the rows in view and a margin around them (deals run to 2,000 questions, and
+  // drawing every row made opening one take a quarter of a second). Blank space above and below uses measured
+  // row height. A hidden row holds each column's widest value so the widths stay fixed as the list scrolls.
+  const LONG = 200, MARGIN = 30; const big = list.length > LONG;
+  const rowH = useRef(58);
+  const [win, setWin] = useState({ from: 0, to: 80 });
+  const span = (top: number, height: number) => {
+    const from = Math.max(0, Math.floor(top / rowH.current) - MARGIN);
+    return { from, to: from + Math.ceil(height / rowH.current) + 2 * MARGIN };
+  };
+  const onScroll = () => {
+    const l = listRef.current; if (!l) return; tuckOn(l); if (!big) return;
+    const w = span(l.scrollTop, l.clientHeight);
+    // At the top, always draw the first rows instead of leaving the space above them.
+    const reachedTop = w.from === 0 && win.from !== 0;
+    if (reachedTop || Math.abs(w.from - win.from) > MARGIN / 3) setWin(w);
+  };
+  /** the row at `i` drawn and scrolled into view, for the keyboard and for the open question */
+  const reveal = (i: number) => {
+    const l = listRef.current; if (!big || !l || i < 0) return;
+    if (i >= win.from + 2 && i < win.to - 2) return;
+    l.scrollTop = Math.max(0, i * rowH.current - l.clientHeight / 2); setWin(span(l.scrollTop, l.clientHeight));
+  };
+  const shownFrom = big ? Math.min(win.from, Math.max(0, list.length - 1)) : 0;
+  const shownTo = big ? Math.min(list.length, win.to) : list.length;
+  useMeasureQaRows(listRef, big, rowH, onScroll);
+  // Filtering can clamp the scroll position without a scroll event. Recompute which rows are visible.
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (big && list) setWin(span(list.scrollTop, list.clientHeight));
+  }, [list.length, F.status, F.workstream, F.text, big]);
+  useLayoutEffect(() => { if (selectedId) reveal(selectedRowIndex(list, selectedId)); }, [selectedId, big]);
+  return { big, rowH, shownFrom, shownTo, onScroll, reveal };
+}
+
+function measureQaRow(row: HTMLElement) {
+  return row.getBoundingClientRect().height;
+}
+
+// Measure once, so the height of the offscreen space stays stable as the list scrolls.
+function useMeasureQaRows(
+  listRef: RefObject<HTMLDivElement | null>, big: boolean, rowH: { current: number }, onScroll: () => void,
+) {
+  const measured = useRef(false);
+  useLayoutEffect(() => {
+    const l = listRef.current; if (!big || !l || measured.current) return;
+    const heights = Array.from(l.querySelectorAll<HTMLElement>('.li:not(.vsize)'), measureQaRow);
+    const hs = positiveRowHeights(heights);
+    if (hs.length < 20) return;
+    measured.current = true; rowH.current = hs.reduce((a, b) => a + b, 0) / hs.length; onScroll();
+  });
+}
+
+function QaListRows({ hasQuestions, list, big, shownFrom, shownTo, rowH, options }: {
+  hasQuestions: boolean; list: Question[]; big: boolean;
+  shownFrom: number; shownTo: number; rowH: { current: number }; options: QaOptionProps;
+}) {
+  const { store, hide, wide } = options;
+  return <>
+    {list.length ? [
+      ...(shownFrom ? [<QaRowSpace key="vtop" height={shownFrom * rowH.current} />] : []),
+      ...visibleQaRows(list, shownFrom, shownTo).map((r) => renderQaOption(r, options)),
+      ...(big ? [
+        <QaRowSpace key="vend" height={(list.length - shownTo) * rowH.current} />,
+        <Sizer key="vsize" list={list} wide={wide} hide={hide} />,
+      ] : []),
+    ] : <QaEmptyList hasQuestions={hasQuestions} store={store} filter={options.s.ui.qaFilter} />}
+  </>;
+}
+
+function QaRowSpace({ height }: { height: number }) {
+  return <div aria-hidden="true" style={{ height: `${height}px` }} />;
+}
+
+function QaEmptyList({ hasQuestions, store, filter }: {
+  hasQuestions: boolean; store: ReturnType<typeof useStore>; filter: QaFilter;
+}) {
+  return <p class="emptyline" id="qa-empty" style="padding:28px 12px">{hasQuestions ? <>Nothing matches
+    {filter.text || filter.workstream ? <>. <button type="button" class="linkb" id="qa-clear"
+      onClick={() => store.ui({ qaFilter: { ...filter, text: '', workstream: '' } })}>Clear the filter</button>
+    </> : '.'}</> : 'No questions yet.'}</p>;
+}
+
 const ACTIVE_QA_FILTER = '.trk-tools [data-qaf][aria-pressed="true"]';
+
+function useMarkSelectedLogSeen(store: ReturnType<typeof useStore>, questionId?: string) {
+  useEffect(() => {
+    if (questionId) void windowCatalog(store).dispatch({ name: 'MarkQaLogSeen', input: { questionId } });
+  }, [questionId]);
+}
 
 function focusQaRow(list: RefObject<HTMLDivElement | null>, id: string, afterClose: boolean) {
   requestAnimationFrame(() => {
@@ -259,16 +276,6 @@ function focusQaRow(list: RefObject<HTMLDivElement | null>, id: string, afterClo
     const filter = afterClose ? document.querySelector<HTMLElement>(ACTIVE_QA_FILTER) : null;
     (row ?? filter)?.focus();
   });
-}
-
-// Enter on the row already open goes into it: to the Response, or while a draft is coming to its first button, else the
-// Question, rather than a dozen Shift+Tabs back up the page. A click (detail > 0) only opens.
-function intoPanel() {
-  const target = document.querySelector<HTMLElement>('.qpanel textarea.rtext:not(:disabled)') ??
-    document.querySelector<HTMLElement>('.qpanel .qright button:not(:disabled)') ??
-    document.querySelector<HTMLElement>('.qpanel textarea.qtext:not(:disabled)') ??
-    document.querySelector<HTMLElement>('.qpanel');
-  target?.focus();
 }
 
 // #498: move focus once the Search result has rendered, and return it to the list or toolbar on close.
@@ -375,7 +382,14 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
   const log = logOf(store, dealId);
-  const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
+  const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => {
+    wrap.current?.querySelector('button')?.focus();
+    setOpen(false);
+    if (kind === 'importQa') void windowCatalog(store).dispatch({ name: 'SelectQaImport', input: { dealId } });
+    else if (kind === 'undoImport') {
+      void windowCatalog(store).dispatch({ name: 'PreviewUndoLastImport', input: { dealId } });
+    } else store.ui({ dialog: { kind, dealId } });
+  };
   return (
     <span class="colwrap" ref={wrap}>
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
@@ -393,7 +407,7 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
             onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}
             onClick={() => {
               setOpen(false);
-              void chooseLogFolder(store, dealId).then((r) => {
+              void windowCatalog(store).dispatch({ name: 'ChooseLogFolder', input: { dealId } }).then((r) => {
                 if (!r.ok) store.toast(r.error.message, 'warn');
               });
             }}><Icon name="folder" size={16} /></button>}</div>}
@@ -427,20 +441,28 @@ const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-
  * anything changes: how many questions go to Deleted, how many come back as they were, and which questions changed since
  * and stay as they are. Keep the import has the focus.
  */
-export function UndoImportDialog({ dealId }: { dealId: string }) {
-  const store = useStore(); const s = useAppState();
+export function UndoImportDialog({ view }: { view: UndoImportView }) {
+  const store = useStore();
+  const receipt = 'receipt' in view ? view.receipt : undefined;
   const close = () => store.ui({ dialog: null });
-  const w = undoLastImportPlan(s, dealId);
-  const go = async () => { close(); await store.dispatch(UndoLastImport, { dealId }, { idempotencyKey: 'unimport-' + dealId }); };
-  const what = w.ok ? [w.value.removed && `${count(w.value.removed, 'question goes', 'questions go')} to Deleted`, w.value.restored && `${count(w.value.restored, 'question comes', 'questions come')} back as ${w.value.restored === 1 ? 'it was' : 'they were'}`].filter(Boolean).join(' and ') : '';
-  const named = w.ok ? w.value.named : [];
+  const go = () => {
+    if (receipt) void windowCatalog(store).confirm(receipt, { kind: 'approve' });
+  };
+  const removed = 'receipt' in view && view.removed
+    ? `${count(view.removed, 'question goes', 'questions go')} to Deleted` : '';
+  const asBefore = 'restored' in view && view.restored === 1 ? 'it was' : 'they were';
+  const restored = 'restored' in view && view.restored
+    ? `${count(view.restored, 'question comes', 'questions come')} back as ${asBefore}` : '';
+  const impact = removed && restored ? `${removed} and ${restored}` : removed || restored;
+  const what = 'error' in view ? view.error : `${impact}.`;
+  const named = 'named' in view ? view.named : [];
   return (
     <Modal onClose={close} label="Undo the last import?" blur className="sdlg dddlg">
       <DialogHead title="Undo the last import?" onClose={close} />
-      <p class="ddtext" id="ui-what">{w.ok ? `${what}.` : w.error.message}</p>
+      <p class="ddtext" id="ui-what">{what}</p>
       {named.length > 0 && <p class="ddtext" id="ui-kept">{undoKeptLine(named)}</p>}
       {/* refused, there is nothing to choose: the × closes it, as every dialog (design.md; #1069) */}
-      {w.ok && <div class="xfoot"><span class="grow" />
+      {receipt && <div class="xfoot"><span class="grow" />
         <button type="button" class="btn sm" id="ui-keep" data-autofocus onClick={close}>Keep the Import</button>
         <button type="button" class="btn sm pri" id="ui-go" onClick={() => void go()}>Undo Import</button>
       </div>}
@@ -554,16 +576,6 @@ function placeUnder(list: HTMLElement, button: HTMLElement, box: HTMLElement, en
   const left = end ? b.right - list.offsetWidth : b.left;
   list.style.left = `${left - p.left - box.clientLeft}px`;
   list.style.top = `${b.bottom - p.top - box.clientTop + 6}px`;
-}
-
-/**
- * Something is being typed or chosen in the deal's header row: a rename, Deal status (its pick has the focus), or its ⋯
- * menu is open. The header is not tucked away then (#593).
- */
-function headerInUse(head: HTMLElement): boolean {
-  const focused = document.activeElement;
-  const choosing = head.contains(focused) && !!focused?.matches('input, select, textarea, [role="combobox"]');
-  return choosing || !!head.querySelector('[aria-expanded="true"]');
 }
 
 /**
@@ -707,27 +719,6 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
   );
 }
 
-/**
- * What the response label says about a draft that is waiting in place of a response. The panel's label for a ready
- * draft is "Draft Response"; the table's tooltips keep their own words.
- */
-function draftSub(q: Question, ready = 'Draft Response'): string {
-  const d = q.draft!;
-  if (d.status === 'pending') return 'Drafting from the documents';
-  if (d.status === 'failed' || d.status === 'none') return '';      // the box itself says what happened
-  return isDraftStale(q) ? 'Drafted for the previous wording' : ready;
-}
-/** The same, in a table row's tooltips. */
-const rowDraftNote = (q: Question) => draftSub(q, 'Draft from the documents');
-
-function rowDraftProps(question: Question) {
-  const { waiting, beside } = qaRowDraft(question, false);
-  const note = waiting || beside ? rowDraftNote(question) : '';
-  const draft = question.draft;
-  const text = draft ? withoutAbsentMarkers(draft.text, draft.sources) : '';
-  return { waiting: waiting ? text : '', beside: beside ? `${note}: ${text}` : '', draftNote: waiting ? note : '' };
-}
-
 /** What the label over a draft under the response box says. */
 function stackLabel(q: Question): string {
   const d = q.draft!;
@@ -763,7 +754,9 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   useEffect(() => { if (ask && ask.base?.rev !== q.rev) setAsk(null); }, [q.rev]);
   const d = q.draft!;
   const redraft = () => requestDraft(store, q);
-  const discard = () => void store.dispatch(DiscardDraft, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'discard-' + q.id });
+  const discard = () => void windowCatalog(store).dispatch({
+    name: 'DiscardDraft', input: { dealId: q.dealId, questionId: q.id },
+  });
   const use = async (asked: typeof ask) => {
     setAsk(null);
     const result = await useQuestionDraft(store, q, asked ? { ...asked, elsewhere } : undefined);
@@ -793,8 +786,6 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   return <span class="racts">{take}{b('Discard', discard)}</span>;
 }
 
-/** The height the deal's header row last gave the list when it tucked away (its own height and the trail's margin below it). */
-let headerGave = 0;
 /**
  * While the header row slides back, how much more it will take: the list is sized for where the header will be, not where it is
  * mid-slide, or the page overflows until the header has stopped and scrolls under the wheel meanwhile. 0 once it is back.
@@ -804,7 +795,7 @@ function headerComing() {
   const head = page.querySelector<HTMLElement>('.headrow'), trail = page.querySelector<HTMLElement>('.trail');
   if (!head || !(head.getAnimations().length || trail?.getAnimations().length)) return 0;
   const now = head.offsetHeight - 1 + (trail ? parseFloat(getComputedStyle(trail).marginBottom) : 0);   // as `amount` in tuckOn
-  return Math.max(0, headerGave - now);
+  return Math.max(0, qaHeaderSpace() - now);
 }
 
 /**
@@ -906,56 +897,6 @@ function usePanelFit<T extends HTMLElement>(key: string) {
     fit(); addEventListener('resize', fit); addEventListener('qa:fit', fit); return () => { removeEventListener('resize', fit); removeEventListener('qa:fit', fit); };   // qa:fit: the header row tucked away or came back
   });
   return ref;
-}
-
-/**
- * One row of the Q&A list. Option A: a question in two versions has the stripe an open finding has and its
- * Response cell says only "Two versions", in --high (the Status cell does, with the Response column off); a cell taken in
- * from the Q&A log at the last update, and not yet seen by this person, has the log icon at its right, its value in full ink.
- */
-function QaRow({ r, hide, wide, versions, changed, was = {}, mark, waiting, beside, draftNote }: { r: Question; hide: Record<string, boolean>; wide: boolean; versions: string; changed: string[]; /** what each changed field held before, for the tooltip */ was?: Record<string, string>; mark: string; waiting: string; /** a ready draft beside a response, for the cell's tooltip */ beside: string; draftNote: string }) {
-  const shown = (c: string) => ({ pr: !hide.priority, by: !hide.askedBy, q: true, rs: wide && !hide.response, rby: wide && !hide.respondedBy, rdt: wide && !hide.responded, stc: wide && !hide.status })[c];
-  // a changed field with no column showing marks the question cell
-  const cells = changedColumnCells(changed, was, shown);
-  const cls = (c: string) => `${c}${cells.has(c) ? ' chg' : ''}`;
-  // the tooltip says what the cell held before, shortened to a line: "Response changed in the Q&A log · was: Fabrikam"
-  const chg = (c: string) => {
-    const cell = cells.get(c);
-    if (!cell) return null;
-    const tip = [`${cell.names} changed in the Q&A log`, ...cell.was.map((v) => `was: ${v}`)].join(' · ');
-    return <i class="chgi" role="img" aria-label={tip} title={tip}><Icon name="logedit" size={15} /></i>;
-  };
-  const vword = <b class="cfw">{versions}</b>;
-  return (<>
-    <span class="n">{r.n}</span>
-    {!hide.priority && <span class={cls('pr')}>{r.priority || null}{chg('pr')}</span>}
-    {!hide.askedBy && <span class={cls('by')}>{r.askedBy || '—'}{chg('by')}</span>}
-    <span class={cls('q')} dir="auto">{r.text.trim() ? r.text : <i>New question</i>}{chg('q')}</span>
-    {shown('rs') && (versions ? <span class="rs cfrs" title={mark}>{vword}</span>
-      : waiting ? <span class="rs dr" title={draftNote} data-draft><b class="aim">{AI_LABEL}</b><span dir="auto">{waiting}</span></span>
-      : beside ? <span class={cls('rs')} title={beside} data-draft dir="auto">{r.response}{chg('rs')}</span>
-      : r.response && r.provenance?.origin === 'ai' ? <span class={`${cls('rs')} dr has`}><b class="aim">{AI_LABEL}</b><span dir="auto">{r.response}</span>{chg('rs')}</span>
-      : <span class={cls('rs')} dir="auto">{r.response || null}{chg('rs')}</span>)}
-    {shown('rby') && <span class={cls('rby')}>{r.respondedBy || null}{chg('rby')}</span>}
-    {shown('rdt') && <span class={cls('rdt')}>{fmtDate(r.responded)}{chg('rdt')}</span>}
-    {shown('stc') && (versions && !shown('rs') ? <span class="stc cfrs" title={mark}>{vword}</span> : <span class={cls('stc')}>{STATUS_LABEL[r.status]}{chg('stc')}</span>)}
-  </>);
-}
-
-/** The column heads, above the list rather than in it, so they stay in view however far the list scrolls. The list keeps
- *  its own copy of the heads, hidden, for its columns to size around; each head here is placed over that copy's cell. */
-function Heads({ listRef }: { listRef: RefObject<HTMLDivElement | null> }) {
-  const own = useRef<HTMLDivElement>(null);
-  const [cells, setCells] = useState<{ t: string; n: boolean; l: number; w: number }[]>([]);
-  const place = () => {
-    const l = listRef.current; const box = own.current; if (!l || !box) return;
-    const x0 = box.getBoundingClientRect().left;
-    const next = [...(l.querySelector('.lh')?.children ?? [])].map((c) => { const b = c.getBoundingClientRect(); return { t: c.textContent ?? '', n: c.classList.contains('n'), l: Math.round(b.left - x0), w: Math.round(b.width) }; });
-    setCells((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
-  };
-  useLayoutEffect(place);                                  // after every render: a column switched on or off moves the others
-  useEffect(() => { const l = listRef.current; if (!l) return; const ro = new ResizeObserver(() => place()); ro.observe(l); return () => ro.disconnect(); }, []);
-  return <div class="lhout" ref={own} aria-hidden="true">{cells.map((c) => <span key={c.t} class={c.n ? 'n' : undefined} style={{ left: `${c.l}px`, width: `${c.w}px` }}>{c.t}</span>)}</div>;
 }
 
 /** A hidden row holding each column's widest value, so a long list drawn a part at a time keeps its column widths. */

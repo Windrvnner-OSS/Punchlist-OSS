@@ -12,7 +12,9 @@ function sameConflict(first: ShownConflict, second: ShownConflict) {
   return first.questionId === second.questionId && first.seen === second.seen && first.rev === second.rev;
 }
 
-export function useResolveMerge(store: Store, { dealId, questionId, seen, rev }: ShownMerge) {
+export function useResolveMerge(
+  store: Store, { dealId, questionId, seen, rev }: ShownMerge, onPick?: (pick: VersionPick | null) => void,
+) {
   const [pick, select] = useState<VersionPick | null>(null);
   const [merged, setMerged] = useState({ text: '', busy: false, error: '' });
   const intent = useRef(0);
@@ -23,6 +25,7 @@ export function useResolveMerge(store: Store, { dealId, questionId, seen, rev }:
   const setPick = (next: VersionPick | null) => {
     intent.current++;
     select(next);
+    onPick?.(next);
   };
   useEffect(() => {
     const view = responseMergeView(questionId);
@@ -48,7 +51,7 @@ export function useResolveMerge(store: Store, { dealId, questionId, seen, rev }:
     });
     if (selection !== intent.current || !sameConflict(conflict.current, { questionId, seen, rev })) return;
     if (!result.ok || result.value.kind !== 'responseMerge') return;
-    select('merged');
+    setPick('merged');
     // A model reply can arrive before the selection acknowledgment.
     if (before !== terminal.current) return;
     const outcome = result.value;

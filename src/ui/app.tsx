@@ -133,15 +133,15 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
   const { dealId } = dialog;
   switch (dialog.kind) {
     case 'importQa': return <ImportDialog dealId={dealId} />;
-    case 'exportQa': return <ExportQaDialog dealId={dealId} />;
+    case 'exportQa': return <ExportQaDialog key={dealId} dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'importIssues': return <IssuesListDialog dealId={dealId} />;
-    case 'placeKept': return <PlaceKeptDialog dealId={dealId} />;
-    case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
-    case 'undoImport': return <UndoImportDialog dealId={dealId} />;
+    case 'placeKept': return <PlaceKeptDialog key={dialog.receipt} {...dialog} />;
+    case 'closeSettled': return <CloseSettledDialog key={dealId} dealId={dealId} />;
+    case 'undoImport': return <UndoImportDialog view={dialog} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
-    case 'resolveQa': return <ResolveDialog key="rsv" dealId={dealId} questionId={dialog.questionId} />;
-    default: return <ExportFindingsDialog dealId={dealId} />;
+    case 'resolveQa': return <ResolveDialog key={dealId} dealId={dealId} questionId={dialog.questionId} />;
+    default: return <ExportFindingsDialog key={dealId} dealId={dealId} />;
   }
 }
 

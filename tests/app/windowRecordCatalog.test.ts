@@ -6,6 +6,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateDeal, DEAL_NAME_MAX, EditDeal, FOLDER_LABEL_MAX } from '../../src/app/commands/deals';
 import { CreateQuestion, DeleteQuestion } from '../../src/app/commands/questions';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding, DeleteFinding, TITLE_MAX } from '../../src/app/commands/findings';
 import { TEXT_MAX } from '../../src/domain/importExport';
 import { Question, Tombstone } from '../../src/domain/model';
@@ -240,11 +241,27 @@ test('a wrong typed deal name leaves the window receipt at the first stage', asy
   });
 });
 
+test('a window DiscardDraft removes the draft and leaves the question', async () => {
+  await usingWindow(async ({ store }, session) => {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Original' }));
+    const [questionId] = Object.keys(store.get().questions);
+    const requested = resultValue(await store.dispatch(RequestDraft, { dealId, questionId }));
+    await store.settled(requested.opId);
+    expect(store.get().questions[questionId].draft).toBeDefined();
+    expect(resultValue(await session.dispatch({ name: 'DiscardDraft', input: { dealId, questionId } })).kind)
+      .toBe('command');
+    expect(store.get().questions[questionId].draft).toBeUndefined();
+    expect(store.get().questions[questionId].text).toBe('Original');
+  });
+});
+
 const questionTargets = [
   { name: 'SetQuestionStatus', fields: { status: 'closed' } },
   { name: 'RenumberQuestion', fields: {} },
   { name: 'EditQuestionField', fields: { field: 'text', value: 'Other' }, base: 'Original' },
   { name: 'DeleteQuestion', fields: {} },
+  { name: 'DiscardDraft', fields: {} },
 ];
 const findingTargets = [
   { name: 'SetFindingStatus', fields: { status: 'closed' } },

@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { exportQaLog } from './qaLogWriteFixture';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport, SetQaLogFolder } from '../../src/app/commands/qaLogs';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
-  exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
+  keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
 } from '../../src/app/qaLog';
 import { initializeKeptText } from '../../src/app/keptText';
 import { dealQuestions, qaChanged, qaKept } from '../../src/app/state';
@@ -358,10 +359,11 @@ it('retains current seen marks and prunes older and missing ones when a change i
   };
   expect(await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last: { ...last, at, changed } },
     { quiet: true })).toMatchObject({ ok: true });
-  store.setPrefs({ qaSeen: { [current.id]: at, [stale.id]: last.at, removed: at } });
+  const mark = logOf(store, dealId)!.last!.version;
+  store.setPrefs({ qaSeen: { [current.id]: mark, [stale.id]: last.version, removed: mark } });
   expect(qaChanged(store.get(), first)).toEqual(['response']);
   markQaLogSeen(store, first.id);
-  const seen = { [current.id]: at, [first.id]: at };
+  const seen = { [current.id]: mark, [first.id]: mark };
   expect(store.get().prefs.qaSeen).toEqual(seen);
   expect(store.services.local.read('prefs')).toMatchObject({ qaSeen: seen });
   expect(qaChanged(store.get(), first)).toEqual([]);
@@ -434,7 +436,7 @@ it('leaves the replacement log and app cells alone when reassociated during a sa
   } finally {
     held.finish();
   }
-  expect(await updating).toEqual({ kind: 'canceled', logChanged: true, unmerged: 1 });
+  expect(await updating).toEqual(ok({ kind: 'action', data: { kind: 'canceled', logChanged: true, unmerged: 1 } }));
   expect(settle).toHaveBeenCalledOnce();
   expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
     glyph: 'warn',

@@ -1,14 +1,19 @@
 // @vitest-environment node
 // Export findings and export the Q&A list are actions: they return how the export ended as data (#1628).
 import { describe, expect, it } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
+import { dispatchWindowExport } from '../../src/app/windowExport';
 import { CATALOG } from '../../src/app/catalog';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { dealFindings } from '../../src/app/state';
+import { dealFindings, dealQuestions } from '../../src/app/state';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { FINDINGS, largeDeal, make, QUESTIONS, refusal } from './dealKit';
+import { questionsSheet } from '../../src/domain/importExport';
+import { ok, resultValue } from '../../src/domain/result';
+import { FINDINGS, freshStore, largeDeal, make, QUESTIONS, refusal } from './dealKit';
 
 const SOURCES = 900;
 const LENDER_QUESTIONS = 7;
@@ -59,6 +64,47 @@ async function addTaxFindings(made: Awaited<ReturnType<typeof exportDeal>>) {
 }
 
 describe('the export actions', () => {
+  it('exports all filtered rows in order from a cold window deal and refuses outside access', async () => {
+    const { store, dealId, saved } = await exportDeal();
+    const cold = await freshStore(store, dealId);
+    const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
+    const outside = createCatalogSession(cold, { kind: 'outside' });
+    expect(outside.describe().map(({ name }) => name)).not.toContain(request.name);
+    await expect(outside.dispatch(request)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    expect(saved).toHaveLength(0);
+    const outcome = resultValue(await windowCatalog(cold).dispatch(request));
+    expect(outcome).toMatchObject({ kind: 'action', data: { status: 'saved', rows: QUESTIONS + LENDER_QUESTIONS } });
+    const table = resultValue(await csvCodec.read(saved[0].bytes, saved[0].name));
+    const [headings, ...rows] = questionsSheet(dealQuestions(store.get(), dealId));
+    expect(table.columns).toEqual(headings);
+    expect(table.rows).toEqual(rows.map((row) => row.map(String)));
+    expect(saved).toHaveLength(1);
+  });
+
+  it('refuses a new export on a quiescing store before opening a save picker', async () => {
+    const { store, dealId, saved } = await exportDeal();
+    await store.quiesce();
+    const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
+    await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({
+      ok: false, error: { kind: 'notFound' },
+    });
+    expect(saved).toHaveLength(0);
+  });
+
+  it('does not write a native export picked after the catalog retires', async () => {
+    const { store, dealId, saved } = await exportDeal();
+    const fs = store.services.fs;
+    const writePicked = async () => ok('saved' as const);
+    fs.writePicked = writePicked;
+    fs.pickSave = async () => {
+      retireWindowCatalog(store);
+      return ok({ id: 'late-export', ext: 'csv' });
+    };
+    const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
+    await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({ ok: false });
+    expect(saved).toHaveLength(0);
+  });
+
   it('are in the catalog', () => {
     expect(CATALOG.find((entry) => entry.name === 'ExportQuestions')).toBe(ExportQuestions);
     expect(CATALOG.find((entry) => entry.name === 'ExportFindings')).toBe(ExportFindings);
@@ -165,4 +211,40 @@ describe('the export actions', () => {
     const result = await ExportQuestions.run(store, { dealId, ...ALL_QUESTIONS });
     expect(refusal(result)).toMatchObject({ message: 'writer broke' });
   });
+});
+
+it('claims one window export before opening a native picker', async () => {
+  const { store, dealId } = await exportDeal();
+  const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
+  let pickers = 0;
+  store.services.fs.pickSave = async () => {
+    pickers++;
+    return ok(null);
+  };
+  store.services.fs.writePicked = async () => ok('saved');
+  const { dispatch } = windowCatalog(store);
+  const first = dispatch(request);
+  const second = dispatch(request);
+  expect(await second).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  expect(await first).toMatchObject({ ok: true, value: { data: { status: 'canceled' } } });
+  expect(pickers).toBe(1);
+});
+
+
+it('closes only the export dialog that owned the completed save', async () => {
+  const { store, dealId } = await exportDeal();
+  const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
+  store.ui({ dialog: { kind: 'exportQa', dealId } });
+  expect((await dispatchWindowExport(store, request)).ok).toBe(true);
+  expect(store.get().ui.dialog).toBeNull();
+  expect(store.get().ui.toasts.at(-1)?.text).toMatch(/^Exported .+ questions to Excel$/);
+
+  store.ui({ dialog: { kind: 'exportQa', dealId } });
+  const replacement = { kind: 'importQa' as const, dealId };
+  store.services.fs.save = async () => {
+    store.ui({ dialog: replacement });
+    return ok('saved');
+  };
+  expect((await dispatchWindowExport(store, request)).ok).toBe(true);
+  expect(store.get().ui.dialog).toBe(replacement);
 });

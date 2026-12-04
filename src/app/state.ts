@@ -14,6 +14,7 @@ import type { PageView, SyncState, FolderPlace } from '../ports';
 import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
+import { matchesQaLogPick } from './qaLogVersion';
 // the one A to Z order every list a person picks from uses
 import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
@@ -171,7 +172,7 @@ export interface UiState extends HostActivity {
   firmChecklist: null | { step: 'lists' } | { step: 'import'; layer?: import('../domain/checklist').Layer; name?: string };
   palette: boolean;
   /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */
-  dialog: null | { kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport'; dealId: DealId } | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
+  dialog: import('./windowDialog').WindowDialog;
   selectedQuestion: QuestionId | null;
   searchFocus: string | null;
   /** the checklist item open beside the list on the Checklist page */
@@ -179,24 +180,7 @@ export interface UiState extends HostActivity {
   /** `changed` and `versions`: only the questions changed in the Q&A log, or in two versions (shown while there are any) */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed' | 'versions'; workstream: string; text: string };
   toasts: Toast[];
-  newDeal: null | {
-    name: string;
-    folders: { path: string; label: string; files: number; size: string }[];
-    error: string;
-    busy: boolean;
-    forDeal?: DealId;
-    kinds?: DealKinds;
-    counterparty?: string;
-    /** a likely duplicate the form is asking about */
-    twin?: import('./dupes').TwinFound;
-    /** the form as the deal was made from it */
-    saved?: {
-      name: string;
-      counterparty?: string;
-      kinds?: DealKinds;
-      folders: { path: string; label: string; files: number; size: string }[];
-    };
-  };
+  newDeal: null | import('./dealFolders').DealForm;
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
   deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; receipt?: string; busy?: boolean };
@@ -372,7 +356,7 @@ export function qaVersions(s: Pick<State, 'conflicts' | 'deals'>, q: Question): 
 export function qaKept(s: Pick<State, 'deals'>, q: Question): Record<string, string> {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const kept = last?.kept?.[q.id]; if (!kept) return {};
   // a cell a person has chosen for since that update (Resolve; the question's own logPick) is settled
-  const chosen = q.logPick?.of === last!.at ? q.logPick.sent : {};
+  const chosen = q.logPick && matchesQaLogPick(last, q) ? q.logPick.sent : {};
   // compared in the app's terms, so a log that writes Open as "Outstanding" or a date as 11/20/2026 is not taken for a difference
   const read = readLogCells(q, kept);
   return Object.fromEntries(Object.entries(kept).filter(([k]) => !(k in chosen) && !holds(q, k, read[k])));
@@ -383,7 +367,7 @@ export function qaKept(s: Pick<State, 'deals'>, q: Question): Record<string, str
  */
 export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): string[] {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
-  return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
+  return f && s.prefs.qaSeen[q.id] !== last?.version ? Object.keys(f) : [];
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
 export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>

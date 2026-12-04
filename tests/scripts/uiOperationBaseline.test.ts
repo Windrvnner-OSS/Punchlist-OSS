@@ -1,83 +1,16 @@
 // @vitest-environment node
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
-  allowedPaths, checkHistory, compareHits, entryKey, key, numberedPaths, type AllowanceGroup,
+  checkHistory, compareHits, key, numberedPaths, type AllowanceGroup,
 } from '../../scripts/ui-operation-allowance.mjs';
 
 const baseline: AllowanceGroup[] = JSON.parse(readFileSync('scripts/ui-operations-baseline.json', 'utf8'));
-const lifecycle = 'Install, preferences and window lifecycle';
-const drafts = 'Conversations, diligence and durable drafts';
-const files = 'File workflows, imports, logs and exports outside the migrated recovery path';
 
-function owners(file: string, symbol: string) {
-  return baseline.filter((group) => group.files[file]?.some(({ chains }) =>
-    chains.some(([, ...ids]) => ids.some((id) => group.symbols[id].endsWith('#' + symbol)))))
-    .map(({ group }) => group);
-}
-
-describe('temporary operation ownership (#1739)', () => {
-  const migrations = [drafts, files];
-
-  it.each(migrations)('can delete only the entry for %s at its merge turn', (group) => {
-    const turn = migrations.indexOf(group);
-    const earlier = new Set(migrations.slice(0, turn));
-    const mergeBase = baseline.filter((entry) => !earlier.has(entry.group));
-    const committed = mergeBase.filter((entry) => entry.group !== group);
-    expect(mergeBase.map((entry) => entry.group)).toEqual(migrations.slice(turn));
-    expect(committed.map((entry) => entry.group)).toEqual(migrations.slice(turn + 1));
-
-    const removed = new Set(numberedPaths(baseline).filter((entry) => entry.group === group).map(key));
-    const retained = numberedPaths(committed).map(key);
-    expect(retained.filter((path) => removed.has(path))).toEqual([]);
-    expect(checkHistory(committed, mergeBase)).toEqual([]);
-    expect(checkHistory(committed, baseline)).toEqual([]);
-  });
-
-  it('lets a deleted group hand its paths to a later group without widening the union', () => {
-    const [retired, later] = baseline;
-    const handedOver = { ...retired, group: later.group };
-    expect(checkHistory([handedOver], baseline)).toEqual([]);
-  });
-
-  it('retires the lifecycle group and the old starter and pagehide paths', () => {
-    expect(baseline.map(({ group }) => group)).not.toContain(lifecycle);
-    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([]);
-    expect(owners('src/shell/main.tsx', 'run')).toEqual([]);
-    expect(owners('src/ui/editField.tsx', 'flushFieldDrafts')).toEqual([]);
-  });
-
-  it('pins the remaining operation paths after the conversation and draft migration', () => {
-    const paths = baseline.flatMap(allowedPaths).map(entryKey).sort();
-    // Refresh the decoded snapshot as later migrations remove allowances (#1739).
-    const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(1432);
-    expect(digest).toBe('a4b32d1c1f776ed4a1f083edef7311cdab3ba420291cad9f4d65f418031a0041');
-  });
-
-  it('keeps exactly the live draft Discard paths in the first group', () => {
-    const [retained] = baseline;
-    expect(retained.group).toBe(drafts);
-    expect(Object.keys(retained.files)).toEqual(['src/ui/qa.tsx']);
-    const sites = retained.files['src/ui/qa.tsx'];
-    const lines = new Set(sites.map(({ source }) => source));
-    expect(lines.size).toBe(5);
-    for (const source of lines) {
-      const columns = sites.filter((site) => site.source === source);
-      expect(source).toMatch(/[Dd]iscard/);
-      expect(columns.flatMap(({ chains }) => chains)).toHaveLength(2);
-    }
-  });
-
-  it.each([
-    ['composerParts.tsx', 'Store.setPrefs', []],
-    ['qa.tsx', 'markQaLogSeen', files],
-    ['qa.tsx', 'UndoLastImport', files],
-    ['qa.tsx', 'Store.setPrefs', files],
-  ])('assigns %s %s to its migration', (file, symbol, expected) => {
-    expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
+describe('temporary operation list (#1739)', () => {
+  it('is empty: every window operation reaches its work through the catalog', () => {
+    expect(baseline).toEqual([]);
   });
 });
 

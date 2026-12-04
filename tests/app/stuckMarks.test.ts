@@ -16,7 +16,7 @@ import { importKey, initializeKeptImports, keepImport, keptImportsReady } from '
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { QaImportLayout } from '../../src/app/qaImportLayout';
-import { locate, openLocate, useLocated } from '../../src/app/relink';
+import { locate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { clearQaImport, loadQaImport, submitQaImport } from '../../src/app/qaImport';
@@ -27,6 +27,7 @@ import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { largeDeal, make } from './dealKit';
+import { locating } from './locateFixture';
 import { recoveryApp, type RecoveryApp } from './recoveryKit';
 
 /** Makes `target[name]` reject, and returns the way back to the real service. */
@@ -308,15 +309,6 @@ describe('the Q&A import layout', () => {
 });
 
 describe('Locate and Use these folders', () => {
-  const place = { dealId: 'd_1', folder: 'D:/VDR', local: 'E:/VDR' };
-
-  async function locating() {
-    const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
-    await made.store.boot();
-    openLocate(made.store);
-    return made;
-  }
-
   it('Locate stops being busy with an error, and locates on the next press', async () => {
     const made = await locating();
     const docs = made.store.services.docs;
@@ -324,7 +316,7 @@ describe('Locate and Use these folders', () => {
     await locate(made.store, 'D:/VDR');
     expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
     top.restore();
-    docs.locateTop = async () => ok([place]);
+    docs.locateTop = async () => ok([made.place]);
     await locate(made.store, 'D:/VDR');
     expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: '' });
     expect(made.store.get().ui.locate?.located).toHaveLength(1);
@@ -333,7 +325,7 @@ describe('Locate and Use these folders', () => {
   it('Use these folders stops being busy with an error, and uses them on the next press', async () => {
     const made = await locating();
     const docs = made.store.services.docs;
-    docs.locateTop = async () => ok([place]);
+    docs.locateTop = async () => ok([made.place]);
     await locate(made.store, 'D:/VDR');
     const placed = rejecting(docs, 'placeFolders');
     await useLocated(made.store);
