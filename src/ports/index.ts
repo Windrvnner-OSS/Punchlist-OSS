@@ -454,6 +454,8 @@ export interface DocumentService {
   list?(dealId: string): Promise<Result<DocListing[]>>;
   /** Draft families and the stored links that need review. */
   families?(dealId: string): Promise<Result<{ families: DraftFamily[]; problems: FamilyLinkProblem[] }>>;
+  /** Queue the listed draft ids for the ordinary background description read. */
+  queueFamilyDescriptions?(dealId: string, docIds: string[]): Promise<Result<void>>;
   /**
    * The unranked drafts of the document's family, the document itself among them; empty when it is
    * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.

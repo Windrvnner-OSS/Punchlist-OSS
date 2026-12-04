@@ -137,14 +137,15 @@ export function composeBackend(o: BackendOptions): Backend {
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
-    settleMs: o.settleMs, linksNow,
+    settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
     onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : track(ai.firstPass(dealId))),
   });
   ai = nodeAi({
     service: o.service, linksNow,
     docs: {
-      records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom, wanted: docs.wanted, away: docs.away, shut: docs.shut,
+      records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
+      wanted: docs.wanted, away: docs.away, shut: docs.shut,
       unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
       pageText: docs.pageText,
       changes: docs.changes, indexing: docs.indexing,

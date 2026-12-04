@@ -139,6 +139,7 @@ export interface FolderMatch { folder: string; matched: number; checked: number 
 
 export interface DocumentsOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
+  describeSoon?: (dealId: string, docIds: string[]) => void;
   shared: Folder; local: Folder;
   /** the shared folder's own path, for the attachments kept inside it */
   sharedPath: string;
@@ -1430,6 +1431,10 @@ export function nodeDocuments(o: DocumentsOptions) {
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
     list: safe(async (dealId) => ok(listOnDeal(dealId))),
+    queueFamilyDescriptions: safe(async (dealId, docIds) => {
+      o.describeSoon?.(dealId, docIds);
+      return ok(undefined);
+    }),
     families: safe(async (dealId) => {
       const { families, problems, byId } = familyRecords(dealId);
       const room = roomOf(dealId);

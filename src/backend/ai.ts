@@ -5450,6 +5450,6 @@ export function nodeAi(o: AiOptions) {
     /** every call made since the app started, by what it was for and which model took it */
     usage: (): UsageLine[] => [...total.values()].map((l) => ({ ...l })),
     /** resolves when the documents of a deal that were waiting to be described have been */
-    described,
+    described, describeSoon,
   };
 }
