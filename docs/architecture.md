@@ -223,8 +223,9 @@ dismisses kept notices through the catalog session. During a folder change, the 
 bound to the folder it opened until the replacement window loads.
 
 The desktop shell starts setup through the install scope before it creates a Store. The setup handlers share
-catalog validation with the active window's Settings. When sign-in is available, Sign In starts first and its
-existing poll waits for a successful status read before advancing to Connect or the app. Setup is available
+catalog validation with the active window's Settings. Both sign-in forms request SSO through `StartSso`.
+When sign-in is available, Sign In starts first and its existing poll waits for a successful status read before
+advancing to Connect or the app. Setup is available
 with outside access off. Sign-in results carry status and safe error text. Credentials stay with the sign-in port.
 
 The window initializes retained fields and imports through its catalog before mounting draft-aware views.
@@ -235,7 +236,9 @@ A folder replacement checkpoints both stores before calling the native keeper. A
 restored on refusal, and retired permanently when the replacement commits.
 
 Theme, landing page, model, rail groups, and column visibility use strict preference patches. Each patch applies
-to the latest local preferences and projects after acknowledgment. Preference and suggestion dismissal retries
+to the latest local preferences and projects after acknowledgment. Route-driven rail expansion uses the same entry
+and preserves an explicit fold at the opening address, including a fold read after a stale storage revision.
+Preference and suggestion dismissal retries
 replay their local intent. A retained-read Reload returns an outcome that the shell uses to reload the window.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input

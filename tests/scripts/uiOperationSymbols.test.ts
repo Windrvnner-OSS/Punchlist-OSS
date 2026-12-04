@@ -79,6 +79,15 @@ const fixture = {
         return read(store, 'retryOp');
       }
     `,
+    'src/ports/index.ts': 'export interface AiSignIn { signIn(): Promise<void>; }',
+    'src/app/rawSignIn.ts': `import type { AiSignIn } from '../ports';
+      export const rawSso = (port: AiSignIn) => port.signIn();`,
+    'src/ui/rawSignIn.ts': `import type { AiSignIn } from '../ports';
+      import { rawSso } from '../app/rawSignIn';
+      export function callbacks({ signin }: { signin: AiSignIn }) {
+        const alias = signin.signIn;
+        return { onSubmit: () => alias(), onClick: () => rawSso(signin) };
+      }`,
     'src/app/windowLifecycle.ts': `import type { Store } from './store';
       export function dispatchWindowClose(store: Store, _request: unknown) { store.retryOp('close'); }
       export function flushWindowClose(store: Store) { store.retryOp('close'); }`,
@@ -298,5 +307,22 @@ it('blocks extra fixture callbacks, mismatched peer methods and reads of the pub
   withFixture((hits) => {
     const browser = hits.filter(({ file, line }) => file === 'src/shell/main.tsx' && line >= 16);
     expect(browser.map(({ line }) => line)).toEqual([16, 17, 17, 19, 19]);
+  });
+});
+
+it('keeps the mounted SSO form behind the validated setup entry', () => {
+  const hits = scanOperationSymbols(process.cwd(), ['src/ui/signin.tsx']);
+  expect(hits.filter(({ chain }) => chain.includes('AiSignIn.signIn'))).toEqual([]);
+});
+
+it('rejects raw SSO through form props, aliases and wrappers', () => {
+  withFixture((hits) => {
+    const paths = hits.filter(({ file }) => file === 'src/ui/rawSignIn.ts');
+    expect(paths).toEqual(expect.arrayContaining([
+      expect.objectContaining({ line: 4, chain: 'src/ports/index.ts#AiSignIn.signIn' }),
+      expect.objectContaining({
+        line: 5, chain: 'src/app/rawSignIn.ts#rawSso -> src/ports/index.ts#AiSignIn.signIn',
+      }),
+    ]));
   });
 });

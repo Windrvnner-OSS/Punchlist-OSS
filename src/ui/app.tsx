@@ -369,7 +369,7 @@ export function Notices({ catalog: supplied, reload }: { catalog?: WindowCatalog
     const reach = () => { const r = n.getBoundingClientRect(); document.documentElement.style.setProperty('--notices-h', r.height ? `${Math.ceil(r.bottom)}px` : '0px'); };
     place(); reach(); const ro = new ResizeObserver(place); ro.observe(v); const rn = new ResizeObserver(reach); rn.observe(n); return () => { ro.disconnect(); rn.disconnect(); };
   }, []);
-  const { run, dismiss } = noticeActions(store, catalog, reload);
+  const { run, dismiss } = noticeActions(store, catalog);
   return (
     <div class="notices" ref={root}>
       {s.net.down && <NetBar catalog={catalog} />}
@@ -381,7 +381,7 @@ export function Notices({ catalog: supplied, reload }: { catalog?: WindowCatalog
           return (
             <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
               tip={t.more ?? (t.cut || words !== t.text ? t.text : undefined)} full={t.text}
-              actions={t.action ? [{ label: t.action.label, run: () => void run(t) }] : []}
+              actions={t.action ? [{ label: t.action.label, run: () => void run(t, reload) }] : []}
               onClose={() => void dismiss(t)}>
               {/* the whole text on hover when it is shortened: a long deal name, or a line that doesn't fit */}
               <NoticeWords text={words} cut={t.cut} />

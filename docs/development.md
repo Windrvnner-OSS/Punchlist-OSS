@@ -89,7 +89,9 @@ globals, index fixture and peer controls. The scanner still follows operations r
 casts, aliases, wrappers, and form or lifecycle callbacks.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
-It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
+It rejects unmatched paths and stale entries, and the merge base caps each group's paths. Each key includes
+the file, trimmed source line, column, resolved chain, and occurrence. Moving a line vertically preserves its
+key when those fields stay the same.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.

@@ -31,7 +31,7 @@ export async function run(
   };
   const openingHash = location.hash;
   const own = prepareWindowRuntime(store, {
-    imports, desktop, retained, followRoute: () => followDealRoute(store, openingHash),
+    imports, desktop, retained, openingHash,
   });
   const catalog = windowCatalog(store);
   await catalog.dispatch({ name: 'InitializeWindow', input: {} });
@@ -43,6 +43,8 @@ export async function run(
   own(store.onConnected(() => window.dispatchEvent(new Event(CONNECTED))));
   render(<App store={store} catalog={catalog} reload={() => location.reload()} />, document.getElementById('root')!);
   installPopups();
+  // #1739: Keep the route-open entry until the 4d-2 LoadDeal action is available.
+  followDealRoute(store);
   void catalog.dispatch({ name: 'BootWindow', input: {} });
 }
 

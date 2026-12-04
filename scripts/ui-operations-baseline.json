@@ -2124,135 +2124,7 @@
       "unresolved capability access"
     ],
     "files": {
-      "src/shell/common.tsx": [
-        {
-          "source": "startKeptText(store.services.local);",
-          "column": 3,
-          "chains": [
-            [1, 96, 42, 89],
-            [1, 96, 43, 41, 44, 90],
-            [1, 96, 43, 41, 44, 91]
-          ]
-        },
-        {
-          "source": "startKeptText(store.services.local);",
-          "column": 17,
-          "chains": [
-            [1, 81]
-          ]
-        },
-        {
-          "source": "initializeKeptImports(imports);",
-          "column": 3,
-          "chains": [
-            [1, 40, 35, 38, 37, 88],
-            [1, 40, 35, 38, 87]
-          ]
-        },
-        {
-          "source": "const [{ App }, { startKeepingDrafts }, { flushFieldDrafts }] = await Promise.all([",
-          "column": 45,
-          "chains": [
-            [1, 34, 41, 44, 89],
-            [1, 34, 41, 44, 90],
-            [1, 34, 41, 44, 91]
-          ]
-        },
-        {
-          "source": "import('../ui/app'),",
-          "column": 5,
-          "chains": [
-            [1, 132]
-          ]
-        },
-        {
-          "source": "import('../app/startKeepingDrafts'),",
-          "column": 5,
-          "chains": [
-            [1, 132]
-          ]
-        },
-        {
-          "source": "import('../app/fieldDrafts'),",
-          "column": 5,
-          "chains": [
-            [1, 132]
-          ]
-        },
-        {
-          "source": "guardWindowClose(window, flushFieldDrafts, () => {",
-          "column": 5,
-          "chains": [
-            [1, 95, 39, 36, 88]
-          ]
-        },
-        {
-          "source": "guardWindowClose(window, flushFieldDrafts, () => {",
-          "column": 30,
-          "chains": [
-            [1, 92, 34, 41, 44, 89],
-            [1, 92, 34, 41, 44, 90],
-            [1, 92, 34, 41, 44, 91]
-          ]
-        },
-        {
-          "source": "window.addEventListener('focus', () => { store.touchCached(); void store.refreshSync(); });",
-          "column": 44,
-          "chains": [
-            [1, 62]
-          ]
-        },
-        {
-          "source": "window.addEventListener('focus', () => { store.touchCached(); void store.refreshSync(); });",
-          "column": 70,
-          "chains": [
-            [1, 55]
-          ]
-        },
-        {
-          "source": "if (!event.persisted) store.closing();",
-          "column": 27,
-          "chains": [
-            [1, 47]
-          ]
-        },
-        {
-          "source": "store.onNavigate((hash) => { location.hash = hash; });",
-          "column": 3,
-          "chains": [
-            [1, 51]
-          ]
-        },
-        {
-          "source": "store.onConnected(() => window.dispatchEvent(new Event(CONNECTED)));",
-          "column": 3,
-          "chains": [
-            [1, 50]
-          ]
-        },
-        {
-          "source": "store.watchSignIn();     // read-only while nobody is signed in to Intelligence (desktop)",
-          "column": 3,
-          "chains": [
-            [1, 63]
-          ]
-        },
-        {
-          "source": "void store.boot();",
-          "column": 8,
-          "chains": [
-            [1, 46]
-          ]
-        }
-      ],
       "src/shell/desktop.tsx": [
-        {
-          "source": "const store = new Store({",
-          "column": 17,
-          "chains": [
-            [1, 48]
-          ]
-        },
         {
           "source": "...services, sheets: services.sheets ?? csvCodec, local: windowLocal, clock: systemClock, ids: ulidIds,",
           "column": 45,
@@ -2273,95 +2145,9 @@
             [1, 22, 27, 131],
             [1, 22, 27, 133]
           ]
-        },
-        {
-          "source": "(window as unknown as { store: Store }).store = store;",
-          "column": 51,
-          "chains": [
-            [1, 94, 18, 69, 70, 132],
-            [1, 94, 22, 23, 21],
-            [1, 94, 22, 24, 71],
-            [1, 94, 22, 24, 80],
-            [1, 94, 22, 25, 72],
-            [1, 94, 22, 26, 54],
-            [1, 94, 22, 27, 131],
-            [1, 94, 22, 27, 133],
-            [1, 94, 48]
-          ]
-        },
-        {
-          "source": "const parts = await imports.read(() => {});",
-          "column": 23,
-          "chains": [
-            [1, 87]
-          ]
-        },
-        {
-          "source": "if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');",
-          "column": 14,
-          "chains": [
-            [1, 93, 87]
-          ]
-        },
-        {
-          "source": "await run(store, { ...imports, read: async () => parts }, true);",
-          "column": 13,
-          "chains": [
-            [1, 94, 18, 69, 70, 132],
-            [1, 94, 22, 23, 21],
-            [1, 94, 22, 24, 71],
-            [1, 94, 22, 24, 80],
-            [1, 94, 22, 25, 72],
-            [1, 94, 22, 26, 54],
-            [1, 94, 22, 27, 131],
-            [1, 94, 22, 27, 133],
-            [1, 94, 48]
-          ]
-        },
-        {
-          "source": "await run(store, { ...imports, read: async () => parts }, true);",
-          "column": 52,
-          "chains": [
-            [1, 93, 87]
-          ]
-        },
-        {
-          "source": "const startup = await startupConnection(services, !!available.repo, () => location.reload());",
-          "column": 23,
-          "chains": [
-            [1, 33, 75]
-          ]
         }
       ],
       "src/shell/main.tsx": [
-        {
-          "source": "const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };",
-          "column": 54,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };",
-          "column": 55,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
-          "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
-          "column": 37,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
-          "column": 38,
-          "chains": [
-            [1, 131]
-          ]
-        },
         {
           "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
           "column": 130,
@@ -2387,20 +2173,6 @@
           ]
         },
         {
-          "source": "const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens",
-          "column": 20,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens",
-          "column": 21,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
           "source": "if (presetFail) (window as any).__fail = presetFail;",
           "column": 5,
           "chains": [
@@ -2410,52 +2182,10 @@
         },
         {
           "source": "if (presetFail) (window as any).__fail = presetFail;",
-          "column": 17,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "if (presetFail) (window as any).__fail = presetFail;",
-          "column": 18,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
-          "source": "if (presetFail) (window as any).__fail = presetFail;",
           "column": 42,
           "chains": [
             [1, 101, 131],
             [1, 101, 133]
-          ]
-        },
-        {
-          "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
-          "column": 12,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
-          "column": 13,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
-          "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
-          "column": 78,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
-          "column": 79,
-          "chains": [
-            [1, 131]
           ]
         },
         {
@@ -2470,15 +2200,7 @@
           "source": "const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);",
           "column": 17,
           "chains": [
-            [1, 133],
-            [2, 133]
-          ]
-        },
-        {
-          "source": "const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);",
-          "column": 18,
-          "chains": [
-            [1, 131]
+            [1, 133]
           ]
         },
         {
@@ -2539,28 +2261,6 @@
           ]
         },
         {
-          "source": "const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);",
-          "column": 63,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);",
-          "column": 64,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
-          "source": "void mockFirstPass(repo, dealId, deal.name, mockOpts).then((result) => {",
-          "column": 8,
-          "chains": [
-            [1, 4, 78],
-            [1, 4, 79]
-          ]
-        },
-        {
           "source": "void mockFirstPass(repo, dealId, deal.name, mockOpts).then((result) => {",
           "column": 22,
           "chains": [
@@ -2575,20 +2275,6 @@
           "chains": [
             [1, 100, 131],
             [1, 100, 133]
-          ]
-        },
-        {
-          "source": "const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;",
-          "column": 12,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;",
-          "column": 13,
-          "chains": [
-            [1, 131]
           ]
         },
         {
@@ -2709,20 +2395,6 @@
         },
         {
           "source": "(window as any).store = store; // for browser tests and the console",
-          "column": 1,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "(window as any).store = store; // for browser tests and the console",
-          "column": 2,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
-          "source": "(window as any).store = store; // for browser tests and the console",
           "column": 25,
           "chains": [
             [1, 107, 3, 77],
@@ -2749,20 +2421,6 @@
           ]
         },
         {
-          "source": "(window as any).__peer = {",
-          "column": 1,
-          "chains": [
-            [1, 133]
-          ]
-        },
-        {
-          "source": "(window as any).__peer = {",
-          "column": 2,
-          "chains": [
-            [1, 131]
-          ]
-        },
-        {
           "source": "return read(peer.edit(kind, recordId, { ...cur, ...patch }, who(by)));",
           "column": 12,
           "chains": [
@@ -2771,27 +2429,11 @@
           ]
         },
         {
-          "source": "return read(peer.edit(kind, recordId, { ...cur, ...patch }, who(by)));",
-          "column": 17,
-          "chains": [
-            [1, 8, 16, 11, 64, 132],
-            [1, 8, 16, 11, 64, 133]
-          ]
-        },
-        {
           "source": "return read(peer.change(kind, recordId, { ...cur, ...patch }, who(by)));",
           "column": 12,
           "chains": [
             [1, 102, 1, 68, 67, 66, 65, 64, 132],
             [1, 102, 1, 68, 67, 66, 65, 64, 133]
-          ]
-        },
-        {
-          "source": "return read(peer.change(kind, recordId, { ...cur, ...patch }, who(by)));",
-          "column": 17,
-          "chains": [
-            [1, 5, 16, 11, 64, 132],
-            [1, 5, 16, 11, 64, 133]
           ]
         },
         {
@@ -2803,59 +2445,11 @@
           ]
         },
         {
-          "source": "remove(recordId: string, by: Partial<Who> = {}) { return read(peer.remove(recordId.startsWith('q_') ? 'question' : 'finding', recordId, who(by))); },",
-          "column": 65,
-          "chains": [
-            [1, 14, 16, 11, 64, 132],
-            [1, 14, 16, 11, 64, 133]
-          ]
-        },
-        {
-          "source": "deleteDeal(dealId: string, by: Partial<Who> = {}, unseen = false) { peer.deleteDeal(dealId, who(by), unseen ? {} : undefined); return read(undefined); },",
-          "column": 71,
-          "chains": [
-            [1, 7, 16, 11, 64, 132],
-            [1, 7, 16, 11, 64, 133]
-          ]
-        },
-        {
           "source": "deleteDeal(dealId: string, by: Partial<Who> = {}, unseen = false) { peer.deleteDeal(dealId, who(by), unseen ? {} : undefined); return read(undefined); },",
           "column": 137,
           "chains": [
             [1, 102, 1, 68, 67, 66, 65, 64, 132],
             [1, 102, 1, 68, 67, 66, 65, 64, 133]
-          ]
-        },
-        {
-          "source": "for (const p of state.peers) if (p.lastChangeAt) peer.seen({ by: p.by, from: p.label, at: p.lastChangeAt });   // a PC that has written nothing is not known here yet",
-          "column": 54,
-          "chains": [
-            [1, 15, 17, 12, 11, 64, 132],
-            [1, 15, 17, 12, 11, 64, 133]
-          ]
-        },
-        {
-          "source": "for (const d of holding) peer.hold(d, from);",
-          "column": 30,
-          "chains": [
-            [1, 9, 12, 11, 64, 132],
-            [1, 9, 12, 11, 64, 133]
-          ]
-        },
-        {
-          "source": "for (const d of peer.holding()) if (!holding.includes(d)) peer.release(d);",
-          "column": 21,
-          "chains": [
-            [1, 10, 16, 11, 64, 132],
-            [1, 10, 16, 11, 64, 133]
-          ]
-        },
-        {
-          "source": "for (const d of peer.holding()) if (!holding.includes(d)) peer.release(d);",
-          "column": 63,
-          "chains": [
-            [1, 13, 16, 11, 64, 132],
-            [1, 13, 16, 11, 64, 133]
           ]
         },
         {
@@ -2871,14 +2465,6 @@
           "column": 16,
           "chains": [
             [1, 76]
-          ]
-        },
-        {
-          "source": "peer.create(kind, id, { ...like, ...patch, id, rev: 0, createdAt: at, updatedAt: at }, like.dealId, who());",
-          "column": 5,
-          "chains": [
-            [1, 6, 17, 12, 11, 64, 132],
-            [1, 6, 17, 12, 11, 64, 133]
           ]
         },
         {
@@ -2930,22 +2516,6 @@
           ]
         }
       ],
-      "src/ui/answer.tsx": [
-        {
-          "source": "store.putAway(answer.id, question.id);",
-          "column": 5,
-          "chains": [
-            [1, 53]
-          ]
-        },
-        {
-          "source": "<button type=\"button\" class=\"ib sm\" aria-label=\"Not this one\" title=\"Not this one\" onClick={putAway}>",
-          "column": 101,
-          "chains": [
-            [1, 109, 53]
-          ]
-        }
-      ],
       "src/ui/app.tsx": [
         {
           "source": "useShellRoute(store);",
@@ -2955,68 +2525,10 @@
           ]
         },
         {
-          "source": "return state.boot.error ? <BootFailed message={state.boot.error} retry={() => store.retryBoot()} />",
-          "column": 83,
-          "chains": [
-            [1, 57]
-          ]
-        },
-        {
           "source": "return followHash(store, apply);",
           "column": 12,
           "chains": [
             [1, 119, 49]
-          ]
-        },
-        {
-          "source": "actions={[{ label: 'Sign In', run: () => store.signInFromNotice(), id: 'signin-bar-go' }]}>",
-          "column": 48,
-          "chains": [
-            [1, 61]
-          ]
-        },
-        {
-          "source": "store.setPrefs(({ railOpen }) => ({ railOpen: { ...railOpen, [group]: expanded } }));",
-          "column": 5,
-          "chains": [
-            [1, 58]
-          ]
-        },
-        {
-          "source": "setOpen(curGroup, true);",
-          "column": 5,
-          "chains": [
-            [1, 110, 58]
-          ]
-        },
-        {
-          "source": "open={!!open[group]} toggle={() => setOpen(group, !open[group])} cur={cur} />))}",
-          "column": 48,
-          "chains": [
-            [1, 110, 58]
-          ]
-        },
-        {
-          "source": "actions={[{ label: 'Retry Now', run: () => void store.probeOnce() }]}>",
-          "column": 55,
-          "chains": [
-            [1, 52]
-          ]
-        }
-      ],
-      "src/ui/composerParts.tsx": [
-        {
-          "source": "store.setPrefs({ model: id });",
-          "column": 5,
-          "chains": [
-            [1, 58]
-          ]
-        },
-        {
-          "source": "{open && <ModelMenu up={up} choose={choose} />}",
-          "column": 43,
-          "chains": [
-            [1, 112, 58]
           ]
         }
       ],
@@ -3054,22 +2566,6 @@
           "column": 91,
           "chains": [
             [1, 28, 84]
-          ]
-        }
-      ],
-      "src/ui/connection.tsx": [
-        {
-          "source": "useEffect(() => store.repeat(30_000, () => set(store.now())), []);",
-          "column": 19,
-          "chains": [
-            [1, 56]
-          ]
-        },
-        {
-          "source": "const c = connection(s, useOnline(), useNow());",
-          "column": 40,
-          "chains": [
-            [1, 113, 56]
           ]
         }
       ],
@@ -3161,13 +2657,6 @@
           "column": 19,
           "chains": [
             [1, 45]
-          ]
-        },
-        {
-          "source": "store.setPrefs(({ hideCols }) => ({ hideCols: { ...hideCols, [k]: hidden } }));",
-          "column": 13,
-          "chains": [
-            [1, 58]
           ]
         }
       ],
@@ -3303,43 +2792,6 @@
             [1, 127, 59],
             [1, 127, 125, 19, 82]
           ]
-        },
-        {
-          "source": "<div class=\"srow\"><div class=\"k\">Appearance</div><div class=\"seg\" id=\"s-theme\" role=\"group\" aria-label=\"Appearance\">{([['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']] as const).map(([k, l]) => <button type=\"button\" key={k} data-theme-pick={k} {...(k === 'system' ? { 'data-autofocus': true } : {})} class={s.prefs.theme === k ? 'on' : ''} aria-pressed={s.prefs.theme === k} onClick={() => store.setPrefs({ theme: k })}>{l}</button>)}</div></div>",
-          "column": 415,
-          "chains": [
-            [1, 58]
-          ]
-        },
-        {
-          "source": "onClick={() => store.setPrefs({ landing: k })}>{l}</button>)}</div></div>",
-          "column": 24,
-          "chains": [
-            [1, 58]
-          ]
-        },
-        {
-          "source": "onClick={() => store.setPrefs({ model: m.id })}>{m.name}</button>)}</div></div>}",
-          "column": 24,
-          "chains": [
-            [1, 58]
-          ]
-        }
-      ],
-      "src/ui/sidePane.tsx": [
-        {
-          "source": "const notThis = () => { store.putAway(answer.id, q.id); close(); };",
-          "column": 27,
-          "chains": [
-            [1, 53]
-          ]
-        },
-        {
-          "source": "type=\"button\" class=\"btn sm\" id=\"side-not\" onClick={notThis}>Not This One</button></div>}",
-          "column": 61,
-          "chains": [
-            [1, 129, 53]
-          ]
         }
       ],
       "src/ui/signin.tsx": [
@@ -3368,13 +2820,6 @@
           ]
         },
         {
-          "source": ": <Ways sso={now.sso ? form.signIn : undefined} apiKey={now.apiKey ? form.openKey : undefined} />}",
-          "column": 32,
-          "chains": [
-            [1, 31, 74]
-          ]
-        },
-        {
           "source": "onClick={() => void form.useKey()}>Retry</button></>}",
           "column": 31,
           "chains": [
@@ -3396,13 +2841,6 @@
           "chains": [
             [2, 32, 30, 75],
             [2, 32, 73]
-          ]
-        },
-        {
-          "source": "onClick={() => void form.signIn()}>Single Sign-On</button>}",
-          "column": 35,
-          "chains": [
-            [1, 31, 74]
           ]
         }
       ]
