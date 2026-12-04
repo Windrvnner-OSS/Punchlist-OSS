@@ -24,8 +24,9 @@ const shared = [
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
+  'RankDocuments',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
-  'Retry',
+  'Retry', 'ReadDocumentFile', 'ReadSheet',
 ];
 
 const confirmed = [

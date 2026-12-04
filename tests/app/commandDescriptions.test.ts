@@ -74,6 +74,16 @@ describe('command descriptions', () => {
 });
 
 describe('the catalog', () => {
+  it.each([
+    ['ReadDocumentFile', 'Read the local PDF for a deal document'],
+    ['ReadSheet', 'Read spreadsheet cells and formatting. Ranges past rowCount or columnCount return a typed invalid '
+      + 'refusal. Page within rowCount and columnCount. Returned cells carry their resolved style, including '
+      + 'synthesized citation cells and merge anchors, which use the row default, then the column default, '
+      + 'then style 0.'],
+  ])('describes %s as a read action', (name, description) => {
+    expect(ALL.find((entry) => entry.name === name)).toMatchObject({ kind: 'action', description, confirms: false });
+  });
+
   it('names every entry once', () => {
     const names = ALL.map((entry) => entry.name);
     expect(names.filter((name, at) => names.indexOf(name) !== at)).toEqual([]);
