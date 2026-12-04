@@ -74,7 +74,11 @@ describe('export and import through the ports', () => {
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
     expect(back.ok).toBe(true); if (!back.ok) return;
     const p = prepareImport(back.value.rows, back.value.mapping);
-    expect(p.rows).toEqual([{ n: 1, text: 'What is the DSCR covenant?\nAnd the lock-up?', askedBy: 'Lender A', received: '2026-11-01', workstream: '', priority: 'High', response: '1.20x & 1.10x <lock-up>', respondedBy: '', responded: '', status: 'answered', line: 2, cells: { number: '1' } }]);
+    expect(p.rows).toEqual([{
+      n: 1, text: 'What is the DSCR covenant?\nAnd the lock-up?', askedBy: 'Lender A', received: '2026-11-01',
+      workstream: '', priority: 'High', response: '1.20x & 1.10x <lock-up>', respondedBy: '', responded: '',
+      status: 'answered', line: 2, cells: { number: '1' },
+    }]);
     const again = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: p.rows });
     expect(again.ok).toBe(true);
     expect(JSON.stringify(store.get().questions)).toBe(before);                 // a round trip is a no-op
