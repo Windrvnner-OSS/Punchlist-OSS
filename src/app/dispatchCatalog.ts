@@ -277,24 +277,33 @@ function entryNames(schema: { options: readonly { shape: { name: { value: string
   return schema.options.map(({ shape }) => shape.name.value);
 }
 
-const windowRoutes = [
-  windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, (session, input) => {
-    const { store, cleanup, live, dispatch } = session;
-    return dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live, dispatch);
-  }),
-  windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
-    dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
-  windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
-    dispatchWindowDealOperation(store, input, live)),
-  windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
-    dispatchWindowDealRead(store, input, live)),
-];
+/**
+ * Built on first use, not at load: the schemas it names come from modules that reach this one through the window
+ * catalog, so building it at load depends on the order those modules are first imported.
+ */
+let builtWindowRoutes: ReturnType<typeof buildWindowRoutes> | undefined;
+const windowRoutes = () => (builtWindowRoutes ??= buildWindowRoutes());
+
+function buildWindowRoutes() {
+  return [
+    windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, (session, input) => {
+      const { store, cleanup, live, dispatch } = session;
+      return dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live, dispatch);
+    }),
+    windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
+      dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
+    windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
+      dispatchWindowDealOperation(store, input, live)),
+    windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
+      dispatchWindowDealRead(store, input, live)),
+  ];
+}
 
 async function dispatchWindowAction(
   store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
   confirmations: ConfirmationRegistry, live: () => boolean, context: CallContext, cleanup: Set<() => void>,
 ): Promise<Result<ActionOutcome>> {
-  const route = windowRoutes.find(({ names }) => names.includes(request.name));
+  const route = windowRoutes().find(({ names }) => names.includes(request.name));
   if (route) return route.dispatch({ store, confirmations, live, cleanup, dispatch }, request);
   const envelope = windowActionEnvelope.safeParse(request);
   if (!envelope.success) return actionParseFailure(envelope.error);
