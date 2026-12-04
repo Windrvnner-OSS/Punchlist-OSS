@@ -39,8 +39,8 @@ describe('the Q&A export asked-by toggle', () => {
   it('adds a firm at the end when turned on', () => {
     expect(toggledFirm(firms.slice(0, 120), 'Firm 150', true)).toEqual([...firms.slice(0, 120), 'Firm 150']);
   });
-  it('adds a firm already listed again, as the screen did', () => {
-    expect(toggledFirm(['A', 'B'], 'A', true)).toEqual(['A', 'B', 'A']);
+  it('lists a firm once when it is turned on again', () => {
+    expect(toggledFirm(['A', 'B'], 'A', true)).toEqual(['B', 'A']);
   });
   it('removes every copy of a firm when turned off, keeping the order of the rest', () => {
     expect(toggledFirm(['A', 'B', 'A', 'C'], 'A', false)).toEqual(['B', 'C']);

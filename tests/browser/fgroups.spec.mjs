@@ -41,8 +41,9 @@ async function setup(w, h, scheme) {
       if (n >= 120) break;
       const fid = `f_01HZZZZZZZZZZZZZZZZZZZ${String(n).padStart(4, '0')}`; const at = new Date(t0 - n * 3_600_000).toISOString();
       const open = n % 4 !== 3; const marked = open && n % 11 === 0;
+      const workstream = w === 'Legal' ? ['Legal', 'legal', 'Légal'][round % 3] : w;
       writes.push({ kind: 'finding', id: fid, expectedRev: null, data: { id: fid, dealId, rev: 0, createdAt: at,
-        updatedAt: at, title: base + subj, workstream: w, status: open ? 'open' : 'closed', raisedAt: at,
+        updatedAt: at, title: base + subj, workstream, status: open ? 'open' : 'closed', raisedAt: at,
         body: ['The documents do not agree on this point.'], sources: [], origin: 'ai', note: '',
         reviewed: n % 7 === 0 ? { by: 'jdoe', at } : null, updated: marked,
         updatedWhy: marked ? WHY[n % WHY.length] : '', ...(open ? {} : { closedAt: at }) } });
@@ -108,7 +109,13 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) for (const scheme of ['dark', '
   say(`${T} one heading per workstream, A to Z, then none`, JSON.stringify(heads) === JSON.stringify(ORDER) && open.first, JSON.stringify(heads));
   say(`${T} each heading counts the rows under it, and every open finding is under one`, open.groups.every((g) => g.n === g.rows.length) && open.rows === 90 && open.groups.reduce((a, g) => a + g.n, 0) === 90, JSON.stringify(open.groups.map((g) => [g.head, g.n, g.rows.length])));
   say(`${T} marked findings lead their group`, open.groups.every((g) => g.rows.findIndex((r) => !r.marked) === -1 || g.rows.slice(g.rows.findIndex((r) => !r.marked)).every((r) => !r.marked)) && open.groups.some((g) => g.rows[0]?.marked), JSON.stringify(open.groups.map((g) => g.rows.map((r) => +r.marked).join(''))));
-  say(`${T} headings are headings for a screen reader, and each row still names its workstream`, open.groups.every((g) => g.role === 'heading' && g.level === '3' && g.label === `${g.head}, ${g.n}`) && open.groups.filter((g) => g.head !== 'No workstream').every((g) => g.rows.every((r) => r.meta.startsWith(g.head + ' · '))), JSON.stringify(open.groups[0].rows[0]));
+  const legalWorkstreams = open.groups.find((group) => group.head === 'Legal')?.rows
+    .map((row) => row.meta.split(' · ')[0]) ?? [];
+  say(`${T} all spellings appear within the Legal heading`,
+    ['Legal', 'legal', 'Légal'].every((spelling) => legalWorkstreams.includes(spelling)), legalWorkstreams.join(', '));
+  const accessible = open.groups.every((group) =>
+    group.role === 'heading' && group.level === '3' && group.label === `${group.head}, ${group.n}`);
+  say(`${T} headings are headings for a screen reader`, accessible);
   if (SHOTS) await page.waitForTimeout(1500);   // the rows' entry animation
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/1-open-grouped-${scheme}-${w}x${h}.png` });
   // further down the list: where one group ends and the next begins

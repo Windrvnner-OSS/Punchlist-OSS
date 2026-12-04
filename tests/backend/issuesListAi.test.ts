@@ -38,7 +38,7 @@ function sorter(o: { cutSortOver?: number; skip?: number } = {}) {
       const said = SAME.get(p - 1) ?? '';
       return /^f\d/.test(said) && !c.prompt.includes(`\n${said}: `) ? '' : said;
     };
-    const workstream = (p: number) => (p % 2 ? 'legal' : 'Financial');
+    const workstream = (p: number) => (p % 2 ? 'légal' : 'Financial');
     const row = (p: number) => ({ p, title: `Point ${p} title`, workstream: workstream(p), same: sameAs(p) });
     return { points: asked.filter((p) => p !== o.skip).map(row) };
   };
@@ -91,7 +91,7 @@ describe('reading an issues list', () => {
     // spacing and line breaks kept, at the edges too
     expect(out.points[1].text).toBe(`${POINTS[1]}\n  and  more`);
     expect(out.points[1].workstream).toBe('Financial');
-    expect(out.points[2].workstream).toBe('Legal');   // the workstream as the app names it, whatever the case
+    expect(out.points[2].workstream).toBe('Legal');
     expect(out.points.filter((p) => p.same && 'finding' in p.same).length).toBe(23);
     expect(out.points[60].same).toEqual({ point: 25 });
     expect(out.points[141].same).toEqual({ point: 112 });
@@ -309,4 +309,13 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     expect(sorts[0].prompt).toMatch(/^These are the findings already raised on a deal, \d+ of 2000, by their titles:/);
     for (const c of sorts) expect(tokensOf(c.prompt)).toBeLessThanOrEqual(LIMIT * 0.6);
   });
+});
+
+it('finds a configured workstream through the name collator after cleaning the reply', async () => {
+  const reply = stand([{ n: '1', text: 'Review the commercial risks.' }], {
+    sort: () => ({ points: [{ p: 1, title: 'Review the commercial risks', workstream: '  ひかり  Capital  ' }] }),
+  });
+  const s = setup(reply, { d1: rec }, { shared: new Mem(), installId: 'pc' });
+  const result = await s.ai.issuesList!({ dealId: 'd1', doc, findings: [], workstreams: ['ヒカリ Capital'] });
+  expect(val(result).points[0].workstream).toBe('ヒカリ Capital');
 });

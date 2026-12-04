@@ -3,6 +3,7 @@
  * holds it and its sender, or because the person accepted the app's suggestion for a row that matched nothing. A
  * suggestion is only ever shown, never applied alone.
  */
+import { nameCanon } from './names';
 import { z } from 'zod';
 import { QuestionId, type Question } from './model';
 import { fileForms, type ImportRow } from './importExport';
@@ -24,8 +25,11 @@ const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 /** the line a row stands for in the person's file, blank rows counted */
 export const lineOf = (row: ImportRow, idx: number) => row.line ?? idx + 2;
 
-/** a name as written, spaces around it aside */
-const sender = (name: string) => name.trim();
+/** A sender key distinguishes a blank from a written name whose marks all fold away (#262). */
+export function senderFor(names: Iterable<string>): (name: string) => string {
+  const canon = nameCanon(names);
+  return (name) => name.trim() ? `=${canon(name)}` : '';
+}
 
 /** what the lookup reads of a row: its number (as its reader reads it), its question and who submitted it */
 export type MatchRow = Pick<ImportRow, 'n' | 'text' | 'askedBy'>;
@@ -36,7 +40,15 @@ export type MatchRow = Pick<ImportRow, 'n' | 'text' | 'askedBy'>;
 export type MatchQuestion = Pick<Question, 'id' | 'text' | 'askedBy'> & { n: number | null };
 /** a name a question is known by in one sender tier */
 export type SenderOf<Q extends MatchQuestion = Question> = (q: Q) => string;
+type SenderOfName = ReturnType<typeof senderFor>;
 const OWN_SENDER: SenderOf<MatchQuestion>[] = [(q) => q.askedBy];
+
+function lookupSender<Q extends MatchQuestion>(rows: MatchRow[], questions: Q[], senders: SenderOf<Q>[]) {
+  return senderFor([
+    ...rows.map((row) => row.askedBy),
+    ...questions.flatMap((question) => [question.askedBy, ...senders.map((get) => get(question))]),
+  ]);
+}
 
 /** a text's forms as the file holds it (`fileForms`), keyed by which form each is: the same text shares a key */
 export const formKeys = (text: string) => fileForms(text).map((form, which) => `${which}:${form}`);
@@ -49,16 +61,18 @@ const placeKey = (form: string, name: string, n: number | null) => `${form}\u000
  * The senders a question is filed under in a pass: its name in the tier (a later tier's blank name says nothing, so
  * none), or in the last tier "any", and "blank" too for a question naming no one.
  */
-function questionNames<Q extends MatchQuestion>(q: Q, senders: SenderOf<Q>[], tier: number): string[] {
+function questionNames<Q extends MatchQuestion>(q: Q, senders: SenderOf<Q>[], tier: number,
+  sender: SenderOfName,
+): string[] {
   if (tier < 0) return sender(q.askedBy) ? ['any'] : ['any', 'blank'];
   const name = sender(senders[tier](q));
-  return tier > 0 && !name ? [] : [`=${name}`];
+  return tier > 0 && !name ? [] : [name];
 }
 /** the sender a row looks under in a pass: its own name; in the last tier, a blank question, or any for a blank row */
-const rowName = (row: MatchRow, tier: number) => {
+const rowName = (row: MatchRow, tier: number, sender: SenderOfName) => {
   const name = sender(row.askedBy);
   if (tier < 0) return name ? 'blank' : 'any';
-  return `=${name}`;
+  return name;
 };
 
 /**
@@ -66,12 +80,12 @@ const rowName = (row: MatchRow, tier: number) => {
  * them), sender and number, so that the first question not yet taken is the row's: thousands of rows match quickly.
  */
 function indexForPass<Q extends MatchQuestion>(
-  questions: Q[], senders: SenderOf<Q>[], pass: Pass,
+  questions: Q[], senders: SenderOf<Q>[], pass: Pass, sender: SenderOfName,
 ): Map<string, number[]> {
   const index = new Map<string, number[]>();
   for (const [at, q] of questions.entries()) {
     for (const form of formKeys(q.text)) {
-      for (const name of questionNames(q, senders, pass.tier)) {
+      for (const name of questionNames(q, senders, pass.tier, sender)) {
         const key = placeKey(form, name, pass.sameNumber ? q.n : null);
         const list = index.get(key);
         if (list) list.push(at);
@@ -84,8 +98,10 @@ function indexForPass<Q extends MatchQuestion>(
 
 type Candidates = { places: number[]; next: number };
 /** a row's candidates in a pass: worked out once for all rows that look the same up */
-function candidatesFor(index: Map<string, number[]>, cache: Map<string, Candidates>, row: MatchRow, pass: Pass) {
-  const name = rowName(row, pass.tier);
+function candidatesFor(
+  index: Map<string, number[]>, cache: Map<string, Candidates>, row: MatchRow, pass: Pass, sender: SenderOfName,
+) {
+  const name = rowName(row, pass.tier, sender);
   const keys = formKeys(row.text).map((form) => placeKey(form, name, pass.sameNumber ? row.n : null));
   const cacheKey = keys.join('\u0001');
   let found = cache.get(cacheKey);
@@ -117,14 +133,15 @@ export function matchQuestions<Q extends MatchQuestion>(
   rows: MatchRow[], pools: Q[][], senders: SenderOf<Q>[] = OWN_SENDER,
 ): Map<number, string> {
   const questions = pools.flat();
+  const sender = lookupSender(rows, questions, senders);
   const matched = new Map<number, string>();
   const taken = new Set<string>();
   for (const pass of passesFor(senders)) {
-    const index = indexForPass(questions, senders, pass);
+    const index = indexForPass(questions, senders, pass, sender);
     const cache = new Map<string, Candidates>();
     for (const [idx, row] of rows.entries()) {
       if (matched.has(idx) || (pass.sameNumber && row.n == null)) continue;
-      const found = candidatesFor(index, cache, row, pass);
+      const found = candidatesFor(index, cache, row, pass, sender);
       while (found.next < found.places.length && taken.has(questions[found.places[found.next]].id)) found.next++;
       if (found.next === found.places.length) continue;
       const hit = questions[found.places[found.next]];
@@ -161,6 +178,7 @@ export function suggestMatches(
 ): Suggestion[] {
   const taken = new Set(matched.values());
   const out: Suggestion[] = [];
+  const sender = lookupSender(rows, live, OWN_SENDER);
   const wordsOf = new Map(live.map((q) => [q.id, plain(q.text)]));
   for (const [idx, row] of rows.entries()) {
     if (matched.has(idx)) continue;

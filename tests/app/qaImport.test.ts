@@ -295,7 +295,7 @@ function partiesTable(parties: string[]) {
 it('makes a consolidated log the deal\'s Q&A log unless the person chose otherwise', () => {
   const untouched = { makeLog: false, touched: false };
   const two = partiesTable(['Lender A', ' lender a ', 'Sponsor']);
-  const one = partiesTable(['Lender A', ' LENDER A', 'lender a ']);
+  const one = partiesTable(['Lender A', ' LÉNDER A', 'lender a ']);
   expect(qaImportMakesLog(two.table, two.mapping, untouched)).toBe(true);
   expect(qaImportMakesLog(one.table, one.mapping, untouched)).toBe(false);
   expect(qaImportMakesLog(two.table, { ...two.mapping, askedBy: null }, untouched)).toBe(false);
@@ -501,5 +501,15 @@ it('matches a question added between the window preview and the import write', a
   } finally {
     app.store.closing();
     await app.repo.close();
+  }
+});
+
+it('counts collator-equivalent parties once while distinguishing internal spaces and punctuation', () => {
+  const untouched = { makeLog: false, touched: false };
+  const one = partiesTable(['ヒカリ Capital', 'ひかり Capital', '', '   ']);
+  expect(qaImportMakesLog(one.table, one.mapping, untouched)).toBe(false);
+  for (const names of [['Lender A', 'Lender  A'], ['Acme', 'Acme.']]) {
+    const two = partiesTable(names);
+    expect(qaImportMakesLog(two.table, two.mapping, untouched)).toBe(true);
   }
 });

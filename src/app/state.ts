@@ -1,3 +1,5 @@
+import { namesMatch } from '../domain/names';
+import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
@@ -12,7 +14,7 @@ import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
 // the one A to Z order every list a person picks from uses
-import { byName, NO_WORKSTREAM, workstreamChoices } from '../domain/order';
+import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
@@ -384,17 +386,17 @@ export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): strin
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
 export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
-  (r.workstream.trim() ? r.workstream : NO_WORKSTREAM);
+  workstreamLabel(r.workstream);
 /** The Q&A workstream filter's choices: the workstreams A to Z, then "No workstream" once, last. */
 export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
-  [...workstreamChoices(rows.map((r) => r.workstream)).filter((w) => w !== NO_WORKSTREAM), NO_WORKSTREAM];
+  groupedWorkstreams([...WORKSTREAMS, ...rows.map(qaWorkstream), NO_WORKSTREAM]);
 /** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
 export function qaListed(s: Pick<State, 'conflicts' | 'deals' | 'prefs'>, r: Question, F: State['ui']['qaFilter']): boolean {
   const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0 : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
   const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
-  return st && (!F.workstream || qaWorkstream(r) === F.workstream) && words;
+  return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */
 function statusesOf(s: Pick<State, 'conflicts' | 'deals'>, r: Question): string[] {
@@ -427,19 +429,28 @@ export const askAcross = (names: string[]) => (names.length === 1 ? 'Ask across 
 export { NO_WORKSTREAM };
 // the name with spaces at its ends taken off, so " Legal" and "Legal" are one group; the workstream filter compares it too, so the
 // two always agree, and "No workstream" can be chosen there. A workstream actually named "No workstream" joins the empty ones.
-export const workstreamHead = (f: Pick<Finding, 'workstream'>) => f.workstream.trim() || NO_WORKSTREAM;
-/** The workstreams a list of findings is headed by, as the Findings filter and the export offer them: A to Z, then "No workstream" when any has none. */
-export const findingWorkstreams = (fs: Pick<Finding, 'workstream'>[]) => [...new Set(fs.map(workstreamHead))].sort((a, b) => Number(a === NO_WORKSTREAM) - Number(b === NO_WORKSTREAM) || byName(a, b));
-/** Where a workstream's group comes: A to Z whatever the names are, with "No workstream" last. */
-const groupRank = (w: string): [number, string] => [w === NO_WORKSTREAM ? 1 : 0, w];
+export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabel(f.workstream);
+/** The headings offered by the Findings and export filters. */
+export const findingWorkstreams = (findings: Pick<Finding, 'workstream'>[]) =>
+  groupedWorkstreams(findings.map(workstreamHead));
+
 /**
  * A deal's findings in the order the Findings list shows them: grouped by workstream, and in each group those
  * marked for an update first, then as they stand. The list and the queue beside an open finding both use this, so
  * "10 of 12" in the queue is the tenth row of the list.
  */
-export const listedFindings = (s: State, dealId: string): Finding[] =>
-  dealFindings(s, dealId).map((f, i) => ({ f, i, g: groupRank(workstreamHead(f)) }))
-    .sort((a, b) => a.g[0] - b.g[0] || byName(a.g[1], b.g[1]) || Number(b.f.updated && b.f.status === 'open') - Number(a.f.updated && a.f.status === 'open') || a.i - b.i).map((x) => x.f);
+export function groupedFindings(s: State, dealId: string) {
+  const findings = dealFindings(s, dealId);
+  const label = workstreamGrouper(findings.map(workstreamHead));
+  const head = (finding: Finding) => label(workstreamHead(finding));
+  const rank = (finding: Finding) => Number(finding.updated && finding.status === 'open');
+  const sorted = findings.map((finding) => ({ finding, group: head(finding) }))
+    .sort((a, b) => byWorkstream(a.group, b.group) || rank(b.finding) - rank(a.finding))
+    .map(({ finding }) => finding);
+  return { findings: sorted, head };
+}
+
+export const listedFindings = (s: State, dealId: string): Finding[] => groupedFindings(s, dealId).findings;
 /**
  * How a checklist item stands (linking design, sections 10 and 12). The backend says what the check came to; for an
  * item whose check raised a finding, the finding as it stands now decides: open, or in two versions, keeps the item
@@ -572,7 +583,7 @@ export function offFindingCount(s: Pick<State, 'items' | 'findings'>, dealId: st
 /** Whether the Findings filter shows this finding. A finding with two versions needs a decision, so no filter hides it. */
 export const findingListed = (s: Pick<State, 'conflicts'>, f: Finding, FF: State['ui']['findingFilter']): boolean =>
   !!s.conflicts[f.id] || (findingStatusListed(f, FF.status)
-    && (!FF.workstream || workstreamHead(f) === FF.workstream)
+    && (!FF.workstream || namesMatch(workstreamHead(f), FF.workstream))
     && (!FF.reviewed || (FF.reviewed === 'yes') === !!f.reviewed));
 /** Whether the Findings status filter shows this finding: "to update" is an open finding the documents changed. */
 const findingStatusListed = (f: Finding, status: State['ui']['findingFilter']['status']) => (
