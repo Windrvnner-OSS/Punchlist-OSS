@@ -127,6 +127,29 @@ it('retries the exact verdict when local storage refuses it, without checking ag
   expect(addresses).toHaveBeenCalledTimes(1);
 });
 
+it('shows Retry when the model fails after a peer reload recreates the same kept verdict', async () => {
+  const { store, addresses, conversation, answerId, questionId } = await setup();
+  val(await store.keepSuggested(conversation, { answer: answerId, question: questionId, text, verdict }));
+  const called = deferred<void>();
+  const reply = deferred<Awaited<ReturnType<typeof addresses>>>();
+  addresses.mockImplementationOnce(() => {
+    called.resolve();
+    return reply.promise;
+  });
+  const check = askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+  await called.promise;
+  const before = store.get().suggested[conversation][0].verdict;
+  val(await store.loadConversations());
+  const reloaded = store.get().suggested[conversation][0].verdict;
+  expect(reloaded).toEqual(before);
+  expect(reloaded).not.toBe(before);
+  reply.resolve(fail({ kind: 'failed', message: 'Model offline' }));
+  await check;
+  expect(store.get().ui.verdicts[`${answerId}|${questionId}`]).toBe('failed');
+  const saved = val(await localConversations(store.services.local).loadSuggested());
+  expect(saved[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
+});
+
 it.each(['edit', 'close', 'replace'] as const)('drops the result if the inputs change (%s)', async (change) => {
   const { store, addresses, dealId, conversation, questionId } = await setup();
   const called = deferred<void>();

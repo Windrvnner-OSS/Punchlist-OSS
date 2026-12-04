@@ -83,19 +83,26 @@ function suggestedFor(s: State, key: string, dealId: string, answered: ReadonlyS
   const proposals = proposalsByAnswer(s.suggested[key] ?? []);
   const offered = new Set<string>();
   for (let i = list.length - 1; i >= 0; i--) {
-    const m = list[i];
-    if (m.role !== 'ai' || m.state !== 'done') continue;
-    const shown: SuggestedEntry[] = [];
-    for (const proposal of proposals.get(m.id) ?? []) {
-      const { question, text } = proposal;
-      if (text === undefined || !open.has(question) || offered.has(question)) continue;
-      if (!stillAsks(s, { id: question, text })) continue;
-      offered.add(question);
-      if (!proposal.putAway) shown.push(proposal);
-    }
-    if (shown.length) out.set(m.id, shown);
+    const message = list[i];
+    if (message.role !== 'ai' || message.state !== 'done') continue;
+    const shown = visibleAnswerSuggestions(s, proposals.get(message.id) ?? [], open, offered);
+    if (shown.length) out.set(message.id, shown);
   }
   return out;
+}
+
+function visibleAnswerSuggestions(
+  state: State, proposals: SuggestedEntry[], open: ReadonlySet<string>, offered: Set<string>,
+) {
+  const shown: SuggestedEntry[] = [];
+  for (const proposal of proposals) {
+    const { question, text } = proposal;
+    if (text === undefined || !open.has(question) || offered.has(question)) continue;
+    if (!stillAsks(state, { id: question, text })) continue;
+    offered.add(question);
+    if (!proposal.putAway) shown.push(proposal);
+  }
+  return shown;
 }
 
 function visibleSuggestions(state: State, key: string, scope: Scope | null) {

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // The Store runs with no window: what it told the browser directly (the address, a connected event, a frame) it now
 // says to whoever subscribed (#1240).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -9,6 +9,10 @@ import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { movedHash } from '../../src/app/recovered';
+import { convKey } from '../../src/app/conversationScope';
+import type { Message } from '../../src/app/state';
+import { localConversations } from '../../src/app/threads';
+import { val } from '../backend/reviewKit';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
 import { memRepo, disk } from '../adapters/memRepo';
 
@@ -50,6 +54,60 @@ describe('a Store with no browser globals', () => {
     await store.probeOnce();
     expect(store.get().net.down).toBe(false);
     expect(connected).toBe(1);
+  });
+
+  it('recovers missing suggestion facts when the copied conversation is already saved, once', async () => {
+    const app = recoveryApp();
+    const dealId = await recoveryDeal(app);
+    const { store } = app;
+    val(await store.dispatch(CreateDeal, { name: 'Copy', folders: [] }));
+    const copyId = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+    const key = convKey({ kind: 'deal', dealId, conv: 'c0001' });
+    const copyKey = convKey({ kind: 'deal', dealId: copyId, conv: 'c0001' });
+    const prompt: Message = { id: 'prompt', role: 'me', state: 'done', text: 'What arrived?', at: clock.now() };
+    const answer: Message = { id: 'answer', role: 'ai', state: 'done', text: 'Signed.', at: clock.now() };
+    const thread = [prompt, answer];
+    const port = localConversations(store.services.local);
+    const pair = { answer: answer.id, question: 'original', text: 'Was it signed?' };
+    const verdict = { verdict: 'yes', why: 'It was signed.' } as const;
+    val(await port.save(key, thread));
+    val(await port.save(copyKey, thread));
+    val(await port.saveSuggested(key, { ...pair, proposed: true, order: 0 }));
+    val(await port.saveSuggested(key, { ...pair, verdict }));
+    val(await port.saveSuggested(key, { ...pair, putAway: true }));
+    store.dispose();
+    const reopened = new Store({ ...store.services, conversations: port });
+    await reopened.boot();
+    try {
+      val(await reopened.conversationsRestored());
+      expect(reopened.get().threads[copyKey]).toEqual(thread);
+      expect(val(await port.loadSuggested())[copyKey]).toBeUndefined();
+      const save = vi.spyOn(port, 'save');
+      const suggest = vi.spyOn(port, 'saveSuggested');
+      const moved = { [dealId]: copyId, original: 'copied' };
+      await reopened.tookCopy(dealId, copyId, moved);
+      expect(val(await port.loadSuggested())[copyKey]).toEqual([
+        { ...pair, question: 'copied', proposed: true, order: 0, verdict, putAway: true },
+      ]);
+      expect(suggest).toHaveBeenCalledTimes(3);
+      await reopened.tookCopy(dealId, copyId, moved);
+      expect(suggest).toHaveBeenCalledTimes(3);
+      expect(save).not.toHaveBeenCalled();
+
+      const newerPair = { ...pair, question: 'copied', text: 'Has the revised agreement been signed?' };
+      const newerVerdict = { verdict: 'no', why: 'Only the original agreement was signed.' } as const;
+      val(await port.saveSuggested(copyKey, { ...newerPair, proposed: true, order: 1 }));
+      val(await port.saveSuggested(copyKey, { ...newerPair, verdict: newerVerdict }));
+      val(await reopened.loadConversations());
+      suggest.mockClear();
+      await reopened.tookCopy(dealId, copyId, moved);
+      expect(suggest).not.toHaveBeenCalled();
+      expect(val(await port.loadSuggested())[copyKey]).toEqual([
+        { ...newerPair, proposed: true, order: 1, verdict: newerVerdict, putAway: true },
+      ]);
+    } finally {
+      reopened.dispose();
+    }
   });
 
   it('two peer changes in one tick render the listeners once, on the scheduler the shell gave', async () => {

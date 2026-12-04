@@ -2,6 +2,7 @@ import { fail, ok, signedOut, type Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import { suggestionPair } from '../domain/suggestionPair';
 import type { ConversationStore } from '../ports';
+import { scopeOfKey } from './conversationScope';
 import { settled } from './settled';
 import type { Message, State } from './state';
 import type { Store } from './store';
@@ -9,13 +10,46 @@ import { localConversations, merged } from './threads';
 
 type SuggestionWrite = { key: string; entry: SuggestedEntry };
 
+const samePair = (left: SuggestedEntry, right: SuggestedEntry) =>
+  left.answer === right.answer && left.question === right.question;
+
+function sameSuggestionFact(saved: SuggestedEntry | undefined, entry: SuggestedEntry) {
+  if (!saved) return false;
+  if (entry.proposed) {
+    return saved.proposed === true && saved.text === entry.text && saved.order === entry.order;
+  }
+  if (entry.verdict) {
+    return saved.text === entry.text &&
+      saved.verdict?.verdict === entry.verdict.verdict && saved.verdict.why === entry.verdict.why;
+  }
+  return saved.putAway === true;
+}
+
+/** #1120: Recovery fills missing facts without replacing a proposal or verdict kept on the copy. */
+function missingCopiedFact(saved: SuggestedEntry | undefined, entry: SuggestedEntry) {
+  if (!saved) return true;
+  if (entry.putAway) return !saved.putAway;
+  if (entry.proposed) return !saved.proposed && (!saved.verdict || saved.text === entry.text);
+  return !saved.verdict && (!saved.proposed || saved.text === entry.text);
+}
+
+function copiedSuggestionFacts(entry: SuggestedEntry, ids: Readonly<Record<string, string>>): SuggestedEntry[] {
+  const { answer, question, text, order, proposed, putAway, verdict } = entry;
+  const pair = { answer, question: ids[question] ?? question, text };
+  const facts: SuggestedEntry[] = [];
+  if (proposed) facts.push({ ...pair, proposed, order });
+  if (putAway) facts.push({ ...pair, putAway });
+  if (verdict) facts.push({ ...pair, verdict });
+  return facts;
+}
+
 function keptOnPc(result: Result<void>) {
   return 'keptLocally' in result && result.keptLocally === true;
 }
 
 function withSuggestion(suggested: State['suggested'], { key, entry }: SuggestionWrite): State['suggested'] {
   const entries = suggested[key] ?? [];
-  const index = entries.findIndex(({ answer, question }) => answer === entry.answer && question === entry.question);
+  const index = entries.findIndex((previous) => samePair(previous, entry));
   const previous = entries[index];
   const facts = previous ? [entry, previous] : [entry];
   const folded = suggestionPair(entry, (matches) => facts.find(matches));
@@ -71,28 +105,47 @@ export class ConversationThreads {
     return this.inSuggestionOrder(() => this.keepSuggestionWrite({ key, entry }, person));
   }
 
+  async copyThreads(dealId: string, ids: Readonly<Record<string, string>>) {
+    for (const [key, messages] of Object.entries(this.store.get().threads)) {
+      const scope = scopeOfKey(key);
+      if (!scope || scope.kind === 'all' || scope.dealId !== dealId) continue;
+      const moved = key.split(':').map((part) => ids[part] ?? part).join(':');
+      if (moved === key) continue;
+      if (!this.store.get().threads[moved]?.length) this.store.setThread(moved, messages);
+      await this.copySuggestions(key, moved, ids);
+    }
+  }
+
   /** Recovery keeps the answer IDs and writes each folded suggestion as separate facts about the copied question. */
-  copySuggestions(original: string, key: string, ids: Readonly<Record<string, string>>): Promise<void> {
+  private copySuggestions(original: string, key: string, ids: Readonly<Record<string, string>>): Promise<void> {
     const person = this.store.get().user?.name;
     return this.inSuggestionOrder(async () => {
       const entries = this.store.get().suggested[original] ?? [];
-      const keep = (entry: SuggestedEntry) => this.keepSuggestionWrite({ key, entry }, person);
-      for (const { answer, question, text, order, proposed, putAway, verdict } of entries) {
+      for (const entry of entries) {
         if (person !== this.store.get().user?.name) return;
-        const pair = { answer, question: ids[question] ?? question, text };
-        if (proposed) await keep({ ...pair, proposed, order });
-        if (putAway) await keep({ ...pair, putAway });
-        if (verdict) await keep({ ...pair, verdict });
+        for (const fact of copiedSuggestionFacts(entry, ids)) {
+          await this.keepCopiedSuggestion(key, fact, person);
+        }
       }
     });
+  }
+
+  /** A thread and its suggestion facts can be saved in different attempts. */
+  private async keepCopiedSuggestion(key: string, entry: SuggestedEntry, person: string | undefined) {
+    const saved = this.store.get().suggested[key]?.find((fact) => samePair(fact, entry));
+    if (sameSuggestionFact(saved, entry)) {
+      const pending = [...this.unsavedSuggestions].find((write) =>
+        write.key === key && samePair(write.entry, entry) && sameSuggestionFact(write.entry, entry));
+      if (pending) return this.saveSuggestion(pending, person);
+    }
+    if (missingCopiedFact(saved, entry)) return this.keepSuggestionWrite({ key, entry }, person);
   }
 
   /** A repeated dismissal is complete once kept. A refusal still has the exact write to retry. */
   private async keepSuggestionWrite(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
     const { key, entry } = write;
     const state = this.store.get();
-    const sameDismissal = (fact: SuggestedEntry) =>
-      fact.putAway && fact.answer === entry.answer && fact.question === entry.question;
+    const sameDismissal = (fact: SuggestedEntry) => fact.putAway && samePair(fact, entry);
     if (entry.putAway && person === state.user?.name && state.suggested[key]?.some(sameDismissal)) {
       const pending = [...this.unsavedSuggestions].find((write) => write.key === key && sameDismissal(write.entry));
       return pending ? this.saveSuggestion(pending, person) : ok(undefined);

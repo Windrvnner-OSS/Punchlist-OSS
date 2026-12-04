@@ -5,7 +5,7 @@
  * in use. Every method returns a Result rather than throwing.
  */
 import type { Result } from '../domain/result';
-import type { SuggestedEntry } from '../domain/suggested';
+import type { ConversationStore } from './conversations';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
@@ -13,6 +13,7 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { ModelThread } from './modelThread';
 import type { Seen, Transaction, Version } from './transactions';
+export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from './transactions';
 
@@ -443,53 +444,6 @@ export interface ChecklistDraftMaps {
   texts: Map<string, string>;
   targets: Map<string, string>;
   movedId: (id: string) => string;
-}
-
-/** One message of a conversation, as it is kept. An answer still waiting (`pending`) is never kept in the synced folder; the window's local store keeps it, so another window shows it waiting. */
-export interface KeptMessage {
-  id: string;
-  role: 'me' | 'ai';
-  text: string;
-  sources?: Source[];
-  state: 'done' | 'pending' | 'failed';
-  at: string;
-  attached?: { doc: string; docId: string }[];
-  /** what the chat agent did for this answer */
-  research?: Research;
-  /** the model service's conversation as this answer left it */
-  thread?: ModelThread;
-  /** the action offered under it */
-  offer?: AnswerOffer;
-}
-/**
- * An action offered as a button under an answer (#1054), once the app has checked what the model proposed
- * (app/answerOffer.ts). `page` is one of a deal's pages, as `Landing` names them.
- */
-export type AnswerOffer =
-  | { kind: 'newDeal' }
-  | { kind: 'page'; dealId: string; page: 'overview' | 'findings' | 'checklist' | 'qa' }
-  | { kind: 'unresolved'; dealId: string }
-  | { kind: 'question'; text: string };
-/**
- * A person's conversations, kept where every PC they use can read them, so a conversation started at the office carries on
- * at home. The desktop backend keeps them in the synced folder (`conversationLog.ts`). Optional: without it,
- * conversations stay in this window's `local` store only (`localConversations` in app/threads.ts). Nobody else's
- * conversations are returned. The Store reads conversations only through this port.
- */
-export interface ConversationStore {
-  /** every conversation of the person signed in, by conversation key, oldest message first */
-  load(): Promise<Result<Record<string, KeptMessage[]>>>;
-  /**
-   * Keep new or changed messages. The synced folder leaves out any still waiting.
-   * A shared-folder refusal carries `keptLocally` when the PC copy committed.
-   */
-  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
-  /** Keep one suggestion fact without changing the answer. It has the same local-commit result as save. */
-  saveSuggested(key: string, entry: SuggestedEntry): Promise<Result<void> & { keptLocally?: true }>;
-  /** The signed-in person's folded suggestion facts, by conversation key. */
-  loadSuggested(): Promise<Result<Record<string, SuggestedEntry[]>>>;
-  /** another PC added to the person's conversations; returns a function that stops listening */
-  watch?(onChange: () => void): () => void;
 }
 
 export type { FileSave, FileSystem, SavedFile } from './files';

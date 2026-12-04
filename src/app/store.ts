@@ -68,7 +68,6 @@ import {
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
-import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
@@ -2201,14 +2200,7 @@ export class Store {
     }
     const open = this.state.prefs.qaOpen[dealId];
     if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
-    for (const [key, messages] of Object.entries(this.state.threads)) {
-      const scope = scopeOfKey(key);
-      if (!scope || scope.kind === 'all' || scope.dealId !== dealId) continue;
-      const moved = key.split(':').map((part) => ids[part] ?? part).join(':');
-      if (moved === key || this.state.threads[moved]?.length) continue;
-      this.setThread(moved, messages);
-      await this.conversationThreads.copySuggestions(key, moved, ids);
-    }
+    await this.conversationThreads.copyThreads(dealId, ids);
   }
   /** Progress of indexing that is under way. It is shown from here and saved to the deal only when indexing finishes. */
   setIndexing(dealId: string, value: { folders: Folder[]; log: string[] } | undefined) {

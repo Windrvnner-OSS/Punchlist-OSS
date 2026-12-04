@@ -122,8 +122,10 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const thread = exchanges('2026-11-17T10:00:00.000Z');
     const scope = { kind: 'deal', dealId, conv: 'cdiligence' } as const;
     const key = convKey(scope);
+    const copiedKey = convKey({ ...scope, dealId: recoveredId(dealId, B.id) });
     const port = B.store.services.conversations!;
     val(await port.save(key, thread));
+    if (!refuseRead) val(await port.save(copiedKey, thread));
     const dismissals = Array.from({ length: dismissalCount }, (_, index): SuggestedEntry => ({
       answer: `answer-${Math.floor(index / 25)}`,
       question: questions[index % questions.length].id,
@@ -146,7 +148,6 @@ describe('a deal deleted on one PC while another has changes to it that have not
     await until(() => B.store.get().ui.toasts.some(({ text }) => text === notice), 'B finished keeping the copy');
 
     const copyId = copyOf(B)!.id;
-    const copiedKey = convKey({ ...scope, dealId: copyId });
     await B.store.loadDeal(copyId, { gaps: false });
     const byNumber = new Map(dealQuestions(B.store.get(), copyId).map((question) => [question.n, question.id]));
     const ids = new Map(questions.map((question) => [question.id, byNumber.get(question.n)]));
@@ -154,7 +155,6 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const reader = conversationLog({ shared: B.shared, local: new Mem(), installId: 'reader', user: () => B.user });
     expect(val(await reader.load())[copiedKey]).toEqual(thread);
     const saved = val(await reader.loadSuggested());
-    expect(saved[copiedKey]).toHaveLength(dismissalCount);
     const pairs = (entries: SuggestedEntry[]) => entries.map(({ answer, question }) => `${answer}:${question}`).sort();
     expect(pairs(saved[copiedKey])).toEqual(pairs(dismissals.map((entry) => ({
       ...entry, question: ids.get(entry.question)!,

@@ -60,18 +60,10 @@ function useUseAsResponse({ store, scope, answer, from, closeUseCard, closeList 
   return { replace, setReplace, useOn, askUse };
 }
 
-/**
- * An answer in a conversation. `asked`: what was asked, which a document opened from the answer is searched for, and
- * which an "Add as question" card starts from. `suggest` supplies the cards for this answer.
- */
-export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: {
-  scope: Scope; message: Message; asked: string; onOpen: (s: Source, ask?: string) => void;
-  suggest?: readonly SuggestionCard[];
-}) {
-  const store = useStore();
-  const state = useAppState();
-  const deal = scope.kind === 'all' ? null : state.deals[scope.dealId];
-  const [card, setCard] = useState<null | 'q' | 'f' | 'use' | 'offer'>(null);
+type AnswerCard = 'q' | 'f' | 'use' | 'offer';
+
+function useAnswerCards() {
+  const [card, setCard] = useState<AnswerCard | null>(null);
   // a card or the Replace prompt, opened from a button (or a question picked from the list), gives the focus back to
   // it when it closes
   const from = useRef<HTMLElement | null>(null);
@@ -83,6 +75,25 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: 
     setCard(null);
     focusBack();
   };
+  const openCard = (opener: HTMLElement, which: AnswerCard) => {
+    from.current = opener;
+    setCard(which);
+  };
+  return { card, setCard, from, focusBack, closeCard, openCard };
+}
+
+/**
+ * An answer in a conversation. `asked`: what was asked, which a document opened from the answer is searched for, and
+ * which an "Add as question" card starts from. `suggest` supplies the cards for this answer.
+ */
+export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: {
+  scope: Scope; message: Message; asked: string; onOpen: (s: Source, ask?: string) => void;
+  suggest?: readonly SuggestionCard[];
+}) {
+  const store = useStore();
+  const state = useAppState();
+  const deal = scope.kind === 'all' ? null : state.deals[scope.dealId];
+  const { card, setCard, from, focusBack, closeCard, openCard } = useAnswerCards();
   const plain = withoutFindingLinks(answer.text);
   // An answer is cited the way a finding is: [n] after a sentence points at the nth source. Without markers the whole
   // answer rests on all its sources. Text that leaves as a response or a question goes without the markers.
@@ -102,10 +113,6 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: 
     const { questionId, response } = use.replace;
     closeReplace();
     void use.useOn(questionId, response).then(closeUseCard);
-  };
-  const openCard = (opener: HTMLElement, which: 'q' | 'f' | 'use' | 'offer') => {
-    from.current = opener;
-    setCard(which);
   };
   const openFromAnswer = (src: Source) => onOpen(src, asked);
   const replacing = use.replace ? state.questions[use.replace.questionId] : undefined;

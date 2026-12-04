@@ -345,7 +345,7 @@ export async function askVerdict(
   const after = keptSuggestionVerdict(current, conversation, answerId, questionId);
   store.ui((ui) => {
     const verdicts = { ...ui.verdicts };
-    if (!result.ok && before === after) verdicts[key] = 'failed';
+    if (!result.ok && before?.verdict === after?.verdict && before?.why === after?.why) verdicts[key] = 'failed';
     else delete verdicts[key];
     return { verdicts };
   });

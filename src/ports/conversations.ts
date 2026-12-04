@@ -1,0 +1,54 @@
+import type { Source } from '../domain/model';
+import type { Result } from '../domain/result';
+import type { SuggestedEntry } from '../domain/suggested';
+import type { Research } from './index';
+import type { ModelThread } from './modelThread';
+
+/**
+ * One message of a conversation, as it is kept. An answer still waiting (`pending`) is kept only in the window's
+ * local store, so another window shows it waiting.
+ */
+export interface KeptMessage {
+  id: string;
+  role: 'me' | 'ai';
+  text: string;
+  sources?: Source[];
+  state: 'done' | 'pending' | 'failed';
+  at: string;
+  attached?: { doc: string; docId: string }[];
+  /** what the chat agent did for this answer */
+  research?: Research;
+  /** the model service's conversation as this answer left it */
+  thread?: ModelThread;
+  /** the action offered under it */
+  offer?: AnswerOffer;
+}
+/**
+ * An action offered as a button under an answer (#1054), once the app has checked what the model proposed
+ * (app/answerOffer.ts). `page` is one of a deal's pages, as `Landing` names them.
+ */
+export type AnswerOffer =
+  | { kind: 'newDeal' }
+  | { kind: 'page'; dealId: string; page: 'overview' | 'findings' | 'checklist' | 'qa' }
+  | { kind: 'unresolved'; dealId: string }
+  | { kind: 'question'; text: string };
+/**
+ * A person's conversations follow them between PCs. The desktop backend uses the synced folder
+ * (`conversationLog.ts`). Without this optional port, the browser keeps them in the window's local store
+ * (`localConversations` in `app/threads.ts`). Each read returns the signed-in person's history.
+ */
+export interface ConversationStore {
+  /** every conversation of the person signed in, by conversation key, oldest message first */
+  load(): Promise<Result<Record<string, KeptMessage[]>>>;
+  /**
+   * Keep new or changed messages. The synced folder leaves out any still waiting.
+   * A shared-folder refusal carries `keptLocally` when the PC copy committed.
+   */
+  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
+  /** Keep one suggestion fact without changing the answer. It has the same local-commit result as save. */
+  saveSuggested(key: string, entry: SuggestedEntry): Promise<Result<void> & { keptLocally?: true }>;
+  /** The signed-in person's folded suggestion facts, by conversation key. */
+  loadSuggested(): Promise<Result<Record<string, SuggestedEntry[]>>>;
+  /** another PC added to the person's conversations; returns a function that stops listening */
+  watch?(onChange: () => void): () => void;
+}

@@ -18,7 +18,7 @@ import type { Folder } from './logRepository';
 import type { ConversationStore, KeptMessage } from '../ports';
 import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
-import { groupSuggestionPairs, suggestionPair } from '../domain/suggestionPair';
+import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
 export interface ConversationLogOptions {
@@ -34,7 +34,7 @@ export interface ConversationLogOptions {
   pollMs?: number;
 }
 
-interface LineHeader {
+export interface LineHeader {
   v: 1;
   pc: string;
   seq: number;
@@ -43,9 +43,7 @@ interface LineHeader {
   key: string;
 }
 type MessageLine = LineHeader & { m: KeptMessage };
-type SuggestionLine = LineHeader & { s: SuggestedEntry };
 type Line = MessageLine | SuggestionLine;
-type SuggestionLines = Map<string, Map<string, SuggestionLine[]>>;
 
 const FILE = /^talk-(.+)-(\d+)\.jsonl$/;
 const later = (a: LineHeader, b: LineHeader) =>
@@ -78,29 +76,6 @@ function parse(text: string): Line[] {
     }
   }
   return out;
-}
-
-/** Conversation suggestion decisions (#1120) are independent of the winning answer line. */
-function takeSuggestion(people: SuggestionLines, line: SuggestionLine): true {
-  let conversations = people.get(line.by);
-  if (!conversations) people.set(line.by, conversations = new Map());
-  let lines = conversations.get(line.key);
-  if (!lines) conversations.set(line.key, lines = []);
-  lines.push(line);
-  return true;
-}
-
-function newest(lines: SuggestionLine[], matches: (entry: SuggestedEntry) => boolean) {
-  let winner: SuggestionLine | undefined;
-  for (const line of lines) {
-    if (matches(line.s) && (!winner || later(line, winner))) winner = line;
-  }
-  return winner?.s;
-}
-
-function foldSuggested(lines: SuggestionLine[]): SuggestedEntry[] {
-  return groupSuggestionPairs(lines, (line) => line.s)
-    .map((pair) => suggestionPair(pair[0].s, (matches) => newest(pair, matches)));
 }
 
 /** the same message, whatever order its fields come in (a window that read it back may have reordered them) */
@@ -209,117 +184,150 @@ function messageThreads(conversations: Map<string, Map<string, MessageLine>> | u
     [key, [...messages.values()].sort(order).map((line) => line.m)]));
 }
 
-export function conversationLog(o: ConversationLogOptions): Required<ConversationStore> & { close(): void } {
-  const clock = o.clock ?? (() => new Date().toISOString());
-  const limit = o.segmentBytes ?? 1_000_000;
-  /** what has been read of each file: its size, so an unchanged file is not opened again (shared, and this PC's local copy) */
-  const seen = new Map<string, number>(); const seenLocal = new Map<string, number>();
-  /** every line read, once each (`pc.seq`): only its id is kept, so the other people's messages are not held in memory */
+type MessageLines = Map<string, Map<string, Map<string, MessageLine>>>;
+type Position = { seq: number; file: number; highestOwn: number };
+type Payload = { m: KeptMessage } | { s: SuggestedEntry };
+
+function takeMessage(people: MessageLines, line: MessageLine) {
+  let conversations = people.get(line.by);
+  if (!conversations) people.set(line.by, conversations = new Map());
+  let messages = conversations.get(line.key);
+  if (!messages) conversations.set(line.key, messages = new Map());
+  const current = messages.get(line.m.id);
+  if (current && !later(line, current)) return false;
+  messages.set(line.m.id, line);
+  return true;
+}
+
+/** Restore this PC's own lines if sync lost them, and find its last segment. */
+function healCopies(o: ConversationLogOptions, position: Position) {
+  for (const name of o.local.list()) {
+    const match = FILE.exec(name);
+    if (match && match[1] === o.installId) {
+      healOwn(o.shared, o.local, name);
+      position.file = Math.max(position.file, +match[2]);
+    }
+  }
+}
+
+/** The PC copy also holds lines the shared folder may lack. Skip a failed append's partial tail. */
+function readCopies(o: ConversationLogOptions, seen: Map<string, number>, take: (line: Line) => void) {
+  const ownCopy = { size: (name: string) => o.local.size(name), read: (name: string) => readOwn(o.local, name) };
+  for (const name of o.local.list()) {
+    const match = FILE.exec(name);
+    if (match && match[1] === o.installId) readChanged(ownCopy, seen, name, take);
+  }
+}
+
+function readLog(o: ConversationLogOptions, position: Position, watchers: ReadonlySet<() => void>) {
+  // An unchanged shared or local file is left unopened.
+  const seen = new Map<string, number>();
+  const seenLocal = new Map<string, number>();
+  // Only the line IDs of other people's conversations are kept in memory.
   const ids = new Set<string>();
-  /** person → conversation → message id → its newest line; only the person signed in (`heldFor`) has any */
-  const byPerson = new Map<string, Map<string, Map<string, MessageLine>>>();
-  const suggestionLines: SuggestionLines = new Map();
+  const byPerson: MessageLines = new Map();
+  const suggestions = suggestionLog(later);
   let heldFor: string | undefined;
   let peerChanged = false;
-  const watchers = new Set<() => void>();
-  let seq = -1; let file = 0;
-  /** the highest number in this PC's own lines, read or just written: a failed save never goes below it (#759) */
-  let highestOwn = -1;
 
-  const own = (n: number) => `talk-${o.installId}-${n}.jsonl`;
-  const take = (l: Line) => {
-    const id = `${l.pc}.${l.seq}`; if (ids.has(id)) return false;
+  function take(line: Line) {
+    const id = `${line.pc}.${line.seq}`;
+    if (ids.has(id)) return false;
     ids.add(id);
-    if (l.pc === o.installId) {
-      highestOwn = Math.max(highestOwn, l.seq);
-      seq = Math.max(seq, l.seq);
+    if (line.pc === o.installId) {
+      position.highestOwn = Math.max(position.highestOwn, line.seq);
+      position.seq = Math.max(position.seq, line.seq);
     }
-    if (l.by !== heldFor) return false;
-    if ('s' in l) return takeSuggestion(suggestionLines, l);
-    let convs = byPerson.get(l.by); if (!convs) byPerson.set(l.by, (convs = new Map()));
-    let msgs = convs.get(l.key); if (!msgs) convs.set(l.key, (msgs = new Map()));
-    const cur = msgs.get(l.m.id); if (!cur || later(l, cur)) { msgs.set(l.m.id, l); return true; }
-    return false;
-  };
-  // Read around a failed append whose partial tail could not be cut off yet.
-  const ownCopy = { size: (name: string) => o.local.size(name), read: (name: string) => readOwn(o.local, name) };
-  const refresh = () => {
+    if (line.by !== heldFor) return false;
+    return 's' in line ? suggestions.take(line) : takeMessage(byPerson, line);
+  }
+
+  function refresh() {
     const me = o.user();
-    // another person signed in: everything is read again for them (it is rare, and only their lines are kept)
+    // When another person signs in, read everything again and keep only their lines.
     if (me !== heldFor) {
       ids.clear();
       byPerson.clear();
-      suggestionLines.clear();
+      suggestions.clear();
       seen.clear();
       seenLocal.clear();
       peerChanged = false;
       heldFor = me;
     }
-    // this PC's own files first: lines the sync lost are put back from the local copy
-    for (const name of o.local.list()) { const m = FILE.exec(name); if (m && m[1] === o.installId) { healOwn(o.shared, o.local, name); file = Math.max(file, +m[2]); } }
+    healCopies(o, position);
     readPeers(o.shared, seen, (line) => {
       // A load or a no-op save can see a peer's lines before the watcher polls.
       if (take(line) && watchers.size) peerChanged = true;
     });
-    // and what only the local copy holds (the shared folder could not be read)
-    // (without a failed save's lines that cannot be cut off yet: they would count as saved and not be saved again)
-    for (const name of o.local.list()) {
-      const m = FILE.exec(name);
-      if (m && m[1] === o.installId) readChanged(ownCopy, seenLocal, name, take);
-    }
-  };
-  const save = (key: string, fresh: (person: string) => ({ m: KeptMessage } | { s: SuggestedEntry })[]) => {
-    const before = seq;
+    readCopies(o, seenLocal, take);
+  }
+
+  function poll() {
+    refresh();
+    const changed = peerChanged;
+    peerChanged = false;
+    return changed;
+  }
+
+  return { refresh, poll, take, byPerson, suggestions, seen, seenLocal };
+}
+
+function logWriter(o: ConversationLogOptions, position: Position, log: ReturnType<typeof readLog>) {
+  const clock = o.clock ?? (() => new Date().toISOString());
+  const limit = o.segmentBytes ?? 1_000_000;
+  const own = () => `talk-${o.installId}-${position.file}.jsonl`;
+
+  return function save(key: string, fresh: (person: string) => Payload[]) {
+    const before = position.seq;
     try {
-      refresh();
+      log.refresh();
       const by = o.user();
       const payloads = fresh(by);
       if (!payloads.length) return ok(undefined);
       const at = clock();
-      const out = payloads.map((payload): Line => ({ v: 1, pc: o.installId, seq: ++seq, at, by, key, ...payload }));
+      const out = payloads.map((payload): Line => ({
+        v: 1, pc: o.installId, seq: ++position.seq, at, by, key, ...payload,
+      }));
       const text = out.map((line) => JSON.stringify(line)).join('\n') + '\n';
-      const size = o.local.size(own(file));
-      if (size > 0 && size + text.length > limit) file++;
+      const size = o.local.size(own());
+      if (size > 0 && size + text.length > limit) position.file++;
       // The PC copy is kept even when the shared folder refuses the write.
-      const name = own(file);
+      const name = own();
       const refused = appendOwn(o.shared, o.local, name, text, true);
-      for (const line of out) take(line);
-      seenLocal.set(name, o.local.size(name));
+      for (const line of out) log.take(line);
+      log.seenLocal.set(name, o.local.size(name));
       if (refused) return { ...notShared(refused), keptLocally: true as const };
-      seen.set(name, o.shared.size(name));
+      log.seen.set(name, o.shared.size(name));
       return ok(undefined);
     } catch (error) {
       // Reuse numbers unless a failed tail still holds them, and never go below numbers already read (#126, #759).
-      if (!holdsFailedAppend(o.local, own(file))) seq = Math.max(before, highestOwn);
+      if (!holdsFailedAppend(o.local, own())) position.seq = Math.max(before, position.highestOwn);
       return fail(copyNotWritten(error));
     }
   };
+}
+
+export function conversationLog(o: ConversationLogOptions): Required<ConversationStore> & { close(): void } {
+  const watchers = new Set<() => void>();
+  const position = { seq: -1, file: 0, highestOwn: -1 };
+  const log = readLog(o, position, watchers);
+  const save = logWriter(o, position, log);
 
   return {
     async load() {
-      return loaded(refresh, () => messageThreads(byPerson.get(o.user())));
+      return loaded(log.refresh, () => messageThreads(log.byPerson.get(o.user())));
     },
     async loadSuggested() {
-      return loaded(refresh, () => Object.fromEntries(
-        Array.from(suggestionLines.get(o.user()) ?? [], ([key, lines]) => [key, foldSuggested(lines)]),
-      ));
+      return loaded(log.refresh, () => log.suggestions.read(o.user()));
     },
     async save(key, messages) {
-      return save(key, (person) => {
-        const have = byPerson.get(person)?.get(key);
-        return freshMessages(messages, have);
-      });
+      return save(key, (person) => freshMessages(messages, log.byPerson.get(person)?.get(key)));
     },
     async saveSuggested(key, entry) {
       const suggestion = decodeSuggested(entry);
       if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
       return save(key, () => [{ s: suggestion }]);
     },
-    ...watchLog(watchers, () => {
-      refresh();
-      const changed = peerChanged;
-      peerChanged = false;
-      return changed;
-    }, o.pollMs ?? 5000),
+    ...watchLog(watchers, log.poll, o.pollMs ?? 5000),
   };
 }
