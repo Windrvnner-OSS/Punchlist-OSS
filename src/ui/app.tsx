@@ -203,11 +203,13 @@ function windowTitleDetail(state: State) {
 
 function SignInBar() {
   const store = useStore();
+  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
   const [hidden, setHidden] = useState(false);   // until it shows again: the account row still says Read-only
   if (hidden) return null;
+  const signIn = async () => { await catalog.dispatch({ name: 'SignInFromNotice', input: {} }); };
   return (
     <Notice class="robar" id="signin-bar" role="alert" glyph="warn" onClose={() => setHidden(true)}
-      actions={[{ label: 'Sign In', run: () => store.signInFromNotice(), id: 'signin-bar-go' }]}>
+      actions={[{ label: 'Sign In', run: signIn, id: 'signin-bar-go' }]}>
       <NoticeWords text={`Read-only · Not signed in to ${SERVICE}`} />
     </Notice>
   );

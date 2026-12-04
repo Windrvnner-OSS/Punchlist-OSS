@@ -51,6 +51,10 @@ say('the-store-refuses-a-change', !refused.ok && refused.error.message === 'Sign
 await page.click('#signin-bar-go'); await page.waitForSelector('.setdlg #s-signin');
 await page.click('#s-key-open'); await page.fill('#s-key', 'not-it'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-error');
 say('a-refused-key-stays-in-the-field', (await page.inputValue('#s-key')) === 'not-it' && /didn’t accept that key/.test(await page.textContent('#s-signin-error')));
+say('settings-key-stays-out-of-notices-and-journal', await page.evaluate(async () => {
+  const journal = await store.services.repo.list('op');
+  return !JSON.stringify([store.get().ui.toasts, journal]).includes(document.querySelector('#s-key').value);
+}));
 await page.fill('#s-key', 'good-key'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-change');
 await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
 await page.keyboard.press('Escape');

@@ -44,9 +44,9 @@ export function SignInPage({ form }: { form: SignInConnection }) {
   useEffect(() => {
     if (error) field.current?.focus();
   }, [error]);
-  if (!now || now.signedIn) return null;
+  if (now?.signedIn) return null;
   // one line under the row, its room kept even when empty, so nothing moves when it shows
-  const line = error?.message ?? now.problem ?? '';
+  const line = error?.message ?? now?.problem ?? '';
   return (
     <div class="home firstrun" id="signin"><div class="center">
       <span class="mark si-mark" aria-hidden="true"><Icon name="mark" size={30} /></span>
@@ -62,7 +62,7 @@ export function SignInPage({ form }: { form: SignInConnection }) {
             {!onlyKey && <button type="button" class="btn fr-new" id="si-key-cancel" disabled={busy}
               onClick={form.cancel}>Cancel</button>}
           </div>
-        : <Ways sso={now.sso ? form.signIn : undefined} apiKey={now.apiKey ? form.openKey : undefined} />}
+        : <Ways sso={now?.sso ? form.signIn : undefined} apiKey={now?.apiKey ? form.openKey : undefined} />}
       <p class={`cf-warn si-line ${line ? '' : 'hold'}`} id="si-error" role={line ? 'alert' : undefined}>
         {line || ' '}{error?.away && <> <button type="button" class="linkb" id="si-retry" disabled={busy}
           onClick={() => void form.useKey()}>Retry</button></>}
