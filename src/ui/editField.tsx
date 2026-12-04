@@ -241,6 +241,7 @@ function useFieldSave(
   record: FieldValue, keep: string | undefined, kept: FieldDraft | undefined,
   input: LocalInput, locked: { current: string | null },
 ) {
+  const store = useContext(StoreContext);
   const [view, setView] = useState<FieldSaveView>();
   const saver = useRef<FieldSave | undefined>(undefined);
   const save = saver.current ??= new FieldSave(record, keep, kept, {
@@ -260,7 +261,7 @@ function useFieldSave(
       if (text === input.atFocus.current) input.notSavedAtFocus.current = null;
     },
     show: setView,
-  });
+  }, store ?? undefined);
   useLayoutEffect(() => save.receive(record), [record.value, record.rev]);
   return [save, view ?? save.view] as const;
 }

@@ -1,3 +1,4 @@
+import { checkpointWindowDraft } from '../app/windowCatalog';
 import { briefParts, scopeHash } from '../app/conversations';
 import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
@@ -299,7 +300,7 @@ function EditFindingCard({ f, onDone }: { f: Finding; onDone: () => void }) {
   const keptBase = () => editDrafts.get(f.id)?.base ?? base.current;
   const remember = (patch: Partial<EditDraft>) => {
     draft.current = { ...draft.current, base: keptBase(), ...patch };
-    editDrafts.set(f.id, draft.current);
+    void checkpointWindowDraft(store, { kind: 'finding', findingId: f.id, draft: draft.current });
   };
   const setTitle = (v: string) => { setTitleState(v); remember({ title: v }); }; const setWs = (v: string) => { setWsState(v); remember({ ws: v }); };
   const setBody = (v: string) => {
@@ -316,7 +317,7 @@ function EditFindingCard({ f, onDone }: { f: Finding; onDone: () => void }) {
   const busy = out.busy;
   const cancel = () => {
     out.cancel();
-    editDrafts.delete(f.id);
+    void checkpointWindowDraft(store, { kind: 'finding', findingId: f.id, draft: null });
     onDone();
   };
   const wsOptions = workstreamChoices([f.workstream]);   // a name of its own (from an import) takes its place A to Z
@@ -359,7 +360,13 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
   const [body, setBodyState] = useState(kept?.body ?? '');
   // remembered as it is typed (not after the next draw), so leaving the page straight after typing keeps it
   const draft = useRef({ title: kept?.title ?? '', ws: kept?.ws ?? '', body: kept?.body ?? '' });
-  const remember = (patch: Partial<typeof draft.current>) => { const n = { ...draft.current, ...patch }; draft.current = n; if (n.title || n.ws || n.body) newFindingDrafts.set(d.id, n); else newFindingDrafts.delete(d.id); };
+  const remember = (patch: Partial<typeof draft.current>) => {
+    const next = { ...draft.current, ...patch };
+    draft.current = next;
+    void checkpointWindowDraft(store, {
+      kind: 'newFinding', dealId: d.id, draft: next.title || next.ws || next.body ? next : null,
+    });
+  };
   const setTitle = (v: string) => { setTitleState(v); remember({ title: v }); }; const setWs = (v: string) => { setWsState(v); remember({ ws: v }); }; const setBody = (v: string) => { setBodyState(v); remember({ body: v }); };
   // #771: once Create lands, the form on screen (this one, or one opened again since) closes when nothing typed is
   // kept, and opens the finding made when what was typed since went to it. Left alone (undefined) after a refusal,
@@ -373,7 +380,7 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
   const busy = out.busy;
   const cancel = () => {
     out.cancel();
-    newFindingDrafts.delete(d.id);
+    void checkpointWindowDraft(store, { kind: 'newFinding', dealId: d.id, draft: null });
     onDone();
   };
   const create = () => {

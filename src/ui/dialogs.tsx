@@ -7,7 +7,6 @@ import { DocName } from './docName';
 import { ReadOnlyContext } from './editField';
 import { FoldersBody, FoldersActs } from './foldersParts';
 import { versionsWord, dealHash, dealLabel, type DealKinds } from '../app/state';
-import { keepNewDeal } from '../app/newDealDraft';
 import { useNewDealDraft } from './useNewDealDraft';
 import { PickList } from './pickList';
 import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName, RemoveFolder, DeleteDeal } from '../app/commands/deals';
@@ -124,17 +123,17 @@ const enterToBrowse = (e: KeyboardEvent) => {
 export function NewDealDialog() {
   const store = useStore(); const s = useAppState();
   const nd = s.ui.newDeal!; const existing = nd.forDeal ? s.deals[nd.forDeal] : null;
-  const [path, setPath] = useState('');
+  const [path, setPathState] = useState('');
+  const typedPath = useRef(path);
+  const setPath = (next: string) => {
+    typedPath.current = next;
+    setPathState(next);
+  };
   const [pasting, setPasting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   // a folder's × asks first, in place of this dialog as the deal-twin ask is, and Keep it comes back to it
   const [removing, setRemoving] = useState<{ path: string; label: string } | null>(null);
   const set = (patch: Partial<typeof nd>) => store.ui((ui) => ({ newDeal: ui.newDeal ? { ...ui.newDeal, ...patch } : null }));
-  // closed with its work done: a deal made, or folders added to one. Only the New deal form keeps a draft to let go of
-  const close = () => {
-    if (!existing) keepNewDeal(null);
-    store.ui({ newDeal: null });
-  };
   // once Create has been pressed the deal is being written and cannot be called back: Escape, the × and a click outside
   // wait for it, rather than closing as if canceled while the deal is made anyway
   const creating = () => !!store.get().ui.newDeal?.busy;
@@ -161,7 +160,7 @@ export function NewDealDialog() {
   // A path typed while the scan was running stays too: only the path that was added is cleared (#35).
   const addTyped = async () => {
     const typed = path;
-    if (await addPath(typed)) setPath((now) => (now === typed ? '' : now));
+    if (await addPath(typed) && typedPath.current === typed) setPath('');
   };
   // "paste a path" shows the path field and puts the focus in it
   const pastePath = () => {
@@ -195,11 +194,15 @@ export function NewDealDialog() {
   const create = async (anyway = false) => {
     if (creating() || kept.busy()) return;     // a folder still being read is part of what is being created
     if (needName) return;
-    const typedTaken = () => setPath('');
+    const typedTaken = () => {
+      if (typedPath.current === path) setPath('');
+    };
     const submit = { form: nd, typed: path, existing: existing ?? undefined, anyway, addPath, typedTaken };
-    const { done, deal } = await submitDealForm(store, submit);
+    const { done, deal, saved } = await submitDealForm(store, submit);
     if (!done) return;
-    close();
+    const current = store.get().ui.newDeal;
+    if (saved && current) kept.settle(saved, current, typedPath.current);
+    store.ui({ newDeal: null });
     if (deal) location.hash = dealHash(store.get().prefs, deal.id);
   };
 

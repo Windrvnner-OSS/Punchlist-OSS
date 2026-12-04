@@ -12,7 +12,7 @@ import { FindingOpening } from './findings';
 import { SidePane } from './sidePane';
 import {
   composerScope, composerText, convKey, dealIdOf, suggestions, conversationDocs, findDoc, filesDealOf, scopeValid,
-  setComposerText, type Scope,
+  type Scope,
 } from '../app/conversations';
 import { sendTyped } from '../app/windowComposerSend';
 import { displayPairs } from '../app/threads';
@@ -22,7 +22,7 @@ import { type Message, type State, isReading, askAbout, askAcross, myDeals } fro
 import { DocPanel } from './docPanel';
 import { PastList } from './pastList';
 import { useRotatingExample } from './homeExamples';
-import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
+import { checkpointWindowDraft, windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { AttachButton, Chip, ModelPill, SendButton } from './composerParts';
 import { Exchange, NotHere, QuestionOpening, Trail } from './conversationParts';
 
@@ -211,14 +211,14 @@ type Launch = 'deal' | 'home' | undefined;
  * Text in progress lives in the per-conversation map and is read straight from it, so changing conversation shows
  * that conversation's text at once and nothing can overwrite what is being typed.
  */
-function useKeptText(key: string) {
+function useKeptText(store: Store, scope: Scope) {
   const [, bump] = useState(0);
   const textChanged = () => bump((n) => n + 1);
   const setText = (value: string) => {
-    setComposerText(key, value);
+    void checkpointWindowDraft(store, { kind: 'composer', scope, text: value });
     textChanged();
   };
-  return { text: composerText(key), setText, textChanged };
+  return { text: composerText(convKey(scope)), setText, textChanged };
 }
 
 /** The box grows with its text up to COMPOSER_LINES; the one-line ask box keeps the style sheet's height. */
@@ -319,7 +319,7 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
   const key = convKey(scope);
   const currentKey = useRef(key);
   currentKey.current = key;
-  const { text, setText, textChanged } = useKeptText(key);
+  const { text, setText, textChanged } = useKeptText(store, scope);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menu = menuFor === key;
   const setMenu = (open: boolean) => setMenuFor(open ? key : null);
