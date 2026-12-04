@@ -2,11 +2,11 @@
 import { expect, it, vi } from 'vitest';
 import { prepareUnresolved, selectUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { AddUnresolved } from '../../src/app/commands/addUnresolved';
-import { CreateFinding } from '../../src/app/commands/findings';
+import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { linkApproval, type ApprovedLinks } from '../../src/app/unresolvedLinks';
 import { itemId } from '../../src/domain/checklist';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
@@ -134,4 +134,47 @@ it('asks for each point by the id of its record: a gap by its item, a finding by
     { kind: 'finding', id: finding.id, what: alphaTitle, need: '' },
     { kind: 'gap', id: itemId(dealId, text), what: text, need: '' },
   ]);
+});
+
+it('restores exact choices in a new window after a refused Apply', async () => {
+  const { store, dealId, link, approved } = await fixture(false);
+  const local = store.services.local;
+  const keeper = await import('../../src/app/keptText');
+  keeper.initializeKeptText(local);
+  const { windowCatalog } = await import('../../src/app/windowCatalog');
+  const preview = await previewOf(store, dealId, approved);
+  const off = preview.points.map(({ key }) => key);
+  const chosen = selectUnresolved(preview, new Set(off), approved);
+  const checkpoint = { name: 'KeepUnresolvedChoices' as const, input: { dealId, off, linked: [...approved] } };
+  expect(await windowCatalog(store).dispatch(checkpoint)).toMatchObject({ ok: true });
+  const before = structuredClone(store.get().questions);
+  const checklist = store.services.ai.checklist;
+  store.services.ai.checklist = async () => fail({ kind: 'unreachable', message: 'Checklist unavailable' });
+  expect(await submitUnresolved(store, dealId, chosen)).toMatchObject({ kind: 'failed' });
+  expect(store.get().questions).toEqual(before);
+  store.services.ai.checklist = checklist;
+  expect(keeper.flushKeptDrafts()).toBe(true);
+
+  vi.resetModules();
+  const reopened = await import('../../src/app/keptText');
+  reopened.initializeKeptText(local);
+  const { unresolvedChoices } = await import('../../src/app/addUnresolvedChoices');
+  const { Store } = await import('../../src/app/store');
+  const fresh = new Store(store.services);
+  await fresh.boot();
+  await fresh.loadDeal(dealId);
+  const choices = unresolvedChoices(dealId);
+  expect(choices).toEqual({ off: new Set(off), linked: approved });
+  expect(unresolvedChoices('another deal').linked.size).toBe(0);
+  const restored = await previewOf(fresh, dealId, choices.linked);
+  const selected = selectUnresolved(restored, choices.off, choices.linked);
+  expect(selected.points).toEqual([]);
+  expect(selected.links.map(({ q }) => q.id)).toEqual([link.q.id]);
+  val(await fresh.dispatch(EditFinding, {
+    dealId, findingId: link.point.findingId!, title: 'Escrow payment instructions', workstream: 'Legal', body: [],
+  }));
+  expect(await submitUnresolved(fresh, dealId, selected)).toMatchObject({
+    kind: 'changed', invalidLinks: new Set([link.point.key]),
+  });
+  expect(fresh.get().questions).toEqual(before);
 });

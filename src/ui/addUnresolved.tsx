@@ -12,12 +12,13 @@ import { Icon } from './icons';
 import { Modal } from './dialogs';
 import type { Unresolved } from '../app/state';
 import {
-  chooseUnresolvedDraft, chooseUnresolvedLink, clearUnresolvedChoices, keepUnresolvedChoices,
+  chooseUnresolvedDraft, chooseUnresolvedLink,
   pruneUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
+import { keepWindowUnresolvedChoices, submitWindowUnresolved } from '../app/windowUnresolvedChoices';
 import {
   changedSinceShown, isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved,
-  submitUnresolved, type UnresolvedPreview,
+  type UnresolvedPreview,
 } from '../app/addUnresolved';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
@@ -98,7 +99,7 @@ function usePreparedUnresolved(
     setError('');
     setUnread(undefined);
     setReady(null);
-    const { linked } = unresolvedChoices(store, dealId);
+    const { linked } = unresolvedChoices(dealId);
     void prepareUnresolved(store, dealId, { count: setCount, signal: wait.signal }, linked).then((result) => {
       if (!result || wait.signal.aborted) return;
       if (result.ok) {
@@ -116,16 +117,16 @@ function usePreparedUnresolved(
 
 /** What is unchecked and what is linked, kept per deal so a stray click outside loses none of it. */
 function useUnresolvedChoices(store: ReturnType<typeof useStore>, dealId: string) {
-  const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
+  const [choices, setChoices] = useState(() => unresolvedChoices(dealId));
   const syncChoices = (preview: UnresolvedPreview) => {
-    const current = unresolvedChoices(store, dealId);
-    setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
+    const current = unresolvedChoices(dealId);
+    setChoices(keepWindowUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
   };
   const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
-    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
+    setChoices(keepWindowUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
   };
   const checkPoint = (key: string, on: boolean) => {
-    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
+    setChoices(keepWindowUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
   };
   return { choices, syncChoices, checkLink, checkPoint };
 }
@@ -145,9 +146,8 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     if (busy || !ready || (!kept.length && !links.length)) return;
     setBusy(true);
     setError('');
-    const result = await submitUnresolved(store, dealId, selected).finally(() => setBusy(false));
+    const result = await submitWindowUnresolved(store, dealId, selected).finally(() => setBusy(false));
     if (result.kind === 'added') {
-      clearUnresolvedChoices(store, dealId);
       store.ui({ dialog: null });
     } else if (result.kind === 'changed') {
       setReady((current) => narrowUnresolved(current, result));
