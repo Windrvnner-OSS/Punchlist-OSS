@@ -276,8 +276,7 @@ export class Store {
   readonly now = () => this.time.now();
 
   private readonly auditHistory: AuditHistory;
-  readonly services: Services;
-  constructor(services: Services, commands: Command<any>[] = COMMANDS,
+  constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { schedule?: Schedule; time?: Time } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
       this.set({ ...this.state, audit });
@@ -287,6 +286,7 @@ export class Store {
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     services.ai = this.watchModel(services.ai);
+    // #1739: Installing a service after boot, as the demo and tests do, refreshes state.can.
     this.services = new Proxy<Services>(services, watchServiceChanges(this.refreshCapabilities));
     settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
