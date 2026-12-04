@@ -4,6 +4,7 @@ import { addToSources } from '../../src/app/attachments';
 import { AttachDocumentToFinding, CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
+import { applyShownAnswer } from '../../src/app/shownAnswer';
 import type { Message } from '../../src/app/state';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { resultValue } from '../../src/domain/result';
@@ -37,7 +38,8 @@ test('refuses stale replacement and an answer from another conversation', async 
     store.setThread(conversation, [{ ...answer, text: 'Regenerated answer' }]);
     expect(await session.dispatch(request)).toMatchObject({ ok: false });
     store.setThread(conversation, [{ ...answer, sources: [] }]);
-    expect(await session.dispatch(request)).toMatchObject({ ok: false });
+    expect(await applyShownAnswer(store, request)).toMatchObject({ ok: false });
+    expect(store.get().ui.toasts.filter(({ text }) => text === 'The answer changed')).toHaveLength(1);
     expect(await repo.list('op')).toEqual(journal);
     expect(question().response).toBe(input.over);
     store.setThread(conversation, [answer]);

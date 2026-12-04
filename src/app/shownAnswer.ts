@@ -3,7 +3,7 @@ import type { Message } from './state';
 import type { Store } from './store';
 import { answerText } from './threads';
 import type { AnswerWrite } from './windowAnswerWrites';
-import { windowCatalog } from './windowCatalog';
+import { windowApprovalFailure, windowCatalog } from './windowCatalog';
 
 export type { AnswerWrite } from './windowAnswerWrites';
 
@@ -12,12 +12,16 @@ export function shownAnswer(question: Question, conversation: string, answer: Me
   return {
     name: 'UseAsResponse',
     input: {
-      dealId, questionId, text: answerText(answer), sources: answer.sources ?? [], over: response.trim() ? response : '',
+      dealId, questionId, text: answerText(answer), sources: answer.sources ?? [],
+      over: response.trim() ? response : '',
     },
     base: { conversation, answerId: answer.id, linkedFinding: linkedFinding ?? null },
   };
 }
 
-export function applyShownAnswer(store: Store, request: AnswerWrite) {
-  return windowCatalog(store).dispatch(request);
+export async function applyShownAnswer(store: Store, request: AnswerWrite) {
+  const report = windowApprovalFailure(store);
+  const result = await windowCatalog(store).dispatch(request);
+  if (!result.ok && !('reason' in result.error && result.error.reason === 'busy')) report(result.error);
+  return result;
 }

@@ -23,7 +23,9 @@ export function checkShownAnswer(state: State, { base, input }: AnswerWrite) {
   }
   const question = state.questions[input.questionId];
   if (question?.dealId !== input.dealId) return fail(notFound('Question not found', input.questionId));
-  if ((question.linkedFinding ?? null) !== base.linkedFinding) return fail(rejected('The question’s finding changed'));
+  if ((question.linkedFinding ?? null) !== base.linkedFinding) {
+    return fail(rejected('The question’s finding changed'));
+  }
   if (question.linkedFinding && state.findings[question.linkedFinding]?.dealId !== input.dealId) {
     return fail(notFound('Finding not found', question.linkedFinding));
   }
