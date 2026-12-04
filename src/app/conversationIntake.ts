@@ -100,7 +100,8 @@ async function keepConversation(
   if (!canAsk()) {
     const latest = store.get().threads[key];
     if (ownsRuntime() && latest?.includes(pending)) {
-      store.publishThread(key, latest.map((message) => message === pending ? { ...pending, state: 'failed' } : message));
+      const failed = { ...pending, state: 'failed' as const };
+      store.publishThread(key, latest.map((message) => message === pending ? failed : message));
     }
     return kept();
   }
