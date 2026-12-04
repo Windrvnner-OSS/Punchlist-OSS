@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { State } from '../../src/app/state';
+import { noticeActions } from '../../src/app/undoNotice';
 import { Operation } from '../../src/domain/model';
 import { resultValue, fail } from '../../src/domain/result';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
@@ -129,4 +130,58 @@ test.each([true, false])('an unjournaled Undo notice checks its original revisio
       writes.mockRestore();
     }
   }, async (options) => { input = await seed(options); });
+});
+
+const journalRefusals = ['none', 'notice read', 'retry read'] as const;
+
+test.each(journalRefusals)('Retry recovers a pending create after a lost journal reply (%s)', async (refusal) => {
+  let dealId!: string;
+  await withCatalogHost(async (host) => {
+    const { store, backend: { repo } } = host.active()!;
+    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    await store.loadDeal(dealId, { gaps: false });
+    const transaction = repo.transaction.bind(repo);
+    const before = resultValue(await repo.list('question', dealId));
+    const lost = vi.spyOn(repo, 'transaction').mockImplementationOnce(async (tx) => {
+      resultValue(await transaction(tx));
+      return fail({ kind: 'unreachable', message: 'The journal reply was lost' });
+    });
+    const input = { dealId, text: 'Confirm the journal recovery' };
+    try {
+      await expect(window.dispatch({ name: 'CreateQuestion', input })).resolves.toMatchObject({
+        ok: false, error: { kind: 'unreachable' },
+      });
+    } finally {
+      lost.mockRestore();
+    }
+    const rows = resultValue(await repo.list('op')).map((row) => Operation.parse(row.envelope.data));
+    const pending = rows.find(({ command, state }) => command === 'CreateQuestion' && state === 'pending');
+    expect(pending).toBeDefined();
+    expect(resultValue(await repo.list('question', dealId))).toEqual(before);
+    const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
+    if (!notice?.action?.intentId) throw new Error('Expected a Retry notice');
+    const retry = { name: 'RunNotice', input: { intentId: notice.action.intentId } };
+    if (refusal !== 'none') {
+      const read = repo.get.bind(repo);
+      const journal = vi.spyOn(repo, 'get');
+      if (refusal === 'retry read') journal.mockImplementationOnce(read);
+      journal.mockResolvedValueOnce(fail({ kind: 'rejected', message: 'Journal access refused' }));
+      try {
+        await noticeActions(store, window).run(notice);
+      } finally {
+        journal.mockRestore();
+      }
+      expect(store.interruptedOps()).toEqual([expect.objectContaining({ id: pending?.id })]);
+      expect(store.get().ui.toasts).toContainEqual(notice);
+      expect(resultValue(await repo.list('question', dealId))).toEqual(before);
+    }
+    await expect(window.dispatch(retry)).resolves.toMatchObject({
+      ok: true, value: { kind: 'command', opId: pending?.id },
+    });
+    const questions = resultValue(await repo.list('question', dealId));
+    expect(questions).toHaveLength(before.length + 1);
+    expect(questions.map(({ envelope }) => envelope.data)).toContainEqual(expect.objectContaining({
+      text: input.text,
+    }));
+  }, async (options) => { ({ dealId } = await seed(options)); });
 });

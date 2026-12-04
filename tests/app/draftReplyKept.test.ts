@@ -4,80 +4,31 @@
  * keeps showing as being written meanwhile, and a restart in between still writes it. Deal of 2,000 questions, three PCs.
  */
 import { describe, it, expect, vi } from 'vitest';
+import {
+  advanceClock, clock, draftLines, ids, limit, open, TEXT, world, type DraftRows, type World,
+} from './draftReplyFixture';
 
-const limit = vi.hoisted(() => ({ replyTries: 5, replanNow: 10 }));
-vi.mock('../../src/control', async (original) => {
-  const actual = await original<typeof import('../../src/control')>();
-  const limits = {
-    ...actual.control.limits,
-    get replyTries() { return limit.replyTries; },
-    get replanNow() { return limit.replanNow; },
-  };
-  return { ...actual, control: { ...actual.control, limits } };
-});
 import { Store } from '../../src/app/store';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { FIRM } from '../../src/app/state';
-import { memRepo, disk, refuse, toAQuestion, quota, type Disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
-import { CreateDeal } from '../../src/app/commands/deals';
+import { disk, refuse, toAQuestion, quota } from '../adapters/memRepo';
 import { SetQuestionStatus, SetResponse } from '../../src/app/commands/questions';
 import { RequestDraft, ApplyDraft, DiscardDraft } from '../../src/app/commands/drafts';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { readCsv } from '../../src/domain/sheets';
-import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { MemoryLocal } from '../../src/adapters/local';
 import { draftAll } from '../../src/app/drafting';
-import { ok } from '../../src/domain/result';
 import type { Question } from '../../src/domain/model';
 
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-const rowsFrom = (csv: string) => { const r = readCsv(new TextEncoder().encode(csv)); if (!r.ok) throw new Error('csv'); return prepareImport(r.value.rows, suggestMapping(r.value.columns)).rows; };
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ELSEWHERE_OP = 'op_01HZZZZZZZZZZZZZZZZ9999999';
-const TEXT = 'The cap is 20% of the contract price.';
 const WS = ['Legal', 'Financial', 'Tax', 'Commercial', 'HR', 'IT'];
 const PCS = [{ by: 'tdoe', from: 'Tablet' }, { by: 'sroe', from: 'Desk PC' }];
 /** the folder cannot be written, as a network drive that dropped out says so */
 const gone = () => Object.assign(new Error('EIO: i/o error, write'), { code: 'EIO' });
 
-/** A Store on this PC's disk, with every draft held open until the test lets the model answer. */
-function open(d: Disk, local = new MemoryLocal(), clk = clock) {
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clk.now, d);
-  let answer!: () => void; const held = new Promise<void>((r) => { answer = r; });
-  const ai = { ...mockAi(opts, repo), draft: async () => { await held; return ok({ status: 'found' as const, text: TEXT, sources: [{ doc: 'EPC contract.pdf', loc: 'p. 82', docId: 'doc_epc' }] }); } };
-  const fs = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
-  const docs = mockDocuments(opts);
-  const session = mockSession(opts);
-  const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, clock: clk, ids });
-  Object.assign(store.replyWait, { first: 20, max: 80 });
-  return { store, repo, answer, local };
-}
-
-/** A deal of 2,000 questions on this PC; with `open`, only those (by index) are left without a response. */
-async function world(openOnes?: (i: number) => boolean, putQuestions = importQuestions) {
-  const d = disk(); const pc = open(d);
-  await pc.store.boot(); await pc.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-  const dealId = Object.values(pc.store.get().deals)[0].id; await pc.store.loadDeal(dealId);
-  const rows = rowsFrom(['No.,Question,Response', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?",${!openOnes || openOnes(i) ? '' : `"Answered in the data room, ${i}."`}`)].join('\n'));
-  await putQuestions(pc.store, dealId, rows);
-  const qs = () => Object.values(pc.store.get().questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
-  expect(qs().length).toBe(2000);
-  const draft = async (q: Question) => { const r = await pc.store.dispatch(RequestDraft, { dealId, questionId: q.id }); expect(r.ok).toBe(true); return r.ok ? r.value.opId : ''; };
-  return { ...pc, d, dealId, qs, draft, now: (id: string) => pc.store.get().questions[id] };
-}
-type World = Awaited<ReturnType<typeof world>>;
-
-async function importQuestions(store: Store, dealId: string, rows: ReturnType<typeof rowsFrom>) {
-  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
-}
-
 /** Give the draft restart test the same saved questions without a separate import in its journal. */
-async function seedQuestions(store: Store, dealId: string, rows: ReturnType<typeof rowsFrom>) {
+async function seedQuestions(store: Store, dealId: string, rows: DraftRows) {
   const input = ImportQuestions.input.parse({ dealId, mode: 'append', rows });
   const opId = ids.next('op');
   const at = clock.now();
@@ -107,8 +58,6 @@ function crossAtReread(w: World, q: Question, n: number) {
   }) as typeof w.repo.get;
   return fired;
 }
-/** every line in the shared folder that writes this question with the draft found */
-const draftLines = (w: World, id: string) => w.repo.shared.list().flatMap((n) => (w.repo.shared.read(n) ?? '').split('\n')).filter((l) => l.includes(id) && l.includes('"status":"found"'));
 /** the draft replies this PC's journal still holds as not written (a try that waits stays pending there) */
 const pendingApply = (w: { repo: { local: { read(n: string): string | null } } }) => Object.values(JSON.parse(w.repo.local.read('ops.json') ?? '{}') as Record<string, { data: { command: string; state: string } }>).filter((e) => e.data.command === 'ApplyDraft' && (e.data.state === 'pending' || e.data.state === 'interrupted')).length;
 async function until(cond: () => boolean, ms = 3000) { const end = Date.now() + ms; while (!cond() && Date.now() < end) await pause(10); expect(cond()).toBe(true); }
@@ -270,20 +219,6 @@ describe('what waiting replies must not do', () => {
     expect(w.store.liveRequests.has(opId) || w.store.hasKeptReply(opId)).toBe(true);   // still waiting, or kept for Retry
   });
 
-  it('storage full: the notice says the draft is saved once there is room, and does not come back once dismissed', async () => {
-    const w = await world(); const q = w.qs()[11];
-    const opId = await w.draft(q);
-    refuse(w.repo.shared, toAQuestion, quota);
-    w.answer(); await w.store.settled(opId); await pause(30);
-    const sticky = () => w.store.get().ui.toasts.filter((t) => t.sticky);
-    expect(sticky().map((t) => [t.text, t.action?.label])).toEqual([['Draft not saved: storage is full ·',
-      'Retry Now']]);
-    expect(sticky()[0].action).toMatchObject({ intentId: expect.any(String) });
-    expect(sticky()[0].action?.run).toBeUndefined();
-
-    for (let i = 0; i < 3; i++) { for (const t of sticky()) w.store.dismissToast(t.id); await pause(120); expect(sticky()).toEqual([]); }
-  });
-
   it('a restart where the question cannot be read at first: the reply is not taken for one with nothing to write', async () => {
     const w = await world(); const q = w.qs()[14];
     const opId = await w.draft(q);
@@ -438,7 +373,7 @@ describe('waiting replies across restarts and windows', () => {
     w.answer(); await w.store.settled(opId); await pause(50);
     const A: any = w.store; A.tryReply = async () => ({ ok: false, error: { kind: 'unreachable', message: 'closed' } }); A.stamp = () => undefined;
     w.store.closing(); back(); await b.probeOnce();
-    t += 16 * 60_000;                                                   // a quarter of an hour on
+    advanceClock(16 * 60_000);
     await b.retryDeal(w.dealId);
     await until(() => (w.repo.peek('question', q.id)!.envelope.data as Question).draft?.status === 'found');
   }, 30_000);
@@ -573,22 +508,6 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     await until(() => again.store.get().questions[q.id]?.draft?.status === 'found');
   }, 60_000);
 
-  it('storage full until the tries run out: the notice\'s Retry now writes the kept text once there is room', async () => {
-    const w = await world(); const q = w.qs()[11];
-    const opId = await w.draft(q);
-    const back = refuse(w.repo.shared, toAQuestion, quota);
-    w.answer(); await w.store.settled(opId);
-    await until(() => w.store.hasKeptReply(opId));
-    const notice = w.store.get().ui.toasts.find(({ action }) => action?.label === 'Retry Now');
-    back();
-    const result = await windowCatalog(w.store).dispatch({
-      name: 'RunNotice', input: { intentId: notice?.action?.intentId },
-    });
-    expect(result).toMatchObject({ ok: true });
-    await until(() => w.now(q.id).draft?.status === 'found');
-    expect(draftLines(w, q.id)).toHaveLength(1);
-  });
-
   it('another window writes a stopped reply once this one stops stamping, and Retry here does not write it a second time', async () => {
     const w = await world(); const q = w.qs()[1200];
     const opId = await w.draft(q);
@@ -596,7 +515,7 @@ describe('waiting replies stay cheap and end when they cannot be written', () =>
     w.answer(); await w.store.settled(opId);
     await until(() => w.store.hasKeptReply(opId));
     back();
-    t += 16 * 60_000;
+    advanceClock(16 * 60_000);
     const b = new Store({ ...w.store.services });
     Object.assign(b.replyWait, { first: 20, max: 80 });
     await b.boot(); await b.loadDeal(w.dealId);

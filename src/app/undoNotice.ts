@@ -55,7 +55,9 @@ export function replaceNoticeDealNames(
 /** Undo refusals that can clear, so the notice comes back with its Undo to try again. */
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
-function keepNoticeAfter(error: Failure) {
+function keepNoticeAfter(result: { error: Failure; keepNotice?: boolean }) {
+  if (result.keepNotice) return true;
+  const { error } = result;
   return CAN_CLEAR.has(error.kind) || error.kind === 'failed'
     || (error.kind === 'rejected' && error.reason === 'busy');
 }
@@ -76,7 +78,7 @@ export function keepUntilSignedIn(
 
 export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
-) => Promise<Result<ActionOutcome>>;
+) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
 type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork };
 
@@ -113,7 +115,7 @@ export class NoticeIntents {
     intent.running = true;
     try {
       const result = await settled(() => intent.run(retry, live));
-      if (result.ok || !keepNoticeAfter(result.error)) this.intents.delete(intentId);
+      if (result.ok || !keepNoticeAfter(result)) this.intents.delete(intentId);
       if (!result.ok) this.store.toast(result.error.message, 'warn');
       return result;
     } finally {
@@ -125,7 +127,7 @@ export class NoticeIntents {
 // #1739: The notice stays available while a retryable failure or another click owns the intent.
 async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: string) {
   const result = await catalog.dispatch({ name: 'RunNotice', input: { intentId } });
-  if (!result.ok) return keepNoticeAfter(result.error) ? 'keep' : 'dismiss';
+  if (!result.ok) return keepNoticeAfter(result) ? 'keep' : 'dismiss';
   if (result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
   return 'dismiss';
 }
