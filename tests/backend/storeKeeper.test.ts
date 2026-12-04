@@ -115,3 +115,15 @@ describe('the file store is kept within its limit', () => {
     await again.ensure([doc(4)]); expect(await inStore(svc)).toEqual([id(1), id(3), id(4)]);
   });
 });
+
+it('keeps the current workbook text when both upload versions exist in the shared store', async () => {
+  const service = Object.assign(new StandInService(), { workbookText: true });
+  const workbook = { ...doc(1), name: 'Model.xlsx' };
+  const add = (key: string) => service.upload({ name: storeName(key, workbook.name), bytes: workbook.read() });
+  const old = await add(workbook.docId);
+  const current = await add(`${workbook.docId}~1`);
+  const { keeper } = setup(1, service);
+  expect((await keeper.ensure([workbook]))[workbook.docId]).toBe(current);
+  expect(service.files.has(old)).toBe(false);
+  expect(keeper.loaded()).toEqual([workbook.docId]);
+});

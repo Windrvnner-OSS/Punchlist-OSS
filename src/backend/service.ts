@@ -26,6 +26,8 @@ export interface ModelService {
   ): Promise<string>;
   /** Supports a separate shared prefix. Wrappers must forward this flag to keep caching enabled. */
   cachesPrefix?: boolean;
+  /** Stores .xlsx and .xlsm as text with cell comments; older cached grid-only uploads must be replaced. */
+  workbookText?: boolean;
   /**
    * Put a file in the service's store; returns the store's id for it. Resolve only when the file can be read by `complete`:
    * a store that indexes after upload has to be waited on here.

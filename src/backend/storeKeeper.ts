@@ -13,14 +13,18 @@
 import type { ModelService } from './service';
 import type { Folder } from './logRepository';
 import { control } from '../control';
+import { COMMENT_WORKBOOK } from './sheetComments';
 
 export const DEFAULT_LIMIT = control.limits.storedFiles;
-const OURS = /^(doc_[0-9a-f]{24})__/;
+const OURS = /^(doc_[0-9a-f]{24})(~1)?__/;
 export const storeName = (docId: string, name: string) => `${docId}__${name}`;
 /** the document a file in the store belongs to, and the name the file had in the folder; null for a file this app did not upload */
-export const fromStoreName = (name: string): { docId: string; name: string } | null => { const m = OURS.exec(name); return m ? { docId: m[1], name: name.slice(m[0].length) } : null; };
+export function fromStoreName(name: string): { docId: string; name: string } | null {
+  const match = OURS.exec(name);
+  return match ? { docId: match[1], name: name.slice(match[0].length) } : null;
+}
 
-interface Kept { fileId: string; usedAt: string }
+interface Kept { fileId: string; usedAt: string; workbookText?: boolean }
 export interface WantedDoc { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }
 
 export class StoreKeeper {
@@ -31,7 +35,11 @@ export class StoreKeeper {
   private limit: number;
   private clock: () => string;
   /** `recheckMs`: how long what this PC remembers of the store is trusted before the store is asked again (another PC may have changed it) */
-  constructor(private svc: Pick<ModelService, 'upload' | 'remove' | 'list'>, private local: Folder, opts: { limit?: number; clock?: () => string; recheckMs?: number } = {}) {
+  constructor(
+    private svc: Pick<ModelService, 'upload' | 'remove' | 'list' | 'workbookText'>,
+    private local: Folder,
+    opts: { limit?: number; clock?: () => string; recheckMs?: number } = {},
+  ) {
     this.limit = opts.limit ?? DEFAULT_LIMIT; this.clock = opts.clock ?? (() => new Date().toISOString()); this.recheckMs = opts.recheckMs ?? 60_000;
     try { for (const [docId, k] of Object.entries(JSON.parse(local.read('store.json') ?? '{}') as Record<string, Kept>)) if (k?.fileId) this.kept.set(docId, k); } catch { /* rebuilt from the store itself on the first check */ }
   }
@@ -41,18 +49,27 @@ export class StoreKeeper {
 
   /** Look at what is really in the store: forget what has gone, take note of what another PC uploaded, count the rest. */
   private async look() {
-    const listed = await this.svc.list(); const there = new Map(listed.map((f) => [f.id, f.name]));
-    for (const [docId, k] of this.kept) if (!there.has(k.fileId)) this.kept.delete(docId);
-    const known = new Set([...this.kept.values()].map((k) => k.fileId));
-    for (const f of listed) {
-      if (known.has(f.id)) continue;
-      const ours = fromStoreName(f.name);
-      if (!ours) continue;                                                  // someone else's: left alone, and not counted
-      const have = this.kept.get(ours.docId);
-      if (!have) { this.kept.set(ours.docId, { fileId: f.id, usedAt: '' }); known.add(f.id); continue; }   // uploaded from another PC: when it was last used is not known here, so it goes first
-      // two copies of one document (two PCs uploaded it at once): every PC keeps the same one, so they do not undo each other
-      const [stay, go] = have.fileId < f.id ? [have.fileId, f.id] : [f.id, have.fileId];
-      have.fileId = stay; known.add(stay); await this.svc.remove(go).catch(() => undefined);
+    const listed = await this.svc.list();
+    const there = new Set(listed.map((file) => file.id));
+    for (const [docId, kept] of this.kept) if (!there.has(kept.fileId)) this.kept.delete(docId);
+    const known = new Set([...this.kept.values()].map((kept) => kept.fileId));
+    for (const file of listed) {
+      if (known.has(file.id)) continue;
+      const ours = OURS.exec(file.name);
+      if (!ours) continue;
+      const docId = ours[1];
+      const have = this.kept.get(docId);
+      const incoming = { fileId: file.id, usedAt: have?.usedAt ?? '', workbookText: !!ours[2] };
+      if (!have) {
+        this.kept.set(docId, incoming);
+        continue;
+      }
+      // Two PCs can upload at once. Prefer comment-bearing workbook text, then agree on the same ID (#1785).
+      const existingWins = !!have.workbookText === incoming.workbookText
+        ? have.fileId < incoming.fileId : !!have.workbookText;
+      const [stay, go] = existingWins ? [have, incoming] : [incoming, have];
+      this.kept.set(docId, stay);
+      await this.svc.remove(go.fileId).catch(() => undefined);
     }
     this.lookedAt = Date.now(); this.save();
   }
@@ -66,6 +83,25 @@ export class StoreKeeper {
     }
     if (out) this.save();
     return out;
+  }
+
+  private usesWorkbookText(doc: WantedDoc): boolean {
+    return !!this.svc.workbookText && COMMENT_WORKBOOK.test(doc.name);
+  }
+
+  /** The old cached workbook contains only the grid. Replace it in its existing store slot (#1785). */
+  private async load(doc: WantedDoc): Promise<void> {
+    const bytes = await doc.read();
+    const old = this.kept.get(doc.docId);
+    if (old) {
+      await this.svc.remove(old.fileId);
+      this.kept.delete(doc.docId);
+    }
+    const workbookText = this.usesWorkbookText(doc);
+    const name = storeName(workbookText ? `${doc.docId}~1` : doc.docId, doc.name);
+    const fileId = await this.svc.upload({ name, bytes });
+    this.kept.set(doc.docId, { fileId, usedAt: this.clock(), ...(workbookText ? { workbookText } : {}) });
+    this.save();
   }
 
   /**
@@ -82,9 +118,9 @@ export class StoreKeeper {
         if (want.size > this.limit) throw new Error(`These ${want.size} documents cannot all be loaded at once: the store holds ${this.limit}.`);
         await this.free(short().length, keep);
       }
-      for (const d of short()) {
-        const fileId = await this.svc.upload({ name: storeName(d.docId, d.name), bytes: await d.read() });
-        this.kept.set(d.docId, { fileId, usedAt: this.clock() }); this.save();
+      for (const doc of want.values()) {
+        const cached = this.kept.get(doc.docId);
+        if (!cached || (this.usesWorkbookText(doc) && !cached.workbookText)) await this.load(doc);
       }
       const now = this.clock(); const ids: Record<string, string> = {};
       for (const id of want.keys()) { const k = this.kept.get(id)!; k.usedAt = now; ids[id] = k.fileId; }

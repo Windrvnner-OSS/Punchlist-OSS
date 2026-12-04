@@ -7,6 +7,7 @@ import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { Converter } from '../../src/backend/convert';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { Mem } from './aiKit';
 import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
@@ -124,6 +125,20 @@ describe('the file store', () => {
     const s = svc(api, { convert: sheets });
     await expect(s.upload({ name: 'Model.xlsx', bytes: text('Broken zip') })).rejects.toThrow(/zip/);
     expect(api.files.size).toBe(0);
+  });
+
+  it('replaces a cached grid-only workbook upload and reuses the replacement on another PC', async () => {
+    const api = fakeApi();
+    const s = svc(api, { convert: sheets });
+    const docId = 'doc_000000000000000000000001';
+    const name = 'Debt.xlsx';
+    api.files.set('old', { name: `${docId}__${name}`, type: 'text/plain', text: 'old grid' });
+    const document = { docId, name, read: () => commentWorkbook(1, 0) };
+    const office = new StoreKeeper(s, new Mem());
+    const home = new StoreKeeper(s, new Mem());
+    const fileId = (await office.ensure([document]))[docId];
+    expect(api.files.get(fileId)?.text).toContain('Debt & Cash!A1 by Reviewer & Co: Legacy1');
+    expect((await home.ensure([document]))[docId]).toBe(fileId);
   });
 
   it('a file Claude cannot read is refused before anything is uploaded', async () => {
