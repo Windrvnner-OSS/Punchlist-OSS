@@ -46,7 +46,7 @@ it('admits standalone draft snapshots only in the owning window', async () => {
 it('keeps the newest snapshot in memory after a local storage refusal and persists it on retry', async () => {
   const session = new NewDealDraftSession(true, () => {});
   const submitted = { name: 'Wind', counterparty: 'Seller', folders: [] };
-  const latest = { ...submitted, counterparty: 'Seller Holdings' };
+  const latest = { ...submitted, counterparty: 'Example Seller' };
   const checkpoint = (draft: ReturnType<typeof keptNewDeal>) =>
     checkpointWindowDraft(store, { kind: 'newDeal', draft });
   const initial = { ...submitted, path: '', reading: [] };
@@ -69,7 +69,7 @@ it('keeps the newest snapshot in memory after a local storage refusal and persis
 it('reports a refused durable checkpoint and keeps the staged text for the next flush', async () => {
   vi.useFakeTimers();
   const initial = { name: 'Wind', folders: [], path: '' };
-  const latest = { ...initial, name: 'Wind Portfolio' };
+  const latest = { ...initial, name: 'Example Portfolio' };
   await checkpointWindowDraft(store, { kind: 'newDeal', draft: initial });
   expect(flushKeptDrafts()).toBe(true);
   const refusal = fail({ kind: 'storageFull', message: 'Disk full' });
