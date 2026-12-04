@@ -256,7 +256,7 @@ export function prepareImport(
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }
   keepRawCells(out, table, get, mapping, o, lines);
-  // The sort preserves the order of entries within each row.
+  // in row order, as the file reads; the sort keeps each row's own order
   out.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
   return out;
 }

@@ -107,7 +107,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Q&A import keeps every non-blank Number cell and unread priority, status, and dates verbatim. It keeps a sender cell
   when it names no one and differs from the question's sender (#1779).
-- The preview lists changes to retained cells. It quotes headings and values if the plain summaries match (#1779).
+- The preview lists changes to retained cells apart from its field changes. It quotes headings and values if the
+  plain summaries match (#1779).
 - Export and Update Q&A Log use the question's own fields (#1779).
 - A later import replaces a retained mapped cell with its new text and leaves it alone when blank or unmapped.
   It clears retained cells other than Number when the question's fields represent the incoming value (#1779).

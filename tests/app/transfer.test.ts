@@ -124,7 +124,6 @@ describe('export and import through the ports', () => {
     expect(previewImport(store, dealId, 'merge', rows)).toMatchObject({
       ok: true, value: { changes: [
         { n: 1, field: 'Response', from: 'The lock-up is 1.10x.', to: 'The lock-up  is 1.10x.\n', spacing: true },
-        { n: 1, field: 'Other log cells', from: '', to: 'number: 1' },
       ] },
     });
     await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });

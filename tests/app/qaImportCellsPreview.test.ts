@@ -22,13 +22,14 @@ it('the preview lists the cells an import would keep, for every question it upda
   expect(preview.ok).toBe(true);
   if (!preview.ok) return;
 
-  const kept = preview.value.changes.filter((change) => change.field === 'Other log cells');
+  const kept = preview.value.cellChanges ?? [];
   expect(kept).toHaveLength(120);
   const first = {
     n: 1, field: 'Other log cells', from: 'number: 1', to: 'number: Q1 · priority: Urgent · status: Pending',
   };
   expect(kept[0]).toEqual(first);
   expect(preview.value.updated).toBe(120);
+  expect(preview.value.changes).toEqual([]);   // the window's overwrite table lists fields only
 });
 
 it('shows replacement columns alongside retained mapped cells in the preview', async () => {
@@ -40,7 +41,7 @@ it('shows replacement columns alongside retained mapped cells in the preview', a
   expect(seeded.ok).toBe(true);
   const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
   const preview = previewImport(store, dealId, 'merge', [next]);
-  expect(preview.ok && preview.value.changes).toContainEqual({
+  expect(preview.ok && preview.value.cellChanges).toContainEqual({
     n: 1,
     field: 'Other log cells',
     from: 'number: 1 · priority: Urgent · Date sent: 2026-12-01 · Note: Previous',
@@ -57,7 +58,7 @@ it('shows a replacement when a value contains the preview separator and a headin
   expect(seeded.ok).toBe(true);
   const next = { ...row, columns: [{ heading: 'Note', value: 'Alpha · Team: Credit' }] };
   const preview = previewImport(store, dealId, 'merge', [next]);
-  expect(preview.ok && preview.value.changes).toContainEqual({
+  expect(preview.ok && preview.value.cellChanges).toContainEqual({
     n: 1,
     field: 'Other log cells',
     from: '"number": "1" · "Note": "Alpha" · "Team": "Credit"',

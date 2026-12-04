@@ -218,6 +218,8 @@ export interface ImportPreview {
   /** deleted questions a row matches, brought back */
   restored: number;
   changes: ImportChange[];
+  /** the changes to a question's retained log cells ("Other log cells"), apart from `changes` (#1779) */
+  cellChanges?: ImportChange[];
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
   /** in append, rows that repeat a question (same text and sender), each with that question: left out unless added */
@@ -240,7 +242,7 @@ export function previewImport(
   const context = store.planContext('preview');
   const planned = ImportQuestions.plan(s, input, context);
   if (!planned.ok) return planned;
-  let created = 0, updated = 0, restored = 0; const changes: ImportChange[] = [];
+  let created = 0, updated = 0, restored = 0; const changes: ImportChange[] = []; const cellChanges: ImportChange[] = [];
   for (const u of planned.value.upserts) {
     if (u.kind !== 'question') continue;
     const next = u.record as Question; const was = s.questions[next.id];
@@ -252,12 +254,13 @@ export function previewImport(
       if (from !== to) changes.push({ n: next.n, field: label, from, to, ...(sameWords(from, to) ? { spacing: true as const } : {}) });
     }
     const cells = describeCellChange(was, next);
-    if (cells) changes.push({ n: next.n, field: 'Other log cells', ...cells });
+    if (cells) cellChanges.push({ n: next.n, field: 'Other log cells', ...cells });
   }
   changes.sort((a, b) => a.n - b.n);
+  cellChanges.sort((a, b) => a.n - b.n);
   const suggestions = mode === 'merge' ? suggestionsFor(s, dealId, rows, accepted) : [];
   const duplicates = duplicatesFor(s, dealId, mode, rows, accepted);
-  return ok({ created, updated, restored, changes, suggestions, duplicates });
+  return ok({ created, updated, restored, changes, ...(cellChanges.length ? { cellChanges } : {}), suggestions, duplicates });
 }
 
 /** The rows an append leaves out as repeats (#1676), each with the question it repeats, in the file's order. */
