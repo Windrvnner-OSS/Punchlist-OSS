@@ -10,9 +10,10 @@ import { Brief, Cited } from './findings';
 import { ResearchView } from './research';
 import { closeOnEscape, focusOnce, focusOnceInPlace } from './focus';
 import {
-  answerPickerTags, answerQuestionChoices, answerText, askVerdict, dealIdOf, questionFromAnswer, responseToReplace,
+  answerPickerTags, answerQuestionChoices, answerText, dealIdOf, questionFromAnswer, responseToReplace,
   useAnswer, withoutFindingLinks, type Scope,
 } from '../app/conversations';
+import { askVerdict } from '../app/conversationVerdict';
 import { suggestedQuestions } from '../app/suggestedQuestion';
 import { restsOnAllSources } from '../domain/cite';
 import { DEAL_PAGES, type Message, type State } from '../app/state';

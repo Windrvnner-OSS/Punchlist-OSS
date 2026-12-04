@@ -13,8 +13,9 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import {
-  ask, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
+  ask, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, type Scope,
 } from '../../src/app/conversations';
+import { askVerdict } from '../../src/app/conversationVerdict';
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
