@@ -16,13 +16,15 @@ type Accepted = { receipt: ConversationReceipt; done: Promise<void> };
 const intakes = new WeakMap<Store, Map<string, Promise<Result<Accepted>>>>();
 
 export async function submitConversation(
-  store: Store, input: ConversationSubmission,
+  store: Store, input: ConversationSubmission, options?: { checked: true; live: () => boolean },
 ): Promise<Result<ConversationReceipt>> {
-  const accepted = await queueConversation(store, input, false);
+  const accepted = await queueConversation(store, input, options?.checked ?? false, options?.live);
   return accepted.ok ? ok(accepted.value.receipt) : accepted;
 }
 
-export function queueConversation(store: Store, input: ConversationSubmission, checked: boolean) {
+export function queueConversation(
+  store: Store, input: ConversationSubmission, checked: boolean, live = () => !store.quiescing,
+) {
   const key = convKey(input.scope);
   const person = store.get().user?.name;
   const refusal = signInRefusal(store, person);
@@ -32,7 +34,7 @@ export function queueConversation(store: Store, input: ConversationSubmission, c
   const before = queue.get(key);
   const queued = store.track((async () => {
     await before?.catch(() => undefined);
-    return acceptConversation(store, key, input, checked, person);
+    return acceptConversation(store, key, input, checked, person, live);
   })());
   queue.set(key, queued);
   const release = () => {
@@ -44,6 +46,7 @@ export function queueConversation(store: Store, input: ConversationSubmission, c
 
 async function acceptConversation(
   store: Store, key: string, input: ConversationSubmission, checked: boolean, person: string | undefined,
+  live: () => boolean,
 ): Promise<Result<Accepted>> {
   const { scope, attachments = [] } = input;
   const text = input.text.trim();
@@ -62,14 +65,15 @@ async function acceptConversation(
   // #1739: Attachment validation can outlast the signed-in session that submitted it.
   const signedOutWhileChecking = signInRefusal(store, person);
   if (signedOutWhileChecking) return fail(signedOutWhileChecking);
-  if (store.quiescing || scopeValid(store.get(), scope) !== true) {
+  if (!live() || scopeValid(store.get(), scope) !== true) {
     return fail(rejected('This conversation is unavailable'));
   }
-  return keepConversation(store, key, scope, text, attachments, person);
+  return keepConversation(store, key, scope, text, attachments, person, live);
 }
 
 async function keepConversation(
   store: Store, key: string, scope: Scope, text: string, attachments: SentFile[], person: string | undefined,
+  live: () => boolean,
 ): Promise<Result<Accepted>> {
   const prior = store.get().threads[key] ?? [];
   const at = store.services.clock.now();
@@ -82,14 +86,24 @@ async function keepConversation(
   const own = new Set([me.id, pending.id, unanswered(me.id)]);
   const current = (store.get().threads[key] ?? []).filter((message) => !own.has(message.id));
   const receipt = { key, messageId: pending.id };
-  // #1739: The question is already kept, but sign-out during the save leaves its answer for Retry.
-  if (signInRefusal(store, person)) {
-    if (store.get().user?.name === person) {
-      store.publishThread(key, [...current, me, { ...pending, state: 'failed' }]);
-    }
-    return ok({ receipt, done: Promise.resolve() });
+  const kept = () => ok({ receipt, done: Promise.resolve() });
+  const ownsRuntime = () => live() && store.get().user?.name === person;
+  const canAsk = () => ownsRuntime() && !signInRefusal(store, person) && scopeValid(store.get(), scope) === true;
+  // #1739: The saved turn belongs to its original runtime, even if it has already retired.
+  if (!ownsRuntime()) return kept();
+  if (!canAsk()) {
+    store.publishThread(key, [...current, me, { ...pending, state: 'failed' }]);
+    return kept();
   }
   store.publishThread(key, [...current, me, pending]);
+  // A synchronous Store listener may retire the session while the pending message is being published.
+  if (!canAsk()) {
+    const latest = store.get().threads[key];
+    if (ownsRuntime() && latest?.includes(pending)) {
+      store.publishThread(key, latest.map((message) => message === pending ? { ...pending, state: 'failed' } : message));
+    }
+    return kept();
+  }
   const done = store.track(answer(store, scope, pending.id, text, prior, attachments));
   return ok({ receipt, done });
 }

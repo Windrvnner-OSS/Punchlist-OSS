@@ -18,7 +18,7 @@ export const dealIdOf = (scope: Scope) => (scope.kind === 'all' ? undefined : sc
 /** Whether what a conversation is about is still there, or its deal has yet to load. */
 export function scopeValid(state: State, scope: Scope): boolean | 'loading' {
   if (scope.kind === 'all') return true;
-  if (!state.deals[scope.dealId]) return false;
+  if (!Object.hasOwn(state.deals, scope.dealId)) return false;
   if (scope.kind === 'deal') return true;
   const load = state.dealLoad[scope.dealId];
   if (load !== 'loaded') return load === 'failed' ? false : 'loading';

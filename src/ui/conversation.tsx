@@ -16,12 +16,13 @@ import {
 } from '../app/conversations';
 import { displayPairs } from '../app/threads';
 import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
-import { attachFiles, composerChips } from '../app/attachments';
+import { composerChips } from '../app/attachments';
 import { type Message, type State, isReading, askAbout, askAcross, myDeals } from '../app/state';
 import { DocPanel } from './docPanel';
 import { PastList } from './pastList';
 import { useRotatingExample } from './homeExamples';
-import { AttachButton, Chip, ModelPill, SendButton, type AttachTarget } from './composerParts';
+import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
+import { AttachButton, Chip, ModelPill, SendButton } from './composerParts';
 import { Exchange, NotHere, QuestionOpening, Trail } from './conversationParts';
 
 /**
@@ -279,16 +280,6 @@ function useComposerPlace(form: RefObject<HTMLFormElement | null>, launch: Launc
   });
 }
 
-/**
- * Where files attached in a conversation go. A file attached on Home is kept with the person's own conversations, in
- * no deal; with nobody signed in, Home attaches nothing.
- */
-function attachTarget(state: State, scope: Scope, key: string): AttachTarget | null {
-  const dealId = filesDealOf(state, scope);
-  if (!dealId) return null;
-  return { dealId, findingId: scope.kind === 'finding' ? scope.findingId : undefined, conv: key };
-}
-
 /** What the empty box says: what a follow-up would be on, or which deal or deals a question is asked about. */
 function placeholderFor(state: State, scope: Scope, deal: Deal | null | undefined) {
   if (scope.kind === 'question') return `Follow up on Q${state.questions[scope.questionId]?.n ?? ''}…`;
@@ -319,6 +310,7 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
   scope: Scope; launch?: 'deal' | 'home'; placeholder?: string; examples?: string[];
 }) {
   const store = useStore();
+  const catalog = windowCatalog(store);
   const state = useAppState();
   // read-only while nobody is signed in: nothing is sent and nothing attached; what was typed stays in the box
   const readOnly = useContext(ReadOnlyContext);
@@ -343,15 +335,15 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
   // beside the side pane the conversation is narrower and no longer centered: the composer follows it
   const beside = !launch && !reading && !!state.ui.side && given.kind !== 'all';
   useComposerPlace(form, launch, reading, beside);
-  const target = attachTarget(state, scope, key);
-  const chips = target ? composerChips(state, key) : [];
+  const filesDeal = filesDealOf(state, scope);
+  const chips = filesDeal ? composerChips(state, key) : [];
   const send = () => sendTyped(store, scope, {
     launchSlot, textChanged,
     navigate: (hash) => { location.hash = hash; },
     sending: () => { if (launch && currentKey.current === key) box.current?.blur(); },
     refused: () => { if (currentKey.current === key) box.current?.focus(); },
-  });
-  const deal = target ? state.deals[target.dealId] : null;
+  }, catalog);
+  const deal = filesDeal ? state.deals[filesDeal] : null;
   const example = useRotatingExample(examples, box, !!text);   // Home's example questions (homeExamples.ts)
   const placeholder = readOnly ? 'Read-only' : example ?? placeholderGiven ?? placeholderFor(state, scope, deal);
   const { id, look } = composerLook(launch, oneLine, reading, beside, menu);
@@ -365,8 +357,8 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
     <form class={`${look} ${composerState(!!text.trim(), past, readOnly)}`} id={id} aria-label="Ask" ref={form}
       onSubmit={(e) => submit(e, send)} onFocusOut={focusOut}
       onFocusIn={(e) => { if (!inPastList(e.target as HTMLElement)) setActive(true); }}
-      onDragOver={(e) => { if (target && !readOnly) e.preventDefault(); }}
-      onDrop={(e) => dropFiles(e, store, readOnly ? null : target)}>
+      onDragOver={(e) => { if (filesDeal && !readOnly) e.preventDefault(); }}
+      onDrop={(e) => dropFiles(e, catalog, filesDeal && !readOnly ? scope : null)}>
       <div class="chips">{slash.chip}{chips.map((chip) => <Chip key={chip.id} chip={chip} scope={scope} />)}</div>
       <textarea id={launch ? 'hask' : 'pask'} ref={box} rows={1} dir="auto" placeholder={placeholder} aria-label="Ask"
         readOnly={!!readOnly} title={readOnly ?? undefined} value={text}
@@ -376,7 +368,7 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
         onKeyDown={(e) => { if (!slash.onKey(e) && isSendKey(e)) submit(e, send); }} />
       {slash.menu}
       <div class="bar">
-        {target && <AttachButton target={target} count={chips.length} readOnly={readOnly} />}
+        {filesDeal && <AttachButton scope={scope} count={chips.length} readOnly={readOnly} />}
         <ModelPill open={menu} setOpen={setMenu} up={!launch} />
         <button type="button" class={`scopebtn pastbtn ${past ? 'on' : ''}`} id={pastId} aria-haspopup="dialog"
           aria-expanded={past} aria-label="Past conversations" title="Past conversations"
@@ -397,10 +389,12 @@ function submit(e: Event, send: () => Promise<void>) {
   void send();
 }
 
-/** Files dropped on the composer are attached; with nowhere to attach them (`target` null), the drop does nothing. */
-function dropFiles(e: DragEvent, store: Store, target: AttachTarget | null) {
-  if (!target) return;
+/** Files dropped on the composer are attached; with nowhere to attach them (`scope` null), the drop does nothing. */
+function dropFiles(e: DragEvent, catalog: WindowCatalog, scope: Scope | null) {
+  if (!scope) return;
   e.preventDefault();
   e.stopPropagation();
-  void attachFiles(store, target, [...(e.dataTransfer?.files ?? [])]);
+  void catalog.dispatch({
+    name: 'AttachConversationFiles', input: { scope, files: [...(e.dataTransfer?.files ?? [])] },
+  });
 }
