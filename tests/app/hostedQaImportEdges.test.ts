@@ -1,0 +1,77 @@
+// @vitest-environment node
+import { expect, test, vi } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { dealQuestions } from '../../src/app/state';
+import { Question } from '../../src/domain/model';
+import { resultValue } from '../../src/domain/result';
+import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { largeDeal, make, operations } from './dealKit';
+
+const newRows = (count: number) => Array.from({ length: count }, (_, index) => ({
+  n: index + 1, text: `Has the lender signed waiver ${index + 1}?`, askedBy: 'Lender A', received: '', workstream: '',
+  priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const,
+}));
+
+test('an import confirmation refuses once a conflict is resolved, and writes nothing', async () => {
+  let seeded!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const { dealId } = seeded;
+    await store.loadDeal(dealId);
+    const conflicts = Object.values(store.get().conflicts).filter(({ kind }) => kind === 'question');
+    expect(conflicts.length).toBeGreaterThanOrEqual(100);
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const pending = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(50) } }));
+    if (pending.kind !== 'confirmation') throw new Error('Expected import confirmation');
+    const [conflict] = conflicts;
+    const resolving = resultValue(await peer.dispatch({
+      name: 'ResolveConflict', input: { dealId, recordId: conflict.id, keep: conflict.versions[0].id },
+    }));
+    if (resolving.kind !== 'confirmation') throw new Error('Expected conflict confirmation');
+    resultValue(await peer.confirm(resolving.receipt, { kind: 'approve' }));
+    const before = dealQuestions(store.get(), dealId).length;
+    await expect(peer.confirm(pending.receipt, { kind: 'approve' })).resolves.toMatchObject({ ok: false });
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(before);
+    expect(dealQuestions(store.get(), dealId).some(({ text }) => text.startsWith('Has the lender signed waiver')))
+      .toBe(false);
+    peer.dispose();
+  }, async (options) => { seeded = await seedCatalogPortfolio(options); });
+});
+
+test('retrying an interrupted hosted undo asks for a new approval and writes nothing', async () => {
+  const made = make();
+  const { store } = made;
+  const dealId = await largeDeal(made);
+  const peer = createCatalogSession(store, { kind: 'outside' });
+  const importing = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(100) } }));
+  if (importing.kind !== 'confirmation') throw new Error('Expected import confirmation');
+  resultValue(await peer.confirm(importing.receipt, { kind: 'approve' }));
+  const undoing = resultValue(await peer.dispatch({ name: 'UndoLastImport', input: { dealId } }));
+  if (undoing.kind !== 'confirmation') throw new Error('Expected undo confirmation');
+  const transact = store.services.repo.transaction.bind(store.services.repo);
+  const refuse = vi.spyOn(store.services.repo, 'transaction').mockImplementation(async (tx) =>
+    tx.writes.some(({ kind }) => kind === 'tombstone')
+      ? { ok: false, error: { kind: 'storageFull', message: 'Folder full' } } : transact(tx));
+  try {
+    await expect(peer.confirm(undoing.receipt, { kind: 'approve' }))
+      .resolves.toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  } finally {
+    refuse.mockRestore();
+  }
+  const [interrupted] = store.interruptedOps();
+  expect(interrupted.input).toMatchObject({ dealId, confirmationRequired: true });
+  const writes = vi.spyOn(store.services.repo, 'transaction');
+  const ops = operations(store);
+  try {
+    await expect(peer.dispatch({ name: 'Retry', input: { opId: interrupted.id } })).resolves.toMatchObject({
+      ok: false, error: { message: 'This action needs a new confirmation' },
+    });
+    expect(writes).not.toHaveBeenCalled();
+    expect(operations(store)).toBe(ops);
+    expect(dealQuestions(store.get(), dealId).filter((question: Question) => question.askedBy === 'Lender A'))
+      .toHaveLength(100);
+  } finally {
+    writes.mockRestore();
+    peer.dispose();
+  }
+});
