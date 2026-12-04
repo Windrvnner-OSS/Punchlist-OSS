@@ -112,7 +112,10 @@ updates to the next animation frame (#359).
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
-  each, and each cited document no longer in it under its cited name.
+  each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
+  query. It pages the keyword ranking before chat batching by `control.limits.searchPage` and returns the document
+  id, name, folder, and one-based rank across all pages. Until a deal is indexed, search returns matches from
+  document names, paths, summaries, and keywords. An empty page can miss matches in document text.
 - `ReadSheet` returns sparse row and column default styles as inclusive `{first, last, style}` tracks, even for rows
   and columns without stored cells. Each style indexes the returned style table. Returned cells already carry their
   resolved style. For a synthesized citation cell or merge anchor, the style comes from the row default, then the
