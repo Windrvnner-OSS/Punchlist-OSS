@@ -105,6 +105,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Undo Last Import…** in the Q&A page's ⋯ menu takes back this PC's last import after a confirmation, with no Undo after it, and leaves alone questions changed since the import.
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
+- Q&A import keeps a number cell verbatim if its text differs from the question's number. It also keeps unread
+  priority, status and dates, and sender text that names no one, verbatim on the question (#1779).
+- Export and Update Q&A Log use the question's own fields (#1779).
+- A later import replaces a retained cell with its new text, clears it when the incoming value is represented by
+  the question's fields, and leaves it alone when the cell is blank or unmapped (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
 - Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.

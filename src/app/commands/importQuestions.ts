@@ -20,6 +20,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { derivedId } from '../../domain/derivedId';
 import { key } from '../../domain/checklist';
+import { namesSomeone, withImportedCells } from '../../domain/importedCells';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -27,6 +28,8 @@ import type { State } from '../state';
 
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));
 export const ImportRowSchema = z.object({
+  cells: z.record(z.string(), z.string()).optional()
+    .describe('Cells of the row that its other fields do not hold, as the file wrote them, by field'),
   line: z.number().int().positive().optional().describe('The row\'s line in the file'),
   n: z.number().int().positive().nullable().describe('The question number the row carries, or null when it has none'),
   text: z.string().min(1).describe('The question as written in the row'),
@@ -190,11 +193,12 @@ export const ImportQuestions = define({
         // a cell of only spaces is as good as empty here: it never overwrites what the log holds. Any other value is
         // compared character for character, as the file holds it (decision: the log's edit wins, exactly as written).
         // A Submitted by that names no one (only a period, say) matched as naming no one, so it leaves the party as it is.
-        const given = (k: string, v: string) => (k === 'askedBy' ? key(v) !== '' : v.trim() !== '');
+        const given = (k: string, v: string) => (k === 'askedBy' ? namesSomeone(v) : v.trim() !== '');
         const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
         for (const k of fields) {
           if (given(k, row[k]) && !sameText(row[k], (q as any)[k])) (q as any)[k] = row[k];
         }
+        q = withImportedCells(q, row);
       } else {
         // the file's own number when no question holds it, live or deleted, or when an earlier row of this file took it (both are kept under it,
         // marked so a person renumbers one); otherwise the next free number
@@ -216,6 +220,7 @@ export const ImportQuestions = define({
           respondedBy: row.respondedBy,
           responded: row.responded,
         });
+        q = withImportedCells(q, row);
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
       if (row.response.trim() && !sameText(row.response, q.response)) {         // only spaces is no response, as when typed in the app

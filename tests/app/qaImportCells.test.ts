@@ -1,0 +1,100 @@
+import { expect, it } from 'vitest';
+import { ImportQuestions, UndoLastImport } from '../../src/app/commands/importQuestions';
+import type { Store } from '../../src/app/store';
+import type { ImportRow } from '../../src/domain/importExport';
+import type { Question } from '../../src/domain/model';
+import { deal, make, sheet } from './importKit';
+
+const topics = ['debt maturities', 'customer concentration', 'pending litigation', 'working capital'];
+const textFor = (n: number) => `Confirm ${topics[n % topics.length]} for entity ${n}.`;
+const headers = 'Number,Question,Priority,Status,Received,Submitted by,Response';
+
+function importFile(urgency = 'Urgent') {
+  return sheet(headers, Array.from({ length: 1000 }, (_, index) => {
+    const n = index < 500 ? index + 1 : index + 1501;
+    const odd = index % 500 < 75;
+    const priority = index === 0 ? urgency : 'Urgent';
+    const rawNumber = ['Q001', '2.0', '3a'][index] ?? (odd ? `Q${n}` : String(n));
+    return [
+      rawNumber, textFor(n), odd ? priority : '',
+      odd ? 'Pending' : '', odd ? '31/31/2026' : '', 'Lender', index >= 500 ? 'See Schedule 3' : '',
+    ];
+  }));
+}
+
+async function apply(store: Store, dealId: string, rows: ImportRow[]) {
+  const result = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
+  if (!result.ok) throw new Error(result.error.message);
+  if (result.value.unchanged) return 0;
+  return Object.keys(store.get().ops[result.value.opId].results ?? {}).length;
+}
+
+function planWithoutCells(store: Store, dealId: string, rows: ImportRow[]) {
+  const state = store.get();
+  const input = ImportQuestions.input.parse({ dealId, mode: 'merge', rows: rows.map(({ cells, ...row }) => row) });
+  const result = ImportQuestions.plan(state, input, store.planContext(''));
+  if (!result.ok) throw new Error(result.error.message);
+  return { ...state.questions, ...Object.fromEntries(result.value.upserts.map(({ record }) => [record.id, record])) };
+}
+
+function questionFields(questions: Record<string, unknown>) {
+  return Object.values(questions).map((value) => {
+    const { importedCells, rev, updatedAt, createdAt, provenance, ...fields } = value as Question;
+    return { ...fields, provenance: provenance && { ...provenance, at: '' } };
+  }).sort((left, right) => left.id.localeCompare(right.id));
+}
+
+it('keeps 150 odd-cell rows at deal scale, detects cell-only changes, and restores them on undo', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const seed = sheet(headers, Array.from({ length: 2000 }, (_, index) => {
+    const n = index + 1;
+    return [String(n), textFor(n), '', '', '', 'Lender', ''];
+  }));
+  expect(await apply(store, dealId, seed)).toBe(2000);
+  const firstId = Object.values(store.get().questions).find((q) => q.n === 1)!.id;
+  const rows = importFile();
+  const baseline = planWithoutCells(store, dealId, rows);
+
+  await apply(store, dealId, rows);
+  const first = store.get().questions;
+  const number = (n: number) => Object.values(first).find((q) => q.n === n)!;
+  const expected = { number: 'Q001', priority: 'Urgent', status: 'Pending', received: '31/31/2026' };
+  expect(number(1).importedCells).toEqual(expected);
+  expect(number(1).id).toBe(firstId);
+  expect(number(2).importedCells?.number).toBe('2.0');
+  expect(number(3).importedCells?.number).toBe('3a');
+  expect(number(2001).importedCells).toEqual({ ...expected, number: 'Q2001' });
+  expect(Object.values(first).filter((q) => q.importedCells)).toHaveLength(150);
+  expect(questionFields(first)).toEqual(questionFields(baseline));
+
+  expect(await apply(store, dealId, rows)).toBe(0);
+  expect(await apply(store, dealId, importFile('Critical'))).toBe(1);
+  expect(store.get().questions[firstId].importedCells).toEqual({ ...expected, priority: 'Critical' });
+
+  const undone = await store.dispatch(UndoLastImport, { dealId });
+  expect(undone.ok).toBe(true);
+  expect(store.get().questions[firstId].importedCells).toEqual(expected);
+  expect(questionFields(store.get().questions)).toEqual(questionFields(first));
+}, 120_000);
+
+it('keeps cells for a repeated row according to existing matching and undoes its new question', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  await apply(store, dealId, sheet(headers, [['1', textFor(1)]]));
+  const original = Object.values(store.get().questions)[0];
+  await apply(store, dealId, sheet(headers, [
+    ['1', textFor(1), 'Urgent', '', '', '.'],
+    ['1', textFor(1), 'Critical'],
+  ]));
+  const first = store.get().questions[original.id];
+  const created = Object.values(store.get().questions).find((q) => q.id !== original.id)!;
+  expect(first.importedCells).toEqual({ priority: 'Critical' });
+  expect(created.n).toBe(2);
+  expect(created.importedCells).toEqual({ number: '1', priority: 'Urgent', askedBy: '.' });
+
+  const undone = await store.dispatch(UndoLastImport, { dealId });
+  expect(undone.ok).toBe(true);
+  expect(store.get().questions[original.id].importedCells).toBeUndefined();
+  expect(store.get().questions[created.id]).toBeUndefined();
+});
