@@ -6,7 +6,6 @@ import { displaySymbols, scanOperationSymbols } from './ui-operation-symbols.mjs
 
 const baselineFile = 'scripts/ui-operations-baseline.json';
 const groups = [
-  'Raw record commands, deal load/check/index and on-demand reads',
   'Install, preferences and window lifecycle',
   'Conversations, diligence and durable drafts',
   'File workflows, imports, logs and exports outside the migrated recovery path',

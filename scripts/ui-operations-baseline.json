@@ -1,1991 +1,5 @@
 [
   {
-    "group": "Raw record commands, deal load/check/index and on-demand reads",
-    "symbols": [
-      "action",
-      "locate",
-      "notice.action",
-      "open",
-      "reload",
-      "retry",
-      "src/app/actions/readCitedPage.ts#readPage",
-      "src/app/attachmentRecovery.ts#AttachmentRecovery.constructor",
-      "src/app/attachmentRecovery.ts#AttachmentRecovery.queue",
-      "src/app/attachmentRecovery.ts#AttachmentRecovery.save",
-      "src/app/attachmentRecovery.ts#savedCarries",
-      "src/app/attachments.ts#followCopies",
-      "src/app/attachments.ts#moveRetryTargets",
-      "src/app/attachments.ts#offerAttachmentRetry: toast(`Couldn’t attach ${file.name}${destination} ·`)",
-      "src/app/capabilities.ts#checkAll",
-      "src/app/capabilities.ts#checklist",
-      "src/app/checking.ts#watchCheck",
-      "src/app/checklistImport.ts#previewSwap",
-      "src/app/checklistOutcome.ts#showChecklistOutcome: toast(broughtInSays(layer, name, result))",
-      "src/app/command.ts#Command.plan",
-      "src/app/commands/all.ts#COMMANDS",
-      "src/app/commands/closeSettled.ts#CloseSettledQuestions",
-      "src/app/commands/conflicts.ts#ResolveConflict",
-      "src/app/commands/drafts.ts#RequestDraft",
-      "src/app/commands/findings.ts#DeleteFinding",
-      "src/app/commands/findings.ts#Reassess",
-      "src/app/commands/findings.ts#ReviewFinding",
-      "src/app/commands/findings.ts#SetFindingStatus",
-      "src/app/commands/findings.ts#live",
-      "src/app/commands/questions.ts#CreateQuestion",
-      "src/app/commands/questions.ts#EditQuestionField",
-      "src/app/commands/questions.ts#SetQuestionStatus",
-      "src/app/conversations.ts#loadPage",
-      "src/app/dealSetup.ts#openDeleteDeal",
-      "src/app/drafting.ts#lastQuestionEditor",
-      "src/app/fieldDrafts.ts#flushFieldDrafts",
-      "src/app/findings.ts#reassess",
-      "src/app/folderWatch.ts#begin",
-      "src/app/folderWatch.ts#finished",
-      "src/app/folderWatch.ts#followRun",
-      "src/app/folderWatch.ts#freshen",
-      "src/app/folderWatch.ts#listed",
-      "src/app/folderWatch.ts#look",
-      "src/app/folderWatch.ts#record",
-      "src/app/folderWatch.ts#watchFolders",
-      "src/app/indexing.ts#beginIndexing",
-      "src/app/indexing.ts#followDeals",
-      "src/app/indexing.ts#followIndexing",
-      "src/app/indexing.ts#pickUpIndexing",
-      "src/app/indexing.ts#pollIndexing",
-      "src/app/indexing.ts#publishIndexingProgress",
-      "src/app/indexing.ts#recordFinishedIndexing",
-      "src/app/indexing.ts#resumeIndexing",
-      "src/app/indexing.ts#retryStoppedIndexing",
-      "src/app/indexing.ts#stalled",
-      "src/app/indexing.ts#startIndexing",
-      "src/app/indexing.ts#startIndexing: toast('Couldn’t start indexing')",
-      "src/app/indexing.ts#watchIndexing",
-      "src/app/keptImports.ts#ImportKeeper.constructor",
-      "src/app/keptImports.ts#ImportKeeper.flush",
-      "src/app/keptImports.ts#ImportKeeper.restore",
-      "src/app/keptImports.ts#flushKeptImports",
-      "src/app/keptImports.ts#initializeKeptImports",
-      "src/app/keptText.ts#flushKeptDrafts",
-      "src/app/keptText.ts#initializeKeptText",
-      "src/app/localSettings.ts#editLocal",
-      "src/app/localSettings.ts#localEditFailed: toast(`${message} ${error.message}`)",
-      "src/app/memo.ts#memoSaved: toast('Deal memo saved')",
-      "src/app/memo.ts#notice: toast(next.error.message)",
-      "src/app/memo.ts#runMemo: toast(`Couldn’t make the deal memo: ${why}`)",
-      "src/app/questionFields.ts#questionFieldCommit",
-      "src/app/relink.ts#discoverFolders",
-      "src/app/relink.ts#lookAgain",
-      "src/app/relink.ts#lookForFolders",
-      "src/app/relink.ts#notice",
-      "src/app/relink.ts#notice: toast(said(missing))",
-      "src/app/search.ts#loadAllForSearch",
-      "src/app/search.ts#loadDealForSearch",
-      "src/app/startKeepingDrafts.ts#startKeepingDrafts",
-      "src/app/state.ts#Toast.action.run",
-      "src/app/store.ts#Store.activity",
-      "src/app/store.ts#Store.after",
-      "src/app/store.ts#Store.afterDeletingFinding",
-      "src/app/store.ts#Store.boot",
-      "src/app/store.ts#Store.checkEverything",
-      "src/app/store.ts#Store.closing",
-      "src/app/store.ts#Store.constructor",
-      "src/app/store.ts#Store.dismissToast",
-      "src/app/store.ts#Store.dispatch",
-      "src/app/store.ts#Store.forgetDrafts",
-      "src/app/store.ts#Store.loadAudit",
-      "src/app/store.ts#Store.loadDeal",
-      "src/app/store.ts#Store.loadDealWithChecklist",
-      "src/app/store.ts#Store.loadDrafts",
-      "src/app/store.ts#Store.loadPlaces",
-      "src/app/store.ts#Store.onConnected",
-      "src/app/store.ts#Store.onNavigate",
-      "src/app/store.ts#Store.onRenamed",
-      "src/app/store.ts#Store.planContext",
-      "src/app/store.ts#Store.quiescing",
-      "src/app/store.ts#Store.refreshChecked",
-      "src/app/store.ts#Store.refreshChecklist",
-      "src/app/store.ts#Store.refreshProgress",
-      "src/app/store.ts#Store.refreshSync",
-      "src/app/store.ts#Store.repeat",
-      "src/app/store.ts#Store.retryDeal",
-      "src/app/store.ts#Store.setIndexing",
-      "src/app/store.ts#Store.setPage",
-      "src/app/store.ts#Store.settled",
-      "src/app/store.ts#Store.touchCached",
-      "src/app/store.ts#Store.track",
-      "src/app/store.ts#Store.wait",
-      "src/app/store.ts#Store.watchSignIn",
-      "src/app/storeConversations.ts#ConversationThreads.keep: toast('Conversation not saved — browser storage is full.')",
-      "src/app/storeConversations.ts#ConversationThreads.keep: toast(`Conversation not saved — ${why}. ${where}`)",
-      "src/app/unattended.ts#openDeal",
-      "src/app/unattended.ts#startUnattended",
-      "src/app/undoNotice.ts#keepUntilSignedIn: toast(text)",
-      "src/app/undoNotice.ts#noticeActions",
-      "src/app/undoNotice.ts#undoFromNotice: toast(notice.text)",
-      "src/ports/index.ts#AiService.checkAll",
-      "src/ports/index.ts#AiService.checklist",
-      "src/ports/index.ts#AiService.draft",
-      "src/ports/index.ts#AiService.reassess",
-      "src/ports/index.ts#DocumentService.carryAttached",
-      "src/ports/index.ts#DocumentService.findFolders",
-      "src/ports/index.ts#DocumentService.freshen",
-      "src/ports/index.ts#DocumentService.index",
-      "src/ports/index.ts#DocumentService.page",
-      "src/ports/index.ts#DocumentService.poll",
-      "src/ports/index.ts#Repository.audit",
-      "src/ports/index.ts#Repository.seen",
-      "src/ports/index.ts#Services.ai",
-      "src/ports/index.ts#Services.docs",
-      "src/ports/index.ts#Services.local",
-      "src/ports/index.ts#Services.repo",
-      "src/ports/local.ts#KeptImports.read",
-      "src/ports/local.ts#KeptImports.write",
-      "src/ports/local.ts#LocalStore.read",
-      "src/ports/local.ts#LocalStore.update",
-      "src/ports/local.ts#LocalStore.write",
-      "src/shell/common.tsx#run",
-      "src/shell/common.tsx#startKeepingDrafts",
-      "src/shell/dealRoute.ts#followDealRoute",
-      "src/shell/desktop.tsx#startApp",
-      "src/shell/desktop.tsx#startApp: toast('The kept imports could not be read')",
-      "src/shell/desktop.tsx#startApp: toast(local.error.message)",
-      "src/shell/keptText.ts#guardWindowClose",
-      "src/shell/keptText.ts#startKeptText",
-      "src/ui/addDeal.tsx#addToMine",
-      "src/ui/addDeal.tsx#go",
-      "src/ui/answerCards.tsx#toastCreated: toast('Finding created')",
-      "src/ui/checklist.tsx#add",
-      "src/ui/checklist.tsx#restore",
-      "src/ui/checklist.tsx#turnOff",
-      "src/ui/checklist.tsx#turnOn",
-      "src/ui/conflict.tsx#keep",
-      "src/ui/conflict.tsx#stOf",
-      "src/ui/conflict.tsx#val",
-      "src/ui/conversationParts.tsx#restoreRecord",
-      "src/ui/deal.tsx#move",
-      "src/ui/deal.tsx#run",
-      "src/ui/deleted.tsx#remove",
-      "src/ui/deleted.tsx#restore",
-      "src/ui/deleted.tsx#useDeletedActions",
-      "src/ui/dialogs.tsx#go",
-      "src/ui/docFind.tsx#reader",
-      "src/ui/docFind.tsx#useFind",
-      "src/ui/docName.tsx#cancelPlay",
-      "src/ui/docName.tsx#enter",
-      "src/ui/docName.tsx#play",
-      "src/ui/docPanel.tsx#drafts",
-      "src/ui/docPanel.tsx#find",
-      "src/ui/docPanel.tsx#retry",
-      "src/ui/drafts.tsx#useDrafts",
-      "src/ui/findings.tsx#commit",
-      "src/ui/findings.tsx#del",
-      "src/ui/foldersParts.tsx#name",
-      "src/ui/hooks.ts#useMinuteTick",
-      "src/ui/overview.tsx#field",
-      "src/ui/overview.tsx#n",
-      "src/ui/overview.tsx#pick",
-      "src/ui/overview.tsx#swap",
-      "src/ui/pdfPage.tsx#cancelDraw",
-      "src/ui/pdfPage.tsx#doc",
-      "src/ui/pdfPage.tsx#draw",
-      "src/ui/pdfPage.tsx#drawPdfPage",
-      "src/ui/pdfPage.tsx#dropPdf",
-      "src/ui/pdfPage.tsx#items",
-      "src/ui/pdfPage.tsx#layer",
-      "src/ui/pdfPage.tsx#library",
-      "src/ui/pdfPage.tsx#loadPdfJs",
-      "src/ui/pdfPage.tsx#offScreen",
-      "src/ui/pdfPage.tsx#openPdf",
-      "src/ui/pdfPage.tsx#pdfPage",
-      "src/ui/pdfPage.tsx#readPageItems",
-      "src/ui/pdfPage.tsx#showText",
-      "src/ui/pdfPage.tsx#viewport",
-      "src/ui/qa.tsx#add",
-      "src/ui/qa.tsx#del",
-      "src/ui/qa.tsx#field",
-      "src/ui/qa.tsx#setStatus",
-      "src/ui/qaLogNotice.ts#announce: toast(`Q&A log not updated · in use elsewhere for ${outcome.minutes} ${unit}`)",
-      "src/ui/qaLogNotice.ts#showUpdated: toast(text)",
-      "src/ui/qaLogNotice.ts#toast: toast(message)",
-      "src/ui/research.tsx#drafts",
-      "src/ui/research.tsx#me",
-      "src/ui/research.tsx#newer",
-      "src/ui/resolve.tsx#appWhen",
-      "src/ui/resolve.tsx#editor",
-      "src/ui/resolve.tsx#useLastQuestionEditor",
-      "src/ui/resolve.tsx#version",
-      "src/ui/twin.tsx#go",
-      "unchecked cast",
-      "unresolved call",
-      "unresolved capability access",
-      "{ label: 'Open', run: open }",
-      "{ label: 'Resolve', run: () => openResolve(store, dealId) }",
-      "{ label: 'Retry Now', run: () => void outcome.retry() }",
-      "{ label: 'Retry Now', run: () => void startIndexing(store, dealId, folders) }",
-      "{ label: 'Retry', run }",
-      "{ label: 'Retry', run: () => void outcome.retry() }",
-      "{ label: 'Retry', run: retry }",
-      "{ label: 'Show', run: () => store.ui({ selectedQuestion: action.questionId }) }",
-      "{ label: 'Undo All', run: undo }"
-    ],
-    "files": {
-      "src/shell/common.tsx": [
-        {
-          "source": "const [{ App }, { startKeepingDrafts }, { flushFieldDrafts }] = await Promise.all([",
-          "column": 21,
-          "chains": [
-            [1, 78, 97],
-            [1, 78, 11, 7, 10, 134],
-            [1, 78, 11, 7, 10, 138],
-            [1, 78, 11, 8, 9, 65, 139],
-            [1, 78, 11, 8, 9, 65, 140],
-            [1, 78, 11, 12, 79, 13, 220],
-            [1, 78, 11, 12, 79, 18, 224],
-            [1, 78, 11, 12, 79, 56, 219],
-            [1, 78, 11, 12, 79, 66, 222],
-            [1, 78, 11, 12, 79, 67, 3],
-            [1, 78, 11, 12, 79, 68, 0],
-            [1, 78, 11, 12, 79, 69, 5],
-            [1, 78, 11, 12, 79, 75, 1],
-            [1, 78, 11, 12, 79, 113, 5],
-            [1, 78, 11, 12, 79, 114, 5],
-            [1, 78, 11, 12, 79, 117, 0],
-            [1, 78, 11, 12, 79, 119, 2],
-            [1, 78, 11, 12, 79, 145, 4],
-            [1, 78, 11, 12, 79, 146, 4],
-            [1, 78, 11, 12, 79, 151, 216],
-            [1, 78, 11, 12, 79, 202, 221],
-            [1, 78, 11, 12, 79, 203, 217],
-            [1, 78, 11, 12, 79, 203, 223],
-            [1, 78, 11, 12, 79, 204, 218],
-            [1, 78, 11, 124],
-            [1, 78, 11, 133]
-          ]
-        },
-        {
-          "source": "startKeepingDrafts(store);",
-          "column": 3,
-          "chains": [
-            [1, 142, 78, 97],
-            [1, 142, 78, 11, 7, 10, 134],
-            [1, 142, 78, 11, 7, 10, 138],
-            [1, 142, 78, 11, 8, 9, 65, 139],
-            [1, 142, 78, 11, 8, 9, 65, 140],
-            [1, 142, 78, 11, 12, 79, 13, 220],
-            [1, 142, 78, 11, 12, 79, 18, 224],
-            [1, 142, 78, 11, 12, 79, 56, 219],
-            [1, 142, 78, 11, 12, 79, 66, 222],
-            [1, 142, 78, 11, 12, 79, 67, 3],
-            [1, 142, 78, 11, 12, 79, 68, 0],
-            [1, 142, 78, 11, 12, 79, 69, 5],
-            [1, 142, 78, 11, 12, 79, 75, 1],
-            [1, 142, 78, 11, 12, 79, 113, 5],
-            [1, 142, 78, 11, 12, 79, 114, 5],
-            [1, 142, 78, 11, 12, 79, 117, 0],
-            [1, 142, 78, 11, 12, 79, 119, 2],
-            [1, 142, 78, 11, 12, 79, 145, 4],
-            [1, 142, 78, 11, 12, 79, 146, 4],
-            [1, 142, 78, 11, 12, 79, 151, 216],
-            [1, 142, 78, 11, 12, 79, 202, 221],
-            [1, 142, 78, 11, 12, 79, 203, 217],
-            [1, 142, 78, 11, 12, 79, 203, 223],
-            [1, 142, 78, 11, 12, 79, 204, 218],
-            [1, 142, 78, 11, 124],
-            [1, 142, 78, 11, 133]
-          ]
-        },
-        {
-          "source": "startUnattended(store);",
-          "column": 3,
-          "chains": [
-            [1, 116, 44, 41, 37, 42, 126],
-            [1, 116, 44, 81],
-            [1, 116, 48, 46, 106],
-            [1, 116, 48, 57, 47, 49, 50, 51, 88],
-            [1, 116, 48, 57, 47, 49, 50, 51, 89],
-            [1, 116, 48, 57, 47, 49, 50, 51, 102],
-            [1, 116, 48, 57, 47, 49, 53, 127],
-            [1, 116, 48, 57, 47, 49, 129],
-            [1, 116, 73, 71, 74, 87],
-            [1, 116, 73, 71, 80],
-            [1, 116, 73, 71, 111],
-            [1, 116, 73, 71, 125],
-            [1, 116, 73, 71, 133],
-            [1, 116, 91],
-            [1, 116, 99],
-            [1, 116, 110]
-          ]
-        },
-        {
-          "source": "followDealRoute(store);",
-          "column": 3,
-          "chains": [
-            [1, 143, 110],
-            [1, 143, 115, 40, 37, 42, 39, 38, 43, 88],
-            [1, 143, 115, 40, 37, 42, 39, 38, 43, 89],
-            [1, 143, 115, 40, 37, 42, 39, 38, 43, 102],
-            [1, 143, 115, 40, 37, 42, 39, 111],
-            [1, 143, 115, 40, 37, 42, 39, 129],
-            [1, 143, 115, 40, 37, 42, 72, 74, 87],
-            [1, 143, 115, 40, 37, 42, 72, 80],
-            [1, 143, 115, 40, 37, 42, 72, 125],
-            [1, 143, 115, 40, 37, 42, 126],
-            [1, 143, 115, 40, 37, 42, 133],
-            [1, 143, 115, 91],
-            [1, 143, 115, 99]
-          ]
-        }
-      ],
-      "src/shell/desktop.tsx": [
-        {
-          "source": "await run(store, { ...imports, read: async () => parts }, true);",
-          "column": 9,
-          "chains": [
-            [1, 141, 35, 63, 65, 139],
-            [1, 141, 35, 63, 65, 140],
-            [1, 141, 62, 58, 60, 136],
-            [1, 141, 78, 97],
-            [1, 141, 83],
-            [1, 141, 85],
-            [1, 141, 95],
-            [1, 141, 96],
-            [1, 141, 103],
-            [1, 141, 109],
-            [1, 141, 112],
-            [1, 141, 116, 44, 41, 37, 42, 126],
-            [1, 141, 116, 48, 46, 106],
-            [1, 141, 116, 48, 57, 47, 49, 50, 51, 88],
-            [1, 141, 116, 48, 57, 47, 49, 50, 51, 89],
-            [1, 141, 116, 48, 57, 47, 49, 50, 51, 102],
-            [1, 141, 116, 48, 57, 47, 49, 53, 127],
-            [1, 141, 116, 48, 57, 47, 49, 129],
-            [1, 141, 116, 73, 71, 74, 87],
-            [1, 141, 116, 73, 71, 80],
-            [1, 141, 116, 73, 71, 111],
-            [1, 141, 116, 73, 71, 125],
-            [1, 141, 116, 91],
-            [1, 141, 116, 99],
-            [1, 141, 116, 110],
-            [1, 141, 134],
-            [1, 141, 147, 61, 59, 137],
-            [1, 141, 148, 64, 138],
-            [1, 141, 214],
-            [1, 141, 78, 11, 12, 79, 13, 220],
-            [1, 141, 78, 11, 12, 79, 18, 224],
-            [1, 141, 78, 11, 12, 79, 56, 219],
-            [1, 141, 78, 11, 12, 79, 66, 222],
-            [1, 141, 78, 11, 12, 79, 67, 3],
-            [1, 141, 78, 11, 12, 79, 68, 0],
-            [1, 141, 78, 11, 12, 79, 69, 5],
-            [1, 141, 78, 11, 12, 79, 75, 1],
-            [1, 141, 78, 11, 12, 79, 113, 5],
-            [1, 141, 78, 11, 12, 79, 114, 5],
-            [1, 141, 78, 11, 12, 79, 117, 0],
-            [1, 141, 78, 11, 12, 79, 119, 2],
-            [1, 141, 78, 11, 12, 79, 145, 4],
-            [1, 141, 78, 11, 12, 79, 146, 4],
-            [1, 141, 78, 11, 12, 79, 151, 216],
-            [1, 141, 78, 11, 12, 79, 202, 221],
-            [1, 141, 78, 11, 12, 79, 203, 217],
-            [1, 141, 78, 11, 12, 79, 203, 223],
-            [1, 141, 78, 11, 12, 79, 204, 218],
-            [1, 141, 78, 11, 124],
-            [1, 141, 78, 11, 133]
-          ]
-        },
-        {
-          "source": "await startApp();",
-          "column": 9,
-          "chains": [
-            [1, 144, 20, 21, 19],
-            [1, 144, 20, 23, 122],
-            [1, 144, 20, 23, 132],
-            [1, 144, 20, 25, 123],
-            [1, 144, 20, 29, 101],
-            [1, 144, 20, 30, 213],
-            [1, 144, 20, 30, 215],
-            [1, 144, 86],
-            [1, 144, 136],
-            [1, 144, 141, 35, 63, 65, 139],
-            [1, 144, 141, 35, 63, 65, 140],
-            [1, 144, 141, 78, 97],
-            [1, 144, 141, 83],
-            [1, 144, 141, 85],
-            [1, 144, 141, 95],
-            [1, 144, 141, 96],
-            [1, 144, 141, 103],
-            [1, 144, 141, 109],
-            [1, 144, 141, 112],
-            [1, 144, 141, 116, 44, 41, 37, 42, 126],
-            [1, 144, 141, 116, 48, 46, 106],
-            [1, 144, 141, 116, 48, 57, 47, 49, 50, 51, 88],
-            [1, 144, 141, 116, 48, 57, 47, 49, 50, 51, 89],
-            [1, 144, 141, 116, 48, 57, 47, 49, 50, 51, 102],
-            [1, 144, 141, 116, 48, 57, 47, 49, 53, 127],
-            [1, 144, 141, 116, 48, 57, 47, 49, 129],
-            [1, 144, 141, 116, 73, 71, 74, 87],
-            [1, 144, 141, 116, 73, 71, 80],
-            [1, 144, 141, 116, 73, 71, 111],
-            [1, 144, 141, 116, 73, 71, 125],
-            [1, 144, 141, 116, 91],
-            [1, 144, 141, 116, 99],
-            [1, 144, 141, 116, 110],
-            [1, 144, 141, 134],
-            [1, 144, 141, 147, 61, 59, 137],
-            [1, 144, 141, 148, 64, 138],
-            [1, 144, 141, 214],
-            [1, 144, 141, 78, 11, 12, 79, 13, 220],
-            [1, 144, 141, 78, 11, 12, 79, 18, 224],
-            [1, 144, 141, 78, 11, 12, 79, 56, 219],
-            [1, 144, 141, 78, 11, 12, 79, 66, 222],
-            [1, 144, 141, 78, 11, 12, 79, 67, 3],
-            [1, 144, 141, 78, 11, 12, 79, 68, 0],
-            [1, 144, 141, 78, 11, 12, 79, 69, 5],
-            [1, 144, 141, 78, 11, 12, 79, 75, 1],
-            [1, 144, 141, 78, 11, 12, 79, 113, 5],
-            [1, 144, 141, 78, 11, 12, 79, 114, 5],
-            [1, 144, 141, 78, 11, 12, 79, 117, 0],
-            [1, 144, 141, 78, 11, 12, 79, 119, 2],
-            [1, 144, 141, 78, 11, 12, 79, 145, 4],
-            [1, 144, 141, 78, 11, 12, 79, 146, 4],
-            [1, 144, 141, 78, 11, 12, 79, 151, 216],
-            [1, 144, 141, 78, 11, 12, 79, 202, 221],
-            [1, 144, 141, 78, 11, 12, 79, 203, 217],
-            [1, 144, 141, 78, 11, 12, 79, 203, 223],
-            [1, 144, 141, 78, 11, 12, 79, 204, 218],
-            [1, 144, 141, 78, 11, 124],
-            [1, 144, 141, 78, 11, 133]
-          ]
-        }
-      ],
-      "src/shell/main.tsx": [
-        {
-          "source": "await run(store, new IndexedKeptImports());",
-          "column": 7,
-          "chains": [
-            [1, 141, 35, 63, 65, 139],
-            [1, 141, 35, 63, 65, 140],
-            [1, 141, 62, 58, 60, 136],
-            [1, 141, 78, 97],
-            [1, 141, 83],
-            [1, 141, 85],
-            [1, 141, 95],
-            [1, 141, 96],
-            [1, 141, 103],
-            [1, 141, 109],
-            [1, 141, 112],
-            [1, 141, 116, 44, 41, 37, 42, 126],
-            [1, 141, 116, 48, 46, 106],
-            [1, 141, 116, 48, 57, 47, 49, 50, 51, 88],
-            [1, 141, 116, 48, 57, 47, 49, 50, 51, 89],
-            [1, 141, 116, 48, 57, 47, 49, 50, 51, 102],
-            [1, 141, 116, 48, 57, 47, 49, 53, 127],
-            [1, 141, 116, 48, 57, 47, 49, 129],
-            [1, 141, 116, 73, 71, 74, 87],
-            [1, 141, 116, 73, 71, 80],
-            [1, 141, 116, 73, 71, 111],
-            [1, 141, 116, 73, 71, 125],
-            [1, 141, 116, 91],
-            [1, 141, 116, 99],
-            [1, 141, 116, 110],
-            [1, 141, 134],
-            [1, 141, 147, 61, 59, 137],
-            [1, 141, 148, 64, 138],
-            [1, 141, 214],
-            [1, 141, 78, 11, 12, 79, 13, 220],
-            [1, 141, 78, 11, 12, 79, 18, 224],
-            [1, 141, 78, 11, 12, 79, 56, 219],
-            [1, 141, 78, 11, 12, 79, 66, 222],
-            [1, 141, 78, 11, 12, 79, 67, 3],
-            [1, 141, 78, 11, 12, 79, 68, 0],
-            [1, 141, 78, 11, 12, 79, 69, 5],
-            [1, 141, 78, 11, 12, 79, 75, 1],
-            [1, 141, 78, 11, 12, 79, 113, 5],
-            [1, 141, 78, 11, 12, 79, 114, 5],
-            [1, 141, 78, 11, 12, 79, 117, 0],
-            [1, 141, 78, 11, 12, 79, 119, 2],
-            [1, 141, 78, 11, 12, 79, 145, 4],
-            [1, 141, 78, 11, 12, 79, 146, 4],
-            [1, 141, 78, 11, 12, 79, 151, 216],
-            [1, 141, 78, 11, 12, 79, 202, 221],
-            [1, 141, 78, 11, 12, 79, 203, 217],
-            [1, 141, 78, 11, 12, 79, 203, 223],
-            [1, 141, 78, 11, 12, 79, 204, 218],
-            [1, 141, 78, 11, 124],
-            [1, 141, 78, 11, 133]
-          ]
-        }
-      ],
-      "src/ui/addDeal.tsx": [
-        {
-          "source": "store.dispatch(SetDealMember, { dealId, on: true }, { idempotencyKey: `add-${dealId}` });",
-          "column": 5,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "aria-label={`Add ${d.name} to my deals`} onClick={() => void addToMine(d.id)}>",
-          "column": 78,
-          "chains": [
-            [1, 149, 88]
-          ]
-        },
-        {
-          "source": "const r = await store.dispatch(SetDealMember, { dealId, on: false }, { idempotencyKey: `unlist-${dealId}` });",
-          "column": 21,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "title=\"It stays in Add deal; nothing is deleted\" onClick={() => void go()}>Remove</button></div>",
-          "column": 78,
-          "chains": [
-            [1, 150, 88]
-          ]
-        }
-      ],
-      "src/ui/app.tsx": [
-        {
-          "source": "const { run, dismiss } = noticeActions(store, catalog);",
-          "column": 28,
-          "chains": [
-            [1, 118, 79, 56, 219],
-            [1, 118, 79, 66, 222],
-            [1, 118, 79, 117, 0],
-            [1, 118, 79, 119, 2],
-            [1, 118, 79, 145, 4],
-            [1, 118, 79, 146, 4],
-            [1, 118, 79, 13, 220],
-            [1, 118, 79, 113, 5],
-            [1, 118, 79, 114, 5],
-            [1, 118, 79, 151, 216],
-            [1, 118, 79, 18, 224],
-            [1, 118, 79, 67, 3],
-            [1, 118, 79, 68, 0],
-            [1, 118, 79, 69, 5],
-            [1, 118, 79, 75, 1],
-            [1, 118, 79, 202, 221],
-            [1, 118, 79, 203, 217],
-            [1, 118, 79, 203, 223],
-            [1, 118, 79, 204, 218]
-          ]
-        }
-      ],
-      "src/ui/checklist.tsx": [
-        {
-          "source": "<button type=\"button\" class=\"tundo\" id=\"ck-retry\" onClick={() => void store.refreshChecklist(dealId)}>",
-          "column": 75,
-          "chains": [
-            [1, 101]
-          ]
-        },
-        {
-          "source": "useEffect(() => { void store.loadDeal(dealId); void store.refreshChecklist(dealId); }, [dealId]);",
-          "column": 26,
-          "chains": [
-            [1, 91]
-          ]
-        },
-        {
-          "source": "useEffect(() => { void store.loadDeal(dealId); void store.refreshChecklist(dealId); }, [dealId]);",
-          "column": 55,
-          "chains": [
-            [1, 101]
-          ]
-        },
-        {
-          "source": ": rows === undefined && s.can.checklist ? <div class=\"ph\"><i /><i /><i /><i /></div>",
-          "column": 35,
-          "chains": [
-            [1, 15, 121],
-            [1, 15, 132]
-          ]
-        },
-        {
-          "source": "try { const r = await store.dispatch(AddDealItems, { dealId, items: now }, { idempotencyKey: `ck-add-them-${dealId}` }); if (r.ok) requestAnimationFrame(() => { const a = document.activeElement; if (!a || a === document.body || !a.isConnected || a.id === 'view') document.querySelector<HTMLElement>('#ck-rows [tabindex=\"0\"]')?.focus(); }); }",
-          "column": 27,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "class=\"tundo\" id=\"ck-add-them-go\" disabled={busy} onClick={() => void add()}>Add Them</button></p>;",
-          "column": 75,
-          "chains": [
-            [1, 152, 88]
-          ]
-        },
-        {
-          "source": "useEffect(() => { if (k === 'person' && f) void store.loadAudit(f.id); }, [k, f?.id]);   // who closed its finding",
-          "column": 51,
-          "chains": [
-            [1, 90]
-          ]
-        },
-        {
-          "source": "if (gone) void store.dispatch(RestoreFinding, { dealId: gone.dealId, findingId: gone.id },",
-          "column": 20,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "title={readOnly ?? undefined} onClick={restore}>Restore it</button></>",
-          "column": 48,
-          "chains": [
-            [1, 153, 88]
-          ]
-        },
-        {
-          "source": "const turnOff = async () => { setMore(false); const res = await store.dispatch(SetItemsOff, { dealId, off: [r.id] }, { idempotencyKey: 'ck-off-' + r.id }); if (res.ok) requestAnimationFrame(() => document.getElementById('ck-on')?.focus()); };   // the item stays listed, dimmed, and its pane open on Turn on",
-          "column": 67,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const res = await store.dispatch(SetItemsOff, { dealId, on: [r.id] }, { idempotencyKey: 'ck-on-' + r.id }); if (!res.ok) return;",
-          "column": 23,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "onClick={() => void turnOn()}>Turn On</button></span>",
-          "column": 31,
-          "chains": [
-            [1, 155, 88]
-          ]
-        },
-        {
-          "source": "aria-description={why2 ?? undefined} onClick={() => { if (!why2) void turnOff();",
-          "column": 85,
-          "chains": [
-            [1, 154, 88]
-          ]
-        }
-      ],
-      "src/ui/closeSettled.tsx": [
-        {
-          "source": "useEffect(() => { let live = true; setFresh(false); void store.refreshChecklist(dealId).finally(() => { if (live) setFresh(true); }); return () => { live = false; }; }, [dealId, tries]);",
-          "column": 60,
-          "chains": [
-            [1, 101]
-          ]
-        }
-      ],
-      "src/ui/conflict.tsx": [
-        {
-          "source": "await store.dispatch(ResolveConflict, input, { idempotencyKey: 'resolve-' + c.id }).finally(() => setBusy(false));",
-          "column": 11,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "await store.dispatch(ResolveConflict, input, { idempotencyKey: 'resolve-' + c.id }).finally(() => setBusy(false));",
-          "column": 26,
-          "chains": [
-            [1, 22, 215]
-          ]
-        },
-        {
-          "source": "const stOf = (v: (typeof c.versions)[number]) => (st && v.data ? st[2]((v.data as any)[st[0]], v.data, s) : '');",
-          "column": 74,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const stOf = (v: (typeof c.versions)[number]) => (st && v.data ? st[2]((v.data as any)[st[0]], v.data, s) : '');",
-          "column": 75,
-          "chains": [
-            [1, 213]
-          ]
-        },
-        {
-          "source": "<div class=\"cfl-who\"><b>{v.from}{v.here && v.from.toLowerCase() !== 'this pc' ? ' (this PC)' : ''}{v.deleted && <span class=\"cfl-tag\">Deleted</span>}</b><span>{v.by} · {fmtDateTime(v.at)}{stOf(v) ? ` · ${stOf(v)}` : ''}</span></div>{picked === v.id && <span class=\"cfl-chk\" aria-hidden=\"true\"><Icon name=\"check\" size={14} sw={2.25} /></span>}",
-          "column": 201,
-          "chains": [
-            [1, 157, 213],
-            [1, 157, 215]
-          ]
-        },
-        {
-          "source": "<div class=\"cfl-who\"><b>{v.from}{v.here && v.from.toLowerCase() !== 'this pc' ? ' (this PC)' : ''}{v.deleted && <span class=\"cfl-tag\">Deleted</span>}</b><span>{v.by} · {fmtDateTime(v.at)}{stOf(v) ? ` · ${stOf(v)}` : ''}</span></div>{picked === v.id && <span class=\"cfl-chk\" aria-hidden=\"true\"><Icon name=\"check\" size={14} sw={2.25} /></span>}",
-          "column": 217,
-          "chains": [
-            [1, 157, 213],
-            [1, 157, 215]
-          ]
-        },
-        {
-          "source": ": shown.length ? shown.map(([k, label, fmt]) => { const val = fmt((v.data as any)[k], v.data, s); return (",
-          "column": 81,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": ": shown.length ? shown.map(([k, label, fmt]) => { const val = fmt((v.data as any)[k], v.data, s); return (",
-          "column": 82,
-          "chains": [
-            [1, 213]
-          ]
-        },
-        {
-          "source": "<div class=\"cfl-f\" key={k} data-field={k}><div class=\"lbl\">{label}</div><div class={`cfl-val ${val ? '' : 'none'}`}>{val.includes('\\n· ') ? val.split('\\n').map((line, i) => <div key={i} class={line.startsWith('· ') ? 'bl' : undefined}>{line}</div>) : val || (k === 'response' ? 'No response' : 'Empty')}</div></div>); })",
-          "column": 112,
-          "chains": [
-            [1, 158, 213],
-            [1, 158, 215]
-          ]
-        },
-        {
-          "source": "<div class=\"cfl-f\" key={k} data-field={k}><div class=\"lbl\">{label}</div><div class={`cfl-val ${val ? '' : 'none'}`}>{val.includes('\\n· ') ? val.split('\\n').map((line, i) => <div key={i} class={line.startsWith('· ') ? 'bl' : undefined}>{line}</div>) : val || (k === 'response' ? 'No response' : 'Empty')}</div></div>); })",
-          "column": 268,
-          "chains": [
-            [1, 158, 213],
-            [1, 158, 215]
-          ]
-        },
-        {
-          "source": "onClick={() => pv && void keep(pv.id)}>{keepLabel(pv)}</button>",
-          "column": 37,
-          "chains": [
-            [1, 156, 22, 215],
-            [1, 156, 88]
-          ]
-        }
-      ],
-      "src/ui/conversation.tsx": [
-        {
-          "source": "if (dealId !== undefined) void store.loadDeal(dealId);",
-          "column": 36,
-          "chains": [
-            [1, 91]
-          ]
-        }
-      ],
-      "src/ui/conversationParts.tsx": [
-        {
-          "source": "void store.dispatch(RestoreFinding, { dealId: gone.dealId, findingId: gone.id }, options);",
-          "column": 10,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "void store.dispatch(RestoreQuestion, { dealId: gone.dealId, questionId: gone.id }, options);",
-          "column": 10,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "<button type=\"button\" class=\"tundo\" onClick={() => void store.retryDeal(deal.id)}>Retry</button>",
-          "column": 65,
-          "chains": [
-            [1, 105]
-          ]
-        },
-        {
-          "source": "<GoneLine scope={scope} deal={deal} restore={(gone) => restoreRecord(store, gone)} />",
-          "column": 60,
-          "chains": [
-            [1, 159, 88]
-          ]
-        }
-      ],
-      "src/ui/deal.tsx": [
-        {
-          "source": "commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} />",
-          "column": 34,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const move = (group: string) => void store.dispatch(EditDeal, { dealId: d.id, group: group as Deal['group'] });",
-          "column": 40,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "options={groups.map((g) => ({ v: g, text: GROUP_LABEL[g] }))} onPick={move} />",
-          "column": 79,
-          "chains": [
-            [1, 160, 88]
-          ]
-        },
-        {
-          "source": "{s.can.checkAll && <CheckAgain deal={d} signedOut={signedOut} done={done} />}",
-          "column": 6,
-          "chains": [
-            [1, 14, 120],
-            [1, 14, 132]
-          ]
-        },
-        {
-          "source": "onClick={() => act(done, () => void openDeleteDeal(store, d.id))}>Delete Deal…</MenuItem>",
-          "column": 43,
-          "chains": [
-            [1, 33, 131],
-            [1, 33, 135]
-          ]
-        },
-        {
-          "source": "const run = () => act(done, () => void store.checkEverything(d.id, false, false));",
-          "column": 42,
-          "chains": [
-            [1, 84]
-          ]
-        },
-        {
-          "source": "return <MenuItem id=\"deal-check\" off={!!check?.busy} why={ro ?? signedOut ?? first} onClick={run}>",
-          "column": 96,
-          "chains": [
-            [1, 161, 84]
-          ]
-        },
-        {
-          "source": "class=\"tundo\" id=\"ix-resume\" title={next} onClick={() => void resumeIndexing(store, d.id)}>{wait ? 'Retry Now' : got",
-          "column": 67,
-          "chains": [
-            [1, 52, 55, 45, 54, 80],
-            [1, 52, 55, 45, 57, 47, 49, 50, 51, 88],
-            [1, 52, 55, 45, 57, 47, 49, 50, 51, 89],
-            [1, 52, 55, 45, 57, 47, 49, 50, 51, 102],
-            [1, 52, 55, 45, 57, 47, 49, 53, 106],
-            [1, 52, 55, 45, 57, 47, 49, 111],
-            [1, 52, 55, 45, 57, 47, 49, 129],
-            [1, 52, 55, 45, 57, 47, 99],
-            [1, 52, 55, 45, 57, 110],
-            [1, 52, 55, 45, 127],
-            [1, 52, 55, 45, 133],
-            [1, 52, 55, 87]
-          ]
-        },
-        {
-          "source": "useEffect(() => { void store.loadDeal(dealId); }, [dealId]);",
-          "column": 26,
-          "chains": [
-            [1, 91]
-          ]
-        }
-      ],
-      "src/ui/deleted.tsx": [
-        {
-          "source": "? store.dispatch(RestoreVersion, { dealId, entryId: t.id }, { idempotencyKey: 'restore-' + t.id })",
-          "column": 9,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "? store.dispatch(RestoreFinding, { dealId, findingId: t.id, ...copy }, { idempotencyKey: 'restore-' + r.key })",
-          "column": 11,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": ": store.dispatch(RestoreQuestion, { dealId, questionId: t.id, ...copy }, { idempotencyKey: 'restore-' + r.key })));",
-          "column": 11,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "void act('list:' + input.doc, () => store.dispatch(RemoveIssuesList, input), at);",
-          "column": 41,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "return { close, restore, remove };",
-          "column": 19,
-          "chains": [
-            [1, 163, 88]
-          ]
-        },
-        {
-          "source": "return { close, restore, remove };",
-          "column": 28,
-          "chains": [
-            [1, 162, 88]
-          ]
-        },
-        {
-          "source": "const { close, restore, remove } = useDeletedActions(dealId);",
-          "column": 38,
-          "chains": [
-            [1, 164, 88]
-          ]
-        }
-      ],
-      "src/ui/dialogs.tsx": [
-        {
-          "source": "if (existing && removing) return <AskFirst ask={`Remove ${removing.label} from ${existing.name}?`} go=\"Remove\" onKeep={() => { setRemoving(null); backTo(removing.path); }} onGo={() => { setRemoving(null); void store.dispatch(RemoveFolder, { dealId: existing.id, path: removing.path }); }} />;",
-          "column": 213,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const r = await store.dispatch(DeleteDeal, { dealId: d.id, typedName: dd.typed, ...(dd.seen ? { seen: dd.seen } : {}) }, { idempotencyKey: 'dd-go', quiet: true });",
-          "column": 21,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "onClick={() => void go()}>Delete for Good</button></div>",
-          "column": 29,
-          "chains": [
-            [1, 165, 88]
-          ]
-        }
-      ],
-      "src/ui/docFind.tsx": [
-        {
-          "source": "const reader = useMemo(() => cachedPages((page) => readPageItems(url ?? '', page)), [url]);",
-          "column": 54,
-          "chains": [
-            [1, 195, 214],
-            [1, 195, 215]
-          ]
-        },
-        {
-          "source": "findInDocument(reader, pageCount, query, () => stale).then((found) => {",
-          "column": 20,
-          "chains": [
-            [1, 166, 195, 214],
-            [1, 166, 195, 215]
-          ]
-        },
-        {
-          "source": "}, [open, query, url, pageCount, reader]);",
-          "column": 36,
-          "chains": [
-            [1, 166, 195, 214],
-            [1, 166, 195, 215]
-          ]
-        },
-        {
-          "source": "export function FindPill({ find }: { find: ReturnType<typeof useFind> }) {",
-          "column": 62,
-          "chains": [
-            [1, 167, 195, 214],
-            [1, 167, 195, 215]
-          ]
-        }
-      ],
-      "src/ui/docMenu.tsx": [
-        {
-          "source": "useEffect(() => { void store.loadPlaces(deal, g.ref.docId); }, [deal, g.ref.docId]);",
-          "column": 26,
-          "chains": [
-            [1, 94]
-          ]
-        }
-      ],
-      "src/ui/docName.tsx": [
-        {
-          "source": "slideTimer.current = store.after(START_MS, () => {",
-          "column": 26,
-          "chains": [
-            [1, 81]
-          ]
-        },
-        {
-          "source": "holdTimer.current = store.after(START_MS + dur * 1000 + HOLD_MS, stop);",
-          "column": 25,
-          "chains": [
-            [1, 81]
-          ]
-        },
-        {
-          "source": "const cancelPlay = playOnShow ? store.after(600, play) : null;",
-          "column": 37,
-          "chains": [
-            [1, 81]
-          ]
-        },
-        {
-          "source": "const cancelPlay = playOnShow ? store.after(600, play) : null;",
-          "column": 54,
-          "chains": [
-            [1, 170, 81]
-          ]
-        },
-        {
-          "source": "cancelPlay?.();",
-          "column": 7,
-          "chains": [
-            [1, 168, 81]
-          ]
-        },
-        {
-          "source": "const enter = () => { const el = root.current; if (!el) return; if (shortened() || el.classList.contains('run')) showTip(el, shown); play(); };",
-          "column": 136,
-          "chains": [
-            [1, 170, 81]
-          ]
-        },
-        {
-          "source": "return <span class=\"docnm\" dir=\"ltr\" ref={root} onMouseEnter={enter} onMouseLeave={leave}><span class=\"dni\"><span class=\"dnh\">{head}</span>{tail && <span class=\"dnt\">{tail}</span>}</span></span>;",
-          "column": 65,
-          "chains": [
-            [1, 169, 170, 81]
-          ]
-        }
-      ],
-      "src/ui/docPanel.tsx": [
-        {
-          "source": "const drafts = useDrafts(current.dealId ?? dealId, current.docId);",
-          "column": 18,
-          "chains": [
-            [1, 174, 93]
-          ]
-        },
-        {
-          "source": "const find = useFind(docKey(current), pages.url, pages.pageCount, pages.shown, pages.goToPage);",
-          "column": 16,
-          "chains": [
-            [1, 167, 195, 214],
-            [1, 167, 195, 215]
-          ]
-        },
-        {
-          "source": "void loadPage(store, dealId, current);",
-          "column": 10,
-          "chains": [
-            [1, 32, 6, 109],
-            [1, 32, 6, 128],
-            [1, 32, 6, 133],
-            [1, 32, 107]
-          ]
-        },
-        {
-          "source": "useEffect(() => () => dropPdf(), []);                // the file PDF.js holds goes when reading mode closes",
-          "column": 25,
-          "chains": [
-            [1, 187, 214],
-            [1, 187, 215]
-          ]
-        },
-        {
-          "source": "<DocTitle current={current} newer={newerThan(drafts, current.docId)} place={pages.place} offCite={pages.offCite}",
-          "column": 54,
-          "chains": [
-            [1, 171, 174, 93]
-          ]
-        },
-        {
-          "source": "<DraftsButton drafts={drafts} docId={current.docId} open={menus.draftsOpen} setOpen={menus.toggleDrafts} />",
-          "column": 31,
-          "chains": [
-            [1, 171, 174, 93]
-          ]
-        },
-        {
-          "source": "{menus.draftsOpen && <DraftsMenu drafts={drafts} docId={current.docId} pick={menus.openDraft} />}",
-          "column": 50,
-          "chains": [
-            [1, 171, 174, 93]
-          ]
-        },
-        {
-          "source": "{find.open && pages.url && <FindPill find={find} />}",
-          "column": 50,
-          "chains": [
-            [1, 172, 167, 195, 214],
-            [1, 172, 167, 195, 215]
-          ]
-        },
-        {
-          "source": "store.setPage(pageKeyFor(dealId, current), undefined);",
-          "column": 7,
-          "chains": [
-            [1, 107]
-          ]
-        },
-        {
-          "source": "void loadPage(store, dealId, current);",
-          "column": 12,
-          "chains": [
-            [1, 32, 6, 109],
-            [1, 32, 6, 128],
-            [1, 32, 6, 133],
-            [1, 32, 107]
-          ]
-        },
-        {
-          "source": "<button type=\"button\" class=\"tundo\" onClick={retry}>Retry</button>",
-          "column": 54,
-          "chains": [
-            [1, 173, 32, 6, 109],
-            [1, 173, 32, 6, 128],
-            [1, 173, 32, 6, 133],
-            [1, 173, 107]
-          ]
-        }
-      ],
-      "src/ui/drafts.tsx": [
-        {
-          "source": "useEffect(() => { void store.loadDrafts(dealId, docId); }, [dealId, docId]);",
-          "column": 26,
-          "chains": [
-            [1, 93]
-          ]
-        }
-      ],
-      "src/ui/findingAsk.tsx": [
-        {
-          "source": "if (unread) void store.refreshChecklist(dealId);",
-          "column": 22,
-          "chains": [
-            [1, 101]
-          ]
-        }
-      ],
-      "src/ui/findings.tsx": [
-        {
-          "source": "useEffect(() => s.can.checkAll ? watchCheck(store, d.id) : undefined, [store, d.id, s.can.checkAll]);",
-          "column": 19,
-          "chains": [
-            [1, 14, 120],
-            [1, 14, 132]
-          ]
-        },
-        {
-          "source": "useEffect(() => s.can.checkAll ? watchCheck(store, d.id) : undefined, [store, d.id, s.can.checkAll]);",
-          "column": 36,
-          "chains": [
-            [1, 16, 100]
-          ]
-        },
-        {
-          "source": "useEffect(() => s.can.checkAll ? watchCheck(store, d.id) : undefined, [store, d.id, s.can.checkAll]);",
-          "column": 87,
-          "chains": [
-            [1, 14, 120],
-            [1, 14, 132]
-          ]
-        },
-        {
-          "source": "if (!s.can.checkAll || !said) return null;",
-          "column": 8,
-          "chains": [
-            [1, 14, 120],
-            [1, 14, 132]
-          ]
-        },
-        {
-          "source": "onClick={() => { if (!c?.busy) void store.checkEverything(d.id, deep, !!rest); }}>{c?.busy ? 'Checking' : deep",
-          "column": 43,
-          "chains": [
-            [1, 84]
-          ]
-        },
-        {
-          "source": "useMinuteTick();",
-          "column": 3,
-          "chains": [
-            [1, 178, 104]
-          ]
-        },
-        {
-          "source": "const store = useStore(); const s = useAppState(); useMinuteTick();",
-          "column": 54,
-          "chains": [
-            [1, 178, 104]
-          ]
-        },
-        {
-          "source": "useLayoutEffect(() => { void store.loadAudit(findingId); setMenu(false); setAsking(false); setNoteState(noteDrafts.get(findingId) ?? null); setEditing(editDrafts.has(findingId)); }, [findingId]);",
-          "column": 32,
-          "chains": [
-            [1, 90]
-          ]
-        },
-        {
-          "source": "const commit = async (status: 'open' | 'closed', text: string) => { const r = await store.dispatch(SetFindingStatus, { dealId, findingId, status, note: text.trim() || undefined }, { idempotencyKey: 'fst-' + f.id }); if (r.ok) setNote(null); };",
-          "column": 87,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const commit = async (status: 'open' | 'closed', text: string) => { const r = await store.dispatch(SetFindingStatus, { dealId, findingId, status, note: text.trim() || undefined }, { idempotencyKey: 'fst-' + f.id }); if (r.ok) setNote(null); };",
-          "column": 102,
-          "chains": [
-            [1, 27, 28, 215],
-            [1, 27, 213]
-          ]
-        },
-        {
-          "source": "const result = await store.dispatch(DeleteFinding, { dealId, findingId }, { idempotencyKey: 'fdel-' + f.id });",
-          "column": 26,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const result = await store.dispatch(DeleteFinding, { dealId, findingId }, { idempotencyKey: 'fdel-' + f.id });",
-          "column": 41,
-          "chains": [
-            [1, 24, 28, 215]
-          ]
-        },
-        {
-          "source": "if (result.ok && !editDrafts.has(f.id)) location.hash = store.afterDeletingFinding(dealId);",
-          "column": 61,
-          "chains": [
-            [1, 82]
-          ]
-        },
-        {
-          "source": "<button type=\"button\" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id=\"f-review\" aria-pressed={!!f.reviewed} onClick={() => void store.dispatch(ReviewFinding, { dealId, findingId, reviewed: !f.reviewed }, { idempotencyKey: 'frev-' + f.id })}><Icon name={f.reviewed ? 'check' : 'checkbox'} size={14} /> Reviewed</button>",
-          "column": 144,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "<button type=\"button\" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id=\"f-review\" aria-pressed={!!f.reviewed} onClick={() => void store.dispatch(ReviewFinding, { dealId, findingId, reviewed: !f.reviewed }, { idempotencyKey: 'frev-' + f.id })}><Icon name={f.reviewed ? 'check' : 'checkbox'} size={14} /> Reviewed</button>",
-          "column": 159,
-          "chains": [
-            [1, 26, 28, 215],
-            [1, 26, 213]
-          ]
-        },
-        {
-          "source": "disabled={busy} onClick={() => void reassess(store, dealId, findingId)}>{busy ? 'Updating'",
-          "column": 47,
-          "chains": [
-            [1, 36, 25, 28, 215],
-            [1, 36, 25, 123],
-            [1, 36, 25, 132],
-            [1, 36, 80],
-            [1, 36, 88],
-            [1, 36, 108]
-          ]
-        },
-        {
-          "source": "{note && <div class=\"fnote\" data-holds-work onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setNoteState(null); requestAnimationFrame(() => document.getElementById('f-status')?.focus()); } }}><div class=\"lbl\">{note.status === 'open' ? 'Reopen' : 'Mark closed'}</div><textarea maxLength={TEXT_MAX} id=\"fnote-text\" rows={2} placeholder=\"Note (optional)\" aria-label=\"Note\" ref={(el) => { if (el && !el.dataset.f) { el.dataset.f = '1'; el.focus(); } }} value={note.text} onInput={(e) => setNote({ ...note, text: (e.currentTarget as HTMLTextAreaElement).value })} /><div class=\"cacts\"><button type=\"button\" class=\"btn sm pri\" id=\"fnote-save\" onClick={() => void commit(note.status, note.text)}>Save</button><button type=\"button\" class=\"btn sm\" onClick={() => setNote(null)}>Cancel</button></div></div>}",
-          "column": 705,
-          "chains": [
-            [1, 175, 27, 28, 215],
-            [1, 175, 27, 213],
-            [1, 175, 88]
-          ]
-        },
-        {
-          "source": "{asking && <AskFirst ask=\"Delete this finding?\" go=\"Delete\" why=\"It can be restored from Deleted\" onKeep={() => setAsking(false)} onGo={() => { setAsking(false); void del(); }} />}",
-          "column": 176,
-          "chains": [
-            [1, 176, 24, 28, 215],
-            [1, 176, 82],
-            [1, 176, 88]
-          ]
-        }
-      ],
-      "src/ui/foldersParts.tsx": [
-        {
-          "source": "commit={(v, over) => store.dispatch(EditDeal, { dealId: deal.id, folder: { path: folder.path, label: v } },",
-          "column": 30,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "<FolderRow path={folder.path} name={name} count={<FolderCount files={folder.files} indexed={indexed} />}",
-          "column": 41,
-          "chains": [
-            [1, 177, 88]
-          ]
-        }
-      ],
-      "src/ui/overview.tsx": [
-        {
-          "source": "useEffect(() => { void store.loadDeal(dealId); void store.refreshChecklist(dealId); }, [dealId]);   // the checklist's rows say what each gap needs",
-          "column": 26,
-          "chains": [
-            [1, 91]
-          ]
-        },
-        {
-          "source": "useEffect(() => { void store.loadDeal(dealId); void store.refreshChecklist(dealId); }, [dealId]);   // the checklist's rows say what each gap needs",
-          "column": 55,
-          "chains": [
-            [1, 101]
-          ]
-        },
-        {
-          "source": ": <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder=\"Not set\" className=\"edit inl\" cap={{}} value={d[k]} rev={d.rev} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, [k]: v }, { quiet: true, over })} />}</div>);",
-          "column": 179,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "return <section class=\"ovfacts\" id=\"ov-details\" aria-label=\"Deal details\"><ReadOnlyContext.Provider value={locked}>{field('Structure', 'product')}{field('Sector', 'sector')}{field('Technology', 'technology')}</ReadOnlyContext.Provider></section>;",
-          "column": 119,
-          "chains": [
-            [1, 179, 88]
-          ]
-        },
-        {
-          "source": "return <section class=\"ovfacts\" id=\"ov-details\" aria-label=\"Deal details\"><ReadOnlyContext.Provider value={locked}>{field('Structure', 'product')}{field('Sector', 'sector')}{field('Technology', 'technology')}</ReadOnlyContext.Provider></section>;",
-          "column": 150,
-          "chains": [
-            [1, 179, 88]
-          ]
-        },
-        {
-          "source": "return <section class=\"ovfacts\" id=\"ov-details\" aria-label=\"Deal details\"><ReadOnlyContext.Provider value={locked}>{field('Structure', 'product')}{field('Sector', 'sector')}{field('Technology', 'technology')}</ReadOnlyContext.Provider></section>;",
-          "column": 177,
-          "chains": [
-            [1, 179, 88]
-          ]
-        },
-        {
-          "source": "const swap = (v: string) => void store.dispatch(EditDeal, { dealId: d.id, [field]: v, swap: true });",
-          "column": 36,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const pick = (v: string) => { const n = previewSwap(store, d.id, field, v); if (n && n.off > 0) setAsk({ to: v, ...n }); else swap(v); };",
-          "column": 43,
-          "chains": [
-            [1, 17, 19],
-            [1, 17, 98]
-          ]
-        },
-        {
-          "source": "const pick = (v: string) => { const n = previewSwap(store, d.id, field, v); if (n && n.off > 0) setAsk({ to: v, ...n }); else swap(v); };",
-          "column": 83,
-          "chains": [
-            [1, 180, 17, 19],
-            [1, 180, 17, 98]
-          ]
-        },
-        {
-          "source": "const pick = (v: string) => { const n = previewSwap(store, d.id, field, v); if (n && n.off > 0) setAsk({ to: v, ...n }); else swap(v); };",
-          "column": 118,
-          "chains": [
-            [1, 180, 17, 19],
-            [1, 180, 17, 98]
-          ]
-        },
-        {
-          "source": "const pick = (v: string) => { const n = previewSwap(store, d.id, field, v); if (n && n.off > 0) setAsk({ to: v, ...n }); else swap(v); };",
-          "column": 129,
-          "chains": [
-            [1, 182, 88]
-          ]
-        },
-        {
-          "source": "<PickList id={`pick-${field}`} className=\"pickbtn\" chev label={label} names={names} cur={d[field]} end={field === 'technology'} disabled={!!locked} title={locked ?? 'Picking a list swaps its items in'} onPick={pick} />",
-          "column": 215,
-          "chains": [
-            [1, 181, 17, 19],
-            [1, 181, 17, 98],
-            [1, 181, 182, 88]
-          ]
-        },
-        {
-          "source": "onKeep={() => setAsk(null)} onGo={() => { const to = ask.to; setAsk(null); swap(to); }} />}",
-          "column": 82,
-          "chains": [
-            [1, 182, 88]
-          ]
-        }
-      ],
-      "src/ui/pdfPage.tsx": [
-        {
-          "source": "const library = await import('pdfjs-dist/legacy/build/pdf.mjs');",
-          "column": 25,
-          "chains": [
-            [1, 214]
-          ]
-        },
-        {
-          "source": "return library;",
-          "column": 10,
-          "chains": [
-            [1, 190, 214]
-          ]
-        },
-        {
-          "source": "dropPdf();",
-          "column": 3,
-          "chains": [
-            [1, 187, 214],
-            [1, 187, 215]
-          ]
-        },
-        {
-          "source": "const doc = loadPdfJs().then((library) => library.getDocument({ url, isEvalSupported: false }).promise);",
-          "column": 15,
-          "chains": [
-            [1, 191, 214]
-          ]
-        },
-        {
-          "source": "held = { url, doc };",
-          "column": 17,
-          "chains": [
-            [1, 184, 191, 214]
-          ]
-        },
-        {
-          "source": "if (held?.doc === doc) held = null;            // a failed open is tried again next time",
-          "column": 23,
-          "chains": [
-            [1, 184, 191, 214]
-          ]
-        },
-        {
-          "source": "return doc;",
-          "column": 10,
-          "chains": [
-            [1, 184, 191, 214]
-          ]
-        },
-        {
-          "source": "was?.doc.then((doc) => doc.destroy(), () => {});",
-          "column": 26,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const doc = await openPdf(url);",
-          "column": 21,
-          "chains": [
-            [1, 193, 187, 214],
-            [1, 193, 187, 215]
-          ]
-        },
-        {
-          "source": "const content = await (await doc.getPage(page)).getTextContent();",
-          "column": 25,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const content = await (await doc.getPage(page)).getTextContent();",
-          "column": 32,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "return itemStrings(content.items);",
-          "column": 22,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const library = await loadPdfJs();",
-          "column": 25,
-          "chains": [
-            [1, 191, 214]
-          ]
-        },
-        {
-          "source": "const viewport = pdfPage.getViewport({ scale: 1, rotation: 0 });",
-          "column": 20,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "box.dataset.rotate = String(pdfPage.rotate);",
-          "column": 31,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const layer = new library.TextLayer({ textContentSource: pdfPage.streamTextContent(), container: box, viewport });",
-          "column": 60,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const layer = new library.TextLayer({ textContentSource: pdfPage.streamTextContent(), container: box, viewport });",
-          "column": 105,
-          "chains": [
-            [1, 197, 214],
-            [1, 197, 215]
-          ]
-        },
-        {
-          "source": "job.task = layer;",
-          "column": 14,
-          "chains": [
-            [1, 189, 214],
-            [1, 189, 215]
-          ]
-        },
-        {
-          "source": "const items = itemStrings((await pdfPage.getTextContent()).items);",
-          "column": 29,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const items = itemStrings((await pdfPage.getTextContent()).items);",
-          "column": 36,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "markQuote(layer, items, quote);",
-          "column": 13,
-          "chains": [
-            [1, 189, 214],
-            [1, 189, 215]
-          ]
-        },
-        {
-          "source": "markQuote(layer, items, quote);",
-          "column": 20,
-          "chains": [
-            [1, 188, 214],
-            [1, 188, 215]
-          ]
-        },
-        {
-          "source": "return layer;",
-          "column": 10,
-          "chains": [
-            [1, 189, 214],
-            [1, 189, 215]
-          ]
-        },
-        {
-          "source": "const doc = await openPdf(url);",
-          "column": 21,
-          "chains": [
-            [2, 193, 187, 214],
-            [2, 193, 187, 215]
-          ]
-        },
-        {
-          "source": "if (!job.gone) onPages(url, doc.numPages);",
-          "column": 31,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const pdfPage = await doc.getPage(Math.min(page, doc.numPages));",
-          "column": 25,
-          "chains": [
-            [1, 214],
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const pdfPage = await doc.getPage(Math.min(page, doc.numPages));",
-          "column": 52,
-          "chains": [
-            [1, 215]
-          ]
-        },
-        {
-          "source": "const offScreen = await drawOffScreen(pdfPage, sheet.current, (task) => {",
-          "column": 41,
-          "chains": [
-            [1, 194, 214],
-            [1, 194, 215]
-          ]
-        },
-        {
-          "source": "copyIn(offScreen, canvas.current);",
-          "column": 10,
-          "chains": [
-            [1, 192, 194, 214],
-            [1, 192, 194, 215]
-          ]
-        },
-        {
-          "source": "return pdfPage;",
-          "column": 10,
-          "chains": [
-            [1, 194, 214],
-            [1, 194, 215]
-          ]
-        },
-        {
-          "source": "const pdfPage = await drawPdfPage(url, page, sheet, canvas, job, onPages);",
-          "column": 31,
-          "chains": [
-            [1, 186, 214],
-            [1, 186, 215]
-          ]
-        },
-        {
-          "source": "if (!pdfPage) return;",
-          "column": 14,
-          "chains": [
-            [1, 194, 186, 214],
-            [1, 194, 186, 215]
-          ]
-        },
-        {
-          "source": "layer.current = await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => null);",
-          "column": 31,
-          "chains": [
-            [1, 196, 214],
-            [1, 196, 215]
-          ]
-        },
-        {
-          "source": "layer.current = await showText(pdfPage, textBox.current!, canvas.current!, quote, job).catch(() => null);",
-          "column": 40,
-          "chains": [
-            [1, 194, 186, 214],
-            [1, 194, 186, 215]
-          ]
-        },
-        {
-          "source": "const cancelDraw = store.after(drawn.current ? 120 : 0, () => void draw());",
-          "column": 24,
-          "chains": [
-            [1, 81]
-          ]
-        },
-        {
-          "source": "const cancelDraw = store.after(drawn.current ? 120 : 0, () => void draw());",
-          "column": 72,
-          "chains": [
-            [1, 185, 186, 214],
-            [1, 185, 186, 215]
-          ]
-        },
-        {
-          "source": "cancelDraw();",
-          "column": 7,
-          "chains": [
-            [1, 183, 81],
-            [1, 183, 185, 186, 214],
-            [1, 183, 185, 186, 215]
-          ]
-        }
-      ],
-      "src/ui/qa.tsx": [
-        {
-          "source": "useEffect(() => { void store.loadDealWithChecklist(dealId); }, [dealId]);",
-          "column": 26,
-          "chains": [
-            [1, 92]
-          ]
-        },
-        {
-          "source": "const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })",
-          "column": 21,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })",
-          "column": 36,
-          "chains": [
-            [1, 29, 101]
-          ]
-        },
-        {
-          "source": "<QaTools dealId={dealId} view={view} ro={ro} onAdd={() => void add()} />",
-          "column": 72,
-          "chains": [
-            [1, 198, 29, 101],
-            [1, 198, 88]
-          ]
-        },
-        {
-          "source": "{load === 'failed' ? <p class=\"loadfail\" style=\"padding:16px 12px\">Couldn’t load this deal’s questions. <button type=\"button\" class=\"tundo\" onClick={() => void store.retryDeal(dealId)}>Retry</button></p>",
-          "column": 173,
-          "chains": [
-            [1, 105]
-          ]
-        },
-        {
-          "source": "const field = (name: EditableQuestionField) => questionFieldCommit(store, q, name);",
-          "column": 50,
-          "chains": [
-            [1, 70, 30, 213],
-            [1, 70, 30, 215],
-            [1, 70, 88]
-          ]
-        },
-        {
-          "source": "const setStatus = (status: QuestionStatus) => void store.dispatch(SetQuestionStatus, { dealId: q.dealId, questionId: q.id, status });",
-          "column": 54,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const setStatus = (status: QuestionStatus) => void store.dispatch(SetQuestionStatus, { dealId: q.dealId, questionId: q.id, status });",
-          "column": 69,
-          "chains": [
-            [1, 31, 213]
-          ]
-        },
-        {
-          "source": "const del = async () => { const r = await store.dispatch(DeleteQuestion, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'qdel-' + q.id }); const on = store.get().ui.selectedQuestion; if (r.ok && nextId && store.get().questions[nextId] && (on === q.id || !on || !store.get().questions[on])) store.ui({ selectedQuestion: nextId });   /* only if the person is still on the deleted question: one they opened while the delete was saving stays open */   /* the panel stays open on the neighboring question; with none left it closes */",
-          "column": 45,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "<Pick name=\"q-status\" list=\"q-st\" label=\"Status\" wrap=\"stpick\" cls=\"stsel\" chev value={q.status} ro={ro} onPick={(v) => setStatus(v as QuestionStatus)}",
-          "column": 131,
-          "chains": [
-            [1, 201, 31, 213],
-            [1, 201, 88]
-          ]
-        },
-        {
-          "source": "ro={ro} onPick={(value) => void field('workstream')(value)} options={[",
-          "column": 47,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "<Pick name=\"q-pr\" label=\"Priority\" wrap=\"qpick\" cls=\"qp\" chev title=\"Priority\" value={q.priority} ro={ro} onPick={(v) => void field('priority')(v)} options={PRIORITIES.map((w) => ({ v: w, text: w }))}><Icon name=\"flag\" size={14} /></Pick>",
-          "column": 139,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "<EditField keep={`${q.id}:askedBy`} read={readQuestion(q.id, 'askedBy')} label=\"Submitted by\" placeholder=\"Submitted by\" className=\"edit inl\" cap={{ cls: 'qp lift', title: 'Submitted by', icon: <Icon name=\"user\" size={14} /> }} value={q.askedBy} rev={q.rev} commit={field('askedBy')} />",
-          "column": 279,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "<EditField keep={`${q.id}:received`} read={readQuestion(q.id, 'received')} label=\"Received\" type=\"date\" placeholder=\"Received\" className=\"dedit\" cap={{ cls: 'qp', title: 'Received', icon: <Icon name=\"cal\" size={14} /> }} value={q.received} rev={q.rev} commit={field('received')} />",
-          "column": 273,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "{sharedNumbers(s, q.dealId).has(q.n) && <p class=\"loadfail qwarn\" id=\"q-samenumber\" role=\"status\">Another question is also numbered {q.n}. <button type=\"button\" class=\"linkb\" id=\"q-renumber\" onClick={() => void store.dispatch(RenumberQuestion, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'renumber-' + q.id })}>Make this one Q{nextQuestionNumber(s, q.dealId)}</button></p>}",
-          "column": 218,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "<EditField keep={`${q.id}:text`} read={readQuestion(q.id, 'text')} label=\"Question\" multiline className=\"qtext\" placeholder=\"Type the question\" value={q.text} rev={q.rev} commit={field('text')} />",
-          "column": 188,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "value={q.respondedBy} rev={q.rev} commit={field('respondedBy')} /><EditField",
-          "column": 55,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "commit={field('responded')} /></span>}",
-          "column": 21,
-          "chains": [
-            [1, 200, 70, 30, 213],
-            [1, 200, 70, 30, 215],
-            [1, 200, 70, 88]
-          ]
-        },
-        {
-          "source": "onBlurCapture={() => { typingIn.delete(q.id); left.current = !!q.draft && !q.response.trim() && !holds; setBox((b) => (mine(b) ? { ...b, focused: false } : b)); }}><EditField keep={`${q.id}:response`} read={readQuestion(q.id, 'response')} label=\"Response\" multiline className=\"rtext\" placeholder=\"Type the response\" value={q.response} rev={q.rev} onText={(text, over, elsewhere) => setBox((b) => (mine(b) && b.text === text && b.over === over && b.elsewhere === elsewhere ? b : { id: q.id, v: visit.current, text, over, elsewhere, focused: mine(b) && b.focused }))} commit={(v, over) => store.dispatch(SetResponse, { dealId: q.dealId, questionId: q.id, response: v }, { quiet: true, over })} /></span>",
-          "column": 602,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "{asking && <AskFirst ask={`Delete Q${q.n}?`} go=\"Delete\" why=\"It can be restored from Deleted\" onKeep={() => setAsking(false)} onGo={() => { setAsking(false); void del(); }} />}",
-          "column": 171,
-          "chains": [
-            [1, 199, 88]
-          ]
-        }
-      ],
-      "src/ui/research.tsx": [
-        {
-          "source": "const drafts = useDrafts(dealId, docId);",
-          "column": 18,
-          "chains": [
-            [1, 174, 93]
-          ]
-        },
-        {
-          "source": "const newer = newerThan(drafts, docId);",
-          "column": 27,
-          "chains": [
-            [1, 205, 174, 93]
-          ]
-        },
-        {
-          "source": "const me = currentDraft(drafts, docId);",
-          "column": 27,
-          "chains": [
-            [1, 205, 174, 93]
-          ]
-        },
-        {
-          "source": "return newer && me ? <span class=\"dr\" title={`An earlier draft; the newest is ${draftDate(newer, true)}`}>{draftDate(me)}</span> : null;",
-          "column": 10,
-          "chains": [
-            [1, 207, 205, 174, 93]
-          ]
-        },
-        {
-          "source": "return newer && me ? <span class=\"dr\" title={`An earlier draft; the newest is ${draftDate(newer, true)}`}>{draftDate(me)}</span> : null;",
-          "column": 19,
-          "chains": [
-            [1, 206, 205, 174, 93]
-          ]
-        },
-        {
-          "source": "return newer && me ? <span class=\"dr\" title={`An earlier draft; the newest is ${draftDate(newer, true)}`}>{draftDate(me)}</span> : null;",
-          "column": 93,
-          "chains": [
-            [1, 207, 205, 174, 93]
-          ]
-        },
-        {
-          "source": "return newer && me ? <span class=\"dr\" title={`An earlier draft; the newest is ${draftDate(newer, true)}`}>{draftDate(me)}</span> : null;",
-          "column": 120,
-          "chains": [
-            [1, 206, 205, 174, 93]
-          ]
-        }
-      ],
-      "src/ui/resolve.tsx": [
-        {
-          "source": "void lastQuestionEditor(store, questionId).then((actor) => {",
-          "column": 10,
-          "chains": [
-            [1, 34, 130],
-            [1, 34, 135]
-          ]
-        },
-        {
-          "source": "const editor = useLastQuestionEditor(store, questionId, q?.rev);",
-          "column": 18,
-          "chains": [
-            [1, 210, 34, 130],
-            [1, 210, 34, 135]
-          ]
-        },
-        {
-          "source": "const appWhen = [editor, fmtDateTime(q.updatedAt)].filter(Boolean).join(' · ');",
-          "column": 20,
-          "chains": [
-            [1, 209, 210, 34, 130],
-            [1, 209, 210, 34, 135]
-          ]
-        },
-        {
-          "source": "meta={which === 'app' ? appWhen : fmtDateTime(log.last!.at)}",
-          "column": 35,
-          "chains": [
-            [1, 208, 209, 210, 34, 130],
-            [1, 208, 209, 210, 34, 135]
-          ]
-        },
-        {
-          "source": "<div class=\"rsv-two\">{version('app')}{version('log')}</div>",
-          "column": 33,
-          "chains": [
-            [1, 211, 208, 209, 210, 34, 130],
-            [1, 211, 208, 209, 210, 34, 135]
-          ]
-        },
-        {
-          "source": "<div class=\"rsv-two\">{version('app')}{version('log')}</div>",
-          "column": 49,
-          "chains": [
-            [1, 211, 208, 209, 210, 34, 130],
-            [1, 211, 208, 209, 210, 34, 135]
-          ]
-        }
-      ],
-      "src/ui/search.tsx": [
-        {
-          "source": "useEffect(() => { if (active) void loadAllForSearch(store); }, [active]);   // unvisited deals become searchable as they load",
-          "column": 38,
-          "chains": [
-            [1, 76, 77, 91],
-            [1, 76, 77, 101]
-          ]
-        }
-      ],
-      "src/ui/twin.tsx": [
-        {
-          "source": "if (!mine) { const r = await store.dispatch(SetDealMember, { dealId: d.id, on: true }, { idempotencyKey: `add-${d.id}` }); if (!r.ok) return; }",
-          "column": 34,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "onClick={() => void go()}>",
-          "column": 31,
-          "chains": [
-            [1, 212, 88]
-          ]
-        }
-      ]
-    }
-  },
-  {
     "group": "Install, preferences and window lifecycle",
     "symbols": [
       "src/adapters/browserRepository.ts#BrowserRepository.open",
@@ -2081,6 +95,7 @@
       "src/ports/local.ts#LocalStore.update",
       "src/ports/local.ts#LocalStore.write",
       "src/shell/common.tsx#flushFieldDrafts",
+      "src/shell/common.tsx#run",
       "src/shell/desktop.tsx#parts",
       "src/shell/desktop.tsx#store",
       "src/shell/keptText.ts#guardWindowClose",
@@ -2129,9 +144,9 @@
           "source": "startKeptText(store.services.local);",
           "column": 3,
           "chains": [
-            [1, 96, 42, 89],
-            [1, 96, 43, 41, 44, 90],
-            [1, 96, 43, 41, 44, 91]
+            [1, 97, 42, 89],
+            [1, 97, 43, 41, 44, 90],
+            [1, 97, 43, 41, 44, 91]
           ]
         },
         {
@@ -2162,28 +177,28 @@
           "source": "import('../ui/app'),",
           "column": 5,
           "chains": [
-            [1, 132]
+            [1, 133]
           ]
         },
         {
           "source": "import('../app/startKeepingDrafts'),",
           "column": 5,
           "chains": [
-            [1, 132]
+            [1, 133]
           ]
         },
         {
           "source": "import('../app/fieldDrafts'),",
           "column": 5,
           "chains": [
-            [1, 132]
+            [1, 133]
           ]
         },
         {
           "source": "guardWindowClose(window, flushFieldDrafts, () => {",
           "column": 5,
           "chains": [
-            [1, 95, 39, 36, 88]
+            [1, 96, 39, 36, 88]
           ]
         },
         {
@@ -2257,8 +272,8 @@
           "source": "...services, sheets: services.sheets ?? csvCodec, local: windowLocal, clock: systemClock, ids: ulidIds,",
           "column": 45,
           "chains": [
-            [1, 18, 69, 70, 132],
-            [1, 18, 69, 70, 133]
+            [1, 18, 69, 70, 133],
+            [1, 18, 69, 70, 134]
           ]
         },
         {
@@ -2270,23 +285,23 @@
             [1, 22, 24, 80],
             [1, 22, 25, 72],
             [1, 22, 26, 54],
-            [1, 22, 27, 131],
-            [1, 22, 27, 133]
+            [1, 22, 27, 132],
+            [1, 22, 27, 134]
           ]
         },
         {
           "source": "(window as unknown as { store: Store }).store = store;",
           "column": 51,
           "chains": [
-            [1, 94, 18, 69, 70, 132],
-            [1, 94, 22, 23, 21],
-            [1, 94, 22, 24, 71],
-            [1, 94, 22, 24, 80],
-            [1, 94, 22, 25, 72],
-            [1, 94, 22, 26, 54],
-            [1, 94, 22, 27, 131],
-            [1, 94, 22, 27, 133],
-            [1, 94, 48]
+            [1, 95, 18, 69, 70, 133],
+            [1, 95, 22, 23, 21],
+            [1, 95, 22, 24, 71],
+            [1, 95, 22, 24, 80],
+            [1, 95, 22, 25, 72],
+            [1, 95, 22, 26, 54],
+            [1, 95, 22, 27, 132],
+            [1, 95, 22, 27, 134],
+            [1, 95, 48]
           ]
         },
         {
@@ -2300,29 +315,29 @@
           "source": "if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');",
           "column": 14,
           "chains": [
-            [1, 93, 87]
+            [1, 94, 87]
           ]
         },
         {
           "source": "await run(store, { ...imports, read: async () => parts }, true);",
           "column": 13,
           "chains": [
-            [1, 94, 18, 69, 70, 132],
-            [1, 94, 22, 23, 21],
-            [1, 94, 22, 24, 71],
-            [1, 94, 22, 24, 80],
-            [1, 94, 22, 25, 72],
-            [1, 94, 22, 26, 54],
-            [1, 94, 22, 27, 131],
-            [1, 94, 22, 27, 133],
-            [1, 94, 48]
+            [1, 95, 18, 69, 70, 133],
+            [1, 95, 22, 23, 21],
+            [1, 95, 22, 24, 71],
+            [1, 95, 22, 24, 80],
+            [1, 95, 22, 25, 72],
+            [1, 95, 22, 26, 54],
+            [1, 95, 22, 27, 132],
+            [1, 95, 22, 27, 134],
+            [1, 95, 48]
           ]
         },
         {
           "source": "await run(store, { ...imports, read: async () => parts }, true);",
           "column": 52,
           "chains": [
-            [1, 93, 87]
+            [1, 94, 87]
           ]
         },
         {
@@ -2331,6 +346,26 @@
           "chains": [
             [1, 33, 75]
           ]
+        },
+        {
+          "source": "await run(store, { ...imports, read: async () => parts }, true);",
+          "column": 9,
+          "chains": [
+            [1, 93, 34, 41, 44, 90],
+            [1, 93, 34, 41, 44, 91],
+            [1, 93, 40, 35, 38, 87],
+            [1, 93, 46],
+            [1, 93, 47],
+            [1, 93, 50],
+            [1, 93, 51],
+            [1, 93, 55],
+            [1, 93, 62],
+            [1, 93, 63],
+            [1, 93, 81],
+            [1, 93, 96, 39, 36, 88],
+            [1, 93, 97, 42, 89],
+            [1, 93, 133]
+          ]
         }
       ],
       "src/shell/main.tsx": [
@@ -2338,155 +373,155 @@
           "source": "const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };",
           "column": 54,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };",
           "column": 55,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
           "column": 37,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
           "column": 38,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
           "column": 130,
           "chains": [
-            [1, 99, 131],
-            [1, 99, 133]
+            [1, 100, 132],
+            [1, 100, 134]
           ]
         },
         {
           "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
           "column": 134,
           "chains": [
-            [1, 99, 131],
-            [1, 99, 133]
+            [1, 100, 132],
+            [1, 100, 134]
           ]
         },
         {
           "source": "mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };",
           "column": 144,
           "chains": [
-            [1, 99, 131],
-            [1, 99, 133]
+            [1, 100, 132],
+            [1, 100, 134]
           ]
         },
         {
           "source": "const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens",
           "column": 20,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens",
           "column": 21,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "if (presetFail) (window as any).__fail = presetFail;",
           "column": 5,
           "chains": [
-            [1, 101, 131],
-            [1, 101, 133]
+            [1, 102, 132],
+            [1, 102, 134]
           ]
         },
         {
           "source": "if (presetFail) (window as any).__fail = presetFail;",
           "column": 17,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "if (presetFail) (window as any).__fail = presetFail;",
           "column": 18,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "if (presetFail) (window as any).__fail = presetFail;",
           "column": 42,
           "chains": [
-            [1, 101, 131],
-            [1, 101, 133]
+            [1, 102, 132],
+            [1, 102, 134]
           ]
         },
         {
           "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
           "column": 12,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
           "column": 13,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
           "column": 78,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }",
           "column": 79,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "const sheets: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) {",
           "column": 39,
           "chains": [
-            [1, 18, 69, 70, 132],
-            [1, 18, 69, 70, 133]
+            [1, 18, 69, 70, 133],
+            [1, 18, 69, 70, 134]
           ]
         },
         {
           "source": "const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);",
           "column": 17,
           "chains": [
-            [1, 133],
-            [2, 133]
+            [1, 134],
+            [2, 134]
           ]
         },
         {
           "source": "const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);",
           "column": 18,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);",
           "column": 79,
           "chains": [
-            [1, 97, 131],
-            [1, 97, 133]
+            [1, 98, 132],
+            [1, 98, 134]
           ]
         },
         {
@@ -2500,56 +535,56 @@
           "source": "const t = tableFrom(given, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } };",
           "column": 13,
           "chains": [
-            [1, 70, 132],
-            [1, 70, 133]
+            [1, 70, 133],
+            [1, 70, 134]
           ]
         },
         {
           "source": "const t = tableFrom(given, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } };",
           "column": 23,
           "chains": [
-            [1, 97, 131],
-            [1, 97, 133]
+            [1, 98, 132],
+            [1, 98, 134]
           ]
         },
         {
           "source": "const t = tableFrom(given, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } };",
           "column": 44,
           "chains": [
-            [1, 108, 70, 132],
-            [1, 108, 70, 133],
-            [1, 108, 97, 131]
+            [1, 109, 70, 133],
+            [1, 109, 70, 134],
+            [1, 109, 98, 132]
           ]
         },
         {
           "source": "const t = tableFrom(given, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } };",
           "column": 67,
           "chains": [
-            [1, 108, 70, 132],
-            [1, 108, 70, 133],
-            [1, 108, 97, 131]
+            [1, 109, 70, 133],
+            [1, 109, 70, 134],
+            [1, 109, 98, 132]
           ]
         },
         {
           "source": "const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);",
           "column": 20,
           "chains": [
-            [1, 0, 1, 68, 67, 66, 65, 64, 132],
-            [1, 0, 133]
+            [1, 0, 1, 68, 67, 66, 65, 64, 133],
+            [1, 0, 134]
           ]
         },
         {
           "source": "const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);",
           "column": 63,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);",
           "column": 64,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
@@ -2564,39 +599,39 @@
           "source": "void mockFirstPass(repo, dealId, deal.name, mockOpts).then((result) => {",
           "column": 22,
           "chains": [
-            [1, 103, 0, 1, 68, 67, 66, 65, 64, 132],
-            [1, 103, 131],
-            [1, 103, 133]
+            [1, 104, 0, 1, 68, 67, 66, 65, 64, 133],
+            [1, 104, 132],
+            [1, 104, 134]
           ]
         },
         {
           "source": "void mockFirstPass(repo, dealId, deal.name, mockOpts).then((result) => {",
           "column": 47,
           "chains": [
-            [1, 100, 131],
-            [1, 100, 133]
+            [1, 101, 132],
+            [1, 101, 134]
           ]
         },
         {
           "source": "const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;",
           "column": 12,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;",
           "column": 13,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "const signin: AiSignIn | undefined = si ? {",
           "column": 38,
           "chains": [
-            [1, 105, 131],
-            [1, 105, 133]
+            [1, 106, 132],
+            [1, 106, 134]
           ]
         },
         {
@@ -2610,25 +645,25 @@
           "source": "repo, ...(signin ? { signin } : {}),",
           "column": 3,
           "chains": [
-            [1, 103, 0, 1, 68, 67, 66, 65, 64, 132],
-            [1, 103, 131],
-            [1, 103, 133]
+            [1, 104, 0, 1, 68, 67, 66, 65, 64, 133],
+            [1, 104, 132],
+            [1, 104, 134]
           ]
         },
         {
           "source": "repo, ...(signin ? { signin } : {}),",
           "column": 13,
           "chains": [
-            [1, 106, 105, 131],
-            [1, 106, 105, 133]
+            [1, 107, 106, 132],
+            [1, 107, 106, 134]
           ]
         },
         {
           "source": "repo, ...(signin ? { signin } : {}),",
           "column": 24,
           "chains": [
-            [1, 106, 105, 131],
-            [1, 106, 105, 133]
+            [1, 107, 106, 132],
+            [1, 107, 106, 134]
           ]
         },
         {
@@ -2638,60 +673,60 @@
             [1, 3, 77],
             [1, 3, 78],
             [1, 3, 79],
-            [1, 3, 131],
             [1, 3, 132],
-            [1, 3, 133]
+            [1, 3, 133],
+            [1, 3, 134]
           ]
         },
         {
           "source": "ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,",
           "column": 14,
           "chains": [
-            [1, 100, 131],
-            [1, 100, 133]
+            [1, 101, 132],
+            [1, 101, 134]
           ]
         },
         {
           "source": "ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,",
           "column": 24,
           "chains": [
-            [1, 103, 0, 1, 68, 67, 66, 65, 64, 132],
-            [1, 103, 131],
-            [1, 103, 133]
+            [1, 104, 0, 1, 68, 67, 66, 65, 64, 133],
+            [1, 104, 132],
+            [1, 104, 134]
           ]
         },
         {
           "source": "ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,",
           "column": 51,
           "chains": [
-            [1, 100, 131],
-            [1, 100, 133]
+            [1, 101, 132],
+            [1, 101, 134]
           ]
         },
         {
           "source": "ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,",
           "column": 66,
           "chains": [
-            [1, 2, 131],
-            [1, 2, 133]
+            [1, 2, 132],
+            [1, 2, 134]
           ]
         },
         {
           "source": "ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,",
           "column": 80,
           "chains": [
-            [1, 104, 70, 132],
-            [1, 104, 86],
-            [1, 104, 131],
-            [1, 104, 133]
+            [1, 105, 70, 133],
+            [1, 105, 86],
+            [1, 105, 132],
+            [1, 105, 134]
           ]
         },
         {
           "source": "ai: mockAi(mockOpts, repo), docs: mockDocuments(mockOpts), fs: browserFiles, sheets, session: mockSession(mockOpts), local: new BrowserLocal(), clock: systemClock, ids: ulidIds,",
           "column": 109,
           "chains": [
-            [1, 100, 131],
-            [1, 100, 133]
+            [1, 101, 132],
+            [1, 101, 134]
           ]
         },
         {
@@ -2703,167 +738,167 @@
             [1, 22, 24, 80],
             [1, 22, 25, 72],
             [1, 22, 26, 54],
-            [1, 22, 27, 131],
-            [1, 22, 27, 133]
+            [1, 22, 27, 132],
+            [1, 22, 27, 134]
           ]
         },
         {
           "source": "(window as any).store = store; // for browser tests and the console",
           "column": 1,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "(window as any).store = store; // for browser tests and the console",
           "column": 2,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "(window as any).store = store; // for browser tests and the console",
           "column": 25,
           "chains": [
-            [1, 107, 3, 77],
-            [1, 107, 3, 78],
-            [1, 107, 3, 79],
-            [1, 107, 3, 132],
-            [1, 107, 22, 23, 21],
-            [1, 107, 22, 24, 71],
-            [1, 107, 22, 24, 80],
-            [1, 107, 22, 25, 72],
-            [1, 107, 22, 26, 54],
-            [1, 107, 48],
-            [1, 107, 103, 131],
-            [1, 107, 103, 133],
-            [1, 107, 104, 86]
+            [1, 108, 3, 77],
+            [1, 108, 3, 78],
+            [1, 108, 3, 79],
+            [1, 108, 3, 133],
+            [1, 108, 22, 23, 21],
+            [1, 108, 22, 24, 71],
+            [1, 108, 22, 24, 80],
+            [1, 108, 22, 25, 72],
+            [1, 108, 22, 26, 54],
+            [1, 108, 48],
+            [1, 108, 104, 132],
+            [1, 108, 104, 134],
+            [1, 108, 105, 86]
           ]
         },
         {
           "source": "await repo.sync();",
           "column": 9,
           "chains": [
-            [1, 1, 68, 67, 66, 65, 64, 132],
-            [1, 1, 68, 67, 66, 65, 64, 133]
+            [1, 1, 68, 67, 66, 65, 64, 133],
+            [1, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
           "source": "(window as any).__peer = {",
           "column": 1,
           "chains": [
-            [1, 133]
+            [1, 134]
           ]
         },
         {
           "source": "(window as any).__peer = {",
           "column": 2,
           "chains": [
-            [1, 131]
+            [1, 132]
           ]
         },
         {
           "source": "return read(peer.edit(kind, recordId, { ...cur, ...patch }, who(by)));",
           "column": 12,
           "chains": [
-            [1, 102, 1, 68, 67, 66, 65, 64, 132],
-            [1, 102, 1, 68, 67, 66, 65, 64, 133]
+            [1, 103, 1, 68, 67, 66, 65, 64, 133],
+            [1, 103, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
           "source": "return read(peer.edit(kind, recordId, { ...cur, ...patch }, who(by)));",
           "column": 17,
           "chains": [
-            [1, 8, 16, 11, 64, 132],
-            [1, 8, 16, 11, 64, 133]
+            [1, 8, 16, 11, 64, 133],
+            [1, 8, 16, 11, 64, 134]
           ]
         },
         {
           "source": "return read(peer.change(kind, recordId, { ...cur, ...patch }, who(by)));",
           "column": 12,
           "chains": [
-            [1, 102, 1, 68, 67, 66, 65, 64, 132],
-            [1, 102, 1, 68, 67, 66, 65, 64, 133]
+            [1, 103, 1, 68, 67, 66, 65, 64, 133],
+            [1, 103, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
           "source": "return read(peer.change(kind, recordId, { ...cur, ...patch }, who(by)));",
           "column": 17,
           "chains": [
-            [1, 5, 16, 11, 64, 132],
-            [1, 5, 16, 11, 64, 133]
+            [1, 5, 16, 11, 64, 133],
+            [1, 5, 16, 11, 64, 134]
           ]
         },
         {
           "source": "remove(recordId: string, by: Partial<Who> = {}) { return read(peer.remove(recordId.startsWith('q_') ? 'question' : 'finding', recordId, who(by))); },",
           "column": 60,
           "chains": [
-            [1, 102, 1, 68, 67, 66, 65, 64, 132],
-            [1, 102, 1, 68, 67, 66, 65, 64, 133]
+            [1, 103, 1, 68, 67, 66, 65, 64, 133],
+            [1, 103, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
           "source": "remove(recordId: string, by: Partial<Who> = {}) { return read(peer.remove(recordId.startsWith('q_') ? 'question' : 'finding', recordId, who(by))); },",
           "column": 65,
           "chains": [
-            [1, 14, 16, 11, 64, 132],
-            [1, 14, 16, 11, 64, 133]
+            [1, 14, 16, 11, 64, 133],
+            [1, 14, 16, 11, 64, 134]
           ]
         },
         {
           "source": "deleteDeal(dealId: string, by: Partial<Who> = {}, unseen = false) { peer.deleteDeal(dealId, who(by), unseen ? {} : undefined); return read(undefined); },",
           "column": 71,
           "chains": [
-            [1, 7, 16, 11, 64, 132],
-            [1, 7, 16, 11, 64, 133]
+            [1, 7, 16, 11, 64, 133],
+            [1, 7, 16, 11, 64, 134]
           ]
         },
         {
           "source": "deleteDeal(dealId: string, by: Partial<Who> = {}, unseen = false) { peer.deleteDeal(dealId, who(by), unseen ? {} : undefined); return read(undefined); },",
           "column": 137,
           "chains": [
-            [1, 102, 1, 68, 67, 66, 65, 64, 132],
-            [1, 102, 1, 68, 67, 66, 65, 64, 133]
+            [1, 103, 1, 68, 67, 66, 65, 64, 133],
+            [1, 103, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
           "source": "for (const p of state.peers) if (p.lastChangeAt) peer.seen({ by: p.by, from: p.label, at: p.lastChangeAt });   // a PC that has written nothing is not known here yet",
           "column": 54,
           "chains": [
-            [1, 15, 17, 12, 11, 64, 132],
-            [1, 15, 17, 12, 11, 64, 133]
+            [1, 15, 17, 12, 11, 64, 133],
+            [1, 15, 17, 12, 11, 64, 134]
           ]
         },
         {
           "source": "for (const d of holding) peer.hold(d, from);",
           "column": 30,
           "chains": [
-            [1, 9, 12, 11, 64, 132],
-            [1, 9, 12, 11, 64, 133]
+            [1, 9, 12, 11, 64, 133],
+            [1, 9, 12, 11, 64, 134]
           ]
         },
         {
           "source": "for (const d of peer.holding()) if (!holding.includes(d)) peer.release(d);",
           "column": 21,
           "chains": [
-            [1, 10, 16, 11, 64, 132],
-            [1, 10, 16, 11, 64, 133]
+            [1, 10, 16, 11, 64, 133],
+            [1, 10, 16, 11, 64, 134]
           ]
         },
         {
           "source": "for (const d of peer.holding()) if (!holding.includes(d)) peer.release(d);",
           "column": 63,
           "chains": [
-            [1, 13, 16, 11, 64, 132],
-            [1, 13, 16, 11, 64, 133]
+            [1, 13, 16, 11, 64, 133],
+            [1, 13, 16, 11, 64, 134]
           ]
         },
         {
           "source": "return read(undefined);",
           "column": 12,
           "chains": [
-            [1, 102, 1, 68, 67, 66, 65, 64, 132],
-            [1, 102, 1, 68, 67, 66, 65, 64, 133]
+            [1, 103, 1, 68, 67, 66, 65, 64, 133],
+            [1, 103, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
@@ -2877,56 +912,76 @@
           "source": "peer.create(kind, id, { ...like, ...patch, id, rev: 0, createdAt: at, updatedAt: at }, like.dealId, who());",
           "column": 5,
           "chains": [
-            [1, 6, 17, 12, 11, 64, 132],
-            [1, 6, 17, 12, 11, 64, 133]
+            [1, 6, 17, 12, 11, 64, 133],
+            [1, 6, 17, 12, 11, 64, 134]
           ]
         },
         {
           "source": "peer.create(kind, id, { ...like, ...patch, id, rev: 0, createdAt: at, updatedAt: at }, like.dealId, who());",
           "column": 23,
           "chains": [
-            [1, 98, 76]
+            [1, 99, 76]
           ]
         },
         {
           "source": "peer.create(kind, id, { ...like, ...patch, id, rev: 0, createdAt: at, updatedAt: at }, like.dealId, who());",
           "column": 48,
           "chains": [
-            [1, 98, 76]
+            [1, 99, 76]
           ]
         },
         {
           "source": "return read(id);",
           "column": 12,
           "chains": [
-            [1, 102, 1, 68, 67, 66, 65, 64, 132],
-            [1, 102, 1, 68, 67, 66, 65, 64, 133]
+            [1, 103, 1, 68, 67, 66, 65, 64, 133],
+            [1, 103, 1, 68, 67, 66, 65, 64, 134]
           ]
         },
         {
           "source": "return read(id);",
           "column": 17,
           "chains": [
-            [1, 98, 76]
+            [1, 99, 76]
           ]
         },
         {
           "source": "await run(store, new IndexedKeptImports());",
           "column": 11,
           "chains": [
-            [1, 107, 3, 77],
-            [1, 107, 3, 78],
-            [1, 107, 3, 79],
-            [1, 107, 3, 132],
-            [1, 107, 22, 23, 21],
-            [1, 107, 22, 24, 71],
-            [1, 107, 22, 24, 80],
-            [1, 107, 22, 25, 72],
-            [1, 107, 22, 26, 54],
-            [1, 107, 48],
-            [1, 107, 103, 131],
-            [1, 107, 103, 133],
-            [1, 107, 104, 86]
+            [1, 108, 3, 77],
+            [1, 108, 3, 78],
+            [1, 108, 3, 79],
+            [1, 108, 3, 133],
+            [1, 108, 22, 23, 21],
+            [1, 108, 22, 24, 71],
+            [1, 108, 22, 24, 80],
+            [1, 108, 22, 25, 72],
+            [1, 108, 22, 26, 54],
+            [1, 108, 48],
+            [1, 108, 104, 132],
+            [1, 108, 104, 134],
+            [1, 108, 105, 86]
+          ]
+        },
+        {
+          "source": "await run(store, new IndexedKeptImports());",
+          "column": 7,
+          "chains": [
+            [1, 93, 34, 41, 44, 90],
+            [1, 93, 34, 41, 44, 91],
+            [1, 93, 40, 35, 38, 87],
+            [1, 93, 46],
+            [1, 93, 47],
+            [1, 93, 50],
+            [1, 93, 51],
+            [1, 93, 55],
+            [1, 93, 62],
+            [1, 93, 63],
+            [1, 93, 81],
+            [1, 93, 96, 39, 36, 88],
+            [1, 93, 97, 42, 89],
+            [1, 93, 133]
           ]
         }
       ],
@@ -2942,7 +997,7 @@
           "source": "<button type=\"button\" class=\"ib sm\" aria-label=\"Not this one\" title=\"Not this one\" onClick={putAway}>",
           "column": 101,
           "chains": [
-            [1, 109, 53]
+            [1, 110, 53]
           ]
         }
       ],
@@ -2951,7 +1006,7 @@
           "source": "useShellRoute(store);",
           "column": 3,
           "chains": [
-            [1, 111, 119, 49]
+            [1, 112, 120, 49]
           ]
         },
         {
@@ -2965,7 +1020,7 @@
           "source": "return followHash(store, apply);",
           "column": 12,
           "chains": [
-            [1, 119, 49]
+            [1, 120, 49]
           ]
         },
         {
@@ -2986,14 +1041,14 @@
           "source": "setOpen(curGroup, true);",
           "column": 5,
           "chains": [
-            [1, 110, 58]
+            [1, 111, 58]
           ]
         },
         {
           "source": "open={!!open[group]} toggle={() => setOpen(group, !open[group])} cur={cur} />))}",
           "column": 48,
           "chains": [
-            [1, 110, 58]
+            [1, 111, 58]
           ]
         },
         {
@@ -3016,7 +1071,7 @@
           "source": "{open && <ModelMenu up={up} choose={choose} />}",
           "column": 43,
           "chains": [
-            [1, 112, 58]
+            [1, 113, 58]
           ]
         }
       ],
@@ -3069,7 +1124,7 @@
           "source": "const c = connection(s, useOnline(), useNow());",
           "column": 40,
           "chains": [
-            [1, 113, 56]
+            [1, 114, 56]
           ]
         }
       ],
@@ -3078,24 +1133,24 @@
           "source": "const example = useRotatingExample(examples, box, !!text);   // Home's example questions (homeExamples.ts)",
           "column": 19,
           "chains": [
-            [1, 117, 45],
-            [1, 117, 56]
+            [1, 118, 45],
+            [1, 118, 56]
           ]
         },
         {
           "source": "const placeholder = readOnly ? 'Read-only' : example ?? placeholderGiven ?? placeholderFor(state, scope, deal);",
           "column": 48,
           "chains": [
-            [1, 114, 117, 45],
-            [1, 114, 117, 56]
+            [1, 115, 118, 45],
+            [1, 115, 118, 56]
           ]
         },
         {
           "source": "<textarea id={launch ? 'hask' : 'pask'} ref={box} rows={1} dir=\"auto\" placeholder={placeholder} aria-label=\"Ask\"",
           "column": 90,
           "chains": [
-            [1, 115, 114, 117, 45],
-            [1, 115, 114, 117, 56]
+            [1, 116, 115, 118, 45],
+            [1, 116, 115, 118, 56]
           ]
         }
       ],
@@ -3118,8 +1173,8 @@
           "source": "stopTicks();",
           "column": 7,
           "chains": [
-            [1, 116, 45],
-            [1, 116, 56]
+            [1, 117, 45],
+            [1, 117, 56]
           ]
         }
       ],
@@ -3144,14 +1199,14 @@
           "source": "window.addEventListener('hashchange', changed);",
           "column": 41,
           "chains": [
-            [1, 118, 49]
+            [1, 119, 49]
           ]
         },
         {
           "source": "return () => window.removeEventListener('hashchange', changed);",
           "column": 57,
           "chains": [
-            [1, 118, 49]
+            [1, 119, 49]
           ]
         }
       ],
@@ -3190,42 +1245,42 @@
           "source": "return { open, setOpen, enter, leave, focusIn, focusOut, searchBlur };",
           "column": 27,
           "chains": [
-            [1, 120, 45]
+            [1, 121, 45]
           ]
         },
         {
           "source": "const settle = layOutTicks(store, grid.current, open);",
           "column": 20,
           "chains": [
-            [1, 121, 45]
+            [1, 122, 45]
           ]
         },
         {
           "source": "if (settle === null) return;",
           "column": 9,
           "chains": [
-            [1, 122, 121, 45]
+            [1, 123, 122, 45]
           ]
         },
         {
           "source": "settleTimer.current = settle;",
           "column": 27,
           "chains": [
-            [1, 122, 121, 45]
+            [1, 123, 122, 45]
           ]
         },
         {
           "source": "const strip = useStripOpen(store, state.ui.queueSearch);",
           "column": 17,
           "chains": [
-            [1, 123, 45]
+            [1, 124, 45]
           ]
         },
         {
           "source": "useTickLayout(store, grid, strip.open, [currentId, shown.length, state.ui.queueSearch]);",
           "column": 3,
           "chains": [
-            [1, 124, 121, 45]
+            [1, 125, 122, 45]
           ]
         }
       ],
@@ -3255,7 +1310,7 @@
           "source": "const signIn = useMemo(() => store.settingsSignIn(), [store, hasSignIn]);",
           "column": 64,
           "chains": [
-            [1, 126, 20, 83]
+            [1, 127, 20, 83]
           ]
         },
         {
@@ -3269,39 +1324,39 @@
           "source": "const sharedFolder = useMemo(() => store.settingsSharedFolder(), [store, hasSharedFolder]);",
           "column": 76,
           "chains": [
-            [1, 125, 19, 82]
+            [1, 126, 19, 82]
           ]
         },
         {
           "source": "{signIn && <SignInRow form={signIn} />}",
           "column": 8,
           "chains": [
-            [1, 128, 60],
-            [1, 128, 126, 20, 83]
+            [1, 129, 60],
+            [1, 129, 127, 20, 83]
           ]
         },
         {
           "source": "{signIn && <SignInRow form={signIn} />}",
           "column": 35,
           "chains": [
-            [1, 128, 60],
-            [1, 128, 126, 20, 83]
+            [1, 129, 60],
+            [1, 129, 127, 20, 83]
           ]
         },
         {
           "source": "{sharedFolder && <SharedFolderRow form={sharedFolder} />}",
           "column": 8,
           "chains": [
-            [1, 127, 59],
-            [1, 127, 125, 19, 82]
+            [1, 128, 59],
+            [1, 128, 126, 19, 82]
           ]
         },
         {
           "source": "{sharedFolder && <SharedFolderRow form={sharedFolder} />}",
           "column": 47,
           "chains": [
-            [1, 127, 59],
-            [1, 127, 125, 19, 82]
+            [1, 128, 59],
+            [1, 128, 126, 19, 82]
           ]
         },
         {
@@ -3338,7 +1393,7 @@
           "source": "type=\"button\" class=\"btn sm\" id=\"side-not\" onClick={notThis}>Not This One</button></div>}",
           "column": 61,
           "chains": [
-            [1, 129, 53]
+            [1, 130, 53]
           ]
         }
       ],
@@ -3355,8 +1410,8 @@
           "source": "onKeyDown={(e) => onKeyInput(e, form, onlyKey ? 'disabled' : 'cancel')} />",
           "column": 33,
           "chains": [
-            [1, 130, 32, 30, 75],
-            [1, 130, 32, 73]
+            [1, 131, 32, 30, 75],
+            [1, 131, 32, 73]
           ]
         },
         {
@@ -3386,8 +1441,8 @@
           "source": "onKeyDown={(e) => onKeyInput(e, form, 'cancelInSettings')} />",
           "column": 33,
           "chains": [
-            [1, 130, 32, 30, 75],
-            [1, 130, 32, 73]
+            [1, 131, 32, 30, 75],
+            [1, 131, 32, 73]
           ]
         },
         {

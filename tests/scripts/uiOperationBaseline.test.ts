@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest';
 import { allowedPaths, checkHistory, key, type AllowanceGroup } from '../../scripts/ui-operation-allowance.mjs';
 
 const baseline: AllowanceGroup[] = JSON.parse(readFileSync('scripts/ui-operations-baseline.json', 'utf8'));
-const records = 'Raw record commands, deal load/check/index and on-demand reads';
 const lifecycle = 'Install, preferences and window lifecycle';
 const drafts = 'Conversations, diligence and durable drafts';
 const files = 'File workflows, imports, logs and exports outside the migrated recovery path';
@@ -18,7 +17,7 @@ function owners(file: string, symbol: string) {
 }
 
 describe('temporary operation ownership (#1739)', () => {
-  const migrations = [records, lifecycle, drafts, files];
+  const migrations = [lifecycle, drafts, files];
 
   it.each(migrations)('can delete only the entry for %s at its merge turn', (group) => {
     const turn = migrations.indexOf(group);
@@ -38,34 +37,29 @@ describe('temporary operation ownership (#1739)', () => {
   it('rejects a path moved to a later group even when the path itself is unchanged', () => {
     const [owner, later] = baseline;
     const transferred = { ...owner, group: later.group };
-    expect(checkHistory([transferred], baseline)).toHaveLength(allowedPaths(owner).length);
+    expect(checkHistory([transferred, owner], baseline)).toHaveLength(allowedPaths(owner).length);
   });
 
-  it('preserves every operation path from before the 4d-1 regrouping', () => {
+  it('lets a deleted group hand its paths to a later group without widening the union', () => {
+    const [retired, later] = baseline;
+    const handedOver = { ...retired, group: later.group };
+    expect(checkHistory([handedOver], baseline)).toEqual([]);
+  });
+
+  it('assigns the shell startup paths that reach window lifecycle to the lifecycle migration', () => {
+    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([lifecycle]);
+    expect(owners('src/shell/main.tsx', 'run')).toEqual([lifecycle]);
+  });
+
+  it('pins the remaining operation allowances', () => {
     const paths = baseline.flatMap(allowedPaths).map(key).sort();
-    // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
+    // Refresh this snapshot as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(2647);
-    expect(digest).toBe('af61c8eff4b587a98ff08a242bcf0d260468effda113d8620bdd20a516c3488c');
+    expect(paths).toHaveLength(2129);
+    expect(digest).toBe('1fb2a348375423133e58b00a4cc9cc1a6e8ea3c8227c69d62b1d21d869026ee0');
   });
 
   it.each([
-    ['src/ui/app.tsx', 'Toast.action.run', records],
-    ['src/ui/deal.tsx', 'resumeIndexing', records],
-    ['src/shell/common.tsx', 'startKeepingDrafts', records],
-    ['src/shell/common.tsx', 'followDealRoute', records],
-    ['src/shell/common.tsx', 'startUnattended', records],
-    ['src/shell/desktop.tsx', 'run', records],
-    ['src/shell/desktop.tsx', 'startApp', records],
-    ['src/shell/main.tsx', 'run', records],
-  ])('assigns all paths through %s %s to its first migration', (file, symbol, group) => {
-    expect(owners(file, symbol)).toEqual([group]);
-  });
-
-  it.each([
-    ['checklist.tsx', 'Store.loadAudit', records],
-    ['findings.tsx', 'SetFindingStatus', records],
-    ['docPanel.tsx', 'loadPage', records],
     ['addUnresolved.tsx', 'remaining', drafts],
     ['conversation.tsx', 'sendTyped', drafts],
     ['conversationParts.tsx', 'retry', drafts],
