@@ -40,12 +40,15 @@ it('counts 300 slide comments and indexes the final slide comment', () => {
   expect(deck.score).toBeGreaterThan(0);
 });
 
-it('names a deck with a missing comment part as unread so indexing can retry it', () => {
+it.each([
+  ['comments', '../comments/comment1.xml', 'Deck.pptx'],
+  ['notesSlide', '../notesSlides/notesSlide1.xml', 'Deck.ppsx'],
+])('names a deck with a missing %s part as unread so indexing can retry it', (kind, target, name) => {
   const bytes = zipOf({
     'ppt/slides/slide1.xml': '<a:p><a:t>Body</a:t></a:p>',
-    'ppt/slides/_rels/slide1.xml.rels': '<Relationship Type="urn:office/comments" Target="../comments/comment1.xml"/>',
+    'ppt/slides/_rels/slide1.xml.rels': `<Relationship Type="urn:office/${kind}" Target="${target}"/>`,
   });
-  const deck = directReadFixture('Deck.pptx', bytes, 'body');
+  const deck = directReadFixture(name, bytes, 'body');
   expect(deck.read.textUnread).toBe(true);
   expect(deck.read.words).toBeUndefined();
   expect(deck.score).toBe(0);

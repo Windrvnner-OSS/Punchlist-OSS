@@ -1,9 +1,8 @@
-import { attribute, elements, openingTags, relatedPart, RELATIONSHIP, XML_PREFIX } from './officeXml';
+import { attribute, completeElements, elements, openingTags, relatedPart, RELATIONSHIP, XML_PREFIX } from './officeXml';
 
 export type XMLText = (xml: string, textTag: string, paraTag: string, preserve?: boolean) => string;
 
 const COMMENT = new RegExp(`<${XML_PREFIX}comment\\b[^>]*>([\\s\\S]*?)</${XML_PREFIX}comment\\s*>`, 'g');
-const NOTE_SHAPE = new RegExp(`<${XML_PREFIX}sp[\\s>][\\s\\S]*?</${XML_PREFIX}sp\\s*>`, 'g');
 const NOTE_BODY = new RegExp(`<${XML_PREFIX}ph\\b[^>]*\\btype\\s*=\\s*["']body["']`);
 
 export const PRESENTATION = 'ppt/presentation.xml';
@@ -24,7 +23,9 @@ export function wordComments(xml: string, textOf: XMLText): string[] {
 function noteTarget(xml: string): string | undefined {
   for (const [relationship] of xml.matchAll(RELATIONSHIP)) {
     if (/\bType\s*=\s*["'][^"']*\/notesSlide["']/.test(relationship)) {
-      return relatedPart(relationship, '/ppt/slides');
+      const target = relatedPart(relationship, '/ppt/slides');
+      if (!target) throw new Error('A PowerPoint speaker notes relationship has no target');
+      return target;
     }
   }
 }
@@ -65,9 +66,10 @@ export function notesFromParts(parts: ReadonlyMap<string, Buffer>, textOf: XMLTe
     const slide = ordinals ? ordinals.paths.get(`ppt/slides/slide${partNumber}.xml`) : Number(partNumber);
     if (slide === undefined) continue;
     const target = noteTarget(relationships.toString('utf8'));
-    const xml = target && parts.get(target)?.toString('utf8');
-    if (!xml) continue;
-    const bodies = Array.from(xml.matchAll(NOTE_SHAPE), ([shape]) => shape)
+    if (!target) continue;
+    const xml = parts.get(target)?.toString('utf8');
+    if (!xml) throw new Error('A PowerPoint speaker notes part is missing');
+    const bodies = completeElements(xml, 'sp').map(([shape]) => shape)
       .filter((shape) => NOTE_BODY.test(shape))
       .map((shape) => textOf(shape, 'a:t', 'a:p', true).replace(/\n$/, ''));
     const text = bodies.join('\n');
