@@ -18,7 +18,7 @@ import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
-import { importedIdAt, importedParts, matchCreatedFirst } from '../../domain/importedIds';
+import { importedIdAt, matchCreatedFirst, rowOrdinals } from '../../domain/importedIds';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -118,23 +118,22 @@ export const ImportQuestions = define({
     // a deleted question a row matches is brought back rather than copied
     const { buried, gone } = deletedQuestions(state, d.id);
     const matchOf = importMatches(state, d.id, input.rows, input.accepted);
-    // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list imported
-    // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
-    // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
-    // question (k is part of the id), and an id the deal already holds, live, deleted or in two versions, passes to the next k,
-    // so a new row cannot write over another record.
+    // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list
+    // imported on two PCs before they meet makes the same records, and the change files hold one of each. The id is
+    // fixed at creation: an edit or renumbering later never changes it. The k-th row of the file with the same four
+    // makes its own question: k is the row's position among them, whether or not the earlier ones made a question
+    // (#1770), and part of the id. An id the deal already holds, live, deleted or in two versions, passes to the next
+    // k, so a new row cannot write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
-    const nth = new Map<string, number>();
-    const importedId = (row: ImportRow) => {
-      const parts = importedParts(d.id, row);
-      const base = parts.join('\0');
-      let k = nth.get(base) ?? 0;
+    const ordinals = rowOrdinals(d.id, input.rows);
+    const importedId = (at: number) => {
+      const { parts, index } = ordinals[at];
+      let k = index;
       let qid = importedIdAt(parts, k);
       while (held(qid)) {
         k++;
         qid = importedIdAt(parts, k);
       }
-      nth.set(base, k + 1);
       return qid;
     };
     const restored: Tombstone[] = [];
@@ -164,7 +163,7 @@ export const ImportQuestions = define({
       } else {
         // #1770: The file number is a matching key, never the main-log number for a new question.
         const n = ++maxN;
-        const id = importedId(row);
+        const id = importedId(idx);
         q = Question.parse({
           id,
           dealId: d.id,

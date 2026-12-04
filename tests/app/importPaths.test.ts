@@ -210,3 +210,26 @@ it('reviews the captured file text after the file changes', async () => {
     { text: 'Exhibit\tRent roll', section: 'Lease documents' },
   ]);
 });
+
+it('shows the rows, dates and values the file could not give in the approval of a dropped path', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Counsel log.csv', [
+    'No.,Question,Submitted by,Received,Priority',
+    '1,Provide A.,Counsel,2026-11-01,High',
+    '2,,Counsel,,',
+    '3,Provide C.,Counsel,31/31/2026,',
+    '4,Provide D.,Counsel,,Urgent',
+  ].join('\n'));
+  const peer = createCatalogSession(store, { kind: 'outside' });
+  const preview = value(await peer.dispatch({ name: 'PreviewQaImport', input: { dealId, path: file } }));
+  if (preview.kind !== 'action') throw new Error('Expected a preview');
+  const unread = { skipped: 1, badDates: 1, unknownValues: 1 };
+  expect(preview.data).toMatchObject(unread);
+  const pending = value(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, path: file } }));
+  if (pending.kind !== 'confirmation') throw new Error('Expected the dropped file to ask for approval');
+  expect(pending.impact).toMatchObject(unread);
+  expect(pending.impact).toHaveProperty('items.0.input.text', 'Provide A.');
+  peer.dispose();
+});

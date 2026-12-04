@@ -46,15 +46,15 @@ async function importable(store: Store, input: Input) {
   return input.rows.length ? loaded : fail(rejected(NOTHING_TO_IMPORT));
 }
 
-/** The rows an apply imports: the ones sent, or the ones read from the dropped file. */
-async function withRows(store: Store, input: ApplyRequest): Promise<Result<Input>> {
-  if ('rows' in input) return ok(input);
+/** The rows an apply imports: the ones sent, or the ones read from the dropped file, with what the read reports. */
+async function withRows(store: Store, input: ApplyRequest): Promise<Result<{ input: Input; read?: PathRead }>> {
+  if ('rows' in input) return ok({ input });
   const loaded = await loadedDeal(store, input.dealId);
   if (!loaded.ok) return loaded;
   const read = await readQaPath(store, input.dealId, input);
   if (!read.ok) return read;
   const { dealId, answerResponded, accepted, path } = input;
-  return ok({ dealId, answerResponded, accepted, path, rows: read.value.preparedRows });
+  return ok({ input: { dealId, answerResponded, accepted, path, rows: read.value.preparedRows }, read: read.value });
 }
 
 /** What the import would do to the deal, from its records after they are loaded. */
@@ -112,7 +112,7 @@ export const ApplyQaImport = defineAction({
   async run(store, request) {
     const given = await withRows(store, request);
     if (!given.ok) return given;
-    const input = given.value;
+    const { input } = given.value;
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
     const done = await store.dispatch(ImportQuestions, commandInput(input));
@@ -163,7 +163,7 @@ function observeImport(
 export async function prepareHostedQaImport(store: Store, request: ApplyRequest, submissionId?: string) {
   const given = await withRows(store, request);
   if (!given.ok) return given;
-  const input = given.value;
+  const { input, read } = given.value;
   const ready = await importable(store, input);
   if (!ready.ok) return ready;
   const { dealId } = input;
@@ -183,7 +183,10 @@ export async function prepareHostedQaImport(store: Store, request: ApplyRequest,
         kind: 'question' as const, id: record.id, label: String(record.text),
         rev: expectedRev === 'any' ? null : expectedRev,
       })),
-    impact: (plan) => pagedPreview(importPreviewOf(state, canonical, plan as ImportPlan), 'rows'),
+    // #1772: A dropped file's approval reports what its read left out, as its preview does.
+    impact: (plan) => pagedPreview(
+      { ...importPreviewOf(state, canonical, plan as ImportPlan), ...read }, 'rows', undefined, read !== undefined,
+    ),
   });
   if (!pending.ok) return pending;
   return ok({

@@ -157,3 +157,24 @@ it('updates a live question of the same words before bringing back a deleted one
   const live = dealQuestions(made.store.get(), dealId);
   expect(live.map(({ id, response }) => [id === imported.id, response])).toEqual([[false, 'Updated']]);
 });
+
+it('imports an unchanged file again when its first repeated row updated an existing question', async () => {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  resultValue(await made.store.dispatch(CreateQuestion, {
+    dealId, text: 'Provide the agreement.', askedBy: 'Lender',
+  }));
+  const row = (response: string) => ({
+    n: 1, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
+    response, respondedBy: 'Target', responded: '', status: '' as const,
+  });
+  const rows = [row('First'), row('Second')];
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  const responses = () => dealQuestions(made.store.get(), dealId).map(({ n, response }) => [n, response]);
+  const first = responses();
+  const again = resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  expect(again.unchanged).toBe(true);
+  expect(responses()).toEqual(first);
+});

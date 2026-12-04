@@ -11,19 +11,26 @@ export const importedParts = (dealId: string, row: MatchRow) =>
 export const importedIdAt = (parts: readonly string[], index: number) =>
   derivedId('q', index ? [...parts, String(index)] : parts);
 
-/** The question each row created, by its id; `kept` says whether a question still has its row's text and party. */
-function createdByRows<Q extends MatchQuestion>(
-  dealId: string, rows: MatchRow[], questions: ReadonlyMap<string, Q>, kept: (row: MatchRow, question: Q) => boolean,
-) {
+/** Each row's parts and its position among the rows of the file with the same parts, whether or not it creates. */
+export function rowOrdinals(dealId: string, rows: MatchRow[]) {
   const seen = new Map<string, number>();
-  const found = new Map<number, string>();
-  for (const [at, row] of rows.entries()) {
+  return rows.map((row) => {
     const parts = importedParts(dealId, row);
     const base = parts.join('\0');
     const index = seen.get(base) ?? 0;
     seen.set(base, index + 1);
+    return { parts, index };
+  });
+}
+
+/** The question each row created, by its id; `kept` says whether a question still has its row's text and party. */
+function createdByRows<Q extends MatchQuestion>(
+  dealId: string, rows: MatchRow[], questions: ReadonlyMap<string, Q>, kept: (row: MatchRow, question: Q) => boolean,
+) {
+  const found = new Map<number, string>();
+  for (const [at, { parts, index }] of rowOrdinals(dealId, rows).entries()) {
     const question = questions.get(importedIdAt(parts, index));
-    if (question && kept(row, question)) found.set(at, question.id);
+    if (question && kept(rows[at], question)) found.set(at, question.id);
   }
   return found;
 }
