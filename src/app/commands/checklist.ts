@@ -9,8 +9,12 @@
 import { z } from 'zod';
 import { define, type Plan, type PlanCtx, type Upsert } from '../command';
 import { DealId } from '../../domain/model';
+import { namesMatch } from '../../domain/names';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
-import { FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LAYER_NAMES, firmOf, itemId, itemsFor, key, listId, dealLayers, type Layer } from '../../domain/checklist';
+import {
+  FirmLayerList, type FirmList, ListId, ListRecord, Item, ItemFrom, ItemId, LAYER_NAMES,
+  dealLayers, findList, firmOf, itemId, itemsFor, key, listId, type Layer,
+} from '../../domain/checklist';
 import { type State, versionsWord } from '../state';
 import { conflictLabel } from '../recordLabel';
 import { sameContent } from '../../domain/versions';
@@ -171,7 +175,8 @@ export const RegroupDealItems = define({
 
 /** The deals a list brought in is added to: every deal not marked Closed that uses it (linking design, section 4). */
 export const dealsForBringIn = (state: Pick<State, 'deals'>, list: { layer: Layer; name: string }) => Object.values(state.deals)
-  .filter((d) => d.group !== 'closed' && dealLayers(d).some((x) => x.layer === list.layer && key(x.value) === key(list.name)));
+  .filter((d) => d.group !== 'closed' && dealLayers(d)
+    .some((x) => x.layer === list.layer && namesMatch(x.value, list.name)));
 
 export const LIST_CHANGED_SINCE_REVIEW = 'The list changed. Go back and review it again.';
 /** A list with no items is refused: the command's own text, which the import actions share (#1627). */
@@ -198,7 +203,7 @@ function reviewedGeneral(rev: number | undefined): Plan['expects'] {
 
 function sameImportedList(current: ListRecord, next: ListRecord) {
   return sameContent(current, next) && current.file === next.file
-    && current.fileDate === next.fileDate && current.name === next.name;
+    && current.fileDate === next.fileDate && namesMatch(current.name, next.name);
 }
 
 /**
@@ -216,13 +221,17 @@ export const BringInList = define({
     reviewed: ListReviewRevisions.optional()
       .describe('The revisions the person reviewed; refused if they changed since'),
   }),
-  targets: (_s, i) => [listId(i.list.layer, i.list.name)],
+  targets(state, { list }) {
+    const current = findList(firmOf(state.firmList), list.layer, list.name);
+    return [current?.id ?? listId(list.layer, list.name)];
+  },
   plan(state, input, ctx) {
     const l = input.list; const name = l.layer === 'broad' ? '' : l.name;
     if (l.layer !== 'broad' && !key(name)) return fail(rejected(`Give the ${LAYER_NAMES[l.layer].one.toLowerCase()} list a name`));
     const items = l.items.filter((it) => key(it.text));
     if (!items.length) return fail(rejected(LIST_HAS_NO_ITEMS));
-    const id = listId(l.layer, name); const cur = state.firmList[id];
+    const cur = findList(firmOf(state.firmList), l.layer, name);
+    const id = cur?.id ?? listId(l.layer, name);
     // refused even when nothing would be written, so a list in two versions is never taken as brought in
     const split = state.conflicts[id]; if (split) return fail(rejected(`${conflictLabel(state, split)} has ${versionsWord(split.versions.length).toLowerCase()}. Choose one first`));
     if (reviewedListChanged(state, cur, input.reviewed)) return fail(rejected(LIST_CHANGED_SINCE_REVIEW));
@@ -293,11 +302,12 @@ export function offeredItems(state: Pick<State, 'deals' | 'items' | 'firmList' |
   if (!d || d.group === 'closed' || state.dealLoad[dealId] !== 'loaded' || state.conflicts[dealId]) return [];
   // only when this PC's copy of each list the deal's items came from is at least as new as the version that added them,
   // so a PC that is behind never offers wordings the firm has dropped. A list this PC does not hold offers nothing anyway.
+  const firm = firmOf(state.firmList);
   for (const it of Object.values(state.items)) {
     if (it.dealId !== dealId) continue;
     for (const f of it.from) {
       if (f.rev === undefined || f.layer === 'deal') continue;
-      const here = state.firmList[listId(f.layer, f.value)];
+      const here = findList(firm, f.layer, f.value);
       if (here && here.rev < f.rev) return [];
     }
   }

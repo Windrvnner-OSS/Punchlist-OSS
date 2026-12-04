@@ -9,6 +9,7 @@
  * two, is one item.
  */
 import { z } from 'zod';
+import { namesMatch, partyIdPart } from './names';
 import { DealId } from './model';
 
 /** The layers in the order the checks and the Checklist page take them. `broad` is the general list, `product` the structure. */
@@ -92,19 +93,25 @@ export const ListRecord = FirmLayerList.extend({
 });
 export type ListRecord = z.infer<typeof ListRecord>;
 
-/** a list's id: `l_` and the first 24 hex digits of the SHA-256 of its layer, a NUL, and its name's key ('' for the general list) */
+/** Hash the layer, a NUL, and the name ID part (empty for the general list). */
 export function listId(layer: Layer, name: string): string {
-  return 'l_' + sha256Hex(`${layer}\0${layer === 'broad' ? '' : key(name)}`).slice(0, 24);
+  return 'l_' + sha256Hex(`${layer}\0${layer === 'broad' ? '' : partyIdPart(name)}`).slice(0, 24);
 }
 
 /** The firm's lists, read together: what the functions below take. */
-export interface FirmList { lists: FirmLayerList[] }
+export interface FirmList<T extends FirmLayerList = FirmLayerList> { lists: T[] }
 
-/** The firm's lists from their records, in an order every PC agrees on: by layer, then by name's key (code-unit order). */
-export function firmOf(records: Record<string, ListRecord> | ListRecord[]): FirmList {
+/** Order the firm's lists by layer, then by name ID part in code-unit order. */
+export function firmOf(records: Record<string, ListRecord> | ListRecord[]): FirmList<ListRecord> {
   const all = Array.isArray(records) ? records : Object.values(records);
-  const k = (l: FirmLayerList) => key(l.name);
-  return { lists: [...all].sort((a, b) => LAYERS.indexOf(a.layer) - LAYERS.indexOf(b.layer) || (k(a) < k(b) ? -1 : k(a) > k(b) ? 1 : 0)) };
+  const lists = [...all].sort((a, b) => {
+    const layerOrder = LAYERS.indexOf(a.layer) - LAYERS.indexOf(b.layer);
+    if (layerOrder) return layerOrder;
+    const first = partyIdPart(a.name);
+    const second = partyIdPart(b.name);
+    return first < second ? -1 : first > second ? 1 : 0;
+  });
+  return { lists };
 }
 
 /** Where an item came from: a layer of the firm's list (and which list in it). 'deal' stays in the schema but nothing
@@ -149,9 +156,11 @@ export function dealLayers(d: { product?: string; sector?: string; technology?: 
     .filter((l) => l.layer === 'broad' || key(l.value) !== '') as { layer: Layer; value: string }[];
 }
 
-/** The firm's list for a layer and name, if it has one. Names are matched as wordings are: case and spacing do not matter. */
-export function findList(firm: FirmList | null | undefined, layer: Layer, name: string): FirmLayerList | undefined {
-  return firm?.lists.find((l) => l.layer === layer && (layer === 'broad' || key(l.name) === key(name)));
+/** Find the firm's list by layer and the app's name rule (#262). */
+export function findList<T extends FirmLayerList>(
+  firm: FirmList<T> | null | undefined, layer: Layer, name: string,
+): T | undefined {
+  return firm?.lists.find((l) => l.layer === layer && (layer === 'broad' || namesMatch(l.name, name)));
 }
 
 /**
@@ -165,7 +174,9 @@ export function itemsFor(firm: FirmList | null | undefined, d: { product?: strin
     for (const it of list.items) {
       const text = it.text; const k = key(text); if (!k) continue;   // the wording stays as the list has it
       const had = out.get(k); const rev = (list as { rev?: unknown }).rev; const from = { layer, value: list.name, ...(typeof rev === 'number' ? { rev } : {}) };
-      if (had) { if (!had.from.some((f) => f.layer === layer && f.value === list.name)) had.from.push(from); }
+      if (had) {
+        if (!had.from.some((f) => f.layer === layer && namesMatch(f.value, list.name))) had.from.push(from);
+      }
       else out.set(k, { text, ...(it.section ? { section: it.section } : {}), ...(it.subsection ? { subsection: it.subsection } : {}), from: [from] });
     }
   }
@@ -178,7 +189,8 @@ export function itemsFor(firm: FirmList | null | undefined, d: { product?: strin
  * deal is never among them. Offered to be turned off with the change (a wrong technology picked by mistake).
  */
 export function leftBehind(firm: FirmList | null | undefined, items: Item[], d: { product?: string; sector?: string; technology?: string }, layer: Exclude<Layer, 'broad'>, next: string): Item[] {
-  const old = findList(firm, layer, d[layer] ?? ''); if (!old || key(d[layer] ?? '') === key(next)) return [];
+  const old = findList(firm, layer, d[layer] ?? '');
+  if (!old || namesMatch(d[layer] ?? '', next)) return [];
   const was = new Set(old.items.map((it) => key(it.text)));
   const stays = new Set(itemsFor(firm, { ...d, [layer]: next }).map((w) => key(w.text)));
   return items.filter((i) => !i.off && was.has(key(i.text)) && !stays.has(key(i.text)) && !i.from.some((f) => f.layer === 'deal'));
@@ -189,7 +201,8 @@ export function leftBehind(firm: FirmList | null | undefined, items: Item[], d: 
  * from leaves them. An item a person turned off stays off (linking design, section 5).
  */
 export function turnedOffIn(firm: FirmList | null | undefined, items: Item[], d: { product?: string; sector?: string; technology?: string }, layer: Exclude<Layer, 'broad'>, next: string): Item[] {
-  const list = findList(firm, layer, next); if (!list || key(d[layer] ?? '') === key(next)) return [];
+  const list = findList(firm, layer, next);
+  if (!list || namesMatch(d[layer] ?? '', next)) return [];
   const has = new Set(list.items.map((it) => key(it.text)));
   // an item a list the deal already has holds was turned off by a person, not by a swap: it stays off
   const held = new Set(itemsFor(firm, d).map((w) => key(w.text)));

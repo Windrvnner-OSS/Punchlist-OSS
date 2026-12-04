@@ -3,7 +3,6 @@ import { createPortal } from 'preact/compat';
 import { useDismiss } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
-import { key } from '../domain/checklist';
 import { offersSearch, pickNames } from '../app/dealUi';
 
 /** One of the firm's lists for a layer, and how many items it has. */
@@ -48,8 +47,12 @@ export function PickList({
   const menu = useRef<HTMLDivElement>(null); const search = useRef<HTMLInputElement>(null);
   const close = () => setOpen(false);
   const searching = offersSearch(names);
-  const { known, shown } = pickNames(names, q, cur);
-  const pick = (v: string) => { close(); (document.querySelector(`#${id} > button`) as HTMLElement | null)?.focus(); if (key(v) !== key(cur)) onPick(v); };
+  const { selected, shown } = pickNames(names, q, cur);
+  const pick = (value: string) => {
+    close();
+    document.querySelector<HTMLElement>(`#${id} > button`)?.focus();
+    if (value !== cur) onPick(value);
+  };
 
   // placed under its button and kept inside the window: a long list scrolls inside the menu, the search box and None stay
   useLayoutEffect(() => {
@@ -80,7 +83,7 @@ export function PickList({
         : <div class="mlbl">The Firm’s {label} Lists</div>}
       <div class="scroll">
         {shown.map((x, i) => {
-          const on = key(x.name) === key(cur);
+          const on = x === selected;
           return <button type="button" key={x.name} class={`mi ${on ? 'on' : ''} ${q.trim() && i === 0 ? 'first' : ''}`}
             data-pick={x.name} onClick={() => pick(x.name)}>
             <span>{mark(x.name)}</span><span class="c">{x.n}</span><ChoiceCheck on={on} />
@@ -88,7 +91,7 @@ export function PickList({
         })}
         {!shown.length && <div class="mnone">No matches</div>}
       </div>
-      {cur && !known && <button type="button" class="mi on" data-pick-own onClick={close}>
+      {cur && !selected && <button type="button" class="mi on" data-pick-own onClick={close}>
         <span>{cur}</span><span class="c">Not in the Firm’s Lists</span><ChoiceCheck on />
       </button>}
       <div class="msep" />
