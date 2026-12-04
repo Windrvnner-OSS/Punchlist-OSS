@@ -1,6 +1,8 @@
 import type { ChecklistChoices } from './checklistKept';
 import type { Store } from './store';
-import { firmOf, LAYER_NAMES, findList, key, listId, type FirmList, type Layer } from '../domain/checklist';
+import {
+  firmOf, LAYER_NAMES, findList, key, listId, type FirmList, type Layer, type ListRecord,
+} from '../domain/checklist';
 import { alphabetical } from '../domain/order';
 import { sameContent } from '../domain/versions';
 import type { RemovalChoice, Review, WordingChoice } from './checklistImport';
@@ -18,7 +20,7 @@ export interface ListTarget {
   /** the general list needs no name; the others do, as deals will pick it */
   named: boolean;
   /** the list of that name the firm has now, if any */
-  replaces: ReturnType<typeof findList>;
+  replaces: ListRecord | undefined;
   revision: number | null;
   /** the list in two versions, when it is: it waits for a choice before it can be brought in */
   split: State['conflicts'][string] | undefined;
@@ -30,10 +32,10 @@ export interface ListTarget {
   generalRevision: number;
 }
 
-export function listTarget(state: State, firm: FirmList, layer: Layer, name: string): ListTarget {
+export function listTarget(state: State, firm: FirmList<ListRecord>, layer: Layer, name: string): ListTarget {
   const named = layer === 'broad' || !!key(name);
   const replaces = findList(firm, layer, name);
-  const id = listId(layer, name);
+  const id = replaces?.id ?? listId(layer, name);
   // a list in two versions waits for a choice: said here, before its review is made, so no review is thrown away
   const split = named ? state.conflicts[id] : undefined;
   const versions = split ? versionsWord(split.versions.length).toLowerCase() : '';

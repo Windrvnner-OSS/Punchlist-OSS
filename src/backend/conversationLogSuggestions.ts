@@ -3,13 +3,11 @@ import { groupSuggestionPairs, sameSuggestionPair, suggestionPair } from '../dom
 import type { LineHeader } from './conversationLog';
 
 export type SuggestionLine = LineHeader & { s: SuggestedEntry; copy?: true };
-type SuggestionLines = Map<string, Map<string, SuggestionLine[]>>;
+type SuggestionLines = Map<string, SuggestionLine[]>;
 type IsLater = (left: LineHeader, right: LineHeader) => boolean;
 
 /** Conversation suggestion decisions (#1120) are independent of the winning answer line. */
-function takeSuggestion(people: SuggestionLines, line: SuggestionLine): true {
-  let conversations = people.get(line.by);
-  if (!conversations) people.set(line.by, conversations = new Map());
+function takeSuggestion(conversations: SuggestionLines, line: SuggestionLine): true {
   let lines = conversations.get(line.key);
   if (!lines) conversations.set(line.key, lines = []);
   lines.push(line);
@@ -43,16 +41,16 @@ function foldSuggested(lines: SuggestionLine[], later: IsLater): SuggestedEntry[
 }
 
 export function suggestionLog(later: IsLater) {
-  const people: SuggestionLines = new Map();
+  const conversations: SuggestionLines = new Map();
   return {
-    take: (line: SuggestionLine) => takeSuggestion(people, line),
-    clear: () => people.clear(),
-    pair: (person: string, key: string, entry: SuggestedEntry) => {
-      const lines = people.get(person)?.get(key)?.filter((line) => sameSuggestionPair(entry, line.s));
+    take: (line: SuggestionLine) => takeSuggestion(conversations, line),
+    clear: () => conversations.clear(),
+    pair: (key: string, entry: SuggestedEntry) => {
+      const lines = conversations.get(key)?.filter((line) => sameSuggestionPair(entry, line.s));
       if (lines?.length) return foldPair(lines, later);
     },
-    read: (person: string) => Object.fromEntries(
-      Array.from(people.get(person) ?? [], ([key, lines]) => [key, foldSuggested(lines, later)]),
+    read: () => Object.fromEntries(
+      Array.from(conversations, ([key, lines]) => [key, foldSuggested(lines, later)]),
     ),
   };
 }

@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
 import { actionParseFailure } from './action';
@@ -30,7 +31,7 @@ async function runIntent(
   const input = conversationInput.safeParse(request.input);
   if (!input.success) return actionParseFailure(input.error);
   const actor = store.get().user?.name;
-  const signedIn = () => live() && !!actor && store.get().user?.name === actor && !store.readOnly();
+  const signedIn = () => live() && !!actor && samePerson(store.get().user?.name, actor) && !store.readOnly();
   if (!signedIn()) {
     const message = store.readOnly() ?? 'Sign in to work on a conversation';
     if (live()) store.toast(message, 'warn');

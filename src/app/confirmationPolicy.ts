@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
 import { Tombstone, type Deal, type Question, type RecordKind } from '../domain/model';
@@ -10,7 +11,7 @@ import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
-import { CreateDeal, DeleteDeal, EditDeal, matchesDealName, RemoveFolder } from './commands/deals';
+import { CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
@@ -19,6 +20,7 @@ import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
 import { likelyTwin } from './dupes';
+import { typedDeleteNameMatches } from './dealDeleteName';
 import { requireDeleteObservation } from './dealSetup';
 import { draftReplacesResponse } from './drafting';
 import { acknowledgedDraftBase, checkDraftBase, shownDraftBase } from './draftAcceptanceBase';
@@ -305,8 +307,8 @@ export function previewDraftBatch(store: Store, dealId: string, confirmations: C
   return confirmations.publish('approve', affected, async () => {
     const refused = store.commandAdmission('DraftAll');
     if (refused) return refused;
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-    const held = (row: Question) => approved.get(row.id) !== row.rev || store.get().user?.name !== actor;
+    if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+    const held = (row: Question) => approved.get(row.id) !== row.rev || !samePerson(store.get().user?.name, actor);
     const result = await runDraftAll(store, dealId, held, false, worklist);
     return result.ok ? ok({ kind: 'action', data: result.value }) : result;
   });
@@ -323,7 +325,7 @@ export async function previewDealDeletion(
   if (!confirmations.live()) return fail(notFound('Confirmation is no longer available'));
   const refused = store.commandAdmission(DeleteDeal.name);
   if (refused) return refused;
-  if (store.get().deals[dealId]?.rev !== deal.rev || store.get().user?.name !== actor) {
+  if (store.get().deals[dealId]?.rev !== deal.rev || !samePerson(store.get().user?.name, actor)) {
     return fail({ kind: 'conflict', message: 'The deal changed while it was being read' });
   }
   const repo = store.services.repo;
@@ -355,7 +357,7 @@ export async function previewDealDeletion(
       if (!work.ok) return work;
       return confirmations.live() ? run() : fail(notFound('Confirmation is no longer available'));
     }, impact);
-  }, impact, (answer) => answer.kind === 'typeName' && matchesDealName(answer.name, deal.name)
+  }, impact, (answer) => answer.kind === 'typeName' && typedDeleteNameMatches(answer.name, deal.name)
     ? ok(undefined)
     : fail(rejected('Type the deal name exactly to delete it')));
 }

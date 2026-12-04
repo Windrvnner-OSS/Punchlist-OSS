@@ -49,7 +49,7 @@ describe('what a deal should hold', () => {
     layer('technology', 'Solar', ['Module warranties are at least 10 years']),
   ]);
   it('takes the general list and the lists named by the deal, each wording once, naming every layer that holds it', () => {
-    const got = itemsFor(firm, { product: 'construction-to-term  loan', sector: 'Data centers', technology: '' });
+    const got = itemsFor(firm, { product: 'constrúction-to-term loan', sector: 'Data centers', technology: '' });
     expect(got.map((x) => x.text)).toEqual(['Insurance is in place', 'The model is audited', 'Completion tests are defined']);
     expect(got[0].from).toEqual([{ layer: 'broad', value: '', rev: 1 }, { layer: 'product', value: 'Construction-to-term loan', rev: 1 }]);   // each with the rev of the list that adds it
   });

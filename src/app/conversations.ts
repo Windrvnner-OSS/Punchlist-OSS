@@ -4,6 +4,7 @@
  * message it was requested for, so navigating, retrying or deleting mid-flight
  * cannot misplace it.
  */
+import { samePerson } from '../domain/names';
 import type { Store } from './store';
 import type { WindowCatalog } from './windowCatalog';
 import { answer } from './conversationAnswer';
@@ -165,7 +166,7 @@ export async function askVerdict(
     name: 'CheckSuggestion', input: { conversation, answerId, questionId },
   });
   const current = store.get();
-  if (current.user?.name !== state.user?.name) return;
+  if (!samePerson(current.user?.name, state.user?.name)) return;
   store.ui((ui) => {
     const verdicts = { ...ui.verdicts };
     if (!result.ok && !('suggestionSavePending' in result)) verdicts[key] = 'failed';

@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { dispatchPreferences } from './windowPreferences';
 import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
@@ -388,7 +389,7 @@ async function guardHostedRequest(
     if (!ready.ok) return ready;
   }
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-  if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+  if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const refused = store.commandAdmission(entry.name);
   if (refused) return refused;
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
@@ -397,7 +398,7 @@ async function guardHostedRequest(
   const prepared = await handler(store, input, submissionId);
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-  if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+  if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const { confirms, affected, impact, run } = prepared.value;
   if (!confirms) return run();
   // #1773: Changing accepted matches prepares a fresh receipt for this deal.

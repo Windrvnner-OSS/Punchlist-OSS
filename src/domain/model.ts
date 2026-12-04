@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import { control } from '../control';
+import { partyIdPart } from './names';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -166,7 +167,8 @@ export const Member = Record.extend({
 }).loose();
 export type Member = z.infer<typeof Member>;
 /** the id of a person's record on a deal: the deal and the person's name, so every PC names it the same way */
-export const memberId = (dealId: string, person: string): string => `m_${dealId}_${encodeURIComponent(person.trim().toLowerCase())}`;
+export const memberId = (dealId: string, person: string): string =>
+  `m_${dealId}_${encodeURIComponent(partyIdPart(person))}`;
 /** The person's own record on a new deal, written with the deal itself (CreateDeal, and a deal's recovered copy). */
 export const firstMember = (dealId: string, person: string, at: string): Member => ({ id: memberId(dealId, person), rev: 0, createdAt: at, updatedAt: at, dealId, person, on: true });
 /**
@@ -175,9 +177,18 @@ export const firstMember = (dealId: string, person: string, at: string): Member 
  * Letters, digits and _ only, since it is part of file names.
  */
 export function ownFilesId(person: string): string {
-  const t = person.trim().toLowerCase(); let a = 0x811c9dc5, b = 0x01000193;    // two 32-bit FNV-1a runs with different seeds: 64 bits, so two people's ids do not meet
-  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x01000193) ^ (b >>> 15); }
-  return `me_${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+  const name = partyIdPart(person);
+  // Two 32-bit FNV-1a runs with different seeds give a 64-bit ID.
+  let firstHash = 0x811c9dc5;
+  let secondHash = 0x01000193;
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    firstHash = Math.imul(firstHash ^ code, 0x01000193);
+    secondHash = Math.imul(secondHash ^ code, 0x01000193) ^ (secondHash >>> 15);
+  }
+  const firstHex = (firstHash >>> 0).toString(16).padStart(8, '0');
+  const secondHex = (secondHash >>> 0).toString(16).padStart(8, '0');
+  return `me_${firstHex}${secondHex}`;
 }
 /** Is this id a person's own files (ownFilesId) rather than a deal? */
 export const isOwnFiles = (id: string | undefined): boolean => !!id && id.startsWith('me_');
@@ -207,6 +218,11 @@ export const Provenance = z.object({
 }).loose();
 export type Provenance = z.infer<typeof Provenance>;
 
+export const ImportedColumn = z.object({
+  heading: z.string().describe('The column heading as written, or blank when the column has no heading'),
+  value: z.string().describe('The cell value as written'),
+});
+
 export const Question = Record.extend({
   id: QuestionId,
   dealId: DealId,
@@ -226,6 +242,9 @@ export const Question = Record.extend({
   linkedItem: z.object({ id: z.string().min(1).describe('The id of the checklist item') }).loose().optional()
     .describe('The checklist item the question was asked for'),
   draft: Draft.optional().describe('The draft response that is waiting for a person to use or discard it'),
+  importedColumns: z.array(ImportedColumn).optional().describe('Unmapped Q&A log cells in file order'),
+  importedCells: z.record(z.string(), z.string()).optional()
+    .describe('The file number and other retained mapped Q&A log cells as written'),
   /**
    * A person's choice between this question's two versions with the Q&A log (Resolve), until the next update writes it into
    * the file: the update it answers (`of`, that update's `last.at`) and the cells to record as holding the app's. Kept on the

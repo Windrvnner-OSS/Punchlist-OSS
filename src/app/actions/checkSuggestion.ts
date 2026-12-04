@@ -1,3 +1,4 @@
+import { samePerson } from '../../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
@@ -32,7 +33,7 @@ export const CheckSuggestion = defineAction({
     if (refused) return refused;
 
     const state = store.get();
-    if (state.user?.name !== person) return fail(signedOut('Sign-in changed'));
+    if (!samePerson(state.user?.name, person)) return fail(signedOut('Sign-in changed'));
     const message = finishedAnswer(state, conversation, answerId);
     if (!message) return fail(notFound('Conversation answer not found', answerId));
     const question = state.questions[questionId];
@@ -45,7 +46,7 @@ export const CheckSuggestion = defineAction({
     const checked = await CheckAnswer.run(store, { dealId, question: text, answer });
 
     const current = store.get();
-    if (current.user?.name !== person) return fail(signedOut('Sign-in changed'));
+    if (!samePerson(current.user?.name, person)) return fail(signedOut('Sign-in changed'));
     const latest = finishedAnswer(current, conversation, answerId);
     // #1120: A retry can replace the answer under the same id.
     if (latest?.text !== original || answerText(latest) !== answer || !stillAsks(current, { id: questionId, text })) {

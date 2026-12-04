@@ -1,10 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import {
-  importKey, initializeKeptImports, keptImport, keptImportsReady,
-} from '../../src/app/keptImports';
+import { importKey, keptImport } from '../../src/app/keptImports';
 import {
   keptQaImport, loadQaImport, prepareQaImport, qaImportMakesLog, submitQaImport, summarizeQaImport, type QaChoices,
 } from '../../src/app/qaImport';
@@ -17,27 +14,11 @@ import { dealQuestions, qaChanged, qaKept, qaVersions } from '../../src/app/stat
 import { ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { suggestMapping } from '../../src/domain/importExport';
+import { NAME, choicesFor, csvFile, useKeptPort } from './qaImportKit';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { copyRecoveryDisk, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal } from './recoveryKit';
 
-const NAME = 'Portfolio lender requests.csv';
 const PATH = `/synthetic/${NAME}`;
-
-async function useKeptPort(port = new MemoryKeptImports()) {
-  initializeKeptImports(port);
-  await keptImportsReady;
-  return port;
-}
-
-async function csvFile(rows: string[][]) {
-  const encoded = await csvCodec.write('Sheet1', rows);
-  if (!encoded.ok) throw new Error(encoded.error.message);
-  return new File([encoded.value.bytes.slice().buffer], NAME);
-}
-
-function choicesFor(table: ImportTable, path: string | null, makeLog = false): QaChoices {
-  return { mapping: table.mapping, path, answered: true, makeLog, touched: true };
-}
 
 function questionsGrid(questions: string[]) {
   const dates = ['30/09/2026', '01/10/2026', '15/10/2026', '31/31/2026'];

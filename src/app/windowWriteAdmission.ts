@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { fail, notFound, signedOut } from '../domain/result';
 import type { Store } from './store';
 
@@ -6,7 +7,7 @@ export function windowWriteAdmission(store: Store, live: () => boolean) {
   const actor = store.get().user?.name;
   return () => {
     if (!live()) return fail(notFound('Catalog session is no longer available'));
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+    if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
     const reason = store.readOnly();
     if (reason) return fail(signedOut(reason));
   };

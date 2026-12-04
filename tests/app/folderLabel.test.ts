@@ -2,6 +2,8 @@
 import { describe, it, expect } from 'vitest';
 import { CreateDeal, AddFolders, EditDeal, FOLDER_LABEL_MAX } from '../../src/app/commands/deals';
 import '../ui/keptTextSession';
+import { folderDealLabels } from '../../src/app/dealLabel';
+import type { Deal } from '../../src/domain/model';
 import { guessLabel, folderName } from '../../src/app/dealFolders';
 
 const folder = (label: string) => ({ path: 'C:\\Deals\\vdr', label, files: 1, size: '0.1 GB' });
@@ -27,4 +29,39 @@ describe('a folder label', () => {
     expect(guessLabel('C:\\Deals\\Proseware VDR')).toBe('Proseware VDR');
     expect(guessLabel(`C:\\Deals\\${'y'.repeat(FOLDER_LABEL_MAX)}`)).toBe('y'.repeat(FOLDER_LABEL_MAX));
   });
+});
+
+
+it('keeps Locate labels unique across capitals and accents, including a reserved numbered label', () => {
+  const createdAt = '2026-11-15T12:00:00.000Z';
+  const entries = [
+    ['accented', 'Project Lucérne', 'Wíngtip'],
+    ['upper', 'Project LUCERNE', 'WINGTIP'],
+    ['reserved', 'Project lucerne (Wingtip · Nov 15, 2026) (2)', ''],
+  ];
+  const deals = Object.fromEntries(entries.map(([id, name, counterparty]) =>
+    [id, { id, name, counterparty, createdAt } as Deal]));
+  const folders = entries.map(([dealId]) => ({ dealId, folder: 'Documents' }));
+  const labels = [...folderDealLabels({ deals }, folders).values()];
+  expect(labels).toEqual([
+    'Project Lucérne (Wíngtip · Nov 15, 2026)',
+    'Project LUCERNE (WINGTIP · Nov 15, 2026) (3)',
+    'lucerne (Wingtip · Nov 15, 2026) (2)',
+  ]);
+});
+
+it('numbers hundreds of equivalent Locate labels consecutively', () => {
+  const createdAt = '2026-11-15T12:00:00.000Z';
+  const entries = Array.from({ length: 400 }, (_, index) => {
+    const name = index % 2 ? 'Project Lucérne' : 'PROJECT LUCERNE';
+    const counterparty = index % 2 ? 'Wíngtip' : 'WINGTIP';
+    return { id: `deal-${index}`, name, counterparty, createdAt } as Deal;
+  });
+  const deals = Object.fromEntries(entries.map((entry) => [entry.id, entry]));
+  const folders = entries.map(({ id }) => ({ dealId: id, folder: 'Documents' }));
+  const labels = folderDealLabels({ deals }, folders);
+  for (const [index, { id, name, counterparty }] of entries.entries()) {
+    const suffix = index ? ` (${index + 1})` : '';
+    expect(labels.get(id)).toBe(`${name} (${counterparty} · Nov 15, 2026)${suffix}`);
+  }
 });

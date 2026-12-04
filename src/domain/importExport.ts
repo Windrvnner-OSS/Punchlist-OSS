@@ -87,11 +87,117 @@ export function dateReadings(v: unknown): string[] {
   return [];
 }
 
-export interface ImportRow { /** the row's line in the file, header being line 1 */ line?: number; n: number | null; text: string; askedBy: string; received: string; workstream: string; priority: '' | 'High' | 'Medium' | 'Low'; response: string; respondedBy: string; responded: string; status: QuestionStatus | '' }
-export interface Prepared { rows: ImportRow[]; skipped: number; badDates: number; unknownValues: number; /** each date or value counted above, where it is: "Row 14 Received: 31/31/2026" */ unread: string[] }
+export interface ImportRow {
+  /** the row's line in the file, header being line 1 */
+  line?: number;
+  n: number | null;
+  text: string;
+  askedBy: string;
+  received: string;
+  workstream: string;
+  priority: '' | 'High' | 'Medium' | 'Low';
+  response: string;
+  respondedBy: string;
+  responded: string;
+  status: QuestionStatus | '';
+  cells?: Record<string, string>;
+  columns?: Question['importedColumns'];
+}
+export interface SkippedRow {
+  line: number;
+  cells: NonNullable<ImportRow['columns']>;
+}
 
-const PRIORITY: Record<string, ImportRow['priority']> = { high: 'High', medium: 'Medium', low: 'Low' };
-const STATUS: Record<string, QuestionStatus> = { open: 'open', outstanding: 'open', answered: 'answered', closed: 'closed' };
+export interface Prepared {
+  rows: ImportRow[];
+  skipped: number;
+  skippedRows: SkippedRow[];
+  badDates: number;
+  unknownValues: number;
+  /** Each unread cell or skipped row, with its source line. */
+  unread: string[];
+}
+
+const PRIORITY = new Map<string, ImportRow['priority']>([
+  ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'],
+]);
+const STATUS = new Map<string, QuestionStatus>([
+  ['open', 'open'], ['outstanding', 'open'], ['answered', 'answered'], ['closed', 'closed'],
+]);
+
+function noteUnknownValue(
+  prepared: Prepared,
+  unread: (field: ImportField, raw: string) => void,
+  field: 'priority' | 'status',
+  value: string,
+  known: ReadonlyMap<string, string>,
+): void {
+  if (!value || known.has(value.toLowerCase())) return;
+  prepared.unknownValues++;
+  unread(field, value);
+}
+
+type PrepareOptions = { today?: string; headings?: string[]; columnPositions?: number[] };
+
+/** Read non-blank cells in column order, preserving the file's headings and values (#1779). */
+function readColumns(
+  source: string[], headings: string[], mapped?: ReadonlySet<number | null>,
+): NonNullable<ImportRow['columns']> {
+  return source.flatMap((value, index) => value.trim() && !mapped?.has(index)
+    ? [{ heading: headings[index] ?? '', value }]
+    : []);
+}
+
+/** Keep the original cells of a row that has no question (#1779). */
+function noteSkippedRow(prepared: Prepared, source: string[], line: number, options: PrepareOptions): void {
+  const raw = readColumns(source, options.headings ?? []);
+  prepared.skippedRows.push({ line, cells: raw });
+  if (!raw.length) return;
+  const labels = source.map((_, index) => {
+    const heading = options.headings?.[index];
+    return heading || String((options.columnPositions?.[index] ?? index) + 1);
+  });
+  const display = readColumns(source, labels).map(({ heading, value }) => `${heading}: ${value}`);
+  prepared.unread.push(`Row ${line} (no question) ${display.join('; ')}`);
+}
+
+/** The row's Number, Priority, Status, Received and Responded cells as written, when not blank (#1779). */
+function rawCellsOf(source: string[], get: (row: string[], key: ImportField) => string): Record<string, string> {
+  const cells: Record<string, string> = {};
+  for (const field of ['n', 'priority', 'status', 'received', 'responded'] as const) {
+    const raw = get(source, field);
+    if (raw.trim()) cells[field === 'n' ? 'number' : field] = raw;
+  }
+  return cells;
+}
+
+/** Keep the original number, mapped cells, and unmapped cells in the import record (#1779). */
+function keepRawCells(
+  prepared: Prepared, table: string[][], get: (row: string[], key: ImportField) => string,
+  mapping: Mapping, options: PrepareOptions, lines?: number[],
+): void {
+  let index = 0;
+  const { headings } = options;
+  const mapped = new Set(Object.values(mapping));
+  for (const [at, source] of table.entries()) {
+    if (!get(source, 'text')) {
+      noteSkippedRow(prepared, source, lines?.[at] ?? at + 2, options);
+      continue;
+    }
+    const row = prepared.rows[index++];
+    const cells = rawCellsOf(source, get);
+    if (Object.keys(cells).length) row.cells = cells;
+    if (headings) {
+      const columns = readColumns(source, headings, mapped);
+      if (columns.length) row.columns = columns;
+    }
+  }
+  // in row order, as the file reads; the sort keeps each row's own order
+  prepared.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
+}
+
+const fieldName = (field: ImportField) => IMPORT_FIELDS.find(([key]) => key === field)?.[1] ?? field;
+type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
 
 /**
  * Apply a column mapping to a raw table. Rows without a question are skipped and counted; so are values that could not be read.
@@ -105,7 +211,9 @@ const STATUS: Record<string, QuestionStatus> = { open: 'open', outstanding: 'ope
  * then no date after today. Unsettled, it is left blank and
  * counted as not read. A workbook's real date cells reach here as YYYY-MM-DD (see convert.ts), so only typed dates are in doubt.
  */
-export function prepareImport(table: string[][], mapping: Mapping, lines?: number[], o: { today?: string } = {}): Prepared {
+export function prepareImport(
+  table: string[][], mapping: Mapping, lines?: number[], o: PrepareOptions = {},
+): Prepared {
   const today = o.today ?? localYmd(new Date().toISOString());
   const get = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
   // a value read as a number, date, priority or status is read without control characters; text is
@@ -113,14 +221,12 @@ export function prepareImport(table: string[][], mapping: Mapping, lines?: numbe
   const read = (r: string[], k: ImportField) => (
     get(r, k).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
   );
-  const out: Prepared = { rows: [], skipped: 0, badDates: 0, unknownValues: 0, unread: [] };
-  const nameOf = (k: ImportField) => IMPORT_FIELDS.find(([f]) => f === k)?.[1] ?? k;
-  type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
+  const out: Prepared = { rows: [], skipped: 0, skippedRows: [], badDates: 0, unknownValues: 0, unread: [] };
   const cells: Record<'received' | 'responded', DateCell[]> = { received: [], responded: [] };
   for (const [at, r] of table.entries()) {
     const text = get(r, 'text'); if (!text) { out.skipped++; continue; }
     const line = lines?.[at] ?? at + 2;
-    const unread = (k: ImportField, v: string) => out.unread.push(`Row ${line} ${nameOf(k)}: ${v}`);
+    const unread = (k: ImportField, v: string) => out.unread.push(`Row ${line} ${fieldName(k)}: ${v}`);
     const date = (k: 'received' | 'responded') => {
       const raw = read(r, k);
       const c = {
@@ -139,13 +245,13 @@ export function prepareImport(table: string[][], mapping: Mapping, lines?: numbe
     const n = written && written.n > 0 && written.n <= 999999999 ? written.n : null;
     // the workstream as the log writes it, capitals included: never put into the app's spelling (#1059)
     const ws = get(r, 'workstream');
-    if (pr && !PRIORITY[pr.toLowerCase()]) { out.unknownValues++; unread('priority', pr); }
-    if (st && !STATUS[st.toLowerCase()]) { out.unknownValues++; unread('status', st); }
+    noteUnknownValue(out, unread, 'priority', pr, PRIORITY);
+    noteUnknownValue(out, unread, 'status', st, STATUS);
     // names and workstream are kept whole, as the cell gives them
     const row: ImportRow = {
       n, text, askedBy: get(r, 'askedBy'), received: '', workstream: ws,
-      priority: PRIORITY[pr.toLowerCase()] ?? '', response: get(r, 'response'),
-      respondedBy: get(r, 'respondedBy'), responded: '', status: STATUS[st.toLowerCase()] ?? '', line,
+      priority: PRIORITY.get(pr.toLowerCase()) ?? '', response: get(r, 'response'),
+      respondedBy: get(r, 'respondedBy'), responded: '', status: STATUS.get(st.toLowerCase()) ?? '', line,
     };
     out.rows.push(row);
     const rec = date('received'), res = date('responded');
@@ -172,7 +278,7 @@ export function prepareImport(table: string[][], mapping: Mapping, lines?: numbe
     }
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }
-  out.unread.sort((x, y) => +x.split(' ')[1] - +y.split(' ')[1]);   // in row order, as the file reads; the sort keeps each row's own order
+  keepRawCells(out, table, get, mapping, o, lines);
   return out;
 }
 
@@ -192,8 +298,16 @@ export const sameText = (a: string, b: string) => {
 /** Two texts with the same words, differing at most in their spaces and line breaks. */
 export const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
-const longDate = (iso: string) => (iso ? localYmd(iso) : ''); // the local calendar date, written YYYY-MM-DD so it round-trips and sorts in a spreadsheet
-const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
+const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
+export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
+
+export function responseOrigin(question: Question): string {
+  const provenance = question.provenance;
+  if (!provenance || !question.response) return '';
+  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
+  if (provenance.origin === 'chat') return 'From conversation';
+  return '';
+}
 
 /**
  * The Q&A log as Export writes it, and as a deal's new log starts. The person in the app who wrote or accepted an answer
@@ -201,14 +315,13 @@ const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: '
  * is carried as usual.
  */
 export function questionsSheet(rows: Question[]): (string | number)[][] {
-  const origin = (q: Question) => { const p = q.provenance; if (!p || !q.response) return ''; if (p.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(p.at)}`; if (p.origin === 'chat') return 'From conversation'; return ''; };
   return [['#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by', 'Date', 'Response origin'],
     ...rows.map((q) => {
       const response = q.provenance?.origin === 'ai'
         ? withoutAbsentMarkers(q.response, q.provenance.sources)
         : q.response;
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
-        response, q.respondedBy, q.responded, origin(q)];
+        response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
 }
 /** A person's finding whose title the model wrote (an issues-list point) carries the AI mark on its title (#1063). */

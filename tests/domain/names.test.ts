@@ -54,3 +54,12 @@ it('only groups matching code points under the same party id part', () => {
     }
   }
 });
+
+it('recognizes signed-in spelling variants and requires both names', () => {
+  expect(names.samePerson('Ann', 'ann')).toBe(true);
+  expect(names.samePerson('Ann', 'ÁNN')).toBe(true);
+  expect(names.samePerson('Ann Lee', 'Ann  Lee')).toBe(false);
+  expect(names.samePerson(undefined, undefined)).toBe(false);
+  expect(names.samePerson('Ann', undefined)).toBe(false);
+  expect(names.samePerson(undefined, 'Ann')).toBe(false);
+});

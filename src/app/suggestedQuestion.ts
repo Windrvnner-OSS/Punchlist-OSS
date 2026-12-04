@@ -3,6 +3,7 @@
  * question it may address, and the card under the answer shows it until a person uses it or puts it away.
  * `answered` is the texts of the conversation's answers, as they leave it (`answerText`).
  */
+import { samePerson } from '../domain/names';
 import { settled } from './settled';
 import type { Question } from '../domain/model';
 import type { SuggestedEntry } from '../domain/suggested';
@@ -33,7 +34,7 @@ export async function proposeQuestion(
   for (const [order, id] of [...new Set(r.value)].entries()) {
     const current = store.get();
     // A retry can replace the text under the same message id.
-    if (current.user?.name !== person || !stillAnswered(current, key, message.id, answer)) return;
+    if (!samePerson(current.user?.name, person) || !stillAnswered(current, key, message.id, answer)) return;
     const asked = offered.get(id);
     if (asked && stillAsks(current, asked)) {
       await catalog.dispatch({

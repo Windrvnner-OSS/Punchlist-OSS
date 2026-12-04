@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { samePerson } from '../domain/names';
 import { Draft, FindingId, Source, type Question } from '../domain/model';
 import { changedElsewhere } from './changedElsewhere';
 import { sameConfirmationValue } from './confirmationValues';
@@ -30,7 +31,7 @@ export function checkDraftBase(
   const linked = base.linkedFinding;
   if (!question || question.rev !== base.rev || question.response !== base.response
     || (question.linkedFinding ?? null) !== linked || !sameConfirmationValue(question.draft, base.draft)
-    || state.user?.name !== actor || linked && state.findings[linked]?.rev !== base.findingRev) {
+    || !samePerson(state.user?.name, actor) || linked && state.findings[linked]?.rev !== base.findingRev) {
     return changedElsewhere('conflict');
   }
 }

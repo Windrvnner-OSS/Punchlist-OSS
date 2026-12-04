@@ -1,9 +1,9 @@
 // @vitest-environment node
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { parseDate, prepareImport, suggestMapping, questionsSheet, findingsSheet } from '../../src/domain/importExport';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { Question } from '../../src/domain/model';
+import { Finding, Question } from '../../src/domain/model';
 
 describe('parseDate', () => {
   it('accepts unambiguous dates with a full year', () => {
@@ -101,7 +101,13 @@ describe('prepareImport', () => {
     if (!t.ok) return;
     const p = prepareImport(t.value.rows, suggestMapping(t.value.columns));
     expect(p.badDates).toBe(0);
-    expect(p.rows[0]).toEqual({ n: 37, text: 'First\nSecond', askedBy: 'Lender', received: '2026-11-01', workstream: 'Legal', priority: 'High', response: 'Yes.', respondedBy: 'Sponsor', responded: '2026-11-02', status: 'answered', line: 2 });
+    expect(p.rows[0]).toEqual({
+      n: 37, text: 'First\nSecond', askedBy: 'Lender', received: '2026-11-01', workstream: 'Legal',
+      priority: 'High', response: 'Yes.', respondedBy: 'Sponsor', responded: '2026-11-02', status: 'answered',
+      line: 2, cells: {
+        number: '37', priority: 'High', status: 'Answered', received: '2026-11-01', responded: '2026-11-02',
+      },
+    });
   });
   it('an export, and a new Q&A log, never name the person in the app who accepted a draft; who responded is kept', () => {
     // the person who wrote an answer in the app stays in the app; who responded on the outside is wanted
@@ -166,6 +172,41 @@ describe('prepareImport', () => {
     expect(sheet[0]).not.toContain('Reviewed by');
     expect(JSON.stringify(sheet)).not.toContain('adoe');
     expect(sheet[1][6]).toBe('2026-11-10');
+  });
+  it('exports response origin, raised and reviewed dates in UTC in both local time zones', () => {
+    const at = '2026-11-09T00:30:00.000Z';
+    const dealId = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
+    const question = Question.parse({
+      id: 'q_01HZZZZZZZZZZZZZZZZZZZZZZZ', dealId, rev: 1, createdAt: at, updatedAt: at, n: 1,
+      text: 'Confirm maturities',
+      response: 'See Schedule 3', provenance: { origin: 'ai', sources: [], actor: '', at },
+    });
+    const finding = Finding.parse({
+      id: 'f_01HZZZZZZZZZZZZZZZZZZZZZZZ', dealId, rev: 1, createdAt: at, updatedAt: at, raisedAt: at,
+      title: 'Maturity differs', workstream: '', body: ['See Schedule 3'], origin: 'human', reviewed: { by: '', at },
+    });
+    const datesIn = (localDay: number) => {
+      // Auckland sees November 9 at this instant, while Los Angeles sees November 8.
+      const localDate = vi.spyOn(Date.prototype, 'getDate').mockReturnValue(localDay);
+      const localMonth = vi.spyOn(Date.prototype, 'getMonth').mockReturnValue(10);
+      const localYear = vi.spyOn(Date.prototype, 'getFullYear').mockReturnValue(2026);
+      try {
+        const [questionHeadings, questionRow] = questionsSheet([question]);
+        const [findingHeadings, findingRow] = findingsSheet([finding]);
+        return [
+          questionRow[questionHeadings.indexOf('Response origin')],
+          findingRow[findingHeadings.indexOf('Raised')],
+          findingRow[findingHeadings.indexOf('Reviewed on')],
+        ];
+      } finally {
+        localDate.mockRestore();
+        localMonth.mockRestore();
+        localYear.mockRestore();
+      }
+    };
+    const auckland = datesIn(9);
+    expect(auckland).toEqual(['AI draft, accepted on 2026-11-09', '2026-11-09', '2026-11-09']);
+    expect(datesIn(8)).toEqual(auckland);
   });
   it('keeps a workstream cell as the log writes it, capitals included (#1059)', () => {
     const m = { ...suggestMapping(['Question', 'Workstream']) };

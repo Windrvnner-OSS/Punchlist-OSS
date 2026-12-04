@@ -3,6 +3,9 @@ const compare = (a: string, b: string) => collator.compare(a.normalize('NFKC'), 
 
 export const namesMatch = (a: string, b: string): boolean => compare(a.trim(), b.trim()) === 0;
 
+export const samePerson = (a: string | undefined, b: string | undefined): boolean =>
+  a !== undefined && b !== undefined && namesMatch(a, b);
+
 /** Choose one existing spelling for each group of names in this operation (#262). */
 export function nameCanon(names: Iterable<string>): (name: string) => string {
   const ordered = [...new Set(Array.from(names, (name) => name.trim()).filter(Boolean))];

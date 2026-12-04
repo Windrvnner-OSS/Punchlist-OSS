@@ -9,6 +9,7 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { samePerson } from '../domain/names';
 import { DocumentRead, withoutDocumentReads } from './documentReads';
 import { AuditHistory } from './auditHistory';
 import {
@@ -2172,11 +2173,10 @@ export class Store {
   private async reloadSession() {
     const sess = await settleResult(() => this.services.session.load());
     if (!sess.ok || !sess.value.models.length) return;
-    const prefs = this.state.prefs;
     const sessionDefaultModel = sess.value.defaultModel;
-    const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+    const model = preferredModel(this.state.prefs, sess.value.models, sessionDefaultModel);
     // #1739: Restored history and in-flight answers belong to the account that loaded them.
-    const changedPerson = sess.value.user.name !== this.state.user?.name;
+    const changedPerson = !samePerson(sess.value.user.name, this.state.user?.name);
     const conversations = changedPerson ? { threads: {}, suggested: {} } : {};
     if (changedPerson) this.conversationThreads.clearRetries();
     this.set({

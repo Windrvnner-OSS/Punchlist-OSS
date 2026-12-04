@@ -46,10 +46,11 @@ it('sorts pick names naturally and matches the trimmed query without changing th
 
 it('checks canonical membership before searching so a hidden known name stays known', () => {
   const names = [{ name: 'Project  Finance' }, { name: 'Renewable Power' }];
-  expect(pickNames(names, 'renewable', '  PROJECT finance ')).toEqual({
-    known: true, shown: [{ name: 'Renewable Power' }],
+  expect(pickNames(names, 'renewable', '  PRÓJECT  finance ')).toEqual({
+    selected: names[0], shown: [{ name: 'Renewable Power' }],
   });
-  expect(pickNames(names, 'renewable', 'Infrastructure').known).toBe(false);
+  expect(pickNames(names, 'renewable', 'Project Finance').selected).toBeUndefined();
+  expect(pickNames(names, 'renewable', 'Infrastructure').selected).toBeUndefined();
 });
 
 it('settles off only on a mounted checklist after listeners see the triggering state', async () => {

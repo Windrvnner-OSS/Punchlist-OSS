@@ -8,6 +8,7 @@
  * so, moves a page left open on the deleted deal to the copy, carries the deal's conversations over, and starts indexing
  * the copy's folders, as a new deal with folders does.
  */
+import { samePerson } from '../domain/names';
 import type { Store } from './store';
 import type { SyncState } from '../ports';
 import { cleanName, DEAL_NAME_MAX } from './commands/deals';
@@ -34,7 +35,10 @@ const failedNotices = new WeakMap<Store, Map<string, number>>();
  * beside it). Short, since a notice is one line of 400px; a longer one is shortened, whole on hover.
  */
 export function recoveredNotice(u: { name: string; by: string; from: string }, me: string | undefined): string {
-  return `${u.by && u.by !== me ? `${u.by} deleted ${u.name}` : `${u.name} was deleted on ${u.from}`} · a copy is kept here`;
+  const deleted = u.by && !samePerson(u.by, me)
+    ? `${u.by} deleted ${u.name}`
+    : `${u.name} was deleted on ${u.from}`;
+  return `${deleted} · a copy is kept here`;
 }
 
 /** Keep each deal the backend lists as deleted elsewhere with changes here it had not seen. Called whenever the sync state is read. */

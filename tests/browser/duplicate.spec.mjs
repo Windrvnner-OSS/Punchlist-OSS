@@ -91,7 +91,9 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
     added.mine && !added.dialog && (await count()) === was + 2, JSON.stringify(added));
   // now it is one of theirs: the same name and counterparty is asked about, and the main action opens it
   await page.evaluate(() => { window.__sameRoom = {}; });
-  await open('Lucerne', 'woodgrove capital', ''); await page.click('#nd-create'); await page.waitForSelector('#tw-go');
+  await open('Lucérne', 'woodgróve capital', '');
+  await page.click('#nd-create');
+  await page.waitForSelector('#tw-go');
   const named = await page.evaluate(() => ({ go: document.querySelector('#tw-go').textContent, room: !!document.querySelector('#tw-room') }));
   say(`the same name and counterparty asks, and opens a deal already theirs (${w})`, named.go === 'Open Project Lucerne' && !named.room, JSON.stringify(named));
   say(`no page errors (${w})`, page.errors.length === 0, JSON.stringify(page.errors));
