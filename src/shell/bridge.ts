@@ -19,7 +19,8 @@ import type { Repository, AiService, DocumentService, SpreadsheetCodec, Session,
 
 /** every service and method the window may call in the main process */
 export const BRIDGED = {
-  repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen'],
+  // #1739: The window checks for new local work between the two Delete Deal confirmations.
+  repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen', 'checkLocalSeen'],
   ai: [
     'answer', 'research', 'stop', 'draft', 'reassess', 'dealBrief', 'memo', 'gaps', 'addresses', 'suggestQuestion',
     'covers', 'merge', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',

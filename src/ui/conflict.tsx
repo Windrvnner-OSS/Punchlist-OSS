@@ -8,7 +8,8 @@ import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate, fmtDateTime } from './hooks';
 import { type Conflict, type State, versionsWord } from '../app/state';
 import { conflictLabel } from '../app/recordLabel';
-import { ResolveConflict } from '../app/commands/conflicts';
+import { useWindowApproval } from './windowApproval';
+import { conflictValue } from '../app/conflictView';
 import { GROUP_LABEL } from '../app/commands/deals';
 import { withoutAbsentMarkers, withoutMarkers } from '../domain/cite';
 import type { Deal, Finding, Question, Source } from '../domain/model';
@@ -171,19 +172,26 @@ export function ConflictView({ conflict: c, tail, stepper, label }: {
   // the app picks which fields are compared (for a question with a delete: its text and response)
   const compared = comparedFields(c, fields.map(([k]) => k));
   const shown = shownFields(fields, compared.shown);
+  const approval = useWindowApproval(store, c.id);
   const [picked, setPicked] = useState<string | null>(null);   // design B: nothing is picked until a person picks
   const pv = pickedVersion(c.versions, picked);
   const others = otherVersionsLabel(c.versions, picked);
-  const keep = async (id: string) => {
-    if (busy) return;
+  const requestFor = (id: string) => ({
+    name: 'ResolveConflict' as const, input: { dealId: c.dealId, recordId: c.id, keep: id },
+  });
+  const choose = (id: string) => {
+    setPicked(id);
+    void approval.ask(requestFor(id));
+  };
+  const keep = async () => {
+    if (busy || !picked) return;
     setBusy(true);
-    const input = { dealId: c.dealId, recordId: c.id, keep: id };
-    await store.dispatch(ResolveConflict, input, { idempotencyKey: 'resolve-' + c.id }).finally(() => setBusy(false));
+    await approval.approve(requestFor(picked)).finally(() => setBusy(false));
   };
   const toDeleted = c.kind === 'question' || c.kind === 'finding';
   const tip = !pv ? 'Pick a version' : toDeleted ? `${others} goes to Deleted` : undefined;
   const st = statusField(fields, compared.statusOnLine);
-  const stOf = (v: (typeof c.versions)[number]) => (st && v.data ? st[2]((v.data as any)[st[0]], v.data, s) : '');
+  const stOf = (v: (typeof c.versions)[number]) => (st && v.data ? st[2](conflictValue(v.data, st[0]), v.data, s) : '');
   // every version's fields sit on the same rows, so a difference is read straight across
   const rows = 1 + Math.max(1, shown.length);
   return (
@@ -191,11 +199,19 @@ export function ConflictView({ conflict: c, tail, stepper, label }: {
       <ConflictHeading conflict={c} tail={tail} label={label} />
       <div class="cfl-vs" role="radiogroup" aria-label="Versions">
         {c.versions.map((v) => (
-          <section class={`cfl-v pick ${picked === v.id ? 'on' : ''}`} key={v.id} data-version={v.id} role="radio" aria-checked={picked === v.id} tabIndex={0} aria-label={`Version from ${v.from}`} style={{ gridRow: `span ${rows}` }} onClick={() => setPicked(v.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setPicked(v.id); } }}>
+          <section class={`cfl-v pick ${picked === v.id ? 'on' : ''}`} key={v.id} data-version={v.id}
+            role="radio" aria-checked={picked === v.id} tabIndex={0} aria-label={`Version from ${v.from}`}
+            style={{ gridRow: `span ${rows}` }} onClick={() => choose(v.id)} onKeyDown={(event) => {
+              if (event.key !== 'Enter' && event.key !== ' ') return;
+              event.preventDefault();
+              choose(v.id);
+            }}>
             <div class="cfl-who"><b>{v.from}{v.here && v.from.toLowerCase() !== 'this pc' ? ' (this PC)' : ''}{v.deleted && <span class="cfl-tag">Deleted</span>}</b><span>{v.by} · {fmtDateTime(v.at)}{stOf(v) ? ` · ${stOf(v)}` : ''}</span></div>{picked === v.id && <span class="cfl-chk" aria-hidden="true"><Icon name="check" size={14} sw={2.25} /></span>}
             {v.deleted && !v.data ? <p class="cfl-val" style={{ gridRow: `span ${rows - 1}` }}>Deleted.</p>
               : !v.data ? <p class="cfl-val" style={{ gridRow: `span ${rows - 1}` }}>This version can’t be read.</p>
-              : shown.length ? shown.map(([k, label, fmt]) => { const val = fmt((v.data as any)[k], v.data, s); return (
+              : shown.length ? shown.map(([k, label, fmt]) => {
+                const val = fmt(conflictValue(v.data, k), v.data, s);
+                return (
                 <div class="cfl-f" key={k} data-field={k}><div class="lbl">{label}</div><div class={`cfl-val ${val ? '' : 'none'}`}>{val.includes('\n· ') ? val.split('\n').map((line, i) => <div key={i} class={line.startsWith('· ') ? 'bl' : undefined}>{line}</div>) : val || (k === 'response' ? 'No response' : 'Empty')}</div></div>); })
               : <p class="cfl-val">This version reads the same as the other.</p>}
           </section>))}
@@ -204,8 +220,8 @@ export function ConflictView({ conflict: c, tail, stepper, label }: {
       <div class="cfl-foot">
         {stepper && <ConflictStepper conflict={c} />}
         <span class="grow" />
-        <button type="button" class="btn sm pri cfl-keep" disabled={!pv || busy} title={tip}
-          onClick={() => pv && void keep(pv.id)}>{keepLabel(pv)}</button>
+        <button type="button" class="btn sm pri cfl-keep" disabled={!pv || !approval.preview || busy} title={tip}
+          onClick={() => void keep()}>{keepLabel(pv)}</button>
       </div>
     </div>
   );

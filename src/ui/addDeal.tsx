@@ -3,7 +3,8 @@ import { createPortal } from 'preact/compat';
 import { useAppState, useStore } from './hooks';
 import { Modal } from './dialogs';
 import { Icon } from './icons';
-import { SetDealMember } from '../app/commands/members';
+import type { Store } from '../app/store';
+import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { dealTwin, dealLabel } from '../app/state';
 import { dealRows } from '../app/dealView';
 import { openNewDeal } from '../app/dealFolders';
@@ -19,7 +20,7 @@ export function AddDealDialog() {
   const want = q.trim().toLowerCase();
   const rows = dealRows(s, 'add', q);
   const addToMine = (dealId: string) =>
-    store.dispatch(SetDealMember, { dealId, on: true }, { idempotencyKey: `add-${dealId}` });
+    windowCatalog(store).dispatch({ name: 'SetDealMember', input: { dealId, on: true } });
   const newDeal = () => openNewDeal(store, { addDeal: false });
   // what tells two deals apart, cut by the row when it is long, so the tooltip carries it whole (#1436)
   const who = (d: (typeof rows)[number]['deal']) => dealTwin(s, d) || d.counterparty;
@@ -79,16 +80,48 @@ export function DealMore({ dealId }: { dealId: string }) {
   </>;
 }
 
+function useRemovalReceipt(store: Store, dealId: string, catalog: WindowCatalog) {
+  const [receipt, setReceipt] = useState<string>();
+  useEffect(() => {
+    let live = true;
+    let pending: string | undefined;
+    void catalog.dispatch({ name: 'SetDealMember', input: { dealId, on: false } }).then((result) => {
+      if (result.ok && result.value.kind === 'confirmation') {
+        pending = result.value.receipt;
+        if (live) setReceipt(pending);
+        else void catalog.confirm(pending, { kind: 'cancel' });
+        return;
+      }
+      if (!live) return;
+      if (!result.ok) store.toast(result.error.message, 'warn');
+      store.ui({ removeDeal: null });
+    });
+    return () => {
+      live = false;
+      if (pending) void catalog.confirm(pending, { kind: 'cancel' });
+    };
+  }, [dealId, catalog]);
+  return receipt;
+}
+
 /** "Remove Project X from your deals?" with Keep it (focused) and Remove; the removal itself has Undo. */
 export function RemoveDealDialog({ dealId }: { dealId: string }) {
-  const store = useStore(); const s = useAppState(); const d = s.deals[dealId];
+  const store = useStore();
+  const s = useAppState();
+  const d = s.deals[dealId];
   const close = () => store.ui({ removeDeal: null });
+  const catalog = windowCatalog(store);
+  const receipt = useRemovalReceipt(store, dealId, catalog);
   const go = async () => {
-    const r = await store.dispatch(SetDealMember, { dealId, on: false }, { idempotencyKey: `unlist-${dealId}` });
+    if (!receipt) return;
+    const result = await catalog.confirm(receipt, { kind: 'approve' });
     close();
-    if (r.ok && 'dealId' in store.get().ui.route && (store.get().ui.route as { dealId?: string }).dealId === dealId) location.hash = 'deals';   // off its own pages, which no longer have a place in the sidebar
+    const route = store.get().ui.route;
+    if (result.ok && result.value.kind === 'command' && 'dealId' in route && route.dealId === dealId) {
+      location.hash = 'deals';
+    }
   };
-  if (!d) return null;
+  if (!d || !receipt) return null;
   const label = dealLabel(s, d);      // says which of two same-named deals it is (#27)
   return (
     <Modal onClose={close} label={`Remove ${label} from your deals?`} blur className="sdlg dddlg uldlg">

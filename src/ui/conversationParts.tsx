@@ -1,5 +1,6 @@
 // The parts of a conversation's page: the trail at its top, what it is about, its exchanges, and what it says when
 // what it was about is gone.
+import { windowCatalog } from '../app/windowCatalog';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate } from './hooks';
 import type { Store } from '../app/store';
@@ -15,8 +16,6 @@ import { Answer } from './answer';
 import { retry, stopAnswer, type Scope } from '../app/conversations';
 import { docKey, type Deal, type Question, type Source, type Tombstone } from '../domain/model';
 import { addToSources } from '../app/attachments';
-import { RestoreQuestion } from '../app/commands/questions';
-import { RestoreFinding } from '../app/commands/findings';
 import { dealHash, type Message, pageHash } from '../app/state';
 import { KeptAsk } from './findingAsk';
 import { editDrafts } from '../app/findingDrafts';
@@ -48,11 +47,11 @@ export function Trail({ scope, deal, backToList }: {
 
 /** Puts a deleted finding or question back. */
 function restoreRecord(store: Store, gone: Tombstone) {
-  const options = { idempotencyKey: 'restore-' + gone.id };
+  const { dealId, id } = gone;
   if (gone.kind === 'finding') {
-    void store.dispatch(RestoreFinding, { dealId: gone.dealId, findingId: gone.id }, options);
+    void windowCatalog(store).dispatch({ name: 'RestoreFinding', input: { dealId, findingId: id } });
   } else {
-    void store.dispatch(RestoreQuestion, { dealId: gone.dealId, questionId: gone.id }, options);
+    void windowCatalog(store).dispatch({ name: 'RestoreQuestion', input: { dealId, questionId: id } });
   }
 }
 
@@ -76,7 +75,9 @@ export function NotHere({ scope, deal, loading, trail }: {
   else if (deal && state.dealLoad[deal.id] === 'failed') {
     body = (
       <p class="loadfail">Couldn’t load this deal.{' '}
-        <button type="button" class="tundo" onClick={() => void store.retryDeal(deal.id)}>Retry</button>
+        <button type="button" class="tundo"
+          onClick={() => void windowCatalog(store).dispatch({ name: 'RetryDeal', input: { dealId: deal.id } })}
+        >Retry</button>
       </p>
     );
   } else body = <>
