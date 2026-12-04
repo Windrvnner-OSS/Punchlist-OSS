@@ -12,7 +12,8 @@ import { DocName } from './docName';
 import { ResearchView, SourceChips } from './research';
 import { closeDocument } from './nav';
 import { Answer } from './answer';
-import { retry, stopAnswer, type Scope } from '../app/conversations';
+import type { Scope } from '../app/conversations';
+import { windowCatalog } from '../app/windowCatalog';
 import { docKey, type Deal, type Question, type Source, type Tombstone } from '../domain/model';
 import { addToSources } from '../app/attachments';
 import { RestoreQuestion } from '../app/commands/questions';
@@ -157,11 +158,13 @@ export function Exchange({ scope, mine, reply, waiting, onOpen, suggest }: {
 }) {
   const store = useStore();
   let answer: ComponentChildren;
-  if (!reply || reply.state === 'pending') answer = <Pending reply={reply} waiting={waiting} />;
+  if (!reply || reply.state === 'pending') answer = <Pending scope={scope} reply={reply} waiting={waiting} />;
   else if (reply.state === 'failed') {
     answer = (
       <div class="ai failed" role="alert"><span>Couldn’t get an answer</span>
-        <button type="button" class="tundo" onClick={() => void retry(store, scope, reply.id)}>Retry</button>
+        <button type="button" class="tundo" onClick={() => void windowCatalog(store).dispatch({
+          name: 'RetryConversation', input: { scope, messageId: reply.id },
+        })}>Retry</button>
       </div>
     );
   } else answer = <Answer scope={scope} message={reply} asked={mine.text} onOpen={onOpen} suggest={suggest} />;
@@ -189,11 +192,15 @@ function SentFiles({ scope, files }: { scope: Scope; files: NonNullable<Message[
 }
 
 /** An answer under way: the research as it goes, where the backend shows it, else three dots. */
-function Pending({ reply, waiting }: { reply: Message | undefined; waiting: string | undefined }) {
+function Pending({ scope, reply, waiting }: {
+  scope: Scope; reply: Message | undefined; waiting: string | undefined;
+}) {
   const store = useStore();
   const state = useAppState();
   if (reply && state.can.research) {
-    const stop = state.can.stop ? { onStop: () => void stopAnswer(store, reply.id) } : {};
+    const stop = state.can.stop ? { onStop: () => void windowCatalog(store).dispatch({
+      name: 'StopConversation', input: { scope, messageId: reply.id },
+    }) } : {};
     return (
       <div class="ai pending rsching" role="status" aria-label={waiting ?? 'Researching'}>
         <ResearchView working since={reply.at} research={state.ui.researching[reply.id]} waiting={waiting} {...stop} />
