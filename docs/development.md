@@ -29,7 +29,10 @@ Control edits in `src/control.ts` take effect on the first launch of the install
 desktop meaning search route is enabled, an unstaged build reports missing model files with index status. To build
 locally without model files, set `search.meaningSearch` to `false` before building. Tests can inject a deterministic
 encoder or turn meaning search off in their control override. Browser mock builds use deterministic fixtures and
-require no native inference imports.
+require no native inference imports. The desktop build emits `dist-desktop/meaning-worker.mjs` separately.
+The worker loads q8 CPU models on demand from `vendor/meaning-models/{small,medium}` in development and
+`resources/meaning-models/{small,medium}` when installed. It reports model loading to standard error.
+Inference reads local files and does not download model assets.
 
 ## Run
 

@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { _electron as electron } from 'playwright';
+import { desktopFixtureLaunch, stageDesktopFixture } from './desktopFixture.ts';
 
 export const room = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-desktop-log-'));
 export const logFolder = path.join(room, 'logs');
@@ -43,13 +44,12 @@ export function prepareFiles() {
   return new Map([csv, book].map(({ file }) => [file, fs.readFileSync(path.join(logFolder, file))]));
 }
 
+let fixture;
 export async function launch(endpoint) {
-  const env = { ...process.env };
-  for (const name of ['PUNCHLIST_LIVE', 'PUNCHLIST_AI_CHECK', 'PUNCHLIST_AI_KEY']) delete env[name];
-  const app = await electron.launch({
-    args: [...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : []), '.'],
-    env: { ...env, PUNCHLIST_HOME: home, XDG_CONFIG_HOME: isolatedConfig, ANTHROPIC_BASE_URL: endpoint },
-  });
+  fixture ??= stageDesktopFixture(path.join(room, 'app'));
+  const app = await electron.launch(desktopFixtureLaunch(fixture, home, {
+    XDG_CONFIG_HOME: isolatedConfig, ANTHROPIC_BASE_URL: endpoint,
+  }));
   try {
     const page = await app.firstWindow();
     const signIn = await page.evaluate(async () => {

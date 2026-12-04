@@ -387,6 +387,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   the direct reader handles the file. An annotation failure leaves meaning coverage pending. Batches are
   acknowledged before the next batch is sent. An inference failure leaves a missing meaning frame, and the
   word index and document record still save the successful extraction.
+  Desktop meaning search runs inference, vector storage, and cosine scans in a worker tied to the open backend.
+  The worker loads weights from local files on demand and handles ranks between ingestion batches.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.

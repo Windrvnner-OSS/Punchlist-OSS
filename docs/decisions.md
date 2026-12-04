@@ -356,6 +356,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   It calls no shared model service, uploads nothing, and resumes when the data room is available again (#1823).
 - Meaning indexing uses three-line windows with a two-line step within each native extraction unit, including
   the final nonblank window (#1823).
+- Meaning inference slices source token IDs to fit 512 tokens including the prefix and special tokens.
+  Every source token is preserved across the slices (#1823).
 - A spreadsheet is read for its words whatever its size, after every other file; a .csv is read a piece at a time.
   One that cannot be read is named in the indexing log on every run and never recorded as having no text; it is read
   again by every later run and every 5-minute check of the folders (#427).
