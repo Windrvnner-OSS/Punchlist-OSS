@@ -7,7 +7,7 @@ export const recordBuckets = [
   'audit', 'gaps', 'checks', 'progress', 'checklists', 'checklistFailures', 'conflicts', 'indexing',
 ] as const;
 export const activityBuckets = ['indexWaiting', 'indexWhy', 'researching'] as const;
-export const bucketNames = [...recordBuckets, ...activityBuckets, 'ops', 'threads'] as const;
+export const bucketNames = [...recordBuckets, ...activityBuckets, 'ops', 'threads', 'suggested'] as const;
 
 export type ViewOperation = Pick<Operation,
   'id' | 'command' | 'targets' | 'dealId' | 'state' | 'startedAt' | 'settledAt' | 'error' | 'undoneBy'
@@ -18,6 +18,7 @@ export type ViewBuckets = Pick<State, typeof recordBuckets[number]> &
   Pick<HostActivity, typeof activityBuckets[number]> & {
     ops: Record<string, ViewOperation>;
     threads: Record<string, ViewMessage[]>;
+    suggested: State['suggested'];
   };
 
 export const stateStatus = ['can', 'boot', 'net', 'user', 'models', 'sessionDefaultModel', 'sync'] as const;

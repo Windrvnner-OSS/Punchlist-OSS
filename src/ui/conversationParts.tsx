@@ -1,5 +1,6 @@
 // The parts of a conversation's page: the trail at its top, what it is about, its exchanges, and what it says when
 // what it was about is gone.
+import type { SuggestionCard } from '../app/suggestedQuestion';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate } from './hooks';
 import type { Store } from '../app/store';
@@ -153,7 +154,7 @@ function Response({ question, onOpen }: { question: Question; onOpen: (src: Sour
 /** One exchange: what was asked, with any files sent with it, and the answer, or where it has got to. */
 export function Exchange({ scope, mine, reply, waiting, onOpen, suggest }: {
   scope: Scope; mine: Message; reply: Message | undefined; waiting: string | undefined;
-  onOpen: (src: Source, ask?: string) => void; suggest: string[] | undefined;
+  onOpen: (src: Source, ask?: string) => void; suggest: readonly SuggestionCard[] | undefined;
 }) {
   const store = useStore();
   let answer: ComponentChildren;

@@ -19,7 +19,7 @@ import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
 import { dealList } from '../backend/dealList';
 import { qid, val } from '../backend/reviewKit';
-import { suggestionVerdict } from '../../src/app/suggestedQuestion';
+import { suggestedCards } from '../../src/app/suggestedQuestion';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -276,7 +276,7 @@ describe('conversations', () => {
     expect(shown.size).toBe(100);
     expect(new Set([...shown.values()].flat())).toEqual(new Set(questions.map(({ id }) => id)));
   });
-  it('a person can ask the model whether an answer addresses the suggested question; its verdict is shown and changes nothing', async () => {
+  it('keeps the verdict on a suggested question without changing the question', async () => {
     let asked: { question: string; answer: string } | null = null;
     const { store, repo } = make({ ai: { addresses: async (i) => { asked = i; await sleep(5); return ok({ verdict: 'partly' as const, why: 'It gives the figure, not its source.' }); } } }); const dealId = await deal(store);
     await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
@@ -291,7 +291,7 @@ describe('conversations', () => {
     expect(store.get().ui.verdicts[key]).toBe('asking');
     await checking;
     expect(store.get().ui.verdicts[key]).toBeUndefined();
-    expect(suggestionVerdict(store.get(), conversation, answer.id, q.id)).toEqual({
+    expect(suggestedCards(store.get(), conversation).kept[answer.id]?.[0].verdict).toEqual({
       verdict: 'partly', why: 'It gives the figure, not its source.',
     });
     expect(asked).toEqual({ dealId, question: q.text, answer: answerText(answer) });

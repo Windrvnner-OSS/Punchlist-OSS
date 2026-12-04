@@ -3,12 +3,12 @@ import { render } from 'preact';
 import { expect, it, onTestFinished, vi } from 'vitest';
 import './keptTextSession';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { askVerdict, convKey, suggestions } from '../../src/app/conversations';
+import { askVerdict, convKey } from '../../src/app/conversations';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { ok } from '../../src/domain/result';
-import { Answer } from '../../src/ui/answer';
+import { ConversationPage } from '../../src/ui/conversation';
 import { StoreContext } from '../../src/ui/hooks';
 import { deal, make } from '../app/importKit';
 import { val } from '../backend/reviewKit';
@@ -37,14 +37,11 @@ it('shows the stored verdict and Check Again after reopening the conversation', 
   await reopened.boot();
   await reopened.loadDeal(dealId, { gaps: false });
   val(await reopened.conversationsRestored());
-  const state = reopened.get();
-  const [asked, reply] = state.threads[conversation];
   const host = document.createElement('div');
   onTestFinished(() => render(null, host));
   render(
     <StoreContext.Provider value={reopened}>
-      <Answer scope={scope} message={reply} asked={asked.text} onOpen={() => {}}
-        suggest={suggestions(state, scope).get(answer.id)} />
+      <ConversationPage scope={scope} />
     </StoreContext.Provider>, host,
   );
   expect(host.querySelector('.suggest .verdict')?.textContent).toContain('Answers it. It names the signed version.');

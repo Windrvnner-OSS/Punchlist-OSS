@@ -75,7 +75,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ListDocuments', 'GetDocument',
   ]),
   ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion']),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals']),
+  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions']),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');

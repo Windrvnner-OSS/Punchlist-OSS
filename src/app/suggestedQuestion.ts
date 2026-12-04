@@ -4,10 +4,12 @@
  * `answered` is the texts of the conversation's answers, as they leave it (`answerText`).
  */
 import { settled } from './settled';
+import type { Question } from '../domain/model';
 import type { SuggestedEntry } from '../domain/suggested';
+import { convKey, scopeOfKey, type Scope } from './conversationScope';
 import { dealQuestions, type Message, type State } from './state';
 import type { Store } from './store';
-import { answerText } from './threads';
+import { answeredTexts, answerText } from './threads';
 
 /**
  * Once an answer on a deal's or a finding's conversation finishes, the model proposes the open questions it may
@@ -54,12 +56,6 @@ export function keptSuggestionVerdict(state: State, key: string, answerId: strin
   if (entry?.text === state.questions[questionId]?.text) return entry?.verdict;
 }
 
-/** The card shows its current check or its kept verdict for this wording. */
-export function suggestionVerdict(state: State, key: string, answerId: string, questionId: string) {
-  return state.ui.verdicts[verdictKey(answerId, questionId)]
-    ?? keptSuggestionVerdict(state, key, answerId, questionId);
-}
-
 /**
  * The one freshness check for a proposal, at the reply and at display: the question is still there, still open, and
  * has exactly the text (compared as kept, never trimmed or folded) it was proposed for.
@@ -75,13 +71,13 @@ function openToSuggest(s: State, dealId: string, answered: ReadonlySet<string>) 
 }
 
 /**
- * The open questions each answer may address, for the cards under it: answer message id to question ids in the order
+ * The open questions each answer may address, for the cards under it: answer message id to proposals in the order
  * the model named them. Each question is under the newest answer that may address it. A question whose
  * response is already an answer of this conversation is not suggested again. One a person said "not this one" to is
  * not shown, nor offered under an earlier answer instead.
  */
-export function suggestedFor(s: State, key: string, dealId: string, answered: ReadonlySet<string>) {
-  const out = new Map<string, string[]>();
+function suggestedFor(s: State, key: string, dealId: string, answered: ReadonlySet<string>) {
+  const out = new Map<string, SuggestedEntry[]>();
   const list = s.threads[key] ?? [];
   const open = new Set(openToSuggest(s, dealId, answered).map((q) => q.id));
   const proposals = proposalsByAnswer(s.suggested[key] ?? []);
@@ -89,17 +85,76 @@ export function suggestedFor(s: State, key: string, dealId: string, answered: Re
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i];
     if (m.role !== 'ai' || m.state !== 'done') continue;
-    const shown: string[] = [];
+    const shown: SuggestedEntry[] = [];
     for (const proposal of proposals.get(m.id) ?? []) {
       const { question, text } = proposal;
       if (text === undefined || !open.has(question) || offered.has(question)) continue;
       if (!stillAsks(s, { id: question, text })) continue;
       offered.add(question);
-      if (!proposal.putAway) shown.push(question);
+      if (!proposal.putAway) shown.push(proposal);
     }
     if (shown.length) out.set(m.id, shown);
   }
   return out;
+}
+
+function visibleSuggestions(state: State, key: string, scope: Scope | null) {
+  if (scope?.kind !== 'deal' && scope?.kind !== 'finding') return new Map<string, SuggestedEntry[]>();
+  if (!state.deals[scope.dealId]) return new Map<string, SuggestedEntry[]>();
+  return suggestedFor(state, key, scope.dealId, answeredTexts(state.threads[key] ?? []));
+}
+
+/** The open question IDs each answer may address, on a deal's or a finding's conversation. */
+export function suggestions(state: State, scope: Scope): Map<string, string[]> {
+  const visible = visibleSuggestions(state, convKey(scope), scope);
+  return new Map([...visible].map(([answer, entries]) => [answer, entries.map(({ question }) => question)]));
+}
+
+type KeptSuggestion = Omit<SuggestedEntry, 'answer' | 'putAway'> & {
+  status: Question['status'] | null;
+  putAway: boolean;
+  visible: boolean;
+};
+
+export interface SuggestionCard {
+  question: Question;
+  verdict?: SuggestedEntry['verdict'] | State['ui']['verdicts'][string];
+}
+
+/** One visibility calculation serves the kept history and the cards in display order (#1120). */
+export function suggestedCards(state: State, key: string) {
+  const visible = visibleSuggestions(state, key, scopeOfKey(key));
+  return {
+    get kept() {
+      // Visibility selects the kept entries themselves, including their exact wording.
+      return keptByAnswer(state, key, new Set([...visible.values()].flat()));
+    },
+    get cards() {
+      return new Map([...visible].map(([answer, entries]) => [
+        answer, entries.map((entry): SuggestionCard => ({
+          question: state.questions[entry.question],
+          verdict: state.ui.verdicts[verdictKey(answer, entry.question)] ?? entry.verdict,
+        })),
+      ]));
+    },
+  };
+}
+
+function keptByAnswer(state: State, key: string, visible: ReadonlySet<SuggestedEntry>) {
+  const kept = new Map<string, KeptSuggestion[]>();
+  for (const entry of state.suggested[key] ?? []) {
+    const { answer, ...fact } = entry;
+    const row = {
+      ...fact,
+      status: state.questions[entry.question]?.status ?? null,
+      putAway: entry.putAway === true,
+      visible: visible.has(entry),
+    };
+    const rows = kept.get(answer);
+    if (rows) rows.push(row);
+    else kept.set(answer, [row]);
+  }
+  return Object.fromEntries(kept);
 }
 
 function proposalsByAnswer(entries: SuggestedEntry[]) {
@@ -114,12 +169,6 @@ function proposalsByAnswer(entries: SuggestedEntry[]) {
     forAnswer.sort((left, right) => (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER));
   }
   return proposals;
-}
-
-/** The suggested question cards whose records are still available, in the order supplied. */
-export function suggestedQuestions(s: State, dealId: string | undefined, ids: readonly string[] = []) {
-  if (!dealId || !s.deals[dealId]) return [];
-  return ids.map((id) => s.questions[id]).filter(Boolean);
 }
 
 /** The question can still be opened in Q&A even if the answer is no longer here. */

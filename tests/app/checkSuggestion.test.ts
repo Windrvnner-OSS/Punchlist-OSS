@@ -6,7 +6,7 @@ import { askVerdict, convKey, suggestions } from '../../src/app/conversations';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
-import { suggestionVerdict } from '../../src/app/suggestedQuestion';
+import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { localConversations } from '../../src/app/threads';
 import { fail, ok } from '../../src/domain/result';
 import { val } from '../backend/reviewKit';
@@ -49,7 +49,7 @@ it('keeps the result with the question text and restores it without asking the m
   expect(suggestions(reopened.get(), scope).get(answer.id)).toEqual([questionId]);
   expect(reopened.get().suggested[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
   expect(reopened.get().ui.verdicts[key]).toBeUndefined();
-  expect(suggestionVerdict(reopened.get(), conversation, answer.id, questionId)).toEqual(verdict);
+  expect(suggestedCards(reopened.get(), conversation).cards.get(answer.id)?.[0].verdict).toEqual(verdict);
   expect(addresses).toHaveBeenCalledExactlyOnceWith({ dealId, question: text, answer: answer.text });
   expect(reopened.get().questions[questionId]).toMatchObject({ status: 'open', response: '' });
 });
@@ -117,7 +117,7 @@ it('retries the exact verdict when local storage refuses it, without checking ag
   const port = localConversations(local);
   expect(val(await port.loadSuggested())[conversation]).toEqual([proposal(questionId)]);
   val(await store.loadConversations());
-  expect(suggestionVerdict(store.get(), conversation, answerId, questionId)).toEqual(verdict);
+  expect(suggestedCards(store.get(), conversation).cards.get(answerId)?.[0].verdict).toEqual(verdict);
   const retry = store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'))?.action;
   expect(retry?.label).toBe('Retry');
   refusal.mockRestore();

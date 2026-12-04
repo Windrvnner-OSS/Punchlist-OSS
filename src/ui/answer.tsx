@@ -15,7 +15,7 @@ import {
   responseToReplace,
   useAnswer, withoutFindingLinks, type Scope,
 } from '../app/conversations';
-import { suggestedQuestions, suggestionVerdict } from '../app/suggestedQuestion';
+import type { SuggestionCard } from '../app/suggestedQuestion';
 import { restsOnAllSources } from '../domain/cite';
 import { DEAL_PAGES, type Message, type State } from '../app/state';
 import type { Deal, Question, Source } from '../domain/model';
@@ -24,7 +24,7 @@ import { runOffer } from '../app/answerOffer';
 import { bareDealName } from '../app/commands/deals';
 import type { AnswerOffer } from '../ports';
 
-type Verdict = NonNullable<ReturnType<typeof suggestionVerdict>>;
+type Verdict = NonNullable<SuggestionCard['verdict']>;
 
 /** What putting an answer in as a question's response needs to know. */
 type UseOptions = {
@@ -62,11 +62,11 @@ function useUseAsResponse({ store, scope, answer, from, closeUseCard, closeList 
 
 /**
  * An answer in a conversation. `asked`: what was asked, which a document opened from the answer is searched for, and
- * which an "Add as question" card starts from. `suggest`: an open question this answer may address, named in a card
- * under it for a person to check (or ask the model about) and use, or not.
+ * which an "Add as question" card starts from. `suggest` supplies the cards for this answer.
  */
-export function Answer({ scope, message: answer, asked, onOpen, suggest }: {
-  scope: Scope; message: Message; asked: string; onOpen: (s: Source, ask?: string) => void; suggest?: string[];
+export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: {
+  scope: Scope; message: Message; asked: string; onOpen: (s: Source, ask?: string) => void;
+  suggest?: readonly SuggestionCard[];
 }) {
   const store = useStore();
   const state = useAppState();
@@ -83,7 +83,6 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest }: {
     setCard(null);
     focusBack();
   };
-  const suggested = suggestedQuestions(state, dealIdOf(scope), suggest);
   const plain = withoutFindingLinks(answer.text);
   // An answer is cited the way a finding is: [n] after a sentence points at the nth source. Without markers the whole
   // answer rests on all its sources. Text that leaves as a response or a question goes without the markers.
@@ -120,9 +119,9 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest }: {
       {answer.offer && <OfferButton offer={answer.offer} openCard={(button) => openCard(button, 'offer')} />}
       {card === 'use' && deal && <UsePicker id={answer.id} deal={deal}
         onPick={(questionId) => use.askUse(questionId, true)} onClose={closeCard} />}
-      {deal && suggested.map((question) => <SuggestedQuestion key={question.id} question={question}
+      {suggest.map(({ question, verdict }) => <SuggestedQuestion key={question.id} question={question}
         conversation={conversation} answer={answer} askUse={use.askUse}
-        verdict={suggestionVerdict(state, conversation, answer.id, question.id)} />)}
+        verdict={verdict} />)}
       {replacing && <ReplacePrompt question={replacing} onReplace={replaceIt} onKeep={closeReplace} />}
       {card === 'q' && deal && <QuestionCard scope={scope} answerId={answer.id}
         initial={questionFromAnswer(scope, answer, asked)} onDone={closeCard} />}

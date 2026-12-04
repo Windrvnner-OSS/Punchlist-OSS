@@ -19,6 +19,9 @@ export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS,
 export const answerText = (message: Message) =>
   withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
 
+/** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
+export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));
+
 /** The exchanges in thread order, including a final question whose answer has yet to appear. */
 export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {
   const pairs: [Message, Message | undefined][] = [];

@@ -7,7 +7,7 @@ import { settled } from './settled';
 import type { Message } from './state';
 import type { Store } from './store';
 import { proposeQuestion } from './suggestedQuestion';
-import { answerText, carriedThread } from './threads';
+import { answeredTexts, carriedThread } from './threads';
 
 export async function answer(
   store: Store, scope: Scope, messageId: string, text: string, prior: Message[],
@@ -50,9 +50,6 @@ async function proposeFor(store: Store, scope: Scope, messageId: string) {
   const answer = list.find((message) => message.id === messageId && message.state === 'done');
   if (answer) await proposeQuestion(store, key, scope.dealId, answer, answeredTexts(list));
 }
-
-/** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
-export const answeredTexts = (list: Message[]) => new Set(list.map((m) => answerText(m)));
 
 type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;
 

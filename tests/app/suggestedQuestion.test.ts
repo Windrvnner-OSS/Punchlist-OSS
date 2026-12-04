@@ -6,7 +6,7 @@ import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
 import { answerPickerTags, ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
-import { suggestedInPane, suggestedQuestions } from '../../src/app/suggestedQuestion';
+import { suggestedCards, suggestedInPane } from '../../src/app/suggestedQuestion';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
@@ -330,19 +330,24 @@ it('an id named twice is kept once', async () => {
   ]);
 });
 
-it('shows existing suggested questions in suggestion order', async () => {
-  const env = await fixture(async () => ok([]));
-  const insurance = env.byText(INSURANCE);
-  const operating = env.byText(OPERATING);
-  const ids = [operating.id, 'q_missing', insurance.id];
-  expect(suggestedQuestions(env.store.get(), env.dealId, ids)).toEqual([operating, insurance]);
+it('supplies resolved cards in the order the model proposed them', async () => {
+  const env = await fixture(async ({ questions }) =>
+    ok([...named(questions, INSURANCE), ...named(questions, OPERATING)]));
+  await ask(env.store, env.scope, 'What do we need to confirm?');
+  const [answer] = env.answers();
+  const { cards } = suggestedCards(env.store.get(), convKey(env.scope));
+  expect(cards.get(answer.id)?.map(({ question }) => question)).toEqual([
+    env.byText(INSURANCE), env.byText(OPERATING),
+  ]);
 });
 
-it('shows no suggested cards when the conversation has no deal available', async () => {
-  const env = await fixture(async () => ok([]));
-  const ids = [env.byText(OPERATING).id];
-  expect(suggestedQuestions(env.store.get(), 'd_missing', ids)).toEqual([]);
-  expect(suggestedQuestions(env.store.get(), undefined, ids)).toEqual([]);
+it('supplies no cards when the conversation has no deal available', async () => {
+  const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)));
+  await ask(env.store, env.scope, 'What is the operating assumption?');
+  const state = env.store.get();
+  const withoutDeal = { ...state, deals: {} };
+  expect(suggestedCards(withoutDeal, convKey(env.scope)).cards.size).toBe(0);
+  expect(suggestedCards(state, 'all').cards.size).toBe(0);
 });
 
 it('offers question-picker tags in status and response order', async () => {

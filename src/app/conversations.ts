@@ -6,22 +6,23 @@
  */
 import type { Store } from './store';
 import type { WindowCatalog } from './windowCatalog';
-import { answer, answeredTexts } from './conversationAnswer';
+import { answer } from './conversationAnswer';
 import { answerText, withoutFindingLinks } from './threads';
 import { conversationIntakePending, queueConversation } from './conversationIntake';
-import { convKey, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
+import { convKey, filesDealOf, scopeHash, scopeOfKey, scopeValid, type Scope } from './conversationScope';
 
 export { stopAnswer } from './chatResearch';
 export { answerText, withoutFindingLinks } from './threads';
 export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
-export { convKey, dealIdOf, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
+export { convKey, dealIdOf, filesDealOf, scopeHash, scopeOfKey, scopeValid, type Scope } from './conversationScope';
+export { suggestions } from './suggestedQuestion';
 import { readPage } from './actions/readCitedPage';
 import { dealQuestions, type State, type Message } from './state';
 import { docKey, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
-import { keptSuggestionVerdict, suggestedFor, verdictKey } from './suggestedQuestion';
+import { keptSuggestionVerdict, verdictKey } from './suggestedQuestion';
 import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
@@ -31,15 +32,6 @@ import {
   takeFromBox,
 } from './refusedCommands';
 
-/** The scope a stored conversation is about, from its key; null for a key this version does not know. */
-export function scopeOfKey(key: string): Scope | null {
-  if (key === 'all') return { kind: 'all' };
-  let m = /^all:(c[0-9a-z]{4,24})$/.exec(key); if (m) return { kind: 'all', conv: m[1] };
-  m = /^deal:(d_[0-9A-Z]{26})(?::(c[0-9a-z]{4,24}))?$/.exec(key); if (m) return m[2] ? { kind: 'deal', dealId: m[1], conv: m[2] } : { kind: 'deal', dealId: m[1] };
-  m = /^f:(d_[0-9A-Z]{26}):(f_[0-9A-Z]{26})$/.exec(key); if (m) return { kind: 'finding', dealId: m[1], findingId: m[2] };
-  m = /^q:(d_[0-9A-Z]{26}):(q_[0-9A-Z]{26})$/.exec(key); if (m) return { kind: 'question', dealId: m[1], questionId: m[2] };
-  return null;
-}
 /** A new conversation's id. */
 export const newConv = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
@@ -271,13 +263,6 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
   store.setThread(key, list.map((m) => (m.id === messageId ? { ...m, state: 'pending' as const } : m)));
   const question = list[i - 1];
   await store.track(answer(store, scope, messageId, question.text, list.slice(0, i - 1), question.attached ?? []));
-}
-
-/** The open question each answer may address, on a deal's or a finding's conversation (a question's is its own). */
-export function suggestions(s: State, scope: Scope): Map<string, string[]> {
-  if (scope.kind !== 'deal' && scope.kind !== 'finding') return new Map();
-  const key = convKey(scope);
-  return suggestedFor(s, key, scope.dealId, answeredTexts(s.threads[key] ?? []));
 }
 
 /** A brief paragraph in order: its plain text as strings, and each finding link as its match. */
