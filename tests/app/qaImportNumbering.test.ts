@@ -252,12 +252,15 @@ it('keeps a row naming no sender on its own question when a later row from a sen
 it('keeps each twin with its number in a deal of 2,000 questions', async () => {
   const made = make();
   const dealId = await largeDeal(made);
-  const rows = [lenderRow(1, 'First'), lenderRow(2, 'Second')];
+  const rows = [lenderRow(QUESTIONS + 1, 'First'), lenderRow(QUESTIONS + 2, 'Second')];
   resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  const twinsOf = () => dealQuestions(made.store.get(), dealId).filter(({ askedBy }) => askedBy === 'Lender')
+    .map(({ n, response }) => [n, response]);
+  const before = twinsOf();
+  expect(before).toEqual([[QUESTIONS + 1, 'First'], [QUESTIONS + 2, 'Second']]);
   const [first] = dealQuestions(made.store.get(), dealId).filter(({ askedBy }) => askedBy === 'Lender');
   resultValue(await made.store.dispatch(DeleteQuestion, { dealId, questionId: first.id }));
   resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows: [...rows].reverse() }));
-  const twins = dealQuestions(made.store.get(), dealId).filter(({ askedBy }) => askedBy === 'Lender');
-  expect(twins.map(({ response }) => response).sort()).toEqual(['First', 'Second']);
+  expect(twinsOf()).toEqual(before);
   expect(dealQuestions(made.store.get(), dealId)).toHaveLength(QUESTIONS + 2);
 });

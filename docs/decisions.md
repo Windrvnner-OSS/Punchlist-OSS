@@ -113,7 +113,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
 - New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
 - A row's number is preferred, as in an XLOOKUP, and rows the number does not settle match in file order. A lender
-  file's own numbers can differ from the log's, so a row with a number is the question that holds it (#1770).
+  file's own numbers can differ from the log's, so a row with a number matches the question of the same words and sender that holds it (#1770).
 - A question number is read one way, by the import and by Update Q&A Log: digits with an optional prefix and a closing
   dot or parenthesis, such as 4, Q4, #004, A-4 and 4. (#1770).
 - A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full
