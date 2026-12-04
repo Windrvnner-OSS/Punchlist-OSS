@@ -8,7 +8,7 @@ function doc(docId: string, rel: string): DocRecord {
   return { docId, name: rel.split('/').pop()!, folder: ROOM, rel, hash: docId, size: 1, pages: 1 };
 }
 
-it('ranks indexed page matches and expands short names on a cold read', async () => {
+it('ranks indexed page matches and expands short names on the first read', async () => {
   const { ai, add, docs, service } = rankingKit();
   const models = vi.spyOn(service, 'models');
   const complete = vi.spyOn(service, 'complete');
@@ -73,4 +73,14 @@ it('reports a ranking failure and allows the next read to succeed', async () => 
   expect(await ai.rankDocuments!(DEAL, 'covenant')).toEqual(ok([
     { docId: 'hit', name: 'Exhibit A.pdf', folder: 'VDR', rank: 1 },
   ]));
+});
+
+it('finds a document the index has not read yet by its name, and not by its text', async () => {
+  const { ai, add } = rankingKit();
+  add(doc('named', 'Covenant Schedule.pdf'), null);
+  add(doc('textual', 'Exhibit E.pdf'), ['covenant']);
+  add(doc('unread', 'Exhibit F.pdf'), null);
+
+  const ranked = resultValue(await ai.rankDocuments!(DEAL, 'covenant'));
+  expect(ranked.map(({ docId }) => docId)).toEqual(['named', 'textual']);
 });

@@ -24,10 +24,12 @@ export function rankingKit() {
   const keeper = new StoreKeeper(service, new Mem());
   const ai = nodeAi({ service, keeper, repo: memRepo(), docs });
 
-  function add(record: DocRecord, pages: string[], dealId = RANKING_DEAL) {
+  function add(record: DocRecord, pages: string[] | null, dealId = RANKING_DEAL) {
     const room = rooms.get(dealId) ?? [];
     room.push(record);
     rooms.set(dealId, room);
+    // pages null: a document the index has not read yet
+    if (!pages) return;
     index.add(dealId, record.docId, countPages(pages));
     assert(index.has(dealId, record.docId), `Missing indexed document ${record.docId}`);
   }

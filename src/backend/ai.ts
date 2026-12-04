@@ -1452,6 +1452,17 @@ export function nodeAi(o: AiOptions) {
     });
     return interleave(per);
   }
+  /** the keyword ranking before chat batching, as rows for a caller outside the chat: id, name, folder, position */
+  async function rankedDocuments(dealId: string, query: string): Promise<RankedDocument[]> {
+    const ranked = await searchRanking([dealId], query);
+    let attachedRoom: string | undefined;
+    return ranked.map(({ rec }, index) => ({
+      docId: rec.docId,
+      name: rec.name,
+      folder: shownFolder(rec, rec.folder === ATTACHED ? (attachedRoom ??= o.docs.attachedRoom(dealId)) : ''),
+      rank: index + 1,
+    }));
+  }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
@@ -2515,18 +2526,10 @@ export function nodeAi(o: AiOptions) {
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: AiService = {
-    async rankDocuments(dealId: string, query: string): Promise<Result<RankedDocument[]>> {
-      return attempt('The ranked documents could not be read', async () => {
-        const ranked = await searchRanking([dealId], query);
-        let attachedRoom: string | undefined;
-        return ranked.map(({ rec }, index) => ({
-          docId: rec.docId,
-          name: rec.name,
-          folder: shownFolder(rec, rec.folder === ATTACHED ? (attachedRoom ??= o.docs.attachedRoom(dealId)) : ''),
-          rank: index + 1,
-        }));
-      });
-    },
+    rankDocuments: (dealId, query) => attempt(
+      'The ranked documents could not be read',
+      () => rankedDocuments(dealId, query),
+    ),
     async answer(i) {
       const deals = i.dealId ? [i.dealId] : [...(i.dealIds ?? await dealIds())]; const must: Record<string, string[]> = {}; let about = '';
       // on Home, the person's own attached files are searched beside their deals, and what goes with this message is read from the first turn
