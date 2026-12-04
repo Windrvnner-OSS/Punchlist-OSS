@@ -4,6 +4,7 @@
  * an import made on two PCs is one import, and a Recently deleted entry gives way where it should. Nothing here picks a
  * winner between two versions that say different things: those stay a choice for a person.
  */
+import { matchKey } from '../domain/names';
 import { sameContent } from '../domain/versions';
 import { key } from '../domain/checklist';
 import type { RecordKind } from '../domain/model';
@@ -27,28 +28,37 @@ export function standingParents(graph: VersionGraph, version: Ver): Ver[] {
 }
 
 /**
- * Two imported questions that are the same question: the same but for their numbers, and for case and a final period in
- * the wording and party, as the id reads them. The same list saved a little differently is still the same
- * questions.
+ * Compare imported questions without their numbers. Wording uses the existing import ID key.
+ * Party and workstream spelling use the name key (#262).
  */
 function sameImported(a: unknown, b: unknown): boolean {
   return sameContent(asImportReadsIt(a), asImportReadsIt(b));
 }
 
-/** what an import's id is made from, so two PCs' imports of the same row read the same */
+/** The comparable form of an import, so two PCs can recognize the same row. */
 function asImportReadsIt(data: unknown): unknown {
   if (!data || typeof data !== 'object') return data;
-  const question = data as { text?: unknown; askedBy?: unknown; body?: unknown; onLists?: unknown };
+  const question = data as {
+    text?: unknown;
+    askedBy?: unknown;
+    workstream?: unknown;
+    respondedBy?: unknown;
+    body?: unknown;
+    onLists?: unknown;
+  };
   return {
     ...data,
     n: undefined,
     text: words(question.text),
-    askedBy: words(question.askedBy),
+    askedBy: name(question.askedBy),
+    workstream: name(question.workstream),
+    respondedBy: name(question.respondedBy),
     ...(Array.isArray(question.body) ? { body: question.body.map(words) } : {}),
     ...(question.onLists ? { onLists: marksAsImportReadsThem(question.onLists) } : {}),
   };
 }
 
+const name = (value: unknown) => (typeof value === 'string' ? matchKey(value) : value);
 const words = (value: unknown) => (typeof value === 'string' ? key(value) : value);
 
 /**

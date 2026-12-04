@@ -75,6 +75,47 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(2000); expect(clashes(p)).toBe(0); expect(new Set(qs(p, dealId).map((q) => q.n)).size).toBe(2000); }
   }, 120_000);
 
+  it('coalesces independent imports with 150 variants in each name field', async () => {
+    const { A, B, dealId } = await twoPCs();
+    const file = rows(2000).map((row, index) => {
+      if (index >= 450) return row;
+      return {
+        ...row,
+        askedBy: `Muller ${index}`,
+        workstream: `Legal ${index}`,
+        respondedBy: `Target ${index}`,
+        // Isolate the responder field from the author on response provenance.
+        response: index >= 300 ? '' : row.response,
+      };
+    });
+    const variants = file.map((row, index) => {
+      if (index < 150) return { ...row, askedBy: row.askedBy.replace('Muller', 'MÜLLER') };
+      if (index < 300) return { ...row, workstream: row.workstream.replace('Legal', 'LÉGAL') };
+      if (index < 450) return { ...row, respondedBy: row.respondedBy.replace('Target', 'TÁRGET') };
+      return row;
+    });
+    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: variants });
+    await syncAll(A, B);
+    for (const peer of [A, B]) {
+      expect([qs(peer, dealId).length, clashes(peer)]).toEqual([2000, 0]);
+    }
+  }, 120_000);
+
+  it('keeps distinct import IDs for inner spaces and a final period', async () => {
+    const { A, B, dealId } = await twoPCs();
+    const file = rows(2);
+    const original = [{ ...file[0], askedBy: 'Lender  A' }, { ...file[1], askedBy: 'Acme.' }];
+    const variants = [{ ...file[0], askedBy: 'Lender A' }, { ...file[1], askedBy: 'Acme' }];
+    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: original });
+    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: variants });
+    await syncAll(A, B);
+    for (const peer of [A, B]) {
+      expect(qs(peer, dealId).map((row) => row.askedBy).sort()).toEqual(['Acme', 'Acme.', 'Lender  A', 'Lender A']);
+      expect(clashes(peer)).toBe(0);
+    }
+  });
+
   it('an edit and a renumbering made on one PC after its import stand, with no second version, when the other PC imports the same list', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(2000); file[9] = { ...file[9], n: 9 };     // two rows numbered 9, so one is renumbered
     await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
