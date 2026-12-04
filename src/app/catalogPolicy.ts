@@ -74,6 +74,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
     'ListDocuments', 'GetDocument',
   ]),
+  ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion']),
   ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals']),
 ];
 const policy = new Map(catalogPolicy);

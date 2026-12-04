@@ -1,6 +1,7 @@
 // @vitest-environment node
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -103,13 +104,18 @@ describe('an answer check', () => {
     const dealId = await largeDeal(made);
     const question = Object.values(made.store.get().questions).find((q) => q.dealId === dealId)!;
     const reply = { id: 'm1', role: 'ai' as const, text: 'Section 4 covers it.', state: 'done' as const, at: '' };
+    const conversation = convKey({ kind: 'deal', dealId });
+    made.store.setThread(conversation, [reply]);
     const key = `${reply.id}|${question.id}`;
     const addresses = rejecting(made.store.services.ai, 'addresses');
-    await askVerdict(made.store, dealId, question.id, reply);
+    await askVerdict(made.store, windowCatalog(made.store), conversation, question.id, reply.id);
     expect(made.store.get().ui.verdicts[key]).toBe('failed');
     addresses.restore();
-    await askVerdict(made.store, dealId, question.id, reply);
-    expect(made.store.get().ui.verdicts[key]).toMatchObject({ verdict: expect.any(String) });
+    await askVerdict(made.store, windowCatalog(made.store), conversation, question.id, reply.id);
+    expect(made.store.get().ui.verdicts[key]).toBeUndefined();
+    expect(made.store.get().suggested[conversation]).toEqual([expect.objectContaining({
+      question: question.id, verdict: { verdict: expect.any(String), why: expect.any(String) },
+    })]);
   });
 });
 

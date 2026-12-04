@@ -11,10 +11,11 @@ import { Brief, Cited } from './findings';
 import { ResearchView } from './research';
 import { closeOnEscape, focusOnce, focusOnceInPlace } from './focus';
 import {
-  answerPickerTags, answerQuestionChoices, answerText, askVerdict, dealIdOf, questionFromAnswer, responseToReplace,
+  answerPickerTags, answerQuestionChoices, answerText, askVerdict, convKey, dealIdOf, questionFromAnswer,
+  responseToReplace,
   useAnswer, withoutFindingLinks, type Scope,
 } from '../app/conversations';
-import { suggestedQuestions } from '../app/suggestedQuestion';
+import { suggestedQuestions, suggestionVerdict } from '../app/suggestedQuestion';
 import { restsOnAllSources } from '../domain/cite';
 import { DEAL_PAGES, type Message, type State } from '../app/state';
 import type { Deal, Question, Source } from '../domain/model';
@@ -23,7 +24,7 @@ import { runOffer } from '../app/answerOffer';
 import { bareDealName } from '../app/commands/deals';
 import type { AnswerOffer } from '../ports';
 
-type Verdict = State['ui']['verdicts'][string];
+type Verdict = NonNullable<ReturnType<typeof suggestionVerdict>>;
 
 /** What putting an answer in as a question's response needs to know. */
 type UseOptions = {
@@ -109,6 +110,7 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest }: {
   };
   const openFromAnswer = (src: Source) => onOpen(src, asked);
   const replacing = use.replace ? state.questions[use.replace.questionId] : undefined;
+  const conversation = convKey(scope);
   return (
     <div class="ai">
       {answer.research && <ResearchView research={answer.research} sources={answer.sources} dealId={dealIdOf(scope)}
@@ -118,8 +120,9 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest }: {
       {answer.offer && <OfferButton offer={answer.offer} openCard={(button) => openCard(button, 'offer')} />}
       {card === 'use' && deal && <UsePicker id={answer.id} deal={deal}
         onPick={(questionId) => use.askUse(questionId, true)} onClose={closeCard} />}
-      {deal && suggested.map((question) => <SuggestedQuestion key={question.id} question={question} dealId={deal.id}
-        answer={answer} verdict={state.ui.verdicts[`${answer.id}|${question.id}`]} askUse={use.askUse} />)}
+      {deal && suggested.map((question) => <SuggestedQuestion key={question.id} question={question}
+        conversation={conversation} answer={answer} askUse={use.askUse}
+        verdict={suggestionVerdict(state, conversation, answer.id, question.id)} />)}
       {replacing && <ReplacePrompt question={replacing} onReplace={replaceIt} onKeep={closeReplace} />}
       {card === 'q' && deal && <QuestionCard scope={scope} answerId={answer.id}
         initial={questionFromAnswer(scope, answer, asked)} onDone={closeCard} />}
@@ -224,8 +227,8 @@ function checkLabel(verdict: Verdict | undefined) {
  * put away. The buttons sit together at the bottom right.
  * `verdict`: the result of Check, when a person pressed it.
  */
-function SuggestedQuestion({ question, dealId, answer, verdict, askUse }: {
-  question: Question; dealId: string; answer: Message; verdict: Verdict | undefined;
+function SuggestedQuestion({ question, conversation, answer, verdict, askUse }: {
+  question: Question; conversation: string; answer: Message; verdict: Verdict | undefined;
   askUse: (questionId: string) => void;
 }) {
   const store = useStore();
@@ -233,7 +236,7 @@ function SuggestedQuestion({ question, dealId, answer, verdict, askUse }: {
   // the suggested question is open in the side pane, for this answer
   const beside = state.ui.side?.kind === 'question' && state.ui.side.answer === answer.id;
   const check = () => {
-    if (verdict !== 'asking') void askVerdict(store, dealId, question.id, answer);
+    if (verdict !== 'asking') void askVerdict(store, windowCatalog(store), conversation, question.id, answer.id);
   };
   const dismiss = async () => {
     const side = store.get().ui.side;

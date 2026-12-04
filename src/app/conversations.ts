@@ -4,8 +4,8 @@
  * message it was requested for, so navigating, retrying or deleting mid-flight
  * cannot misplace it.
  */
-import { CheckAnswer } from './actions/checkAnswer';
 import type { Store } from './store';
+import type { WindowCatalog } from './windowCatalog';
 import { answer, answeredTexts } from './conversationAnswer';
 import { answerText, withoutFindingLinks } from './threads';
 import { conversationIntakePending, queueConversation } from './conversationIntake';
@@ -15,14 +15,13 @@ export { stopAnswer } from './chatResearch';
 export { answerText, withoutFindingLinks } from './threads';
 export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
 export { convKey, dealIdOf, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
-import { settled } from './settled';
 import { readPage } from './actions/readCitedPage';
 import { dealQuestions, type State, type Message } from './state';
 import { docKey, type Question, type Source } from '../domain/model';
 import { CreateQuestion, UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
-import { suggestedFor } from './suggestedQuestion';
+import { keptSuggestionVerdict, suggestedFor, verdictKey } from './suggestedQuestion';
 import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
 import { chipsSendable, dealCopied, filesSendable } from './attachments';
@@ -343,18 +342,28 @@ export function answerQuestionChoices(state: State, dealId: string, typed: strin
   return { rows: findQuestions(typed, within), hasQuestions: within.length > 0, openCount: open.length };
 }
 
-/**
- * A person asks the model whether an answer addresses the open question suggested under it. The verdict
- * is kept for this session, for the card to show; nothing else changes. Without the port's `addresses` there is no asking.
- */
-export async function askVerdict(store: Store, dealId: string, questionId: string, m: Message) {
-  const ai = store.services.ai; const q = store.get().questions[questionId]; const key = `${m.id}|${questionId}`;
-  if (!ai.addresses || !q || store.get().ui.verdicts[key] === 'asking') return;
-  const set = (v: State['ui']['verdicts'][string]) => store.ui((ui) => ({ verdicts: { ...ui.verdicts, [key]: v } }));
-  set('asking');
-  const asked = { dealId, question: q.text, answer: answerText(m) };
-  const r = await settled(() => CheckAnswer.run(store, asked));
-  set(r.ok ? r.value : 'failed');
+/** Check the saved answer through the catalog and show its progress on the card. */
+export async function askVerdict(
+  store: Store, catalog: WindowCatalog, conversation: string, questionId: string, answerId: string,
+) {
+  const state = store.get();
+  const key = verdictKey(answerId, questionId);
+  if (!state.questions[questionId] || state.ui.verdicts[key] === 'asking') return;
+  const before = keptSuggestionVerdict(state, conversation, answerId, questionId);
+  store.ui((ui) => ({ verdicts: { ...ui.verdicts, [key]: 'asking' } }));
+  const result = await catalog.dispatch({
+    name: 'CheckSuggestion', input: { conversation, answerId, questionId },
+  });
+  const current = store.get();
+  if (current.user?.name !== state.user?.name) return;
+  // A refused write retains the model's verdict for the save notice's Retry.
+  const after = keptSuggestionVerdict(current, conversation, answerId, questionId);
+  store.ui((ui) => {
+    const verdicts = { ...ui.verdicts };
+    if (!result.ok && before === after) verdicts[key] = 'failed';
+    else delete verdicts[key];
+    return { verdicts };
+  });
 }
 
 /**

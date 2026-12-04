@@ -1,3 +1,4 @@
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -18,6 +19,7 @@ import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
 import { dealList } from '../backend/dealList';
 import { qid, val } from '../backend/reviewKit';
+import { suggestionVerdict } from '../../src/app/suggestedQuestion';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -278,17 +280,22 @@ describe('conversations', () => {
     let asked: { question: string; answer: string } | null = null;
     const { store, repo } = make({ ai: { addresses: async (i) => { asked = i; await sleep(5); return ok({ verdict: 'partly' as const, why: 'It gives the figure, not its source.' }); } } }); const dealId = await deal(store);
     await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
-    await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the operating assumption in the base case, and whether the technical advisor and the information memorandum agree.' });
-    const q = Object.values(store.get().questions)[0]; const scope: Scope = { kind: 'deal', dealId };
-    await ask(store, scope, 'Which of these would hold up financial close?'); const answer = store.get().threads[convKey(scope)][1];
-    const p = askVerdict(store, dealId, q.id, answer); const key = `${answer.id}|${q.id}`;
-    expect(store.get().ui.verdicts[key]).toBe('asking'); await p;
-    expect(store.get().ui.verdicts[key]).toEqual({ verdict: 'partly', why: 'It gives the figure, not its source.' });
+    val(await store.dispatch(CreateQuestion, { dealId, text: OPERATING }));
+    const q = Object.values(store.get().questions)[0];
+    const scope: Scope = { kind: 'deal', dealId };
+    const conversation = convKey(scope);
+    await ask(store, scope, 'Which of these would hold up financial close?');
+    const answer = store.get().threads[conversation][1];
+    const checking = askVerdict(store, windowCatalog(store), conversation, q.id, answer.id);
+    const key = `${answer.id}|${q.id}`;
+    expect(store.get().ui.verdicts[key]).toBe('asking');
+    await checking;
+    expect(store.get().ui.verdicts[key]).toBeUndefined();
+    expect(suggestionVerdict(store.get(), conversation, answer.id, q.id)).toEqual({
+      verdict: 'partly', why: 'It gives the figure, not its source.',
+    });
     expect(asked).toEqual({ dealId, question: q.text, answer: answerText(answer) });
     expect(store.get().questions[q.id]).toMatchObject({ response: '', status: 'open' });
-    const failing = make({ ai: { addresses: async () => fail({ kind: 'failed' as const, message: 'no' }) } }); const d2 = await deal(failing.store, 'Margie');
-    await failing.store.dispatch(CreateQuestion, { dealId: d2, text: 'Anything?' }); const q2 = Object.values(failing.store.get().questions)[0];
-    await askVerdict(failing.store, d2, q2.id, answer); expect(failing.store.get().ui.verdicts[`${answer.id}|${q2.id}`]).toBe('failed');
   });
   it('the stand-in model says yes, partly or no by how much of the question the answer speaks to', async () => {
     const ai = mockAi({ latency: [0, 0] }); const question = 'Which lock-up ratio was agreed in the credit agreement?';

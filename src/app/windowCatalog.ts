@@ -15,6 +15,7 @@ type Session = ReturnType<typeof createCatalogSession>;
 type WindowRequest =
   | LifecycleRequest
   | PreferenceRequest
+  | { name: 'CheckSuggestion'; input: { conversation: string; answerId: string; questionId: string } }
   | { name: 'SignInFromNotice'; input: Record<string, never> }
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }

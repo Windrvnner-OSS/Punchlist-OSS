@@ -2278,6 +2278,7 @@ export class Store {
     if (changedPerson) this.conversationThreads.clearRetries();
     this.set({
       ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
+      ui: changedPerson ? { ...this.state.ui, verdicts: {} } : this.state.ui,
     });
     if (changedPerson) this.conversationThreads.startRestore();
   }

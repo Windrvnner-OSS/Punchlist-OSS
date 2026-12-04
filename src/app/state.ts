@@ -142,8 +142,8 @@ export interface UiState extends HostActivity {
   /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
    * question is opened from a suggestion under an answer, the message `answer` in this conversation */
   side: null | { kind: 'finding'; id: FindingId } | { kind: 'question'; id: QuestionId; answer: string };
-  /** what the model said, when a person asked, about whether an answer addresses the question suggested under it, as `answer message id|question id`; for this session only */
-  verdicts: Record<string, 'asking' | 'failed' | { verdict: 'yes' | 'partly' | 'no'; why: string }>;
+  /** In-progress or failed checks for this session, keyed by `answer message id|question id`. */
+  verdicts: Partial<Record<string, 'asking' | 'failed'>>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;

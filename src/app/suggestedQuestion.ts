@@ -38,8 +38,26 @@ export async function proposeQuestion(
 }
 
 function stillAnswered(state: State, key: string, answerId: string, text: string) {
-  const current = state.threads[key]?.find((message) => message.id === answerId);
-  return current?.state === 'done' && answerText(current) === text;
+  const current = finishedAnswer(state, key, answerId);
+  return !!current && answerText(current) === text;
+}
+
+export function finishedAnswer(state: State, key: string, answerId: string) {
+  return state.threads[key]?.find((message) =>
+    message.id === answerId && message.role === 'ai' && message.state === 'done');
+}
+
+export const verdictKey = (answerId: string, questionId: string) => `${answerId}|${questionId}`;
+
+export function keptSuggestionVerdict(state: State, key: string, answerId: string, questionId: string) {
+  const entry = state.suggested[key]?.find((entry) => entry.answer === answerId && entry.question === questionId);
+  if (entry?.text === state.questions[questionId]?.text) return entry?.verdict;
+}
+
+/** The card shows its current check or its kept verdict for this wording. */
+export function suggestionVerdict(state: State, key: string, answerId: string, questionId: string) {
+  return state.ui.verdicts[verdictKey(answerId, questionId)]
+    ?? keptSuggestionVerdict(state, key, answerId, questionId);
 }
 
 /**

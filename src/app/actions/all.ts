@@ -1,6 +1,7 @@
 /** Every action in the catalog. */
 import { Ask } from './ask';
 import { CheckAnswer } from './checkAnswer';
+import { CheckSuggestion } from './checkSuggestion';
 import { CheckEverything } from './checkEverything';
 import { ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport } from './checklistImport';
 import { ReadChecklistImport } from './checklistRead';
@@ -30,7 +31,7 @@ import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  CheckSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
   ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
