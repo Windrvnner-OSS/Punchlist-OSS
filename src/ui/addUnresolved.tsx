@@ -32,20 +32,28 @@ type UnresolvedRowsProps = {
 };
 const label = (point: Unresolved) => `${point.kind === 'finding' ? 'Finding' : 'Gap'} · ${point.what}`;
 
+/** Keep showing the saved choice until the window catalog accepts the requested change. */
+function requestedCheck(input: HTMLInputElement, kept: boolean) {
+  const requested = input.checked;
+  input.checked = kept;
+  return requested;
+}
+
 function UnresolvedRows({ preview, draftPoints, linkedPoints, checkPoint, checkLink }: UnresolvedRowsProps) {
   return <>
     {preview.points.length > 0 && <div
       class="lgrp">New Questions <span>{preview.points.length.toLocaleString('en-US')}</span></div>}
     {preview.points.map((point) => <label class="lrow" key={point.key}>
       <input type="checkbox" checked={draftPoints.has(point.key)}
-        onChange={(event) => checkPoint(point.key, event.currentTarget.checked)} />
+        onChange={(event) => checkPoint(point.key, requestedCheck(event.currentTarget, draftPoints.has(point.key)))} />
       <span class="lq">{point.text}<span class="lfor" title={label(point)}>{label(point)}</span></span>
     </label>)}
     {preview.links.length > 0 && <><div
       class="lgrp">Already Asked? <span>{preview.links.length.toLocaleString('en-US')}</span></div>
       {preview.links.map((link) => <label class="lrow" key={link.q.id}>
         <input type="checkbox" checked={linkedPoints.has(link.point.key)}
-          onChange={(event) => checkLink(link, event.currentTarget.checked)} />
+          onChange={(event) => checkLink(link, requestedCheck(event.currentTarget, linkedPoints.has(link.point.key)))}
+        />
         <span class="lq"><b>Q{link.q.n}</b>{link.q.text}
           <span class="lfor" title={`Link to ${label(link.point)}`}>Link to {label(link.point)}</span>
         </span>
@@ -122,20 +130,20 @@ function usePreparedUnresolved(
 /** What is unchecked and what is linked, kept per deal so a stray click outside loses none of it. */
 function useUnresolvedChoices(store: ReturnType<typeof useStore>, dealId: string) {
   const [choices, setChoices] = useState(() => unresolvedChoices(dealId));
-  const keep = (next: typeof choices) => {
-    void windowCatalog(store).dispatch({
+  const keep = async (next: typeof choices) => {
+    const result = await windowCatalog(store).dispatch({
       name: 'KeepUnresolvedChoices', input: { dealId, ...serializeUnresolvedChoices(next) },
     });
-    setChoices(next);
+    if (result.ok) setChoices(next);
   };
   const syncChoices = (preview: UnresolvedPreview) => {
-    keep(pruneUnresolvedChoices(preview, unresolvedChoices(dealId)));
+    void keep(pruneUnresolvedChoices(preview, unresolvedChoices(dealId)));
   };
   const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
-    keep(chooseUnresolvedLink(choices, link, on));
+    void keep(chooseUnresolvedLink(choices, link, on));
   };
   const checkPoint = (key: string, on: boolean) => {
-    keep(chooseUnresolvedDraft(choices, key, on));
+    void keep(chooseUnresolvedDraft(choices, key, on));
   };
   return { choices, syncChoices, checkLink, checkPoint };
 }

@@ -37,7 +37,8 @@ export async function dispatchComposerSend(
     return live() && !!actor && state.user?.name === actor && !store.readOnly()
       && scopeValid(state, scope) === true && !(destination && dealCopied(store, destination));
   };
-  if (!current() || !ownsLaunchSlot(scope, launchSlot)) return unavailable();
+  if (!current()) return noChange();
+  if (!ownsLaunchSlot(scope, launchSlot)) return unavailable();
   const active = sending.get(store) ?? new Set<string>();
   sending.set(store, active);
   if (!composerText(key).trim() || active.has(key) || conversationIntakePending(store, key)) return noChange();

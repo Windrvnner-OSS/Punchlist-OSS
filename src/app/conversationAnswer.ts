@@ -16,8 +16,9 @@ export async function answer(
   attachments: { doc: string; docId: string }[],
 ) {
   const key = convKey(scope);
-  const pending = store.get().threads[key]?.find((message) =>
-    message.id === messageId && message.role === 'ai' && message.state === 'pending');
+  const isPendingReply = (message: Message) =>
+    message.id === messageId && message.role === 'ai' && message.state === 'pending';
+  const pending = store.get().threads[key]?.find(isPendingReply);
   if (!pending) return;
   const run = startConversationRun(store, key, pending);
   const ai = store.services.ai;
@@ -41,10 +42,10 @@ export async function answer(
   });
   // apply only to the message this request was made for, if it is still pending
   const list = store.get().threads[key] ?? [];
-  const stillPending = run.current() && list.includes(pending);
+  const stillPending = run.current() && list.some(isPendingReply);
   run.finish();
   if (!stillPending) return;
-  store.setThread(key, list.map((message) => message === pending ? answered(store, scope, pending, r) : message));
+  store.setThread(key, list.map((message) => isPendingReply(message) ? answered(store, scope, message, r) : message));
   if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
   if (r.ok) await proposeFor(store, scope, messageId);
 }

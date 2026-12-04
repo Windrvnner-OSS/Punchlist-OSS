@@ -3,6 +3,7 @@ import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/
 import { actionParseFailure } from './action';
 import { stopDraftAll } from './actions/draftAll';
 import { draftAll } from './drafting';
+import { typedResponse } from './typedResponse';
 import { dispatchWindowUnresolved } from './windowUnresolvedChoices';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
 import type { Store } from './store';
@@ -36,8 +37,6 @@ async function confirmDraftAll(store: Store, dealId: string, live: () => boolean
   if (!showingDeal() || !store.get().ui.confirmDraftAll) return fail(rejected('Confirm Draft All first'));
   store.ui({ confirmDraftAll: false });
   const actor = store.get().user?.name;
-  // The field keeper is initialized by the window before loading its screens.
-  const { typedResponse } = await import('./fieldDrafts');
   const ownsBatch = () => live() && !!actor && store.get().user?.name === actor;
   if (!ownsBatch() || !showingDeal() || !store.get().deals[dealId]) {
     return fail(notFound('Draft All is no longer available', dealId));

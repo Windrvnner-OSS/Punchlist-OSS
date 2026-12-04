@@ -1,10 +1,10 @@
 import { fieldCheckpoints } from './draftCheckpointKeepers';
 import { flushKeptDrafts } from './keptText';
-import { differsFromResponse, isFieldDraft, type FieldDraft } from './fieldDraftValue';
-import type { Question } from '../domain/model';
+import { isFieldDraft, type FieldDraft } from './fieldDraftValue';
 import type { State } from './state';
 
 export type { FieldDraft } from './fieldDraftValue';
+export { typedResponse } from './typedResponse';
 
 export type FieldValue = { value: string; rev: number };
 export type ReadField = (state: State) => FieldValue | undefined;
@@ -30,12 +30,6 @@ export const staleKept = (value: unknown) => (isFieldDraft(value) ? { ...value, 
 export const keepsUnsaved = (keep: string) => unsavedFields.has(keep);
 export const unsavedText = (keep: string) => unsavedFields.get(keep)?.text;
 export const unsavedBase = (keep: string) => unsavedFields.get(keep)?.base;
-
-/** Text typed into a question's response box that still differs from the saved response. */
-export function typedResponse(question: Question): boolean {
-  const text = unsavedText(`${question.id}:response`);
-  return differsFromResponse(question, text);
-}
 
 /** A save may have landed after the field went away. Restore just the text the record still does not hold. */
 export function restoreFieldDraft(keep: string | undefined, value: string): FieldDraft | undefined {

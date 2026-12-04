@@ -64,7 +64,7 @@ function attachmentRoom(store: Store, target: AttachmentTarget, count: number) {
 let seq = 0;
 
 async function attachOne(
-  store: Store, target: AttachmentTarget, file: File, current: () => boolean,
+  store: Store, target: AttachmentTarget, file: File, current: (target: AttachmentTarget) => boolean,
   beforeRefusal?: (chip: Attachment) => void,
 ) {
   const id = `a${Date.now().toString(36)}${seq++}`;
@@ -72,12 +72,12 @@ async function attachOne(
   store.ui((ui) => ({ attachments: [...ui.attachments, pending] }));
   const result = await settled(async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!current()) return attachmentUnavailable();
+    if (!current(target)) return attachmentUnavailable();
     return store.services.docs.attach(target.dealId, { name: file.name, bytes });
   });
   const chip = store.get().ui.attachments.find((attachment) => attachment.id === id);
   if (!chip) return attachmentUnavailable();
-  if (!current()) {
+  if (!current(chip)) {
     removeAttachment(store, id);
     return attachmentUnavailable();
   }
@@ -94,16 +94,18 @@ async function attachOne(
 }
 
 export function startAttachments(
-  store: Store, target: AttachmentTarget, files: File[], current = () => true,
+  store: Store, target: AttachmentTarget, files: File[], current = () => true, scopeCurrent = () => true,
 ) {
   const actor = store.get().user?.name;
   const room = attachmentRoom(store, target, files.length);
+  const stillCurrent = (destination: AttachmentTarget) =>
+    current() && uploadScopeCurrent(store, target, destination, scopeCurrent);
   return files.slice(0, room).map((file) => {
     let retryTarget: AttachmentTarget = target;
     // #745: A pending chip can move to a recovered deal before its upload is refused.
-    const result = attachOne(store, target, file, current, (chip) => { retryTarget = chip; });
+    const result = attachOne(store, target, file, stillCurrent, (chip) => { retryTarget = chip; });
     return store.track(result.then((outcome) => {
-      if (!outcome.ok && outcome.error.kind === 'failed' && current()) {
+      if (!outcome.ok && outcome.error.kind === 'failed' && stillCurrent(retryTarget)) {
         offerAttachmentRetry(store, retryTarget, file, actor);
       }
     }));
@@ -223,6 +225,14 @@ export function followCopies(store: Store): () => void {
 /** Whether a deal has been kept here as a copy (deleted on another PC) while the app runs. */
 export const dealCopied = (store: Store, dealId: string) =>
   [...(copiedFrom.get(store)?.values() ?? [])].includes(dealId);
+
+function uploadScopeCurrent(
+  store: Store, target: AttachmentTarget, destination: AttachmentTarget, scopeCurrent: () => boolean,
+) {
+  if (destination.dealId === target.dealId) return scopeCurrent();
+  // #745: A chip already moved by recovery belongs to the copy, including its Retry if the upload fails.
+  return copiedFrom.get(store)?.get(destination.dealId) === target.dealId && !dealCopied(store, destination.dealId);
+}
 
 /** Of these documents of a deal, those this PC can't send now. A file attached as a copy was made is carried first. */
 export async function unsendableOf(

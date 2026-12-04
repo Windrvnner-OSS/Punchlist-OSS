@@ -21,11 +21,12 @@ export async function dispatchConversationFiles(
   const readOnly = store.readOnly();
   if (!actor || readOnly) return fail(signedOut(readOnly ?? 'Sign in to attach files'));
   const dealId = filesDealOf(state, scope);
-  if (!dealId || scopeValid(state, scope) !== true || dealCopied(store, dealId)) {
+  const scopeCurrent = () => !!dealId && scopeValid(store.get(), scope) === true && !dealCopied(store, dealId);
+  if (!dealId || !scopeCurrent()) {
     return fail(notFound('This conversation is unavailable'));
   }
   const target = { dealId, findingId: scope.kind === 'finding' ? scope.findingId : undefined, conv: convKey(scope) };
   const current = () => live() && store.get().user?.name === actor && !store.readOnly();
-  await Promise.all(startAttachments(store, target, files, current));
+  await Promise.all(startAttachments(store, target, files, current, scopeCurrent));
   return ok({ kind: 'action', data: null });
 }
