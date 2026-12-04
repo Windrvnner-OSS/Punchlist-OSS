@@ -85,6 +85,7 @@ function textOf(xml: string, textTag: string, paraTag: string, preserve = false)
 
 export interface OfficeText {
   text: string;
+  units: readonly string[];
   first: string;
   tracked: number;
   extra: string;
@@ -122,9 +123,11 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
     // Each read has the existing unzip limit, so notes do not take room away from the slide body (#1781).
     const notes = officeNotes(bytes);
     const comments = deckComments(bytes);
+    const annotations = [...comments, ...notes].map((entry) => entry.text);
     return {
+      units: [...slides, ...annotations],
       text: slides.join('\n'), first: slides[0] ?? '', tracked: 0,
-      extra: [...comments, ...notes].map((entry) => entry.text).join('\n'),
+      extra: annotations.join('\n'),
       comments: comments.length, notes: notes.length,
     };
   }
@@ -151,6 +154,7 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
     ? readAnnotation('Word comments could not be read', () => wordComments(commentsXml.toString('utf8'), textOf))
     : [];
   return {
+    units: [text, ...others, ...comments],
     text: [text, ...others].join('\n'), first: text, tracked,
     extra: comments.join('\n'), comments: comments.length, notes: 0,
   };
