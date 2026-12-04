@@ -10,7 +10,7 @@ export interface RoomDoc { id: string; name: string; pages: string[] }
 export interface RoomQuery { kind: 'single' | 'two' | 'four'; text: string; target: string }
 export interface Room { docs: RoomDoc[]; queries: RoomQuery[] }
 
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -22,7 +22,7 @@ function random(seed: number): () => number {
 }
 
 /** pseudo-words the index keeps whole (not filler, not folded as plurals) */
-function vocabulary(rand: () => number, size: number): string[] {
+export function vocabulary(rand: () => number, size: number): string[] {
   const seen = new Set<string>();
   while (seen.size < size) {
     let word = '';
