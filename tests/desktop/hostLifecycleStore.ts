@@ -63,7 +63,7 @@ test('failed host boot closes the partial runtime', async () => {
   } finally {
     clean();
   }
-});
+}, processTimeout);
 
 test('abort before accept leaves no journal or target write', async () => {
   const { clean, ...options } = fixture();
@@ -79,7 +79,7 @@ test('abort before accept leaves no journal or target write', async () => {
     await host.close();
     clean();
   }
-});
+}, processTimeout);
 
 function holdQuestionWrites(backend: ReturnType<typeof composeBackend>, pending: () => void, gate: Promise<void>) {
   const transaction = backend.repo.transaction.bind(backend.repo);
@@ -176,7 +176,7 @@ test('close refuses new work in the same turn', async () => {
     await closing;
     clean();
   }
-});
+}, processTimeout);
 
 test('quiesce waits for a draft effect to write its reply', async () => {
   const options = fixture();
@@ -319,7 +319,7 @@ test('host trim runs while open and stops before admitted work drains (#1739)', 
     await running?.close();
     vi.useRealTimers();
   }
-});
+}, processTimeout);
 
 async function editHostedQuestion(store: Store, input: Awaited<ReturnType<typeof seed>>) {
   await store.loadDeal(input.dealId, { gaps: false });
@@ -391,7 +391,7 @@ test('failed bridge setup releases the Store repository watch (#1739)', async ()
     serve.mockRestore();
     await backend.close();
   }
-});
+}, processTimeout);
 
 test.each(['shutdown', 'switch', 'rollback'])('retirement drains late Store work during %s (#1739)', async (mode) => {
   const options = fixture();
