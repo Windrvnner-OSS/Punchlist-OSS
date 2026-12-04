@@ -849,21 +849,7 @@
   {
     "file": "src/ui/qa.tsx",
     "kind": "list",
-    "line": ": list.length ? [...(shownFrom ? [<div key=\"vtop\" aria-hidden=\"true\" style={{ height: `${shownFrom * rowH.current}px` }} />] : []), ...list.slice(shownFrom, shownTo).map((r) => (",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
     "line": "const at = can.indexOf(hi);   // -1 if the list opened on a value that cannot be picked now: the first arrow goes to an end",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
-    "line": "const cols = ['auto', !hide.priority && 'auto', !hide.askedBy && 'auto', wide ? 'minmax(170px,1.1fr)' : 'minmax(0,1fr)', wide && !hide.response && 'minmax(140px,1fr)',   /* the two text columns keep a width worth reading; names and dates give way first */ wide && !hide.respondedBy && 'auto', wide && !hide.responded && 'auto', wide && !hide.status && 'auto'].filter(Boolean).join(' ');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
@@ -872,20 +858,6 @@
     "kind": "list",
     "line": "const hiAt = options.findIndex((o) => o.v === hi); const none = options.findIndex((o) => o.v === '');",
     "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
-    "line": "const hs = [...l.querySelectorAll<HTMLElement>('.li:not(.vsize)')].map((e) => e.getBoundingClientRect().height).filter((h) => h > 0);",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
-    "line": "const i = list.findIndex((r) => r.id === at); const rowH = listRef.current?.querySelector('.li')?.getBoundingClientRect().height || 58;   // a page is the rows that fit, less one, so the last row seen stays in view",
-    "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
@@ -913,13 +885,6 @@
     "file": "src/ui/qa.tsx",
     "kind": "list",
     "line": "onBlur={() => setHi(null)}>{children}<span class=\"pv\">{options.find((o) => o.v === value)?.text ?? value}</span>{chev && <span class=\"chev\"><Icon name=\"chev\" size={13} /></span>}</button>",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
-    "line": "useLayoutEffect(() => { if (sel) reveal(list.findIndex((r) => r.id === sel.id)); }, [sel?.id, big]);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
@@ -1033,13 +998,6 @@
     "kind": "pattern",
     "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
     "count": 3,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/resolve.tsx",
-    "kind": "list",
-    "line": "const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=\"radio\"]')]; const to = all[(all.indexOf(from as HTMLElement) + step + all.length) % all.length]; if (!to) return;",
-    "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {

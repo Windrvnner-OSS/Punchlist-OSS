@@ -190,6 +190,14 @@ export function changedColumnCells(
   return cells;
 }
 
+export function visibleQaRows(list: Question[], from: number, to: number) {
+  return list.slice(from, to);
+}
+
+export function positiveRowHeights(heights: number[]) {
+  return heights.filter((height) => height > 0);
+}
+
 /** The row the list treats as selected: the open question, else the keyboard's row if listed, else the first. */
 export function selectedRowId(list: { id: string }[], selectedId: string | null, cursor: string | null) {
   if (selectedId !== null) return selectedId;
