@@ -24,8 +24,8 @@ const edited = (change: (c: Record<string, Record<string, unknown>>) => void): C
 };
 
 describe('the control file', () => {
-  it('ships with built-in search synonyms off', () => {
-    expect(control.search.builtInSynonyms).toBe(false);
+  it('ships with built-in search synonyms on', () => {
+    expect(control.search.builtInSynonyms).toBe(true);
   });
 
   it('rejects a non-boolean built-in search synonyms setting', () => {

@@ -89,7 +89,7 @@ const words = (value: string[], note: string, min: number, max: number, also?: (
  */
 const ORDINARY = ['consent', 'letter', 'policy', 'model', 'case', 'rights', 'security', 'charge', 'approval', 'memorandum', 'account', 'sheet', 'agreement', 'contract', 'report', 'lease', 'permit', 'license', 'licence', 'certificate', 'opinion', 'insurance', 'notice', 'schedule'];
 /**
- * The search library applies when search.builtInSynonyms is on (#1587).
+ * The search library applies unless search.builtInSynonyms is switched off (#1587).
  * It omits ambiguous project finance abbreviations. A deal's own paths can still spell them out.
  */
 const AMBIGUOUS = ['TSA', 'DA', 'CTA', 'APA', 'BOP', 'MRA', 'LMA', 'REC', 'ITC', 'IE', 'LC', 'CP', 'FA', 'EP', 'HoT'];
@@ -307,7 +307,11 @@ const SPEC = {
     ),
   },
   search: {
-    builtInSynonyms: flag(false, 'Expand searches with the synonyms library and initials learned from file names.'),
+    builtInSynonyms: flag(
+      true,
+      'Expand searches with the synonyms library and initials learned from file names. ' +
+      'Off searches only the words given.',
+    ),
   },
   limits: {
     docsPerCall: count(
@@ -634,7 +638,7 @@ page pages www http https com`.split(/\s+/),
       ['legal due diligence report', 'legal DD report'],
       ['insurance due diligence report', 'insurance report'],
     ], 'The synonyms and abbreviations library: each group names one thing. ' +
-      'With search.builtInSynonyms on, a search expands abbreviations to their long forms.', ORDINARY, AMBIGUOUS),
+      'Unless search.builtInSynonyms is off, a search expands abbreviations to their long forms.', ORDINARY, AMBIGUOUS),
     relationWords: words(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att', 'amendment', 'amend', 'amdt', 'supplement', 'supp',
       'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
       'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',

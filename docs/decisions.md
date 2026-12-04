@@ -327,8 +327,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
-- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search only when
-  `search.builtInSynonyms` is on (default off) (#1587).
+- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
+  synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
 - A document's description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
