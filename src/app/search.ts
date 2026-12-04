@@ -2,6 +2,7 @@
  * Search across the person's own deals: deals, findings, checklist items, the documents findings cite, and
  * questions. Pure over state; the palette loads unvisited deals' records first.
  */
+import { foldLetters } from '../domain/names';
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
 import {
@@ -52,7 +53,6 @@ export const GROUP_LABEL: Record<HitKind, string> = {
   deal: 'Deals', finding: 'Findings', item: 'Checklist Items', question: 'Questions', document: 'Documents',
 };
 
-const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 /** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
 export const fold = (x: string) => foldLetters(x).replace(/\s+/g, ' ').trim();
 
