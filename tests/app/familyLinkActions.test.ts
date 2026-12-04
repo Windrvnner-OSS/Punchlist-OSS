@@ -1,12 +1,20 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
+import { MemoryLocal } from '../../src/adapters/local';
 import { CATALOG } from '../../src/app/catalog';
-import type { Store } from '../../src/app/store';
+import { COMMANDS } from '../../src/app/commands/all';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { Store } from '../../src/app/store';
+import { composeBackend } from '../../src/backend/compose';
 import { applyFamilyLinks } from '../../src/backend/familyLinks';
 import { automaticFamilies } from '../../src/backend/families';
 import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
+import { memberId } from '../../src/domain/model';
 import { ok, resultValue, type Result } from '../../src/domain/result';
+import { createFolderRuntime, hostServices } from '../../src/host/runtime';
+import { fixture as hostFixture } from '../desktop/hostLifecycleHarness';
 import { emptyDeal, make, refusal } from './dealKit';
+import { carry, pc, syncAll } from './pcs';
 
 type Link = Pick<FamilyLink, 'docId' | 'mode' | 'family' | 'current'>;
 type ActionName = 'LinkDocuments' | 'UnlinkDocuments' | 'SetCurrentDraft';
@@ -284,3 +292,63 @@ it.each(['LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft'] as const)(
     });
   },
 );
+
+it("plans against the deal's stored links when called through the hosted catalog", async () => {
+  const host = hostFixture();
+  const backend = composeBackend(host.backendOptions(host.folder));
+  const writer = new Store({ ...hostServices(backend), local: new MemoryLocal() });
+  await writer.boot();
+  resultValue(await writer.dispatch(CreateDeal, { name: 'Hosted', folders: [] }));
+  const hostedDeal = Object.keys(writer.get().deals)[0];
+  const member = memberId(hostedDeal, writer.get().user!.name);
+  expect(writer.get().members[member]).toMatchObject({ on: true });
+  await seed(writer, hostedDeal, [linked('draft_0', 'stored', true), linked('draft_1', 'stored')]);
+  writer.dispose();
+  const runtime = createFolderRuntime(host.folder, backend, { ...hostServices(backend), local: new MemoryLocal() });
+  try {
+    resultValue(await runtime.ready());
+    runtime.store.services.docs = { ...runtime.store.services.docs, ...familyServices(runtime.store) };
+    expect(runtime.store.get().dealLoad[hostedDeal]).not.toBe('loaded');
+    expect(runtime.store.get().deals[hostedDeal]).toMatchObject({ name: 'Project Hosted' });
+    expect(runtime.store.get().members[member]).toMatchObject({ on: true });
+    resultValue(await runtime.accept(() => run(
+      runtime.store, 'LinkDocuments', 'Project Hosted', numbered(1_810), 'draft_0',
+    )));
+    expectLink(runtime.store, hostedDeal, linked(numbered(1_810), 'stored'));
+    expectLink(runtime.store, hostedDeal, linked('draft_0', 'stored', true));
+  } finally {
+    await runtime.close();
+    host.clean();
+  }
+});
+
+it('keeps WriteFamilyLinks private to the host', () => {
+  expect(COMMANDS.some(({ name }) => name === 'WriteFamilyLinks')).toBe(true);
+  expect(CATALOG.some(({ name }) => name === 'WriteFamilyLinks')).toBe(false);
+});
+
+it('refuses Undo after another PC wrote one of the same links', async () => {
+  // Use the real repository sync path and an independent Store to write the newer revision.
+  const first = pc('PC A', 'adoe');
+  const second = pc('PC B', 'sroe');
+  const { store } = first;
+  stores.push(store, second.store);
+  await store.boot();
+  resultValue(await store.dispatch(CreateDeal, { name: 'Shared deal', folders: [] }));
+  const dealId = Object.keys(store.get().deals)[0];
+  await seed(store, dealId, []);
+  store.services.docs = { ...store.services.docs, ...familyServices(store) };
+  second.store.services.docs = { ...second.store.services.docs, ...familyServices(second.store) };
+  const result = resultValue(await run(store, 'LinkDocuments', dealId, 'draft_1', 'draft_0'));
+  carry(first.shared, second.shared);
+  resultValue(await second.repo.sync());
+  await second.store.boot();
+  expect(second.store.get().deals[dealId]).toMatchObject({ name: 'Project Shared deal' });
+  resultValue(await run(second.store, 'SetCurrentDraft', dealId, 'draft_1'));
+  await syncAll(first, second);
+  expectLink(store, dealId, linked('draft_1', 'draft_0', true));
+  expect(refusal(await store.undo(result.opId))).toMatchObject({
+    kind: 'rejected', message: 'Changed since — undo refused',
+  });
+  expectLink(store, dealId, linked('draft_1', 'draft_0', true));
+});
