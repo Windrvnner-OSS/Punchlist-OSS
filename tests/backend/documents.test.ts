@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { deckWithNotes, wordWithComments } from './fixtures/zipOf';
+import { commentWorkbook } from './fixtures/commentWorkbook';
+import { deckWithNotes, wordWithComments, zipOf } from './fixtures/zipOf';
 import { ownFilesId } from '../../src/domain/model';
 import { describe, it, expect, afterAll, vi } from 'vitest';
 import fs from 'node:fs'; import path from 'node:path';
@@ -90,7 +91,7 @@ describe('documents on real folders', () => {
     // this PC recorded the agreement under older rules, with no numbers among its words, and has no index of it now
     const stale = olderLine(vdr, FA, '01 Legal/Credit Agreement.pdf', ['agreement', 'credit'], 3);
     // and a spreadsheet that the converter cannot read today: its saved words are not replaced by none
-    const BUDGET = new TextEncoder().encode('PK\u0003\u0004 stands in for Budget.xlsx');
+    const BUDGET = zipOf({ 'xl/workbook.xml': '<workbook/>' });
     put(vdr, 'Budget.xlsx', BUDGET);
     keepLines(root, [stale, olderLine(vdr, BUDGET, 'Budget.xlsx', ['budget', 'revenue'])]);
     const a = pc(root, 'office', undefined, { index: true });
@@ -2317,11 +2318,17 @@ describe('a failure underneath a document call keeps its text (#1646)', () => {
 it('keeps comment and note counts across indexing, attaching, copying and a second PC', async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
-  const office = pc(root, 'office', undefined, { index: true });
-  const home = pc(root, 'home', undefined, { index: true });
+  const bytes = commentWorkbook(1_000, 1_000);
+  const convert = standInConverter().convert;
+  const sheets = convert.sheets!;
+  convert.sheets = async (file, asShown) => Buffer.from(bytes).equals(fs.readFileSync(file))
+    ? MODEL_SHEETS : sheets(file, asShown);
+  const office = pc(root, 'office', undefined, { index: true, convert });
+  const home = pc(root, 'home', undefined, { index: true, convert });
   const files = [
     { name: 'Review.docx', bytes: wordWithComments(3), counts: { comments: 3 } },
     { name: 'Deck.pptx', bytes: deckWithNotes(6, 2), counts: { notes: 3 } },
+    { name: 'Model.xlsx', bytes, counts: { comments: 2_000 } },
   ];
   for (const file of files) put(vdr, file.name, file.bytes);
   for (const computer of [office, office, home]) {
@@ -2330,6 +2337,13 @@ it('keeps comment and note counts across indexing, attaching, copying and a seco
       expect(computer.docs.records('d1').find((doc) => doc.name === file.name)).toMatchObject(file.counts);
     }
   }
+  const model = files[2];
+  const search = wordIndex(home.local).score('d1', new Set(['threadmarker1000']), [
+    { docId: idOf(model.bytes), named: new Set<string>() },
+  ]);
+  expect(search.get(idOf(model.bytes))).toBeGreaterThan(0);
+  const page = val(await home.docs.page('d1', { doc: model.name, docId: idOf(model.bytes) }, 'Debt!B3'));
+  expect(JSON.stringify(page)).not.toContain('Threadmarker');
   for (const file of files) val(await office.docs.attach('d2', file));
   const deck = files[1];
   expect(val(await home.docs.notes('d2', idOf(deck.bytes)))).toEqual([

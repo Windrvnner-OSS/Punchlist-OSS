@@ -19,6 +19,8 @@ import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { commentLine } from './commentLines';
+import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
 export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
@@ -128,7 +130,12 @@ async function sheetText(convert: Converter, file: { name: string; bytes: Uint8A
   try {
     const at = path.join(dir, path.basename(file.name)); fs.writeFileSync(at, file.bytes);
     const sheets = await convert.sheets(at, true);
-    return sheets.map((s) => `Sheet "${s.name}"\n${s.grid.map((r) => r.join('\t')).join('\n')}`).join('\n\n');
+    const grid = sheets.map((sheet) =>
+      `Sheet "${sheet.name}"\n${sheet.grid.map((row) => row.join('\t')).join('\n')}`).join('\n\n');
+    const comments = COMMENT_WORKBOOK.test(file.name) ? sheetComments(file.bytes) : [];
+    if (!comments.length) return grid;
+    const lines = comments.map((comment) => commentLine(`${comment.sheet}!${comment.cell}`, comment));
+    return `${grid}\n\nComments\n${lines.join('\n')}`;
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 

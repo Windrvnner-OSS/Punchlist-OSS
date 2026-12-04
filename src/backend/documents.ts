@@ -39,6 +39,7 @@ import { countInto, mostUsed, topWords } from './words';
 import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { deckComments, DIRECT, officeNotes } from './officeText';
+import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
 import { readDirect } from './directRead';
 import { families } from './families';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
@@ -459,7 +460,7 @@ export function nodeDocuments(o: DocumentsOptions) {
   /**
    * Whether a document's most-used words, read again, are to be saved: when none were saved, or when this PC's index is
    * rebuilt and the words now differ from those saved under older rules (#1147). An empty list never replaces saved
-   * words, since text that gave words before gives some still: none means the read failed (`sheetWords`).
+   * words, since text that gave words before gives some still: none means the read failed (`readSheetWords`).
    */
   const wordsChanged = (saved: string[] | undefined, now: string[] | undefined) =>
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
@@ -749,7 +750,7 @@ export function nodeDocuments(o: DocumentsOptions) {
    * read again). A .csv is read a piece at a time, so the file is never held whole. Its words are counted twice, as
    * every other document's are: for this PC's index and for its `words` list.
    */
-  async function sheetWords(at: string, dealId?: string, docId?: string): Promise<string[] | undefined> {
+  async function readSheetWords(at: string, dealId: string, docId: string, read: FileRead): Promise<void> {
     try {
       const tally = new WordTally();
       const used = new Map<string, number>();
@@ -761,10 +762,16 @@ export function nodeDocuments(o: DocumentsOptions) {
       // a name nobody gave a sheet says nothing
       for (const sheet of sheets) if (!/^Sheet\d+$/.test(sheet.name)) take(sheet.name);
       for (const sheet of sheets) await sheet.each(take);        // numbers and dates are content too (#1023)
+      const comments = COMMENT_WORKBOOK.test(at) ? sheetComments(fs.readFileSync(at)) : [];
+      for (const comment of comments) take(comment.text);
       // sheet names come first, so they make its title
-      if (dealId && docId) o.index?.add(dealId, docId, tally.words());
-      return mostUsed(used);
-    } catch { return undefined; }
+      o.index?.add(dealId, docId, tally.words());
+      read.words = mostUsed(used);
+      if (comments.length) read.comments = comments.length;
+    } catch {
+      read.words = undefined;
+      read.textUnread = true;
+    }
   }
 
   /** Spreadsheets are read after every other file, so a very large one cannot hold up the rest (#427). */
@@ -873,8 +880,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       }
     } else if (!paged(name) && unread) {
       // a failed read leaves no words, whatever the record held: it is named, not counted as no text (#1023)
-      r.words = await sheetWords(src, dealId, docId);
-      r.textUnread = r.words === undefined;
+      await readSheetWords(src, dealId, docId, r);
     }
     return r;
   }
@@ -1350,7 +1356,7 @@ export function nodeDocuments(o: DocumentsOptions) {
           } catch (error) {
             return notAttached(at, file.name, error);
           }
-        } else read.words = await sheetWords(at, dealId, docId);
+        } else await readSheetWords(at, dealId, docId, read);
         say(dealId, {
           docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length, ...readOf(read),
         });
