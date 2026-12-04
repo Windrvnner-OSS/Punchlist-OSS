@@ -167,7 +167,9 @@ Any other method, property, or construct is review's job, for example `.map`, `.
 logic on state, references that are not called (`const f = Date.now`, `rows.sort` passed as a value), and named
 constants.
 
-The GitHub Actions workflow also builds the Windows installer when it is started by hand.
+- `ci.yml` runs the repository checks and builds the Windows installer when started by hand.
+- `pr-body-attribution.yml` uses the shared attribution patterns on a pull request's title and description. It only
+  reads: the check fails and names each line to delete, and fails when the GitHub API read fails.
 
 A new browser suite needs an entry in `tests/browser/suite-times.json` (a unit test checks the file lists every suite).
 After `npm run check:all`, `npm run browser:times` rewrites the file from that run's suite times, scaled to CI speed,
