@@ -1,3 +1,4 @@
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { Question } from '../../src/domain/model';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { composerText, setComposerText } from '../../src/app/conversations';
@@ -332,9 +333,11 @@ it.each<ReceiptFault>(['target refused', 'throw before landing', 'throw after la
           const stop = store.subscribe(({ questions }) => {
             if (questions[questionId].text === 'Changed') reloaded.resolve();
           });
-          const reload = store.get().ui.toasts.find(({ action }) => action?.label === 'Reload')?.action?.run;
+          const reload = store.get().ui.toasts.find(({ action }) => action?.label === 'Reload')?.action?.intentId;
           expect(reload).toBeDefined();
-          await reload!();
+          await expect(windowCatalog(store).dispatch({
+            name: 'RunNotice', input: { intentId: reload },
+          })).resolves.toMatchObject({ ok: true });
           await reloaded.promise;
           stop();
           expect(views.check().questions[questionId].text).toBe('Changed');

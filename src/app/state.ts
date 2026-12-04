@@ -103,7 +103,7 @@ export function storedConflict({ id, versions }: Conflict): VersionConflict {
 export interface Toast {
   id: number;
   text: string;
-  action?: { label: string; opId?: string; run?: () => void };
+  action?: { label: string; opId?: string; intentId?: string; run?: () => void };
   sticky?: boolean;
   stays?: boolean;
   /** Kept on this PC across restarts until closed. */

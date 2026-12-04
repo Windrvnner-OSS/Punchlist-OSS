@@ -10,7 +10,7 @@
 import { control } from '../control';
 import { readCells } from './qaLogCells';
 import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
-import { dialogReportsFailure, resumeQaImportStep } from './qaImportJournal';
+import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
 import type { Store } from './store';
@@ -95,9 +95,10 @@ export async function keepImportedLog(
     mapping: Mapping; make: boolean; rows: string[][];
   },
   key?: string,
+  admit?: QaStepAdmission,
 ): Promise<Result<void>> {
   if (!t.path) return ok(undefined);
-  const opts = { ...dialogReportsFailure, quiet: true, idempotencyKey: key };
+  const opts = { ...dialogReportsFailure, quiet: true, idempotencyKey: key, admit };
   const kept = await resumeQaImportStep(store, key, KeepQaLog.name, async () => {
     const choice = logChoice(store, dealId, t.path);
     if (!choice || (choice === 'new' && !t.make)) return ok(undefined);
@@ -108,7 +109,7 @@ export async function keepImportedLog(
       name, file: at.file, folder: at.folder, sheet, headerRow, mapping, headers: logHeaders(t),
     };
     return store.dispatch(KeepQaLog, { dealId, log }, opts);
-  });
+  }, admit);
   if (!kept.ok) return kept;
   return resumeQaImportStep(store, key, RecordQaLogExport.name, async () => {
     const state = store.get();
@@ -130,7 +131,7 @@ export async function keepImportedLog(
       dealRev: deal.rev, questions: Object.fromEntries(questions.map(({ id, rev }) => [id, rev])),
     } : undefined;
     return store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, source }, opts);
-  });
+  }, admit);
 }
 
 /**

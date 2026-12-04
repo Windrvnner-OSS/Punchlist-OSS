@@ -8,7 +8,8 @@ const deferred = [
   'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
   'MakeDealMemo', 'ReadCitedPage', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   'ApplyChecklistImport', 'PreviewQaImport', 'ApplyQaImport', 'PreviewIssuesList', 'ApplyIssuesList',
-  'UndoLastImport', 'UndoChecklistImport', 'RestoreFolder', 'Retry', 'constructor',
+  'UndoLastImport', 'UndoChecklistImport', 'RestoreFolder', 'RunNotice', 'DismissNotice',
+  'SubmitRetainedQaImport', 'constructor',
 ];
 
 test('both hosted peers refuse deferred and private inputs before accessing them', async () => {

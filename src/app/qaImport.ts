@@ -1,4 +1,5 @@
-import type { Operation } from '../domain/model';
+import { z } from 'zod';
+import { DealId, type Operation } from '../domain/model';
 import { fail, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import {
@@ -6,17 +7,20 @@ import {
 } from '../domain/importExport';
 import { duplicateRows, ImportQuestions } from './commands/importQuestions';
 import { KeepQaLog, RecordQaLogExport } from './commands/qaLogs';
-import { lineOf, type AcceptedMatch } from '../domain/qaMatch';
+import { lineOf, AcceptedMatch } from '../domain/qaMatch';
 import {
   dropImport, dropSavedImport, finishKeptSubmission, importKey, keepImport, keptImport, keptImportsReady,
 } from './keptImports';
 import { unappliedColumnsWarning, unappliedImportColumns } from './qaImportColumns';
 import {
   CANNOT_CLEAR_IMPORT, dialogReportsFailure, findQaImportStep, resumeQaImportStep, stillRunningImport,
+  type QaStepAdmission,
 } from './qaImportJournal';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { keepImportedLog, logTakenBy } from './qaLog';
+import type { State } from './state';
 import type { Store } from './store';
+import { sameConfirmationValue } from './confirmationValues';
 import { readImportFile, type ImportPreview, type ImportTable } from './transfer';
 
 export type ImportMode = 'merge' | 'append';
@@ -32,7 +36,7 @@ export interface QaChoices {
   /** suggestions the person accepted for rows that matched no question (a kept import from before has none) */
   accepted?: AcceptedMatch[];
 }
-interface QaKept { table: ImportTable; choices: QaChoices }
+export interface QaKept { table: ImportTable; choices: QaChoices }
 interface Submission {
   key: string;
   table: Omit<ImportTable, 'bytes'>;
@@ -126,6 +130,7 @@ function retireLater(store: Store, correlation: string) {
 }
 
 async function releaseQaAttempt(store: Store, key: string): Promise<Result<undefined>> {
+  if (submitting.has(key)) return stillRunningImport();
   const submitted = savedSubmission(key);
   if (!submitted) return ok(undefined);
   // a repository or kept-file call that rejects is a failed result with its own text (#1643)
@@ -193,10 +198,20 @@ export function summarizeQaImport(key: string, prepared: Prepared | null, dry: R
 }
 
 type SubmissionResult = Result<void> & { restore?: QaKept };
+type SubmissionGuard = { key: string; actor: string | undefined; live(): boolean };
+
+function retainedSubmissionRefusal(store: Store, key: string, guard?: SubmissionGuard) {
+  if (!guard) return;
+  if (!guard.live() || store.get().user?.name !== guard.actor || savedSubmission(key)?.key !== guard.key) {
+    return missingQaImport();
+  }
+  return store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
+}
 
 /** Keep a correlated submission before writing rows, until its log choice has finished too. */
 export async function submitQaImport(
   store: Store, dealId: string, current: QaKept, rows: ImportRow[],
+  guard?: SubmissionGuard,
 ): Promise<SubmissionResult> {
   const key = importKey.qa(dealId);
   if (submitting.has(key)) return stillRunningImport();
@@ -209,6 +224,8 @@ export async function submitQaImport(
     const unresolved = saved ? '' : unappliedColumnsMessage(current.table);
     if (unresolved) return fail({ kind: 'rejected', message: unresolved });
     const chosen = await chooseSubmission(store, dealId, saved, current, rows);
+    const refused = retainedSubmissionRefusal(store, key, guard);
+    if (refused) return refused;
     if (!chosen.ok) return chosen;
     if ('restore' in chosen.value) {
       const message = 'This import already started. Its original choices have been restored.';
@@ -216,10 +233,15 @@ export async function submitQaImport(
     }
     const submission = chosen.value;
     const retained = submission === saved ? {} : { ...current };
+    const admit: QaStepAdmission | undefined = guard && (() => retainedSubmissionRefusal(store, key, guard));
     return await settled(() => finishKeptSubmission(key, submission, {
-      importRows: (submission) => resumeSubmission(store, dealId, submission),
-      keepLog: (submission) => makeTheLog(store, dealId, submission),
-      release: (correlation) => store.releaseImportResult(correlation),
+      admit,
+      importRows: async (submission) =>
+        admit?.() ?? resumeSubmission(store, dealId, submission, admit),
+      keepLog: async (submission) =>
+        admit?.() ?? makeTheLog(store, dealId, submission, admit),
+      release: async (correlation) =>
+        admit?.() ?? store.releaseImportResult(correlation, { admit }),
     }, retained));
   } finally {
     submitting.delete(key);
@@ -244,31 +266,132 @@ function savedSubmission(key: string): Submission | null {
   return valid ? { ...value, table: metadata } : null;
 }
 
+const mapping = z.partialRecord(
+  z.enum(IMPORT_FIELDS.map(([field]) => field)), z.number().int().nonnegative().nullable(),
+).refine((value) => Object.hasOwn(value, 'text')).transform((value) => value as Mapping);
+
+function comparableChoices(choices: QaChoices) {
+  return { ...choices, accepted: choices.accepted ?? [] };
+}
+
+export const retainedQaImportInput = z.strictObject({
+  dealId: DealId,
+  submission: z.string().startsWith('qa-import:'),
+  sheet: z.string(),
+  headerRow: z.number().int(),
+  choices: z.strictObject({
+    mapping, path: z.string().nullable(), mode: z.enum(['merge', 'append']),
+    answered: z.boolean(), makeLog: z.boolean(), touched: z.boolean(),
+    accepted: z.array(AcceptedMatch.strict()).optional(),
+  }),
+});
+
+export function qaSubmissionIdentity(key: string) {
+  return savedSubmission(key)?.key;
+}
+
+// #1739: Only Import can resume a correlated submission. The request contains the visible choices, never rows to write.
+export async function submitRetainedQaImport(
+  store: Store, input: z.infer<typeof retainedQaImportInput>, live: () => boolean,
+): Promise<SubmissionResult> {
+  const actor = store.get().user?.name;
+  await keptImportsReady;
+  const key = importKey.qa(input.dealId);
+  const saved = savedSubmission(key);
+  const current = keptQaImport(key);
+  if (!live() || !saved || saved.key !== input.submission || !current) return missingQaImport();
+  const refused = store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
+  if (refused) return refused;
+  if (store.get().user?.name !== actor) return missingQaImport();
+  const selected = retainedForm(current, saved, input);
+  if (!selected) return missingQaImport();
+  const { table, choices } = selected;
+  const prepared = prepareImport(table.rows, choices.mapping, table.lines);
+  return submitQaImport(store, input.dealId, selected, prepared.rows, {
+    key: saved.key, actor, live,
+  });
+}
+
+export type RetainedQaImportInput = z.infer<typeof retainedQaImportInput>;
+
+// #1739: A reopened form shows the saved worksheet even when its last unsent draft differs.
+function retainedForm(current: QaKept, saved: Submission, input: RetainedQaImportInput): QaKept | undefined {
+  const matches = ({ table, choices }: QaKept) => input.sheet === table.sheet
+    && input.headerRow === table.headerRow
+    && sameConfirmationValue(comparableChoices(input.choices), comparableChoices(choices));
+  const original = { table: { ...saved.table, bytes: current.table.bytes }, choices: saved.choices };
+  if (matches(original)) return original;
+  if (matches(current)) return current;
+}
+
 export function isCorrelatedQaImport(op: Operation | undefined):
   op is Operation & { dealId: string; idempotencyKey: string } {
   return !!op?.dealId && !!op.idempotencyKey?.startsWith('qa-import:')
     && [ImportQuestions.name, KeepQaLog.name, RecordQaLogExport.name].includes(op.command);
 }
 
-/** The interrupted action reopens its complete import instead of retrying only the rows (#270). */
-export async function retryInterruptedImport(store: Store, opId: string) {
-  const operation = store.get().ops[opId];
-  if (!isCorrelatedQaImport(operation)) return store.retryOp(opId);
+export interface QaImportReopened {
+  kind: 'qaImportReopened';
+  dealId: string;
+  sheet: string;
+  mapping: Mapping;
+  accepted: AcceptedMatch[];
+}
+
+const reopenedImports = new WeakMap<QaImportReopened, string>();
+// #1739: The saved choices belong to the Retry dialog instance. An ordinary open uses the kept draft.
+const reopenedDialogs = new WeakMap<NonNullable<State['ui']['dialog']>, string>();
+
+export function qaImportForm(store: Store, dealId: string): QaKept | null {
+  const key = importKey.qa(dealId);
+  const kept = keptQaImport(key);
+  const dialog = store.get().ui.dialog;
+  const correlation = dialog?.dealId === dealId && reopenedDialogs.get(dialog);
+  if (!correlation || !kept) return kept;
+  const saved = savedSubmission(key);
+  if (saved?.key !== correlation) return kept;
+  return { table: { ...saved.table, bytes: kept.table.bytes }, choices: saved.choices };
+}
+
+// #1739: Retry restores only the retained form. Its durable steps belong to explicit Import.
+export async function reopenQaImport(
+  store: Store, operation: Operation & { dealId: string; idempotencyKey: string },
+  validate: () => Promise<Result<void>>,
+): Promise<Result<QaImportReopened>> {
   await keptImportsReady;
   const { dealId, idempotencyKey } = operation;
   const key = importKey.qa(dealId);
-  if (savedSubmission(key)?.key !== idempotencyKey) return store.retryOp(opId);
-  await store.loadDeal(dealId, { gaps: false });
+  if (savedSubmission(key)?.key !== idempotencyKey) return missingQaImport();
+  await store.loadDeal(dealId, { gaps: false, recordsOnly: true });
   const state = store.get();
   if (state.dealLoad[dealId] !== 'loaded' || !state.deals[dealId]) {
-    store.toast(DEAL_LOAD_FAILED, 'warn');
-    return;
+    return fail({ kind: 'unreachable', message: DEAL_LOAD_FAILED });
   }
+  const checked = await validate();
+  if (!checked.ok) return checked;
   const saved = savedSubmission(key);
   const current = keptQaImport(key);
-  if (state.ui.dialog || saved?.key !== idempotencyKey || !current) return;
-  keepImport(key, { table: { ...saved.table, bytes: current.table.bytes }, choices: saved.choices });
-  store.ui({ dialog: { kind: 'importQa', dealId } });
+  if (saved?.key !== idempotencyKey || !current || submitting.has(key)) return missingQaImport();
+  const outcome: QaImportReopened = {
+    kind: 'qaImportReopened', dealId, sheet: saved.table.sheet,
+    mapping: saved.choices.mapping, accepted: saved.choices.accepted ?? [],
+  };
+  reopenedImports.set(outcome, idempotencyKey);
+  return ok(outcome);
+}
+
+function missingQaImport() {
+  return fail({ kind: 'notFound', message: 'The saved import is no longer available' });
+}
+
+export function showReopenedQaImport(store: Store, result: QaImportReopened) {
+  const key = importKey.qa(result.dealId);
+  const saved = savedSubmission(key);
+  const current = keptQaImport(key);
+  if (store.get().ui.dialog || !saved || !current || saved.key !== reopenedImports.get(result)) return;
+  const dialog = { kind: 'importQa' as const, dealId: result.dealId };
+  reopenedDialogs.set(dialog, saved.key);
+  store.ui({ dialog });
 }
 
 /** A refused pre-journal attempt can be changed; a started import keeps its original, visible choices. */
@@ -280,14 +403,17 @@ async function chooseSubmission(
   const leftOut = repeatLines(store, dealId, current.choices, rows);
   const next: Submission = { key, table, rows, choices: current.choices, leftOut };
   if (!saved) return ok(next);
-  const snapshot = (value: Submission) => [value.choices, value.table.sheet, value.table.headerRow];
+  const snapshot = ({ choices, table }: Submission) => [
+    comparableChoices(choices), table.name, table.sheet, table.headerRow, table.rows, table.lines,
+  ];
   const found = await settled(() => findQaImportStep(store, saved.key, ImportQuestions.name));
   if (!found.ok) return found;
   // the same choices send again; a send not yet written lists the repeats as they are now (#1676)
-  if (JSON.stringify(snapshot(saved)) === JSON.stringify(snapshot(next))) {
+  if (sameConfirmationValue(snapshot(saved), snapshot(next))) {
     return ok(found.value || saved.done ? saved : { ...saved, leftOut });
   }
-  if (!found.value && !saved.done) return ok(next);
+  // #1739: A form can revise its pre-journal submission and Retry the same retained identity.
+  if (!found.value && !saved.done) return ok({ ...next, key: saved.key });
   return ok({ restore: { table: { ...saved.table, bytes }, choices: saved.choices } });
 }
 
@@ -297,13 +423,13 @@ function repeatLines(store: Store, dealId: string, choices: QaChoices, rows: Imp
   return [...repeats.keys()].map((idx) => lineOf(rows[idx], idx));
 }
 
-async function resumeSubmission(store: Store, dealId: string, submission: Submission) {
+async function resumeSubmission(store: Store, dealId: string, submission: Submission, admit?: QaStepAdmission) {
   if (submission.done) return ok(undefined);
-  const write = () => importFreshRows(store, dealId, submission);
-  return resumeQaImportStep(store, submission.key, ImportQuestions.name, write);
+  const write = () => importFreshRows(store, dealId, submission, admit);
+  return resumeQaImportStep(store, submission.key, ImportQuestions.name, write, admit);
 }
 
-async function importFreshRows(store: Store, dealId: string, submission: Submission) {
+async function importFreshRows(store: Store, dealId: string, submission: Submission, admit?: QaStepAdmission) {
   const { choices, rows } = submission;
   // Rows not yet in the journal are refused if another deal has made the file its log since they were kept (#926).
   const taken = logTakenBy(store, dealId, choices.path);
@@ -311,11 +437,11 @@ async function importFreshRows(store: Store, dealId: string, submission: Submiss
   return store.dispatch(ImportQuestions, {
     dealId, mode: choices.mode, rows, answerResponded: choices.answered, accepted: choices.accepted ?? [],
     leftOut: submission.leftOut,
-  }, { ...dialogReportsFailure, idempotencyKey: submission.key });
+  }, { ...dialogReportsFailure, idempotencyKey: submission.key, admit });
 }
 
 /** Finish the original file choice after row recovery, rather than importing the rows again. */
-async function makeTheLog(store: Store, dealId: string, submission: Submission) {
+async function makeTheLog(store: Store, dealId: string, submission: Submission, admit?: QaStepAdmission) {
   if (submission.done) return ok(undefined);
   await store.loadDeal(dealId, { gaps: false });
   const { table, choices } = submission;
@@ -324,7 +450,7 @@ async function makeTheLog(store: Store, dealId: string, submission: Submission) 
     path: choices.path, sheet, headerRow, columns, cols,
     mapping: choices.mapping, make: choices.makeLog, rows,
   };
-  return keepImportedLog(store, dealId, log, submission.key);
+  return keepImportedLog(store, dealId, log, submission.key, admit);
 }
 
 /** The preview shows the mapped columns; the number is left out, the question and response need the width (#1402). */
