@@ -144,7 +144,8 @@ type SourceIntent = Extract<ChecklistIntent, {
 }>;
 
 async function changeSource({ session }: Mounted, change: SourceIntent) {
-  const { source, step, work } = session.view;
+  const view = session.view;
+  const { source, step, work } = view;
   const takingFile = step === 'pick' && !work.busy;
   switch (change.kind) {
     case 'load':
@@ -162,12 +163,7 @@ async function changeSource({ session }: Mounted, change: SourceIntent) {
       await session.reread({ sheet: change.sheet });
       break;
     case 'pickColumn':
-      if (step !== 'columns' || work.busy === 'reading' || !source.table
-        || (change.value !== null && change.value >= source.table.columns.length)) {
-        return importChanged();
-      }
-      session.pickColumn(change.column, change.value);
-      break;
+      return changeSourceColumn(session, view, change);
     case 'flipBringIn': {
       const chosen = source.omissions.find(({ line }) => line === change.line);
       if (!chosen) return importChanged();
@@ -175,6 +171,18 @@ async function changeSource({ session }: Mounted, change: SourceIntent) {
       break;
     }
   }
+  return importUpdated();
+}
+
+function changeSourceColumn(
+  session: ChecklistImportSession, { source, step, work }: ChecklistImportSession['view'],
+  change: Extract<SourceIntent, { kind: 'pickColumn' }>,
+) {
+  if (step !== 'columns' || work.busy === 'reading' || !source.table
+    || (change.value !== null && change.value >= source.table.columns.length)) {
+    return importChanged();
+  }
+  session.pickColumn(change.column, change.value);
   return importUpdated();
 }
 
