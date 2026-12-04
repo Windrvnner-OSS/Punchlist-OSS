@@ -1,4 +1,5 @@
 // Making the deal memo from the app: one press, the model's ratings and summary, the records as they stand, and the save dialog.
+import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
@@ -101,7 +102,8 @@ describe('the deal memo, made from the app', () => {
     void runMemo(store, dealId);                                                     // a second press while it is made does nothing
     await run; expect(store.get().ui.memoBusy).toEqual([]);
     const toast = store.get().ui.toasts.at(-1)!; expect(toast.text).toBe('Couldn’t make the deal memo: Intelligence could not be reached'); expect(toast.action?.label).toBe('Retry');
-    failNext = false; (toast.action as { run: () => void }).run(); await new Promise((r) => setTimeout(r, 20));
+    failNext = false;
+    await runNoticeAction(store, toast.action);
     expect(saved.length).toBe(1); expect(store.get().ui.toasts.at(-1)!.text).toBe('Deal memo saved');
   });
 
@@ -109,7 +111,7 @@ describe('the deal memo, made from the app', () => {
     const { store, log } = make({ pick: 'docx', document: twoKinds }); const dealId = await dealWith(store);
     await runMemo(store, dealId);
     const toast = store.get().ui.toasts.at(-1)!; expect(toast.text).toBe('Deal memo saved'); expect(toast.action?.label).toBe('Open');
-    (toast.action as { run: () => void }).run(); await new Promise((r) => setTimeout(r, 0));
+    await runNoticeAction(store, toast.action);
     expect(log).toEqual(['dialog', 'model', 'write p1', 'open p1']);
   });
 
@@ -130,13 +132,13 @@ describe('the deal memo, made from the app', () => {
     expect(notice()?.action?.label).toBe('Retry');
     expect(saved).toEqual([]);
 
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => expect(notice()?.text).toBe(otherMessage));
     expect(notice()?.action?.label).toBe('Retry');
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
     expect(notice()?.action?.label).toBe('Open');
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
 
     const bytes = new Uint8Array([pick === 'pdf' ? 2 : 1]);
     expect(writePicked.mock.calls).toEqual([['p1', bytes], ['p1', bytes], ['p1', bytes]]);
@@ -156,7 +158,7 @@ describe('the deal memo, made from the app', () => {
     expect(notice()?.text).toBe('Couldn’t make the deal memo: Couldn’t convert the document');
     expect(log).toEqual(['dialog', 'model']);
     expect(notice()?.action?.label).toBe('Retry');
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
 
     await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
     expect(document).toHaveBeenCalledTimes(2);
@@ -193,12 +195,12 @@ describe('the deal memo, made from the app', () => {
     } finally {
       vi.useRealTimers();
     }
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => {
       expect(notice()?.id).not.toBe(firstNotice);
       expect(notice()?.action?.label).toBe('Retry');
     });
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
 
     const first = new Uint8Array([1]);
@@ -224,18 +226,18 @@ describe('the deal memo, made from the app', () => {
     const dealId = await dealWith(store);
     await runMemo(store, dealId);
     const notice = () => store.get().ui.toasts.at(-1);
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => expect(notice()?.action?.label).toBe('Save As…'));
     const changedNotice = notice()?.id;
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => {
       expect(notice()?.id).not.toBe(changedNotice);
       expect(notice()?.action?.label).toBe('Save As…');
     });
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
     await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
     expect(notice()?.action?.label).toBe('Open');
-    notice()?.action?.run?.();
+    await runNoticeAction(store, notice()?.action);
 
     const pdf = new Uint8Array([2]);
     expect(writePicked.mock.calls).toEqual([['old', pdf], ['old', pdf], ['new', pdf]]);

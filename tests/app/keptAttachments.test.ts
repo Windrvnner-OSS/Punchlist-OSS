@@ -1,5 +1,6 @@
 // @vitest-environment node
 // Files attached and not yet sent come back after a restart, as the text beside them does (#60).
+import { retireWindowCatalog } from '../../src/app/windowCatalog';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import type { Attachment } from '../../src/app/state';
@@ -147,7 +148,7 @@ describe('attachments kept across a restart', () => {
     local.write(KEPT_TEXT_KEY, snapshot);
     const { saveKeptDrafts } = await restartKeptText();
     const { startKeepingDrafts } = await import('../../src/app/startKeepingDrafts');
-    const stop = startKeepingDrafts(B.store);
+    await startKeepingDrafts(B.store);
     try {
       B.store.ui({ route: { name: 'finding', dealId, findingId: fid } });
       okd(await B.store.dispatch(EditQuestionField, { dealId, questionId: qid, field: 'text', value: dealText }));
@@ -191,7 +192,7 @@ describe('attachments kept across a restart', () => {
       expect(composerText(`q:${copy}:${copiedQuestion.id}`)).toBe(questionText);
       expect(local.read(KEPT_TEXT_KEY)).toMatchObject(kept);
     } finally {
-      stop();
+      retireWindowCatalog(B.store);
       A.store.closing();
       B.store.closing();
       await A.repo.close();

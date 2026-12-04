@@ -1,3 +1,4 @@
+import { noticeEffect } from '../app/noticeIntents';
 import { updateQaLog, type QaLogUpdateOutcome } from '../app/qaLog';
 import type { Store } from '../app/store';
 import { placeKept } from './placeKept';
@@ -20,9 +21,10 @@ function showUpdated(store: Store, dealId: string, outcome: Extract<QaLogUpdateO
   const text = summary(filed(counts.unmerged), versions && `${count(versions)} in two versions`,
     clashed && `${count(clashed)} kept as in the file`, did);
   if (action?.kind === 'resolve') {
-    store.toast(text, 'warn', { label: 'Resolve', run: () => openResolve(store, dealId) }, true);
+    store.toast(text, 'warn', noticeEffect(store, 'Resolve', 'local', () => openResolve(store, dealId)), true);
   } else if (action?.kind === 'show') {
-    store.toast(text, 'warn', { label: 'Show', run: () => store.ui({ selectedQuestion: action.questionId }) }, true);
+    const show = () => store.ui({ selectedQuestion: action.questionId });
+    store.toast(text, 'warn', noticeEffect(store, 'Show', 'local', show), true);
   } else if (counts.unmerged) store.toast(text, 'warn', undefined, true);
   else store.toast(did ? `Q&A log updated · ${did}` : 'Q&A log is up to date', 'done');
 }
@@ -48,13 +50,13 @@ export function showQaLogUpdate(store: Store, dealId: string) {
         case 'retrying': {
           const message = outcome.by ? `${outcome.by} has the Q&A log open · retrying`
             : 'The Q&A log is in use elsewhere · retrying';
-          const toast = store.toast(message, 'warn', { label: 'Retry Now', run: () => void outcome.retry() }, true);
+          const toast = store.toast(message, 'warn', noticeEffect(store, 'Retry Now', 'local', outcome.retry), true);
           return () => store.dismissToast(toast);
         }
         case 'retryLimit': {
           const unit = outcome.minutes === 1 ? 'minute' : 'minutes';
           store.toast(`Q&A log not updated · in use elsewhere for ${outcome.minutes} ${unit}`, 'warn',
-            { label: 'Retry', run: () => void outcome.retry() }, true);
+            noticeEffect(store, 'Retry', 'local', outcome.retry), true);
           break;
         }
         case 'created':

@@ -91,7 +91,8 @@ describe('a notice\'s Undo', () => {
 
   it('signed in, keeping until sign-in does nothing', () => {
     const { store } = noticeShowing(null);
-    expect(keepUntilSignedIn(store, 'Couldn’t save ·', 'warn', { label: 'Retry', run: () => {} })).toBe(false);
+    const action = { label: 'Retry', intentId: 'retry' };
+    expect(keepUntilSignedIn(store, 'Couldn’t save ·', 'warn', action)).toBe(false);
     expect(shown(store)).toHaveLength(1);
   });
 
@@ -135,7 +136,7 @@ it('uses the newest Undo and skips a newer Retry action', () => {
   const store = makeStore();
   store.toast('First undoable', 'done', { label: 'Undo', opId: 'op_1' }, true);
   const latest = store.toast('Latest undoable', 'done', { label: 'Undo', opId: 'op_2' }, true);
-  const retry = store.toast('Retry only', 'warn', { label: 'Retry', run: () => {} });
+  const retry = store.toast('Retry only', 'warn', { label: 'Retry', intentId: 'retry' });
   expect(latestUndoNotice(store.get().ui)?.id).toBe(latest);
   store.dismissToast(retry);
 });
@@ -143,6 +144,6 @@ it('uses the newest Undo and skips a newer Retry action', () => {
 it('has no Undo when the remaining notices are actionless or offer Retry alone', () => {
   const store = makeStore();
   store.toast('Reminder', 'warn', undefined, true);
-  store.toast('Retry only', 'warn', { label: 'Retry', run: () => {} }, true);
+  store.toast('Retry only', 'warn', { label: 'Retry', intentId: 'retry' }, true);
   expect(latestUndoNotice(store.get().ui)).toBeUndefined();
 });

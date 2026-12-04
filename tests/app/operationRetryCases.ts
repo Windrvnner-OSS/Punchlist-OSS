@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { State } from '../../src/app/state';
 import { noticeActions } from '../../src/app/undoNotice';
-import { Operation } from '../../src/domain/model';
+import { Operation, Question } from '../../src/domain/model';
 import { resultValue, fail } from '../../src/domain/result';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, seed } from '../desktop/hostLifecycleHarness';
@@ -98,7 +98,9 @@ test.each([true, false])('an unjournaled Undo notice checks its original revisio
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
     const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    const edit = resultValue(await window.dispatch({ name: 'EditQuestionField', input }));
+    const saved = resultValue(await repo.get('question', input.questionId))!;
+    const base = Question.parse(saved.envelope.data).text;
+    const edit = resultValue(await window.dispatch({ name: 'EditQuestionField', input, base }));
     if (edit.kind !== 'command') throw new Error('Expected edit');
     const refusal = vi.spyOn(repo, 'transaction').mockResolvedValueOnce(fail({
       kind: 'unreachable', message: 'Journal is locked',
