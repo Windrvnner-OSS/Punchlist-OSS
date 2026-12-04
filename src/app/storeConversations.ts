@@ -71,6 +71,22 @@ export class ConversationThreads {
     return this.inSuggestionOrder(() => this.keepSuggestionWrite({ key, entry }, person));
   }
 
+  /** Recovery keeps the answer IDs and writes each folded suggestion as separate facts about the copied question. */
+  copySuggestions(original: string, key: string, ids: Readonly<Record<string, string>>): Promise<void> {
+    const person = this.store.get().user?.name;
+    return this.inSuggestionOrder(async () => {
+      const entries = this.store.get().suggested[original] ?? [];
+      const keep = (entry: SuggestedEntry) => this.keepSuggestionWrite({ key, entry }, person);
+      for (const { answer, question, text, order, proposed, putAway, verdict } of entries) {
+        if (person !== this.store.get().user?.name) return;
+        const pair = { answer, question: ids[question] ?? question, text };
+        if (proposed) await keep({ ...pair, proposed, order });
+        if (putAway) await keep({ ...pair, putAway });
+        if (verdict) await keep({ ...pair, verdict });
+      }
+    });
+  }
+
   /** A repeated dismissal is complete once kept. A refusal still has the exact write to retry. */
   private async keepSuggestionWrite(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
     const { key, entry } = write;

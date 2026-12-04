@@ -271,6 +271,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decided but not built: plain-symbol math, a named finding opening in a side pane, and answer actions as icons.
 - A card under an answer suggests each open question the model proposes it addresses; every part's named question is
   kept and shown, each usable on its own, and only a person uses one (#1120).
+- Suggested questions, those put away, and the model's check of an answer are kept in the conversation log with the
+  answer and follow the person between PCs (#1120).
 
 ## Deal memo
 
@@ -343,7 +345,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
   `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
-  `putAwayKept`, `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
+  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
   (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
   stay in the code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least

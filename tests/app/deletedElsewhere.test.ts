@@ -3,9 +3,12 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { LogRepository, DEAL_GONE, DEAL_DELETED, type Folder } from '../../src/backend/logRepository';
+import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
+import type { Message } from '../../src/app/state';
+import { convKey } from '../../src/app/conversationScope';
 import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -25,6 +28,9 @@ import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
 import { DEAL_NAME_MAX, EditDeal } from '../../src/app/commands/deals';
 import type { Source } from '../../src/domain/model';
+import { fail } from '../../src/domain/result';
+import type { SuggestedEntry } from '../../src/domain/suggested';
+import { val } from '../backend/reviewKit';
 
 class Mem implements Folder {
   files = new Map<string, string>();
@@ -50,6 +56,7 @@ function pc(label: string, user: string, startMin = 0, disk?: { shared: Mem; loc
       } }),
     },
     local: win,
+    conversations: conversationLog({ shared, local, installId: id, user: () => user, clock: now }),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, win, store, label, id, user };
 }
@@ -80,7 +87,83 @@ async function world(o: { questions?: number; findings?: number } = {}) {
 }
 const copyOf = (p: PC) => Object.values(p.store.get().deals).find((d) => d.name.endsWith('(recovered)'));
 
+function exchanges(at: string): Message[] {
+  return Array.from({ length: 100 }, (_, index): Message[] => {
+    const askedAt = new Date(Date.parse(at) + index * 2).toISOString();
+    const answeredAt = new Date(Date.parse(askedAt) + 1).toISOString();
+    return [
+      { id: `prompt-${index}`, role: 'me', state: 'done', text: 'What did the counterparty provide?', at: askedAt },
+      { id: `answer-${index}`, role: 'ai', state: 'done', text: 'The signed agreement.', at: answeredAt },
+    ];
+  }).flat();
+}
+
+async function retryRecoveryRead(pc: PC) {
+  const warning = 'Couldn’t keep your changes to Project Proseware yet · trying again';
+  expect(pc.store.get().ui.toasts.some(({ text }) => text === warning)).toBe(true);
+  expect(copyOf(pc)).toBeUndefined();
+  const now = vi.spyOn(pc.store, 'now').mockReturnValue(pc.store.now() + 30_000);
+  try {
+    await pc.store.refreshSync();
+  } finally {
+    now.mockRestore();
+  }
+}
+
 describe('a deal deleted on one PC while another has changes to it that have not arrived', () => {
+  it.each([
+    { caseName: 'at deal scale', questionCount: 2025, dismissalCount: 2500, refuseRead: false },
+    { caseName: 'after a refused history read', questionCount: 5, dismissalCount: 1, refuseRead: true },
+  ])('copies all kept suggestions to recovered question IDs $caseName', async ({
+    questionCount, dismissalCount, refuseRead,
+  }) => {
+    const { A, B, dealId } = await world({ questions: questionCount });
+    const questions = dealQuestions(B.store.get(), dealId);
+    const thread = exchanges('2026-11-17T10:00:00.000Z');
+    const scope = { kind: 'deal', dealId, conv: 'cdiligence' } as const;
+    const key = convKey(scope);
+    const port = B.store.services.conversations!;
+    val(await port.save(key, thread));
+    const dismissals = Array.from({ length: dismissalCount }, (_, index): SuggestedEntry => ({
+      answer: `answer-${Math.floor(index / 25)}`,
+      question: questions[index % questions.length].id,
+      putAway: true,
+    }));
+    for (const entry of dismissals) val(await port.saveSuggested(key, entry));
+    const { answer, question } = dismissals[0];
+    const proposal = { answer, question, text: questions[0].text, proposed: true, order: 0 } as const;
+    const verdict = { verdict: 'partly', why: 'The agreement is signed but the schedule is missing.' } as const;
+    val(await port.saveSuggested(key, proposal));
+    val(await port.saveSuggested(key, { answer, question, text: proposal.text, verdict }));
+    await run(B, CreateQuestion, { dealId, text: 'Work saved before the other PC sees it' });
+    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
+    if (refuseRead) {
+      vi.spyOn(port, 'loadSuggested').mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'Read refused' }));
+    }
+    await syncAll(A, B);
+    if (refuseRead) await retryRecoveryRead(B);
+    const notice = 'adoe deleted Project Proseware · a copy is kept here';
+    await until(() => B.store.get().ui.toasts.some(({ text }) => text === notice), 'B finished keeping the copy');
+
+    const copyId = copyOf(B)!.id;
+    const copiedKey = convKey({ ...scope, dealId: copyId });
+    await B.store.loadDeal(copyId, { gaps: false });
+    const byNumber = new Map(dealQuestions(B.store.get(), copyId).map((question) => [question.n, question.id]));
+    const ids = new Map(questions.map((question) => [question.id, byNumber.get(question.n)]));
+    expect(ids.size).toBe(questionCount);
+    const reader = conversationLog({ shared: B.shared, local: new Mem(), installId: 'reader', user: () => B.user });
+    expect(val(await reader.load())[copiedKey]).toEqual(thread);
+    const saved = val(await reader.loadSuggested());
+    expect(saved[copiedKey]).toHaveLength(dismissalCount);
+    const pairs = (entries: SuggestedEntry[]) => entries.map(({ answer, question }) => `${answer}:${question}`).sort();
+    expect(pairs(saved[copiedKey])).toEqual(pairs(dismissals.map((entry) => ({
+      ...entry, question: ids.get(entry.question)!,
+    }))));
+    expect(saved[copiedKey].every((entry) => entry.putAway)).toBe(true);
+    expect(saved[copiedKey]).toContainEqual({ ...proposal, question: ids.get(question), putAway: true, verdict });
+    expect(saved[key]).toContainEqual({ ...proposal, putAway: true, verdict });
+  }, 120000);
+
   it('the other PC keeps everything it had as "<name> (recovered)", says who deleted the original, and the delete stands everywhere else', async () => {
     const { A, B, dealId } = await world({ questions: 30, findings: 6 });
     // B works offline: 50 new questions and a response; none of it reaches A

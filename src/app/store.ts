@@ -2201,11 +2201,13 @@ export class Store {
     }
     const open = this.state.prefs.qaOpen[dealId];
     if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
-    await this.loadConversations();
     for (const [key, messages] of Object.entries(this.state.threads)) {
-      const scope = scopeOfKey(key); if (!scope || scope.kind === 'all' || scope.dealId !== dealId) continue;
+      const scope = scopeOfKey(key);
+      if (!scope || scope.kind === 'all' || scope.dealId !== dealId) continue;
       const moved = key.split(':').map((part) => ids[part] ?? part).join(':');
-      if (moved !== key && !this.state.threads[moved]?.length) this.setThread(moved, messages);
+      if (moved === key || this.state.threads[moved]?.length) continue;
+      this.setThread(moved, messages);
+      await this.conversationThreads.copySuggestions(key, moved, ids);
     }
   }
   /** Progress of indexing that is under way. It is shown from here and saved to the deal only when indexing finishes. */

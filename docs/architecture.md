@@ -238,8 +238,8 @@ original backend recovers after a new document has reached Connect, publication 
 Theme, landing page, model, rail groups, and column visibility use strict preference patches. Each patch applies
 to the latest local preferences and projects after acknowledgment. The opening address uses an app-owned preference
 change to preserve an explicit fold, including a fold read after a stale storage revision.
-Preference and suggestion dismissal retries
-replay their local intent. A retained-read Reload returns an outcome that the shell uses to reload the window.
+Preference retries replay their local intent. A suggestion retry saves the same fact to the conversation log.
+A retained-read Reload returns an outcome that the shell uses to reload the window.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -298,7 +298,7 @@ a fixture adapter that applies snapshots and patches at the Store seam and sends
 - Every handler in the main process answers only the app window's own top frame, showing the app's page (`src/desktop/sender.ts`); a message from any other frame or window is refused.
 - Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
   produces `failed`.
-- The main process holds preferences, dismissed suggestions, heartbeats, unsent typing, and kept imports in
+- The main process holds preferences, heartbeats, unsent typing, and kept imports in
   files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
   The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
   Heartbeats have their own file. Kept imports write changed parts first and publish their manifest atomically.
@@ -540,15 +540,23 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 ## Conversations
 
-A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished messages in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, separate from the records, because a conversation never needs a choice between versions.
+A conversation belongs to one person and follows them between PCs. `src/backend/conversationLog.ts` keeps finished
+messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
+Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
+combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
+matches its wording. `ReadSuggestions` returns the kept entries through the catalog. The browser demo keeps the same
+facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
+of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open
 questions take more than one call, they are asked in parts (`inParts`) and every question any part names is kept. A
 reply naming an id it was not shown, or no id and not "none", is a failed reply and is asked again (`namesOnlyShown`);
-code keeps only ids it offered. Each proposal is kept for the session with the question's text as asked
-(`src/app/suggestedQuestion.ts`), and shows only while that question is still open with exactly that text
-(`stillAsks`). The card under the answer lists each one, with its own Check, Use as Response and Not this one (#1120).
+code keeps only ids it offered. Each proposal is saved with the question's text as asked
+(`src/app/suggestedQuestion.ts`). The card under the answer shows proposals for questions that are still open with
+exactly that text (`stillAsks`), whose response is absent from the conversation, and whose suggestion is still active.
+Each card offers **Check**, **Use as Response**, and **Not this one**. **Check** saves the model's verdict for that
+wording, and **Not this one** saves the dismissal (#1120).
 
 ## UI rules
 

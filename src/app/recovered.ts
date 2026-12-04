@@ -51,7 +51,11 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
     mine.add(deal.dealId);
     when.set(deal.dealId, store.now());
     try {
-      const result = await recover(deal.dealId, { name: recoveredName(deal.name), person: state.user.name });
+      // A recovered deal leaves the sync list, so retry a refused history read before making the copy.
+      const conversations = await store.loadConversations();
+      const result = conversations.ok
+        ? await recover(deal.dealId, { name: recoveredName(deal.name), person: state.user.name })
+        : conversations;
       updateRecoveryNotice(store, deal, result.ok);
       if (!result.ok) {
         store.after(AGAIN_MS, () => store.refreshSync(), true);
