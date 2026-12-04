@@ -641,11 +641,70 @@ export function nodeDocuments(o: DocumentsOptions) {
   }
 
   // ---- where a document is on this PC
+  /**
+   * Find the closed folder when every data-room place of a document is behind one.
+   * List each folder once without looking at or reading the files.
+   */
+  function shut(dealId: string, docIds: string[]): Map<string, string> {
+    const docs = all(dealId);
+    const lists: Lists = new Map();
+    const out = new Map<string, string>();
+    const names = (root: string, dir: string) => {
+      if (!lists.has(dir)) {
+        try {
+          lists.set(dir, fs.readdirSync(dir));
+        } catch (error) {
+          const code = (error as { code?: string })?.code ?? '';
+          lists.set(dir, dir !== root && NO_ENTRY.includes(code) ? 'shut' : null);
+        }
+      }
+      return lists.get(dir) ?? null;
+    };
+    const closedOn = (place: { folder: string; rel: string }) => {
+      const root = localOf(dealId, place.folder);
+      let dir = root;
+      const on: string[] = [];
+      for (const part of place.rel.split('/').slice(0, -1)) {
+        const listed = names(root, dir);
+        if (listed === 'shut') return on.join('/');
+        if (!Array.isArray(listed) || !listed.includes(part)) return null;
+        dir = path.join(dir, part);
+        on.push(part);
+      }
+      return names(root, dir) === 'shut' ? on.join('/') : null;
+    };
+    for (const id of docIds) {
+      const doc = docs.get(id);
+      if (!doc) continue;
+      const closed = [doc, ...(doc.copies ?? [])].filter(({ folder }) => folder !== ATTACHED).map(closedOn);
+      if (closed.length && closed.every((folder) => folder !== null)) out.set(id, closed[0] as string);
+    }
+    return out;
+  }
+
   /** a record's place on this PC, or null when its `rel` leads out of the folder it is in (#1156) */
   const placeOf = (dealId: string, d: { folder: string; rel: string }) => {
     const root = d.folder === ATTACHED ? attachments : localOf(dealId, d.folder);
     return insideRoot(root, d.rel);
   };
+  function matchingPlace(dealId: string, place: DocPlace, hash: string): string | null {
+    const at = placeOf(dealId, place);
+    return at !== null && fs.existsSync(at) && hashOf(at) === hash ? at : null;
+  }
+  /** #1804: A readable app attachment supplies the draft even when its data-room folders are closed. */
+  function closedFamilyDrafts(dealId: string, docIds: string[]): Map<string, string> {
+    const closed = shut(dealId, docIds);
+    if (!closed.size) return closed;
+    const docs = all(dealId);
+    for (const id of closed.keys()) {
+      const doc = docs.get(id);
+      if (!doc) continue;
+      const attached = [doc, ...(doc.copies ?? [])].some((place) =>
+        place.folder === ATTACHED && matchingPlace(dealId, place, doc.hash) !== null);
+      if (attached) closed.delete(id);
+    }
+    return closed;
+  }
   /**
    * What this PC can say, right now, of a file's place in one of the deal's folders:
    *   'there'   the file is at the place, with these contents;
@@ -708,8 +767,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       shut = now === 'shut';
     }
     for (const c of d.copies ?? []) {
-      const there = placeOf(dealId, c);
-      if (there !== null && fs.existsSync(there) && hashOf(there) === d.hash) return there;
+      const there = matchingPlace(dealId, c, d.hash);
+      if (there !== null) return there;
     }
     // A file in a folder this person may not open has not moved, as far as anyone can tell: the data room is not searched for
     // it, which would list every folder and look at every file on each ask for one of its documents.
@@ -1433,11 +1492,14 @@ export function nodeDocuments(o: DocumentsOptions) {
     cached: safe(async () => ok(o.keeper.loaded())),
     list: safe(async (dealId) => ok(listOnDeal(dealId))),
     queueFamilyDescriptions: safe(async (dealId, docIds) => {
-      o.describeSoon?.(dealId, docIds);
+      const closed = closedFamilyDrafts(dealId, docIds);
+      const open = docIds.filter((docId) => !closed.has(docId));
+      if (open.length) o.describeSoon?.(dealId, open);
       return ok(undefined);
     }),
     families: safe(async (dealId) => {
       const { families, problems, byId } = familyRecords(dealId);
+      const closed = closedFamilyDrafts(dealId, families.flatMap(({ drafts }) => drafts.map(({ docId }) => docId)));
       const room = roomOf(dealId);
       const keptPlace = keptPlaceOf(dealId);
       return ok({
@@ -1448,7 +1510,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             return {
               docId: draft.docId, path: shownPath(keptPlace(record) ?? record, room),
               current: draft.current, gone: draft.gone,
-              clues: draftClues(draft, record, room),
+              clues: draftClues(draft, closed.has(draft.docId) ? undefined : record, room),
             };
           }),
         })),
@@ -1459,12 +1521,14 @@ export function nodeDocuments(o: DocumentsOptions) {
       const { families, byId } = familyRecords(dealId);
       const family = families.find((entry) => entry.drafts.some((draft) => draft.docId === docId));
       if (!family) return ok([]);
+      const closed = closedFamilyDrafts(dealId, family.drafts.map(({ docId }) => docId));
       const room = roomOf(dealId);
       return ok(family.drafts.map((draft) => {
         const record = byId.get(draft.docId)!;
         return {
           doc: record.name, docId: draft.docId, date: draft.date, folder: shownFolder(record, room),
-          current: draft.current, gone: draft.gone, clues: draftClues(draft, record, room),
+          current: draft.current, gone: draft.gone,
+          clues: draftClues(draft, closed.has(draft.docId) ? undefined : record, room),
         };
       }));
     }),
@@ -1596,29 +1660,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         return now.some((x) => x !== 'left');                                // 'there' too: it came back since it could not be sent, and was not read
       });
     },
-    /**
-     * Of these documents, those that cannot be read on this PC because a folder they are in may not be opened by this person
-     * by id, with that folder as a path from the deal's folder: those whose every place in the deal's folders is behind one.
-     */
-    shut: (dealId: string, docIds: string[]): Map<string, string> => {
-      // only the folders on the way are listed (each once): no file is looked at or read, so the whole deal can be asked about
-      const docs = all(dealId);
-      const lists: Lists = new Map();
-      const out = new Map<string, string>();
-      const names = (root: string, dir: string) => { if (!lists.has(dir)) { try { lists.set(dir, fs.readdirSync(dir)); } catch (e) { const code = (e as { code?: string })?.code ?? ''; lists.set(dir, code === 'ENOTDIR' ? 'file' : dir !== root && NO_ENTRY.includes(code) ? 'shut' : null); } } return lists.get(dir) ?? null; };
-      /** the closed folder on the way to a place, from the deal's folder, or null if there is none */
-      const closedOn = (p: { folder: string; rel: string }) => {
-        const root = localOf(dealId, p.folder); let dir = root; const on: string[] = [];
-        for (const part of p.rel.split('/').slice(0, -1)) { const ns = names(root, dir); if (ns === 'shut') return on.join('/'); if (!Array.isArray(ns) || !ns.includes(part)) return null; dir = path.join(dir, part); on.push(part); }
-        return names(root, dir) === 'shut' ? on.join('/') : null;
-      };
-      for (const id of docIds) {
-        const d = docs.get(id); if (!d) continue;
-        const at = [d, ...(d.copies ?? [])].filter((p) => p.folder !== ATTACHED).map(closedOn);
-        if (at.length && at.every((x) => x !== null)) out.set(id, at[0] as string);         // every place it has is behind a closed folder
-      }
-      return out;
-    },
+    shut,
     /**
      * The folders inside the deal's folders that a PC could not open when it last read the deal folder, that no PC in
      * use took in at its latest reading (`opened`), and in which no document of the deal has been found: what is in them has
