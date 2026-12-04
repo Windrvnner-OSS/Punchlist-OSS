@@ -14,7 +14,7 @@ describe('names from the control file', () => {
   it('the sign-in row, a sign-in wait and an export use them', async () => {
     const root = document.createElement('div'); document.body.append(root);
     const signin = { status: async () => ({ ok: true as const, value: { signedIn: false, sso: true, apiKey: true } }), signIn: async () => ({ ok: true as const, value: undefined }), paste: async () => ({ ok: true as const, value: undefined }) };
-    const form = new SignInConnection(signin);
+    const form = new SignInConnection({ ...signin, startSso: signin.signIn });
     await act(() => { render(<SignInRow form={form} />, root); });
     await act(() => new Promise<void>((r) => setTimeout(r, 20)));
     expect(root.textContent).toContain('Lamna Brain Sign-In'); expect(root.textContent).not.toContain('Intelligence');

@@ -29,7 +29,6 @@ it('retains the local choices and exact unsent text across a restart', () => {
   const { local } = windowStorage(folder);
   const snapshot = {
     prefs: { theme: 'light' },
-    notThese: ['m1|q1'],
     alive: { window: '2026-12-02T01:00:00Z' },
     [KEPT_TEXT_KEY]: { 'edit-field': [['q1:response', { text: '  Still typing\n  ' }]] },
   };

@@ -61,14 +61,14 @@ async function twoDeals(claimed = true) {
   return { app, first, second, had: app.store.get().deals[first].qaLogs };
 }
 
-/** the whole 2,000-question file at PATH, kept as picked in `dealId`'s import, set to Append */
+/** the whole 2,000-question file at PATH, kept as picked in `dealId`'s import */
 async function keepImportOf(app: RecoveryApp, dealId: string) {
   await keptImportsReady;
   const read = await readImportBytes(app.store, 'Lender Q&A.csv', Uint8Array.from(new TextEncoder().encode(CSV)));
   if (!read.ok) throw new Error(read.error.message);
   const choices = {
     headers: [{ label: 'Question', column: 0 }, { label: 'Response', column: 1 }],
-    mapping: { text: 0, response: 1 }, path: PATH, mode: 'append', answered: true, makeLog: true, touched: true,
+    mapping: { text: 0, response: 1 }, path: PATH, answered: true, makeLog: true, touched: true,
   };
   keepImport(importKey.qa(dealId), { table: read.value, choices });
 }
@@ -123,13 +123,13 @@ describe('another deal\'s Q&A log (#38)', () => {
   });
 
   // The first Import fails before its operation reaches the journal; deal A then makes the file its log (#926).
-  it.each([['the same choices', null], ['Merge chosen instead', 'merge']] as const)(
-    'a retry with %s after a failed first Import imports nothing', async (_name, mode) => {
+  it.each([['the same choices', false], ['Answered turned off', true]] as const)(
+    'a retry with %s after a failed first Import imports nothing', async (_name, changeChoice) => {
       const { app, first, second } = await twoDeals(false);
       const screen = await failFirstImport(app, second);
       await claimLog(app, first);
       const had = app.store.get().deals[first].qaLogs;
-      if (mode) await act(() => screen.querySelector<HTMLButtonElement>(`[data-immode="${mode}"]`)!.click());
+      if (changeChoice) await act(() => screen.querySelector<HTMLInputElement>('#im-answered')!.click());
       await clickAndWaitForImportIdle(screen, '#im-go');
       expect(screen.textContent).toContain(SAID);
       expect([dealQuestions(app.store.get(), second).length, app.store.get().deals[first].qaLogs]).toEqual([0, had]);

@@ -32,7 +32,7 @@ import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
 import { LocateDialog } from './relink';
 import { PlaceKeptDialog } from './placeKept';
-import { SearchBox } from './search';
+import { RailTools } from './railTools';
 import { TwinLabel } from './dealLabel';
 import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
@@ -40,7 +40,6 @@ import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
 import { takeNavPatch, takeFocusAfter, followHash } from './nav';
 import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels } from '../app/state';
-import { initialDealFromHash } from '../app/dealUi';
 import { num } from './counts';
 import { bindTipTime } from './tip';
 import { useShellKeys } from './shellKeys';
@@ -49,14 +48,16 @@ import { BootFailed } from './bootFailed';
 
 const CatalogContext = createContext<WindowCatalog | null>(null);
 
-export function App({ store, catalog = windowCatalog(store) }: { store: Store; catalog?: WindowCatalog }) {
+export function App({ store, catalog = windowCatalog(store), reload }: {
+  store: Store; catalog?: WindowCatalog; reload?: () => void;
+}) {
   useLayoutEffect(() => bindTipTime(store), [store]);
   return <StoreContext.Provider value={store}>
-    <CatalogContext.Provider value={catalog}><Shell /></CatalogContext.Provider>
+    <CatalogContext.Provider value={catalog}><Shell reload={reload} /></CatalogContext.Provider>
   </StoreContext.Provider>;
 }
 
-function Shell() {
+function Shell({ reload }: { reload?: () => void }) {
   const store = useStore();
   const s = useAppState();
   const catalog = useContext(CatalogContext) ?? windowCatalog(store);
@@ -66,14 +67,14 @@ function Shell() {
   const ro = s.signin?.out ? store.readOnly() : null;
   return (
     <SignedOutContext.Provider value={ro}><ReadOnlyContext.Provider value={ro}>
-      <ShellStage state={s} store={store} />
-      <Notices catalog={catalog} />
+      <ShellStage state={s} catalog={catalog} />
+      <Notices catalog={catalog} reload={reload} />
       <ShellDialogs state={s} />
     </ReadOnlyContext.Provider></SignedOutContext.Provider>
   );
 }
 
-function ShellStage({ state: s, store }: { state: State; store: Store }) {
+function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalog }) {
   const ready = s.boot.stage === 'ready';
   const route = s.ui.route;
   const scope = scopeOfRoute(route);
@@ -87,7 +88,7 @@ function ShellStage({ state: s, store }: { state: State; store: Store }) {
         <section class="stage">
           <main class={`view homeview ${route.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`}
             id="view" tabIndex={-1}>
-            <ShellPage state={s} store={store} />
+            <ShellPage state={s} catalog={catalog} />
           </main>
           {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
         </section>
@@ -95,10 +96,10 @@ function ShellStage({ state: s, store }: { state: State; store: Store }) {
   );
 }
 
-function ShellPage({ state, store }: { state: State; store: Store }) {
+function ShellPage({ state, catalog }: { state: State; catalog: WindowCatalog }) {
   if (state.boot.stage !== 'ready') {
-    return state.boot.error ? <BootFailed message={state.boot.error} retry={() => store.retryBoot()} />
-      : <BootShell />;
+    const retry = () => { void catalog.dispatch({ name: 'RetryWindowBoot', input: {} }); };
+    return state.boot.error ? <BootFailed message={state.boot.error} retry={retry} /> : <BootShell />;
   }
   const route = state.ui.route;
   if (route.name === 'home') return <Home />;
@@ -203,11 +204,13 @@ function windowTitleDetail(state: State) {
 
 function SignInBar() {
   const store = useStore();
+  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
   const [hidden, setHidden] = useState(false);   // until it shows again: the account row still says Read-only
   if (hidden) return null;
+  const signIn = async () => { await catalog.dispatch({ name: 'SignInFromNotice', input: {} }); };
   return (
     <Notice class="robar" id="signin-bar" role="alert" glyph="warn" onClose={() => setHidden(true)}
-      actions={[{ label: 'Sign In', run: () => store.signInFromNotice(), id: 'signin-bar-go' }]}>
+      actions={[{ label: 'Sign In', run: signIn, id: 'signin-bar-go' }]}>
       <NoticeWords text={`Read-only · Not signed in to ${SERVICE}`} />
     </Notice>
   );
@@ -235,51 +238,42 @@ function NotFound() {
 
 function Rail() {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
-  // which groups are unfolded is one of the person's view choices: it is kept with the others, so a reload does not unfold them
-  const open = s.prefs.railOpen;
-  const setOpen = (group: string, expanded: boolean) =>
-    store.setPrefs(({ railOpen }) => ({ railOpen: { ...railOpen, [group]: expanded } }));
-  const r = s.ui.route; const cur = 'dealId' in r && r.dealId ? r.dealId : null;
-  const groups = railDealGroups(s);
-  // the group holding the deal on screen opens when you arrive there or it moves group; after that it folds like any other
-  const curGroup = cur ? s.deals[cur]?.group : undefined;
-  // The exception is the deal the app was opened on: if its group was folded by hand, a reload leaves it folded.
-  // (The deal is read from the address the app was opened at, because the route is not applied until after the first render. It counts once.)
-  const startedOn = useRef(initialDealFromHash(location.hash));
-  useLayoutEffect(() => {
-    if (!curGroup) return;
-    const reopened = cur === startedOn.current; startedOn.current = null;
-    const o = store.get().prefs.railOpen;
-    if (o[curGroup] || (reopened && o[curGroup] === false)) return;
-    setOpen(curGroup, true);
-  }, [cur, curGroup]);
-  const scope = scopeOfRoute(r);
-  const queued = scope && (scope.kind === 'finding' || scope.kind === 'question') && scopeValid(s, scope) === true ? scope : null;
-  const booting = s.boot.stage !== 'ready';
+  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
+  const scope = scopeOfRoute(s.ui.route);
+  const queueScope = scope && (scope.kind === 'finding' || scope.kind === 'question') ? scope : null;
+  const queued = queueScope && scopeValid(s, queueScope) === true ? queueScope : null;
+  const reading = isReading(s.ui);
+  const tools = queued || reading;
   return (
     <aside class="rail glass pane">
       <div class="brand"><span class="mark" id="brand-mark" aria-hidden="true"><Icon name="mark" size={16} /></span><button type="button" id="new-deal" class="plus" title={ro ?? 'Add deal'} aria-label="Add deal" disabled={!!ro} onClick={() => store.ui({ addDeal: true })}><Icon name="plus" size={16} /></button></div>
-      {queued || isReading(s.ui) ? (s.ui.palette && <SearchBox float />) : <SearchBox />}
-      {(queued || isReading(s.ui)) && <div class="rtools">
-        <button type="button" class="railx" id="rt-search" aria-label="Search" title="Search (Ctrl K)" onMouseDown={(e) => e.preventDefault()} onClick={() => store.ui({ palette: !store.get().ui.palette })}><Icon name="search" size={15} sw={2} /></button>
-        <button type="button" class="railx" id="rt-settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => store.ui({ settings: true })}><Icon name="gear" size={15} /></button>
-      </div>}
+      <RailTools compact={Boolean(tools)} palette={s.ui.palette} />
       <nav id="rail-nav" aria-label="Primary">
-        {booting ? <div class="ph" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+        {s.boot.stage !== 'ready' ? <div class="ph" aria-hidden="true"><i /><i /><i /><i /><i /></div>
           : queued ? <QueueStrip scope={queued} />
-          : isReading(s.ui) ? <a href="#deals" class="railx" title="Home" aria-label="Home">
+          : reading ? <a href="#deals" class="railx" title="Home" aria-label="Home">
             <Icon name="home" size={16} />
-          </a> : <>
-        <a href="#deals" class={r.name === 'home' ? 'on' : ''} aria-current={r.name === 'home' ? 'page' : undefined}>Home</a>
-        {/* a group shows once it has a deal */}
-        {groups.map(({ group, label, deals }) => (
-          <RailGroup key={group} label={label} deals={deals}
-            open={!!open[group]} toggle={() => setOpen(group, !open[group])} cur={cur} />))}
-        </>}
+          </a> : <RailDeals state={s} catalog={catalog} />}
       </nav>
       <AccountRow />
     </aside>
   );
+}
+
+function RailDeals({ state, catalog }: { state: State; catalog: WindowCatalog }) {
+  const { railOpen } = state.prefs;
+  const route = state.ui.route;
+  const current = 'dealId' in route ? route.dealId ?? null : null;
+  const groups = railDealGroups(state);
+  const setOpen = (railGroup: string, expanded: boolean) =>
+    catalog.dispatch({ name: 'PatchPreferences', input: { railGroup, expanded } });
+  const home = route.name === 'home';
+  return <>
+    <a href="#deals" class={home ? 'on' : ''} aria-current={home ? 'page' : undefined}>Home</a>
+    {groups.map(({ group, label, deals }) => (
+      <RailGroup key={group} label={label} deals={deals}
+        open={!!railOpen[group]} toggle={() => setOpen(group, !railOpen[group])} cur={current} />))}
+  </>;
 }
 
 /**
@@ -357,7 +351,7 @@ export function middleName(name: string): string {
  * reading bar at the bottom. Up to three toasts stack as a deck: the newest in front and the
  * older ones peeking behind it; pointing at the deck or tabbing into it spreads them, so each keeps its Undo.
  */
-export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {}) {
+export function Notices({ catalog: supplied, reload }: { catalog?: WindowCatalog; reload?: () => void } = {}) {
   const store = useStore();
   const s = useAppState();
   const catalog = supplied ?? windowCatalog(store);
@@ -381,7 +375,7 @@ export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {})
   const { run, dismiss } = noticeActions(store, catalog);
   return (
     <div class="notices" ref={root}>
-      {s.net.down && <NetBar />}
+      {s.net.down && <NetBar catalog={catalog} />}
       {s.signin?.out && <SignInBar />}
       <InterruptedBar catalog={catalog} />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
@@ -390,7 +384,7 @@ export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {})
           return (
             <Notice key={t.id} id={t === newest ? 'toast' : undefined} glyph={t.glyph}
               tip={t.more ?? (t.cut || words !== t.text ? t.text : undefined)} full={t.text}
-              actions={t.action ? [{ label: t.action.label, run: () => void run(t) }] : []}
+              actions={t.action ? [{ label: t.action.label, run: () => void run(t, reload) }] : []}
               onClose={() => void dismiss(t)}>
               {/* the whole text on hover when it is shortened: a long deal name, or a line that doesn't fit */}
               <NoticeWords text={words} cut={t.cut} />
@@ -401,13 +395,12 @@ export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {})
   );
 }
 
-function NetBar() {
-  const store = useStore();
+function NetBar({ catalog }: { catalog: WindowCatalog }) {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
   return (
     <Notice class="netbar" role="alert" glyph="warn" onClose={() => setHidden(true)}
-      actions={[{ label: 'Retry Now', run: () => void store.probeOnce() }]}>
+      actions={[{ label: 'Retry Now', run: () => void catalog.dispatch({ name: 'ProbeWindow', input: {} }) }]}>
       <NoticeWords text="Not connected · Retrying" />
     </Notice>
   );

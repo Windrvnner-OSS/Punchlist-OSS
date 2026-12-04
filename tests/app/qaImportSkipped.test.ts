@@ -18,7 +18,7 @@ it('keeps 50 skipped rows on the import operation and on a resumed unchanged rec
   const questions = portfolioQuestions().slice(0, 2000);
   const seedTable = await readSkippedFixture(app, questions.map((text, index) => [String(index + 1), text]));
   const seed = {
-    dealId, mode: 'merge' as const,
+    dealId,
     rows: prepareQaImport(seedTable, seedTable.mapping).prepared.rows,
   };
   try {
@@ -28,7 +28,7 @@ it('keeps 50 skipped rows on the import operation and on a resumed unchanged rec
       ? [String(index + 1), '', ' missing question ', 'unheaded']
       : [String(index + 1), text, 'new note']);
     const table = await readSkippedFixture(app, grid);
-    const choices: QaChoices = { ...choicesFor(table, null), mode: 'merge', answered: false };
+    const choices: QaChoices = { ...choicesFor(table, null), answered: false };
     const { prepared } = prepareQaImport(table, choices.mapping);
     const skippedRows = Array.from({ length: 50 }, (_, index) => ({
       line: index * 20 + 2,
@@ -42,7 +42,7 @@ it('keeps 50 skipped rows on the import operation and on a resumed unchanged rec
     expect(await submit()).toEqual(ok(undefined));
     const changed = Object.values(app.store.get().ops).find((op) => op.command === 'ImportQuestions'
       && (op.input as { skippedRows?: unknown }).skippedRows);
-    expect(changed?.input).toEqual({ dealId, mode: 'merge', skippedRows });
+    expect(changed?.input).toEqual({ dealId, skippedRows });
 
     const allow = failRecoveryWrite(app, (tx) => operationWrite(tx, 'ImportQuestions', 'succeeded'), 'Write refused');
     try {
@@ -57,7 +57,7 @@ it('keeps 50 skipped rows on the import operation and on a resumed unchanged rec
     expect(await submitQaImport(app.store, dealId, saved, prepared.rows)).toEqual(ok(undefined));
     const receipt = Object.values(app.store.get().ops).find((op) => op.command === 'ImportQuestions'
       && op.id !== changed?.id && (op.input as { skippedRows?: unknown }).skippedRows);
-    expect(receipt?.input).toMatchObject({ dealId, mode: 'merge', rows: prepared.rows, skippedRows });
+    expect(receipt?.input).toMatchObject({ dealId, rows: prepared.rows, skippedRows });
   } finally {
     app.store.closing();
     await app.repo.close();

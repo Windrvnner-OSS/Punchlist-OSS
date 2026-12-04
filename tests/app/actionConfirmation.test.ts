@@ -17,20 +17,24 @@ import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../deskt
 
 const shared = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-  'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
+  'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
+  'RequestDraft', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-  'ImportQuestions', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
+  'PreviewQaImport', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
-  'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
+  'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
+  'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
-  'RankDocuments',
+  'ReadSuggestions',
+  'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet',
 ];
 
 const confirmed = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
-  'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation',
+  'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation', 'ApplyQaImport',
+  'CloseSettledQuestions', 'UndoLastImport',
 ];
 
 test('both peers discover the hosted confirmation policy', () => {
@@ -77,7 +81,7 @@ test('hosted input transforms once', async () => {
         ok: false, error: { kind: 'invalid' },
       });
     }
-    for (const name of ['ReadChecklistImport', 'ApplyQaImport', 'UndoLastImport']) {
+    for (const name of ['ReadChecklistImport', 'ImportQuestions']) {
       expect(dispatch.parseHostedRequest(store, {
         name,
         get input(): never { throw new Error('Unexpected input access'); },

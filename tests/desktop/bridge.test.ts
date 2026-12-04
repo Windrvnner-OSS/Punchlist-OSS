@@ -1,13 +1,14 @@
 // @vitest-environment node
 // The desktop bridge: the window's services (src/shell/bridge.ts) over the main process's end (src/desktop/host.ts),
 // on the real backend. The channel copies every value with structuredClone, as Electron's IPC does.
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { describe, it, expect, afterEach, onTestFinished, vi } from 'vitest';
 import { processTimeout } from './hostLifecycleHarness';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
-import { submitConversation } from '../../src/app/conversations';
+import { convKey, submitConversation } from '../../src/app/conversations';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ulidIds, mockAi } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -16,7 +17,8 @@ import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { bridged, type BridgeApi, type Watched } from '../../src/shell/bridge';
 import { envKey, modelService } from '../../src/desktop/model';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
+import { catalogJson } from '../../src/host/catalogPeer';
 import {
   serve,
   placesFor,
@@ -63,6 +65,55 @@ const storeOn = (services: ReturnType<typeof bridged>) => new Store({
 });
 
 describe('desktop bridge', () => {
+  it('round-trips kept suggestion facts over the conversations channel', async () => {
+    const backend = backendAt(tmp());
+    const { api } = channel({
+      repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
+      conversations: backend.conversations,
+    });
+    const available = await api.describe();
+    expect(available.conversations).toEqual(expect.arrayContaining(['saveSuggested', 'loadSuggested']));
+    const conversations = bridged(api, available).conversations!;
+    const entry = {
+      answer: 'answer-1', question: 'question-1', text: 'Is the lease signed?', proposed: true, order: 0,
+    } as const;
+    expect(await conversations.saveSuggested('deal:d1:c1', entry)).toEqual(ok(undefined));
+    expect(await conversations.loadSuggested()).toEqual(ok({ 'deal:d1:c1': [entry] }));
+  });
+
+  it('preserves the pending save marker after the conversations channel refuses a verdict write', async () => {
+    const backend = backendAt(tmp());
+    const refusal = fail({ kind: 'failed', message: 'The local conversation copy could not be written' });
+    const saveSuggested = vi.fn().mockResolvedValue(refusal);
+    const verdict = { verdict: 'yes', why: 'It names the signed version.' } as const;
+    const addresses = vi.fn().mockResolvedValue(ok(verdict));
+    const { api } = channel({
+      repo: backend.repo, ai: { addresses }, docs: backend.docs, session: backend.session,
+      conversations: { ...backend.conversations, saveSuggested },
+    });
+    const store = storeOn(bridged(api, await api.describe()));
+    onTestFinished(() => store.dispose());
+    await store.boot();
+    val(await store.dispatch(CreateDeal, { name: 'Bridge', folders: [] }));
+    const dealId = Object.keys(store.get().deals)[0];
+    await store.loadDeal(dealId, { gaps: false });
+    const question = 'Which version was signed?';
+    val(await store.dispatch(CreateQuestion, { dealId, text: question }));
+    const questionId = Object.keys(store.get().questions)[0];
+    const conversation = convKey({ kind: 'deal', dealId });
+    const answerId = 'answer-1';
+    store.setThread(conversation, [{
+      id: answerId, role: 'ai', state: 'done', text: 'The June version.', at: '2026-11-01T00:00:00Z',
+    }]);
+    const result = await windowCatalog(store).dispatch({
+      name: 'CheckSuggestion', input: { conversation, answerId, questionId },
+    });
+    expect(saveSuggested).toHaveBeenCalledExactlyOnceWith(conversation, {
+      answer: answerId, question: questionId, text: question, verdict,
+    });
+    expect(catalogJson(result)).toEqual({ ...refusal, suggestionSavePending: true });
+  });
+
   it('runs the Store on the real backend: what is saved through the bridge is on disk for the next start', async () => {
     const root = tmp(); const b = backendAt(root);
     const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, sheets: b.sheets, session: b.session, conversations: b.conversations });
@@ -183,7 +234,7 @@ describe('desktop bridge', () => {
     expect((await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
     const dealId = Object.values(A.get().deals)[0].id; await A.loadDeal(dealId, { gaps: false });
     const rows = Array.from({ length: 2000 }, (_, i) => ({ n: i + 1, text: `Please provide the revenue by customer for entity ${i + 1}.`, askedBy: 'Lender A', received: '2026-11-02', workstream: 'Financial', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const }));
-    expect((await A.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+    expect((await A.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
     await B.refreshSync(); await B.loadDeal(dealId, { gaps: false });
     const q = Object.values(B.get().questions).find((x) => x.dealId === dealId && x.n === 1234)!;
     // the person on the first PC opens the first delete pop-up; what that PC has taken in comes back over the bridge

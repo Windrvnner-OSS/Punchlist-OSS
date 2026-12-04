@@ -5,6 +5,7 @@
 import type { Question, Finding, QuestionStatus } from './model';
 import { localYmd } from './model';
 import { splitCited, withoutAbsentMarkers } from './cite';
+import { numberParts } from './questionNumber';
 import { isRealDate } from './model';
 import { AI_LABEL, control } from '../control';
 
@@ -239,9 +240,9 @@ export function prepareImport(
     };
     const pr = read(r, 'priority').trim();
     const st = read(r, 'status').trim();
-    const nRaw = read(r, 'n').trim().replace(/^q/i, '');
     // the app numbers past Q999999, so a 7-digit number it exported reads back
-    const n = /^\d{1,9}$/.test(nRaw) && +nRaw > 0 ? +nRaw : null;
+    const written = numberParts(read(r, 'n'));
+    const n = written && written.n > 0 && written.n <= 999999999 ? written.n : null;
     // the workstream as the log writes it, capitals included: never put into the app's spelling (#1059)
     const ws = get(r, 'workstream');
     noteUnknownValue(out, unread, 'priority', pr, PRIORITY);

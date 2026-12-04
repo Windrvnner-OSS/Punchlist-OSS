@@ -147,7 +147,7 @@ it.each(['response edit', 'merge import'])('keeps quoted brackets after a whites
       n: 2, text: wording, askedBy: '', received: '', workstream: '', priority: '' as const,
       response, respondedBy: '', responded: '', status: '' as const,
     };
-    val(await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: [row] }));
+    val(await store.dispatch(ImportQuestions, { dealId, rows: [row] }));
   }
   const saved = store.get().questions[second.questionId];
   expect(saved.response).toBe(response);

@@ -102,7 +102,7 @@ export function readReply(prompt: string, name: string, issues = ISSUES[name] ??
       .concat(
         earlier
           .filter((e) => issues.includes(e.title))
-          .map((e, n) => ({ still: e.e, sources: [{ doc: reportId(prompt), page: 60 + n, quote: e.title }] }) as never),
+          .map((e, n) => ({ still: e.e, sources: [{ doc: reportId(prompt), page: 1 + n, quote: e.title }] }) as never),
       ),
   };
 }

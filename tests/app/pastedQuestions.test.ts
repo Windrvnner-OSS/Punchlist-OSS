@@ -36,7 +36,7 @@ async function start() {
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Southridge', folders: [] });
   const dealId = Object.keys(store.get().deals)[0];
-  await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: existing.map(row) });
+  await store.dispatch(ImportQuestions, { dealId, rows: existing.map(row) });
   await store.loadDeal(dealId, { gaps: false });
   return { store, dealId };
 }

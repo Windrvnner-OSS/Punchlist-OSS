@@ -1,3 +1,4 @@
+import { noticeEffect } from './noticeIntents';
 import { theList, undoBringIn, type BringInResult } from './checklistImport';
 import type { Store } from './store';
 import type { Layer } from '../domain/checklist';
@@ -18,8 +19,8 @@ function broughtInSays(layer: Layer, name: string, result: BringInResult): strin
 }
 
 export function showChecklistOutcome(store: Store, layer: Layer, name: string, result: BringInResult) {
-  const undo = () => void undoBringIn(store, result.opIds).then((undone) => {
+  const undo = () => undoBringIn(store, result.opIds).then((undone) => {
     store.toast(undone.ok ? 'Undone' : undone.error.message, undone.ok ? 'done' : 'warn');
   });
-  store.toast(broughtInSays(layer, name, result), 'done', { label: 'Undo All', run: undo });
+  store.toast(broughtInSays(layer, name, result), 'done', noticeEffect(store, 'Undo All', 'intelligence', undo));
 }

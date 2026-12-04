@@ -1,5 +1,6 @@
 // A conversation with the model: the page (what it is about, the exchanges, and reading mode's document or the side
 // pane beside them) and the composer, which is also the ask box at the top of a deal's pages and on Home.
+import { windowCatalog } from '../app/windowCatalog';
 import type { RefObject } from 'preact';
 import { useSlashCommands } from './slashMenu';
 import { SERVICE } from '../control';
@@ -11,9 +12,10 @@ import { Icon } from './icons';
 import { FindingOpening } from './findings';
 import { SidePane } from './sidePane';
 import {
-  composerScope, composerText, convKey, dealIdOf, suggestions, conversationDocs, findDoc, filesDealOf, scopeValid,
+  composerScope, composerText, convKey, dealIdOf, conversationDocs, findDoc, filesDealOf, scopeValid,
   sendTyped, setComposerText, type Scope,
 } from '../app/conversations';
+import { suggestedCards } from '../app/suggestedQuestion';
 import { displayPairs } from '../app/threads';
 import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
 import { attachFiles, composerChips } from '../app/attachments';
@@ -118,7 +120,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
   const dealId = dealIdOf(scope);
   const deal = dealId === undefined ? null : state.deals[dealId];
   useEffect(() => {
-    if (dealId !== undefined) void store.loadDeal(dealId);
+    if (dealId !== undefined) void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
   }, [dealId ?? '']);
   const thread = state.threads[convKey(scope)] ?? [];
   const { docs, open, readDeal, stale } = readingState(state, scope, deal);
@@ -147,7 +149,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
           <Messages scope={scope} thread={thread} onOpen={openDoc} />
         </div>
       </div>
-      {side && <SidePane onOpen={openDoc} thread={thread} />}
+      {side && <SidePane onOpen={openDoc} thread={thread} conversation={convKey(scope)} />}
       {open && readDeal && !stale && <DocPanel dealId={readDeal} docs={docs}
         index={state.ui.docAside ? null : state.ui.doc} aside={state.ui.docAside} headed={isAsking(scope)} />}
     </div>
@@ -191,14 +193,14 @@ function Messages({ scope, thread, onOpen }: {
 }) {
   const state = useAppState();
   const pairs = displayPairs(thread);
-  const suggested = suggestions(state, scope);
+  const { cards } = suggestedCards(state, convKey(scope));
   // an answer under way while nobody is signed in waits for the sign-in, and says so rather than "Researching";
   // it carries on after
   const waiting = state.signin?.out ? `Waiting for ${SERVICE} sign-in` : undefined;
   return (
     <div class="msgs">{pairs.map(([mine, reply]) => (
       <Exchange key={mine.id} scope={scope} mine={mine} reply={reply} waiting={waiting} onOpen={onOpen}
-        suggest={reply ? suggested.get(reply.id) : undefined} />
+        suggest={reply ? cards.get(reply.id) : undefined} />
     ))}</div>
   );
 }

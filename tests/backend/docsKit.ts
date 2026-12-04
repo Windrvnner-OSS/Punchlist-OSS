@@ -1,5 +1,6 @@
 /** Helpers shared by the documents backend tests: a temp folder, small real PDFs, a stand-in converter, a PC. */
 import fs from 'node:fs';
+import { zipOf } from './fixtures/zipOf';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, expect } from 'vitest';
@@ -69,7 +70,7 @@ export const MODEL_SHEETS: Sheet[] = [
   { name: 'Cover', grid: [['Cover']] },
   { name: 'Debt', grid: Array.from({ length: 40 }, (_, r) => [`Line ${r + 1}`, String(r + 1), String((r + 1) * 1.5)]) },
 ];
-export const MODEL = new TextEncoder().encode('PK\u0003\u0004 stands in for Model v12.xlsx');
+export const MODEL = zipOf({ 'xl/workbook.xml': '<workbook><sheets/></workbook>' });
 
 /** a data room with five documents and two housekeeping files that are not documents */
 export function room() {
@@ -143,8 +144,8 @@ export const val = <T,>(r: { ok: boolean; value?: T }) => {
   return r.value as T;
 };
 /** the shared log of the PC called office, holding only these lines */
-export const keepLines = (root: string, lines: object[]) => {
+export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
   fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
   const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
-  fs.writeFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), text);
+  fs.writeFileSync(path.join(root, 'shared', `docs-office-${dealId}.jsonl`), text);
 };

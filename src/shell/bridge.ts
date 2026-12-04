@@ -19,7 +19,8 @@ import type { Repository, AiService, DocumentService, SpreadsheetCodec, Session,
 
 /** every service and method the window may call in the main process */
 export const BRIDGED = {
-  repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen'],
+  // #1739: The window checks for new local work between the two Delete Deal confirmations.
+  repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen', 'checkLocalSeen'],
   ai: [
     'answer', 'research', 'stop', 'draft', 'reassess', 'dealBrief', 'memo', 'gaps', 'addresses', 'suggestQuestion',
     'covers', 'merge', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
@@ -27,14 +28,14 @@ export const BRIDGED = {
   ],
   docs: [
     'scanFolder', 'index', 'poll', 'freshen', 'page', 'attach', 'carryAttached', 'unsendable', 'cached', 'list',
-    'drafts', 'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
+    'drafts', 'families', 'queueFamilyDescriptions', 'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
   ],
   sheets: ['read', 'write', 'document', 'text'],
   qaLogs: ['read', 'save', 'create', 'settle'],
   session: ['load'],
   local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],
-  conversations: ['load', 'save'],
+  conversations: ['load', 'save', 'saveSuggested', 'loadSuggested'],
   fs: ['pickFolders', 'readPath', 'save', 'pickSave', 'writePicked', 'openPicked'],
   place: ['get', 'pick', 'use'],
   signin: ['status', 'signIn', 'paste'],
@@ -51,6 +52,8 @@ export type Available = Partial<Record<ServiceName, string[]>>;
 export interface BridgeApi {
   /** which services and methods the backend has (asked once, before the Store is made) */
   describe(): Promise<Available>;
+  /** Whether this native document still owns its folder generation. */
+  active?(): boolean;
   call(service: ServiceName, method: string, args: unknown[]): Promise<unknown>;
   /** listen for changes the main process sends; returns a function that stops listening */
   on(service: Watched, listener: (change: unknown) => void): () => void;
@@ -131,7 +134,11 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
     ...(available.sheets ? { sheets: of('sheets') as unknown as SpreadsheetCodec } : {}),
     ...(available.qaLogs ? { qaLogs: of('qaLogs') as unknown as QaLogFiles } : {}),
     ...(available.place ? { place: of('place') as unknown as SharedPlace } : {}),
-    ...(available.signin ? { signin: of('signin') as unknown as AiSignIn } : {}),
+    ...(available.signin ? {
+      signin: Object.assign(of('signin'), {
+        methods: { sso: available.signin.includes('signIn'), apiKey: available.signin.includes('paste') },
+      }) as unknown as AiSignIn,
+    } : {}),
     ...(available.conversations ? { conversations: { ...of('conversations'), watch: watch('conversations') } as unknown as ConversationStore } : {}),
   };
 }

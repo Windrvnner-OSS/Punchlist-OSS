@@ -6,6 +6,7 @@
  */
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { Result } from '../domain/result';
+import type { ConversationStore } from './conversations';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
@@ -13,6 +14,7 @@ import type { LocalStore } from './local';
 import type { FileSystem } from './files';
 import type { ModelThread } from './modelThread';
 import type { Seen, Transaction, Version } from './transactions';
+export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
 export type { QaLogFiles } from './qaLogs';
 export type { Delete, ExpectedMembers, Seen, Transaction, Version, Write } from './transactions';
 
@@ -402,8 +404,12 @@ export interface DocumentService {
    * `folder` inside the data room (as `places` gives it) and its pages when it has them. Read-only.
    */
   list?(dealId: string): Promise<Result<DocListing[]>>;
+  /** Draft families and the stored links that need review. */
+  families?(dealId: string): Promise<Result<{ families: DraftFamily[]; problems: FamilyLinkProblem[] }>>;
+  /** Queue the listed draft ids for the ordinary background description read. */
+  queueFamilyDescriptions?(dealId: string, docIds: string[]): Promise<Result<void>>;
   /**
-   * The drafts of the document's family, newest first, the document itself among them; empty when it is
+   * The unranked drafts of the document's family, the document itself among them; empty when it is
    * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.
    */
   drafts(dealId: string, docId: string): Promise<Result<DraftRef[]>>;
@@ -442,8 +448,36 @@ export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
 export interface DocListing { docId: string; name: string; folder: string; pages?: number }
+export interface DraftFamily {
+  name: string;
+  mode: 'auto' | 'linked';
+  drafts: { docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[] }[];
+}
+export interface FamilyLinkVersion {
+  id: string;
+  by: string;
+  from: string;
+  at: string;
+  here?: boolean;
+  deleted?: boolean;
+}
+/** A `conflict` also carries the record id and versions that `ResolveConflict` takes (#1804). */
+export interface FamilyLinkProblem {
+  docId: string;
+  reason: 'conflict' | 'severalCurrent';
+  recordId?: string;
+  versions?: FamilyLinkVersion[];
+}
 export interface DocPlaceRef { folder: string; name: string }
-export interface DraftRef { doc: string; docId: string; date: string | null; folder: string }
+export interface DraftRef {
+  doc: string;
+  docId: string;
+  date: string | null;
+  folder: string;
+  current?: boolean;
+  gone?: boolean;
+  clues?: { kind: string; text: string }[];
+}
 /** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
@@ -454,49 +488,6 @@ export interface ChecklistDraftMaps {
   texts: Map<string, string>;
   targets: Map<string, string>;
   movedId: (id: string) => string;
-}
-
-/** One message of a conversation, as it is kept. An answer still waiting (`pending`) is never kept in the synced folder; the window's local store keeps it, so another window shows it waiting. */
-export interface KeptMessage {
-  id: string;
-  role: 'me' | 'ai';
-  text: string;
-  sources?: Source[];
-  state: 'done' | 'pending' | 'failed';
-  at: string;
-  attached?: { doc: string; docId: string }[];
-  /** what the chat agent did for this answer */
-  research?: Research;
-  /** the model service's conversation as this answer left it */
-  thread?: ModelThread;
-  /** the action offered under it */
-  offer?: AnswerOffer;
-}
-/**
- * An action offered as a button under an answer (#1054), once the app has checked what the model proposed
- * (app/answerOffer.ts). `page` is one of a deal's pages, as `Landing` names them.
- */
-export type AnswerOffer =
-  | { kind: 'newDeal' }
-  | { kind: 'page'; dealId: string; page: 'overview' | 'findings' | 'checklist' | 'qa' }
-  | { kind: 'unresolved'; dealId: string }
-  | { kind: 'question'; text: string };
-/**
- * A person's conversations, kept where every PC they use can read them, so a conversation started at the office carries on
- * at home. The desktop backend keeps them in the synced folder (`conversationLog.ts`). Optional: without it,
- * conversations stay in this window's `local` store only (`localConversations` in app/threads.ts). Nobody else's
- * conversations are returned. The Store reads conversations only through this port.
- */
-export interface ConversationStore {
-  /** every conversation of the person signed in, by conversation key, oldest message first */
-  load(): Promise<Result<Record<string, KeptMessage[]>>>;
-  /**
-   * Keep new or changed messages. The synced folder leaves out any still waiting.
-   * A shared-folder refusal carries `keptLocally` when the PC copy committed.
-   */
-  save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
-  /** another PC added to the person's conversations; returns a function that stops listening */
-  watch?(onChange: () => void): () => void;
 }
 
 export type { FileSave, FileSystem, SavedFile } from './files';
@@ -575,9 +566,9 @@ export interface SignInStatus {
  * control file (signIn.sso, signIn.apiKey); `status` says which, so the screen shows only those.
  */
 export interface AiSignIn {
-  /** whether a token or key is held on this PC that has not expired, which ways of signing in are offered, and why
-   * single sign-on stopped opening by itself when the provider kept refusing its token. `firstSetup`: this PC has never
-   * signed in, so the window shows only the sign-in page until it does (decisions: "Intelligence sign-in"). */
+  /** Methods advertised by the desktop bridge before the first status reply. */
+  methods?: Pick<SignInStatus, 'sso' | 'apiKey'>;
+  /** Current credentials, available methods and any SSO problem. First setup shows only the sign-in page. */
   status(): Promise<Result<SignInStatus>>;
   /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
   signIn(): Promise<Result<void>>;

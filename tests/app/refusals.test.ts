@@ -5,6 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/app/action';
 import { ACTIONS } from '../../src/app/actions/all';
+import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
+import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
+import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
@@ -15,6 +18,8 @@ import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
+import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
+import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
@@ -24,6 +29,7 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from '../../src/app/actions/qaMaintenance';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
@@ -101,6 +107,15 @@ const noDeal = (action: Action<any, any, any>, input: object): Row => ({
   },
 });
 
+const badConversation = { conversation: 'nope' };
+const badSuggestion = { ...badConversation, answerId: 'answer', questionId: 'question' };
+const invalidConversation = (action: Action<any, any, any>, input: object): Row => ({
+  action,
+  refusal: 'an invalid conversation key',
+  expected: MISSING,
+  run: async () => refusal(await action.run(make().store, input)),
+});
+
 /** The rows of the document and indexing actions: a cited page, indexing, new documents, search (#1629). */
 const documentRows = (): Row[] => [
   noDeal(ReadDocumentFile, { ...gone, doc: 'Escrow.pdf', docId: 'doc_escrow' }),
@@ -146,6 +161,18 @@ const documentRows = (): Row[] => [
   }),
 ];
 
+const FAMILY_WRITES: [Action<any, any, any>, object][] = [
+  [LinkDocuments, { docs: ['d1', 'd2'] }],
+  [UnlinkDocuments, { docs: ['d1'] }],
+  [SetCurrentDraft, { doc: 'd1' }],
+];
+
+const familyWriteRows = (): Row[] => FAMILY_WRITES.flatMap(([action, input]) => [
+  noDeal(action, { deal: 'nope', ...input }),
+  onDeal(action, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+    refusal(await action.run(made.store, { deal: dealId, ...input }))),
+]);
+
 const rows = (): Row[] => {
   const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
@@ -161,6 +188,10 @@ const rows = (): Row[] => {
     onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await RankDocuments.run(made.store, { deal: dealId, query: 'q' })), NO_RANK),
     noReadDeal(GetDocument, { document: 'd' }),
+    noReadDeal(ListFamilies),
+    onDeal(ListFamilies, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ListFamilies.run(made.store, { deal: dealId }))),
+    ...familyWriteRows(),
     onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),
     onDeal(GetDocument, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
@@ -198,8 +229,13 @@ const rows = (): Row[] => {
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
-    noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
-    noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    invalidConversation(CheckSuggestion, badSuggestion),
+    invalidConversation(DismissSuggestion, badSuggestion),
+    invalidConversation(ReadSuggestions, badConversation),
+    noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(PreviewCloseSettledQuestions, gone),
+    noDeal(PreviewUndoLastImport, gone),
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
     noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
     noDeal(PreviewUnresolved, gone),

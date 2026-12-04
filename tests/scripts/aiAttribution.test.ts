@@ -12,7 +12,11 @@ import { AI_ATTRIBUTION_PATTERNS, aiAttributionIn } from '../../scripts/aiAttrib
 const site = ['claude', '.ai'].join('');
 const tool = 'Claude';
 const agent = ['Cod', 'ex'].join('');
+const request = 'Requested ' + 'by';
 const refused = [
+  `*${request} **S***`,
+  `**${request}** S`,
+  `<sub>${request} **S**</sub>`,
   `https://${site}/code/session_1`,
   `see ${site}/chat/abc`,
   `https://www.${site}/x`,
@@ -67,6 +71,9 @@ const refused = [
   `https://${['chatgpt', '.com'].join('')}/share/abc`,
 ];
 const allowed = [
+  `sub>${request} is ordinary text`,
+  `${request} default, the app opens`,
+  `${request} someone on the team`,
   'See https://platform.claude.com/docs/en/api/overview',
   `https://${site}.example.com/page`,
   `Docs live on ${site} pages`,
@@ -89,8 +96,17 @@ function grepMatches(text: string): boolean {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-grep-'));
   fs.writeFileSync(path.join(dir, 'f.txt'), `${text}\n`);
   const patterns = AI_ATTRIBUTION_PATTERNS.flatMap(({ pattern }) => ['-e', pattern]);
-  execFileSync('git', ['init', '-q'], { cwd: dir });
-  return spawnSync('git', ['grep', '--no-index', '-i', '-E', '-q', ...patterns, 'f.txt'], { cwd: dir }).status === 0;
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
+    const result = spawnSync('git', ['grep', '--no-index', '-i', '-E', '-q', ...patterns, 'f.txt'], {
+      cwd: dir,
+      stdio: 'ignore',
+    });
+    if (result.error) throw result.error;
+    return result.status === 0;
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 describe('the attribution patterns', () => {

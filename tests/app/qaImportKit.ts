@@ -19,5 +19,5 @@ export async function csvFile(rows: string[][]) {
 }
 
 export function choicesFor(table: ImportTable, path: string | null, makeLog = false): QaChoices {
-  return { mapping: table.mapping, path, mode: 'append', answered: true, makeLog, touched: true };
+  return { mapping: table.mapping, path, answered: true, makeLog, touched: true };
 }

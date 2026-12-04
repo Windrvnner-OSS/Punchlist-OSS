@@ -1,13 +1,21 @@
 // @vitest-environment jsdom
 // Intelligence sign-in, in Settings and on the first-setup page: only the ways the control file turns on; a pasted key signs
 // in once the service takes it, and a refused one stays in the field with the reason; Change… once signed in.
-import { describe, it, expect } from 'vitest';
+import { windowSetupForms } from '../../src/app/windowCatalog';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { SignInRow, SignInPage } from '../../src/ui/signin';
-import { SignInConnection, startupConnection } from '../../src/app/connection';
-import { ok } from '../../src/domain/result';
-import type { AiSignIn } from '../../src/ports';
+import { startupConnection } from '../../src/app/connection';
+import { fail, ok, resultValue, type Result } from '../../src/domain/result';
+import { Store } from '../../src/app/store';
+import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments, mockSession, systemClock, ulidIds } from '../../src/adapters/mocks';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { disk, memRepo } from '../adapters/memRepo';
+import { startInstall } from '../../src/app/installCatalog';
+import { bridged } from '../../src/shell/bridge';
+import type { AiSignIn, SignInStatus } from '../../src/ports';
 
 const settle = (ms = 20) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
 function fake(o: { sso: boolean; apiKey: boolean; good?: string; problem?: string; signedIn?: boolean; away?: boolean }) {
@@ -22,7 +30,14 @@ function fake(o: { sso: boolean; apiKey: boolean; good?: string; problem?: strin
 async function mount(signin: AiSignIn) {
   const root = document.createElement('div');
   document.body.append(root);
-  const form = new SignInConnection(signin);
+  const repo = memRepo(systemClock.now, disk());
+  const store = new Store({
+    repo, ai: mockAi({}, repo), docs: mockDocuments({}), session: mockSession({}), sheets: csvCodec,
+    local: new MemoryLocal(), fs: { pickFolders: null, pathFor: null, save: async () => ok('canceled') },
+    clock: systemClock, ids: ulidIds, signin,
+  });
+  const { signIn: form } = windowSetupForms(store);
+  if (!form) throw new Error('Expected the Settings sign-in form');
   await act(() => { render(<SignInRow form={form} />, root); });
   await settle();
   return root;
@@ -88,19 +103,116 @@ async function page(signin: AiSignIn) {
   const root = document.createElement('div');
   document.body.append(root);
   let done = 0;
-  const form = new SignInConnection(signin, () => { done++; });
-  await act(() => { render(<SignInPage form={form} />, root); });
+  const status: AiSignIn['status'] = async () => {
+    const result = await signin.status();
+    return result.ok ? ok({ ...result.value, firstSetup: !result.value.signedIn }) : result;
+  };
+  const startup = resultValue(await startInstall({ signin: { ...signin, status } }, false, () => { done++; }));
+  if (startup.stage !== 'signin') throw new Error('Expected the setup sign-in form');
+  await act(() => { render(<SignInPage form={startup.form} />, root); });
   await settle();
   return { root, done: () => done };
 }
 
 describe('the first-setup sign-in page', () => {
+  it('replaces a refused SSO attempt and ignores a superseded refusal while the new attempt is pending', async () => {
+    let release!: (result: Result<void>) => void;
+    const stale = new Promise<Result<void>>((resolve) => { release = resolve; });
+    const refused = fail({ kind: 'rejected', message: 'synthetic-credential-sentinel' });
+    let attempts = 0;
+    const signin: AiSignIn = {
+      ...fake({ sso: true, apiKey: true }).s,
+      status: async () => ok({ signedIn: false, sso: true, apiKey: true, firstSetup: true }),
+      signIn: () => {
+        attempts++;
+        if (attempts === 1) return Promise.resolve(refused);
+        if (attempts === 2) return stale;
+        return Promise.resolve(ok(undefined));
+      },
+    };
+    const startup = resultValue(await startInstall({ signin }, false, () => undefined));
+    if (startup.stage !== 'signin') throw new Error('Expected Sign In');
+    const root = document.createElement('div');
+    document.body.append(root);
+    const click = async () => {
+      await act(() => root.querySelector<HTMLButtonElement>('#si-sso')!.click());
+      await settle();
+    };
+    try {
+      await act(() => render(<SignInPage form={startup.form} />, root));
+      await settle();
+      await click();
+      expect(root.querySelector('#si-error')?.textContent).toBe('Single sign-on did not work.');
+      await click();
+      await click();
+      await act(async () => release(refused));
+      await settle();
+      expect(attempts).toBe(3);
+      expect(root.querySelector('#si-error')?.className).toContain('hold');
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
+
+  it.each([true, false])('renders nothing while first status is pending (signed in: %s)', async (signedIn) => {
+    let reply!: (status: Result<SignInStatus>) => void;
+    const signin = {
+      ...fake({ sso: false, apiKey: true }).s,
+      status: () => new Promise<Result<SignInStatus>>((resolve) => { reply = resolve; }),
+    };
+    const { root, done } = await page(signin);
+    try {
+      expect(root.childElementCount).toBe(0);
+      await act(async () => reply(ok({ signedIn, sso: false, apiKey: true })));
+      await settle();
+      expect(Boolean(root.querySelector('#si-key'))).toBe(!signedIn);
+      expect(done()).toBe(signedIn ? 1 : 0);
+    } finally {
+      await act(() => render(null, root));
+      root.remove();
+    }
+  });
+
+  it('shows Sign In with the advertised method after a rejected first read and keeps polling', async () => {
+    vi.useFakeTimers();
+    const status = vi.fn<AiSignIn['status']>()
+      .mockRejectedValueOnce(new Error('Status unavailable'))
+      .mockResolvedValue(ok({ signedIn: true, sso: false, apiKey: true }));
+    const available = { signin: ['status', 'paste'] };
+    const services = bridged({
+      describe: async () => available,
+      call: async (_service, method) => method === 'status' ? status() : ok(undefined),
+      on: () => () => undefined,
+      pathFor: () => '',
+      persist: () => undefined,
+    }, available);
+    const root = document.createElement('div');
+    const advance = vi.fn();
+    const startup = resultValue(await startInstall(services, false, advance));
+    if (startup.stage !== 'signin') throw new Error('Expected Sign In');
+    try {
+      await act(() => render(<SignInPage form={startup.form} />, root));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+      expect(root.querySelector('#signin h1')?.textContent).toBe('Sign In to Intelligence');
+      expect(root.querySelector('#si-key')).toBeTruthy();
+      expect(root.querySelector('#si-sso')).toBeNull();
+      expect(advance).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(advance).toHaveBeenCalledExactlyOnceWith({ stage: 'ready' });
+      expect(root.childElementCount).toBe(0);
+    } finally {
+      await act(() => render(null, root));
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the original focus when the first-run page offers both ways', async () => {
     const signin: AiSignIn = {
       ...fake({ sso: true, apiKey: true }).s,
       status: async () => ok({ signedIn: false, sso: true, apiKey: true, firstSetup: true }),
     };
-    const startup = await startupConnection({ signin }, true, () => undefined);
+    const startup = await startupConnection({ signin: { ...signin, startSso: signin.signIn } }, true, () => undefined);
     if (startup.stage !== 'signin') throw new Error('Expected the sign-in stage before the shared folder');
 
     const root = document.createElement('div');

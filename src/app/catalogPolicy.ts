@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { ClientKind } from './catalog';
 
 export type ReferenceSlot = 'deal' | 'dealId';
@@ -21,8 +23,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
     'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
     'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
-    'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport', 'UndoLastImport',
-    'ChooseQaVersion', 'TakeFromQaLog',
+    'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
+    'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
   ]),
   ...policyEntries({ disposition: 'private' }, ['RestoreList', 'UndoChecklistImport']),
 
@@ -42,22 +44,27 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
     'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
-    'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage', 'PreviewQaImport', 'PreviewIssuesList',
+    'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage', 'PreviewIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
   ]),
   ...policyEntries({ disposition: 'desktop', writeAction: true }, ['ApplyChecklistImport']),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
-    'KeepImportedLog', 'UpdateQaLog', 'ApplyQaImport', 'ApplyIssuesList',
+    'KeepImportedLog', 'UpdateQaLog', 'ApplyIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
+    'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
+  ]),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['ApplyQaImport']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-    'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
-    'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding', 'ImportQuestions',
+    'CloseSettledQuestions', 'UndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
+    'RequestDraft', 'DiscardDraft',
+    'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
     'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
     'RegroupDealItems',
   ]),
@@ -71,9 +78,13 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
-    'ListDocuments', 'GetDocument', 'RankDocuments',
+    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
   ]),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals']),
+  ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
+    'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
+  ]),
+  ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion', 'DismissSuggestion']),
+  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions']),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');
@@ -86,4 +97,26 @@ export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | 
 export function hostedPolicy(name: string): EntryPolicy | undefined {
   const entry = policy.get(name);
   if (entry?.disposition === 'both' || entry?.hosted) return entry;
+}
+
+// #1739: Install and window authority come from composition, never from a request.
+export type CatalogScope = 'install' | 'window';
+
+export const windowActionEnvelope = z.strictObject({ name: z.string(), input: z.unknown() });
+
+export function scopedEntry<Context, Input, Data>(
+  scopes: readonly CatalogScope[],
+  input: z.ZodType<Input>,
+  run: (context: Context, input: Input) => Promise<Result<Data>>,
+) {
+  return async (scope: CatalogScope, context: Context, value: unknown): Promise<Result<{
+    kind: 'action';
+    data: Data;
+  }>> => {
+    if (!scopes.includes(scope)) return fail(notFound('Action is not available'));
+    const parsed = input.safeParse(value);
+    if (!parsed.success) return fail(invalid('Invalid local action input'));
+    const result = await run(context, parsed.data);
+    return result.ok ? ok({ kind: 'action', data: result.value }) : result;
+  };
 }

@@ -9,7 +9,7 @@ import { logOf } from './splitKit';
 import {
   isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, listed, escapeRegExp,
 } from '../backend/reviewKit';
-import { followDealRoute } from '../../src/shell/dealRoute';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { watchFolders, freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { AddFolders } from '../../src/app/commands/deals';
 import type { nodeAi } from '../../src/backend/ai';
@@ -104,22 +104,23 @@ describe('documents added to a data room after it was indexed', () => {
     const dealId = await indexed(A, 'Proseware', vdr); await A.backend.close();
     put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
     const was = FOLDER_CHECK.every; FOLDER_CHECK.every = 60 * 60_000;
-    const B = await officePc(root); const stop = watchFolders(B.store);
-    const stopRoute = followDealRoute(B.store);
+    const B = await officePc(root);
+    const session = createCatalogSession(B.store, { kind: 'desktop', window: true });
+    expect(await session.dispatch({ name: 'StartWindowUnattended', input: {} })).toMatchObject({ ok: true });
     try {
       expect(has(B, dealId, 'Model audit report.pdf')).toBe(false);
       B.store.ui({ route: { name: 'overview', dealId } });
       await until('the new document', () => has(B, dealId, 'Model audit report.pdf'));
       await until('the deal’s counts', () => B.store.get().deals[dealId].folders[0].files === 42); await B.backend.idle();
       await until('the first pass to look at it', async () => Object.values(await rowsOf(B, dealId)).every((v) => v === 'satisfied'));
-      stop(); B.store.ui({ route: { name: 'home' } } as any);
+      session.dispose();
+      B.store.ui({ route: { name: 'home' } });
       FOLDER_CHECK.every = 300; const again = watchFolders(B.store);
       put(vdr, '02 Legal/Side letter.pdf', pdf('side letter', 1));
       try { await until('the timer to find it', () => has(B, dealId, 'Side letter.pdf')); } finally { again(); }
     } finally {
       FOLDER_CHECK.every = was;
-      stopRoute();
-      stop();
+      session.dispose();
       await B.backend.idle();
       await B.backend.close();
     }

@@ -45,7 +45,11 @@ describe('own files', () => {
     const isAgent = (c: { system?: string }) => !!c.system?.includes('You are checking a batch');
     const gap = (c: { prompt: string }) => ({ items: [{ id: /^(\S+): The model is audited/m.exec(c.prompt)![1], result: 'gap' }] });
     const svc = new StandInService((c) => JSON.stringify(isAgent(c) ? gap(c) : isCheck(c) ? more : {}));
-    const docs: AiDocs = { records: () => [{ docId: 'doc_1', hash: 'h', name: 'A.pdf', folder: 'vdr', rel: 'A.pdf', size: 1, pages: 1 }], wanted: async () => [{ docId: 'doc_1', name: 'A.pdf', read: async () => new TextEncoder().encode('A') }] } as any;
+    const docs: AiDocs = {
+      attachedRoom: () => 'Attachments',
+      records: () => [{ docId: 'doc_1', hash: 'h', name: 'A.pdf', folder: 'vdr', rel: 'A.pdf', size: 1, pages: 1 }],
+      wanted: async () => [{ docId: 'doc_1', name: 'A.pdf', read: async () => new TextEncoder().encode('A') }],
+    };
     const make = (installId: string, loc?: Mem) => nodeAi({ service: svc, docs, keeper: new StoreKeeper(svc, new Mem(), { recheckMs: 0 }), repo, shared, local: loc, installId, checklist: () => ({ broad: [{ id: 'b1', text: 'The model is audited' }], product: [], sector: [] }) });
     const office = make('office', local);
     expect((await office.firstPass('d1')).ok).toBe(true); expect((await office.gaps('d1') as any).value).toEqual([{ title: 'The model is audited' }]);

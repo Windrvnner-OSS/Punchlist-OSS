@@ -8,7 +8,7 @@ describe('document families', () => {
       .toEqual(['2026-03-01', '2026-03-01', '2026-03-01', '2026-03-01', '2026-03-01', '2026-01-13', '2026-03-01', '2026-03-01', '2026-03-01', '2026-03-01']);
     expect(['Drafts', '01 Legal', 'Version 12', '13-13-2026', '2026-02-30', 'Mayor letters 2026', 'Q3 2026'].map(folderDate)).toEqual([null, null, null, null, null, null, null]);
   });
-  it('makes a family of one file name in sibling dated folders, newest first, and leaves the rest out', () => {
+  it('groups one file name across sibling dated folders and leaves the rest out', () => {
     const f = families([
       { docId: 'a', path: 'Legal/Drafts/2026-03-01/SPA.docx' }, { docId: 'b', path: 'Legal/Drafts/2026-04-15/SPA.docx' }, { docId: 'c', path: 'Legal/Drafts/01-04-2026/spa.docx' },
       { docId: 'x', path: 'Legal/Drafts/2026-03-01/Side letter.docx' },                                       // alone: no family
@@ -16,18 +16,21 @@ describe('document families', () => {
       { docId: 'm', path: 'Model/Model.xlsx' }, { docId: 'n', path: 'Old/Model.xlsx' },                        // no dated folder: no family
       { docId: 't1', path: 'Lenders/Bank A/Term sheet.pdf' }, { docId: 't2', path: 'Lenders/2026-03 Bank B/Term sheet.pdf' },   // one dated folder only: likely two documents, no family
     ]);
-    expect(f).toEqual([{ name: 'SPA.docx', drafts: [{ docId: 'b', date: '2026-04-15' }, { docId: 'a', date: '2026-03-01' }, { docId: 'c', date: '2026-01-04' }] }]);   // 01-04-2026 is January 4
+    expect(f).toHaveLength(1);
+    expect(f[0].name).toBe('SPA.docx');
+    expect(f[0].drafts.map(({ docId }) => docId).sort()).toEqual(['a', 'b', 'c']);
   });
-  it('keeps undated siblings independent and orders equal folder dates by path', () => {
+  it('groups distinct sibling folders of the same date and leaves undated siblings independent', () => {
     const f = families([
-      { docId: 'old', path: 'Drafts/2026-02-01/EPC.pdf', seen: '2026-02-03T09:00:00.000Z' },
-      { docId: 'latest', path: 'Drafts/Latest/EPC.pdf', seen: '2026-11-10T09:00:00.000Z' },
-      { docId: 'tieA', path: 'Drafts/2026-06-01 v1/EPC.pdf', seen: '2026-06-03T09:00:00.000Z' },
-      { docId: 'tieB', path: 'Drafts/2026-06-01 v2/EPC.pdf', seen: '2026-06-02T09:00:00.000Z' },
+      { docId: 'old', path: 'Drafts/2026-02-01/EPC.pdf' },
+      { docId: 'latest', path: 'Drafts/Latest/EPC.pdf' },
+      { docId: 'tieA', path: 'Drafts/2026-06-01 v1/EPC.pdf' },
+      { docId: 'tieB', path: 'Drafts/2026-06-01 v2/EPC.pdf' },
     ]);
-    expect(f[0].drafts.map((d) => d.docId)).toEqual(['tieB', 'tieA', 'old']);
+    expect(f).toHaveLength(1);
+    expect(f[0].drafts.map(({ docId }) => docId).sort()).toEqual(['old', 'tieA', 'tieB']);
   });
-  it('makes a family of versions in one folder only from an explicit mark, newest mark first', () => {
+  it('groups versions in one folder only with an explicit mark', () => {
     expect(['SPA v3.docx', 'SPA v.3.docx', 'SPA_v3.1.docx', 'SPA version 3.docx', 'SPA draft 3.docx', 'SPA rev 3.docx', 'SPA Rev A.docx'].map((n) => versionOf(n)?.base)).toEqual(['spa', 'spa', 'spa', 'spa', 'spa', 'spa', 'spa']);
     // a download copy, a date, a bare number, a schedule's number or a lower-case letter is no mark
     expect(['Invoice (1).pdf', 'Monthly Report 2026-03.pdf', 'Schedule 2.pdf', 'Exhibit A.pdf', 'SPA rev a.docx', 'Lease Parcel 12.pdf', 'Development.pdf', 'Turbine V150 spec.pdf', 'Annual Budget Draft 2025.xlsx', 'Notice v 2023.pdf'].map(versionOf)).toEqual([null, null, null, null, null, null, null, null, null, null]);   // a model or a year is no version
@@ -38,7 +41,11 @@ describe('document families', () => {
       { docId: 'other', path: 'Other/Base Case Model v11.xlsx' },                                                // another folder: not a version of these
       { docId: 'i1', path: 'AP/Invoice (1).pdf' }, { docId: 'i2', path: 'AP/Invoice (2).pdf' },
     ]);
-    expect(f.map((x) => [x.name, x.drafts.map((d) => d.docId)])).toEqual([['Base Case Model v10.xlsx', ['m10', 'm9', 'm2', 'm1']], ['EPC Contract Rev B.pdf', ['rb', 'ra']]]);
+    const byName = new Map(f.map(({ name, drafts }) => [name, drafts.map(({ docId }) => docId).sort()]));
+    expect(byName).toEqual(new Map([
+      ['base case model', ['m1', 'm10', 'm2', 'm9']],
+      ['epc contract', ['ra', 'rb']],
+    ]));
   });
   it('keeps reports of different periods or assets apart and joins one period filed twice (#432)', () => {
     const named = (paths: string[]) => families(paths.map((path, i) => ({ docId: `d${i}`, path })));
@@ -55,12 +62,12 @@ describe('document families', () => {
       'Ops/2025-04-03/Monthly Operating Report Plant No. 1.pdf',
       'Ops/2025-04-20/Monthly Operating Report Plant No. 2.pdf',
     ])).toEqual([]);
-    expect(named([
+    const samePeriod = named([
       'Reports/2025-04-03/Quarterly Operating Report First Quarter 2025.pdf',
       'Reports/2025-04-20/Quarterly Operating Report First Quarter 2025.pdf',
-    ])).toEqual([{
-      name: 'Quarterly Operating Report First Quarter 2025.pdf',
-      drafts: [{ docId: 'd1', date: '2025-04-20' }, { docId: 'd0', date: '2025-04-03' }],
-    }]);
+    ]);
+    expect(samePeriod).toHaveLength(1);
+    expect(samePeriod[0].name).toBe('Quarterly Operating Report First Quarter 2025.pdf');
+    expect(samePeriod[0].drafts.map(({ docId }) => docId).sort()).toEqual(['d0', 'd1']);
   });
 });

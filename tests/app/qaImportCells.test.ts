@@ -27,7 +27,7 @@ function importFile(urgency = 'Urgent') {
 }
 
 async function apply(store: Store, dealId: string, rows: ImportRow[]) {
-  const result = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
+  const result = await store.dispatch(ImportQuestions, { dealId, rows });
   if (!result.ok) throw new Error(result.error.message);
   if (result.value.unchanged) return 0;
   return Object.keys(store.get().ops[result.value.opId].results ?? {}).length;
@@ -35,7 +35,7 @@ async function apply(store: Store, dealId: string, rows: ImportRow[]) {
 
 function plannedQuestions(store: Store, dealId: string, rows: ImportRow[]) {
   const state = store.get();
-  const input = ImportQuestions.input.parse({ dealId, mode: 'merge', rows });
+  const input = ImportQuestions.input.parse({ dealId, rows });
   const result = ImportQuestions.plan(state, input, store.planContext(''));
   if (!result.ok) throw new Error(result.error.message);
   return { ...state.questions, ...Object.fromEntries(result.value.upserts.map(({ record }) => [record.id, record])) };
@@ -220,7 +220,7 @@ it('leaves a 2,000-question export unchanged and applies only 150 real cell chan
   const rows = await exportRows(store, dealId);
   const before = store.get().questions;
   const beforeHistory = [...kv.shared.files];
-  expect(previewImport(store, dealId, 'merge', rows)).toMatchObject({
+  expect(previewImport(store, dealId, rows)).toMatchObject({
     ok: true, value: { created: 0, updated: 0, restored: 0, changes: [] },
   });
   expect(await apply(store, dealId, rows)).toBe(0);
@@ -234,7 +234,7 @@ it('leaves a 2,000-question export unchanged and applies only 150 real cell chan
       index === 100 ? 'From conversation' : '',
     ]),
   ]);
-  const preview = previewImport(store, dealId, 'merge', edited);
+  const preview = previewImport(store, dealId, edited);
   expect(preview).toMatchObject({ ok: true, value: { created: 0, updated: 150, restored: 0 } });
   expect(await apply(store, dealId, edited)).toBe(150);
   const changed = Object.values(store.get().questions).filter((q) => q.rev !== before[q.id].rev);

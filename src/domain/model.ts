@@ -413,12 +413,14 @@ export function schemaOf(kind: string, data: unknown): number {
 }
 
 /** `item`: one checklist item of a deal; `firmList`: the firm's checklist, one record (src/domain/checklist.ts); `member`: a person's place on a deal */
-export type RecordKind = 'deal' | 'question' | 'finding' | 'tombstone' | 'op' | 'audit' | 'item' | 'firmList' | 'member';
-export const schemaFor: Record<Exclude<RecordKind, 'audit' | 'item' | 'firmList' | 'member'>, z.ZodTypeAny> = {
+export type RecordKind = 'deal' | 'question' | 'finding' | 'tombstone' | 'op' | 'audit' | 'item' | 'firmList' | 'member'
+  | 'familyLink';
+type SeparateSchema = 'audit' | 'item' | 'firmList' | 'member' | 'familyLink';
+export const schemaFor: Record<Exclude<RecordKind, SeparateSchema>, z.ZodTypeAny> = {
   deal: Deal, question: Question, finding: Finding, tombstone: Tombstone, op: Operation,
 };
 /** the kinds a person can have two versions of, and choose between */
-export const CLASH_KINDS = ['deal', 'question', 'finding', 'item', 'firmList'] as const;
+export const CLASH_KINDS = ['deal', 'question', 'finding', 'item', 'firmList', 'familyLink'] as const;
 export type ClashKind = typeof CLASH_KINDS[number];
 
 /** Stable hash of a question's wording so a draft knows what it answered. */

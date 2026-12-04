@@ -343,7 +343,7 @@ class FolderPass {
   private async askBatch(reading: BatchReading, share: ChangeShare) {
     const { kit } = this.run;
     delete reading.attempt;
-    const { files, listing, got } = await kit.send(
+    const { files, listing, got, listedHandles = [] } = await kit.send(
       reading.batch.recs, this.run.spansDeals, share, (doc) => this.run.retryPath(doc),
     );
     reading.attempt = { recs: reading.batch.recs, attached: new Set(got.map(dealDocKey)) };
@@ -357,7 +357,7 @@ class FolderPass {
     // a reply naming an id, or citing a document, the batch was not given is asked again (#1162, #1665): a batch is
     // given its documents and what its prompt says, which carries what the main model looked for
     const shown = promptIdsIn(body);
-    const listed = this.run.handlesInListing(listing);
+    const listed = [...this.run.handlesInListing(listing), ...listedHandles];
     const unusable = docsUnusable(got, this.run.spansDeals, BATCH_KEYS, kit.where, shown, [], listed);
     const ask = { kind: 'folder', model: this.fast, system: kit.rules, files, prompt, unusable };
     const fitted = (reply: Record<string, unknown>) =>
@@ -447,13 +447,16 @@ class FolderPass {
     const room = this.room - said.length - notes.length;
     const findings = this.findings;
     const paths = [...missing.values()].map((doc) => this.run.retryPath(doc));
-    const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc) };
-    const { names, found } = fitFolderPresentation(findings, paths, listing, room);
+    const listing = { before: this.before, line: (doc: Sent) => this.run.docLine(doc, true) };
+    const { names, families, found } = fitFolderPresentation(
+      findings, paths, listing, room, (docs, spare) => this.run.familyBlocks(docs, spare),
+    );
     this.run.noteExcerptHandles(found.lines.join('\n'));
     for (const doc of found.over.flat()) if (!found.shown.has(doc)) this.run.quiet.add(doc);
     const reasons = failures.length ? `\nNot read: ${failures.join('; ')}.` : '';
-    const details = reasons.length <= room - names.length - found.used ? reasons : '';
-    return `${said}${found.lines.map((x) => `\n${x}`).join('')}${notes}${names}${details}`;
+    const details = reasons.length <= room - names.length - families.length - found.used ? reasons : '';
+    const passages = found.lines.map((x) => `\n${x}`).join('');
+    return `${said}${passages}${notes}${names}${details}${families}`;
   }
 
   /** Only batches that resolved their attachments know which files were unavailable. */

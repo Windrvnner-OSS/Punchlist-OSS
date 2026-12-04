@@ -57,7 +57,7 @@ async function world(reply: { body: string[]; sources: Source[] }) {
   // the Q&A log comes in as one import; the two questions asked about the finding are added by hand
   const questions = dealList().items.slice(0, QUESTIONS - 2);
   const rows = rowsFrom(['No.,Question', ...questions.map((text, index) => `${index + 1},"${text}"`)].join('\n'));
-  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
   for (const text of ['What is the liability cap under the EPC contract?', 'Has the cap been amended?']) await store.dispatch(CreateQuestion, { dealId, text, linkedFinding: findingId }, { quiet: true });
   const linked = Object.values(store.get().questions).filter((q) => q.linkedFinding === findingId);
   expect(Object.keys(store.get().questions).length).toBe(QUESTIONS); expect(linked.length).toBe(2);

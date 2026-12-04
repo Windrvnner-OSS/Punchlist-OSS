@@ -446,8 +446,6 @@ const SPEC = {
     undoKept: count(200, 'Settled operations kept for Undo. The journal may hold 50 more before the oldest are '
       + 'pruned; the last import of each deal is always kept.', 50),
     auditEntries: count(200, "Most entries of a record's change history read for its audit trail.", 10),
-    putAwayKept: count(2000, 'Suggestions put away with Not this one that are remembered on a PC; past this many the '
-      + 'oldest come back as suggestions.', 100),
     folderChatsKept: count(30,
       'Folder reads the chat agent remembers (by conversation, folder and what it was read for), '
       + 'for a run of the app; the least recent are forgotten, and read again if asked for.', 5),

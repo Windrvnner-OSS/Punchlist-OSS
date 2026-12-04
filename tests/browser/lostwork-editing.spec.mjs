@@ -2,7 +2,7 @@
 // each named by its issue number.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { dealOnFindings, open as openPage, URL } from './lostworkSetup.mjs';
+import { captureResponseAtExit, dealOnFindings, open as openPage, URL } from './lostworkSetup.mjs';
 import { openRename } from './dealMenu.mjs';
 import { waitForKeptDraft, waitForSavedRecord } from './savedState.mjs';
 
@@ -331,6 +331,10 @@ try {
       back.text === typed && back.mark && !page.errors.length,
       JSON.stringify({ back, errors: page.errors }),
     );
+    const checkpoints = await captureResponseAtExit(page, q1);
+    say('hidden preserves the session and pagehide captures mounted text before closing',
+      checkpoints.length === 1 && checkpoints[0] === '  Latest response before exit.\nKeep the exact spacing.  ',
+      JSON.stringify(checkpoints));
     await ctx.close();
   }
 
