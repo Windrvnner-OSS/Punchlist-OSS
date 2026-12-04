@@ -130,6 +130,7 @@ type SetupMore = Partial<AiOptions> & {
   describe?: Reply;
   wordIndex?: WordIndex;
   changes?: AiDocs['changes'];
+  notes?: AiDocs['notes'];
   pageText?: AiDocs['pageText'];
   talks?: boolean;
 };
@@ -163,11 +164,12 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
 
 function docsFor(
   recs: Record<string, DocRecord[]>,
-  { describes, wordIndex, changes, pageText, clock: now }: SetupMore,
+  { describes, wordIndex, changes, notes, pageText, clock: now }: SetupMore,
 ): AiDocs {
   const docs: AiDocs = {
     ...(wordIndex ? { wordIndex } : {}),
     ...(changes ? { changes } : {}),
+    ...(notes ? { notes } : {}),
     attachedRoom: () => 'Attachments',
     records: (d) => recs[d] ?? [],
     wanted: async (d, ids) =>
@@ -235,6 +237,7 @@ export function setup(
     }),
     wordIndex,
     changes,
+    notes,
     pageText,
     talks = false,
     ...options
@@ -255,7 +258,7 @@ export function setup(
   // Most tests use a service that keeps no conversations.
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs = docsFor(recs, { describes, wordIndex, changes, pageText, clock: more.clock });
+  const docs = docsFor(recs, { describes, wordIndex, changes, notes, pageText, clock: more.clock });
   const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
   return {
     ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,

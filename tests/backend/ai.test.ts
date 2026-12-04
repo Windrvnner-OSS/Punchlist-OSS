@@ -19,6 +19,8 @@ import { memoContent } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
+import { officeNotes } from '../../src/backend/officeText';
+import { deckWithNotes } from './fixtures/zipOf';
 import { hasOffice, soffice } from './officePrerequisites';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -96,6 +98,71 @@ describe('answers', () => {
       '  Some changes are in parts of the file this list does not reach.',
     ]));
   });
+  it.each([0, 1])('sends comments once with %i tracked changes and flags a missing comment', async (tracked) => {
+    const draft = doc(51, 'SPA draft.docx', { comments: 3, tracked });
+    const note = 'Check the ratio\nagainst the\tterm sheet';
+    const changes: AiDocs['changes'] = async () => ({
+      ok: true, value: {
+        tracked, complete: true, passages: [{
+          before: 'Before', after: 'After', changes: [
+            { kind: 'comment', text: note, by: '', at: '' },
+            { kind: 'comment', text: 'Reply to the ratio', by: '', at: '' },
+            ...(tracked ? [{ kind: 'insert' as const, text: 'New clause', by: '', at: '' }] : []),
+          ],
+        }],
+      },
+    });
+    const test = searching(() => ({ text: 'ok', sources: [] }), 'SPA draft', { d1: [draft] }, { changes });
+    val(await test.ai.answer(ask('Read the SPA draft')));
+    const prompt = test.calls[0].prompt;
+    expect(prompt).toContain(`  ${draft.docId} has 3 comments.`);
+    expect(prompt.includes('proposed, not agreed')).toBe(Boolean(tracked));
+    expect(prompt.split(note)).toHaveLength(2);
+    expect(prompt).toContain('Some comments are in parts of the file this list does not reach.');
+  });
+
+  it('sends all 2,000 comments in a single marked passage', async () => {
+    const draft = doc(51, 'SPA draft.docx', { comments: 2_000 });
+    const comments = Array.from({ length: 2_000 }, (_, index) => ({
+      kind: 'comment' as const, by: '', at: '', text: `Review marker ${index + 1}.`,
+    }));
+    const changes: AiDocs['changes'] = async () => ({
+      ok: true, value: { tracked: 0, complete: true, passages: [{ before: '', after: '', changes: comments }] },
+    });
+    const test = searching(() => ({ text: 'ok', sources: [] }), 'SPA draft', { d1: [draft] }, { changes });
+    val(await test.ai.answer(ask('Read the SPA draft')));
+    expect(test.calls[0].prompt.match(/Review marker \d+\./g)).toEqual(comments.map((comment) => comment.text));
+  });
+
+  it('fences the notes from a 300-slide deck, labeled with the slide they belong to', async () => {
+    const deck = doc(52, 'Presentation.pptx', { notes: 150 });
+    const notes: AiDocs['notes'] = async () => ({ ok: true, value: officeNotes(deckWithNotes(300, 2)) });
+    const test = searching(() => ({ text: 'ok', sources: [] }), 'Presentation', { d1: [deck] }, { notes });
+    val(await test.ai.answer(ask('Read the Presentation')));
+    const expected = Array.from({ length: 150 }, (_, index) => {
+      const slide = 2 * (index + 1);
+      return `slide ${slide}: Speakermarker${slide}`;
+    }).join('\n');
+    expectFencedEvidence(test.calls[0].prompt, 'Speakermarker300', expected);
+  });
+
+  it('skips change and note reads when the document has neither', async () => {
+    const draft = doc(51, 'SPA draft.docx');
+    const called: string[] = [];
+    const test = searching(() => ({ text: 'ok', sources: [] }), 'SPA draft', { d1: [draft] }, {
+      changes: async () => {
+        called.push('changes');
+        return { ok: true, value: { tracked: 0, complete: true, passages: [] } };
+      },
+      notes: async () => {
+        called.push('notes');
+        return { ok: true, value: [] };
+      },
+    });
+    val(await test.ai.answer(ask('Read the SPA draft')));
+    expect(called).toEqual([]);
+  });
+
   /** a draft with 200 tracked changes */
   const manyChanges = () => ({ D: doc(52, 'SPA markup.docx', { tracked: 200 }), changes: clauseChanges(200) });
   it("sends every tracked change of a heavily marked-up draft that fits the model's input (#1092)", async () => {
