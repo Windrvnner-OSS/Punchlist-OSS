@@ -38,7 +38,7 @@ test.each(['success', 'failure'] as const)('a terminal merge %s survives a late 
     });
     let merge!: ReturnType<typeof useResolveMerge>;
     function Resolve() {
-      merge = useResolveMerge(store, { ...shown, canMerge: true });
+      merge = useResolveMerge(store, shown);
       return <output>{merge.pick}:{merge.merged.error || merge.merged.text}</output>;
     }
     await act(() => render(<Resolve />, target));
@@ -61,6 +61,7 @@ test.each(['success', 'failure'] as const)('a terminal merge %s survives a late 
       await act(() => merge.mergeIt());
       expect(target.textContent).toBe('merged:' + expected);
     }
+    expect(catalog.dispatch).toHaveBeenCalledTimes(outcome === 'success' ? 2 : 1);
     expect(model).toHaveBeenCalledTimes(1);
     expect(store.get().questions[questionId].response).toBe('App text');
   } finally {

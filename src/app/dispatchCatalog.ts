@@ -48,6 +48,7 @@ export type ActionOutcome =
   | ComposerSent
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
   | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
+  | import('./windowResponseMerge').WindowMergeOutcome
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.

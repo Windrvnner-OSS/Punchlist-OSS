@@ -1,10 +1,12 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { SetResponse } from '../../src/app/commands/questions';
 import { editResponseMerge, responseMergeView } from '../../src/app/drafting';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import type { State } from '../../src/app/state';
+import type { Store } from '../../src/app/store';
 import { ok, resultValue } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { processTimeout } from '../desktop/hostLifecycleHarness';
@@ -56,16 +58,34 @@ test('portfolio Close Settled and response merge preserve unrelated records byte
     });
     resultValue(await merge(false));
     await vi.waitFor(() => expect(responseMergeView(questionId).draft?.text).toBe('Both versions'));
-    resultValue(await merge(false));
+    expect(resultValue(await merge(false))).toEqual({
+      kind: 'responseMerge', outcome: 'reuse', text: 'Both versions', busy: false,
+    });
     expect(model).toHaveBeenCalledTimes(1);
     const reply = gate<ReturnType<typeof ok<{ text: string }>>>();
     model.mockImplementationOnce(() => reply.promise);
-    resultValue(await merge(true));
+    expect(resultValue(await merge(true))).toEqual({ kind: 'responseMerge', outcome: 'started' });
+    expect(model).toHaveBeenCalledTimes(2);
     editResponseMerge(questionId, 'Newer typed text');
     reply.resolve(ok({ text: 'Late regeneration' }));
     await vi.waitFor(() => expect(responseMergeView(questionId).busy).toBe(false));
     expect(responseMergeView(questionId).draft?.text).toBe('Newer typed text');
     expect(responseMergeView(other.id).draft?.text).toBe('Other unsaved merge');
     expect(records(store.get())).toBe(beforeMerge);
+
+    await expectReuseWithFieldConflict(store, shown);
+    expect(model).toHaveBeenCalledTimes(2);
   }, async (options) => { ({ dealId } = await seedCatalogPortfolio(options)); });
 }, processTimeout);
+
+async function expectReuseWithFieldConflict(store: Store, shown: Awaited<ReturnType<typeof keepResponseLog>>) {
+  const { dealId, questionId } = shown;
+  const last = store.get().deals[dealId].qaLogs[0].last!;
+  const at = '2026-11-21T11:00:00.000Z';
+  resultValue(await store.dispatch(RecordQaLogExport, {
+    dealId, name: 'QA', last: { ...last, at, kept: { [questionId]: { priority: 'High' } } },
+  }));
+  expect(resultValue(await windowCatalog(store).dispatch({
+    name: 'SelectResponseMerge', input: { ...shown, seen: at, again: false },
+  }))).toEqual({ kind: 'responseMerge', outcome: 'reuse', text: 'Newer typed text', busy: false });
+}

@@ -112,7 +112,7 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
   const q = s.questions[questionId] as Question | undefined; const kept = q ? qaKept(s, q) : {};
   const log = logOf(store, dealId);
   const { pick, setPick, merged, setMerged, mergeIt: chooseMerge } = useResolveMerge(store, {
-    dealId, questionId, seen: log?.last?.at ?? null, rev: q?.rev, canMerge: s.can.merge,
+    dealId, questionId, seen: log?.last?.at ?? null, rev: q?.rev,
   });
   const close = () => {
     setPick(null);

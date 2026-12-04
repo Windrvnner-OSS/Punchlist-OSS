@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { ok, resultValue } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { processTimeout } from '../desktop/hostLifecycleHarness';
 import { gate } from '../fixtures/gate';
+import { keepResponseLog } from './windowMergeFixture';
 
 test('closes only selected settled questions with one prewrite refresh and Undo', async () => {
   let dealId = '';
@@ -80,10 +82,8 @@ async function refuseDeferredCloses(
 
 test('starts one merge for the shown log version and drops a reply from a retired session', async () => {
   const { CreateQuestion, SetResponse } = await import('../../src/app/commands/questions');
-  const { KeepQaLog, RecordQaLogExport } = await import('../../src/app/commands/qaLogs');
   const { initializeKeptText } = await import('../../src/app/keptText');
   const { responseMergeView, watchResponseMerges } = await import('../../src/app/drafting');
-  const { suggestMapping } = await import('../../src/domain/importExport');
   const { deal, make } = await import('./conversationsKit');
   const reply = gate<ReturnType<typeof mergeReply>>();
   const merge = vi.fn(() => reply.promise);
@@ -94,30 +94,26 @@ test('starts one merge for the shown log version and drops a reply from a retire
     resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What was signed?' }));
     const [questionId] = Object.keys(store.get().questions);
     resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: 'App text' }));
-    const columns = ['Number', 'Question', 'Response', 'Submitted by'];
-    resultValue(await store.dispatch(KeepQaLog, { dealId, log: {
-      name: 'QA', file: 'QA.csv', folder: 'X:\\Deals', sheet: 'Log', headerRow: 1,
-      mapping: suggestMapping(columns), headers: columns.map((label, column) => ({ label, column })),
-    } }));
-    const seen = '2026-11-20T11:00:00.000Z';
-    resultValue(await store.dispatch(RecordQaLogExport, {
-      dealId, name: 'QA', last: { archive: 'Archive.csv', at: seen, by: 'Deal team', sent: {},
-        kept: { [questionId]: { response: 'Log text' } } },
-    }));
+    const shown = await keepResponseLog(store, dealId, questionId);
     const catalog = windowCatalog(store);
-    const rev = store.get().questions[questionId].rev;
-    expect(store.get().deals[dealId].qaLogs[0]?.last).toMatchObject({
-      at: seen, kept: { [questionId]: { response: 'Log text' } },
-    });
-    const input = { dealId, questionId, rev, seen, again: false };
-    expect(await catalog.dispatch({ name: 'SelectResponseMerge', input: { ...input, rev: rev - 1 } }))
+    const input = { ...shown, again: false };
+    expect(await catalog.dispatch({ name: 'SelectResponseMerge', input: { ...input, rev: shown.rev - 1 } }))
       .toMatchObject({ ok: false });
     expect(merge).not.toHaveBeenCalled();
+    for (const context of [{ kind: 'desktop' }, { kind: 'outside' }] as const) {
+      expect(await createCatalogSession(store, context).dispatch({ name: 'SelectResponseMerge', input }))
+        .toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    }
     const settled = vi.fn();
     const stop = watchResponseMerges(settled);
     try {
-      resultValue(await catalog.dispatch({ name: 'SelectResponseMerge', input }));
-      resultValue(await catalog.dispatch({ name: 'SelectResponseMerge', input }));
+      const select = () => catalog.dispatch({ name: 'SelectResponseMerge', input });
+      expect(resultValue(await select())).toEqual({ kind: 'responseMerge', outcome: 'started' });
+      expect(resultValue(await select())).toEqual({
+        kind: 'responseMerge', outcome: 'reuse', text: undefined, busy: true,
+      });
+      expect(await catalog.dispatch({ name: 'SelectResponseMerge', input: { ...input, again: true } }))
+        .toMatchObject({ ok: false });
       expect(merge).toHaveBeenCalledExactlyOnceWith({
         dealId, question: 'What was signed?', app: 'App text', log: 'Log text',
       });

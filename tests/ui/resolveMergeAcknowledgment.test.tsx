@@ -19,7 +19,7 @@ test.each(['app', 'log', 'typing', 'new log', 'navigation', 'Escape'] as const)(
     let questionId = 'question';
     let merge!: ReturnType<typeof useResolveMerge>;
     function Resolve() {
-      merge = useResolveMerge(store, { dealId: 'deal', questionId, seen, rev: 1, canMerge: true });
+      merge = useResolveMerge(store, { dealId: 'deal', questionId, seen, rev: 1 });
       return <output>{merge.pick ?? 'none'}:{merge.merged.text}</output>;
     }
     try {
@@ -35,7 +35,7 @@ test.each(['app', 'log', 'typing', 'new log', 'navigation', 'Escape'] as const)(
         render(<Resolve />, target);
       });
       await act(async () => {
-        reply.resolve(ok({ kind: 'command', opId: 'merge' }));
+        reply.resolve(ok({ kind: 'responseMerge', outcome: 'reuse', text: 'Older draft', busy: false }));
         await acknowledgment;
       });
       expect(target.textContent).toBe(change === 'app' || change === 'log' ? `${change}:` :
@@ -48,13 +48,13 @@ test.each(['app', 'log', 'typing', 'new log', 'navigation', 'Escape'] as const)(
   },
 );
 
-test('a missing merge capability leaves the current selection in place', async () => {
+test('a refused merge leaves the current selection in place', async () => {
   const { store } = make();
   const target = document.createElement('div');
-  const dispatch = vi.spyOn(windowCatalog(store), 'dispatch').mockResolvedValue(fail(rejected('Unexpected merge')));
+  const dispatch = vi.spyOn(windowCatalog(store), 'dispatch').mockResolvedValue(fail(rejected('Merge unavailable')));
   let merge!: ReturnType<typeof useResolveMerge>;
   function Resolve() {
-    merge = useResolveMerge(store, { dealId: 'deal', questionId: 'question', seen: null, rev: 1, canMerge: false });
+    merge = useResolveMerge(store, { dealId: 'deal', questionId: 'question', seen: null, rev: 1 });
     return <output>{merge.pick}</output>;
   }
   try {
@@ -62,7 +62,9 @@ test('a missing merge capability leaves the current selection in place', async (
     await act(() => merge.setPick('app'));
     await act(() => merge.mergeIt());
     expect(target.textContent).toBe('app');
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      name: 'SelectResponseMerge', input: { dealId: 'deal', questionId: 'question', seen: null, rev: 1, again: false },
+    });
   } finally {
     await act(() => render(null, target));
     dispatch.mockRestore();
