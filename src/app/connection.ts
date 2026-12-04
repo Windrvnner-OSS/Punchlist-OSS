@@ -80,6 +80,8 @@ function formState<T>(initial: T) {
 
 interface SignInForm {
   status: SignInStatus | null;
+  statusReadFailed: boolean;
+  methods: NonNullable<AiSignIn['methods']>;
   mode: 'idle' | 'ways' | 'key';
   key: string;
   busy: boolean;
@@ -90,11 +92,11 @@ export function canUseSignInKey({ key, busy }: Pick<SignInForm, 'key' | 'busy'>)
   return !busy && !!key.trim();
 }
 
-export type SignInActions = Pick<AiSignIn, 'status' | 'paste'> & { startSso: AiSignIn['signIn'] };
+export type SignInActions = Pick<AiSignIn, 'status' | 'paste' | 'methods'> & { startSso: AiSignIn['signIn'] };
 
 /** Sign-in at first setup and in Settings. The read-only watcher in Store also looks for later sign-outs. */
 export class SignInConnection {
-  private form = formState<SignInForm>({ status: null, mode: 'idle', key: '', busy: false, error: null });
+  private form: ReturnType<typeof formState<SignInForm>>;
   private lastStatusRequest = 0;
   private ssoRequest = 0;
   private ignoreStatusThrough = 0;
@@ -105,15 +107,19 @@ export class SignInConnection {
     private signin: SignInActions,
     private onSignedIn?: () => void,
     private startup = false,
-  ) {}
+  ) {
+    this.form = formState<SignInForm>({
+      status: null, statusReadFailed: false, methods: signin.methods ?? { sso: false, apiKey: false },
+      mode: 'idle', key: '', busy: false, error: null,
+    });
+  }
 
   get = () => this.form.get();
   subscribe = (listener: () => void) => this.form.subscribe(listener);
 
   start = () => {
     this.active = true;
-    // Polls from the start, so a first read that fails or stalls is read again rather than leaving the form blank
-    // (#948). The first signed-in reply stops the polling.
+    // Polls from the start, including when the first read fails or stalls (#948).
     this.timer = setInterval(() => void this.readStatus(), 2000);
     void this.readStatus();
     return () => {
@@ -131,21 +137,29 @@ export class SignInConnection {
     try {
       status = this.signin.status();
     } catch {
+      this.statusFailed(request);
       return;
     }
     return status.then((result) => {
-      if (!this.active || request <= this.ignoreStatusThrough || !result.ok) return;
+      if (!result.ok) return this.statusFailed(request);
+      if (!this.active || request <= this.ignoreStatusThrough) return;
       const complete = result.value.signedIn || (this.startup && !result.value.firstSetup);
       // Once setup can advance, ignore all outstanding replies from this round of polling.
       this.ignoreStatusThrough = complete ? this.lastStatusRequest : request;
       const previous = this.get().status;
-      this.form.update({ status: result.value });
+      this.form.update({ status: result.value, statusReadFailed: false, methods: result.value });
       if (complete) {
         this.ssoRequest++;
         clearInterval(this.timer);
         if (!previous?.signedIn) this.onSignedIn?.();
       }
-    }, () => undefined);
+    }, () => this.statusFailed(request));
+  }
+
+  private statusFailed(request: number) {
+    if (!this.active || request <= this.ignoreStatusThrough) return;
+    const { status, statusReadFailed } = this.get();
+    if (!status && !statusReadFailed) this.form.update({ statusReadFailed: true });
   }
 
   setKey = (key: string) => this.form.update({ key, error: null });

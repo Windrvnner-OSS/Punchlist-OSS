@@ -80,7 +80,11 @@ describe('desktop startup', () => {
     expect(stage?.stage).toBe('signin');
     if (stage?.stage !== 'signin') throw new Error('Expected Sign In');
     const stop = stage.form.start();
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(stage.form.get()).toMatchObject({ status: null, statusReadFailed: failure === 'rejects' });
+    expect(advance).not.toHaveBeenCalled();
+    expect(signin.status).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
     expect(stage.form.get().status).toEqual(signedOut);
     expect(place.get).not.toHaveBeenCalled();
     signin.status.mockResolvedValue(ok(signedIn));
@@ -425,6 +429,8 @@ it('keeps polling sign-in status after a synchronous port failure', async () => 
   const form = new SignInConnection(signin);
   const stop = form.start();
   try {
+    await vi.advanceTimersByTimeAsync(0);
+    expect(form.get()).toMatchObject({ status: null, statusReadFailed: true });
     await vi.advanceTimersByTimeAsync(2000);
     expect(form.get().status).toEqual(signedOut);
   } finally {

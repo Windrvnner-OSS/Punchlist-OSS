@@ -1,6 +1,6 @@
 import { initialDealFromHash } from './dealUi';
 import type { Store } from './store';
-import { windowCatalog } from './windowCatalog';
+import { expandOpeningRailGroup, windowCatalog } from './windowCatalog';
 
 function visibleGroup(store: Store) {
   const { boot, deals, ui: { route } } = store.get();
@@ -27,9 +27,8 @@ export function followRailPreferences(store: Store, openingHash: string) {
       if (!active || previous !== current) return;
       const expanded = store.get().prefs.railOpen[group];
       if (expanded || (reopened && expanded === false)) return;
-      void catalog.dispatch({
-        name: 'PatchPreferences', input: { railGroup: group, expanded: true, keepOpeningFold: reopened || undefined },
-      });
+      if (reopened) expandOpeningRailGroup(store, group);
+      else void catalog.dispatch({ name: 'PatchPreferences', input: { railGroup: group, expanded: true } });
     });
   };
   const stop = store.subscribe(follow);

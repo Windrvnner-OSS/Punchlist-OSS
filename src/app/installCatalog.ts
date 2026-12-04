@@ -122,6 +122,7 @@ export function connectedServices(
   services: InstallServices, dispatch: Dispatch,
 ): Parameters<typeof startupConnection>[0] {
   const signin: SignInActions | undefined = services.signin && {
+    methods: services.signin.methods,
     status: () => setupResult(dispatch, 'SignInStatus', {}),
     startSso: () => setupResult(dispatch, 'StartSso', {}),
     paste: (key) => setupResult(dispatch, 'UseApiKey', { key }),

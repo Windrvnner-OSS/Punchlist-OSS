@@ -193,15 +193,18 @@ export function createCatalogSession(
   const confirmations = confirmationRegistry(signal, () => !refusal());
   let disposed = false;
   const live = () => confirmations.live() && !store.quiescing;
+  const admitted = mode === 'inProcess' ? confirmations.live : live;
+  // #1739: Checkpoint local drafts even after a replacement has retired folder admission.
+  function localExit(request: CatalogRequest) {
+    if (isWindow && !disposed && !signal?.aborted) return dispatchLocalExit(store, request);
+  }
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
-    // #1739: Checkpoint local drafts even after a replacement has retired folder admission.
-    const exit = isWindow && !disposed && !signal?.aborted ? dispatchLocalExit(store, request) : undefined;
+    const exit = localExit(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
-    if (!confirmations.live()) return staleWindow();
+    if (!admitted()) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
-    if (store.quiescing) return staleWindow();
     const windowAction = isWindow ? dispatchWindowAction(store, request, dispatch, live) : undefined;
     if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);

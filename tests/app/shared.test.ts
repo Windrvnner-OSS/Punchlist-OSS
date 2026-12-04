@@ -1,5 +1,6 @@
 // Shared work between PCs: a clash stays on the one record it belongs to, a person chooses, and nothing is lost.
 import { describe, it, expect } from 'vitest';
+import { gate } from '../fixtures/gate';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -451,10 +452,19 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     answer = 'in'; await store.retryBoot(); expect(store.get().boot.stage).toBe('ready');
   });
   it('a probe and Retry that wait on the same sign-in start the app once', async () => {
-    const real = mockSession({ latency: [0, 0] }); let loads = 0; const held: (() => void)[] = []; let hold = false;
-    const session: Session = { load: async () => { const n = ++loads; if (hold) await new Promise<void>((r) => held.push(r)); return n === 1 ? fail({ kind: 'unreachable', message: 'away' }) : real.load(); } };
+    const real = mockSession({ latency: [0, 0] });
+    const checking = gate<void>();
+    const finish = gate<void>();
+    let loads = 0;
+    const session: Session = { load: async () => {
+      loads++;
+      if (loads === 1) return fail({ kind: 'unreachable', message: 'away' });
+      checking.resolve();
+      await finish.promise;
+      return real.load();
+    } };
     let watches = 0; const local = Object.assign(new MemoryLocal(), { watch: (_f: (key: string) => void) => { watches++; return () => {}; } });
-    const repo = memRepo(clock.now, { ...disk(), label: 'PC A' }); const stages: string[] = [];
+    const repo = memRepo(clock.now, { ...disk(), label: 'PC A' });
     const store = new Store({
       repo,
       ai: mockAi({ latency: [0, 0] }, repo),
@@ -467,10 +477,19 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       ids,
     });
     await store.boot(); expect(store.get().net.down).toBe(true);
-    hold = true; const off = store.subscribe((s) => { if (stages[stages.length - 1] !== s.boot.stage) stages.push(s.boot.stage); });
-    const probe = store.probeOnce(); const retry = store.retryBoot(); await new Promise((r) => setTimeout(r, 10));
-    expect(held.length).toBe(2); hold = false; for (const go of held) go(); await Promise.all([probe, retry]); off();
-    expect(store.get().boot.stage).toBe('ready'); expect(watches).toBe(2);   // the store's and the conversations' listeners, once each
+    const stages = [store.get().boot.stage];
+    const off = store.subscribe((state) => {
+      if (stages.at(-1) !== state.boot.stage) stages.push(state.boot.stage);
+    });
+    const probe = store.probeOnce();
+    await checking.promise;
+    const retry = store.retryBoot();
+    finish.resolve();
+    await Promise.all([probe, retry]);
+    off();
+    expect(loads).toBe(2); // The offline read and one shared recovery read.
+    expect(store.get().boot.stage).toBe('ready');
+    expect(watches).toBe(2); // The store's and the conversations' listeners, once each.
     expect(stages).toEqual(['session', 'deals', 'journal', 'ready']);
   });
   it('past the session step, the offline bar\'s probe goes to the folder, not the sign-in, and start-up carries on once the folder is back', async () => {

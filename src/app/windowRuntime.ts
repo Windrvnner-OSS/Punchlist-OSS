@@ -58,7 +58,9 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
     initializeKeptImports(retained ? await readRetained(store, imports, retained) : imports);
     const [fields, drafts] = await Promise.all([import('./fieldDrafts'), import('./startKeepingDrafts')]);
     flushFields = fields.flushFieldDrafts;
-    if (desktop) bindFolderRuntime(store, { ...desktop, checkpoint: acknowledge });
+    if (desktop) bindFolderRuntime(store, {
+      ...desktop, checkpoint: acknowledge, pendingFields: fields.pendingFieldSaves,
+    });
     stops.push(drafts.startKeepingDrafts(store), store.watchSignIn(), watchConnectionClock(store));
   }
 
@@ -67,8 +69,10 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
 
 async function readRetained(store: Store, imports: KeptImports, retained: RetainedWindowReads): Promise<KeptImports> {
   const parts = await imports.read(() => {});
-  const reload = (message: string) =>
-    store.toast(message, 'warn', store.localNotice('Reload', () => ok({ kind: 'reloadWindow' })), 'stays');
+  const reload = (message: string) => {
+    const action = store.localNotice('Reload', () => ok({ kind: 'reloadWindow' }), 'window');
+    store.toast(message, 'warn', action, 'stays');
+  };
   if (retained.localError) reload(retained.localError);
   if (typeof parts === 'string') reload('The kept imports could not be read');
   for (const warning of await retained.warnings()) store.toast(warning, 'warn', undefined, 'stays');

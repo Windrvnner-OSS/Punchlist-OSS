@@ -1,10 +1,34 @@
 import type { Operation } from '../domain/model';
 import { ok, settled } from '../domain/result';
-import type { Clock, Repository } from '../ports';
+import type { Clock, Loaded, Repository, Transaction } from '../ports';
 import type { Command, Plan } from './command';
 import { journalInput, journalTargets, readJournalOperation, writeDiscard } from './operationControls';
 import type { operationFailureNotices } from './operationNotice';
 import type { ExecuteOptions, Store } from './store';
+
+/** Pending writes from a live window keep their owner. Other pending writes are offered for retry. */
+export function planBootJournal(operations: Loaded[], { parse, live, now }: {
+  parse: (loaded: Loaded) => Operation | null;
+  live: (op: Operation) => boolean;
+  now: Clock['now'];
+}) {
+  const recovered: Record<string, Operation> = {};
+  const fixes: Transaction['writes'] = [];
+  const held: string[] = [];
+  for (const loaded of operations) {
+    const op = parse(loaded);
+    if (!op) continue;
+    if (op.state !== 'pending' || live(op)) {
+      recovered[op.id] = op;
+      if (op.state === 'pending') held.push(op.id);
+    } else {
+      const interrupted = { ...op, state: 'interrupted' as const, settledAt: now() };
+      recovered[op.id] = interrupted;
+      fixes.push({ kind: 'op', id: op.id, data: interrupted, expectedRev: loaded.rev });
+    }
+  }
+  return { recovered, fixes, held };
+}
 
 type UnchangedOperation = {
   command: string;

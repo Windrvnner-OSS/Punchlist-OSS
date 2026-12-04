@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
 import { composeBackend, type Backend } from '../../src/backend/compose';
+import { watchWindow } from '../../src/shell/windowRuntime';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { hostServices } from '../../src/host/runtime';
 import { ulidIds } from '../../src/adapters/mocks';
@@ -80,6 +81,42 @@ async function seedRecoveryExtras(store: Store, backend: Backend, dealId: string
   return { untouched, marker };
 }
 
+async function keepChangedQuestion(repo: Backend['repo'], dealId: string, questionId: string) {
+  const row = resultValue(await repo.get('question', questionId))!;
+  const later = {
+    ...(row.envelope.data as object), response: 'Question edited after the other PC deleted the deal.',
+  };
+  resultValue(await repo.transaction({
+    writes: [{ kind: 'question', id: questionId, data: later, expectedRev: row.rev }],
+  }));
+  const original = resultValue(await repo.list('question', dealId));
+  expect(original).toHaveLength(2376);
+  expect(original.filter((question) => question.conflict)).toHaveLength(101);
+  return original;
+}
+
+function mountFocusEvents(store: Store) {
+  const target = new EventTarget();
+  vi.stubGlobal('window', target);
+  vi.stubGlobal('document', new EventTarget());
+  const catalog = windowCatalog(store);
+  const dispatch = vi.spyOn(catalog, 'dispatch');
+  const stop = watchWindow(catalog);
+  return {
+    focus() {
+      dispatch.mockClear();
+      target.dispatchEvent(new Event('focus'));
+      expect(dispatch).toHaveBeenCalledExactlyOnceWith({ name: 'FocusWindow', input: {} });
+      return dispatch.mock.results[0].value;
+    },
+    stop() {
+      stop();
+      dispatch.mockRestore();
+      vi.unstubAllGlobals();
+    },
+  };
+}
+
 it('admits overlapping focus while a real portfolio copy is held and retries its refused header', async () => {
   const office = fixture();
   const { dealId, questionId } = await seedCatalogPortfolio(office);
@@ -89,20 +126,14 @@ it('admits overlapping focus while a real portfolio copy is held and retries its
   let extras: Awaited<ReturnType<typeof seedRecoveryExtras>>;
   const release = deferred<void>();
   const enter = deferred<void>();
+  let events: ReturnType<typeof mountFocusEvents> | undefined;
   try {
     const { repo } = backend;
     await store.boot();
     await store.refreshSync();
     extras = await seedRecoveryExtras(store, backend, dealId);
     const peer = await deleteOnPeer(office, dealId);
-    const row = resultValue(await repo.get('question', questionId))!;
-    const later = { ...(row.envelope.data as object), response: 'Question edited after the other PC deleted the deal.' };
-    resultValue(await repo.transaction({
-      writes: [{ kind: 'question', id: questionId, data: later, expectedRev: row.rev }],
-    }));
-    const original = resultValue(await repo.list('question', dealId));
-    expect(original).toHaveLength(2376);
-    expect(original.filter((question) => question.conflict)).toHaveLength(101);
+    const original = await keepChangedQuestion(repo, dealId, questionId);
     store.ui({ route: { name: 'qa', dealId } });
     const navigate = vi.fn();
     store.onNavigate(navigate);
@@ -116,12 +147,11 @@ it('admits overlapping focus while a real portfolio copy is held and retries its
       return result;
     });
     const sync = vi.spyOn(repo, 'sync');
-    const catalog = windowCatalog(store);
-    const focus = () => catalog.dispatch({ name: 'FocusWindow', input: {} });
+    events = mountFocusEvents(store);
     exchange(peer, office.folder);
-    expect(await focus()).toMatchObject({ ok: true });
+    expect(await events.focus()).toMatchObject({ ok: true });
     await enter.promise;
-    expect(await focus()).toMatchObject({ ok: true });
+    expect(await events.focus()).toMatchObject({ ok: true });
     expect(sync.mock.calls.length).toBeGreaterThanOrEqual(2);
     expect(recover).toHaveBeenCalledOnce();
     release.resolve();
@@ -134,6 +164,7 @@ it('admits overlapping focus while a real portfolio copy is held and retries its
     expect(navigate).toHaveBeenCalledWith(`qa-${copy.id}`);
     await assertRecoveredCopy(backend, store, original, dealId, copy.id, extras);
   } finally {
+    events?.stop();
     release.resolve();
     store.dispose();
     await backend.close();

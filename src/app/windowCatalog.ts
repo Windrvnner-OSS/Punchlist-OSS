@@ -8,6 +8,8 @@ import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQa
 import type { ImportRow } from '../domain/importExport';
 import { connectedServices } from './installCatalog';
 import type { Store } from './store';
+import { folderAdmission } from './folderReplacement';
+import { savePreferenceChange } from './localSettings';
 
 type Session = ReturnType<typeof createCatalogSession>;
 type WindowRequest =
@@ -51,6 +53,13 @@ export function retireWindowCatalog(store: Store, preserved = false) {
   if (preserved) return;
   retired.add(store);
   windows.get(store)?.dispose();
+}
+
+/** The opening address keeps an explicit fold even if it first sees it during a bridged write. */
+export function expandOpeningRailGroup(store: Store, group: string) {
+  if (retired.has(store) || store.quiescing || folderAdmission(store)) return;
+  savePreferenceChange(store, (current) => current.railOpen[group] === false
+    ? {} : { railOpen: { ...current.railOpen, [group]: true } });
 }
 
 // #1739: The fresh-file workflow still owns its freshly prepared rows. A retained form sends only intent and choices.

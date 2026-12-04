@@ -18,11 +18,11 @@ import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
-import { folderAdmission } from './folderReplacement';
+import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
-import { windowCatalog, windowSetupServices } from './windowCatalog';
+import { windowSetupServices } from './windowCatalog';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -36,7 +36,7 @@ import { commandParseFailure, type Command, type Plan, type PlanCtx } from './co
 import { OperationRetry } from './operationRetry';
 import { operationFailureNotices } from './operationNotice';
 import {
-  keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
+  keepsUnchangedReceipt, pendingAfterLostReply, planBootJournal, pendingJournalWriter, settleUnchangedOperation,
 } from './operationJournal';
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
@@ -1527,7 +1527,7 @@ export class Store {
     const folder = folderAdmission(this);
     if (folder) return folder;
     if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
-    return this.execute(command, input, opId, targets, opts, revision);
+    return trackFolderWrite(this, this.execute(command, input, opId, targets, opts, revision));
   }
   private reconcileRetainedRevision(operation: Operation): Result<'succeeded'> | undefined {
     if (operation.state !== 'succeeded' && operation.state !== 'discarded') return;
@@ -1627,83 +1627,120 @@ export class Store {
   }
 
   private booting?: Promise<void>;
+  private probingSession = false;
 
   /** Boot, Retry and the connection probe share the current attempt (#1739). */
   boot(o: { retry?: boolean } = {}): Promise<void> {
+    return this.runBootAttempt(async () => {
+      if (o.retry) this.set({ ...this.state, boot: { stage: this.state.boot.stage } });
+      await this.bootSteps(o);
+    });
+  }
+
+  private runBootAttempt(work: () => Promise<void>): Promise<void> {
     if (this.booting) return this.booting;
     this.booting = Promise.resolve().then(async () => {
-      if (o.retry) this.set({ ...this.state, boot: { stage: this.state.boot.stage } });
       try {
-        await this.bootSteps(o);
+        await work();
       } catch (e) {
         const message = e instanceof Error && e.message ? e.message : 'Something went wrong while starting';
         this.bootFailed({ kind: 'failed', message });
       }
-    }).finally(() => { this.booting = undefined; });
+    }).finally(() => {
+      this.booting = undefined;
+      this.probingSession = false;
+    });
     return this.booting;
   }
 
   /** A closed sign-in window opens again only on mounted Retry. */
-  retryBoot(): Promise<void> { return this.boot({ retry: true }); }
-  private async bootSteps(o: { retry?: boolean }): Promise<void> {
-    const s0 = this.state;
-    if (s0.boot.stage === 'session' || !s0.user) {
-      const sess = await settleResult(() => this.services.session.load(o.retry ? { retry: true } : undefined));
-      // a probe and Retry can wait on the same sign-in: the first answer carries start-up on, and a later one leaves it to that (#189)
-      if (this.state.boot.stage !== 'session' && this.state.user) return;
-      if (!sess.ok) return this.bootFailed(sess.error);
-      const prefs = this.readPrefs();
-      this.lifetime.own(this.services.local.watch?.((key) => this.localChanged(key)));
-      const sessionDefaultModel = sess.value.defaultModel;
-      const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
-      this.set({
-        ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, prefs,
-        ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' },
+  retryBoot(): Promise<void> {
+    if (this.booting && this.probingSession) {
+      // A probe cannot ask the user to sign in again. Honor a mounted Retry if the passive read refused.
+      return this.booting.then(() => {
+        if (this.state.boot.stage === 'session') return this.boot({ retry: true });
       });
-      // the person's conversations, shown when they arrive, and again whenever another window or PC adds to them
-      this.watchConversations();
     }
-    if (this.state.boot.stage === 'deals') {
-      const [ds, fl, ms] = await Promise.all([
-        settleResult(() => this.services.repo.list('deal', '_')),
-        settleResult(() => this.services.repo.list('firmList')),
-        settleResult(() => this.services.repo.list('member', '_')),
-      ]);
-      if (!ds.ok) return this.bootFailed(ds.error);
-      if (!ms.ok) return this.bootFailed(ms.error);
-      if (!fl.ok) return this.bootFailed(fl.error);
-      const into = { deals: {} as Record<string, Deal>, questions: this.state.questions, findings: this.state.findings, tombstones: this.state.tombstones, items: this.state.items, firmList: {} as Record<string, ListRecord>, members: {} as Record<string, Member>, conflicts: { ...this.state.conflicts } };
-      for (const l of ds.value) this.take('deal', l, into);
-      for (const l of fl.value) this.take('firmList', l, into);                // the firm's lists, which every deal is checked against
-      for (const l of ms.value) this.take('member', l, into);                  // who has which deal in their list
-      this.set({ ...this.state, deals: into.deals, firmList: into.firmList, members: into.members, conflicts: into.conflicts, boot: { stage: 'journal' } });
-    }
-    if (this.state.boot.stage === 'journal') {
-      const ops = await settleResult(() => this.services.repo.list('op'));
-      if (!ops.ok) return this.bootFailed(ops.error);
-      const recovered: Record<string, Operation> = {};
-      const fixes: Transaction['writes'] = [];
-      const held: string[] = [];
-      for (const l of ops.value) {
-        const op = this.parse('op', l) as Operation | null; if (!op) continue;
-        if (op.state === 'pending' && this.isLive(op)) { recovered[op.id] = op; held.push(op.id); }      // another window is still doing it
-        else if (op.state === 'pending') { const i = { ...op, state: 'interrupted' as const, settledAt: this.services.clock.now() }; recovered[op.id] = i; fixes.push({ kind: 'op', id: op.id, data: i, expectedRev: l.rev }); }
-        else recovered[op.id] = op;
-      }
-      const repaired = fixes.length
-        ? await settleResult(() => this.services.repo.transaction({ writes: fixes })) : null;
-      if (repaired && !repaired.ok) return this.bootFailed(repaired.error);
-      this.set({ ...this.state, ops: recovered, boot: { stage: 'ready' } });
-      // closed only by the person
-      for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
-      for (const id of held) this.recheck(id);
-      this.resumeReplies(Object.values(recovered));
-      this.reportUnreadable();
-      this.track(this.pruneJournal());
-      this.touchCached();
-      this.track(this.refreshSync());
-    }
+    return this.boot({ retry: true });
+  }
+  private async bootSteps(
+    o: { retry?: boolean }, loaded?: Awaited<ReturnType<Services['session']['load']>>,
+  ): Promise<void> {
+    if ((this.state.boot.stage === 'session' || !this.state.user) && !await this.startSession(o, loaded)) return;
+    if (this.state.boot.stage === 'deals' && !await this.startDeals()) return;
+    if (this.state.boot.stage === 'journal' && !await this.startJournal()) return;
     this.netUp();
+  }
+
+  private async startSession(
+    options: { retry?: boolean }, loaded?: Awaited<ReturnType<Services['session']['load']>>,
+  ): Promise<boolean> {
+    const session = loaded ?? await settleResult(() =>
+      this.services.session.load(options.retry ? { retry: true } : undefined));
+    if (!session.ok) return this.stopBoot(session.error);
+    const { user, models, defaultModel: sessionDefaultModel } = session.value;
+    const prefs = this.readPrefs();
+    this.lifetime.own(this.services.local.watch?.((key) => this.localChanged(key)));
+    const model = preferredModel(prefs, models, sessionDefaultModel);
+    this.set({
+      ...this.state, user, models, model, sessionDefaultModel, prefs,
+      ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' },
+    });
+    this.watchConversations();
+    return true;
+  }
+
+  private async startDeals(): Promise<boolean> {
+    const [deals, lists, members] = await Promise.all([
+      settleResult(() => this.services.repo.list('deal', '_')),
+      settleResult(() => this.services.repo.list('firmList')),
+      settleResult(() => this.services.repo.list('member', '_')),
+    ]);
+    if (!deals.ok) return this.stopBoot(deals.error);
+    if (!members.ok) return this.stopBoot(members.error);
+    if (!lists.ok) return this.stopBoot(lists.error);
+    const { questions, findings, tombstones, items, conflicts } = this.state;
+    const into = {
+      questions, findings, tombstones, items, conflicts: { ...conflicts },
+      deals: {} as Record<string, Deal>,
+      firmList: {} as Record<string, ListRecord>,
+      members: {} as Record<string, Member>,
+    };
+    for (const loaded of deals.value) this.take('deal', loaded, into);
+    for (const loaded of lists.value) this.take('firmList', loaded, into);
+    for (const loaded of members.value) this.take('member', loaded, into);
+    this.set({
+      ...this.state, deals: into.deals, firmList: into.firmList, members: into.members, conflicts: into.conflicts,
+      boot: { stage: 'journal' },
+    });
+    return true;
+  }
+
+  private async startJournal(): Promise<boolean> {
+    const operations = await settleResult(() => this.services.repo.list('op'));
+    if (!operations.ok) return this.stopBoot(operations.error);
+    const { recovered, fixes, held } = planBootJournal(operations.value, {
+      parse: (loaded) => this.parse('op', loaded) as Operation | null,
+      live: (op) => this.isLive(op), now: () => this.services.clock.now(),
+    });
+    if (fixes.length) {
+      const saved = await settleResult(() => this.services.repo.transaction({ writes: fixes }));
+      if (!saved.ok) return this.stopBoot(saved.error);
+    }
+    this.set({ ...this.state, ops: recovered, boot: { stage: 'ready' } });
+    for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
+    for (const id of held) this.recheck(id);
+    this.resumeReplies(Object.values(recovered));
+    this.reportUnreadable();
+    this.track(this.pruneJournal());
+    this.touchCached();
+    this.track(this.refreshSync());
+    return true;
+  }
+
+  private stopBoot(error: Failure): false {
+    this.bootFailed(error);
+    return false;
   }
 
   private watchConversations() {
@@ -2218,9 +2255,6 @@ export class Store {
     const { place } = windowSetupServices(this);
     return place ? new SharedFolderConnection(place) : null;
   }
-  async signInFromNotice() {
-    await windowCatalog(this).dispatch({ name: 'SignInFromNotice', input: {} });
-  }
   /**
    * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
    * is read-only (decisions: "Intelligence sign-in"). When someone signs in after the app opened signed out, the session
@@ -2293,10 +2327,15 @@ export class Store {
     for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
     if (this.waitingReplies.size) this.track(this.tryWaiting(true));
   }
-  async probeOnce() {
+  probeOnce() {
     if (this.booting) return this.booting;
-    // past the session step start-up needs only the shared folder, not the model service: it carries on from there, signed in or not
+    // After the session step, startup needs only the shared folder.
     if (this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal') return this.boot();
+    this.probingSession = this.state.boot.stage === 'session';
+    return this.runBootAttempt(() => this.probeSession());
+  }
+
+  private async probeSession() {
     const r = await settleResult(() => this.services.session.load());
     if (!r.ok) {
       // started while out of reach, then nobody signed in: the start screen says so with Retry, rather than the offline bar retrying for ever.
@@ -2304,6 +2343,7 @@ export class Store {
       if (r.error.kind !== 'unreachable' && this.state.boot.stage === 'session' && this.state.net.down) { this.stopProbe(); this.bootFailed(r.error); }
       return;
     }
-    if (this.state.boot.stage !== 'ready') await this.boot(); else this.netUp();
+    if (this.state.boot.stage !== 'ready') await this.bootSteps({}, r);
+    else this.netUp();
   }
 }

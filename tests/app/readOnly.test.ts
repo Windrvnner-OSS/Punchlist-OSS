@@ -1,3 +1,4 @@
+import { windowCatalog } from '../../src/app/windowCatalog';
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"): the store watches
 // the sign-in, refuses new changes while signed out (the app's own record keeping goes on), and loads the session again
 // once someone signs in after the app opened signed out.
@@ -187,7 +188,7 @@ it('reports a sign-in failure from the signed-out notice', async () => {
   const stop = store.watchSignIn(10);
   try {
     await tick(20);
-    await store.signInFromNotice();
+    await windowCatalog(store).dispatch({ name: 'SignInFromNotice', input: {} });
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Single sign-on did not work.');
   } finally {
     stop();

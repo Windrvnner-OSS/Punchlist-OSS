@@ -80,7 +80,13 @@ export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
 ) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
-type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork; local: boolean };
+type NoticeIntent = {
+  actor: string | undefined;
+  scope: 'actor' | 'window';
+  running: boolean;
+  run: NoticeWork;
+  local: boolean;
+};
 
 // #1739: An opaque intent is usable only while its notice and actor still belong to the window.
 export class NoticeIntents {
@@ -88,17 +94,17 @@ export class NoticeIntents {
 
   constructor(private readonly store: Store) {}
 
-  createLocal(label: string, work: () => Result<ActionOutcome>) {
-    return this.register(label, async () => work(), true);
+  createLocal(label: string, work: () => Result<ActionOutcome>, scope: NoticeIntent['scope'] = 'actor') {
+    return this.register(label, async () => work(), true, scope);
   }
 
   create(label: string, run: NoticeWork) {
     return this.register(label, run, false);
   }
 
-  private register(label: string, run: NoticeWork, local: boolean) {
+  private register(label: string, run: NoticeWork, local: boolean, scope: NoticeIntent['scope'] = 'actor') {
     const intentId = globalThis.crypto.randomUUID();
-    this.intents.set(intentId, { actor: this.store.get().user?.name, run, local, running: false });
+    this.intents.set(intentId, { actor: this.store.get().user?.name, run, local, scope, running: false });
     return { label, intentId };
   }
 
@@ -113,7 +119,7 @@ export class NoticeIntents {
     const intent = this.intents.get(intentId);
     const state = this.store.get();
     const notice = state.ui.toasts.find(({ action }) => action?.intentId === intentId);
-    if (!live() || !intent || !notice || intent.actor !== state.user?.name) {
+    if (!live() || !intent || !notice || (intent.scope === 'actor' && intent.actor !== state.user?.name)) {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();

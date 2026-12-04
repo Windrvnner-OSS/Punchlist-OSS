@@ -17,7 +17,7 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-async function field() {
+async function field(key?: string) {
   const { FieldSave } = await import('../../src/app/fieldSave');
   let text = original;
   let composition: FieldComposition = 'idle';
@@ -34,7 +34,7 @@ async function field() {
     landedEntryText: () => {},
     show: () => {},
   };
-  const save = new FieldSave({ value: original, rev: 1 }, undefined, undefined, input);
+  const save = new FieldSave({ value: original, rev: 1 }, key, undefined, input);
   const sent: string[] = [];
   const commit: FieldCommit = async (value) => {
     sent.push(value);
@@ -124,4 +124,66 @@ describe('leaving a field', () => {
     await vi.runAllTimersAsync();
     expect(sent).toEqual([]);
   });
+});
+
+it.each([false, true])('only writes a mounted field checkpoint again when the draft changes (moved: %s)', async (
+  moved,
+) => {
+  const { save, type } = await field('deal-name:checkpoint');
+  const { flushKeptDrafts, renameKept } = await import('../../src/app/keptText');
+  if (moved) {
+    const { staleKept } = await import('../../src/app/fieldDrafts');
+    renameKept({ checkpoint: 'copy' }, staleKept);
+  }
+  const { fail } = await import('../../src/domain/result');
+  type('Unsaved name');
+  save.keepCurrent();
+  expect(flushKeptDrafts()).toBe(true);
+  const write = vi.spyOn(MemoryLocal.prototype, 'write')
+    .mockReturnValue(fail({ kind: 'storageFull', message: 'Checkpoint refused' }));
+  try {
+    save.keepCurrent();
+    expect(flushKeptDrafts()).toBe(true);
+    expect(write).not.toHaveBeenCalled();
+    type('Newer unsaved name');
+    save.keepCurrent();
+    expect(flushKeptDrafts()).toBe(false);
+  } finally {
+    write.mockRestore();
+  }
+});
+
+it('refuses replacement before native publication if a completing field changes the saved checkpoint', async () => {
+  const { bindFolderRuntime, replaceWindowFolder } = await import('../../src/app/folderReplacement');
+  const { flushFieldDrafts, pendingFieldSaves, registerFieldExit } = await import('../../src/app/fieldDrafts');
+  const { make } = await import('./dealKit');
+  const { fail, ok } = await import('../../src/domain/result');
+  const { gate } = await import('../fixtures/gate');
+  const { store } = make();
+  const { save, type } = await field('deal-name:checkpoint');
+  const receipt = gate<{ ok: true }>();
+  const stop = registerFieldExit(() => save.keepCurrent());
+  const freeze = vi.fn();
+  bindFolderRuntime(store, {
+    active: () => true, freeze, checkpoint: flushFieldDrafts, pendingFields: pendingFieldSaves,
+  });
+  const persist = MemoryLocal.prototype.write;
+  const write = vi.spyOn(MemoryLocal.prototype, 'write').mockImplementationOnce(persist)
+    .mockReturnValue(fail({ kind: 'storageFull', message: 'Checkpoint refused' }));
+  const use = vi.fn(async () => ok(undefined));
+  try {
+    const text = 'Edited and already saving';
+    type(text);
+    const writing = save.save(text, () => receipt.promise);
+    const replacing = replaceWindowFolder(store, use);
+    save.receive({ value: text, rev: 2 });
+    receipt.resolve({ ok: true });
+    await writing;
+    expect(await replacing).toMatchObject({ ok: false });
+    expect(freeze.mock.calls).toEqual([[true], [false]]);
+    expect(use).not.toHaveBeenCalled();
+  } finally {
+    stop();
+    write.mockRestore();
+  }
 });
