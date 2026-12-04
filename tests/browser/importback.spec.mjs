@@ -35,7 +35,7 @@ await page.evaluate(async ({ dealId, title }) => {
   await store.dispatch(create, { dealId, title, workstream: 'Legal', body: [title] }, { quiet: true });
 }, { dealId, title: TITLE });
 
-{ // the Q&A import: a deal-scale log read, two columns and the mode changed by hand
+{ // the Q&A import: a deal-scale log read, two columns and the answered choice changed by hand
   const lines = ['Number,Question,Submitted by,Received,Workstream,Response'];
   const workstreams = ['Legal', 'Commercial', 'Financial', 'Technical'];
   for (let i = 1; i <= 2000; i++) {
@@ -51,7 +51,7 @@ await page.evaluate(async ({ dealId, title }) => {
   };
   const chosen = () => page.evaluate(() => JSON.stringify({
     map: [...document.querySelectorAll('.immap select')].map((s) => [s.dataset.immap, s.value]),
-    mode: document.querySelector('[data-immode].on')?.dataset.immode,
+    answered: document.querySelector('#im-answered')?.checked,
   }));
   const keptAsLeft = async (was) => (await shows('.immap')) && (await chosen()) === was;
   await page.goto(`${URL}#qa-${dealId}`);
@@ -61,10 +61,10 @@ await page.evaluate(async ({ dealId, title }) => {
   await page.waitForSelector('.immap');
   await page.selectOption('[data-immap="workstream"]', '');
   await page.selectOption('[data-immap="askedBy"]', '');
-  await page.click('[data-immode="append"]');
+  await page.check('#im-answered');
   const was = await chosen();
   await waitForKeptImport(page, `qa:${dealId}`, {
-    choices: { mode: 'append', 'mapping.workstream': null, 'mapping.askedBy': null },
+    choices: { 'mapping.workstream': null, 'mapping.askedBy': null, answered: true },
   });
   await back();
   const closed = await shows('.imdlg', 'detached');
@@ -79,8 +79,11 @@ await page.evaluate(async ({ dealId, title }) => {
   const afterReload = await keptAsLeft(was);
   await page.keyboard.press('Escape');
   await page.waitForSelector('.imdlg', { state: 'detached' });
-  say('#267 browser Back closes the Q&A import and keeps its columns and mode', closed && afterBack && afterReload,
-    JSON.stringify({ closed, afterBack, afterReload, was }));
+  say(
+    '#267 browser Back closes the Q&A import and keeps its columns and answered choice',
+    closed && afterBack && afterReload,
+    JSON.stringify({ closed, afterBack, afterReload, was }),
+  );
 }
 
 { // an issues list: a point ticked to keep as its own finding rather than join the one already raised

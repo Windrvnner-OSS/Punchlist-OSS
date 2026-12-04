@@ -16,7 +16,7 @@ describe('the preview of a merge', () => {
     // questions whose text holds a CR LF line break
     const first = rowsFrom(csvOf(Array.from({ length: 2000 }, (_, k) => `${k + 1},Question ${k}|Part two,`)))
       .map((row) => ({ ...row, text: row.text.replaceAll('|', '\r\n') }));
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: first })).ok).toBe(true);
+    expect((await store.dispatch(ImportQuestions, { dealId, rows: first })).ok).toBe(true);
     const made = dealQuestions(store.get(), dealId);
     expect(made[0].text).toBe('Question 0\r\nPart two');
     for (const q of made.slice(1900)) await store.dispatch(DeleteQuestion, { dealId, questionId: q.id });
@@ -27,10 +27,10 @@ describe('the preview of a merge', () => {
       ...Array.from({ length: 400 }, (_, k) => `${5000 + k},New question ${k},`),
     ];
     const rows = rowsFrom(csvOf(second));
-    const preview = previewImport(store, dealId, 'merge', rows);
+    const preview = previewImport(store, dealId, rows);
     const counts = preview.ok && [preview.value.created, preview.value.updated, preview.value.restored];
     expect(counts).toEqual([400, 1500, 100]);
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows })).ok).toBe(true);
+    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
     const after = dealQuestions(store.get(), dealId);
     expect(after).toHaveLength(1900 + 100 + 400);
     expect(after.filter((q) => q.response.startsWith('Answer '))).toHaveLength(1500);
@@ -42,7 +42,7 @@ describe('the preview of a merge', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'provide the model' });
     const gone = dealQuestions(store.get(), dealId)[0];
     await store.dispatch(DeleteQuestion, { dealId, questionId: gone.id });
-    const preview = previewImport(store, dealId, 'merge', rowsFrom(csvOf(['7,Provide the model.,Yes'])));
+    const preview = previewImport(store, dealId, rowsFrom(csvOf(['7,Provide the model.,Yes'])));
     expect(preview.ok && [preview.value.restored, preview.value.suggestions]).toEqual([1, []]);
   });
 });

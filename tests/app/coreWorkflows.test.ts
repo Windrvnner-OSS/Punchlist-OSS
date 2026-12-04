@@ -213,7 +213,7 @@ async function retainLenderLog(store: Store, dealId: string, rows: string[][]) {
   expect(layout).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fileName: LOG_NAME }));
   expect(table).toMatchObject({ headerRow: 2, proposedByAi: true, mapping: { n: 0, text: 1, response: 2 } });
   const choices: QaChoices = {
-    mapping: table.mapping, mode: 'append', path: loaded.path, answered: true, makeLog: true, touched: true,
+    mapping: table.mapping, path: loaded.path, answered: true, makeLog: true, touched: true,
   };
   keepQaImport(importKey.qa(dealId), table, choices);
   return { bytes, choices };

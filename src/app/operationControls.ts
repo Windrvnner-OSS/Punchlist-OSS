@@ -209,10 +209,11 @@ export async function discardApproved(
 
 // #1739: Journal the caller's words so an interruption keeps the work without replaying approval.
 export function journalInput(input: unknown, hostedRequest: unknown, plan: Plan) {
+  if (hostedRequest !== undefined) return { ...hostedRequest as object, confirmationRequired: true };
   const original = plan.upserts.find(({ kind, expectedRev }) => kind === 'op' && typeof expectedRev === 'number');
   // #1739: The pending Undo receipt keeps the original operation's CAS base on this install.
   if (original) return { ...input as object, originalRevision: original.expectedRev };
-  return hostedRequest === undefined ? input : { ...hostedRequest as object, confirmationRequired: true };
+  return input;
 }
 
 export function needsNewConfirmation(input: unknown): boolean {

@@ -3,9 +3,12 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { DeleteQuestion } from '../../src/app/commands/questions';
 import { Undo } from '../../src/app/commands/undo';
+import type { ImportRow } from '../../src/domain/importExport';
 import { dealQuestions } from '../../src/app/state';
+import { previewImport } from '../../src/app/transfer';
 import { QUESTIONS, freshStore, largeDeal, make, operations, refusal } from './dealKit';
 
 const NEW_ROWS = 100;
@@ -14,7 +17,7 @@ const CHANGED = 1000;
 const MATCHING = 1850;
 
 /** The row a Q&A log carries for question `n`, worded as `largeDeal` imported it. */
-const rowFor = (n: number, response = '') => ({
+const rowFor = (n: number, response = ''): ImportRow => ({
   n,
   text: `Question ${n}: does clause ${n} of the facility agreement bind the borrower?`,
   askedBy: 'Counsel',
@@ -49,14 +52,14 @@ async function dealWithDeleted() {
 /** A question the import gave a response to. */
 const imported = (question: { response: string }) => question.response === 'Sent.';
 
-const input = (dealId: string, rows = mixedRows()) => ({ dealId, mode: 'merge' as const, rows });
+const input = (dealId: string, rows = mixedRows()) => ({ dealId, rows });
 
 describe('the Q&A import actions in the catalog', () => {
-  it('are both in the catalog and neither asks first', () => {
+  it('are both in the catalog and apply asks first', () => {
     expect(CATALOG.find((entry) => entry.name === 'PreviewQaImport')).toBe(PreviewQaImport);
     expect(CATALOG.find((entry) => entry.name === 'ApplyQaImport')).toBe(ApplyQaImport);
     expect(PreviewQaImport).toMatchObject({ kind: 'action', confirms: false });
-    expect(ApplyQaImport).toMatchObject({ kind: 'action', confirms: false });
+    expect(ApplyQaImport).toMatchObject({ kind: 'action', confirms: true });
   });
 });
 
@@ -70,6 +73,89 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     expect(operations(store)).toBe(before);
   });
 
+  it('reports every row in file order with the exact changes and proposed new numbers', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = mixedRows();
+    rows[0] = { ...rows[0], line: 11, workstream: 'Legal' };
+    rows[1000] = { ...rows[1000], text: rows[1000].text.toUpperCase() };
+    const preview = previewImport(store, dealId, rows);
+    if (!preview.ok) throw new Error(preview.error.message);
+    expect(preview.value.rows).toHaveLength(2000);
+    expect(preview.value.rows[0]).toMatchObject({
+      line: 11, outcome: 'updated', n: 1,
+      changes: [
+        { field: 'Workstream', from: 'Financing', to: 'Legal' },
+        { field: 'Response', from: '', to: 'Sent.' },
+      ],
+    });
+    expect(preview.value.rows[1000]).toMatchObject({
+      outcome: 'unmatched-with-suggestion', n: 2001, suggestion: { n: 1001 },
+    });
+    expect(preview.value.rows[1001]).toMatchObject({ outcome: 'unchanged', n: 1002 });
+    expect(preview.value.rows[1850]).toMatchObject({ outcome: 'restored', n: 1951 });
+    expect(preview.value.rows[1999]).toMatchObject({ outcome: 'new', n: 2101 });
+    expect(preview.value.changes).toHaveLength(1001);
+  });
+
+  it('pages hosted rows and field changes at 25 and applies the same outcomes', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = mixedRows();
+    rows[24] = { ...rows[24], workstream: 'Legal' };
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const preview = (list: string, page: number) => peer.dispatch({
+      name: 'PreviewQaImport', input: { ...input(dealId, rows), list, page },
+    });
+    const result = (data: object) => ({ ok: true, value: { kind: 'action', data } });
+
+    expect(await preview('rows', 40)).toMatchObject(result({ page: 40, pages: 80, total: 2000 }));
+    expect(await preview('rows', 81)).toMatchObject(result({ page: 81, total: 2000, items: [] }));
+    const first = await preview('changes', 1);
+    const second = await preview('changes', 2);
+    expect(first).toMatchObject(result({ total: 1001, items: expect.arrayContaining([
+      { n: 25, field: 'Workstream', from: 'Financing', to: 'Legal' },
+    ]) }));
+    expect(second).toMatchObject(result({ total: 1001, items: expect.arrayContaining([
+      { n: 25, field: 'Response', from: '', to: 'Sent.' },
+    ]) }));
+    const pending = await peer.dispatch({ name: 'ApplyQaImport', input: input(dealId, rows) });
+    if (!pending.ok || pending.value.kind !== 'confirmation') throw new Error('Expected confirmation');
+    const applied = await peer.confirm(pending.value.receipt, { kind: 'approve' });
+    expect(applied).toMatchObject(result({ created: NEW_ROWS, updated: CHANGED, restored: DELETED }));
+    expect(dealQuestions(store.get(), dealId)[24]).toMatchObject({ workstream: 'Legal', response: 'Sent.' });
+    peer.dispose();
+  });
+
+  it('shows only the suggested row when two incoming rows share a display line', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = mixedRows();
+    rows[0] = { ...rows[0], line: 41, text: rows[0].text.toUpperCase() };
+    rows[1] = { ...rows[1], line: 41, text: 'Does the waiver cover hedging obligations?' };
+    const preview = previewImport(store, dealId, rows);
+    if (!preview.ok) throw new Error(preview.error.message);
+    expect(preview.value.suggestions).toHaveLength(1);
+    expect(preview.value.rows[0]).toMatchObject({
+      line: 41, outcome: 'unmatched-with-suggestion', suggestion: { n: 1 },
+    });
+    expect(preview.value.rows[1]).toMatchObject({ line: 41, outcome: 'new' });
+    expect(preview.value.rows[1].suggestion).toBeUndefined();
+  });
+
+  it('includes the fields a restored question receives on the hosted changes page', async () => {
+    const { store, dealId } = await dealWithDeleted();
+    const rows = mixedRows();
+    rows[MATCHING] = { ...rows[MATCHING], response: 'Restored response.' };
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const changes = await peer.dispatch({
+      name: 'PreviewQaImport', input: { dealId, rows, list: 'changes', page: 41 },
+    });
+    expect(changes).toMatchObject({
+      ok: true, value: { kind: 'action', data: { total: 1001, items: [
+        { n: 1951, field: 'Response', from: '', to: 'Restored response.' },
+      ] } },
+    });
+    peer.dispose();
+  });
+
   it('applies with the preview\'s counts and an operation id that Undo takes back', async () => {
     const { store, dealId } = await dealWithDeleted();
     const preview = await PreviewQaImport.run(store, input(dealId));
@@ -78,7 +164,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     if (!applied.ok || !preview.ok) return;
     const { opId, ...counts } = applied.value;
     expect(counts).toEqual({
-      created: preview.value.created, updated: preview.value.updated, restored: DELETED, leftOut: [],
+      created: preview.value.created, updated: preview.value.updated, restored: DELETED,
     });
     expect(store.get().ops[opId!]).toBeDefined();
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS + NEW_ROWS);
@@ -107,53 +193,33 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const written = operations(store);
     const again = await ApplyQaImport.run(store, input(dealId));
     expect(operations(store)).toBe(written);
-    expect(again.ok && again.value).toEqual({ created: 0, updated: 0, restored: 0, leftOut: [] });
+    expect(again.ok && again.value).toEqual({ created: 0, updated: 0, restored: 0 });
     expect(again.ok && again.value.opId).toBeUndefined();
   });
 
-  it('leaves out a repeated append, listing every row, and writes nothing', async () => {
+  it('reports every previously imported row as unchanged without recording another operation', async () => {
     const { store, dealId } = await dealWithDeleted();
-    const rows = [rowFor(QUESTIONS + 1), rowFor(QUESTIONS + 2)];
-    const append = { dealId, mode: 'append' as const, rows };
-    const first = await ApplyQaImport.run(store, append);
-    expect(first.ok && first.value).toMatchObject({ created: 2, leftOut: [] });
-    const written = operations(store);
-    const again = await ApplyQaImport.run(store, append);
-    expect(again.ok && again.value).toMatchObject({ created: 0, updated: 0, restored: 0 });
-    expect(again.ok && again.value.leftOut.map((row) => row.line)).toEqual([2, 3]);
-    expect(again.ok && again.value.opId).toBeUndefined();
-    expect(operations(store)).toBe(written);
-    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 2);
+    const rows = Array.from({ length: 1000 }, (_, index) => rowFor(QUESTIONS + index + 1));
+    expect((await ApplyQaImport.run(store, { dealId, rows })).ok).toBe(true);
+    const before = operations(store);
+    const preview = await PreviewQaImport.run(store, { dealId, rows, page: 40 });
+    expect(preview).toMatchObject({
+      ok: true, value: { total: 1000, items: Array.from({ length: 25 }, () =>
+        expect.objectContaining({ outcome: 'unchanged' })) },
+    });
+    expect(await ApplyQaImport.run(store, { dealId, rows })).toEqual({
+      ok: true, value: { created: 0, updated: 0, restored: 0, opId: undefined },
+    });
+    expect(operations(store)).toBe(before);
   });
 
-  it('never leaves a row out without listing it when two applies of one append run at once', async () => {
+  it('never adds a second copy when two applications of the same 1,000 rows run at once', async () => {
     const { store, dealId } = await dealWithDeleted();
-    const append = { dealId, mode: 'append' as const, rows: [rowFor(QUESTIONS + 1)] };
-    const both = await Promise.all([ApplyQaImport.run(store, append), ApplyQaImport.run(store, append)]);
-    const written = both.filter((result) => result.ok && result.value.created === 1);
-    const refused = both.filter((result) => refusal(result)?.kind === 'rejected');
-    expect([written.length, refused.length]).toEqual([1, 1]);
-    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 1);
-  });
-
-  it('previews the rows an append would leave out, and an accepted entry adds one', async () => {
-    const { store, dealId } = await dealWithDeleted();
-    const rows = [rowFor(1), rowFor(QUESTIONS + 1)];
-    const append = { dealId, mode: 'append' as const, rows };
-    const preview = await PreviewQaImport.run(store, append);
-    expect(preview.ok && preview.value).toMatchObject({ created: 1, duplicates: [{ line: 2, n: 1 }] });
-    const duplicate = preview.ok ? preview.value.duplicates[0] : undefined;
-    const accepted = [{ line: duplicate!.line, text: duplicate!.text, questionId: duplicate!.questionId }];
-    const done = await ApplyQaImport.run(store, { ...append, accepted });
-    expect(done.ok && done.value).toMatchObject({ created: 2, leftOut: [] });
-  });
-
-  it('adds a row with no line of its own when its accepted entry names the line its position gives', async () => {
-    const { store, dealId } = await dealWithDeleted();
-    const rows = [rowFor(QUESTIONS + 1), rowFor(1)];
-    const accepted = [{ line: 3, text: rows[1].text, questionId: dealQuestions(store.get(), dealId)[0].id }];
-    const done = await ApplyQaImport.run(store, { dealId, mode: 'append' as const, rows, accepted });
-    expect(done.ok && done.value).toMatchObject({ created: 2, leftOut: [] });
+    const rows = Array.from({ length: 1000 }, (_, index) => rowFor(QUESTIONS + index + 1));
+    const request = { dealId, rows };
+    const both = await Promise.all([ApplyQaImport.run(store, request), ApplyQaImport.run(store, request)]);
+    expect(both.map((result) => result.ok ? result.value.created : -1).sort()).toEqual([0, 1000]);
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS - DELETED + 1000);
   });
 
   it('refuses no rows with the command\'s text, and writes nothing', async () => {

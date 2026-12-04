@@ -127,7 +127,10 @@ describe('data integrity', () => {
     // "Response received" entries in the finding's stored history that have not been undone: what its page counts as standing
     const marks = async () => { const r = await memRepo(clock.now, kv).audit(f.id); if (!r.ok) throw new Error('history'); const undone = new Set(r.value.map((a) => a.undoes).filter(Boolean)); return r.value.filter((a) => a.kind === 'response' && !undone.has(a.opId)).length; };
     // by import
-    const imp = opOf(await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rowsFrom(`Number,Question,Response\n${q.n},Please reconcile the operating case.,QA response to undo\n`) }));
+    const imp = opOf(await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
+      `Number,Question,Response\n`
+      + `${q.n},Please reconcile the operating case.,QA response to undo\n`,
+    ) }));
     expect(store.get().questions[q.id].response).toBe('QA response to undo'); expect(store.get().findings[f.id].updated).toBe(true); expect(await marks()).toBe(1);
     expect((await store.undo(imp)).ok).toBe(true);
     expect(store.get().questions[q.id].response).toBe(''); expect(store.get().findings[f.id].updated).toBeFalsy(); expect(await marks()).toBe(0);
@@ -144,8 +147,15 @@ describe('data integrity', () => {
   it('undoing a merge that named one number twice restores the row as it was before the import', async () => {
     // Mockup: Undo left "First update", the state between the two rows, instead of the original.
     const { store, kv } = windowOn(); await store.boot(); const dealId = await newDeal(store, 'Tailspin');
-    await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: rowsFrom('Number,Question,Response\n1,Original question,Original response\n') });
-    const op = opOf(await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rowsFrom('Number,Question,Response\n1,Original question,First response\n1,Second update,Second response\n') }));
+    await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
+      'Number,Question,Response\n'
+      + '1,Original question,Original response\n',
+    ) });
+    const op = opOf(await store.dispatch(ImportQuestions, { dealId, rows: rowsFrom(
+      'Number,Question,Response\n'
+      + '1,Original question,First response\n'
+      + '1,Second update,Second response\n',
+    ) }));
     // the second row with the same number is a second question, not a change to the first
     expect(dealQuestions(store.get(), dealId).map((q) => [q.text, q.response]).sort()).toEqual([['Original question', 'First response'], ['Second update', 'Second response']]);
     expect((await store.undo(op)).ok).toBe(true);

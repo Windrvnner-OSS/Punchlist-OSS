@@ -102,11 +102,18 @@ describe('desktop bridge', () => {
   it('passes every model call the backend has to the window: one left off the list hides its feature in the desktop app', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });
     const window = bridged(api, await api.describe()).ai as unknown as Record<string, unknown>; const backend = b.ai as unknown as Record<string, unknown>;
-    // the port's methods are the stand-in's: each one the backend has must reach the window
-    const port = Object.keys(mockAi()).filter((m) => typeof backend[m] === 'function');
-    expect(port).toEqual(expect.arrayContaining(['sameMeaning', 'reword', 'issuesList']));
+    // Include the optional read that the browser stand-in does not offer.
+    const port = [...Object.keys(mockAi()), 'rankDocuments'].filter((method) => typeof backend[method] === 'function');
+    expect(port).toEqual(expect.arrayContaining(['sameMeaning', 'reword', 'issuesList', 'rankDocuments']));
     expect(port.filter((m) => typeof window[m] !== 'function')).toEqual([]);
   }, processTimeout);
+
+  it('reads an empty deal through the ranked documents bridge', async () => {
+    const backend = backendAt(tmp());
+    const { api } = channel({ repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session });
+    const services = bridged(api, await api.describe());
+    expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual(ok([]));
+  });
 
   it('passes changes from the backend to the window', async () => {
     const b = backendAt(tmp()); const { api, emit } = channel({ repo: b.repo });
@@ -176,7 +183,7 @@ describe('desktop bridge', () => {
     expect((await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
     const dealId = Object.values(A.get().deals)[0].id; await A.loadDeal(dealId, { gaps: false });
     const rows = Array.from({ length: 2000 }, (_, i) => ({ n: i + 1, text: `Please provide the revenue by customer for entity ${i + 1}.`, askedBy: 'Lender A', received: '2026-11-02', workstream: 'Financial', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const }));
-    expect((await A.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+    expect((await A.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
     await B.refreshSync(); await B.loadDeal(dealId, { gaps: false });
     const q = Object.values(B.get().questions).find((x) => x.dealId === dealId && x.n === 1234)!;
     // the person on the first PC opens the first delete pop-up; what that PC has taken in comes back over the bridge

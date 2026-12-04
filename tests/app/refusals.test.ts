@@ -24,6 +24,7 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from '../../src/app/actions/qaMaintenance';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
@@ -37,6 +38,7 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
+import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
@@ -64,6 +66,7 @@ const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
 /** a document service that cannot list the data room */
 const NO_LIST = { list: undefined };
+const NO_RANK = { rankDocuments: undefined };
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
@@ -155,6 +158,9 @@ const rows = (): Row[] => {
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
     noReadDeal(ListDocuments),
+    noReadDeal(RankDocuments, { query: 'q' }),
+    onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await RankDocuments.run(made.store, { deal: dealId, query: 'q' })), NO_RANK),
     noReadDeal(GetDocument, { document: 'd' }),
     onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),
@@ -193,8 +199,10 @@ const rows = (): Row[] => {
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
-    noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
-    noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(PreviewCloseSettledQuestions, gone),
+    noDeal(PreviewUndoLastImport, gone),
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
     noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
     noDeal(PreviewUnresolved, gone),

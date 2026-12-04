@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { describeMissingEvidence } from './hostPaintEvidence.mjs';
+import { identifyGlyphs, rankGlyphs } from './hostPaintGlyphs.mjs';
 
 function percentile(values, fraction) {
   const sorted = [...values].sort((first, second) => first - second);
@@ -14,19 +16,33 @@ export function coldPaintLatency(marks, frames, text) {
   return displayed.at - started;
 }
 
-export function summarize({ mode, focused, cold, paced, burst, frames, marks, intervals, payloads }) {
-  const samples = paced.map((value, index) => {
+async function missingEvidence(context, diagnose) {
+  let ranked;
+  try {
+    ranked = await diagnose();
+  } catch (error) {
+    // #1739: A closed renderer can prevent ranking. Preserve the evidence already collected in Node.
+    return describeMissingEvidence({ ...context, diagnosticError: String(error) });
+  }
+  return describeMissingEvidence({ ...context, ...ranked });
+}
+
+export async function summarize({ mode, focused, cold, paced, burst, frames, marks, intervals, payloads,
+  diagnosticContext, diagnose }) {
+  const samples = [];
+  for (const [index, value] of paced.entries()) {
     const publish = marks[`view:publish:${value}`];
     const received = marks[`view:receipt:${value}`];
     const dom = marks[`view:dom:${value}`];
     const next = marks[`view:publish:${paced[index + 1] ?? burst[0]}`];
     const displayed = frames.find((frame) => frame.value === value && frame.at >= dom && frame.at < next);
-    const evidence = JSON.stringify({ publish, received, dom, frames: frames.slice(0, 4) });
-    assert.ok(Number.isFinite(publish) && publish <= received && received <= dom && displayed,
-      `Missing evidence for ${mode}/${focused}/${value}: ${evidence}`);
-
-    return { value, publish, received, dom, frame: displayed.at, ms: displayed.at - publish };
-  });
+    if (!(Number.isFinite(publish) && publish <= received && received <= dom && displayed)) {
+      const evidence = await missingEvidence({ ...diagnosticContext, frames, mode, focused, value, marks, next },
+        diagnose);
+      assert.fail(`Missing evidence for ${mode}/${focused}/${value}: ${evidence}`);
+    }
+    samples.push({ value, publish, received, dom, frame: displayed.at, ms: displayed.at - publish });
+  }
   const displayed = burst.filter((value) => {
     const dom = marks[`view:dom:${value}`];
     return frames.some((frame) => frame.value === value && frame.at >= dom);
@@ -39,6 +55,21 @@ export function summarize({ mode, focused, cold, paced, burst, frames, marks, in
     p50: percentile(latencies, 0.5), p95: percentile(latencies, 0.95), max: Math.max(...latencies),
     displayFrame: percentile(intervals, 0.5), intervals,
   };
+}
+
+export async function summarizeMeasurement(page, trace, references, run) {
+  const { marks, screenshots, intervals } = trace;
+  const frames = await identifyGlyphs(page, screenshots, references);
+  const payloads = await page.evaluate(() => window.paint.payloads());
+  const diagnosticContext = {
+    references: references.references,
+    referenceFrames: references.referenceFrames,
+    stalls: trace.stalls,
+  };
+  const diagnose = () => rankGlyphs(page, screenshots, references);
+  return summarize({
+    ...run, frames, marks, intervals, payloads, diagnosticContext, diagnose,
+  });
 }
 
 export function report(results, timing) {
