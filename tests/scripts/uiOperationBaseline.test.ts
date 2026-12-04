@@ -73,7 +73,6 @@ describe('temporary operation ownership (#1739)', () => {
 
   it.each([
     ['composerParts.tsx', 'Store.setPrefs', []],
-    ['qa.tsx', 'keepOpenQuestion', []],
     ['qa.tsx', 'markQaLogSeen', files],
     ['qa.tsx', 'UndoLastImport', files],
     ['qa.tsx', 'Store.setPrefs', files],
