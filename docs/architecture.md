@@ -142,10 +142,10 @@ retain that system rule from their first turn. Each call to `asData` draws a fre
 markers. `asStableData` gives the same text the same code, so a shared prompt prefix stays cacheable. The rule
 identifies the matching end marker by its code, so a message can contain several fenced blocks.
 
-Inline text, document descriptions, tracked changes, imported rows, saved question text, earlier replies, and excerpts
-from search and folder reads use the same fence. Search and folder tools fence the evidence before it reaches a native
-tool result or the next prompt. Summaries and notes can carry source wording and use the same fence wherever they are
-returned as evidence.
+Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,
+earlier replies, and excerpts from search and folder reads use the same fence. Search and folder tools fence the
+evidence before it reaches a native tool result or the next prompt. Summaries and notes use the same fence when they
+carry source wording back as evidence.
 Whole PDFs and files passed by provider file ID go in dedicated attachment parts. They keep their original bytes and
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
@@ -165,12 +165,11 @@ join the prefix and question into one text prompt.
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves
-the parts after a reply is cut off. A Word draft's tracked changes go whole with it; a request refused as too long lists
-half of each draft's changes, the rest counted, until none is listed, before any document is left out
-(`withFewerChanges` in limits.ts). A request with other documents starts again from all of their changes, and so does
-the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
-changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
-be opened on this PC keeps its halving.
+the parts after a reply is cut off. Word changes and comments and PowerPoint speaker notes go with the document.
+When the service refuses a request as too long, the app halves the listed passages and notes, counts what it omits,
+and repeats until none are listed before leaving out a document (`withFewerChanges` in `limits.ts`). Each
+`readRound` starts with the whole list. A request that sends fewer because a document cannot open on this PC keeps
+its halving.
 The duplicate check (`sameMeaning`) cuts a call the service refuses as too long into calls that compare each of its
 pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
@@ -330,6 +329,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight. Find (Ctrl or Cmd F, `src/ui/docFind.tsx`) searches every page's text items with `src/app/docFind.ts` and marks the matches the same way.
 - **Indexing asks no model and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
+  The direct Office reader indexes Word comments and PowerPoint speaker notes in addition to the document text.
+  Body text supplies the title and document-text quote checks. The shared record keeps the counts, and the app reads
+  the comment and note text when a prompt sends the document.
 - **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
