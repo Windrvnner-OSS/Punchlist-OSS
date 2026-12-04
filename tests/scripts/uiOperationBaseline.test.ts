@@ -116,6 +116,16 @@ describe('operation allowances ignore line text', () => {
     expect(both.filter(({ group: name }) => name === 'second').map(key)).toEqual(later.map(key));
   });
 
+  it('allows a later group to drop a path of a chain that an earlier group also holds', () => {
+    const prior = [group('first', 'old text', 2), group('second', 'old text', 2)];
+    expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 1)], prior)).toEqual([]);
+  });
+
+  it('refuses a group that gains a path of a chain it already holds', () => {
+    const prior = [group('first', 'old text', 2), group('second')];
+    expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 2)], prior)).toHaveLength(1);
+  });
+
   it('still refuses a path moved to a later group', () => {
     expect(checkHistory([group('second')], [group('first')])).toHaveLength(1);
   });

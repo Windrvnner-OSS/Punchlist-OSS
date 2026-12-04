@@ -25,13 +25,26 @@ export function numberedPaths(baseline) {
   }));
 }
 
+// How many paths of each chain each group holds in each file.
+function groupCounts(baseline) {
+  const counts = new Map();
+  for (const { group, files, symbols } of baseline) {
+    for (const entry of allowedPaths({ files, symbols })) {
+      const id = JSON.stringify([group, entry.file, entry.chain]);
+      counts.set(id, { ...entry, count: (counts.get(id)?.count ?? 0) + 1 });
+    }
+  }
+  return counts;
+}
+
+// A group's count of a chain in a file never rises above what the merge base holds for that group, so a path
+// can neither be added nor move to a later group, and one group dropping a path never affects another.
 export function checkHistory(baseline, prior) {
   if (!prior) return [];
-  const groupKey = (entry) => JSON.stringify([entry.group, key(entry)]);
-  const allowed = new Set(numberedPaths(prior).map(groupKey));
-  return numberedPaths(baseline)
-    .filter((entry) => !allowed.has(groupKey(entry)))
-    .map((entry) => `Temporary operation is above main's allowance: ${entry.file} ${entry.chain}`);
+  const before = groupCounts(prior);
+  return [...groupCounts(baseline)].flatMap(([id, { file, chain, count }]) =>
+    Array.from({ length: count - (before.get(id)?.count ?? 0) }, () =>
+      `Temporary operation is above main's allowance: ${file} ${chain}`));
 }
 
 // A chain with more hits in a file than the baseline allows is reported with every line it is reached on.
