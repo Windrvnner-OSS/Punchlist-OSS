@@ -44,7 +44,7 @@ function withoutRepeatedCells(question: Question) {
     received: question.received,
     responded: question.responded,
   };
-  const cells = Object.entries(importedCells ?? {}).filter(([key, value]) => value !== repeated[key]);
+  const cells = Object.entries(importedCells ?? {}).filter(([cell, value]) => value !== repeated[cell]);
   const origin = responseOrigin(question);
   const columns = importedColumns?.filter(({ heading, value }) => heading !== 'Response origin' || value !== origin);
   return {
