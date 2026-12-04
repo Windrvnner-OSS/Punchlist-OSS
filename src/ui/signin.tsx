@@ -32,11 +32,12 @@ function onKeyInput(
 /** First setup: nothing else until this PC has signed in. */
 export function SignInPage({ form }: { form: SignInConnection }) {
   const state = useConnectionForm(form);
-  const { status: now, mode, key, busy, error } = state;
+  const { status: now, statusReadFailed, methods: { sso, apiKey }, mode, key, busy, error } = state;
+  const visible = !now?.signedIn && (!!now || statusReadFailed);
   const typing = mode === 'key';
   const field = useRef<HTMLInputElement>(null);
-  const onlyKey = !!now && now.apiKey && !now.sso;
-  const open = typing || onlyKey;
+  const onlyKey = apiKey && !sso;
+  const open = visible && (typing || onlyKey);
   useLayoutEffect(() => {
     if (open) field.current?.focus();
     else if (!typing && now) document.getElementById('si-sso')?.focus();
@@ -44,7 +45,7 @@ export function SignInPage({ form }: { form: SignInConnection }) {
   useEffect(() => {
     if (error) field.current?.focus();
   }, [error]);
-  if (now?.signedIn) return null;
+  if (!visible) return null;
   // one line under the row, its room kept even when empty, so nothing moves when it shows
   const line = error?.message ?? now?.problem ?? '';
   return (
@@ -62,7 +63,7 @@ export function SignInPage({ form }: { form: SignInConnection }) {
             {!onlyKey && <button type="button" class="btn fr-new" id="si-key-cancel" disabled={busy}
               onClick={form.cancel}>Cancel</button>}
           </div>
-        : <Ways sso={now?.sso ? form.signIn : undefined} apiKey={now?.apiKey ? form.openKey : undefined} />}
+        : <Ways sso={sso ? form.signIn : undefined} apiKey={apiKey ? form.openKey : undefined} />}
       <p class={`cf-warn si-line ${line ? '' : 'hold'}`} id="si-error" role={line ? 'alert' : undefined}>
         {line || ' '}{error?.away && <> <button type="button" class="linkb" id="si-retry" disabled={busy}
           onClick={() => void form.useKey()}>Retry</button></>}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Intelligence sign-in, in Settings and on the first-setup page: only the ways the control file turns on; a pasted key signs
 // in once the service takes it, and a refused one stays in the field with the reason; Change… once signed in.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { SignInRow, SignInPage } from '../../src/ui/signin';
@@ -13,6 +13,7 @@ import { mockAi, mockDocuments, mockSession, systemClock, ulidIds } from '../../
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { disk, memRepo } from '../adapters/memRepo';
 import { startInstall } from '../../src/app/installCatalog';
+import { bridged } from '../../src/shell/bridge';
 import type { AiSignIn, SignInStatus } from '../../src/ports';
 
 const settle = (ms = 20) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
@@ -153,22 +154,55 @@ describe('the first-setup sign-in page', () => {
     }
   });
 
-  it('shows the Sign In surface while the first status read is pending', async () => {
+  it.each([true, false])('renders nothing while first status is pending (signed in: %s)', async (signedIn) => {
     let reply!: (status: Result<SignInStatus>) => void;
     const signin = {
       ...fake({ sso: false, apiKey: true }).s,
       status: () => new Promise<Result<SignInStatus>>((resolve) => { reply = resolve; }),
     };
-    const { root } = await page(signin);
+    const { root, done } = await page(signin);
     try {
-      expect(root.querySelector('#signin h1')?.textContent).toBe('Sign In to Intelligence');
-      expect(root.querySelector('#si-key')).toBeNull();
-      await act(async () => reply(ok({ signedIn: false, sso: false, apiKey: true })));
+      expect(root.childElementCount).toBe(0);
+      await act(async () => reply(ok({ signedIn, sso: false, apiKey: true })));
       await settle();
-      expect(root.querySelector('#si-key')).toBeTruthy();
+      expect(Boolean(root.querySelector('#si-key'))).toBe(!signedIn);
+      expect(done()).toBe(signedIn ? 1 : 0);
     } finally {
       await act(() => render(null, root));
       root.remove();
+    }
+  });
+
+  it('shows Sign In with the advertised method after a rejected first read and keeps polling', async () => {
+    vi.useFakeTimers();
+    const status = vi.fn<AiSignIn['status']>()
+      .mockRejectedValueOnce(new Error('Status unavailable'))
+      .mockResolvedValue(ok({ signedIn: true, sso: false, apiKey: true }));
+    const available = { signin: ['status', 'paste'] };
+    const services = bridged({
+      describe: async () => available,
+      call: async (_service, method) => method === 'status' ? status() : ok(undefined),
+      on: () => () => undefined,
+      pathFor: () => '',
+      persist: () => undefined,
+    }, available);
+    const root = document.createElement('div');
+    const advance = vi.fn();
+    const startup = resultValue(await startInstall(services, false, advance));
+    if (startup.stage !== 'signin') throw new Error('Expected Sign In');
+    try {
+      await act(() => render(<SignInPage form={startup.form} />, root));
+      await act(async () => { await vi.advanceTimersByTimeAsync(1999); });
+      expect(root.querySelector('#signin h1')?.textContent).toBe('Sign In to Intelligence');
+      expect(root.querySelector('#si-key')).toBeTruthy();
+      expect(root.querySelector('#si-sso')).toBeNull();
+      expect(advance).not.toHaveBeenCalled();
+      await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+      expect(advance).toHaveBeenCalledExactlyOnceWith({ stage: 'ready' });
+      expect(root.childElementCount).toBe(0);
+    } finally {
+      await act(() => render(null, root));
+      vi.useRealTimers();
     }
   });
 

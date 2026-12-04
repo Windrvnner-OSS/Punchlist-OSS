@@ -1,5 +1,4 @@
 import { windowCatalog } from '../app/windowCatalog';
-
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';

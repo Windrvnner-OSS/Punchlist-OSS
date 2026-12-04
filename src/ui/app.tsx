@@ -32,7 +32,7 @@ import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
 import { LocateDialog } from './relink';
 import { PlaceKeptDialog } from './placeKept';
-import { SearchBox } from './search';
+import { RailTools } from './railTools';
 import { TwinLabel } from './dealLabel';
 import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
@@ -98,8 +98,8 @@ function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalo
 
 function ShellPage({ state, catalog }: { state: State; catalog: WindowCatalog }) {
   if (state.boot.stage !== 'ready') {
-    return state.boot.error ? <BootFailed message={state.boot.error} retry={() => { void catalog.dispatch({ name: 'RetryWindowBoot', input: {} }); }} />
-      : <BootShell />;
+    const retry = () => { void catalog.dispatch({ name: 'RetryWindowBoot', input: {} }); };
+    return state.boot.error ? <BootFailed message={state.boot.error} retry={retry} /> : <BootShell />;
   }
   const route = state.ui.route;
   if (route.name === 'home') return <Home />;
@@ -239,38 +239,41 @@ function NotFound() {
 function Rail() {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);
   const catalog = useContext(CatalogContext) ?? windowCatalog(store);
-  const open = s.prefs.railOpen;
-  const setOpen = (railGroup: string, expanded: boolean) =>
-    catalog.dispatch({ name: 'PatchPreferences', input: { railGroup, expanded } });
-  const r = s.ui.route; const cur = 'dealId' in r && r.dealId ? r.dealId : null;
-  const groups = railDealGroups(s);
-  const scope = scopeOfRoute(r);
-  const queued = scope && (scope.kind === 'finding' || scope.kind === 'question') && scopeValid(s, scope) === true ? scope : null;
-  const booting = s.boot.stage !== 'ready';
+  const scope = scopeOfRoute(s.ui.route);
+  const queueScope = scope && (scope.kind === 'finding' || scope.kind === 'question') ? scope : null;
+  const queued = queueScope && scopeValid(s, queueScope) === true ? queueScope : null;
+  const reading = isReading(s.ui);
+  const tools = queued || reading;
   return (
     <aside class="rail glass pane">
       <div class="brand"><span class="mark" id="brand-mark" aria-hidden="true"><Icon name="mark" size={16} /></span><button type="button" id="new-deal" class="plus" title={ro ?? 'Add deal'} aria-label="Add deal" disabled={!!ro} onClick={() => store.ui({ addDeal: true })}><Icon name="plus" size={16} /></button></div>
-      {queued || isReading(s.ui) ? (s.ui.palette && <SearchBox float />) : <SearchBox />}
-      {(queued || isReading(s.ui)) && <div class="rtools">
-        <button type="button" class="railx" id="rt-search" aria-label="Search" title="Search (Ctrl K)" onMouseDown={(e) => e.preventDefault()} onClick={() => store.ui({ palette: !store.get().ui.palette })}><Icon name="search" size={15} sw={2} /></button>
-        <button type="button" class="railx" id="rt-settings" aria-label="Settings" title="Settings" aria-haspopup="dialog" onClick={() => store.ui({ settings: true })}><Icon name="gear" size={15} /></button>
-      </div>}
+      <RailTools compact={Boolean(tools)} palette={s.ui.palette} />
       <nav id="rail-nav" aria-label="Primary">
-        {booting ? <div class="ph" aria-hidden="true"><i /><i /><i /><i /><i /></div>
+        {s.boot.stage !== 'ready' ? <div class="ph" aria-hidden="true"><i /><i /><i /><i /><i /></div>
           : queued ? <QueueStrip scope={queued} />
-          : isReading(s.ui) ? <a href="#deals" class="railx" title="Home" aria-label="Home">
+          : reading ? <a href="#deals" class="railx" title="Home" aria-label="Home">
             <Icon name="home" size={16} />
-          </a> : <>
-        <a href="#deals" class={r.name === 'home' ? 'on' : ''} aria-current={r.name === 'home' ? 'page' : undefined}>Home</a>
-        {/* a group shows once it has a deal */}
-        {groups.map(({ group, label, deals }) => (
-          <RailGroup key={group} label={label} deals={deals}
-            open={!!open[group]} toggle={() => setOpen(group, !open[group])} cur={cur} />))}
-        </>}
+          </a> : <RailDeals state={s} catalog={catalog} />}
       </nav>
       <AccountRow />
     </aside>
   );
+}
+
+function RailDeals({ state, catalog }: { state: State; catalog: WindowCatalog }) {
+  const { railOpen } = state.prefs;
+  const route = state.ui.route;
+  const current = 'dealId' in route ? route.dealId ?? null : null;
+  const groups = railDealGroups(state);
+  const setOpen = (railGroup: string, expanded: boolean) =>
+    catalog.dispatch({ name: 'PatchPreferences', input: { railGroup, expanded } });
+  const home = route.name === 'home';
+  return <>
+    <a href="#deals" class={home ? 'on' : ''} aria-current={home ? 'page' : undefined}>Home</a>
+    {groups.map(({ group, label, deals }) => (
+      <RailGroup key={group} label={label} deals={deals}
+        open={!!railOpen[group]} toggle={() => setOpen(group, !railOpen[group])} cur={current} />))}
+  </>;
 }
 
 /**

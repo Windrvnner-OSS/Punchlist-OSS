@@ -1,5 +1,5 @@
-import { windowCatalog } from '../app/windowCatalog';
 import { scopeHash } from '../app/conversations';
+import { windowCatalog } from '../app/windowCatalog';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RefObject } from 'preact';
 import { useAppState, useStore, fmtDate, useDismiss } from './hooks';
@@ -373,7 +373,6 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const hide = s.prefs.hideCols;
   const log = logOf(store, dealId);
   const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
   return (
@@ -410,7 +409,7 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
         <div class="msep" /><div class="mlbl">Show in the List</div>
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
-          const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!hide[k]}
+          const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!s.prefs.hideCols[k]}
           onChange={(e) => {
             // Take the choice before the write: a retry after a refused write runs after the box re-renders.
             const hidden = !(e.currentTarget as HTMLInputElement).checked;

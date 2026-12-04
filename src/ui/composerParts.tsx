@@ -1,5 +1,5 @@
-import { windowCatalog } from '../app/windowCatalog';
 // The controls in a composer: the files attached to the next message, Attach, the model, and Send.
+import { windowCatalog } from '../app/windowCatalog';
 import { useRef } from 'preact/hooks';
 import { useAppState, useStore, useDismiss } from './hooks';
 import { Icon } from './icons';

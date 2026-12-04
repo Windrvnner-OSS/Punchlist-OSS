@@ -1,6 +1,6 @@
-import { windowCatalog } from '../app/windowCatalog';
 // An answer in a conversation, the actions under it, the suggested question under it, and using it as a question's
 // response.
+import { windowCatalog } from '../app/windowCatalog';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput } from './hooks';
 import type { Store } from '../app/store';

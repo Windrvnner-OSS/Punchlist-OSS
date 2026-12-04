@@ -1,10 +1,10 @@
-import { windowCatalog } from '../app/windowCatalog';
 /**
  * The side pane: a finding named in an answer opens beside the conversation instead of replacing it.
  * It is glass on the right of the page, top and bottom on the rail's; the conversation keeps its left edge and gives up
  * width on the right (ui.css). Escape or the close button puts it away; "Open finding page" goes to the finding's page.
  * A suggested open question opens here too, to be checked before an answer becomes its response.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput, fmtDate } from './hooks';
 import { Icon } from './icons';
