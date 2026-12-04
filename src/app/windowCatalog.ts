@@ -7,6 +7,7 @@ import type { ImportRow } from '../domain/importExport';
 import type { WindowConversationRequest } from './windowConversationIntents';
 import type { ComposerSubmission } from './windowComposerSend';
 import type { ConversationFiles } from './windowConversationAttachments';
+import type { WindowDiligenceRequest } from './windowDiligenceIntents';
 import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
@@ -15,6 +16,7 @@ type WindowRequest =
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
   | WindowConversationRequest
+  | WindowDiligenceRequest
   | { name: 'SubmitConversation'; input: ComposerSubmission }
   | { name: 'AttachConversationFiles'; input: ConversationFiles }
   | { name: 'CheckAnswer'; input: { dealId: string; question: string; answer: string } }

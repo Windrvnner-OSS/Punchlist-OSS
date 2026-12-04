@@ -20,6 +20,7 @@ import {
 import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
+import { dispatchWindowDiligence } from './windowDiligenceIntents';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -222,7 +223,7 @@ function dispatchWindowAction(
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
   if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
   if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
-  return dispatchWindowConversation(store, request, live);
+  return dispatchWindowDiligence(store, request, live) ?? dispatchWindowConversation(store, request, live);
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
