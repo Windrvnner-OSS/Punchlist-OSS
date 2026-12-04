@@ -16,28 +16,31 @@ import { refusal } from './refusal';
 import { publishStagedPdf } from './stagedPdf';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
-/** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
+/** The converter ID records which converter produced the document’s page count. */
 export type Converter = ((
-  file: string, outDir: string, outName: string, info?: ConvertInfo,
-  /** The document's own name, used to print file-name fields in attached files. */
+  file: string,
+  outDir: string,
+  outName: string,
+  info?: ConvertInfo,
+  /** The document's own name for file-name fields when its attachment copy has another name. */
   shownAs?: string,
 ) => Promise<string>) & {
   id: string;
-  /** Every sheet in order. `asShown` keeps displayed values and `formulas` returns formulas in formula cells. */
+  /** Read every sheet in order. asShown keeps display formatting and formulas returns formula text. */
   sheets?: (file: string, asShown?: boolean, formulas?: boolean) => Promise<Sheet[]>;
-  /** An .xlsx made from the OpenDocument spreadsheet from domain/sheets. */
+  /** Create an XLSX workbook from a flat OpenDocument spreadsheet. */
   workbook?: (fods: string) => Promise<Uint8Array>;
-  /** Word and PDF versions of the OpenDocument deal memo. */
+  /** Re-export an older workbook to XLSX for preview. */
+  previewWorkbook?: (file: string) => Promise<Uint8Array>;
+  /** Create a Word file and a PDF from a flat OpenDocument text file. */
   document?: (fodt: string) => Promise<{ docx: Uint8Array; pdf: Uint8Array }>;
-  /** A copy of the spreadsheet with only the requested cells changed. */
+  /** Write values into a spreadsheet copy and return its bytes. */
   edit?: (file: string, sheet: string, steps: SheetEdit[]) => Promise<Uint8Array>;
-  /** Text of a word-processing file, paragraph by paragraph, with list numbering kept. */
+  /** Extract word-processing text, keeping paragraph breaks and list numbering. */
   text?: (file: string) => Promise<string>;
-  /** Tracked changes and comments from the file. */
+  /** List tracked changes and comments. */
   changes?: (file: string) => Promise<ChangeList>;
 };
-
-
 
 /** run a program and wait; when it overruns, it and everything it started are stopped */
 function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
@@ -462,6 +465,21 @@ export function holdFolder(profile: string): { folder: string; free: () => void 
   }
 }
 
+async function exportWorkbook(
+  start: (...args: string[]) => Promise<void>, extension: string, stageInput: (file: string) => void,
+): Promise<Uint8Array> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-export-'));
+  try {
+    const file = path.join(dir, `export${extension}`);
+    stageInput(file);
+    const out = path.join(dir, 'out');
+    await start('--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', out, file);
+    return new Uint8Array(fs.readFileSync(path.join(out, 'export.xlsx')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * LibreOffice, run without a window and with settings of its own, so it is apart from any Office or LibreOffice the
  * person has open. One conversion at a time, and no two runs at once share a settings folder (see `holdFolder`).
@@ -569,14 +587,10 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       return files.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: parseCsv(fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, ''), asShown ? undefined : isoDate) }));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
-  const workbook = (fods: string) => one(async (): Promise<Uint8Array> => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-export-'));
-    try {
-      fs.writeFileSync(path.join(dir, 'export.fods'), fods);
-      await start('--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', dir, path.join(dir, 'export.fods'));
-      return new Uint8Array(fs.readFileSync(path.join(dir, 'export.xlsx')));
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  });
+  const workbook = (fods: string) => one(() => exportWorkbook(start, '.fods', (file) => fs.writeFileSync(file, fods)));
+  const previewWorkbook = (file: string) => one(() =>
+    exportWorkbook(start, shortExt(file), (copy) => fs.copyFileSync(file, copy)),
+  );
   const edit = (file: string, sheet: string, steps: SheetEdit[]) => one(async (): Promise<Uint8Array> => {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
@@ -602,7 +616,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       return fs.readFileSync(out, 'utf8').replace(/^\uFEFF/, '');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
-  const document = (fodt: string) => one(async (): Promise<{ docx: Uint8Array; pdf: Uint8Array }> => {
+  const exportDocument = (fodt: string) => one(async (): Promise<{ docx: Uint8Array; pdf: Uint8Array }> => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-'));
     try {
       const file = path.join(dir, 'memo.fodt'); fs.writeFileSync(file, fodt);
@@ -611,7 +625,9 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       return { docx: new Uint8Array(fs.readFileSync(path.join(dir, 'memo.docx'))), pdf: new Uint8Array(fs.readFileSync(path.join(dir, 'memo.pdf'))) };
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
-  return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });
+  return Object.assign(convert, {
+    id: 'libreoffice', changes, sheets, workbook, previewWorkbook, edit, document: exportDocument, text,
+  });
 }
 
 /**
