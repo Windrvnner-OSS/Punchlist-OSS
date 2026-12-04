@@ -100,6 +100,7 @@ export interface ImportRow {
   responded: string;
   status: QuestionStatus | '';
   cells?: Record<string, string>;
+  columns?: Question['importedColumns'];
 }
 export interface Prepared { rows: ImportRow[]; skipped: number; badDates: number; unknownValues: number; /** each date or value counted above, where it is: "Row 14 Received: 31/31/2026" */ unread: string[] }
 
@@ -122,13 +123,41 @@ function noteUnknownValue(
   unread(field, value);
 }
 
-/** Keep the original number and unread mapped cells for the question's import record (#1779). */
+type PrepareOptions = { today?: string; headings?: string[]; columnPositions?: number[] };
+
+/** Read non-blank cells in column order, preserving the file's headings and values (#1779). */
+function readColumns(
+  source: string[], headings: string[], mapped?: ReadonlySet<number | null>,
+): NonNullable<ImportRow['columns']> {
+  return source.flatMap((value, index) => value.trim() && !mapped?.has(index)
+    ? [{ heading: headings[index] ?? '', value }]
+    : []);
+}
+
+/** List the original cells of a row that has no question (#1779). */
+function noteSkippedRow(prepared: Prepared, source: string[], line: number, options: PrepareOptions): void {
+  if (!options.headings) return;
+  const labels = source.map((_, index) => {
+    const heading = options.headings?.[index];
+    return heading || String((options.columnPositions?.[index] ?? index) + 1);
+  });
+  const cells = readColumns(source, labels).map(({ heading, value }) => `${heading}: ${value}`);
+  if (cells.length) prepared.unread.push(`Row ${line} (no question) ${cells.join(' · ')}`);
+}
+
+/** Keep the original number, unread mapped cells, and unmapped cells in the import record (#1779). */
 function keepRawCells(
   prepared: Prepared, table: string[][], get: (row: string[], key: ImportField) => string,
-): Prepared {
+  mapping: Mapping, options: PrepareOptions, lines?: number[],
+): void {
   let index = 0;
-  for (const source of table) {
-    if (!get(source, 'text')) continue;
+  const { headings } = options;
+  const mapped = new Set(Object.values(mapping));
+  for (const [at, source] of table.entries()) {
+    if (!get(source, 'text')) {
+      noteSkippedRow(prepared, source, lines?.[at] ?? at + 2, options);
+      continue;
+    }
     const row = prepared.rows[index++];
     const cells: Record<string, string> = {};
     const number = get(source, 'n');
@@ -138,8 +167,11 @@ function keepRawCells(
       if (!row[field] && raw.trim()) cells[field] = raw;
     }
     if (Object.keys(cells).length) row.cells = cells;
+    if (headings) {
+      const columns = readColumns(source, headings, mapped);
+      if (columns.length) row.columns = columns;
+    }
   }
-  return prepared;
 }
 
 /**
@@ -154,7 +186,9 @@ function keepRawCells(
  * then no date after today. Unsettled, it is left blank and
  * counted as not read. A workbook's real date cells reach here as YYYY-MM-DD (see convert.ts), so only typed dates are in doubt.
  */
-export function prepareImport(table: string[][], mapping: Mapping, lines?: number[], o: { today?: string } = {}): Prepared {
+export function prepareImport(
+  table: string[][], mapping: Mapping, lines?: number[], o: PrepareOptions = {},
+): Prepared {
   const today = o.today ?? localYmd(new Date().toISOString());
   const get = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
   // a value read as a number, date, priority or status is read without control characters; text is
@@ -221,8 +255,10 @@ export function prepareImport(table: string[][], mapping: Mapping, lines?: numbe
     }
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }
-  out.unread.sort((x, y) => +x.split(' ')[1] - +y.split(' ')[1]);   // in row order, as the file reads; the sort keeps each row's own order
-  return keepRawCells(out, table, get);
+  keepRawCells(out, table, get, mapping, o, lines);
+  // The sort preserves the order of entries within each row.
+  out.unread.sort((left, right) => +left.split(' ')[1] - +right.split(' ')[1]);
+  return out;
 }
 
 /**

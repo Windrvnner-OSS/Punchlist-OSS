@@ -162,9 +162,16 @@ export interface QaPreviewRow {
   dates: Pick<ImportRow, 'received' | 'responded'>;
 }
 
+function prepareQaTable(table: ImportTable, mapping: Mapping): Prepared {
+  return prepareImport(table.rows, mapping, table.lines, {
+    headings: table.columns,
+    columnPositions: table.cols,
+  });
+}
+
 /** Use the import's contextual date readings wherever the preview shows a prepared row. */
 export function prepareQaImport(table: ImportTable, mapping: Mapping) {
-  const prepared = prepareImport(table.rows, mapping, table.lines);
+  const prepared = prepareQaTable(table, mapping);
   return { prepared, previewRows: previewQaRows(table, mapping, prepared) };
 }
 
@@ -306,7 +313,7 @@ export async function submitRetainedQaImport(
   const selected = retainedForm(current, saved, input);
   if (!selected) return missingQaImport();
   const { table, choices } = selected;
-  const prepared = prepareImport(table.rows, choices.mapping, table.lines);
+  const prepared = prepareQaTable(table, choices.mapping);
   return submitQaImport(store, input.dealId, selected, prepared.rows, {
     key: saved.key, actor, live,
   });
