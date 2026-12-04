@@ -185,7 +185,7 @@ it('retires the interrupted action only after a replacement file is read', async
   await app.repo.close();
 });
 
-it.each(['start over', 'replace'] as const)('keeps Append recovery when local storage refuses %s', async (action) => {
+it.each(['start over', 'replace'] as const)('keeps import recovery when local storage refuses %s', async (action) => {
   const port = new MemoryKeptImports();
   initializeKeptImports(port);
   const app = recoveryApp();
@@ -245,9 +245,8 @@ async function interruptedMergeFixture() {
   const { table, choices } = await preparedImport(app, dealId);
   const rows = prepareImport(table.rows, { ...table.mapping, ...choices.mapping }).rows;
   const initialRows = [{ ...rows[0], response: 'Initial response' }];
-  expect((await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: initialRows })).ok).toBe(true);
+  expect((await app.store.dispatch(ImportQuestions, { dealId, rows: initialRows })).ok).toBe(true);
   const question = Object.values(app.store.get().questions)[0];
-  keepImport(key, { choices: { ...choices, mode: 'merge' } });
 
   const original = await openImport(app, dealId);
   const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'ImportQuestions', 'succeeded'));

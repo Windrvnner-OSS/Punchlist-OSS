@@ -14,7 +14,7 @@ import { previewImport, type ImportTable } from './transfer';
 import { importChanged, importUpdated, WindowImportForm } from './windowImportForm';
 
 function initialChoices() {
-  return { path: null, mode: 'merge', answered: false, makeLog: false, touched: false } as const;
+  return { path: null, answered: false, makeLog: false, touched: false } as const;
 }
 
 function tableView(table: ImportTable) {
@@ -29,7 +29,7 @@ function prepareView(store: Store, dealId: string, key: string, current: QaKept 
   const prepared = file?.prepared ?? null;
   const dry = current && prepared?.rows.length
     ? previewImport(
-      store, dealId, current.choices.mode, prepared.rows, current.choices.answered, current.choices.accepted,
+      store, dealId, prepared.rows, current.choices.answered, current.choices.accepted,
     )
     : null;
   const plan = {
@@ -56,14 +56,13 @@ export interface QaImportView {
   heading?: HeadingRowDraft['view'];
   headingSource: number;
   canAsk: boolean;
-  mode: QaChoices['mode'];
   answered: boolean;
   makeLog: boolean;
   offerMakeLog: boolean;
   canSubmit: boolean;
 }
 type QaImportBusy = '' | 'reading' | 'asking' | 'importing';
-type Choice = Partial<Pick<QaChoices, 'mode' | 'answered' | 'makeLog' | 'touched'>>;
+type Choice = Partial<Pick<QaChoices, 'answered' | 'makeLog' | 'touched'>>;
 
 // #1739: Only the mounted form can act on its file, prepared rows and retained submission.
 export class QaImportFormSession {
@@ -115,7 +114,7 @@ export class QaImportFormSession {
     return {
       table: table && tableView(table), mapping, busy, wantedSheet, warning, unapplied, plan,
       error: this.error || error, heading: this.heading?.view, canAsk: this.store.get().can.layout,
-      headingSource: this.headingSource, mode: this.choices.mode,
+      headingSource: this.headingSource,
       answered: this.choices.answered, makeLog: this.choices.makeLog,
       offerMakeLog: logChoice(this.store, this.dealId, this.choices.path) === 'new',
       canSubmit: !busy && !warning && !!plan.total && !plan.dryError && mapping?.text != null,
@@ -275,8 +274,7 @@ export class QaImportFormSession {
   accept(line: number, questionId: string) {
     const { preview } = this.preview.plan;
     const { table } = this.layout.view;
-    const matches = this.choices.mode === 'merge' ? preview?.suggestions : preview?.duplicates;
-    const shown = matches?.find((row) => row.line === line && row.questionId === questionId);
+    const shown = preview?.suggestions.find((row) => row.line === line && row.questionId === questionId);
     if (!table || !shown) return importChanged();
     this.layout.acceptMatch(table, shown);
     return importUpdated();

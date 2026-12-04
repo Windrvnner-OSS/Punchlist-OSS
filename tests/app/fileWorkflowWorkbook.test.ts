@@ -6,9 +6,11 @@ import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { importKey, initializeKeptImports, keptImport, keptImportsReady, saveImport } from '../../src/app/keptImports';
 import type { QaChoices } from '../../src/app/qaImport';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { readImportFile, type ImportTable } from '../../src/app/transfer';
-import { findingsSheet, prepareImport, questionsSheet, type ImportRow } from '../../src/domain/importExport';
+import { findingsSheet, prepareImport, questionsSheet, suggestMapping, type ImportRow }
+  from '../../src/domain/importExport';
 import { pickedImports } from '../../src/desktop/importSelection';
 import { resultValue } from '../../src/domain/result';
 import { processTimeout } from '../desktop/hostLifecycleHarness';
@@ -99,7 +101,7 @@ it('submits the current workbook form once and refuses an older mapping', async 
       total: QUESTIONS + 1, unread: `Row ${QUESTIONS + 2} Status: Pending lender review`,
       preview: { created: 1 },
     });
-    await checkPreparedRouteRefusal(fixture);
+    await checkHostedImportRoutes(fixture, added);
     const stale = { kind: 'submit', version: form.current.version };
     const pick = (field: string, value: number | null) =>
       send({ kind: 'column', field, value, version: form.current.version });
@@ -150,9 +152,16 @@ async function loadPickedWorkbook(
   expect(form.current.view.table?.sheet).toBe(SHEET);
 }
 
-async function checkPreparedRouteRefusal({ dealId, dispatch }: WorkbookFixture) {
-  await expect(dispatch({ name: 'PreviewQaImport', input: { dealId, mode: 'merge', rows: [] } }))
-    .resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
+async function checkHostedImportRoutes({ store, dealId, dispatch, snapshot, before }: WorkbookFixture, text: string) {
+  const { rows } = prepareImport([[text]], suggestMapping(['Question']));
+  const input = { dealId, rows };
+  await expect(dispatch({ name: 'PreviewQaImport', input }))
+    .resolves.toMatchObject({ ok: true, value: { kind: 'action', data: { created: 1 } } });
+  const pending = resultValue(await dispatch({ name: 'ApplyQaImport', input }));
+  if (pending.kind !== 'confirmation') throw new Error('Expected import approval');
+  await expect(windowCatalog(store).confirm(pending.receipt, { kind: 'cancel' }))
+    .resolves.toEqual({ ok: true, value: { kind: 'canceled' } });
+  expect(await snapshot()).toEqual(before);
 }
 
 async function checkOutsideRefusal(store: WorkbookFixture['store'], dealId: string, id: string) {
@@ -178,7 +187,7 @@ async function checkRetainedImport(
   table: ImportTable, rows: ImportRow[], finalText: string,
 ) {
   const choices: QaChoices = {
-    path: file, mapping: table.mapping, mode: 'merge', answered: false, makeLog: false, touched: true,
+    path: file, mapping: table.mapping, answered: false, makeLog: false, touched: true,
   };
   const keeper = new MemoryKeptImports();
   initializeKeptImports(keeper);

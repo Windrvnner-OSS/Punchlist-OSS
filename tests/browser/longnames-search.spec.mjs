@@ -73,7 +73,7 @@ async function loadSearchLog(page) {
       n: null, text, askedBy: '', received: '', workstream: 'Legal', priority: '',
       response: '', respondedBy: '', responded: '', status: 'open',
     }));
-    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, mode: 'append', rows }, { quiet: true });
+    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
   }, texts);
   if (!imported.ok) throw new Error(JSON.stringify(imported.error));
   await page.waitForFunction(() => Object.keys(store.get().questions).length >= 2001);

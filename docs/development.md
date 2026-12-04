@@ -86,15 +86,17 @@ browser storage, cookies, the Cache API, network calls, timers, list work, loops
 A UI `import()` or `require()` call must name its module with a plain string, `require` is
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
-The blocking operation guard (`npm run check:ops`) follows TypeScript symbols from screens and shell
-composition into app workers. It reports the source location and the resolved symbol chain. The guard follows
-approved display methods and constructors through their bodies and stops at the validated catalog entry
-points. UI code renders projected state and sends operations through the catalog. Layout and focus stay in
-the renderer (#1384, #1619, #1739).
-
-The four groups in `scripts/ui-operations-baseline.json` record temporary operation paths. Each path belongs to
-the earliest migration that removes its shared entry point. The guard rejects new paths and stale allowances.
-The committed merge base caps each group's paths, and the script tests pin the decoded set and check ownership.
+The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
+composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
+`scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
+The check follows approved display methods and class constructors to detect operations reached through them.
+Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
+including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
+A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
+editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
+It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
+and the merge base caps each group's paths. It stops at validated catalog entry points. UI code renders
+projected state and sends operations through the catalog. Layout and focus stay in the renderer (#1384, #1619, #1739).
 Use `node scripts/check-ui-operations.mjs --list` to inspect what the full tree still reaches.
 
 The merge sequence retires the record, lifecycle, draft, and file-workflow groups in order. The last

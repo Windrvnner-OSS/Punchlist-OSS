@@ -19,7 +19,6 @@ const change = z.discriminatedUnion('kind', [
     kind: z.literal('column'), version, field: z.enum(IMPORT_FIELDS.map(([field]) => field)),
     value: z.int().nonnegative().nullable(),
   }),
-  z.strictObject({ kind: z.literal('mode'), version, mode: z.enum(['merge', 'append']) }),
   z.strictObject({ kind: z.enum(['answered', 'makeLog']), version, checked: z.boolean() }),
   z.strictObject({ kind: z.literal('accept'), version, line: z.int().positive(), questionId: z.string() }),
 ]);
@@ -139,8 +138,6 @@ function applyChange(session: QaImportFormSession, change: VersionedIntent) {
       return importUpdated();
     case 'startOver':
       return table ? session.startOver() : importChanged();
-    case 'mode':
-      return table ? session.choose({ mode: change.mode }) : importChanged();
     case 'answered':
       return table ? session.choose({ answered: change.checked }) : importChanged();
     case 'makeLog':

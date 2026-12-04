@@ -11,14 +11,12 @@ import { num, plural } from './counts';
 import { titleStyle } from './titleStyle';
 import { HeadingRowField } from './headingRowField';
 import { IMPORT_FIELDS, type Mapping, type ImportField } from '../domain/importExport';
-import type { ImportMode, QaPreviewRow } from '../app/qaImport';
+import type { QaPreviewRow } from '../app/qaImport';
 import type { QaImportView } from '../app/qaImportFormSession';
 import { SERVICE, AI_LABEL } from '../control';
 import type { ImportChange } from '../app/transfer';
 import type { Suggestion } from '../domain/qaMatch';
 import type { SendQaIntent } from './qaImport';
-
-const MERGE_TIP = 'Matched by wording, then by number';
 
 type Table = NonNullable<QaImportView['table']>;
 type ReadQa = QaImportView & { table: Table; mapping: Mapping };
@@ -30,7 +28,7 @@ export function QaImportForm({ qa, send, restart, setRestart }: {
   restart: boolean;
   setRestart: (value: boolean) => void;
 }) {
-  const { table, mapping, busy, mode, plan } = qa;
+  const { table, mapping, busy, plan } = qa;
   const importing = busy === 'importing';
   const accept = ({ line, questionId }: Suggestion) => send({ kind: 'accept', line, questionId });
   return (
@@ -47,21 +45,15 @@ export function QaImportForm({ qa, send, restart, setRestart }: {
       <ColumnsRow table={table} mapping={mapping} unapplied={qa.unapplied}
         importing={importing} onMap={(field, value) => send({ kind: 'column', field, value })} />
       <PreviewRow mapping={mapping} rows={plan.previewRows} shown={plan.fields} />
-      <ModeRow mode={mode} importing={importing} onPick={(mode) => send({ kind: 'mode', mode })} />
       {mapping.response != null && (
         <AnsweredRow answered={qa.answered} importing={importing}
           onPick={(checked) => send({ kind: 'answered', checked })} />
       )}
-      {mode === 'merge' && !!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
-      {mode === 'merge' && !!plan.preview?.suggestions.length && (
+      {!!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
+      {!!plan.preview?.suggestions.length && (
         <SuggestionsRow disabled={importing} accept={accept} suggestions={plan.preview.suggestions}
           label="Could Match" id="im-suggest"
           heads={['Row', 'In the file', 'Could be']} button="Accept" />
-      )}
-      {mode === 'append' && !!plan.preview?.duplicates.length && (
-        <SuggestionsRow disabled={importing} accept={accept} suggestions={plan.preview.duplicates}
-          label="Already There" id="im-duplicates"
-          heads={['Row', 'In the file', 'Same as']} button="Add Anyway" />
       )}
       {restart
         ? <LeaveFoot id="im-restart-ask" ask="Clear this import and start over?" go="Start Over"
@@ -208,26 +200,6 @@ function previewCell(field: ImportField, row: QaPreviewRow, mapping: Mapping) {
   return value.trim() ? '—' : '';
 }
 
-/** What happens to questions the deal already has: merged, or added again as new */
-function ModeRow({ mode, importing, onPick }: {
-  mode: ImportMode;
-  importing: boolean;
-  onPick: (mode: ImportMode) => void;
-}) {
-  const tip = (e: Event) => showTip(e.currentTarget as HTMLElement, MERGE_TIP);
-  const untip = (e: Event) => hideTip(e.currentTarget as HTMLElement);
-  return (
-    <div class="srow"><div class="k">Existing Questions</div><div class="seg">
-      <button type="button" data-immode="merge" disabled={importing} class={mode === 'merge' ? 'on' : ''}
-        aria-description={MERGE_TIP} onMouseEnter={tip} onMouseLeave={untip} onClick={() => onPick('merge')}>
-        Merge
-      </button>
-      <button type="button" data-immode="append" disabled={importing} class={mode === 'append' ? 'on' : ''}
-        onClick={() => onPick('append')}>Append as New</button>
-    </div></div>
-  );
-}
-
 function AnsweredRow({ answered, importing, onPick }: {
   answered: boolean;
   importing: boolean;
@@ -338,18 +310,17 @@ function footLine(qa: ReadQa, plan: ImportPlan) {
   if (qa.mapping.text == null) return 'Choose the question column';
   if (plan.dryError) return `Can’t import this file: ${plan.dryError}`;
   if (!plan.total) return 'No rows with a question';
-  return importSummary(qa.mode, plan).join(' · ');
+  return importSummary(plan).join(' · ');
 }
 
 /** "Import 2,000 questions · 1,950 new · 50 existing will change", then what was left out or not read */
-function importSummary(mode: ImportMode, plan: ImportPlan) {
+function importSummary(plan: ImportPlan) {
   const { preview, total } = plan;
   return [
     `Import ${plural(total, 'question')}`,
     preview ? `${num(preview.created)} new` : '',
-    preview && mode === 'merge' ? `${num(preview.updated)} existing will change` : '',
+    preview ? `${num(preview.updated)} existing will change` : '',
     preview?.restored ? `${num(preview.restored)} deleted brought back` : '',
-    preview?.duplicates.length ? `${plural(preview.duplicates.length, 'row')} already there left out` : '',
     ...leftOutNotes(plan.leftOut),
   ].filter(Boolean);
 }

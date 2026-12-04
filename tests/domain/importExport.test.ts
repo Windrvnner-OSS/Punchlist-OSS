@@ -69,6 +69,11 @@ describe('prepareImport', () => {
     expect(p.rows[0]).toMatchObject({ n: 2, priority: 'High', status: 'closed', received: '2026-11-01' });
     expect(p.rows[1]).toMatchObject({ n: null, priority: '', status: '', received: '', responded: '' });
   });
+  it.each([['Q2', 2], ['002', 2], ['2.', 2], ['#2', 2], ['A-2', 2], ['2)', 2], ['Q1 2026', null], ['0', null], ['', null]])(
+    'reads the number cell %j as the log update reads it', (cell, expected) => {
+      const mapping = suggestMapping(['Number', 'Question']);
+      expect(prepareImport([[cell, 'Datum']], mapping).rows[0].n).toBe(expected);
+    });
   it('settles a date valid both ways by context, and leaves it blank when nothing settles it', () => {
     const m = suggestMapping(['Question', 'Received', 'Date']);
     const p = prepareImport([
