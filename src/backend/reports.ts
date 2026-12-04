@@ -18,9 +18,8 @@
  *      issues; an issue it no longer raises marks its finding "May be out of date", which never closes it (`read`,
  *      in reportRead.ts).
  *
- * Only the newest draft of a report is read; a blackline and one in a folder this person
- * may not open are not. Reports are read one at a time, so a read is shown what the reads
- * before it raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
+ * Every readable draft of a report is included, with its family's clues. Reports are read one at a time,
+ * so a read is shown what the other drafts' reads have raised. A report is read once: a read that stops partway (the service out of reach, a reply that cannot
  * be used, an issue with no page that opens) is not written, and is done again at the next sweep, where what it raised
  * already is covered by the findings it wrote; after `limits.describeTries` reads that could not finish, the last is
  * kept as it stands, or the document is left alone. Work is claimed first, so two PCs seldom pay for the same call; two
@@ -210,7 +209,7 @@ interface Count { read: number; raised: number }
 
 /** Write what a read came to. True when the model answered, which shows the service is taking calls. */
 async function readDone(
-  k: ReportKit, rec: DocRecord, got: ReadLine | 'not' | null, before: ReadLine | undefined, count: Count, last: boolean,
+  k: ReportKit, rec: DocRecord, got: ReadLine | 'not' | null, before: ReadLine[], count: Count, last: boolean,
 ) {
   if (got === 'not') {
     await k.say({ looked: { doc: rec.docId, report: false } });
@@ -222,9 +221,11 @@ async function readDone(
     if (!last) k.again?.();
     return true;
   }
-  for (const f of got.dropped ?? []) await k.mark(f, `No longer raised in ${rec.name}`);
+  const current = got.current && k.docs.find((draft) => draft.docId === got.current);
+  const currentName = current ? current.name : rec.name;
+  for (const finding of got.dropped ?? []) await k.mark(finding, `No longer raised in ${currentName}`);
   await k.say({ read: got });
-  const isNew = (finding?: string) => finding && !before?.issues.some((b) => b.finding === finding);
+  const isNew = (finding?: string) => finding && !before.some((draft) => draft.issues.some((issue) => issue.finding === finding));
   count.read++;
   count.raised += got.issues.filter((x) => isNew(x.finding)).length;
   return true;
@@ -247,7 +248,8 @@ async function readOne(k: ReportKit, rec: DocRecord, count: Count): Promise<bool
   try {
     const now = stateOf(await k.lines());
     if (now.read.has(rec.docId)) return false;                       // another PC read it meanwhile
-    const before = (k.earlier.get(rec.docId) ?? []).map((d) => now.read.get(d)).find(Boolean);
+    const before = (k.earlier.get(rec.docId) ?? []).map((id) => now.read.get(id))
+      .filter((draft): draft is ReadLine => draft !== undefined);
     const last = now.tries('read', rec.docId) >= control.limits.describeTries - 1;
     const got = await read(k, rec, before, last).catch(tooLongIsNull);
     if (got === 'lost') return false;          // another PC took the read over, or this PC cannot send it

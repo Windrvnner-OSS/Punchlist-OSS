@@ -58,23 +58,24 @@ function knownAsk(id: string, known: Known[]) {
   return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
 }
 
-/** what an earlier draft of the report raised, so a new draft raises only what is new */
+/** The issues seen so far in the family's other drafts. */
 function earlierAsk(id: string, before: ReadIssue[] | undefined) {
   if (!before?.length) return '';
   // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
   const listed = before.map((x, i) => `E${i + 1}: ${x.title}`).join('\n');
   const rule = sentences(
-    'An issue it raised that this report still raises is given as {"still": "E2"}',
+    'An issue another draft raised that this report also raises is given as {"still": "E2"}',
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
-    'Put in "dropped" the E numbers of those this report no longer raises.',
+    'Put in "dropped" the E numbers of those this report no longer raises only when this is the current draft.',
   );
-  return `\n\nAn earlier draft of this report raised these issues:\n${asData(listed)}\n${rule}`;
+  return `\n\nOther drafts of this report raised these issues:\n${asData(listed)}\n${rule}`;
 }
 
 /** the reply's shape */
-function replyAsk(id: string, before: ReadIssue[] | undefined) {
+function replyAsk(id: string, before: ReadIssue[], family: boolean) {
   const source = (page: number) => `"sources": [{"doc": "${id}", "page": ${page}, "quote": "…"}]`;
-  const full = `{"title": "…", "workstream": "…", "body": ["…"], ${source(12)}}`;
+  const pastOnly = family ? ', "pastOnly": false' : '';
+  const full = `{"title": "…", "workstream": "…", "body": ["…"], ${source(12)}${pastOnly}}`;
   const still = before?.length ? `, {"still": "E1", ${source(8)}}` : '';
   const dropped = before?.length ? '"dropped": ["E1"], ' : '';
   const advisor = sentences(
@@ -84,18 +85,36 @@ function replyAsk(id: string, before: ReadIssue[] | undefined) {
   const order = 'Give every issue, in the order the report raises them.';
   const issues = `[${full}, {"covered": "<finding id>", ${source(30)}}${still}]`;
   const droppedPart = dropped ? `, ${dropped.replace(/, $/, '')}` : '';
-  const shape = `Reply as JSON: {"advisor": "…", "issues": ${issues}${droppedPart}}`;
+  const current = family ? ', "current": "the current draft document id, or null when unclear"' : '';
+  const shape = `Reply as JSON: {"advisor": "…", "issues": ${issues}${droppedPart}${current}}`;
   return `\n${advisor}\n${order}\n${shape}`;
 }
 
-/** where a read has got to, as the prompt needs it */
-interface ReadAt { k: ReportKit; s: SentDoc; before?: ReadLine }
+/** Where a read has got to, as the prompt needs it. */
+interface ReadAt { k: ReportKit; s: SentDoc; prior: ReadIssue[] }
 
-/** the prompt that reads a report's issues */
-export function readAsk(r: ReadAt, known: Known[]) {
-  const id = r.s.sent[0].rec.docId;
-  const body = issuesAsk(r.k, id) + knownAsk(id, known) + earlierAsk(id, r.before?.issues);
-  return `Documents:\n${r.s.listing}\n\n${body}${replyAsk(id, r.before?.issues)}`;
+/** The prompt that reads a report's issues. */
+export function readAsk({ k, s, prior }: ReadAt, known: Known[]) {
+  const id = s.sent[0].rec.docId;
+  const family = k.family?.(id);
+  const clues = family ? `${asData(family.text)}\nUse the chosen current draft when named. Otherwise decide which `
+    + 'draft is current from the family clues. State its document id as "current", or null when unclear. '
+    + 'When reading a different draft and prior results include the current draft, use "pastOnly": true on a '
+    + 'new issue only if the current draft no longer raises it.\n\n' : '';
+  const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior);
+  return `Documents:\n${s.listing}\n\n${clues}${body}${replyAsk(id, prior, !!family)}`;
+}
+
+/** A finding raised in more than one draft is listed once. */
+function priorIssues(reads: ReadLine[]): ReadIssue[] {
+  const found = new Set<string>();
+  return reads.flatMap(({ issues }) => issues.filter((issue) => {
+    const id = issue.finding ?? issue.covered;
+    if (!id) return true;
+    if (found.has(id)) return false;
+    found.add(id);
+    return true;
+  }));
 }
 
 /** the title as the model wrote it; a blank one is none (#1215) */
@@ -107,6 +126,7 @@ class ReportRead {
   advisor = '';
   /** findings of the earlier draft's issues this draft no longer raises */
   dropped = new Set<string>();
+  current: string | null = null;
   /** issues given with no page that opens */
   unplaced = 0;
   /** pages that could not be added to a finding now: a later sweep adds them */
@@ -116,8 +136,12 @@ class ReportRead {
     readonly k: ReportKit,
     readonly rec: DocRecord,
     readonly s: SentDoc,
-    readonly before: ReadLine | undefined,
-  ) {}
+    readonly before: ReadLine[],
+  ) {
+    this.prior = priorIssues(before);
+  }
+
+  readonly prior: ReadIssue[];
 
   /** the places in the report a row cites, kept only where they open */
   async placed(row: Record<string, unknown>) {
@@ -153,7 +177,7 @@ class ReportRead {
   /** Classify a reply row before fitting its sources or writing any changes. */
   issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
-    const was = this.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
+    const was = this.prior[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
     if (stillAt) {
       return { kind: 'still', id: stillAt } as const;
@@ -211,7 +235,14 @@ class ReportRead {
     if (was?.closed && !was.deleted) issue.earlier = was.id;
     if (!(await k.raise(id, issue))) return false;
     this.issues.push({ title, finding: id });
+    this.markPastOnly(row, id);
     return true;
+  }
+
+  /** #1802: A current draft may have been read before the draft reporting an older issue. */
+  private markPastOnly(row: Record<string, unknown>, finding: string): void {
+    if (row.pastOnly !== true || this.current === this.rec.docId) return;
+    if (this.before.some((draft) => draft.doc === this.current)) this.dropped.add(finding);
   }
 
   /** each row of a reply, in order. False when a finding could not be written */
@@ -227,21 +258,26 @@ class ReportRead {
     const said = reply.advisor;
     const advisor = typeof said === 'string' && said.trim() ? said : '';
     if (advisor && !this.advisor) this.advisor = advisor;
+    const family = this.k.family?.(this.rec.docId);
+    const current = family?.selected ?? reply.current;
+    this.current = typeof current === 'string' ? current : null;
+    if (family && this.current !== this.rec.docId) return;
     for (const e of strings(reply.dropped)) {
-      const f = this.before?.issues[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
+      const f = this.prior[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
       if (f) this.dropped.add(f);
     }
   }
 
   /** the line to write. What the earlier draft raised and this one still does is carried over, for the next draft */
   line(): ReadLine {
-    const kept = (this.before?.issues ?? []).filter((x) => !(x.finding && this.dropped.has(x.finding)));
+    const kept = this.prior.filter((x) => !(x.finding && this.dropped.has(x.finding)));
     const owe = [...this.owe].map(([finding, sources]) => ({ finding, sources }));
     return {
       doc: this.rec.docId,
-      advisor: this.advisor || this.before?.advisor || '',
+      ...(this.current ? { current: this.current } : {}),
+      advisor: this.advisor,
       issues: [...kept, ...this.issues],
-      ...(this.before ? { from: this.before.doc, dropped: [...this.dropped] } : {}),
+      ...(this.before.length ? { compared: this.before.map(({ doc }) => doc), dropped: [...this.dropped] } : {}),
       ...(this.unplaced ? { unplaced: this.unplaced } : {}),
       ...(owe.length ? { owe } : {}),
     };
@@ -400,7 +436,7 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
  * when the service fails.
  */
 export async function read(
-  k: ReportKit, rec: DocRecord, before: ReadLine | undefined, last: boolean,
+  k: ReportKit, rec: DocRecord, before: ReadLine[], last: boolean,
 ): Promise<ReadLine | 'not' | 'lost' | null> {
   const known = await k.findings();
   // refused as too long, it is sent again with fewer of its tracked changes listed, while any are (#1381)

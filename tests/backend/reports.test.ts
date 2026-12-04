@@ -110,8 +110,10 @@ describe('reported periods in the findings sweep (#432)', () => {
   it('sweeps each period under a folder named Monthly Reports, and reads no cadence from "Reporting"', () => {
     expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reports').docs.map((d) => d.docId))
       .toEqual(['0', '1']);
-    expect(candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting').docs.map((d) => d.docId))
-      .toEqual(['1']);
+    const grouped = candidates('Operating Report.pdf', dates, 'Operations/Monthly Reporting');
+    expect(grouped.docs.map(({ docId }) => docId)).toEqual(['0', '1']);
+    expect(grouped.earlier.get('0')).toEqual(['1']);
+    expect(grouped.earlier.get('1')).toEqual(['0']);
   });
 
   it.each([
@@ -168,9 +170,9 @@ describe('reported periods in the findings sweep (#432)', () => {
     ['Daily Operating Report - Jan-31-2025.pdf', ['2025-01-31', '2025-02-01']],
     ['Quarterly Operating Report_Q1_2025.pdf', ['2025-03-31', '2025-04-02']],
     ['Monthly Report - Project-2024 - January 2025.pdf', ['2025-01-31', '2025-02-03']],
-  ])('sweeps only the newest revision of %s', (name, folders) => {
+  ])('sweeps every revision of %s', (name, folders) => {
     const result = candidates(name, folders);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it.each([
@@ -186,14 +188,14 @@ describe('reported periods in the findings sweep (#432)', () => {
     const names = ['2025-01-31', '2025-02-03']
       .map((date) => `Monthly Operating Report - January 2025 (Issued ${date}).pdf`);
     const result = candidates(names, ['2025-01-31', '2025-02-03']);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps the current report when an issuance date in brackets changed', () => {
     const folders = ['2025-01-31', '2025-02-03'];
     const names = folders.map((date) => `Monthly Operating Report - January 2025 [Issued ${date}].pdf`);
     const result = candidates(names, folders);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps both reported periods when one title phrase also gives their issue date', () => {
@@ -207,38 +209,38 @@ describe('reported periods in the findings sweep (#432)', () => {
     const names = ['April 30, 2025', 'May 1, 2025'].map((date) =>
       `Monthly Operating Report (period ending 2025-03-31 Issued ${date} ${status} May 3, 2025).pdf`);
     const result = candidates(names, ['2025-04-30', '2025-05-01']);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps one current report when only the spelling of the same period changed', () => {
     const names = ['January 2025', '2025-01'].map((period) => `Monthly Operating Report - ${period}.pdf`);
     const result = candidates(names, ['2025-04-01', '2025-04-02']);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('keeps the ordinary draft family in a folder named Monthly Archive', () => {
     const result = candidates('Technical Due Diligence Report.pdf', dates, 'Operations/Monthly Archive');
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps one current report when both labeled issue dates are in its filing month', () => {
     const folders = ['2025-01-23', '2025-01-31'];
     const names = folders.map((date) => `Monthly Operating Report (Issued ${date}).pdf`);
     const result = candidates(names, folders);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it.each(['Filed', 'Filed for Review'])('sweeps the current report with a %s date after its period', (label) => {
     const names = ['2025-01-31', '2025-02-03']
       .map((date) => `Monthly Operating Report for January 2025 ${label} - ${date}.pdf`);
     const result = candidates(names, ['2025-01-31', '2025-02-03']);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1']);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1']);
     expect(result.earlier.get('1')).toEqual(['0']);
   });
   it('sweeps the current January revision along with February and March', () => {
     const result = candidates('Monthly Report.pdf', ['2025-01-10', '2025-01-25', '2025-02-18', '2025-03-15']);
-    expect(result.docs.map((d) => d.docId)).toEqual(['1', '2', '3']);
-    expect([...result.earlier]).toEqual([['1', ['0']]]);
+    expect(result.docs.map((d) => d.docId)).toEqual(['0', '1', '2', '3']);
+    expect([...result.earlier]).toEqual([['0', ['1']], ['1', ['0']]]);
   });
 });
 
@@ -443,7 +445,9 @@ describe('third-party reports at deal scale', () => {
     ]);
     const third = kit([v3], { findings, log, answer, earlier: new Map([['doc_ie_3', ['doc_ie_2', 'doc_ie_1']]]) });
     await sweep(third.k);
-    expect(third.marks.map((m) => m.id)).toEqual([idOf('Inverter warranty shorter than the debt tenor')]);
+    expect(third.marks.map((mark) => mark.id)).toEqual([
+      idOf('Inverter warranty shorter than the debt tenor'), idOf('Substation completion behind the EPC schedule'),
+    ]);
     expect(raisedTitles(findings).length).toBe(4);
   });
 
@@ -845,7 +849,7 @@ describe('third-party reports by their permanent ids (#1162)', () => {
 
 describe('third-party reports in the app’s checks', () => {
   it('once the first pass gets to the end, each issue of every report is a finding on the deal, citing the '
-    + 'newest draft; earlier drafts and blacklines are not read', async () => {
+    + 'reports of the family; blacklines are not read', async () => {
     const shared = new Mem();
     const s = setupReports(script, { d1: recs() }, { shared, installId: 'pc1', checklist, reports: script });
     await deal(s.repo);
@@ -854,8 +858,7 @@ describe('third-party reports in the app’s checks', () => {
     const read = s.reportCalls
       .filter((c) => c.prompt.includes('is a report by an outside advisor'))
       .map((c) => `${fromStoreName(c.files[0].name)!.name}`);
-    // 60 issues, one call, one draft
-    expect(read.filter((n) => n === 'Independent Engineer Report.pdf').length).toBe(1);
+    expect(read.filter((n) => n === 'Independent Engineer Report.pdf').length).toBe(2);
     expect(read.some((n) => /blackline/.test(n))).toBe(false);
     expect(read.filter((n) => /Project Coho/.test(n)).length).toBe(1);   // a Precedents folder is read like any other
     const fs = val(await s.repo.list('finding', 'd1')).map((l) => l.envelope.data as Finding);
@@ -863,9 +866,10 @@ describe('third-party reports in the app’s checks', () => {
       .filter(([n]) => n !== 'Tax Opinion.pdf')
       .flatMap(([, t]) => t);
     expect(fs.map((f) => f.title).sort()).toEqual([...expected].sort());
-    const newest = recs().find((r) => r.docId.endsWith('f02'))!;
-    for (const f of fs.filter((x) => x.title.startsWith('Inverter') || x.title.includes('(point')))
-      expect(f.sources.map((x) => x.docId)).toEqual([newest.docId]);
+    const engineer = recs().filter((record) => record.name === 'Independent Engineer Report.pdf');
+    for (const finding of fs.filter((entry) => entry.title.startsWith('Inverter') || entry.title.includes('(point'))) {
+      expect(new Set(finding.sources.map((source) => source.docId))).toEqual(new Set(engineer.map(({ docId }) => docId)));
+    }
     for (const f of fs) {
       expect(f.origin).toBe('ai');
       expect(f.status).toBe('open');
@@ -912,9 +916,8 @@ describe('third-party reports in the app’s checks', () => {
     };
     val(await s.ai.firstPass('d1'));
     await s.ai.settled();
-    const marks = ['Independent Engineer Report.pdf', 'Tax Opinion.pdf'];
-    const answered = s.reportCalls.filter((c) => c.files.length && marks.includes(fromStoreName(c.files[0].name)!.name))
-      .map((c) => wasLines(c.prompt).length);
+    const answered = s.reportCalls.filter((call) => call.files.length && wasLines(call.prompt).length)
+      .map((call) => wasLines(call.prompt).length);
     const looked = s.reportCalls.filter((c) => c.prompt.includes('Read the first pages'));
     expect(refused).toBe(6);                                    // 1,000 then 500 changes, for each of three calls
     expect(answered).toEqual([250, 250, 250]);
