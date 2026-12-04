@@ -4,6 +4,7 @@
  * width on the right (ui.css). Escape or the close button puts it away; "Open finding page" goes to the finding's page.
  * A suggested open question opens here too, to be checked before an answer becomes its response.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput, fmtDate } from './hooks';
 import { Icon } from './icons';
@@ -77,7 +78,10 @@ function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; clo
     if (response === null) void use();
     else setReplace(response);
   };
-  const notThis = () => { store.putAway(answer.id, q.id); close(); };
+  const notThis = () => {
+    void windowCatalog(store).dispatch({ name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id } });
+    close();
+  };
   // read from the question itself, so an Undo puts the check back
   if (answerWasUsed(q, answer)) return (
     <div class="qcheck" ref={box}>

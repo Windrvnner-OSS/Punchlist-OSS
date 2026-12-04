@@ -213,33 +213,34 @@ and shares document refresh with the periodic check.
 The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
 Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
 that stays the same until that process exits. The public socket admits peers only when outside access is enabled
-and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. A detached peer
-loses its replies while admitted work continues in the host. Shutdown stops intake and wakes retired Store waits
-before draining admitted work. An unjournaled draft reply keeps the old Store draining until its text is in the
-journal. A second Store drain waits for writes tracked by admitted continuations. The heartbeat
-stays active through the backend drain, then the host closes the backend and releases the endpoint. A folder
-change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
-saving fails, the keeper disposes the candidate and reopens the previous folder.
+and refuses bridge requests. Inherited IPC offers the private bridge. Detached peers lose replies while work continues.
+Shutdown stops intake and wakes retired Store waits. The first drain journals outstanding draft replies and the second
+drains tracked continuations. The heartbeat stays active through backend drain, then backend and endpoint close. Folder
+changes close the old pair and boot the candidate before saving. On startup or save failure, the keeper disposes the
+candidate and reopens the previous folder.
 
-The hosted catalog uses the same discovery, dispatch, and confirmation methods over inherited IPC and the
-enabled public socket (#1739). Correlated replies carry the command's Store operation ID or the action's data.
-The public socket exposes the hosted catalog only. Inherited IPC also offers the separate private bridge.
-Hosted input schemas accept a deal ID or name and omit fields supplied by confirmation or internal follow-ups.
-File selection and native exports stay on their existing desktop paths. The window and hosted peers each have a catalog
-session and share the dispatcher for Retry, Undo and Discard by operation ID. Retry reads the original journal
-entry and bases again before writing. Hosted Undo also checks the original operation's journal revision in the inverse
-transaction. Retry for an interrupted Q&A import restores the saved worksheet and choices. The window sends
-a separate Import request to replay its unfinished steps.
+Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
+correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
+fields supplied by confirmation or follow-ups. Desktop file selection and native exports keep their own paths. Window
+and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
+Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
+restores its worksheet and choices for a separate Import request.
 
-The window uses strict catalog requests for record changes, deal loads and checks, document reads, and indexing
-Resume. Text saves carry their displayed base. The catalog prepares confirmation receipts on the owning Store
-and checks the observed records again before committing. Retained draft subscriptions and unattended deal work
-start through the same session, and session retirement releases those subscriptions.
+The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Text saves
+carry their displayed base. The owning Store prepares confirmation receipts and rechecks observed records before commit.
+The route observer sends `LoadDeal` to load records and check folders. Retirement releases retained draft subscriptions.
+Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
+checks retained input and record bases. Backend calls stay bound to the original folder until reload.
 
-A toast action carries an operation ID for Undo or an opaque local intent ID. The registered worker specifies
-whether the intent requires Intelligence sign-in. The owning Store checks retained input and record bases before
-replaying a write, including the original journal revision for hosted Undo. During a folder change, the old
-window’s backend calls stay bound to the folder it opened until the replacement window loads.
+Desktop setup runs in install scope before Store creation, even with outside access off, and shares validation with
+Settings. Both sign-in forms use `StartSso`. Sign-in polling starts first and a usable status shows Sign In or advances
+to Connect or the app. The port holds credentials and returns safe errors. The catalog initializes retained fields and
+imports before mounting. The window session handles boot, retry, focus, visibility and pagehide. Pagehide checkpoints
+drafts and keeps the session. Synchronous close awaits both saves or keeps the window and heartbeat active. Folder
+replacement checkpoints both stores and drains executing writes before calling the keeper. It holds admission, restores
+it on refusal and retires it on commit. If the original backend recovers after the new document reaches Connect,
+publication restarts that document. Preference patches project after acknowledgment. Opening addresses preserve explicit
+folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -249,10 +250,9 @@ actions continue to match stored names exactly. Reference lookup uses deal heade
 loads them after validation and rechecks sign-in before planning. Deal edits that can change checklist items use
 that preparation, while a rename uses the header. Read actions load through their existing workflows. Commands return
 their Store operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
-A preview holds a private copy of the parsed request, observed records, and proposed writes in the session
-for one peer and folder runtime. A valid answer consumes its receipt. Detach or runtime retirement invalidates
-open receipts. The Store reserves the affected targets at execution and checks the approved records and write set
-in its queue. Repository preconditions check read and write revisions at commit.
+A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
+the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
+writes in its queue. Repository preconditions check read and write revisions at commit.
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input
 on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
 `readPath`) and returns counts and the first

@@ -3,6 +3,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type Socket } from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, vi } from 'vitest';
 import { build, type Plugin } from 'vite';
@@ -15,6 +16,7 @@ import { ownershipEndpoint } from '../../src/host/ownership';
 import { saveSharedFolder } from '../../src/desktop/host';
 import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
+import type { connectOrStart } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
 // @ts-expect-error The builder is a standalone JavaScript script.
@@ -35,6 +37,11 @@ export function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+export async function fixtureConnector(directory: string): Promise<typeof connectOrStart> {
+  const built = await import(pathToFileURL(path.join(directory, 'connect.mjs')).href);
+  return built.connectOrStart;
 }
 
 export function fixture() {
@@ -68,7 +75,23 @@ const fixtureImports = `
         } from '../../tests/desktop/hostLifecycleProcess.mjs';
         import { unattendedRequest } from '../../tests/desktop/hostWorkActions.ts';
         import { createPrivateViewPeer as createEchoPeer } from './privateView';
-        const fixtureRequest = (runtime, args) => unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
+        import { createCatalogSession as windowSession } from '../app/dispatchCatalog';
+        let setupCalls = 0;
+        const fixtureRequest = (runtime, args) => {
+          const [name, input] = args;
+          if (name === 'window confirmation') {
+            const touched = async () => {
+              setupCalls++;
+              return ok(undefined);
+            };
+            runtime.store.services.signin = { status: touched, signIn: touched, paste: touched };
+            runtime.store.services.place = { get: touched, pick: touched, use: touched };
+            fixture.window = windowSession(runtime.store, { kind: 'desktop', window: true });
+            return fixture.window.dispatch({ name: 'DeleteQuestion', input });
+          }
+          if (name === 'setup calls') return ok(setupCalls);
+          return unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
+        };
         let fixture;
         const catalogGate = async (method, payload, accept) => {
           if (method === 'catalog.dispatch' && process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER === 'throw') {

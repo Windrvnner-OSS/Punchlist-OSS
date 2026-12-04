@@ -1,14 +1,20 @@
+import type { PreferenceRequest } from './windowPreferences';
+import type { LifecycleRequest } from './windowLifecycle';
 import { sameConfirmationTarget, type ConfirmationAnswer, type ConfirmationPreview } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import { importKey } from './keptImports';
 import { fail, ok, type Failure } from '../domain/result';
 import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
 import type { ImportRow } from '../domain/importExport';
+import { SharedFolderConnection, SignInConnection } from './connection';
+import { connectedServices } from './installCatalog';
 import type { WindowDealRead } from './actions/windowDealReads';
 import type { WindowDealOperation } from './actions/windowDealOperations';
 import type { WindowRecordRequest } from './windowRecordRequests';
 import type { WindowStartupRequest } from './windowStartup';
 import type { Store } from './store';
+import { folderAdmission } from './folderReplacement';
+import { savePreferenceChange } from './localSettings';
 
 type Session = ReturnType<typeof createCatalogSession>;
 export type WindowRequest =
@@ -16,6 +22,9 @@ export type WindowRequest =
   | WindowDealOperation
   | WindowDealRead
   | WindowStartupRequest
+  | LifecycleRequest
+  | PreferenceRequest
+  | { name: 'SignInFromNotice'; input: Record<string, never> }
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
@@ -27,15 +36,33 @@ export type WindowCatalog = {
 };
 
 const windows = new WeakMap<Store, Session>();
+const retired = new WeakSet<Store>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
 export function windowCatalog(store: Store): WindowCatalog & Pick<Session, 'hasReceipt'> {
+  return owningSession(store);
+}
+
+function owningSession(store: Store): Session {
   let session = windows.get(store);
   if (!session) {
     session = createCatalogSession(store, { kind: 'desktop', window: true });
     windows.set(store, session);
+    if (retired.has(store)) session.dispose();
   }
   return session;
+}
+
+export function windowSetupServices(store: Store) {
+  return connectedServices(store.services, owningSession(store).dispatch);
+}
+
+export function windowSetupForms(store: Store) {
+  const { signin, place } = windowSetupServices(store);
+  return {
+    signIn: signin ? new SignInConnection(signin) : null,
+    sharedFolder: place ? new SharedFolderConnection(place) : null,
+  };
 }
 
 export async function approveWindowReceipt(
@@ -65,8 +92,15 @@ export function windowApprovalFailure(store: Store) {
 export function retireWindowCatalog(store: Store, preserved = false) {
   // #1739: A page restored from the back-forward cache still owns its mounted catalog.
   if (preserved) return;
-  windowCatalog(store);
+  retired.add(store);
   windows.get(store)?.dispose();
+}
+
+/** The opening address keeps an explicit fold even if it first sees it during a bridged write. */
+export function expandOpeningRailGroup(store: Store, group: string) {
+  if (retired.has(store) || store.quiescing || folderAdmission(store)) return;
+  savePreferenceChange(store, (current) => current.railOpen[group] === false
+    ? {} : { railOpen: { ...current.railOpen, [group]: true } });
 }
 
 // #1739: The fresh-file workflow still owns its freshly prepared rows. A retained form sends only intent and choices.

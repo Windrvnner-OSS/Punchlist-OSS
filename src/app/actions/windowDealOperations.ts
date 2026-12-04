@@ -7,12 +7,13 @@ import { indexDealInput } from './indexDeal';
 import { resumeIndexing } from '../indexing';
 import { dealMissing } from '../action';
 import { checkEverythingInput } from './checkEverything';
+import { openDeal } from '../unattended';
 import { checklistDealInput } from './checklistStanding';
 
 export const windowDealOperation = z.discriminatedUnion('name', [
   z.strictObject({
     name: z.literal('LoadDeal'),
-    input: checklistDealInput.extend({ view: z.enum(['full', 'checklist']) }),
+    input: checklistDealInput.extend({ view: z.enum(['full', 'checklist', 'route']) }),
   }),
   z.strictObject({ name: z.literal('RetryDeal'), input: checklistDealInput }),
   z.strictObject({ name: z.literal('RefreshChecklist'), input: checklistDealInput }),
@@ -35,6 +36,7 @@ export async function dispatchWindowDealOperation(
   switch (request.name) {
     case 'LoadDeal':
       if (request.input.view === 'checklist') await store.loadDealWithChecklist(request.input.dealId);
+      else if (request.input.view === 'route') await openDeal(store, request.input.dealId);
       else await store.loadDeal(request.input.dealId);
       break;
     case 'RetryDeal':

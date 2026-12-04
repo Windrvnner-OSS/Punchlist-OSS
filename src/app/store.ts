@@ -22,10 +22,11 @@ import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
+import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
+import { windowSetupServices } from './windowCatalog';
 import { listDealRecords, settled as settleResult } from './settled';
-import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
 import {
@@ -51,13 +52,14 @@ import {
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
-  aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
-  type PrefsChange,
+  aliveFrom, dismissedFrom, editLocal, localChangeNotice, prefsFrom, savePreferenceChange,
+  removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
+import { StoreBoot } from './storeBoot';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
@@ -65,7 +67,7 @@ import type { Services } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
 import {
-  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS,
+  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
@@ -180,9 +182,7 @@ export const ALIVE_MS = 5_000, STALE_MS = 20_000;
  * (`seenSince`, #24): the same 15 minutes after which a quiet PC's round is taken over
  */
 export const DRAFT_GIVE_UP_MS = 15 * 60_000;
-/** how soon start-up is tried again when the deals could not all be read: the pace of the offline check */
-export const BOOT_RETRY_MS = 10_000;
-
+export { BOOT_RETRY_MS } from './storeBoot';
 
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
@@ -208,7 +208,6 @@ const HELD_GATHER = 300;
 /** the notices kept on this PC until they are closed (Store.toast, 'kept') */
 const KEPT_NOTICES = 'kept-notices';
 type ToastLinger = boolean | 'stays' | 'kept';
-type StartupReload = { label: 'Reload'; startupReload: () => void };
 type ToastGlyph = NonNullable<State['ui']['toasts'][number]['glyph']>;
 type KeptNotice = { text: string; glyph: ToastGlyph };
 
@@ -241,7 +240,7 @@ export class Store {
    */
   private unwritten = new Map<string, string | undefined>();
   private readonly actionKeys = new ActionKeys();
-  private probe: (() => void) | null = null;
+  private readonly startup: StoreBoot;
   private toastSeq = 0;
   /** this window, as recorded on the operations it starts */
   private readonly windowId = globalThis.crypto.randomUUID();
@@ -287,6 +286,23 @@ export class Store {
     this.lifetime = new StoreLifetime(this.time);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
+    this.startup = new StoreBoot({
+      services,
+      get: () => this.state,
+      set: (state) => this.set(state),
+      take: (kind, loaded, into) => this.take(kind, loaded, into),
+      readPrefs: () => this.readPrefs(),
+      readNotThese: () => this.readNotThese(),
+      watchLocal: () => this.lifetime.own(services.local.watch?.((key) => this.localChanged(key))),
+      watchConversations: () => this.watchConversations(),
+      parseOperation: (loaded) => this.parse('op', loaded) as Operation | null,
+      isLive: (op) => this.isLive(op),
+      journalReady: (recovered, held) => this.finishBootJournal(recovered, held),
+      after: this.after,
+      repeat: this.repeat,
+      netDown: () => this.netDown(),
+      netUp: () => this.netUp(),
+    });
     settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
@@ -375,13 +391,11 @@ export class Store {
    * 'warn' for a failure or refusal
    * (#1114).
    */
-  toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'] | StartupReload,
+  toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'],
     sticky: ToastLinger = false, more?: string, cut?: string, dealIds?: string[]) {
     const id = ++this.toastSeq;
-    const projected = action && 'startupReload' in action
-      ? this.noticeIntents.startupReload(action.startupReload) : action;
     const list = [...this.state.ui.toasts.filter((t) => !t.sticky || t.text !== text), {
-      id, text, action: projected, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
+      id, text, action, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
@@ -450,6 +464,7 @@ export class Store {
   commandAdmission(name: string, opts: DispatchOptions = {}) {
     const failure = admissionFailure(this.readOnly(), name, opts.system);
     if (failure) return this.refuse(failure, opts);
+    return folderAdmission(this);
   }
 
   private async dispatchAction<I, In>(
@@ -527,7 +542,8 @@ export class Store {
     // Sequence on every target: wait for whatever is in flight on those records.
     const prior = Promise.all(targets.map((t) => this.queues.get(t) ?? Promise.resolve()));
     const sent = this.watchField(command.name, input, opts);
-    const run = prior.then(() => this.live(() => this.executeRetained(command, input, opId, targets, sent)))
+    const run = prior.then(() => folderAdmission(this)
+      ?? this.live(() => this.executeRetained(command, input, opId, targets, sent)))
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     for (const t of targets) this.queues.set(t, run.catch(() => undefined));
     try {
@@ -1406,6 +1422,7 @@ export class Store {
   }
 
   private readonly noticeIntents = noticeIntentsFor(this);
+  localNotice: NoticeIntents['createLocal'] = (...args) => this.noticeIntents.createLocal(...args);
   runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
   private readonly onFailure = operationFailureNotices(this, {
     intents: this.noticeIntents, locks: this.rerun,
@@ -1534,8 +1551,10 @@ export class Store {
       const checked = opts.validateRetry && await this.operationRetry.recheck(opId, opts.validateRetry);
       if (checked && !checked.ok) return checked;
     }
+    const folder = folderAdmission(this);
+    if (folder) return folder;
     if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
-    return this.execute(command, input, opId, targets, opts, revision);
+    return trackFolderWrite(this, this.execute(command, input, opId, targets, opts, revision));
   }
   private reconcileRetainedRevision(operation: Operation): Result<'succeeded'> | undefined {
     if (operation.state !== 'succeeded' && operation.state !== 'discarded') return;
@@ -1646,78 +1665,17 @@ export class Store {
     else delete s.conflicts[l.id];
   }
 
-  /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
-  async boot(o: { retry?: boolean } = {}): Promise<void> {
-    try { await this.bootSteps(o); }
-    catch (e) { this.bootFailed({ kind: 'failed', message: e instanceof Error && e.message ? e.message : 'Something went wrong while starting' }); }
-  }
-  /** Try starting again after a failure, from the step that failed. A closed sign-in window opens again only here. */
-  async retryBoot(): Promise<void> { this.set({ ...this.state, boot: { stage: this.state.boot.stage } }); await this.boot({ retry: true }); }
-  private async bootSteps(o: { retry?: boolean }): Promise<void> {
-    const s0 = this.state;
-    if (s0.boot.stage === 'session' || !s0.user) {
-      const sess = await settleResult(() => this.services.session.load(o.retry ? { retry: true } : undefined));
-      // a probe and Retry can wait on the same sign-in: the first answer carries start-up on, and a later one leaves it to that (#189)
-      if (this.state.boot.stage !== 'session' && this.state.user) return;
-      if (!sess.ok) return this.bootFailed(sess.error);
-      const prefs = this.readPrefs();
-      this.lifetime.own(this.services.local.watch?.((key) => this.localChanged(key)));
-      const sessionDefaultModel = sess.value.defaultModel;
-      const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
-      this.set({
-        ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, prefs,
-        ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' },
-      });
-      // the person's conversations, shown when they arrive, and again whenever another window or PC adds to them
-      this.watchConversations();
-    }
-    if (this.state.boot.stage === 'deals') {
-      const [ds, fl, ms] = await Promise.all([
-        settleResult(() => this.services.repo.list('deal', '_')),
-        settleResult(() => this.services.repo.list('firmList')),
-        settleResult(() => this.services.repo.list('member', '_')),
-      ]);
-      if (!ds.ok) return this.bootFailed(ds.error);
-      if (!ms.ok) return this.bootFailed(ms.error);
-      if (!fl.ok) return this.bootFailed(fl.error);
-      const into = {
-        ...this.state,
-        deals: {} as Record<string, Deal>,
-        firmList: {} as Record<string, ListRecord>,
-        members: {} as Record<string, Member>,
-        conflicts: { ...this.state.conflicts },
-      };
-      for (const l of ds.value) this.take('deal', l, into);
-      for (const l of fl.value) this.take('firmList', l, into);                // the firm's lists, which every deal is checked against
-      for (const l of ms.value) this.take('member', l, into);                  // who has which deal in their list
-      this.set({ ...this.state, deals: into.deals, firmList: into.firmList, members: into.members, conflicts: into.conflicts, boot: { stage: 'journal' } });
-    }
-    if (this.state.boot.stage === 'journal') {
-      const ops = await settleResult(() => this.services.repo.list('op'));
-      if (!ops.ok) return this.bootFailed(ops.error);
-      const recovered: Record<string, Operation> = {};
-      const fixes: Transaction['writes'] = [];
-      const held: string[] = [];
-      for (const l of ops.value) {
-        const op = this.parse('op', l) as Operation | null; if (!op) continue;
-        if (op.state === 'pending' && this.isLive(op)) { recovered[op.id] = op; held.push(op.id); }      // another window is still doing it
-        else if (op.state === 'pending') { const i = { ...op, state: 'interrupted' as const, settledAt: this.services.clock.now() }; recovered[op.id] = i; fixes.push({ kind: 'op', id: op.id, data: i, expectedRev: l.rev }); }
-        else recovered[op.id] = op;
-      }
-      const repaired = fixes.length
-        ? await settleResult(() => this.services.repo.transaction({ writes: fixes })) : null;
-      if (repaired && !repaired.ok) return this.bootFailed(repaired.error);
-      this.set({ ...this.state, ops: recovered, boot: { stage: 'ready' } });
-      // closed only by the person
-      for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
-      for (const id of held) this.recheck(id);
-      this.resumeReplies(Object.values(recovered));
-      this.reportUnreadable();
-      this.track(this.pruneJournal());
-      this.touchCached();
-      this.track(this.refreshSync());
-    }
-    this.netUp();
+  boot(options: { retry?: boolean } = {}): Promise<void> { return this.startup.boot(options); }
+  retryBoot(): Promise<void> { return this.startup.retryBoot(); }
+
+  private finishBootJournal(recovered: State['ops'], held: string[]) {
+    for (const { text, glyph } of this.keptNotices()) this.toast(text, glyph, undefined, 'kept');
+    for (const id of held) this.recheck(id);
+    this.resumeReplies(Object.values(recovered));
+    this.reportUnreadable();
+    this.track(this.pruneJournal());
+    this.touchCached();
+    this.track(this.refreshSync());
   }
 
   private watchConversations() {
@@ -1794,24 +1752,6 @@ export class Store {
       else if ((!next || next.state === 'discarded') && watched && keepsWork(watched.command, watched.input)) await this.followReply(watched);   // replaced by a later try
     });
   }
-
-  private bootFailed(err: Failure) {
-    if (err.kind === 'unreachable') { this.netDown(); return; }
-    this.set({ ...this.state, boot: { ...this.state.boot, error: err.message } });
-    // The deals could not all be read (one of their files will not open just now): start-up is refused rather than showing
-    // part of the list, and tried again by itself at the offline check's pace, so it starts as soon as the file opens. The
-    // message stays on screen while it tries (unlike Retry, which shows the start screen), so the screen does not flicker.
-    const waits = this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal';          // or the undo journal will not open just now
-    if (waits && err.kind === 'failed' && !this.bootRetry) {
-      this.bootRetry = this.after(BOOT_RETRY_MS, () => {
-        this.bootRetry = null;
-        const stage = this.state.boot.stage;
-        if ((stage === 'deals' || stage === 'journal') && this.state.boot.error) return this.boot();
-      }, true);
-    }
-  }
-  /** the next try at starting, after the deals could not all be read */
-  private bootRetry: (() => void) | null = null;
 
   private dealLoads = new Map<string, Promise<void>>();
   private recoveryOwed = new Set<string>();
@@ -2094,24 +2034,33 @@ export class Store {
   }
 
   setPrefs(change: PrefsChange) {
+    savePreferenceChange(this, change);
+  }
+
+  savePrefs(change: PrefsChange): Result<void> {
     const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
-    if (!saved.ok) {
-      return localEditFailed(this, 'Preferences couldn’t be saved.', saved.error, () => this.setPrefs(change));
-    }
+    if (!saved.ok) return saved;
     const prefs = saved.value;
     this.set({ ...this.state, prefs, model: prefs.model ?? this.state.model });
+    return ok(undefined);
   }
-  putAway(answerId: string, questionId: string) {
+
+  putAway(answerId: string, questionId: string): Result<void> {
+    const save = () => this.saveDismissal(answerId, questionId);
+    const result = save();
+    if (!result.ok) localChangeNotice(this, 'The suggested question couldn’t be dismissed.', result.error, save);
+    return result;
+  }
+
+  private saveDismissal(answerId: string, questionId: string): Result<void> {
     const key = `${answerId}|${questionId}`;
     const saved = editLocal(this.services.local, 'notThese', (value) => {
       const kept = dismissedFrom(value).filter((entry) => entry !== key);
       return [...kept, key].slice(-control.limits.putAwayKept);
     });
-    if (!saved.ok) {
-      const retry = () => this.putAway(answerId, questionId);
-      return localEditFailed(this, 'The suggested question couldn’t be dismissed.', saved.error, retry);
-    }
+    if (!saved.ok) return saved;
     this.set({ ...this.state, ui: { ...this.state.ui, notThese: saved.value } });
+    return ok(undefined);
   }
   /** Another window changed preferences or the suggestions put away. (Its conversations arrive through `conversations.watch`.) */
   private localChanged(key: string) {
@@ -2205,28 +2154,14 @@ export class Store {
   }
 
   // ---- connectivity -------------------------------------------------------
-  settingsSignIn() {
-    const { signin } = this.services;
-    return signin ? new SignInConnection(signin) : null;
-  }
-  settingsSharedFolder() {
-    const { place } = this.services;
-    return place ? new SharedFolderConnection(place) : null;
-  }
-  async signInFromNotice() {
-    const { signin } = this.state;
-    const port = this.services.signin;
-    if (!signin?.sso || signin.apiKey || !port) return this.ui({ settings: true });
-    const result = await settleResult(() => port.signIn());
-    if (!result.ok) this.toast(result.error.message, 'warn');
-  }
   /**
    * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
    * is read-only (decisions: "Intelligence sign-in"). When someone signs in after the app opened signed out, the session
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
   watchSignIn(every = 2000) {
-    const signin = this.services.signin; if (!signin) return () => undefined;
+    const { signin } = windowSetupServices(this);
+    if (!signin) return () => undefined;
     let busy = false, reloading = false;
     const look = async () => {
       if (busy) return; busy = true;
@@ -2260,16 +2195,7 @@ export class Store {
   private netDown() {
     if (this.state.net.down) return;
     this.set({ ...this.state, net: { ...this.state.net, down: true } });
-    if (!this.probe) this.probe = this.repeat(10000, () => this.probeOnce());
-  }
-  private cancelProbe() {
-    this.probe?.();
-    this.probe = null;
-  }
-
-  private stopProbe() {
-    this.cancelProbe();
-    if (this.state.net.down) this.set({ ...this.state, net: { ...this.state.net, down: false } });
+    this.startup.startProbe();
   }
   /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
   private readonly navigated = new Subscribers<[string]>();
@@ -2282,7 +2208,7 @@ export class Store {
   private readonly connected = new Subscribers<[]>();
   readonly onConnected = this.connected.subscribe;
   private netUp() {
-    this.cancelProbe();
+    this.startup.cancelProbe();
     if (this.state.net.down) {
       this.set({ ...this.state, net: { ...this.state.net, down: false } });
       this.toast('Connected again', 'done');
@@ -2291,16 +2217,5 @@ export class Store {
     for (const [req, w] of [...this.stoppedReplies]) if (w.last === 'unreachable') this.retryKeptReply(req);   // replies that ran out of tries while the folder was away get theirs again
     if (this.waitingReplies.size) this.track(this.tryWaiting(true));
   }
-  async probeOnce() {
-    // past the session step start-up needs only the shared folder, not the model service: it carries on from there, signed in or not
-    if (this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal') return this.boot();
-    const r = await settleResult(() => this.services.session.load());
-    if (!r.ok) {
-      // started while out of reach, then nobody signed in: the start screen says so with Retry, rather than the offline bar retrying for ever.
-      // Only at the session step, since a Retry from a later step does not load the session again, so it could not reach the sign-in
-      if (r.error.kind !== 'unreachable' && this.state.boot.stage === 'session' && this.state.net.down) { this.stopProbe(); this.bootFailed(r.error); }
-      return;
-    }
-    if (this.state.boot.stage !== 'ready') await this.boot(); else this.netUp();
-  }
+  probeOnce() { return this.startup.probeOnce(); }
 }

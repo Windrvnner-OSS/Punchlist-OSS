@@ -1,5 +1,5 @@
 // The connection card and the dot on the avatar: what each row says, and when the dot shows.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { connection, clockTime, DOT_WAITING_MS, DOT_ONEDRIVE_MS, DOT_QUIET_MS, NOTICE_ONEDRIVE_MS } from '../../src/app/connection';
 import type { SyncState } from '../../src/ports';
 

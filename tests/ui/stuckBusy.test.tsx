@@ -57,8 +57,8 @@ const screens: HTMLDivElement[] = [];
 // Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
 // ignored here, not asserted: 'Close settled' (closeSettledQuestions), 'Resolve two versions' (keepResponseVersion)
 // end in Store.dispatch, which turns a throw into a failed result
-// (store.ts:381 and :396), and 'Start-up failure' (retryBoot) ends in Store.boot, which catches its own failures
-// (store.ts:1530). Every rejection a port can produce is tested at the port, with its text shown.
+// and 'Start-up failure' (retryBoot) ends in StoreBoot, which catches its own failures.
+// Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
 beforeAll(() => {
   vi.stubGlobal('ResizeObserver', class {
@@ -390,7 +390,8 @@ describe('Export, a failed write', () => {
 describe('Start-up failure', () => {
   it('enables Retry again when retrying the start rejects', async () => {
     const { store } = make();
-    (store as unknown as { bootFailed(error: unknown): void }).bootFailed({ kind: 'failed', message: 'Offline' });
+    store.services.session.load = async () => fail({ kind: 'failed', message: 'Offline' });
+    await store.boot();
     const calls = { count: 0 };
     store.retryBoot = reject(calls, 'retryBoot') as never;
     const screen = document.createElement('div');

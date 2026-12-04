@@ -19,7 +19,7 @@ function owners(file: string, symbol: string) {
 }
 
 describe('temporary operation ownership (#1739)', () => {
-  const migrations = [lifecycle, drafts, files];
+  const migrations = [drafts, files];
 
   it.each(migrations)('can delete only the entry for %s at its merge turn', (group) => {
     const turn = migrations.indexOf(group);
@@ -36,29 +36,25 @@ describe('temporary operation ownership (#1739)', () => {
     expect(checkHistory(committed, baseline)).toEqual([]);
   });
 
-  it('rejects a path moved to a later group even when the path itself is unchanged', () => {
-    const [owner, later] = baseline;
-    const transferred = { ...owner, group: later.group };
-    expect(checkHistory([transferred, owner], baseline)).toHaveLength(allowedPaths(owner).length);
-  });
-
   it('lets a deleted group hand its paths to a later group without widening the union', () => {
     const [retired, later] = baseline;
     const handedOver = { ...retired, group: later.group };
     expect(checkHistory([handedOver], baseline)).toEqual([]);
   });
 
-  it('assigns the shell startup paths that reach window lifecycle to the lifecycle migration', () => {
-    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([lifecycle]);
-    expect(owners('src/shell/main.tsx', 'run')).toEqual([lifecycle]);
+  it('retires the lifecycle group and the old starter and pagehide paths', () => {
+    expect(baseline.map(({ group }) => group)).not.toContain(lifecycle);
+    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([]);
+    expect(owners('src/shell/main.tsx', 'run')).toEqual([]);
+    expect(owners('src/ui/editField.tsx', 'flushFieldDrafts')).toEqual([]);
   });
 
-  it('preserves every operation path from before the 4d-1 regrouping', () => {
-    const paths = baseline.flatMap((entry) => allowedPaths(entry)).map(entryKey).sort();
-    // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
+  it('pins the remaining operation paths after the lifecycle migration', () => {
+    const paths = baseline.flatMap(allowedPaths).map(entryKey).sort();
+    // Refresh the decoded snapshot as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(2129);
-    expect(digest).toBe('1fb2a348375423133e58b00a4cc9cc1a6e8ea3c8227c69d62b1d21d869026ee0');
+    expect(paths).toHaveLength(1810);
+    expect(digest).toBe('3c5a7cb8c5d67c8f58e77fb536ee4303abc8d9d274ef09d13ec53234b02ffaed');
   });
 
   it.each([
@@ -66,12 +62,12 @@ describe('temporary operation ownership (#1739)', () => {
     ['conversation.tsx', 'sendTyped', drafts],
     ['conversationParts.tsx', 'retry', drafts],
     ['composerParts.tsx', 'attachFiles', drafts],
-    ['composerParts.tsx', 'Store.setPrefs', lifecycle],
+    ['composerParts.tsx', 'Store.setPrefs', []],
     ['qa.tsx', 'keepOpenQuestion', drafts],
     ['qa.tsx', 'draftAll', drafts],
     ['qa.tsx', 'markQaLogSeen', files],
     ['qa.tsx', 'UndoLastImport', files],
-    ['qa.tsx', 'Store.setPrefs', [lifecycle, drafts, files]],
+    ['qa.tsx', 'Store.setPrefs', [drafts, files]],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
   });

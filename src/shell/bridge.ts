@@ -52,6 +52,8 @@ export type Available = Partial<Record<ServiceName, string[]>>;
 export interface BridgeApi {
   /** which services and methods the backend has (asked once, before the Store is made) */
   describe(): Promise<Available>;
+  /** Whether this native document still owns its folder generation. */
+  active?(): boolean;
   call(service: ServiceName, method: string, args: unknown[]): Promise<unknown>;
   /** listen for changes the main process sends; returns a function that stops listening */
   on(service: Watched, listener: (change: unknown) => void): () => void;
@@ -132,7 +134,11 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
     ...(available.sheets ? { sheets: of('sheets') as unknown as SpreadsheetCodec } : {}),
     ...(available.qaLogs ? { qaLogs: of('qaLogs') as unknown as QaLogFiles } : {}),
     ...(available.place ? { place: of('place') as unknown as SharedPlace } : {}),
-    ...(available.signin ? { signin: of('signin') as unknown as AiSignIn } : {}),
+    ...(available.signin ? {
+      signin: Object.assign(of('signin'), {
+        methods: { sso: available.signin.includes('signIn'), apiKey: available.signin.includes('paste') },
+      }) as unknown as AiSignIn,
+    } : {}),
     ...(available.conversations ? { conversations: { ...of('conversations'), watch: watch('conversations') } as unknown as ConversationStore } : {}),
   };
 }

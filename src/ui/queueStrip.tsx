@@ -1,3 +1,4 @@
+import { presentationScheduler } from '../app/presentationScheduler';
 // The queue strip: the rail folded into ticks for stepping through the Findings or Q&A list a record was opened from.
 import type { RefObject } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -66,7 +67,7 @@ function foldTicks(ticks: HTMLElement[], current: number, room: number) {
 }
 
 /** Sizes the ticks and scrolls the strip so the current one sits in its middle. Returns what cancels the settling. */
-function layOutTicks(store: Store, grid: HTMLDivElement, open: boolean) {
+function layOutTicks(grid: HTMLDivElement, open: boolean) {
   const ticks = [...grid.children] as HTMLElement[];
   if (!ticks.length) return null;
   const current = Math.max(0, ticks.findIndex((tick) => tick.classList.contains('on')));
@@ -77,7 +78,7 @@ function layOutTicks(store: Store, grid: HTMLDivElement, open: boolean) {
   const max = heights.reduce((sum, height) => sum + height, 0) + (ticks.length - 1) * gap - grid.clientHeight;
   grid.scrollTop = Math.max(0, Math.min(top - (grid.clientHeight / 2 - heights[current] / 2), Math.max(0, max)));
   // once the sizes have eased into place, center the current tick again on where it really ended up
-  return store.after(300, () => {
+  return presentationScheduler.after(300, () => {
     const on = grid.querySelector('.g.on') as HTMLElement | null;
     if (on) grid.scrollTop = Math.max(0, on.offsetTop - (grid.clientHeight / 2 - on.offsetHeight / 2));
   });
@@ -95,7 +96,7 @@ function useStripOpen(store: Store, queueSearch: string) {
   };
   const enter = () => {
     stopOpenTimer();
-    openTimer.current = store.after(180, () => setOpen(true));
+    openTimer.current = presentationScheduler.after(180, () => setOpen(true));
   };
   const leave = () => {
     stopOpenTimer();
@@ -122,11 +123,11 @@ function useStripOpen(store: Store, queueSearch: string) {
 }
 
 /** The ticks are laid out again whenever the strip opens or folds, the open item changes, or the search does. */
-function useTickLayout(store: Store, grid: RefObject<HTMLDivElement | null>, open: boolean, redoWhen: unknown[]) {
+function useTickLayout(grid: RefObject<HTMLDivElement | null>, open: boolean, redoWhen: unknown[]) {
   const settleTimer = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     if (!grid.current) return;
-    const settle = layOutTicks(store, grid.current, open);
+    const settle = layOutTicks(grid.current, open);
     if (settle === null) return;
     settleTimer.current?.();
     settleTimer.current = settle;
@@ -179,7 +180,7 @@ export function QueueStrip({ scope }: { scope: QueueScope }) {
   useLayoutEffect(() => {
     document.body.classList.toggle('qopen', strip.open);
   }, [strip.open]);
-  useTickLayout(store, grid, strip.open, [currentId, shown.length, state.ui.queueSearch]);
+  useTickLayout(grid, strip.open, [currentId, shown.length, state.ui.queueSearch]);
 
   const label = isQuestions ? 'Q&A' : 'Findings';
   const gridKey = (e: KeyboardEvent) => {

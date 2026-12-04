@@ -4,7 +4,9 @@
  */
 import type { Result } from '../domain/result';
 import { Store } from '../app/store';
-import { startupConnection } from '../app/connection';
+import type { StartupConnection } from '../app/connection';
+import { startInstall } from '../app/installCatalog';
+import { resultValue } from '../domain/result';
 import { systemClock, ulidIds } from '../adapters/mocks';
 import { bridgedKeptImports } from './keptImportsBridge';
 import { connectWindowLocal } from './windowLocal';
@@ -26,13 +28,7 @@ const page = (el: preact.JSX.Element) => {
   document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   render(<div id="app" class="connect"><section class="stage"><main class="view homeview" id="view" tabIndex={-1}>{el}</main></section></div>, document.getElementById('root')!);
 };
-
-const startup = await startupConnection(services, !!available.repo, () => location.reload());
-if (startup.stage === 'signin') {
-  page(<SignInPage form={startup.form} />);
-} else if (startup.stage === 'connect') {
-  page(<ConnectPage form={startup.form} />);
-} else {
+async function startApp() {
   const local = await connectWindowLocal(api);
   const windowLocal = local.ok ? local.value : { read: () => null, write: () => local };
   const store = new Store({
@@ -41,11 +37,19 @@ if (startup.stage === 'signin') {
   (window as unknown as { store: Store }).store = store;
   const warn = (message: string) => store.toast(message, 'warn', undefined, 'stays');
   const imports = bridgedKeptImports(api, warn);
-  const parts = await imports.read(() => {});
-  const reload = { label: 'Reload' as const, startupReload: () => location.reload() };
-  if (!local.ok) store.toast(local.error.message, 'warn', reload, 'stays');
-  if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');
-  const warnings = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
-  if (warnings?.ok) for (const warning of warnings.value) warn(warning);
-  await run(store, { ...imports, read: async () => parts }, true);
+  await run(store, imports, () => api.active?.() === true, {
+    localError: local.ok ? undefined : local.error.message,
+    async warnings() {
+      const result = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
+      return result?.ok ? result.value : [];
+    },
+  });
 }
+
+function showStartup(startup: StartupConnection) {
+  if (startup.stage === 'signin') page(<SignInPage form={startup.form} />);
+  else if (startup.stage === 'connect') page(<ConnectPage form={startup.form} />);
+  else void startApp();
+}
+
+showStartup(resultValue(await startInstall(services, !!available.repo, showStartup)));

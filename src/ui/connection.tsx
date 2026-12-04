@@ -14,17 +14,9 @@ function useOnline(): boolean {
   useEffect(() => { const on = () => set(navigator.onLine); window.addEventListener('online', on); window.addEventListener('offline', on); return () => { window.removeEventListener('online', on); window.removeEventListener('offline', on); }; }, []);
   return online;
 }
-/** the time, moved on every half minute: the dot appears once a wait has lasted, with nothing else changing */
-function useNow(): number {
-  const store = useStore();
-  const [now, set] = useState(() => store.now());
-  useEffect(() => store.repeat(30_000, () => set(store.now())), []);
-  return now;
-}
-
 export function AccountRow() {
   const store = useStore(); const s = useAppState();
-  const c = connection(s, useOnline(), useNow());
+  const c = connection(s, useOnline(), s.ui.connectionNow ?? 0);
   const ro = !!s.signin?.out;                       // read-only: nobody is signed in to Intelligence (decisions: "Intelligence sign-in")
   const me = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState(false);

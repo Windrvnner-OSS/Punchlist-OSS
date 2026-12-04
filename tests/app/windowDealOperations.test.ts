@@ -25,6 +25,23 @@ test('the window session opens a deal with its checklist', async () => {
   }
 });
 
+test('the window route loads and freshens a ready deal', async () => {
+  const freshen = vi.fn(async () => ok('unknown' as const));
+  const { store } = make({ docs: { freshen } });
+  const dealId = await deal(store);
+  const load = vi.spyOn(store, 'loadDeal');
+  const session = createCatalogSession(store, { kind: 'desktop', window: true });
+  try {
+    expect(await session.dispatch({ name: 'LoadDeal', input: { dealId, view: 'route' } }))
+      .toMatchObject({ ok: true });
+    expect(load).toHaveBeenCalledExactlyOnceWith(dealId);
+    expect(freshen).toHaveBeenCalledExactlyOnceWith(dealId, undefined);
+  } finally {
+    session.dispose();
+    await store.quiesce();
+  }
+});
+
 test('concurrent window checklist reads share the pending result', async () => {
   const { store } = make();
   const dealId = await deal(store);
