@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { addToSources } from '../../src/app/attachments';
+import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
 import type { Message } from '../../src/app/state';
@@ -43,6 +45,32 @@ test('refuses stale replacement and an answer from another conversation', async 
     if (outcome.kind !== 'command') throw new Error('Expected a response write');
     expect((await store.undo(outcome.opId)).ok).toBe(true);
     expect(question().response).toBe(input.over);
+  } finally {
+    await store.quiesce();
+  }
+});
+
+test('attaches the selected source once to the owning finding', async () => {
+  const { store, repo } = make();
+  try {
+    const dealId = await deal(store);
+    const other = await deal(store, 'Other');
+    resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Finding', workstream: 'Legal' }));
+    const [findingId] = Object.keys(store.get().findings);
+    const file = { doc: 'Attachment.pdf', docId: 'attached-file' };
+    const dispatch = vi.spyOn(windowCatalog(store), 'dispatch');
+    const journal = await repo.list('op');
+    expect(await addToSources(store, other, findingId, file)).toMatchObject({ ok: false });
+    expect(await repo.list('op')).toEqual(journal);
+    const result = resultValue(await addToSources(store, dealId, findingId, file));
+    expect(dispatch).toHaveBeenCalledWith({
+      name: 'AttachDocumentToFinding', input: { dealId, findingId, ...file },
+    });
+    await addToSources(store, dealId, findingId, file);
+    expect(store.get().findings[findingId].sources).toEqual([{ ...file, loc: '' }]);
+    expect(result.opId).toBeTruthy();
+    expect((await store.undo(result.opId)).ok).toBe(true);
+    expect(store.get().findings[findingId].sources).toEqual([]);
   } finally {
     await store.quiesce();
   }

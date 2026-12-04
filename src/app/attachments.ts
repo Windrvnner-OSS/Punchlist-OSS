@@ -12,7 +12,7 @@ import type { Store } from './store';
 import { settled } from './settled';
 import type { Attachment } from './state';
 import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } from './attachmentRecovery';
-import { AttachDocumentToFinding } from './commands/findings';
+import { commitFinding } from './windowFindingSave';
 import { hasTexts, keptDrafts } from './keptText';
 import { control } from '../control';
 import { fail, notFound, ok, type Result } from '../domain/result';
@@ -107,7 +107,7 @@ export async function attachFiles(store: Store, target: AttachmentTarget, files:
 
 /** The person adds an attached file to a finding's sources. */
 export const addToSources = (store: Store, dealId: string, findingId: string, file: { doc: string; docId: string }) =>
-  store.dispatch(AttachDocumentToFinding, { dealId, findingId, doc: file.doc, docId: file.docId }, { idempotencyKey: `src-${findingId}-${file.docId}` });
+  commitFinding(store, { name: 'AttachDocumentToFinding', input: { dealId, findingId, doc: file.doc, docId: file.docId } });
 export const removeAttachment = (store: Store, id: string) => store.ui((ui) => ({ attachments: ui.attachments.filter((a) => a.id !== id) }));
 
 type KeptAttachment = Required<Pick<Attachment, 'id' | 'name' | 'dealId' | 'conv' | 'doc' | 'docId'>> & {

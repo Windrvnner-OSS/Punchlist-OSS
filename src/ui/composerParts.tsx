@@ -31,7 +31,10 @@ export function Chip({ chip, scope }: { chip: Attachment; scope: Scope }) {
   const state = useAppState();
   const finding = scope.kind === 'finding' ? state.findings[scope.findingId] : null;
   const canAdd = canAddToSources(finding, chip);
-  const add = () => void addToSources(store, finding!.dealId, finding!.id, { doc: chip.doc!, docId: chip.docId! });
+  const add = () => {
+    if (!finding || !chip.doc || !chip.docId) return;
+    void addToSources(store, finding.dealId, finding.id, { doc: chip.doc, docId: chip.docId });
+  };
   return (
     <span class={`chip att ${chip.state === 'pending' ? 'pending' : ''} ${chip.missing ? 'missing' : ''}`}
       title={chip.missing ? `Couldn’t find ${chip.name} — attach it again` : undefined}>

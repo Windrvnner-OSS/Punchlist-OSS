@@ -10,7 +10,7 @@ import { commandParseFailure, type Command } from './command';
 import { AddDealItems, SetItemsOff, Wanted } from './commands/checklist';
 import { ResolveConflict } from './commands/conflicts';
 import { CreateDeal, createDealInput, DealEditInput, EditDeal, RemoveFolder } from './commands/deals';
-import { CreateFinding, DeleteFinding, EditFinding, Reassess, RestoreFinding, ReviewFinding,
+import { AttachDocumentToFinding, CreateFinding, DeleteFinding, EditFinding, Reassess, RestoreFinding, ReviewFinding,
   SetFindingStatus } from './commands/findings';
 import { RemoveIssuesList } from './commands/issuesList';
 import { RestoreVersion } from './commands/keptVersions';
@@ -103,6 +103,7 @@ export const windowRecordRequest = z.union([
   entry('RestoreQuestion', strictInput(RestoreQuestion)),
   entry('CreateFinding', z.union([findingCreate, cardFinding])),
   entry('EditFinding', findingEdit),
+  entry('AttachDocumentToFinding', strictInput(AttachDocumentToFinding)),
   entry('SetFindingStatus', strictInput(SetFindingStatus)),
   entry('ReviewFinding', strictInput(ReviewFinding)),
   entry('DeleteFinding', strictInput(DeleteFinding)),
@@ -246,6 +247,8 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
       return dispatchNewFinding(store, input, live);
     case 'EditFinding':
       return parseFinding(store, EditFinding, input, `f-edit-${input.findingId}`, live);
+    case 'AttachDocumentToFinding':
+      return run(AttachDocumentToFinding, input, { idempotencyKey: `src-${input.findingId}-${input.docId}` });
     case 'SetFindingStatus':
       return run(SetFindingStatus, input, { idempotencyKey: `fst-${input.findingId}` });
     case 'ReviewFinding':
