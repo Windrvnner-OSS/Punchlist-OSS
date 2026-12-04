@@ -21,6 +21,7 @@ import { capabilities } from './capabilities';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
+import { windowCatalog, windowSetupServices } from './windowCatalog';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -2183,19 +2184,15 @@ export class Store {
     return new Proxy(ai, { get: (t, k) => { const f = Reflect.get(t, k); return typeof f !== 'function' || !MODEL_CALLS.has(k) ? f : (...a: unknown[]) => { const r = f.apply(t, a); if (r instanceof Promise) void r.then(seen(++asked), () => undefined); return r; }; } });
   }
   settingsSignIn() {
-    const { signin } = this.services;
+    const { signin } = windowSetupServices(this);
     return signin ? new SignInConnection(signin) : null;
   }
   settingsSharedFolder() {
-    const { place } = this.services;
+    const { place } = windowSetupServices(this);
     return place ? new SharedFolderConnection(place) : null;
   }
   async signInFromNotice() {
-    const { signin } = this.state;
-    const port = this.services.signin;
-    if (!signin?.sso || signin.apiKey || !port) return this.ui({ settings: true });
-    const result = await settleResult(() => port.signIn());
-    if (!result.ok) this.toast(result.error.message, 'warn');
+    await windowCatalog(this).dispatch({ name: 'SignInFromNotice', input: {} });
   }
   /**
    * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
@@ -2203,7 +2200,8 @@ export class Store {
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
   watchSignIn(every = 2000) {
-    const signin = this.services.signin; if (!signin) return () => undefined;
+    const { signin } = windowSetupServices(this);
+    if (!signin) return () => undefined;
     let busy = false, reloading = false;
     const look = async () => {
       if (busy) return; busy = true;

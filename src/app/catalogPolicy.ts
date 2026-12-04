@@ -1,3 +1,5 @@
+import type { z } from 'zod';
+import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { ClientKind } from './catalog';
 
 export type ReferenceSlot = 'deal' | 'dealId';
@@ -85,4 +87,24 @@ export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | 
 export function hostedPolicy(name: string): EntryPolicy | undefined {
   const entry = policy.get(name);
   if (entry?.disposition === 'both' || entry?.hosted) return entry;
+}
+
+// #1739: Install and window authority come from composition, never from a request.
+export type CatalogScope = 'install' | 'window';
+
+export function scopedEntry<Context, Input, Data>(
+  scopes: readonly CatalogScope[],
+  input: z.ZodType<Input>,
+  run: (context: Context, input: Input) => Promise<Result<Data>>,
+) {
+  return async (scope: CatalogScope, context: Context, value: unknown): Promise<Result<{
+    kind: 'action';
+    data: Data;
+  }>> => {
+    if (!scopes.includes(scope)) return fail(notFound('Action is not available'));
+    const parsed = input.safeParse(value);
+    if (!parsed.success) return fail(invalid('Invalid local action input'));
+    const result = await run(context, parsed.data);
+    return result.ok ? ok({ kind: 'action', data: result.value }) : result;
+  };
 }

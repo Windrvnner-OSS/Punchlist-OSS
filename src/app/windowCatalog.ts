@@ -4,10 +4,12 @@ import { importKey } from './keptImports';
 import { fail, ok } from '../domain/result';
 import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
 import type { ImportRow } from '../domain/importExport';
+import { connectedServices } from './installCatalog';
 import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
 type WindowRequest =
+  | { name: 'SignInFromNotice'; input: Record<string, never> }
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
@@ -22,6 +24,14 @@ const windows = new WeakMap<Store, Session>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
 export function windowCatalog(store: Store): WindowCatalog {
+  return owningSession(store);
+}
+
+export function windowSetupServices(store: Store) {
+  return connectedServices(store.services, owningSession(store).dispatch);
+}
+
+function owningSession(store: Store): Session {
   let session = windows.get(store);
   if (!session) {
     session = createCatalogSession(store, { kind: 'desktop', window: true });

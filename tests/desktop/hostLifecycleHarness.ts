@@ -68,7 +68,20 @@ const fixtureImports = `
         } from '../../tests/desktop/hostLifecycleProcess.mjs';
         import { unattendedRequest } from '../../tests/desktop/hostWorkActions.ts';
         import { createPrivateViewPeer as createEchoPeer } from './privateView';
-        const fixtureRequest = (runtime, args) => unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
+        import { createCatalogSession as windowSession } from '../app/dispatchCatalog';
+        let setupCalls = 0;
+        const fixtureRequest = (runtime, args) => {
+          const [name, input] = args;
+          if (name === 'window confirmation') {
+            const touched = async () => { setupCalls++; return ok(undefined); };
+            runtime.store.services.signin = { status: touched, signIn: touched, paste: touched };
+            runtime.store.services.place = { get: touched, pick: touched, use: touched };
+            fixture.window = windowSession(runtime.store, { kind: 'desktop', window: true });
+            return fixture.window.dispatch({ name: 'DeleteQuestion', input });
+          }
+          if (name === 'setup calls') return ok(setupCalls);
+          return unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
+        };
         let fixture;
         const catalogGate = async (method, payload, accept) => {
           if (method === 'catalog.dispatch' && process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER === 'throw') {

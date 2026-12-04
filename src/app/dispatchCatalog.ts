@@ -10,6 +10,7 @@ import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
+import { dispatchSetup } from './installCatalog';
 import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
@@ -212,6 +213,8 @@ function dispatchWindowAction(
   store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
   live: () => boolean,
 ) {
+  const setup = dispatchSetup('window', { services: store.services, store, dispatch }, request);
+  if (setup) return setup;
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
   }

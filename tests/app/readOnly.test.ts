@@ -188,7 +188,7 @@ it('reports a sign-in failure from the signed-out notice', async () => {
   try {
     await tick(20);
     await store.signInFromNotice();
-    expect(store.get().ui.toasts.at(-1)?.text).toBe('Sign-in unavailable');
+    expect(store.get().ui.toasts.at(-1)?.text).toBe('Single sign-on did not work.');
   } finally {
     stop();
   }
