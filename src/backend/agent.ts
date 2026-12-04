@@ -217,7 +217,7 @@ class Answering {
       .map((docId) => kit.records(dealId).find((r) => r.docId === docId))
       .filter((r): r is DocRecord => !!r)
       .map((rec) => ({ dealId, rec })));
-    if (must.length) run.done.push(run.readDocs(must, this.limits.width));
+    if (must.length) run.addToolResult(run.readDocs(must, this.limits.width));
   }
 
   /** one turn of the main session: the answer when it gives one, else null once its tool has been used */
@@ -249,8 +249,9 @@ class Answering {
    */
   private async reply(turnNumber: number, last: boolean, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, listing, got } = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc));
-    run.noteListing(listing);
+    const sent = await kit.send(run.whole, run.spansDeals, share, (doc) => run.retryPath(doc));
+    const { files, listing, got, listedHandles } = sent;
+    run.noteListing(listing, listedHandles);
     // a document that cannot be opened on this PC was not read
     run.confirmRead(got);
     const turn = this.turnOf(turnNumber, last, files, listing);
