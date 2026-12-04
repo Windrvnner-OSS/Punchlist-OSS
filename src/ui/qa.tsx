@@ -14,7 +14,7 @@ import { PageTop } from './deal';
 import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
   from '../app/state';
 import {
-  changedColumnCells, hasLogVersion, keepOpenQuestion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  changedColumnCells, hasLogVersion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
   qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
 import { shownWorkstream } from '../app/workstreamPick';
@@ -97,7 +97,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   }, [ready, load, dealId]);
   useLayoutEffect(() => {                                  // with the frame that shows it, so leaving the page straight after closing cannot lose the change
     if (!ready) return;
-    keepOpenQuestion(store, dealId, sel?.id ?? null);
+    void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { dealId, questionId: sel?.id ?? null } });
   }, [ready, sel?.id, dealId]);
   useEffect(() => {
     if (sel) markQaLogSeen(store, sel.id);

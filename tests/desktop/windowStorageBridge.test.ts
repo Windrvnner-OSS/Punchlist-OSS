@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest';
-import { keepOpenQuestion } from '../../src/app/qaView';
+import { qaSelectionPatch } from '../../src/app/windowPreferences';
 import { localConversations } from '../../src/app/threads';
 import { seenSince } from '../../src/app/draftsSeen';
 import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
@@ -75,10 +75,10 @@ it('keeps open questions for different deals even when one client’s watch is d
   const disk = windowStorage(folder);
   const first = await storeFor(client(disk));
   const second = await storeFor(client(disk, () => {}));
-  keepOpenQuestion(first, 'first', 'q_first');
-  keepOpenQuestion(second, 'second', 'q_second');
+  first.setPrefs((prefs) => qaSelectionPatch(prefs, 'first', 'q_first'));
+  second.setPrefs((prefs) => qaSelectionPatch(prefs, 'second', 'q_second'));
   expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { first: 'q_first', second: 'q_second' } });
-  keepOpenQuestion(first, 'first', null);
+  first.setPrefs((prefs) => qaSelectionPatch(prefs, 'first', null));
   expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { second: 'q_second' } });
 });
 

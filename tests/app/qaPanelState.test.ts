@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { keepOpenQuestion, openQuestionFor } from '../../src/app/qaView';
+import { openQuestionFor } from '../../src/app/qaView';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { showsResponder } from '../../src/app/state';
 import { canSetQuestionStatus, setQuestionStatus } from '../../src/domain/transitions';
 import { initializeKeptText } from '../../src/app/keptText';
@@ -15,9 +16,12 @@ it('keeps an open panel per deal and restores only an existing question on that 
     await store.dispatch(CreateQuestion, { dealId });
     const [q] = Object.values(store.get().questions);
     store.setPrefs({ qaOpen: { other: q.id } });
-    keepOpenQuestion(store, dealId, q.id);
+    const select = (questionId: string | null) => windowCatalog(store).dispatch({
+      name: 'PatchPreferences', input: { dealId, questionId },
+    });
+    void select(q.id);
     const prefs = store.get().prefs;
-    keepOpenQuestion(store, dealId, q.id);
+    void select(q.id);
     expect(store.get().prefs).toBe(prefs);
     expect(openQuestionFor(store.get(), dealId)).toBe(q.id);
     store.ui({ selectedQuestion: 'explicit-navigation' });
@@ -26,7 +30,7 @@ it('keeps an open panel per deal and restores only an existing question on that 
     expect(openQuestionFor(store.get(), 'other')).toBeNull();
     store.setPrefs({ qaOpen: { ...prefs.qaOpen, absent: 'missing' } });
     expect(openQuestionFor(store.get(), 'absent')).toBeNull();
-    keepOpenQuestion(store, dealId, null);
+    void select(null);
     expect(store.get().prefs.qaOpen).toEqual({ other: q.id, absent: 'missing' });
 
     const typed = 'Unsaved response';

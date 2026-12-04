@@ -1,4 +1,3 @@
-import type { Store } from './store';
 import type { Question, QuestionStatus } from '../domain/model';
 import { selectedWorkstream } from '../domain/order';
 import { workstreamPickList } from './workstreamPick';
@@ -142,16 +141,6 @@ export function openQuestionFor(state: State, dealId: string) {
   if (state.ui.selectedQuestion) return null;
   const saved = state.prefs.qaOpen[dealId];
   return saved && state.questions[saved]?.dealId === dealId ? saved : null;
-}
-
-export function keepOpenQuestion(store: Store, dealId: string, questionId: string | null) {
-  if ((store.get().prefs.qaOpen[dealId] ?? null) === questionId) return;
-  store.setPrefs(({ qaOpen }) => {
-    const next = { ...qaOpen };
-    if (questionId) next[dealId] = questionId;
-    else delete next[dealId];
-    return { qaOpen: next };
-  });
 }
 
 /** Where each field the Q&A log holds shows in a row: its column's class. A field with no column marks the question. */
