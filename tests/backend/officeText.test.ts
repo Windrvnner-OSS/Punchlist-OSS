@@ -33,15 +33,18 @@ describe('Word and PowerPoint text read straight from the file', () => {
     expect(() => officeText(fixture('Deck.pptx'), 'Deck.docx')).toThrow('not a Word document');
     expect(['a.docx', 'a.DOCM', 'a.pptx', 'a.pptm'].every((n) => DIRECT.test(n))).toBe(true); expect(['a.doc', 'a.ppt', 'a.rtf', 'a.pdf'].some((n) => DIRECT.test(n))).toBe(false);
   });
-  it('reads Word headers, footnotes and endnotes after the body; keeps speaker notes out of document text (#1025)', () => {
+  it('reads Word headers, footers and notes as body text and keeps speaker notes separate', () => {
     const docx = officeText(zipOf({
       'word/document.xml': word('Body BODYTEXT'),
       'word/header1.xml': word('HEADERONLY'),
+      'word/footer1.xml': word('FOOTERONLY'),
       'word/footnotes.xml': word('FOOTNOTEONLY'),
       'word/endnotes.xml': word('ENDNOTEONLY'),
     }), 'Memo.docx');
     const lines = (text: string) => text.split('\n').filter(Boolean);
-    expect(lines(docx.text)).toEqual(['Body BODYTEXT', 'HEADERONLY', 'FOOTNOTEONLY', 'ENDNOTEONLY']);
+    expect(lines(docx.text)).toEqual([
+      'Body BODYTEXT', 'HEADERONLY', 'FOOTERONLY', 'FOOTNOTEONLY', 'ENDNOTEONLY',
+    ]);
     expect(docx.first).toBe(docx.text.split('\n')[0] + '\n');
     const pptx = officeText(zipOf({
       'ppt/slides/slide1.xml': slide('SLIDEONE'),
@@ -56,4 +59,10 @@ describe('Word and PowerPoint text read straight from the file', () => {
 it('indexes the completed paragraphs of truncated Word XML', () => {
   const bytes = zipOf({ 'word/document.xml': '<w:document><w:p><w:r><w:t>Completed paragraph</w:t></w:r></w:p>' });
   expect(officeText(bytes, 'Truncated.docx').text).toBe('Completed paragraph\n');
+});
+
+
+it('includes Word text-box text in the document body', () => {
+  const bytes = zipOf({ 'word/document.xml': `<w:txbxContent>${word('BOXONLY')}</w:txbxContent>` });
+  expect(officeText(bytes, 'Memo.docx').text).toContain('BOXONLY');
 });

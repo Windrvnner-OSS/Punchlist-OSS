@@ -9,7 +9,7 @@
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
 import { control } from '../control';
-import { NOTES_PART, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
+import { notePart, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 export const WORD_XML = /\.doc[xm]$/i;
@@ -91,14 +91,14 @@ export interface OfficeText {
 }
 
 export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
-  return notesFromParts(unzip(bytes, (name) => NOTES_PART.test(name)), textOf);
+  return notesFromParts(unzip(bytes, notePart), textOf);
 }
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
 export function officeText(bytes: Uint8Array, name: string, requireCompleteWord = false): OfficeText {
   if (/\.ppt[xm]$/i.test(name)) {
     const slidePart = /^ppt\/slides\/slide(\d+)\.xml$/;
-    const parts = unzip(bytes, (n) => slidePart.test(n) || NOTES_PART.test(n));
+    const parts = unzip(bytes, (n) => slidePart.test(n) || notePart(n));
     const slides = [...parts].filter(([n]) => slidePart.test(n))
       .sort(([left], [right]) => Number(slidePart.exec(left)?.[1]) - Number(slidePart.exec(right)?.[1]))
       .map(([, part]) => textOf(part.toString('utf8'), 'a:t', 'a:p'));

@@ -41,3 +41,22 @@ it('keeps only speaker notes with content and follows the slide relationships', 
     extra: 'Note & text\nmore\there\nNote & text\nmore\there',
   });
 });
+
+it('labels notes by presentation order even when a hidden slide has a higher part number', () => {
+  const bytes = zipOf({
+    'ppt/presentation.xml': '<p:sldIdLst><p:sldId id="260" r:id="rId9"/><p:sldId id="259" r:id="rId7"/></p:sldIdLst>',
+    'ppt/_rels/presentation.xml.rels': '<Relationship Id="rId7" Target="slides/slide2.xml"/>' +
+      '<Relationship Id="rId9" Target="slides/slide9.xml"/>',
+    'ppt/slides/slide2.xml': '<a:p><a:t>Visible body</a:t></a:p>',
+    'ppt/slides/slide9.xml': '<p:sld show="0"><a:p><a:t>Hidden body</a:t></a:p></p:sld>',
+    'ppt/slides/_rels/slide9.xml.rels': '<Relationship Type="urn:office/notesSlide" ' +
+      'Target="../notesSlides/notesSlide1.xml"/>',
+    'ppt/notesSlides/notesSlide1.xml': '<p:sp><p:ph type="body"/><a:p><a:t>Hidden note</a:t></a:p></p:sp>',
+    'ppt/comments/comment1.xml': '<p:cm><p:text>Review comment</p:text></p:cm>',
+  });
+  expect(officeNotes(bytes)).toEqual([{ slide: 1, text: 'Hidden note' }]);
+  const indexed = officeText(bytes, 'Deck.pptx');
+  expect(indexed.text).toContain('Hidden body');
+  expect(indexed.extra).toBe('Hidden note');
+  expect(indexed.comments).toBe(0);
+});
