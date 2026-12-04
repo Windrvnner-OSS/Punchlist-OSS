@@ -25,7 +25,7 @@ src/
   ui/        Preact components
   shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
   desktop/   the Electron main process and preload script
-  control.ts the control file: every value a deployment may change, importing nothing
+  control.ts the control file: every value a deployment may change, importing only domain/names.ts
 ```
 
 The design uses no event sourcing, no CQRS, and no message bus. A command is a file with a schema and a `plan` function, a port is an interface with a handful of methods, and the Store is a single object.
