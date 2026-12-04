@@ -10,7 +10,7 @@ for (const d of ['app', 'source']) fs.mkdirSync(path.join(root, d), { recursive:
 execSync(`cp -r dist/. "${path.join(root, 'app')}"`);
 const fromGit = (paths, to) => execSync(`git archive --format=tar HEAD ${paths.join(' ')} | tar -x -C "${to}"`);
 fromGit([
-  'src', 'tests', 'scripts', 'public', 'index.html', 'package.json', 'package-lock.json',
+  'src', 'tests', 'scripts', 'public', 'build', 'vendor', 'index.html', 'package.json', 'package-lock.json',
   'tsconfig.json', 'vite.config.ts', 'vitest.config.ts', 'README.md', 'LICENSE',
 ], path.join(root, 'source'));
 fromGit(['docs', 'LICENSE'], root);

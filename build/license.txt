@@ -8,3 +8,7 @@ available at https://www.libreoffice.org/download/source-code/.
 The app is built on Electron (MIT License, https://github.com/electron/electron), which includes Chromium and
 Node.js under their own licenses; those notices are in the LICENSES.chromium.html and LICENSE.electron.txt files
 in the app's folder.
+
+The app includes e5-base-v2 (MIT License) and snowflake-arctic-embed-s (Apache License, Version 2.0)
+for offline meaning search. Their licenses and notices are installed with the models under
+resources\meaning-models.
