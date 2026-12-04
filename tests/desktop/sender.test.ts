@@ -74,4 +74,17 @@ describe('guarded and guardedListener', () => {
     listen({ senderFrame: mainFrame });
     expect(seen).toHaveLength(1);
   });
+  // #1739: A synchronous message that is refused must still be answered, or the sending window blocks for good.
+  it('guardedListener answers a refused sender with a null return value and leaves an admitted one alone', () => {
+    const { mainFrame, window } = appWindow();
+    const listen = guardedListener(() => window, (event: { senderFrame: typeof mainFrame; returnValue?: unknown }) => {
+      event.returnValue = 'answered';
+    });
+    const refused: { senderFrame: typeof mainFrame; returnValue?: unknown } = { senderFrame: frame('app://other/') };
+    const admitted: { senderFrame: typeof mainFrame; returnValue?: unknown } = { senderFrame: mainFrame };
+    listen(refused);
+    listen(admitted);
+    expect(refused.returnValue).toBeNull();
+    expect(admitted.returnValue).toBe('answered');
+  });
 });

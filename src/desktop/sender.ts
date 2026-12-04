@@ -29,12 +29,16 @@ export function guarded<E extends FromFrame, A extends unknown[], R>(
   };
 }
 
-/** An `ipcMain.on` listener that ignores any sender but the app window. */
-export function guardedListener<E extends FromFrame, A extends unknown[]>(
+/**
+ * An `ipcMain.on` listener that ignores any sender but the app window. A refused synchronous message is answered with
+ * null (#1739): left unanswered, the sending renderer would block for good.
+ */
+export function guardedListener<E extends FromFrame & { returnValue?: unknown }, A extends unknown[]>(
   window: () => AppWindow | null,
   handler: (e: E, ...a: A) => void,
 ) {
   return (event: E, ...args: A): void => {
     if (fromAppWindow(event, window())) handler(event, ...args);
+    else event.returnValue = null;
   };
 }
