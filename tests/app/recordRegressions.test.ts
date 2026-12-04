@@ -94,7 +94,7 @@ describe('an Answered question keeps its response', () => {
 });
 
 describe('calendar dates', () => {
-  it('are the local date of the moment, not the UTC date', () => {
+  it('use local dates for display and UTC dates for findings exports', () => {
     const was = process.env.TZ;
     try {
       process.env.TZ = 'America/Los_Angeles';
@@ -102,7 +102,9 @@ describe('calendar dates', () => {
       expect(localYmd('2026-11-09T20:00:00.000Z')).toBe('2026-11-09');
       const f: any = { title: 't', workstream: 'Legal', status: 'open', raisedAt: '2026-11-10T02:07:00.000Z',
         origin: 'human', reviewed: { by: 'adoe', at: '2026-11-10T03:00:00.000Z' }, sources: [], note: '' };
-      f.body = []; const row = findingsSheet([f])[1]; expect([row[4], row[6]]).toEqual(['2026-11-09', '2026-11-09']);
+      f.body = [];
+      const row = findingsSheet([f])[1];
+      expect([row[4], row[6]]).toEqual(['2026-11-10', '2026-11-10']);
       process.env.TZ = 'America/New_York';
       expect(localYmd('2026-11-10T04:59:00.000Z')).toBe('2026-11-09'); expect(localYmd('2026-11-10T05:00:00.000Z')).toBe('2026-11-10');
       expect(localYmd('not a date')).toBe('');

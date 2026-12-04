@@ -9,6 +9,7 @@ import { nameCanon, namesMatch } from '../domain/names';
 import type { Store } from './store';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
+import { describeCellChange } from '../domain/importedCells';
 import { IMPORT_FIELDS } from '../domain/importExport';
 import {
   type State, dealQuestions, dealFindings, findingWorkstreams,
@@ -260,6 +261,8 @@ export interface ImportPreview {
   /** deleted questions a row matches, brought back */
   restored: number;
   changes: ImportChange[];
+  /** the changes to a question's retained log cells ("Other log cells"), apart from `changes` (#1779) */
+  cellChanges?: ImportChange[];
   /** rows that matched nothing, and the question each could be: shown, never applied unless accepted */
   suggestions: Suggestion[];
 }
@@ -292,10 +295,26 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
     return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
   });
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
+  const cellChanges = retainedCellChanges(state, live, writes);
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
-    restored: count('restored'), changes: importFieldChanges(rows), suggestions: [...suggestions.values()],
+    restored: count('restored'), changes: importFieldChanges(rows),
+    ...(cellChanges.length ? { cellChanges } : {}), suggestions: [...suggestions.values()],
   };
+}
+
+/**
+ * The "Other log cells" change of each existing or restored question the import writes, in question order (#1779).
+ * A restored question is compared with its deleted snapshot, as its field changes are.
+ */
+function retainedCellChanges(state: State, live: Map<string, Question>, writes: Map<string, Question>): ImportChange[] {
+  const changes: ImportChange[] = [];
+  for (const [id, next] of writes) {
+    const was = live.get(id) ?? (state.tombstones[id]?.snapshot as Question | undefined);
+    const cells = was && describeCellChange(was, next);
+    if (cells) changes.push({ n: next.n, field: 'Other log cells', ...cells });
+  }
+  return changes.sort((first, second) => first.n - second.n);
 }
 
 /** #1771: The file's display lines can repeat in supplied rows, so keep the matcher results by row index. */

@@ -11,7 +11,9 @@
 import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
-import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
+import {
+  Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, ImportedColumn, isRealDate,
+} from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
 import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
@@ -19,6 +21,7 @@ import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
+import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
 import { derivedId } from '../../domain/derivedId';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
@@ -27,6 +30,10 @@ import type { State } from '../state';
 
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));
 export const ImportRowSchema = z.object({
+  cells: z.record(z.string(), z.string()).optional()
+    .describe('The file number and retained mapped Q&A log cells as written, by field'),
+  columns: z.array(ImportedColumn).optional()
+    .describe('Non-blank cells of unmapped columns in file order, with verbatim headings and values'),
   line: z.number().int().positive().optional().describe('The row\'s line in the file'),
   n: z.number().int().positive().nullable().describe('The question number the row carries, or null when it has none'),
   text: z.string().min(1).describe('The question as written in the row'),
@@ -72,6 +79,11 @@ export const NOTHING_TO_IMPORT = 'Nothing to import';
 export const ImportQuestionsInput = z.object({
   dealId: DealId,
   rows: z.array(ImportRowSchema).min(1, NOTHING_TO_IMPORT).describe('The rows of the log'),
+  skippedRows: z.array(z.object({
+    line: z.number().int().positive().describe('The skipped row’s line in the file'),
+    cells: z.array(ImportedColumn).describe('All non-blank cells in file column order'),
+  })).optional()
+    .describe('Rows with no question text and their original cells, in file order; left out, none are kept'),
   /** the person checked "Mark questions that have a response as Answered" */
   answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
   /** suggestions the person accepted, for rows that matched nothing */
@@ -94,6 +106,23 @@ export interface ImportPlan extends Plan {
   /** Preview metadata lives only on the in-memory plan (#1771). */
   rowIds: Map<number, string>;
   matches: Map<number, string>;
+}
+
+/**
+ * What a settled import keeps of its input: the rows live on the questions, so only the rows skipped for having no
+ * question text stay on the operation (#1779).
+ */
+function settledImportInput(dealId: DealId, input: z.infer<typeof ImportQuestionsInput>) {
+  return { dealId, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }) };
+}
+
+function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
+  if (sameQuestionExceptRepeatedCells(existing, proposed)) return false;
+  if (!noted.has(proposed.id)) {
+    noted.add(proposed.id);
+    audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
+  }
+  return true;
 }
 
 export const ImportQuestions = define({
@@ -154,12 +183,13 @@ export const ImportQuestions = define({
         // a cell of only spaces is as good as empty here: it never overwrites what the log holds. Any other value is
         // compared as the file holds it, with party names and workstreams compared under #262.
         // A Submitted by that names no one (only a period, say) matched as naming no one, so it leaves the party as it is.
-        const given = (k: string, v: string) => (k === 'askedBy' ? key(v) !== '' : v.trim() !== '');
+        const given = (k: string, v: string) => (k === 'askedBy' ? namesSomeone(v) : v.trim() !== '');
         const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
         for (const k of fields) {
           const same = isNameField(k) ? namesMatch : sameText;
           if (given(k, row[k]) && !same(row[k], q[k])) Object.assign(q, { [k]: row[k] });
         }
+        q = withImportedCells(q, row);
       } else {
         // #1770: The file number is a matching key, never the main-log number for a new question.
         const n = ++maxN;
@@ -180,6 +210,7 @@ export const ImportQuestions = define({
           respondedBy: row.respondedBy,
           responded: row.responded,
         });
+        q = withImportedCells(q, row);
         numbers.set(n, id); created.push(id); audit.push({ kind: 'created', recordId: id, dealId: d.id, text: 'Imported' });
       }
       if (row.response.trim() && !sameText(row.response, q.response)) {         // only spaces is no response, as when typed in the app
@@ -205,10 +236,10 @@ export const ImportQuestions = define({
         q = r.value.record;
       }
       const chk = checkQuestion(q); if (!chk.ok) return fail(rejected(`${where}: ${chk.error.message}`));
-      q.updatedAt = ctx.at;
-      if (existing && !gone.has(q.id) && !editedNoted.has(q.id) && JSON.stringify({ ...existing, updatedAt: '' }) !== JSON.stringify({ ...q, updatedAt: '' })) { editedNoted.add(q.id); audit.push({ kind: 'edited', recordId: q.id, dealId: d.id, text: 'Updated by import' }); }
-      work.set(q.id, q);
       rowIds.set(idx, q.id);
+      if (existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit)) continue;
+      q.updatedAt = ctx.at;
+      work.set(q.id, q);
     }
 
     const upserts: Upsert[] = []; const restore: Question[] = [];
@@ -232,9 +263,7 @@ export const ImportQuestions = define({
       index: add.length ? { dealId: d.id, add, remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       // only findings this import wrote: a finding it left alone is never put back (#50)
       inverse: revertOf(d.id, created, restore, wroteFindings, restored),
-      // the file's rows are needed only to run the import again after an interruption: a done import is kept without them, as
-      // its last one is kept for "Undo last import" however long ago, and Undo needs only the inverse and results
-      settledInput: { dealId: d.id },
+      settledInput: settledImportInput(d.id, input),
       message: importedMessage(created.length, updated, back.length),
     });
   },

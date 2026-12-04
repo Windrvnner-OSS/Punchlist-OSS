@@ -105,6 +105,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Undo Last Import…** in the Q&A page's ⋯ menu takes back this PC's last import after a confirmation, with no Undo after it, and leaves alone questions changed since the import.
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
+- Q&A import keeps non-blank Number, Priority, Status, Received, and Responded cells verbatim. It keeps a sender cell
+  when it names no one and differs from the question's sender (#1779).
+- The CLI preview lists changes to retained cells apart from its field changes. It quotes headings and values if the
+  plain summaries match (#1779).
+- Export and Update Q&A Log use the question's own fields (#1779).
+- A later import replaces a retained mapped cell with its new text and leaves it alone when blank or unmapped.
+  It clears a retained sender cell when the incoming value names someone or matches the stored sender (#1779).
+- Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
+  replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
+- An import operation keeps rows skipped for having no question text, with their line numbers and non-blank cells.
+  An import that records no operation keeps skipped rows only in its unread entries. A heading-less cell keeps an empty
+  heading on the operation and uses its one-based column position in the unread entries (#1779).
+- Number, Priority, Status, Received, Responded, and Response origin cells that repeat the question's export values
+  never count as changes on their own. Replacing a different retained value with an export value counts as a change.
+  The import keeps them when it creates, restores, or otherwise changes the question (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
 - Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and matching sender, then
   by exact text and matching sender (Submitted by, under the name rule below). A blank sender matches any sender, the
@@ -130,7 +145,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
 - Excel's cell limit (32,767 characters) is the most any one text can hold. At the limit a text box's outline turns red, typing stops, and its tooltip says why; text a model writes is asked to stay within 90% of that limit (`limits.textShare`), and text that runs longer is sent back for a shorter version, never cut.
-- No person in the app is named in a prompt, export, spreadsheet, or the memo. An accepted AI draft exports as "AI draft, accepted on" a date, and findings export the date reviewed but not the reviewer. Who responded from outside the firm is kept.
+- No person in the app is named in a prompt, export, spreadsheet, or the memo.
+  An accepted AI draft exports as "AI draft, accepted on" a UTC date. Findings export Raised and Reviewed on as UTC
+  dates and omit the reviewer. Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
