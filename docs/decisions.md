@@ -51,11 +51,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
-  Deal lookup ignores how many spaces lie between words. Deals share a name under the app's name rule (#262):
-  capitals and accents are ignored, and inner spaces count. The same rule compares counterparties. Twins are told
-  apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices
-  that name a deal, as "Project Kestrel (Wingtip)" (#27).
-- Deleting a deal asks for its name typed exactly: every character, capitals, accents and spaces.
+- Looking up a deal by a typed name, including a typed chat reference, ignores how many spaces lie between words.
+- The chat's deal pointer (#1054) and renames compare the exact deal name.
+- Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
+- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
+- Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
+  when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
+- Labels tell twins apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the
+  confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
 - Search and the sidebar keep the distinguishing words in shortened counterparty labels (#492).
   An ellipsis marks a shortened suffix after those words (#791).
   Search keeps the meaningful name after “Project” and the full question number or page range (#495).
@@ -514,9 +517,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
-  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
-  never on file content.
+  it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
+  typed name apply to deal names only.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
