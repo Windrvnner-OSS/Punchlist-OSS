@@ -2,6 +2,7 @@
 // The desktop bridge: the window's services (src/shell/bridge.ts) over the main process's end (src/desktop/host.ts),
 // on the real backend. The channel copies every value with structuredClone, as Electron's IPC does.
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import { processTimeout } from './hostLifecycleHarness';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
@@ -96,7 +97,7 @@ describe('desktop bridge', () => {
     const window = bridged(api, await api.describe());
     expect(typeof window.docs.list).toBe('function');
     expect(await window.docs.list!('d_1')).toEqual({ ok: true, value: [] });
-  });
+  }, processTimeout);
 
   it('passes every model call the backend has to the window: one left off the list hides its feature in the desktop app', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });

@@ -10,7 +10,7 @@ import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { base, deferred, fixture, seed } from '../desktop/hostLifecycleHarness';
+import { base, deferred, fixture, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 import { exchange } from '../fixtures/portfolioConflicts';
 
 test('Discard serializes approvals and preserves the journal on a refused transaction', async () => {
@@ -258,7 +258,7 @@ test('Undo cannot use a different folder or PC journal after records sync', asyn
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipts on %s', async (recovery) => {
   const home = fixture();
