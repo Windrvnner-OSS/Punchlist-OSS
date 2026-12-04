@@ -13,6 +13,8 @@ const NOT_PRODUCT_PAGE =
   '($|[^c]|c($|[^o])|co($|[^d])|cod($|[^e])|code[^' + AFTER_PRODUCT_PAGE + ']|code[' + CLOSING + ']+[^' +
   AFTER_PRODUCT_PAGE + '])';
 
+export const HIDDEN_ATTRIBUTION_MARKER = 'claude-projects-' + 'attribution';
+
 export const AI_ATTRIBUTION_PATTERNS = [
   {
     name: 'a link to an AI chat or session site',
@@ -22,8 +24,8 @@ export const AI_ATTRIBUTION_PATTERNS = [
     name: 'an AI chat share link',
     pattern: '(chatgpt\\.com|chat\\.openai\\.com)/(share|c)/|gemini\\.google\\.com/(share|app)/',
   },
-  { name: 'a hidden attribution comment', pattern: 'claude-projects-' + 'attribution' },
-  { name: 'a "requested by" header', pattern: '^[ >_]*Requested by +\\*\\*' },
+  { name: 'a hidden attribution comment', pattern: HIDDEN_ATTRIBUTION_MARKER },
+  { name: 'a "requested by" header', pattern: '^[ >_*<]*(<sub>[ >_*<]*)?Requested by\\b' },
   {
     name: 'an AI co-author trailer',
     pattern:
