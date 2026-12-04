@@ -9,6 +9,7 @@ import { control, type CloudProvider } from '../../src/control';
 import { modelService } from '../../src/desktop/model';
 import { providerSignIn } from '../../src/desktop/providerSignIn';
 import { aiSignIn } from '../../src/desktop/signin';
+import { processTimeout } from './hostLifecycleHarness';
 
 vi.mock('electron', () => ({
   shell: { openExternal: vi.fn() },
@@ -156,4 +157,5 @@ it.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)(
       fs.rmSync(dir, { recursive: true, force: true });
     }
   },
+  processTimeout,
 );
