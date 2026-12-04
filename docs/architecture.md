@@ -335,7 +335,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   and document-text quote checks.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Connectors that convert spreadsheets to text append the comments after the
-  grid, labeled by sheet and cell. Text uploads replace older cached grid-only copies when used again.
+  grid, labeled by sheet and cell.
   Raw spreadsheet uploads use the original file. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):

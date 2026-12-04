@@ -84,6 +84,19 @@ describe('answers', () => {
     expect(finding.turns[0].system).not.toContain('add_questions');
   });
 
+  it("sends the tracked changes of a Word template named .dotm, not only of the usual Word names", async () => {
+    const D = doc(51, 'SPA template.dotm', { tracked: 1 }); const asked: string[] = [];
+    const changes: AiDocs['changes'] = async (_d, id) => {
+      asked.push(id);
+      const insertion = { kind: 'insert' as const, text: 'b', by: 'x', at: '2026-10-01' };
+      const passages = [{ before: 'a', after: 'b', changes: [insertion] }];
+      return { ok: true, value: { tracked: 1, complete: true, passages } };
+    };
+    const s = searching(() => ({ text: 'ok', sources: [] }), 'SPA template', { d1: [D] }, { changes });
+    val(await s.ai.answer(ask('What does the SPA template say?')));
+    expect(asked).toEqual([D.docId]);
+  });
+
   it("sends a Word draft's tracked changes, read from the file, with the draft", async () => {
     const D = doc(51, 'SPA draft.docx', { tracked: 2 }); const asked: string[] = [];
     const changes: AiDocs['changes'] = async (_d, id) => { asked.push(id); return { ok: true, value: { tracked: 2, complete: false, passages: [{ before: 'The ratio is 1.15x.', after: 'The ratio is 1.20x.', changes: [{ kind: 'delete', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.15x' }, { kind: 'insert', by: 'sroe', at: '2026-10-01T10:00:00', text: '1.20x' }] }] } }; };

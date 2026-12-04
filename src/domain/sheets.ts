@@ -235,6 +235,8 @@ export function isWorkbook(b: Uint8Array): boolean {
 }
 
 export const CSV_SHEET = 'Sheet1';
+/** a spreadsheet by its file name: read as cells, never as pages */
+export const isSheetName = (name: string) => /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i.test(name);
 
 /** A .csv read as text: raw strings, no number or date guessing. One sheet. */
 export function readCsv(bytes: Uint8Array, opts?: SheetReadOptions) {

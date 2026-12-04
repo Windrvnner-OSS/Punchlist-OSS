@@ -92,6 +92,7 @@ import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
+import { isSheetName } from '../domain/sheets';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -1597,7 +1598,7 @@ export function nodeAi(o: AiOptions) {
             throw new Error(`${rec.name}: ${message}`);
           });
           lines.push(...deckCommentLines(idOf(s), comments, share));
-        } else if ((rec.tracked || rec.comments) && /\.(doc[xm]?|dotx?|odt|rtf)$/i.test(rec.name)) {
+        } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
           const read = o.docs.changes && (() => o.docs.changes!(dealId, rec.docId));
           lines.push(...await changeLines(idOf(s), rec.comments ?? 0, share, read));
         }

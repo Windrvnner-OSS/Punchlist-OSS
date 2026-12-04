@@ -33,7 +33,7 @@ import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
-import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
+import { isSheetName, parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
@@ -151,12 +151,11 @@ const DAY = 24 * 60 * 60 * 1000;
  * not open: not documents, so left out. Every other file is read, dot-named and empty ones included.
  */
 const SKIP = /^~\$|^(\.ds_store|thumbs\.db|desktop\.ini|\$recycle\.bin|system volume information)$/i;
-const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods|csv)$/i;
 const size = (bytes: number) => (!bytes ? '0 KB' : bytes >= 1e9 ? (bytes / 1e9).toFixed(1) + ' GB' : bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1e3)) + ' KB');
 const tick = () => new Promise<void>((r) => setImmediate(r));
 const PDF = /\.pdf$/i;
 /** shown and sent as pages: everything that is not a spreadsheet */
-const paged = (name: string) => !SHEET.test(name);
+const paged = (name: string) => !isSheetName(name);
 const pdfName = (name: string) => (PDF.test(name) ? name : `${name}.pdf`);
 /** errors that say a folder may not be opened by this person: that folder's trouble, not the data room's */
 const NO_ENTRY = ['EACCES', 'EPERM'];
