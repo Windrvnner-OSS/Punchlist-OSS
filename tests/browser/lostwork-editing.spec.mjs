@@ -499,7 +499,7 @@ try {
       return Object.values(store.get().questions).find((question) => question.text === text).id;
     }, [dealId, stored]);
     await page.goto(URL + '#qa-' + dealId);
-    await page.waitForSelector('.qt tr');
+    await page.waitForSelector('#qa-add');
     await page.evaluate((selectedQuestion) => store.ui({ selectedQuestion }), questionId);
     const field = page.locator('.qpanel textarea.qtext');
     const typed = '契約書を確認してください';
