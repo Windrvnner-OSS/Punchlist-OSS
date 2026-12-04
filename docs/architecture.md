@@ -109,7 +109,10 @@ updates to the next animation frame (#359).
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
-  each, and each cited document no longer in it under its cited name.
+  each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
+  query. It pages the keyword ranking before chat batching by `control.limits.searchPage` and returns the document
+  id, name, folder, and one-based rank across all pages. Until a deal is indexed, search returns matches from
+  document names, paths, summaries, and keywords. An empty page can miss matches in document text.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
