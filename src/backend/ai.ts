@@ -806,6 +806,32 @@ export function nodeAi(o: AiOptions) {
     throw new Error(`${name}: ${result.error.message}`);
   });
 
+  /**
+   * The comment and note lines a document's prompt entry carries: Word and converted files through the change
+   * reader, decks through the deck reader, and speaker notes (#1782, #1784, #1786).
+   */
+  async function annotationLines(dealId: string, rec: DocRecord, id: string, share: ChangeShare): Promise<string[]> {
+    const lines: string[] = [];
+    const commentCount = rec.comments ?? 0;
+    if (commentCount && DIRECT_DECK.test(rec.name)) {
+      const comments = await retried(async () => {
+        const result = await o.docs.deckComments?.(dealId, rec.docId);
+        if (result?.ok && result.value.length >= commentCount) return result.value;
+        const message = result?.ok === false ? result.error.message : 'Comments could not be read';
+        throw new Error(`${rec.name}: ${message}`);
+      });
+      lines.push(...deckCommentLines(id, comments, share));
+    } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
+      const changes = o.docs.changes && await readAnnotations(rec.name, () => o.docs.changes!(dealId, rec.docId));
+      lines.push(...changeLines(id, commentCount, share, changes));
+    }
+    if (rec.notes) {
+      const notes = o.docs.notes && await readAnnotations(rec.name, () => o.docs.notes!(dealId, rec.docId));
+      lines.push(...notesLines(id, rec.notes, share, notes));
+    }
+    return lines;
+  }
+
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -1635,23 +1661,7 @@ export function nodeAi(o: AiOptions) {
           lines.push(`  ${idOf(s)} has ${rec.tracked} tracked changes. Its pages show them as markup, `
             + 'so its wording is proposed, not agreed.');
         }
-        const commentCount = rec.comments ?? 0;
-        if (commentCount && DIRECT_DECK.test(rec.name)) {
-          const comments = await retried(async () => {
-            const result = await o.docs.deckComments?.(dealId, rec.docId);
-            if (result?.ok && result.value.length >= commentCount) return result.value;
-            const message = result?.ok === false ? result.error.message : 'Comments could not be read';
-            throw new Error(`${rec.name}: ${message}`);
-          });
-          lines.push(...deckCommentLines(idOf(s), comments, share));
-        } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
-          const changes = o.docs.changes && await readAnnotations(rec.name, () => o.docs.changes!(dealId, rec.docId));
-          lines.push(...changeLines(idOf(s), commentCount, share, changes));
-        }
-        if (rec.notes) {
-          const notes = o.docs.notes && await readAnnotations(rec.name, () => o.docs.notes!(dealId, rec.docId));
-          lines.push(...notesLines(idOf(s), rec.notes, share, notes));
-        }
+        lines.push(...await annotationLines(dealId, rec, idOf(s), share));
         const against = kinds.against.get(rec.docId) ?? 'own';
         if (kinds.pairs.has(rec.docId)) {
           const candidates = kinds.candidates.get(rec.docId) ?? [];
