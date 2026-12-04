@@ -1,3 +1,4 @@
+import { applyShownAnswer, shownAnswer, type AnswerWrite } from '../app/shownAnswer';
 /**
  * The side pane: a finding named in an answer opens beside the conversation instead of replacing it.
  * It is glass on the right of the page, top and bottom on the rail's; the conversation keeps its left edge and gives up
@@ -11,7 +12,7 @@ import { Icon } from './icons';
 import { FindingOpening, findingHref } from './findings';
 import { STATUS_LABEL } from './qa';
 import { navigate } from './nav';
-import { answerText, answerWasUsed, responseToReplace, useAnswer } from '../app/conversations';
+import { answerText, answerWasUsed, responseToReplace } from '../app/conversations';
 import { suggestedInPane } from '../app/suggestedQuestion';
 import { pageHash, type Message } from '../app/state';
 import type { Question, Source } from '../domain/model';
@@ -82,19 +83,19 @@ function focusUsed(box: HTMLElement | null) {
  */
 function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
   const store = useStore();
-  const [replace, setReplace] = useState<string | null>(null);
+  const [replace, setReplace] = useState<AnswerWrite | null>(null);
   const box = useRef<HTMLDivElement>(null);
   // the button pressed goes once the answer is the response: the focus stays in the pane, on what it now says
-  const use = async (over: string | null = null) => {
-    const result = await useAnswer(store, q.dealId, q.id, answer, over);
+  const use = async (request: AnswerWrite) => {
+    const result = await applyShownAnswer(store, request);
     setReplace(null);
     if (!result.ok) return;
     requestAnimationFrame(() => focusUsed(box.current));
   };
   const askUse = () => {
-    const response = responseToReplace(store.get().questions[q.id]);
-    if (response === null) void use();
-    else setReplace(response);
+    const request = shownAnswer(q, conversation, answer);
+    if (!request.input.over) void use(request);
+    else setReplace(request);
   };
   const notThis = async () => {
     if (await dismissAndCheckPane(store, conversation, answer.id, q.id)) close();

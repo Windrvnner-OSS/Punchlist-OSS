@@ -20,7 +20,6 @@ import { readPage } from './actions/readCitedPage';
 import type { DocRef } from './conversationDocs';
 import { dealQuestions, type Attachment, type State, type Message } from './state';
 import { docKey, type Question, type Source } from '../domain/model';
-import { UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
 import { verdictKey } from './suggestedQuestion';
@@ -135,15 +134,6 @@ export const responseToReplace = (question?: Question) => question?.response.tri
 export function answerWasUsed(question: Question, answer: Message) {
   const response = responseToReplace(question);
   return response !== null && response === answerText(answer);
-}
-
-/** A person makes an answer the response, with its sources and only once however often it is pressed. */
-export function useAnswer(
-  store: Store, dealId: string, questionId: string, answer: Message, over: string | null = null,
-) {
-  return store.dispatch(UseAsResponse, {
-    dealId, questionId, text: answerText(answer), sources: answer.sources ?? [], over: over ?? '',
-  }, { idempotencyKey: 'use-' + answer.id });
 }
 
 /** Status and response labels eligible for a question in the answer picker. */

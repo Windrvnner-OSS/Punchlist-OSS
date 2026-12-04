@@ -16,7 +16,7 @@ import { RemoveIssuesList } from './commands/issuesList';
 import { RestoreVersion } from './commands/keptVersions';
 import { setDealMemberInput } from './commands/members';
 import { CreateQuestion, createQuestionInput, DeleteQuestion, EditQuestionField, RenumberQuestion,
-  RestoreQuestion, SetQuestionStatus, SetResponse } from './commands/questions';
+  RestoreQuestion, SetQuestionStatus, SetResponse, UseAsResponse } from './commands/questions';
 import {
   prepareConflict, prepareCreation, prepareEdit, prepareFindingDelete, prepareFolderRemoval,
   prepareListRemoval, prepareMembership, prepareQuestionDelete, previewDealDeletion,
@@ -24,7 +24,8 @@ import {
 import type { ActionOutcome } from './dispatchCatalog';
 import { reassess } from './findings';
 import type { State } from './state';
-import type { Store } from './store';
+import type { ExecuteOptions, Store } from './store';
+import { checkShownAnswer, windowAnswerWrite } from './windowAnswerWrites';
 
 function strictInput<Parsed, Raw>(command: Command<Parsed, Raw>): z.ZodType<Parsed, Raw> {
   return hostedInput(command) as z.ZodType<Parsed, Raw>;
@@ -93,6 +94,7 @@ export const windowRecordRequest = z.union([
   entry('AddDealItems', deal.extend({ items: z.array(wanted).min(1) })),
   entry('SetItemsOff', itemToggle),
   entry('CreateQuestion', z.union([createQuestion, cardQuestion])),
+  windowAnswerWrite,
   fieldEntry('EditQuestionField', strictInput(EditQuestionField)),
   fieldEntry('SetResponse', strictInput(SetResponse)),
   entry('SetQuestionStatus', strictInput(SetQuestionStatus)),
@@ -220,6 +222,8 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
   switch (name) {
     case 'CreateQuestion':
       return dispatchQuestion(store, CreateQuestion.input.parse(input), live, isAnswerCard(input));
+    case 'UseAsResponse':
+      return dispatchShownAnswer(store, request, live);
     case 'EditQuestionField':
       return run(EditQuestionField, input, { quiet: true, over: request.base });
     case 'SetResponse':
@@ -260,6 +264,20 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
   }
 }
 
+function dispatchShownAnswer(
+  store: Store, request: Extract<DealRecord, { name: 'UseAsResponse' }>, live: () => boolean,
+) {
+  const actor = store.get().user?.name;
+  const admit = () => {
+    if (!live()) return fail(notFound('Catalog session is no longer available'));
+    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+    return checkShownAnswer(store.get(), request);
+  };
+  return dispatchOwned(store, UseAsResponse, request.input,
+    { idempotencyKey: `use-${request.base.answerId}`, admit }, live, true,
+    (state) => checkShownAnswer(state, request));
+}
+
 function restoreOptions(id: string, copy?: string): GuardedOptions {
   return { idempotencyKey: `restore-${copy ? `${id}@${copy}` : id}` };
 }
@@ -295,7 +313,7 @@ function toggleItems(store: Store, input: z.output<typeof itemToggle>, live: () 
 type CheckOwnership = (state: State) => Result<never> | undefined;
 
 async function dispatchOwned<I extends { dealId: string }, Raw>(
-  store: Store, command: Command<I, Raw>, input: I, options: GuardedOptions, live: () => boolean,
+  store: Store, command: Command<I, Raw>, input: I, options: GuardedOptions & Pick<ExecuteOptions, 'admit'>, live: () => boolean,
   load = true, owned?: CheckOwnership,
 ): Promise<Result<ActionOutcome>> {
   const prepare = dealPreparation(store, input.dealId, live);

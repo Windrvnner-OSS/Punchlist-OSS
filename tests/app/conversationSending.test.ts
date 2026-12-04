@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { applyShownAnswer, shownAnswer } from '../../src/app/shownAnswer';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
@@ -6,7 +7,7 @@ import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/comma
 import {
   answerQuestionChoices, answerText, answerWasUsed, composerScope, composerText, convKey, findingFromAnswer,
   pastConversationList, questionFromAnswer, responseToReplace, scopeHash, scopeValid,
-  setComposerText, useAnswer, type Scope,
+  setComposerText, type Scope,
 } from '../../src/app/conversations';
 import { sendTyped } from '../../src/app/windowComposerSend';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
@@ -405,29 +406,32 @@ it('builds answer actions with the original citation and replacement semantics, 
     body: ['The agreement covers the contracted capacity. [1]', 'Review the offtake finding.'], sources,
   } });
 
-  const used = await useAnswer(store, dealId, questionId, answer);
+  store.setThread(convKey(scope), [answer]);
+  const used = await applyShownAnswer(store, shownAnswer(question(), convKey(scope), answer));
   expect(answerWasUsed(question(), answer)).toBe(true);
   expect(question()).toMatchObject({ response, status: 'open', provenance: { origin: 'chat', sources } });
-  if (!used.ok) throw new Error('Response was refused');
+  if (!used.ok || used.value.kind !== 'command') throw new Error('Response was refused');
   expect((await store.undo(used.value.opId)).ok).toBe(true);
   expect(responseToReplace(question())).toBeNull();
   expect(answerWasUsed(question(), answer)).toBe(false);
 });
 
 it('requires replacement of the specific response the person confirmed', async () => {
-  const { store, dealId } = await start();
+  const { store, scope, dealId } = await start();
   await store.dispatch(CreateQuestion, { dealId, text: instructions[28] });
   const question = () => Object.values(store.get().questions)[0];
   const questionId = question().id;
   const update = (response: string) => store.dispatch(SetResponse, { dealId, questionId, response });
   await update('Counsel is checking the executed agreement.');
-  const approved = responseToReplace(question());
-  expect(approved).toBe('Counsel is checking the executed agreement.');
-  expect((await useAnswer(store, dealId, questionId, answer)).ok).toBe(false);
+  const conversation = convKey(scope);
+  store.setThread(conversation, [answer]);
+  const approved = shownAnswer(question(), conversation, answer);
+  expect(approved.input.over).toBe('Counsel is checking the executed agreement.');
+  expect((await applyShownAnswer(store, { ...approved, input: { ...approved.input, over: '' } })).ok).toBe(false);
   await update('Counsel filed the signed variation in the legal folder.');
-  expect((await useAnswer(store, dealId, questionId, answer, approved)).ok).toBe(false);
+  expect((await applyShownAnswer(store, approved)).ok).toBe(false);
   expect(question().response).toBe('Counsel filed the signed variation in the legal folder.');
-  expect((await useAnswer(store, dealId, questionId, answer, responseToReplace(question()))).ok).toBe(true);
+  expect((await applyShownAnswer(store, shownAnswer(question(), conversation, answer))).ok).toBe(true);
 });
 
 it('filters hundreds of past conversations by deal and words, with headings across local midnight', () => {
