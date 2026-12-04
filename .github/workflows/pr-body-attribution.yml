@@ -1,0 +1,27 @@
+name: Pull request body attribution
+
+on:
+  # The bot's PATCH emits an edited event. An edited run that sees the clean body has nothing to patch.
+  # GitHub suppresses workflow runs for edits made with the built-in token.
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  pr-body-attribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/clean-pr-body.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
