@@ -1,17 +1,13 @@
-import path from 'node:path';
+import { attribute, elements, openingTags, relatedPart, RELATIONSHIP, XML_PREFIX } from './officeXml';
 
-type XMLText = (xml: string, textTag: string, paraTag: string, preserve?: boolean) => string;
+export type XMLText = (xml: string, textTag: string, paraTag: string, preserve?: boolean) => string;
 
-export const XML_PREFIX = String.raw`(?:[\w.-]+:)?`;
-
-const RELATIONSHIP = new RegExp(`<${XML_PREFIX}Relationship\\s[^>]*>`, 'g');
 const COMMENT = new RegExp(`<${XML_PREFIX}comment\\b[^>]*>([\\s\\S]*?)</${XML_PREFIX}comment\\s*>`, 'g');
-const SLIDE_ID = new RegExp(`<${XML_PREFIX}sldId\\b[^>]*\\s[\\w.-]+:id\\s*=\\s*["']([^"']+)["']`, 'g');
 const NOTE_SHAPE = new RegExp(`<${XML_PREFIX}sp[\\s>][\\s\\S]*?</${XML_PREFIX}sp\\s*>`, 'g');
 const NOTE_BODY = new RegExp(`<${XML_PREFIX}ph\\b[^>]*\\btype\\s*=\\s*["']body["']`);
 
-const PRESENTATION = 'ppt/presentation.xml';
-const PRESENTATION_RELS = 'ppt/_rels/presentation.xml.rels';
+export const PRESENTATION = 'ppt/presentation.xml';
+export const PRESENTATION_RELS = 'ppt/_rels/presentation.xml.rels';
 const NOTES_PART = /^ppt\/(?:notesSlides\/notesSlide\d+\.xml|slides\/_rels\/slide\d+\.xml\.rels)$/;
 
 export const notePart = (name: string): boolean =>
@@ -25,11 +21,6 @@ export function wordComments(xml: string, textOf: XMLText): string[] {
     (comment) => textOf(comment[1], 'w:t', 'w:p', true).replace(/\n$/, ''));
 }
 
-function relatedPart(relationship: string, from: string): string | undefined {
-  const target = /\bTarget\s*=\s*["']([^"']+)["']/.exec(relationship)?.[1];
-  return target && path.posix.resolve(from, target).slice(1);
-}
-
 function noteTarget(xml: string): string | undefined {
   for (const [relationship] of xml.matchAll(RELATIONSHIP)) {
     if (/\bType\s*=\s*["'][^"']*\/notesSlide["']/.test(relationship)) {
@@ -39,24 +30,29 @@ function noteTarget(xml: string): string | undefined {
 }
 
 /** The slide part number can differ from its position after slides are moved or deleted (#1781). */
-function slideOrdinals(parts: ReadonlyMap<string, Buffer>): Map<string, number> | undefined {
+export function slideOrdinals(parts: ReadonlyMap<string, Buffer>) {
   const presentation = parts.get(PRESENTATION)?.toString('utf8');
   const relationships = parts.get(PRESENTATION_RELS)?.toString('utf8');
   if (presentation === undefined || relationships === undefined) return undefined;
   const targets = new Map<string, string>();
   for (const [relationship] of relationships.matchAll(RELATIONSHIP)) {
-    const id = /\sId\s*=\s*["']([^"']+)["']/.exec(relationship)?.[1];
+    const id = attribute(relationship, 'Id');
     const target = relatedPart(relationship, '/ppt');
     if (id && target) targets.set(id, target);
   }
-  const slides = new Map<string, number>();
+  const paths = new Map<string, number>();
+  const ids = new Map<string, number>();
   let ordinal = 0;
-  for (const [, id] of presentation.matchAll(SLIDE_ID)) {
+  const slideList = elements(presentation, 'sldIdLst').next().value?.[2] ?? '';
+  for (const [slide] of openingTags(slideList, 'sldId')) {
     ordinal++;
-    const target = targets.get(id);
-    if (target) slides.set(target, ordinal);
+    const rel = /\s[\w.-]+:id\s*=\s*["']([^"']+)["']/.exec(slide)?.[1];
+    const target = rel && targets.get(rel);
+    if (target) paths.set(target, ordinal);
+    const id = attribute(slide, 'id');
+    if (id) ids.set(id, ordinal);
   }
-  return slides;
+  return { paths, ids };
 }
 
 /** The notes part is linked to its slide, and the body placeholder holds the speaker's text (#1781). */
@@ -66,7 +62,7 @@ export function notesFromParts(parts: ReadonlyMap<string, Buffer>, textOf: XMLTe
   for (const [name, relationships] of parts) {
     const partNumber = /^ppt\/slides\/_rels\/slide(\d+)\.xml\.rels$/.exec(name)?.[1];
     if (!partNumber) continue;
-    const slide = ordinals ? ordinals.get(`ppt/slides/slide${partNumber}.xml`) : Number(partNumber);
+    const slide = ordinals ? ordinals.paths.get(`ppt/slides/slide${partNumber}.xml`) : Number(partNumber);
     if (slide === undefined) continue;
     const target = noteTarget(relationships.toString('utf8'));
     const xml = target && parts.get(target)?.toString('utf8');

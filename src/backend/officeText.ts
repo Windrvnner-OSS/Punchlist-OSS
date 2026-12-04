@@ -9,7 +9,8 @@
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
 import { control } from '../control';
-import { notePart, notesFromParts, type SpeakerNote, wordComments, XML_PREFIX } from './officeMarginalia';
+import { notePart, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
+import { xmlText, XML_PREFIX } from './officeXml';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 export const WORD_XML = /\.doc[xm]$/i;
@@ -61,9 +62,6 @@ function unpackWithin(raw: Uint8Array, room: number, maxBytes: number): Buffer {
   }
 }
 
-const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const plain = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: string) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : +e.slice(1)) : ENTITIES[e] ?? m));
-
 /**
  * The words of an XML part, paragraph by paragraph: the text of every `textTag` element, a new line at the end of each
  * `paraTag`, and nothing from deleted text (`w:delText` is a different element, so it is never read).
@@ -75,7 +73,7 @@ function textOf(xml: string, textTag: string, paraTag: string, preserve = false)
   const breaks = preserve ? `<${XML_PREFIX}tab\\s*/>|<${XML_PREFIX}(?:br|cr)\\b[^>]*>` : '<w:tab/>|<w:br/>';
   const pattern = `<${textName}(?:\\s[^>]*)?>([^<]*)</${textName}>|</${paraName}>|${breaks}`;
   for (const [tag, value] of xml.matchAll(new RegExp(pattern, 'g'))) {
-    if (value !== undefined) out.push(plain(value));
+    if (value !== undefined) out.push(xmlText(value));
     else if (tag.startsWith('</')) out.push('\n');
     else if (preserve) out.push(/^<(?:[\w.-]+:)?tab\b/.test(tag) ? '\t' : '\n');
     else out.push(' ');
