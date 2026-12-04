@@ -12,7 +12,7 @@ import { folderPathInput } from '../app/folderPathInput';
 import { useNewDealDraft } from './useNewDealDraft';
 import { PickList } from './pickList';
 import { FOLDER_LABEL_MAX, dealNameRoom } from '../app/commands/deals';
-import { dealFormNeedsName, folderName, type DealForm } from '../app/dealFolders';
+import { dealFormNeedsName, folderName, patchDealForm, type DealForm } from '../app/dealFolders';
 import { typedDeleteNameMatches } from '../app/dealDeleteName';
 import { checkpointWindowDraft, windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { folderRequestTookPath } from '../app/windowFolders';
@@ -124,9 +124,10 @@ const enterToBrowse = (e: KeyboardEvent) => {
 };
 
 function useDealFormReceipts(
-  store: ReturnType<typeof useStore>, form: DealForm, existing: Deal | null,
-  set: (patch: Partial<DealForm>) => void, close: () => void,
+  store: ReturnType<typeof useStore>, form: DealForm, existing: Deal | null, close: () => void,
 ) {
+  // The busy flag and the error belong to the write, so they bypass the edit admission that a busy form applies.
+  const set = (patch: Partial<DealForm>) => patchDealForm(store, patch);
   const [removing, setRemoving] = useState<Pick<Folder, 'path' | 'label'> | null>(null);
   const approval = useWindowApproval(store, existing?.id ?? 'create');
   const created = (opId: string) => {
@@ -220,7 +221,7 @@ export function NewDealDialog() {
     else if (!existing) void checkpointWindowDraft(store, { kind: 'newDeal', draft: null });
     store.ui({ newDeal: null });
   };
-  const { askRemove, createHeader, dialog: receiptDialog } = useDealFormReceipts(store, nd, existing, set, complete);
+  const { askRemove, createHeader, dialog: receiptDialog } = useDealFormReceipts(store, nd, existing, complete);
   const { addPath, addTyped, create, finish } = dealFolderActions(store, kept.draft, field, showPath, complete);
   // "paste a path" shows the path field and puts the focus in it
   const pastePath = () => {
@@ -423,9 +424,11 @@ export function DeleteDealDialog() {
   if (!dd || !d) return null;
   const label = dealLabel(s, d);
   const named = !!dd.receipt && !dd.busy && typedDeleteNameMatches(dd.typed, d.name);
+  // The live dialog is read, not this render's copy: Enter can arrive before the typed name has been drawn.
   const next = async () => {
-    if (!named || !dd.receipt) return;
-    await confirmDeleteDeal(store, dd.receipt, { kind: 'typeName', name: dd.typed });
+    const live = store.get().ui.deleteDeal;
+    if (!live?.receipt || live.busy || !typedDeleteNameMatches(live.typed, d.name)) return;
+    await confirmDeleteDeal(store, live.receipt, { kind: 'typeName', name: live.typed });
   };
   const go = async () => {
     if (!dd.receipt || !(await confirmDeleteDeal(store, dd.receipt, { kind: 'approve' }))) return;

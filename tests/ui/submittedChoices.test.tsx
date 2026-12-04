@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { openDeleteDeal } from '../../src/app/dealSetup';
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -180,13 +181,15 @@ it('reads a folder path entered immediately before Add', async () => {
 it.each([true, false])('checks the live typed name when Enter confirms deletion (%s)', async (matches) => {
   const { store, dealId } = await recoveryDealFixture();
   const name = store.get().deals[dealId].name;
-  store.ui({ deleteDeal: { dealId, typed: matches ? '' : name, error: '' } });
+  await openDeleteDeal(store, dealId, { typed: matches ? '' : name, error: '' });
   await mount(store, <DeleteDealDialog />);
   await act(() => {
     typeInto('#dd-name', matches ? name : 'Different');
     input('#dd-name').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   });
-  expect(!!store.get().ui.deleteDeal?.sure).toBe(matches);
+  // #1739: Enter asks the window catalog for the deletion receipt, so the second stage opens after it answers.
+  if (matches) await vi.waitFor(() => expect(store.get().ui.deleteDeal?.sure).toBeTruthy());
+  else expect(store.get().ui.deleteDeal?.sure).toBeFalsy();
 });
 
 async function recoveryDealFixture() {
