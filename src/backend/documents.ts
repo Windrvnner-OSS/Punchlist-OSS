@@ -38,7 +38,7 @@ import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
-import { DIRECT, officeNotes } from './officeText';
+import { DIRECT, officeNotes, WORD_OLD } from './officeText';
 import type { SpeakerNote } from './officeMarginalia';
 import { readDirect } from './directRead';
 import { families } from './families';
@@ -54,7 +54,7 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
  * indexed (absent for none). The PDF shows the changes as markup. `comments` and `notes` count Word comments and
  * PowerPoint slides with notes. `words` holds the most-used words counted during indexing on this PC. A scan can
  * have an empty list. Records made before the app kept words omit the field. The model writes `summary` and
- * `keywords` when first asked to describe a document; most documents never have them. All three are what a document is found by.
+ * `keywords` when first asked to describe a document. Search uses all three fields.
  * `undescribed` is there only while a document has no summary and the model has failed to give one: how many times,
  * and when last. It is shared, so that every PC counts the same tries and none starts again from nothing.
  *
@@ -658,11 +658,21 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     saveHashes(true); return null;
   }
+  /** Older Home attachments have no folder run to bring their Office metadata up to date (#1780, #1781). */
+  async function refreshOfficeAttachment(dealId: string, doc: DocRecord, file: string): Promise<void> {
+    if (!DIRECT.test(doc.name) && !WORD_OLD.test(doc.name) && !/\.(?:odt|dotx?)$/i.test(doc.name)) return;
+    const place = [doc, ...(doc.copies ?? [])].find((p) =>
+      p.folder === ATTACHED && insideRoot(attachments, p.rel) === file);
+    if (place) await refreshAttachedFile(dealId, doc, place, file);
+  }
   /** what the store keeper needs to upload these documents, each as the PDF it is shown as; a document whose file cannot be found is left out */
   async function wanted(dealId: string, docIds: string[]): Promise<WantedDoc[]> {
     const docs = records(dealId); const out: WantedDoc[] = [];
     for (const id of docIds) {
-      const d = docs.get(id); const at = d ? await locate(dealId, d) : null; if (!d || !at) continue;
+      const d = docs.get(id);
+      const at = d ? await locate(dealId, d) : null;
+      if (!d || !at) continue;
+      if (!o.index?.has(dealId, id)) await refreshOfficeAttachment(dealId, d, at);
       out.push({ docId: id, name: paged(d.name) ? pdfName(d.name) : d.name, read: async () => { if (!paged(d.name)) return fs.readFileSync(at); const pdf = await pdfOf(dealId, d, at); try { return fs.readFileSync(pdf); } finally { if (pdf !== at) discard(d.docId); } } });
     }
     return out;
@@ -879,6 +889,21 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     return r;
   }
+  /** Rebuild a single attachment's local index and share any changed read metadata. */
+  async function refreshAttachedFile(dealId: string, doc: DocRecord, place: DocPlace, at: string): Promise<boolean> {
+    const unindexed = !!o.index && !o.index.has(dealId, doc.docId);
+    if (doc.words !== undefined && !unindexed) return false;
+    const read = await readFile(dealId, doc.docId, place.name, at, doc, false);
+    if (wordsChanged(doc.words, read.words) || read.pages !== doc.pages
+      || read.comments !== doc.comments || read.notes !== doc.notes) {
+      say(dealId, {
+        docId: doc.docId, hash: doc.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: doc.size,
+        ...readOf(read),
+      });
+    }
+    return read.textUnread;
+  }
+
   /**
    * The files attached in the app that have no words yet, or that this PC's index does not hold (after the index's
    * version changed, #1147). They are in no folder the run reads, so each is read once here, where it is kept, and its
@@ -905,18 +930,11 @@ export function nodeDocuments(o: DocumentsOptions) {
         namedCount++;
         continue;
       }
-      const unindexed = !!o.index && !o.index.has(dealId, d.docId);
-      if ((d.words !== undefined && !unindexed) || at === null || !fs.existsSync(at)) continue;
-      const read = await readFile(dealId, d.docId, place.name, at, d, false);
-      if (read.textUnread) {
+      if (at !== null && fs.existsSync(at) && await refreshAttachedFile(dealId, d, place, at)) {
         names.push(place.name);
         unreadCount++;
         namedCount++;
       }
-      if (!wordsChanged(d.words, read.words) && read.pages === d.pages
-        && read.comments === d.comments && read.notes === d.notes) continue;
-      const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-      say(dealId, { ...line, ...readOf(read) });
     }
     if (unreadCount) for (const f of folders) unreadAt.add(placeKey(f.path, ''));
     return namedCount;
@@ -1198,8 +1216,13 @@ export function nodeDocuments(o: DocumentsOptions) {
    * 'unknown' for a deal this PC was never asked to index (indexing it is a person's to start); 'running' when a run is under way.
    */
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
-    const kept = stoppedAt[dealId]; if (!kept || !Object.keys(kept).length) return ok('unknown');
     if (busy(dealId)) return ok('running');
+    const kept = stoppedAt[dealId];
+    if (!kept || !Object.keys(kept).length) {
+      // An attachment-only deal can outlive the local index just like a deal with folders (#1780, #1781).
+      await readAttached(dealId, [], new Set(), []);
+      return ok('unknown');
+    }
     const on = new Set(await o.folders(dealId)); const again: DealFolder[] = [];
     for (const [p, f] of Object.entries(kept)) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again

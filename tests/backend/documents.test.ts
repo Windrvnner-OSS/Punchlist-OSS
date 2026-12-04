@@ -2348,6 +2348,7 @@ it('decodes comment line breaks, tabs and literal backslashes from the macro lis
   expect(parsed.passages[0].changes[0].text).toBe('Review\nFirst\tSecond\\nLast');
 });
 
+
 it('indexes comments from converter-only Word files without adding them to the cited pages', async () => {
   const root = tmp();
   const vdr = path.join(root, 'vdr');
@@ -2367,4 +2368,34 @@ it('indexes comments from converter-only Word files without adding them to the c
   const page = await office.docs.pageText('d1', record.docId, 'p. 1');
   expect(page).toContain('Terms.odt');
   expect(page).not.toContain('Convertiblemargin');
+});
+
+
+it('refreshes search and counts for an old attachment on a deal without indexed folders', async () => {
+  const root = tmp();
+  const bytes = deckWithNotes(4, 2);
+  const rel = 'd1/old-pc/Slides.pptx';
+  put(path.join(root, 'shared', 'attachments'), rel, bytes);
+  keepLines(root, [olderLine(ATTACHED, bytes, rel, ['presentation'], 4)]);
+  const office = pc(root, 'office', undefined, { folders: [], index: true });
+  val(await office.docs.freshen!('d1'));
+  const [deck] = office.docs.records('d1');
+  expect(deck).toMatchObject({ notes: 2, pages: 4 });
+  const index = wordIndex(office.local);
+  const score = index.score('d1', new Set(['speakermarker4']), [{ docId: deck.docId, named: new Set() }]);
+  expect(score.get(deck.docId)).toBeGreaterThan(0);
+});
+
+
+it('backfills older personal attachments when used in a Home conversation', async () => {
+  const root = tmp();
+  const bytes = deckWithNotes(4, 2);
+  const id = ownFilesId('office');
+  const rel = `${id}/office/Slides.pptx`;
+  put(path.join(root, 'shared', 'attachments'), rel, bytes);
+  const office = pc(root, 'office', undefined, { folders: [], index: true });
+  office.shared.write(`docs-office-${id}.jsonl`, JSON.stringify(olderLine(ATTACHED, bytes, rel, ['presentation'], 4))
+    + '\n');
+  expect(await office.docs.wanted(id, [idOf(bytes)])).toHaveLength(1);
+  expect(office.docs.records(id)[0]).toMatchObject({ notes: 2, pages: 4 });
 });
