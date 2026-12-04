@@ -4,6 +4,7 @@
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { Result } from '../domain/result';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
@@ -75,7 +76,12 @@ export interface Repository {
 /** a point `AiService.phrase` puts as a question: a checklist gap or an open finding, by its record id (#1162) */
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
 
+export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
+
 export interface AiService {
+  /** One deal's keyword ranking before chat batching, with one-based positions. */
+  rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocument[]>>;
+
   /**
    * `read`, where the backend gives it, is how many documents the answer was read from, out of how many the deal (or deals) hold.
    * `research`, where the backend gives it, is what it did to find the answer (the chat agent's steps), shown above the answer.
@@ -348,6 +354,8 @@ export interface SheetPreview { name: string; first: number; rows: string[][] }
  */
 export interface IndexTiming { files: number; brought: number; known: number; bytes: number; totalMs: number; readMs: number; workMs: number; atOnce: number }
 
+export type DocumentFileView = { path: string; pages: number; page: number };
+
 export interface DocumentService {
   scanFolder(path: string): Promise<Result<{ files: number; size: string }>>;
   /** start indexing; progress is read back through poll() */
@@ -368,6 +376,10 @@ export interface DocumentService {
    * no first pass of its own (the check reads the new documents).
    */
   freshen?(dealId: string, opts?: { quietUntil?: number }): Promise<Result<'same' | 'running' | 'unknown'>>;
+  /** Display data from the indexed revision of a spreadsheet, optionally limited to a requested rectangle. */
+  readSheet(dealId: string, ref: DocumentRef, options: SheetPreviewOptions): Promise<Result<SheetReadResult>>;
+  /** Local PDF and one-based page. Converted files stay until the next startup sweep. */
+  readDocumentFile(dealId: string, ref: DocumentRef, page?: number): Promise<Result<DocumentFileView>>;
   /**
    * One page of one document, for reading mode. The document is addressed by id. It may no longer be in the store: the backend fetches it from the data
    * room again, by its recorded location or else by content hash. `notFound` means no such file exists.

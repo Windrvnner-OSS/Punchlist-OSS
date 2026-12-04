@@ -5,15 +5,11 @@
  * saves the whole workbook again, is kept for the formats this cannot open (.xls, .ods).
  */
 import type { SheetEdit } from '../domain/sheets';
+import {
+  attr, colOf, openingOf, readCellFormats, rels, sameSheetName, unescapeXml, workbookSheetPart,
+} from './xlsxParts';
 import { readZip, partText, setPart, writeZip, type ZipPackage } from './zipParts';
 
-const unescapeXml = (text: string) =>
-  text
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&');
 const escapeXml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 /** characters XML 1.0 cannot carry, as the inside of a character class */
 const NOT_XML = '\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\ufffe\\uffff';
@@ -31,17 +27,11 @@ const cellText = (text: string) => escapeXml(text.replace(CODE_LOOKING, (m) => (
 const shownRow = (open: string) =>
   open.replace(/\s(?:hidden|outlineLevel|collapsed|ht|customHeight|thickBot|thickTop)="[^"]*"/g, '');
 const withoutSpans = (open: string) => open.replace(/\sspans="[^"]*"/, '');
-const attr = (tag: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(tag)?.[1];
 /** column letters for a 0-based index, and back */
 const letters = (index: number): string =>
   index < 26
     ? String.fromCharCode(65 + index)
     : letters(Math.floor(index / 26) - 1) + String.fromCharCode(65 + (index % 26));
-const colOf = (ref: string) => {
-  const columnLetters = [...(/^[A-Z]+/.exec(ref)?.[0] ?? 'A')];
-  return columnLetters.reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
-};
-
 type Range = { c0: number; c1: number; r0: number; r1: number };
 /** the rows and columns a range such as "C3:D4" covers */
 function span(ref: string): Range {
@@ -64,51 +54,7 @@ const rowTags = (xml: string, prefix: string) =>
   xml.matchAll(new RegExp(`<${prefix}row\\b[^>]*?(?:/>|>[\\s\\S]*?</${prefix}row>)`, 'g'));
 const cellTags = (rowXml: string, prefix: string) =>
   rowXml.matchAll(new RegExp(`<${prefix}c\\b[^>]*?(?:/>|>[\\s\\S]*?</${prefix}c>)`, 'g'));
-/** a tag's opening, up to (not including) its closing `>` or `/>` */
-const openingOf = (tag: string) => /^<[^>]*?(?=\/?>)/.exec(tag)![0];
 const holdsFormula = (cell: string, prefix: string) => new RegExp(`<${prefix}f\\b`).test(cell);
-
-/** where a part named in a .rels file lives in the package */
-function resolve(from: string, target: string): string {
-  if (target.startsWith('/')) return target.slice(1);
-  const parts = from.split('/').slice(0, -1);
-  for (const step of target.split('/')) {
-    if (step === '..') parts.pop();
-    else if (step !== '.') parts.push(step);
-  }
-  return parts.join('/');
-}
-const relsOf = (part: string) => {
-  const slash = part.lastIndexOf('/');
-  return `${part.slice(0, slash)}/_rels/${part.slice(slash + 1)}.rels`;
-};
-/** the targets of a part's relationships, by id */
-function rels(zip: ZipPackage, part: string): Map<string, { type: string; target: string }> {
-  const out = new Map<string, { type: string; target: string }>();
-  for (const m of (partText(zip, relsOf(part)) ?? '').matchAll(/<(?:\w+:)?Relationship\b[^>]*>/g)) {
-    const id = attr(m[0], 'Id');
-    const target = attr(m[0], 'Target');
-    if (!id || !target || attr(m[0], 'TargetMode') === 'External') continue;
-    out.set(id, { type: attr(m[0], 'Type') ?? '', target: resolve(part, unescapeXml(target)) });
-  }
-  return out;
-}
-
-/** whether two sheet names are one sheet: Excel does not tell names apart by their capitals */
-const sameSheetName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
-/** the part that holds the sheet named `sheet` */
-function sheetPart(zip: ZipPackage, sheet: string): string {
-  const workbook = partText(zip, 'xl/workbook.xml');
-  if (workbook === null) throw new Error('the file has no workbook');
-  for (const m of workbook.matchAll(/<(?:\w+:)?sheet\b[^>]*>/g)) {
-    if (!sameSheetName(unescapeXml(attr(m[0], 'name') ?? ''), sheet)) continue;
-    const id = /\sr:id="([^"]*)"/.exec(m[0])?.[1] ?? /\s\w+:id="([^"]*)"/.exec(m[0])?.[1];
-    const target = id && rels(zip, 'xl/workbook.xml').get(id);
-    if (target) return target.target;
-  }
-  throw new Error(`the file has no sheet named ${sheet}`);
-}
 
 interface Row { n: number; open: string; cells: Map<number, string>; changed: boolean; raw: string }
 
@@ -125,20 +71,13 @@ interface DateStyles {
  * text, bracketed parts ([Red], [$-409]) and escaped characters are left out.
  */
 function dateStyles(zip: ZipPackage): DateStyles {
-  const styles = [...rels(zip, 'xl/workbook.xml').values()].find((r) => r.type.endsWith('/styles'));
-  const xml = (styles && partText(zip, styles.target)) ?? '';
-  const ownFormats = new Map(
-    [...xml.matchAll(/<(?:\w+:)?numFmt\b[^>]*>/g)].map(
-      (m) => [Number(attr(m[0], 'numFmtId')), unescapeXml(attr(m[0], 'formatCode') ?? '')] as const,
-    ),
-  );
+  const { customFormats, cellXfs } = readCellFormats(zip);
   const ownDate = (id: number) => {
-    const code = ownFormats.get(id);
+    const code = customFormats.get(id);
     return code !== undefined && /[dy]/i.test(code.replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''));
   };
   const dateFormat = (id: number) => BUILT_IN_DATES.includes(id) || ownDate(id);
-  const cellXfs = /<(?:\w+:)?cellXfs\b[^>]*>([\s\S]*?)<\/(?:\w+:)?cellXfs>/.exec(xml)?.[1] ?? '';
-  const formatOfStyle = [...cellXfs.matchAll(/<(?:\w+:)?xf\b[^>]*>/g)].map((m) => Number(attr(m[0], 'numFmtId') ?? 0));
+  const formatOfStyle = cellXfs.map((xf) => Number(attr(openingOf(xf), 'numFmtId') ?? 0));
   const workbook = partText(zip, 'xl/workbook.xml') ?? '';
   const in1904 = /<(?:\w+:)?workbookPr\b[^>]*\sdate1904="(?:1|true)"/.test(workbook);
   // what day 0 is: Excel's 1900 count is off by its Feb 29, 1900, so it starts a day early
@@ -369,7 +308,7 @@ function growTables(zip: ZipPackage, tables: Table[], grownRows: Grown[]) {
 /** the edited workbook's bytes */
 export function editXlsx(bytes: Uint8Array, sheet: string, steps: SheetEdit[]): Uint8Array {
   const zip = readZip(bytes);
-  const part = sheetPart(zip, sheet);
+  const part = workbookSheetPart(zip, sheet);
   const xml = partText(zip, part);
   if (xml === null) throw new Error('the sheet is missing');
   const prefix = prefixOf(xml);
@@ -421,7 +360,7 @@ export function fixedCells(bytes: Uint8Array, sheet: string): (row: number, col:
   let merges: Range[] = [];
   try {
     const zip = readZip(bytes);
-    const xml = partText(zip, sheetPart(zip, sheet)) ?? '';
+    const xml = partText(zip, workbookSheetPart(zip, sheet)) ?? '';
     const prefix = prefixOf(xml);
     let row = 0;
     for (const m of rowTags(xml, prefix)) {
