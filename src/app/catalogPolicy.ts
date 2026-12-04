@@ -64,13 +64,14 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'Ask', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
+    'ReadDocumentFile', 'ReadSheet',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
-    'ListDocuments', 'GetDocument',
+    'ListDocuments', 'GetDocument', 'RankDocuments',
   ]),
   ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals']),
 ];

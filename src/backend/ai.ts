@@ -48,7 +48,9 @@ import { keepsPlaces, keepsSourcePlaces, draftCitationStart, withoutMarkers } fr
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
-import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
+import type {
+  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocument,
+} from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
@@ -81,7 +83,7 @@ import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
 import { families, type Draft } from './families';
-import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
+import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
@@ -1452,6 +1454,17 @@ export function nodeAi(o: AiOptions) {
     });
     return interleave(per);
   }
+  /** the keyword ranking before chat batching, as rows for a caller outside the chat: id, name, folder, position */
+  async function rankedDocuments(dealId: string, query: string): Promise<RankedDocument[]> {
+    const ranked = await searchRanking([dealId], query);
+    let attachedRoom: string | undefined;
+    return ranked.map(({ rec }, index) => ({
+      docId: rec.docId,
+      name: rec.name,
+      folder: shownFolder(rec, rec.folder === ATTACHED ? (attachedRoom ??= o.docs.attachedRoom(dealId)) : ''),
+      rank: index + 1,
+    }));
+  }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
     docs: DealDoc[]): Promise<Looked> {
@@ -2515,6 +2528,10 @@ export function nodeAi(o: AiOptions) {
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: AiService = {
+    rankDocuments: (dealId, query) => attempt(
+      'The ranked documents could not be read',
+      () => rankedDocuments(dealId, query),
+    ),
     async answer(i) {
       const deals = i.dealId ? [i.dealId] : [...(i.dealIds ?? await dealIds())]; const must: Record<string, string[]> = {}; let about = '';
       // on Home, the person's own attached files are searched beside their deals, and what goes with this message is read from the first turn
