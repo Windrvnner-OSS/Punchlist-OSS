@@ -16,7 +16,7 @@ import { memoDocument } from '../domain/memoDoc';
 import { safeFileName } from '../domain/importExport';
 import { localYmd } from '../domain/model';
 import { AI_LABEL, SERVICE, control } from '../control';
-import { errorText, failedWith, ok, fail, rejected, type Failure, type Result } from '../domain/result';
+import { errorText, failedWith, ok, fail, rejected, notFound, type Failure, type Result } from '../domain/result';
 
 /**
  * The checklist as the memo counts it: each row under the list it comes from (the first of its lists, general first, as
@@ -100,6 +100,22 @@ export async function makeMemo(
   return fs.save(`${name}.docx`, made.value.docx, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
 }
 
+export type MemoOpen = { pickedFileId: string };
+type SavedMemo = { status: 'saved'; file: SavedFile; open?: MemoOpen };
+type PendingMemo = { status: 'pending'; error: Failure; retry: () => Promise<SavedMemo | PendingMemo> };
+export type MemoSaveOutcome = SavedMemo | PendingMemo | { status: 'canceled' };
+
+/** #1739: Open uses the shell's written-file capability and returns the shell's refusal or error. */
+export function openMemo(store: Store, { pickedFileId }: MemoOpen): Promise<Result<'opened'>> {
+  return settled(() => store.services.fs.openPicked?.(pickedFileId)
+    ?? Promise.resolve(fail(notFound('Opening the saved memo is unavailable'))));
+}
+
+function savedMemo(store: Store, file: SavedFile, memo?: MemoWrite): SavedMemo {
+  const open = memo && store.services.fs.openPicked ? { pickedFileId: memo.id } : undefined;
+  return { status: 'saved', file, ...(open ? { open } : {}) };
+}
+
 function memoSaved(store: Store, file?: string) {
   const { openPicked } = store.services.fs;
   const open = file && openPicked ? {
@@ -111,7 +127,6 @@ function memoSaved(store: Store, file?: string) {
   store.toast('Deal memo saved', 'done', open);
 }
 
-type PendingMemo = { memo: MemoWrite; error: Failure };
 const pendingMemos = new WeakMap<Store, PendingMemo[]>();
 
 async function chooseMemoDestination(store: Store, memo: MemoWrite): Promise<Result<MemoWrite | null>> {
@@ -124,19 +139,22 @@ async function chooseMemoDestination(store: Store, memo: MemoWrite): Promise<Res
   }
 }
 
-/** A changed destination needs a new choice. The already converted memo survives even if that dialog is canceled. */
-async function retryMemoWrite(store: Store, pending: PendingMemo): Promise<PendingMemo | null> {
-  let { memo } = pending;
-  if (pending.error.kind === 'conflict') {
+// #1739: Each retry owns one attempt and advances to a fresh intent if the write is still pending.
+function pendingMemo(store: Store, memo: MemoWrite, error: Failure): PendingMemo {
+  let attempted: ReturnType<PendingMemo['retry']> | undefined;
+  return { status: 'pending', error, retry: () => (attempted ??= retryMemoWrite(store, memo, error)) };
+}
+
+/** A changed destination needs a new choice. The converted memo survives a canceled Save As dialog. */
+async function retryMemoWrite(store: Store, memo: MemoWrite, error: Failure): Promise<SavedMemo | PendingMemo> {
+  if (error.kind === 'conflict') {
     const chosen = await chooseMemoDestination(store, memo);
-    if (!chosen.ok) return { memo, error: { kind: 'conflict', message: chosen.error.message } };
-    if (!chosen.value) return pending;
+    if (!chosen.ok) return pendingMemo(store, memo, { kind: 'conflict', message: chosen.error.message });
+    if (!chosen.value) return pendingMemo(store, memo, error);
     memo = chosen.value;
   }
   const saved = await writeMemo(store, memo);
-  if (!saved.ok) return { memo, error: saved.error };
-  memoSaved(store, memo.id);
-  return null;
+  return saved.ok ? savedMemo(store, saved.value, memo) : pendingMemo(store, memo, saved.error);
 }
 
 /** Show one notice at a time so identical notices cannot replace other pending memo saves (#656). */
@@ -151,9 +169,12 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
     if (retrying) return;
     retrying = true;
     store.dismissToast(notice);
-    const pending = await retryMemoWrite(store, next);
-    if (pending) queue[0] = pending;
-    else queue.shift();
+    const result = await next.retry();
+    if (result.status === 'pending') queue[0] = result;
+    else {
+      memoSaved(store, result.open?.pickedFileId);
+      queue.shift();
+    }
     showPendingMemo(store, queue);
   };
   const label = next.error.kind === 'conflict' ? 'Save As…' : 'Retry';
@@ -168,9 +189,8 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
   });
 }
 
-function memoNotSaved(store: Store, memo: MemoWrite, error: Failure) {
+function memoNotSaved(store: Store, pending: PendingMemo) {
   const queue = pendingMemos.get(store);
-  const pending = { memo, error };
   if (queue) {
     queue.push(pending);
     return;
@@ -201,6 +221,17 @@ export async function memoOnce(
   }
 }
 
+/** #1739: Keep converted bytes with the retry, and expose the picked-file ID only after a successful write. */
+export async function saveMemo(
+  store: Store, dealId: string, working?: () => void,
+): Promise<Result<MemoSaveOutcome>> {
+  const attempt: { memo?: MemoWrite } = {};
+  const result = await memoOnce(store, dealId, working, (memo) => { attempt.memo = memo; });
+  if (!result.ok) return attempt.memo ? ok(pendingMemo(store, attempt.memo, result.error)) : result;
+  if (result.value === 'canceled') return ok({ status: 'canceled' });
+  return ok(savedMemo(store, result.value, attempt.memo));
+}
+
 /** Show progress from the save dialog through the first write, one memo at a time per deal. */
 export async function runMemo(store: Store, dealId: string): Promise<void> {
   if (pressed.has(dealId)) return;
@@ -213,7 +244,7 @@ export async function runMemo(store: Store, dealId: string): Promise<void> {
     return;
   }
   if (attempt.memo) {
-    memoNotSaved(store, attempt.memo, result.error);
+    memoNotSaved(store, pendingMemo(store, attempt.memo, result.error));
     return;
   }
   const retry = { label: 'Retry', run: () => void runMemo(store, dealId) };

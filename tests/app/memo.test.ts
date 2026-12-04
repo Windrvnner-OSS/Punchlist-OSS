@@ -8,8 +8,8 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { makeMemo, runMemo } from '../../src/app/memo';
-import { ok, fail } from '../../src/domain/result';
+import { makeMemo, openMemo, runMemo, saveMemo } from '../../src/app/memo';
+import { ok, fail, resultValue } from '../../src/domain/result';
 import type { FileSystem, SpreadsheetCodec, AiService } from '../../src/ports';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 15, 0, 0, t++)).toISOString() };
@@ -26,6 +26,7 @@ function make(o: {
   ai?: Partial<AiService>;
   pickSave?: FileSystem['pickSave'];
   writePicked?: FileSystem['writePicked'];
+  openPicked?: FileSystem['openPicked'];
 } = {}) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now); const saved: Saved[] = []; const log: string[] = [];
   let asked: { name: string; kinds: { label: string; ext: string }[] } | null = null;
@@ -42,7 +43,10 @@ function make(o: {
         if (result.ok) saved.push({ ...asked!, bytes });
         return result;
       },
-      openPicked: async (id: string) => { log.push(`open ${id}`); return ok('opened' as const); },
+      openPicked: async (id: string) => {
+        log.push(`open ${id}`);
+        return o.openPicked ? o.openPicked(id) : ok('opened' as const);
+      },
     } : {}) };
   const ai = { ...mockAi(opts, repo), ...o.ai }; const memo = ai.memo!; ai.memo = (dealId) => { log.push('model'); return memo(dealId); };
   const store = new Store({
@@ -73,6 +77,72 @@ async function dealWith(store: Store) {
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
 describe('the deal memo, made from the app', () => {
+  it('returns a typed cancellation without generating or opening a memo', async () => {
+    const { store, log } = make({ pick: null, document: twoKinds });
+    const dealId = await dealWith(store);
+    await expect(saveMemo(store, dealId)).resolves.toEqual(ok({ status: 'canceled' }));
+    expect(log).toEqual(['dialog']);
+  });
+
+  it('retains converted PDF bytes for one successful write when Retry is repeated', async () => {
+    const document = vi.fn(twoKinds);
+    const writePicked = vi.fn<NonNullable<FileSystem['writePicked']>>()
+      .mockResolvedValueOnce(fail({ kind: 'failed', message: 'Open elsewhere' }))
+      .mockResolvedValue(ok({ path: 'Southridge.pdf' }));
+    const { store, log, saved } = make({ pick: 'pdf', document, writePicked });
+    const dealId = await dealWith(store);
+    const pending = resultValue(await saveMemo(store, dealId));
+    expect(pending).toMatchObject({ status: 'pending', error: { message: expect.stringContaining('Open elsewhere') } });
+    if (pending.status !== 'pending') throw new Error('Expected a pending save');
+    const results = await Promise.all([pending.retry(), pending.retry()]);
+    const written = { status: 'saved', file: { path: 'Southridge.pdf' }, open: { pickedFileId: 'p1' } };
+    expect(results).toEqual([written, written]);
+    expect(document).toHaveBeenCalledTimes(1);
+    expect(writePicked.mock.calls).toEqual([['p1', new Uint8Array([2])], ['p1', new Uint8Array([2])]]);
+    expect(saved).toHaveLength(1);
+    expect(log).toEqual(['dialog', 'model', 'write p1', 'write p1']);
+    await expect(openMemo(store, written.open)).resolves.toEqual(ok('opened'));
+    expect(log.at(-1)).toBe('open p1');
+  });
+
+  it('offers only the original Word format on Save As and keeps it through a canceled pick', async () => {
+    const pickSave = vi.fn<NonNullable<FileSystem['pickSave']>>()
+      .mockResolvedValueOnce(ok({ id: 'p1', ext: 'docx' }))
+      .mockResolvedValueOnce(ok(null))
+      .mockResolvedValueOnce(ok({ id: 'p2', ext: 'docx' }));
+    const writePicked = vi.fn<NonNullable<FileSystem['writePicked']>>()
+      .mockResolvedValueOnce(fail({ kind: 'conflict', message: 'The file changed' }))
+      .mockResolvedValue(ok('saved'));
+    const { store } = make({ pick: 'docx', document: twoKinds, pickSave, writePicked });
+    const dealId = await dealWith(store);
+    const first = resultValue(await saveMemo(store, dealId));
+    if (first.status !== 'pending') throw new Error('Expected Save As');
+    const kept = await first.retry();
+    expect(writePicked).toHaveBeenCalledTimes(1);
+    if (kept.status !== 'pending') throw new Error('Expected the canceled Save As to retain the memo');
+    await expect(kept.retry()).resolves.toEqual({
+      status: 'saved', file: 'saved', open: { pickedFileId: 'p2' },
+    });
+    expect(pickSave.mock.calls.slice(1).map(([, kinds]) => kinds)).toEqual([
+      [{ label: 'Word document', ext: 'docx' }],
+      [{ label: 'Word document', ext: 'docx' }],
+    ]);
+    expect(writePicked.mock.calls).toEqual([['p1', new Uint8Array([1])], ['p2', new Uint8Array([1])]]);
+  });
+
+  it('returns picked-file refusal and the actual shell Open error', async () => {
+    const refusal = fail({ kind: 'rejected', message: 'That file can no longer be opened' });
+    const openPicked = vi.fn<NonNullable<FileSystem['openPicked']>>()
+      .mockResolvedValueOnce(refusal)
+      .mockRejectedValueOnce(new Error('No application is associated with this file'));
+    const { store } = make({ pick: 'pdf', document: twoKinds, openPicked });
+    await expect(openMemo(store, { pickedFileId: 'retired' })).resolves.toEqual(refusal);
+    await expect(openMemo(store, { pickedFileId: 'p1' })).resolves.toMatchObject({
+      ok: false, error: { message: 'No application is associated with this file' },
+    });
+    expect(openPicked.mock.calls).toEqual([['retired'], ['p1']]);
+  });
+
   it('without LibreOffice saves the laid-out document, with the model’s ratings and the records as they stand',
     async () => {
     const { store, saved } = make(); const dealId = await dealWith(store);
