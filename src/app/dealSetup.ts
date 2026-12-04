@@ -87,8 +87,13 @@ async function submitSteps(store: Store, submit: DealFormSubmit): Promise<{ done
       return { done: false };
     }
   }
-  const { deal, message } = await createDealFromForm(store, { ...form, folders });
-  if (deal) return { done: true, deal };
+  const saved = { ...form, folders };
+  const { deal, message } = await createDealFromForm(store, saved);
+  if (deal) {
+    // The dialog's kept draft settles only the form the deal was made from.
+    patchDealForm(store, { saved });
+    return { done: true, deal };
+  }
   patchDealForm(store, { busy: false, error: message });
   return { done: false };
 }

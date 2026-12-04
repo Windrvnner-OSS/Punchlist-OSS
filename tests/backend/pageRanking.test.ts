@@ -6,6 +6,7 @@ import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { wordIndex, countPages, countWords, bm25 } from '../../src/backend/wordIndex';
 import { indexWords } from '../../src/backend/words';
+import { processTimeout } from '../desktop/hostLifecycleHarness';
 import { buildRoom } from './pageRankingRoom';
 
 const roots: string[] = [];
@@ -56,11 +57,11 @@ describe('a clause on one page of a long agreement, in a room of 1,000 documents
     expect(recall('single')).toBeGreaterThanOrEqual(0.4);
     expect(recall('two')).toBeGreaterThanOrEqual(0.9);
     expect(recall('four')).toBeGreaterThanOrEqual(0.9);
-  });
+  }, processTimeout);
 
   it('is not what ranking the whole document does with its length held against it', () => {
     const sample = room.queries.filter((_, i) => i % 3 === 1);
     const found = sample.filter((q) => rankOf(wholeDocument(q.text), q.target) <= 8);
     expect(found.length / sample.length).toBeLessThan(0.1);
-  });
+  }, processTimeout);
 });

@@ -5,6 +5,8 @@
  */
 import type { DealKinds } from './state';
 import { windowsPath } from '../domain/sheets';
+import { z } from 'zod';
+import { viewEqual } from './hostView';
 import { keptDrafts } from './keptText';
 
 type KeptFolder = { path: string; label: string; files: number; size: string };
@@ -37,16 +39,31 @@ function isKeptNewDeal(v: unknown): v is KeptNewDeal {
   return Array.isArray(v.folders) && v.folders.every(isKeptFolder) && isKinds(v.kinds) && isStringList(v.reading);
 }
 
-const kept = keptDrafts('new-deal', isKeptNewDeal);
+const text = z.string();
+export const newDealDraftInput = z.strictObject({
+  name: text,
+  counterparty: text.optional(),
+  kinds: z.strictObject({ product: text.optional(), sector: text.optional(), technology: text.optional() }).optional(),
+  folders: z.array(z.strictObject({
+    path: text, label: text, files: z.number(), size: text,
+    indexed: z.number().optional(), reviewed: z.number().optional(),
+  })),
+  path: text,
+  reading: z.array(text).optional(),
+});
+
+let drafts: Map<string, KeptNewDeal> | undefined;
+const kept = () => drafts ??= keptDrafts('new-deal', isKeptNewDeal);
+
 const KEY = 'new';
 
 /** the draft the form was left with, if any */
-export const keptNewDeal = (): KeptNewDeal | null => kept.get(KEY) ?? null;
+export const keptNewDeal = (): KeptNewDeal | null => kept().get(KEY) ?? null;
 
 /** keeps the draft as it stands, or forgets it (null) once the deal is made or the form holds nothing */
 export function keepNewDeal(draft: KeptNewDeal | null) {
-  if (draft) kept.set(KEY, draft);
-  else kept.delete(KEY);
+  if (draft) kept().set(KEY, draft);
+  else kept().delete(KEY);
 }
 
 /** whether a draft holds anything a person typed or chose */
@@ -59,14 +76,16 @@ export function hasNewDealDraft(d: KeptNewDeal) {
  * A folder whose read ended after its form closed joins the kept draft, so it is there when the form opens again; one
  * that could not be read stays waiting, and is read again then (#113). Only a folder the draft still waits for joins.
  */
-function keepLateRead(path: string, folder: KeptFolder | null) {
+function keepLateRead(
+  path: string, folder: KeptFolder | null, checkpoint: (draft: KeptNewDeal) => void,
+) {
   const draft = keptNewDeal();
   const same = (p: string) => windowsPath(p) === windowsPath(path);
   // a folder no longer waiting was read again, or removed, by a form opened since: the read ending late is old news
   if (!draft || !folder || !(draft.reading ?? []).some(same)) return;
   const stillWaiting = (draft.reading ?? []).filter((p) => !same(p));
   const folders = draft.folders.some((f) => same(f.path)) ? draft.folders : [...draft.folders, folder];
-  keepNewDeal({ ...draft, folders, reading: stillWaiting });
+  checkpoint({ ...draft, folders, reading: stillWaiting });
 }
 
 type DraftFields = Pick<KeptNewDeal, 'name' | 'counterparty' | 'kinds' | 'folders'>;
@@ -90,7 +109,11 @@ export class NewDealDraftSession {
   private queued: string[] = [];
   private live = true;
 
-  constructor(private keeps: boolean, private show: (waiting: string[]) => void) {}
+  /** `late` keeps a folder whose read ended after its form closed; the window passes its admitted checkpoint. */
+  constructor(
+    private keeps: boolean, private show: (waiting: string[]) => void,
+    readonly late: (draft: KeptNewDeal) => void = keepNewDeal,
+  ) {}
 
   open(form: DraftFields) {
     if (!this.keeps) return null;
@@ -103,10 +126,22 @@ export class NewDealDraftSession {
     this.live = false;
   }
 
-  keep({ name, counterparty, kinds, folders }: DraftFields, path: string) {
+  keep(
+    { name, counterparty, kinds, folders }: DraftFields, path: string,
+    checkpoint: (draft: KeptNewDeal | null) => void = keepNewDeal,
+  ) {
     if (!this.keeps || !this.live) return;
     const draft = { name, counterparty, kinds, folders, path, reading: this.waiting() };
-    keepNewDeal(hasNewDealDraft(draft) ? draft : null);
+    checkpoint(hasNewDealDraft(draft) ? draft : null);
+  }
+
+  /** Create acknowledges only the submitted form. Typing during its write stays available for the next form. */
+  settle(
+    saved: DraftFields, current: DraftFields, path: string, checkpoint: (draft: KeptNewDeal | null) => void,
+  ) {
+    const fields = ({ name, counterparty, kinds, folders }: DraftFields) => ({ name, counterparty, kinds, folders });
+    if (!path && !this.busy() && viewEqual(fields(saved), fields(current))) checkpoint(null);
+    else this.keep(current, path, checkpoint);
   }
 
   private waiting() {
@@ -139,11 +174,11 @@ export class NewDealDraftSession {
   }
 
   /** True when the open form should receive the result. A late read can only update its own kept draft (#113). */
-  finished(path: string, folder: KeptFolder | null) {
+  finished(path: string, folder: KeptFolder | null, checkpoint: (draft: KeptNewDeal) => void) {
     this.reading.delete(windowsPath(path));
     this.show(this.waiting());
     if (this.live) return true;
-    if (this.keeps && !formsOpen) keepLateRead(path, folder);
+    if (this.keeps && !formsOpen) keepLateRead(path, folder, checkpoint);
     return false;
   }
 }

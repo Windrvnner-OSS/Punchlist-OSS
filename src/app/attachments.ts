@@ -6,7 +6,8 @@
  * Attaching changes no record. On a finding, the file joins the finding's sources
  * only when the person says so (addToSources).
  */
-import { noticeEffect } from './noticeIntents';
+import { createNoticeIntent } from './noticeIntents';
+import { commandBusy } from './actionKeys';
 import type { Store } from './store';
 import { settled } from './settled';
 import type { Attachment } from './state';
@@ -14,7 +15,7 @@ import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } f
 import { AttachDocumentToFinding } from './commands/findings';
 import { hasTexts, keptDrafts } from './keptText';
 import { control } from '../control';
-import { ok, type Result } from '../domain/result';
+import { fail, notFound, ok, type Result } from '../domain/result';
 
 /** how many files can go with one message: as many documents as one model call is given */
 export const MAX_ATTACHED = control.limits.docsPerCall;
@@ -22,48 +23,88 @@ const WAITING_FOR_ATTACHMENTS = 'Still attaching — send when it finishes';
 
 type AttachmentTarget = Pick<Attachment, 'dealId' | 'findingId' | 'conv'>;
 const retryTargets = new WeakMap<object, AttachmentTarget>();
+const ATTACHMENT_UNAVAILABLE = 'This attachment is unavailable';
+const attachmentUnavailable = () => fail(notFound(ATTACHMENT_UNAVAILABLE));
 
 /** A failed attachment no longer has a chip to move when its deal is recovered (#745). */
 function offerAttachmentRetry(store: Store, target: AttachmentTarget, file: File) {
-  const action: { label: string; intentId: string } = noticeEffect(store, 'Retry', 'local', () =>
-    attachFiles(store, retryTargets.get(action) ?? target, [file]));
+  const action: { label: string; intentId: string } = createNoticeIntent(store, 'Retry', 'local', async (_r, live) => {
+    const destination = retryTargets.get(action) ?? target;
+    // A full composer keeps the notice; an ended window or sign-in discards the late upload (#745).
+    if (!attachmentRoom(store, destination, 1)) return commandBusy();
+    await Promise.all(startAttachments(store, destination, [file], live));
+    return ok({ kind: 'action', data: null });
+  });
   retryTargets.set(action, target);
   const dealName = store.get().deals[target.dealId]?.name;
   const destination = dealName ? ` to ${dealName}` : '';
   store.toast(`Couldn’t attach ${file.name}${destination} ·`, 'warn', action);
 }
 
-/** The file uploaded to the deal; a file or service that rejects is a failed upload, which takes its Retry. */
-const uploaded = (store: Store, dealId: string, file: File) => settled(async () => {
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  return store.services.docs.attach(dealId, { name: file.name, bytes });
-});
+function attachmentRoom(store: Store, target: AttachmentTarget, count: number) {
+  const room = Math.max(0, MAX_ATTACHED - composerChips(store.get(), target.conv).length);
+  if (count > room) {
+    store.toast(`${count - room} not attached: ${MAX_ATTACHED} files is the most for one message`, 'warn');
+  }
+  return room;
+}
 
 let seq = 0;
-export async function attachFiles(store: Store, ctx: AttachmentTarget, files: File[]) {
-  // past the most one message can take, a file is not attached, and the person is told, rather than it being dropped when sent
-  const room = Math.max(0, MAX_ATTACHED - store.get().ui.attachments.filter((a) => a.conv === ctx.conv).length);
-  if (files.length > room) {
-    store.toast(`${files.length - room} not attached: ${MAX_ATTACHED} files is the most for one message`, 'warn');
+
+async function attachOne(
+  store: Store, target: AttachmentTarget, file: File, current: () => boolean,
+  scopeCurrent: (target: AttachmentTarget) => boolean = () => true, beforeRefusal?: (chip: Attachment) => void,
+) {
+  const id = `a${Date.now().toString(36)}${seq++}`;
+  const pending: Attachment = { ...target, id, name: file.name, state: 'pending' };
+  store.ui((ui) => ({ attachments: [...ui.attachments, pending] }));
+  const result = await settled(async () => {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!current() || !scopeCurrent(target)) return attachmentUnavailable();
+    return store.services.docs.attach(target.dealId, { name: file.name, bytes });
+  });
+  const chip = store.get().ui.attachments.find((attachment) => attachment.id === id);
+  if (!chip) return attachmentUnavailable();
+  const active = current();
+  if (!active || !scopeCurrent(chip)) {
+    removeAttachment(store, id);
+    if (active && result.ok) store.toast(ATTACHMENT_UNAVAILABLE, 'warn');
+    return attachmentUnavailable();
   }
-  for (const file of files.slice(0, room)) {
-    const id = `a${Date.now().toString(36)}${seq++}`;
-    store.ui((ui) => ({ attachments: [...ui.attachments, { id, name: file.name, dealId: ctx.dealId, findingId: ctx.findingId, conv: ctx.conv, state: 'pending' }] }));
-    void (async () => {
-      const r = await uploaded(store, ctx.dealId, file);
-      const chip = store.get().ui.attachments.find((attachment) => attachment.id === id);
-      if (!chip) return; // removed while uploading
-      if (!r.ok) {
-        store.ui((ui) => ({ attachments: ui.attachments.filter((a) => a.id !== id) }));
-        offerAttachmentRetry(store, chip, file);
-        return;
-      }
-      store.ui((ui) => ({ attachments: ui.attachments.map((a) => (a.id === id ? { ...a, state: 'done' as const, doc: r.value.doc, docId: r.value.docId } : a)) }));
-      carryPublishedUpload(store, ctx.dealId, id);
-      store.touchCached();
-    })();
+  if (!result.ok) {
+    beforeRefusal?.(chip);
+    removeAttachment(store, id);
+    return fail({ kind: 'failed', message: `Couldn’t attach ${file.name} · ${result.error.message}` });
   }
+  const done: Attachment = { ...chip, ...result.value, state: 'done' };
+  store.ui((ui) => ({ attachments: ui.attachments.map((attachment) => attachment === chip ? done : attachment) }));
+  carryPublishedUpload(store, target.dealId, id);
+  store.touchCached();
+  return ok(undefined);
 }
+
+export function startAttachments(
+  store: Store, target: AttachmentTarget, files: File[], current = () => true, scopeCurrent = () => true,
+) {
+  const room = attachmentRoom(store, target, files.length);
+  const stillInScope = (destination: AttachmentTarget) =>
+    uploadScopeCurrent(store, target, destination, scopeCurrent);
+  return files.slice(0, room).map((file) => {
+    let retryTarget: AttachmentTarget = target;
+    // #745: A pending chip can move to a recovered deal before its upload is refused.
+    const result = attachOne(store, target, file, current, stillInScope, (chip) => { retryTarget = chip; });
+    return store.track(result.then((outcome) => {
+      if (!outcome.ok && outcome.error.kind === 'failed' && current() && stillInScope(retryTarget)) {
+        offerAttachmentRetry(store, retryTarget, file);
+      }
+    }));
+  });
+}
+
+export async function attachFiles(store: Store, target: AttachmentTarget, files: File[]) {
+  startAttachments(store, target, files);
+}
+
 /** The person adds an attached file to a finding's sources. */
 export const addToSources = (store: Store, dealId: string, findingId: string, file: { doc: string; docId: string }) =>
   store.dispatch(AttachDocumentToFinding, { dealId, findingId, doc: file.doc, docId: file.docId }, { idempotencyKey: `src-${findingId}-${file.docId}` });
@@ -176,6 +217,14 @@ export function followCopies(store: Store): () => void {
 export const dealCopied = (store: Store, dealId: string) =>
   [...(copiedFrom.get(store)?.values() ?? [])].includes(dealId);
 
+function uploadScopeCurrent(
+  store: Store, target: AttachmentTarget, destination: AttachmentTarget, scopeCurrent: () => boolean,
+) {
+  if (destination.dealId === target.dealId) return scopeCurrent();
+  // #745: A chip already moved by recovery belongs to the copy, including its Retry if the upload fails.
+  return copiedFrom.get(store)?.get(destination.dealId) === target.dealId && !dealCopied(store, destination.dealId);
+}
+
 /** Of these documents of a deal, those this PC can't send now. A file attached as a copy was made is carried first. */
 export async function unsendableOf(
   store: Store, dealId: string, docIds: string[],
@@ -220,9 +269,12 @@ function markMissing(store: Store, dealId: string, checked: string[], missing: s
  * the shared folder was removed, or has not synced here yet), nothing is sent and a notice names it, rather than the
  * message going without it.
  */
-export async function filesSendable(store: Store, dealId: string, files: { doc: string; docId: string }[]) {
+export async function filesSendable(
+  store: Store, dealId: string, files: { doc: string; docId: string }[], current = () => true,
+) {
   const checked = files.map((file) => file.docId);
   const readiness = await unsendableOf(store, dealId, checked);
+  if (!current()) return false;
   if (!readiness.ok) {
     store.toast(readiness.error.message, 'warn');
     return false;
@@ -254,37 +306,54 @@ type ReadyChip = Attachment & { doc: string; docId: string };
 const readyChips = (chips: Attachment[]): ReadyChip[] =>
   chips.filter((chip): chip is ReadyChip => chip.state === 'done' && !!chip.doc && !!chip.docId);
 
-/** A conversation may hold files from different deals. Name any missing file before sending. */
-async function filesOk(store: Store, chips: ReadyChip[]) {
+export const sentChips = (store: Store, key: string) => readyChips(composerChips(store.get(), key));
+
+/** Name any missing file before sending. */
+async function filesOk(store: Store, chips: ReadyChip[], current: () => boolean) {
   for (const dealId of new Set(chips.map((chip) => chip.dealId))) {
-    if (!(await filesSendable(store, dealId, chips.filter((chip) => chip.dealId === dealId)))) return false;
+    if (!(await filesSendable(store, dealId, chips.filter((chip) => chip.dealId === dealId), current))) return false;
   }
   return true;
 }
 
 const checking = new WeakMap<Store, Set<string>>();
 
-/** While this conversation's files are being checked, a second Enter sends nothing twice. */
-export async function chipsSendable(store: Store, key: string) {
+export async function checkedComposerChips(
+  store: Store, key: string, current = () => true, ownsChip = (_chip: Attachment) => true,
+): Promise<ReadyChip[] | undefined> {
   const active = checking.get(store) ?? new Set<string>();
   checking.set(store, active);
-  if (active.has(key)) return false;
+  // A second Enter while checking this conversation's files sends nothing twice.
+  if (active.has(key)) return;
   active.add(key);
   try {
     const checked = new Set<string>();
-    for (;;) {
+    while (current()) {
       const chips = composerChips(store.get(), key);
+      if (!chips.every(ownsChip)) {
+        store.toast('An attachment cannot be sent', 'warn');
+        return;
+      }
       if (chips.some((chip) => chip.state === 'pending')) {
         store.toast(WAITING_FOR_ATTACHMENTS, 'warn');
-        return false;
+        return;
+      }
+      const ready = readyChips(chips);
+      if (ready.length !== chips.length) {
+        store.toast('An attachment cannot be sent', 'warn');
+        return;
       }
       // A file which finished attaching during the previous check is checked too.
-      const fresh = readyChips(chips).filter((chip) => !checked.has(chip.id));
-      if (!fresh.length) return true;
-      if (!(await filesOk(store, fresh))) return false;
+      const fresh = ready.filter((chip) => !checked.has(chip.id));
+      if (!fresh.length) return ready;
+      if (!await filesOk(store, fresh, current)) return;
       for (const chip of fresh) checked.add(chip.id);
     }
   } finally {
     active.delete(key);
   }
+}
+
+export async function chipsSendable(store: Store, key: string) {
+  return !!await checkedComposerChips(store, key);
 }

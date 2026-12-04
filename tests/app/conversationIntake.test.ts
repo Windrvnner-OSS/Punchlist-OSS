@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
 import { MemoryLocal } from '../../src/adapters/local';
 import {
-  ask, composerScope, composerText, convKey, sendTyped, setComposerText, submitConversation,
+  ask, composerScope, composerText, convKey, setComposerText, submitConversation,
 } from '../../src/app/conversations';
+import { sendTyped } from '../../src/app/windowComposerSend';
 import { initializeKeptText, renameKept, saveKeptDrafts } from '../../src/app/keptText';
 import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
@@ -320,4 +321,21 @@ it('keeps a follow-up in the composer until prior history can be restored', asyn
   } finally {
     await store.quiesce();
   }
+});
+
+it.each(['invalid scope', 'read-only'] as const)('returns silently from a send with %s', async (reason) => {
+  const { store, scope, asked, navigate } = await start();
+  const target = reason === 'invalid scope' ? { kind: 'deal' as const, dealId: 'missing' } : scope;
+  if (reason === 'read-only') vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
+  const key = convKey(target);
+  setComposerText(key, 'Keep this question');
+  const refused = vi.fn();
+  const textChanged = vi.fn();
+
+  await sendTyped(store, target, { navigate, refused, textChanged });
+
+  expect(refused).not.toHaveBeenCalled();
+  expect(textChanged).not.toHaveBeenCalled();
+  expect(asked).not.toHaveBeenCalled();
+  expect(composerText(key)).toBe('Keep this question');
 });

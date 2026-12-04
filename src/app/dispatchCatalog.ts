@@ -25,6 +25,13 @@ import { previewDiscard, undoOperation } from './operationControls';
 import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
+import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
+import { dispatchConversationFiles } from './windowConversationAttachments';
+import { dispatchWindowConversation } from './windowConversationIntents';
+import { dispatchLateWindowCheckpoint, dispatchReplacementCheckpoint } from './lateWindowCheckpoint';
+import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
+import { dispatchWindowDiligence } from './windowDiligenceIntents';
+import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
 import { folderAdmission, staleWindow } from './folderReplacement';
 import { dispatchWindowRecord, windowRecordRequest } from './windowRecordRequests';
 import { dispatchWindowStartup, windowStartupRequest } from './windowStartup';
@@ -38,6 +45,8 @@ export type ActionOutcome =
   | { kind: 'reloadWindow' }
   | { kind: 'questionEditor'; actor: string }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
+  | ComposerSent
+  | WindowUnresolvedOutcome
   | QaImportReopened
   | ConfirmationPreview;
 
@@ -206,6 +215,12 @@ export function createCatalogSession(
   function localExit(request: CatalogRequest) {
     if (isWindow && !disposed && !signal?.aborted) return dispatchLocalExit(store, request);
   }
+  // #1739: A late durable draft checkpoint still reaches the keeper after its window closed or the Store is quiescing.
+  function lateCheckpoint(request: CatalogRequest) {
+    if (!isWindow || mode !== 'hosted') return undefined;
+    if (refusal()) return dispatchReplacementCheckpoint(store, request);
+    if (!live()) return dispatchLateWindowCheckpoint(store, request);
+  }
   const cleanup = new Set<() => void>();
   function dispose() {
     if (disposed) return;
@@ -225,7 +240,7 @@ export function createCatalogSession(
     }
   }
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
-    const exit = drainedProposal(request) ?? localExit(request);
+    const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
@@ -317,6 +332,11 @@ async function dispatchWindowAction(
     return dispatchNotice(store, request, dispatch, live);
   }
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
+  if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
+  if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
+  const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
+    ?? dispatchWindowConversation(store, request, live);
+  if (windowOutcome) return windowOutcome;
   if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
     return fail(notFound('Catalog entry not found', request.name));
   }

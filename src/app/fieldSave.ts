@@ -1,6 +1,8 @@
+import { checkpointWindowDraft } from './windowCatalog';
+import type { Store } from './store';
 import { isChangedElsewhere } from './changedElsewhere';
 import {
-  type FieldDraft, type FieldValue, joinHandedText, keepFieldDraft, trackFieldSave, unsavedFields,
+  type FieldDraft, type FieldValue, joinHandedText, checkpointField, trackFieldSave, unsavedFields,
 } from './fieldDrafts';
 
 type FieldCommitResult = {
@@ -78,6 +80,7 @@ export class FieldSave {
 
   constructor(
     record: FieldValue, private keep: string | undefined, draft: FieldDraft | undefined, private input: FieldInput,
+    private store?: Store,
   ) {
     this.seen = record;
     this.base = draft?.base ?? record.value;
@@ -108,17 +111,22 @@ export class FieldSave {
     this.input.adoptBase(value);
   }
 
-  private keepText(text: string) {
+  private keepText(text: string, durable = false) {
     if (this.keep === undefined || this.input.partial()) return;
     // After unmount the off-screen watch owns the kept revision unless a save moves its base.
     const kept = unsavedFields.get(this.keep);
     const baseRev = this.gone && kept?.base === this.base ? kept.rev : this.baseRev;
     const rev = this.view.external ? -1 : baseRev;
-    keepFieldDraft(this.keep, { text, base: this.base, rev });
+    this.checkpoint(this.keep, { text, base: this.base, rev }, durable);
   }
 
-  private forgetText() {
-    if (this.keep !== undefined) unsavedFields.delete(this.keep);
+  private forgetText(durable = false) {
+    if (this.keep !== undefined) this.checkpoint(this.keep, null, durable);
+  }
+
+  private checkpoint(key: string, draft: FieldDraft | null, durable = false) {
+    if (this.store) void checkpointWindowDraft(this.store, { kind: 'field', key, draft, durable });
+    else checkpointField(key, draft);
   }
 
   keepCurrent() {
@@ -153,8 +161,8 @@ export class FieldSave {
     this.stopTimer();
     if (this.input.partial()) return;
     this.retryDraft = undefined;
-    if (this.keep !== undefined && (unsavedFields.has(this.keep) || this.view.external)) this.keepText(text);
-    else if (this.input.locked() && text !== this.seen.value) this.keepText(text);
+    if (text !== this.seen.value || this.inFlight.length || this.view.external) this.keepText(text);
+    else this.forgetText();
     if (this.view.external || this.composing()) return;
     this.timer = setTimeout(() => void this.save(this.input.text(), commit), debounceMs);
   }
@@ -186,6 +194,8 @@ export class FieldSave {
       this.base = record.value;
       this.baseRev = record.rev;
       this.jumped = false;
+      const draft = this.keep === undefined ? undefined : unsavedFields.get(this.keep);
+      if (draft && draft.text !== record.value) this.keepText(draft.text);
       return;
     }
     if (this.inFlight.length) {
@@ -207,7 +217,7 @@ export class FieldSave {
     if (this.baseRev === previousRev && rev === previousRev + 1) {
       this.baseRev = rev;
       const kept = this.keep === undefined ? undefined : unsavedFields.get(this.keep);
-      if (this.keep !== undefined && kept && kept.rev >= 0) keepFieldDraft(this.keep, { ...kept, rev });
+      if (this.keep !== undefined && kept && kept.rev >= 0) this.checkpoint(this.keep, { ...kept, rev });
     } else if (this.inFlight.length) {
       if (rev > previousRev + 1) this.jumped = true;
     } else if (this.input.text() === value) this.baseRev = rev;
@@ -242,9 +252,11 @@ export class FieldSave {
     const again = this.resending;
     this.resending = false;
     const over = this.base;
+    this.keepText(text);
+    const snapshot = this.keep === undefined ? undefined : unsavedFields.get(this.keep);
     const outcome = fieldSaveOutcome(await commit(text, over), 'field');
     this.saving--;
-    this.handleOutcome(text, over, outcome, commit, again);
+    this.handleOutcome(text, over, outcome, commit, again, snapshot);
     return outcome;
   }
 
@@ -272,7 +284,9 @@ export class FieldSave {
     return this.inFlight.at(-1) !== text;
   }
 
-  private handleOutcome(text: string, over: string, outcome: FieldSaveOutcome, commit: FieldCommit, again: boolean) {
+  private handleOutcome(
+    text: string, over: string, outcome: FieldSaveOutcome, commit: FieldCommit, again: boolean, snapshot?: FieldDraft,
+  ) {
     if (outcome.kind === 'changedElsewhere') {
       this.settleAttempt(text, false, false, commit);
       this.handleConflict(over, commit);
@@ -281,13 +295,13 @@ export class FieldSave {
     if (outcome.kind === 'saved') {
       // The record's layout effect observes the write before a normalized value is matched to this attempt.
       setTimeout(() => this.settleAttempt(text, true, outcome.written, commit), 0);
-      if (this.keep !== undefined && unsavedFields.get(this.keep)?.text === text) this.forgetText();
+      if (this.keep !== undefined && unsavedFields.get(this.keep) === snapshot) this.forgetText(true);
       this.waits = false;
       if (!this.saving) this.show({ status: 'idle' });
       return;
     }
     this.settleAttempt(text, false, false, commit);
-    this.keepText(this.input.text());
+    if (!this.gone) this.keepText(this.input.text(), true);
     if (outcome.kind === 'refused') this.show({ reason: outcome.reason, status: 'refused' });
     else {
       this.waits = true;
