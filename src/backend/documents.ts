@@ -961,6 +961,28 @@ export function nodeDocuments(o: DocumentsOptions) {
     };
   }
 
+  /** #1800: Save changed file details, and retry properties whose original bytes could not be read. */
+  async function keepIndexedPlace(
+    dealId: string,
+    line: Required<Pick<DocLine, 'docId' | 'hash' | 'name' | 'folder' | 'rel' | 'size'>>,
+    details: { times: FileTimes; src: string; had: DocRecord | undefined; read: FileRead },
+    folders: { told: Set<string>; unreadAt: Set<string> },
+  ): Promise<void> {
+    const { docId, folder, rel, name, size } = line;
+    const { times, src, had, read } = details;
+    const key = placeKey(folder, rel);
+    const changed = !had || had.pages !== read.pages || had.size !== size || wordsChanged(had.words, read.words)
+      || !seenHereAt(dealId, docId, folder, rel);
+    const oldTimes = both(dealId).sight.get(docId)?.places.get(key)?.times?.[o.installId];
+    const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
+    const needsProperties = had?.properties === undefined && supportsFileProperties(name);
+    if (!changed && !timeChanged && !needsProperties) return;
+    if (changed) folders.told.add(folder);
+    const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
+    if (needsProperties && properties === undefined) folders.unreadAt.add(key);
+    say(dealId, { ...line, ...fileReadingFields({ ...read, properties }), ...times });
+  }
+
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
    * Pages whose text could not be read leave the words unread (#1056).
@@ -1158,23 +1180,10 @@ export function nodeDocuments(o: DocumentsOptions) {
             if (textUnread && f.size > 0) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
             workMs += Date.now() - t0;
             if (asPages) {
-              // said once per place: a copy of a file already known is a second place for the same document, not a new one, and is not said again each run
-              const changed = !had || had.pages !== pages || had.size !== bytesRead || wordsChanged(had.words, words)
-                || !seenHereAt(dealId, docId, folder.path, f.rel);
-              const times = timesOf(f);
-              const place = both(dealId).sight.get(docId)?.places.get(placeKey(folder.path, f.rel));
-              const oldTimes = place?.times?.[o.installId];
-              const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
-              const needsProperties = had?.properties === undefined && supportsFileProperties(name);
-              if (changed || timeChanged || needsProperties) {
-                if (changed) told.add(folder.path);
-                const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };
-                const properties = needsProperties
-                  ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
-                if (needsProperties && properties === undefined) unreadAt.add(placeKey(folder.path, f.rel));
-                say(dealId, { ...line, ...fileReadingFields({ ...fileRead, properties }), ...times });
-              }
-              indexed++; if (words !== undefined && !words.length && f.size > 0) skipped.wordless.push(f.rel);
+              const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };
+              await keepIndexedPlace(dealId, line, { times: timesOf(f), src, had, read: fileRead }, { told, unreadAt });
+              indexed++;
+              if (words !== undefined && !words.length && f.size > 0) skipped.wordless.push(f.rel);
             }
           }
         } finally { if (local) fs.rmSync(path.dirname(local), { recursive: true, force: true }); }
