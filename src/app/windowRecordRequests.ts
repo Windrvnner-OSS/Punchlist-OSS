@@ -287,15 +287,8 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
 function dispatchShownAnswer(
   store: Store, request: Extract<DealRecord, { name: 'UseAsResponse' }>, live: () => boolean,
 ) {
-  const actor = store.get().user?.name;
-  const admit = () => {
-    if (!live()) return fail(notFound('Catalog session is no longer available'));
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-    return checkShownAnswer(store.get(), request);
-  };
   return dispatchOwned(store, UseAsResponse, request.input,
-    { idempotencyKey: `use-${request.base.answerId}`, admit }, live, true,
-    (state) => checkShownAnswer(state, request));
+    { idempotencyKey: `use-${request.base.answerId}` }, live, true, (state) => checkShownAnswer(state, request));
 }
 
 function restoreOptions(id: string, copy?: string): GuardedOptions {
@@ -334,7 +327,7 @@ type CheckOwnership = (state: State) => Result<never> | undefined;
 
 async function dispatchOwned<I extends { dealId: string }, Raw>(
   store: Store, command: Command<I, Raw>, input: I,
-  options: GuardedOptions & Pick<ExecuteOptions, 'admit'>, live: () => boolean,
+  options: GuardedOptions, live: () => boolean,
   load = true, owned?: CheckOwnership,
 ): Promise<Result<ActionOutcome>> {
   const admit = recordAdmission(store, live);
@@ -345,7 +338,7 @@ async function dispatchOwned<I extends { dealId: string }, Raw>(
       return owned(state) ?? command.plan(state, input, context);
     },
   } : command;
-  const admitted = { ...options, admit: () => admit() ?? options.admit?.() };
+  const admitted = { ...options, admit };
   const result = await store.dispatchParsed(guarded, input, admitted, () =>
     prepare(() => owned?.(store.get()) ?? ok(undefined), load));
   return commandResult(result);
