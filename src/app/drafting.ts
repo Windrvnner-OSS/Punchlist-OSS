@@ -12,7 +12,10 @@ import { SetResponse } from './commands/questions';
 import { isChangedElsewhere } from './changedElsewhere';
 import { qaKept, type State } from './state';
 import { chooseVersion, type VersionPick } from './qaLog';
-import { hasTexts, keptDrafts } from './keptText';
+import { hasTexts, keptDrafts, flushKeptDrafts } from './keptText';
+import {
+  clearResolvedSides, mergeFields, mergeSides, settleMergeSides, type MergeFields, type MergeSide,
+} from './mergeSideDrafts';
 import type { handFieldText } from './fieldDrafts';
 import type { Question } from '../domain/model';
 import { fail, rejected, type Result } from '../domain/result';
@@ -96,22 +99,13 @@ export async function draftAll(store: Store, dealId: string, held?: (q: Question
 }
 
 type MergeDraft = { text: string; ai: string };
-type MergeSide = 'app' | 'log';
-type MergeFields = Record<string, MergeSide>;
 type MergeModel = NonNullable<Services['ai']['merge']>;
 
 let keptMerges: Map<string, MergeDraft> | undefined;
-let keptSides: Map<string, MergeFields> | undefined;
 // Keep the existing keys and load them after kept text is initialized.
 const mergeDrafts = () => keptMerges ??= keptDrafts('qa-merge', hasTexts('text', 'ai'));
-const mergeSides = () => keptSides ??= keptDrafts('qa-merge-sides', isMergeFields);
 const merging = new Set<string>();
 const mergeListeners = new Set<(questionId: string, error?: string) => void>();
-
-function isMergeFields(value: unknown): value is MergeFields {
-  return !!value && typeof value === 'object'
-    && Object.values(value).every((side) => side === 'app' || side === 'log');
-}
 
 /** Load both maps before recovery can move saved drafts to the copied questions' IDs. */
 export function initializeResponseMergeDrafts() {
@@ -123,7 +117,7 @@ export function responseMergeView(questionId: string) {
   const draft = mergeDrafts().get(questionId);
   return {
     draft, hasDraft: !!draft?.text.trim(),
-    busy: merging.has(questionId), fields: mergeSides().get(questionId) ?? {},
+    busy: merging.has(questionId), fields: mergeFields(mergeSides().get(questionId)),
   };
 }
 
@@ -180,13 +174,9 @@ export function hasLogVersion(state: State, question: Question | undefined): boo
   return !!question && Object.keys(qaKept(state, question)).length > 0;
 }
 
-function forgetResponseMerge(questionId: string) {
-  mergeDrafts().delete(questionId);
-  mergeSides().delete(questionId);
-}
-
 /** questions whose choice this PC is saving: their merge goes with the choice, not to the response box */
 const choosing = new Set<string>();
+export const keepingResponseVersion = (questionId: string) => choosing.has(questionId);
 
 /** The person's own words in a merged response: typed, or an AI draft they edited. */
 function typedMerge(draft: MergeDraft, question: Question): boolean {
@@ -212,10 +202,10 @@ function settleResolvedMerges(state: State) {
     if (typedMerge(draft, question)) {
       handText(`${questionId}:response`, draft.text, { value: question.response, rev: question.rev });
     }
-    forgetResponseMerge(questionId);
+    mergeDrafts().delete(questionId);
   }
   for (const questionId of [...mergeSides().keys()]) {
-    if (settledQuestion(state, questionId)) mergeSides().delete(questionId);
+    if (settledQuestion(state, questionId)) clearResolvedSides(questionId);
   }
 }
 
@@ -248,17 +238,24 @@ export async function keepResponseVersion(
   const merge = pick === 'merged';
   const { merged, fields, seen } = shown;
   if (merge && (merging.has(questionId) || !merged.trim())) return fail(rejected('There is no merged draft to keep'));
+  if (choosing.has(questionId)) return fail(rejected('A version is already being kept'));
+  const draft = mergeDrafts().get(questionId);
+  const sides = mergeSides().get(questionId);
   choosing.add(questionId);
   try {
     const result = await chooseVersion(store, dealId, questionId, pick, {
-      merged, seen, drafted: mergeDrafts().get(questionId)?.ai, fields: merge ? fields : {},
+      merged, seen, drafted: draft?.ai, fields: merge ? fields : {},
     });
-    if (result.ok) forgetResponseMerge(questionId);
+    if (result.ok) {
+      if (draft?.text === merged && mergeDrafts().get(questionId) === draft) mergeDrafts().delete(questionId);
+      settleMergeSides(questionId, fields, sides);
+    }
     return result;
   } finally {
     choosing.delete(questionId);
     // A choice refused because the question was resolved meanwhile leaves the merge to settle like any other.
     settleResolvedMerges(store.get());
+    flushKeptDrafts();
   }
 }
 

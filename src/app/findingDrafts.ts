@@ -4,7 +4,8 @@ import { toParagraphs } from '../domain/cite';
 import type { Finding } from '../domain/model';
 import type { Failure, Result } from '../domain/result';
 import { CreateFinding, EditFinding, trimmedFindingTitle } from './commands/findings';
-import { hasTexts, keptDrafts } from './keptText';
+import { findingEditCheckpoints, newFindingCheckpoints } from './draftCheckpointKeepers';
+import { flushKeptDrafts } from './keptText';
 import { createdRecord } from './createdRecord';
 import type { Store } from './store';
 
@@ -15,12 +16,7 @@ export type EditDraft = {
   body: string;
   base: { title: string; workstream: string; body: string[] };
 };
-const isEditDraft = (v: unknown): v is EditDraft => hasTexts('title', 'ws', 'body')(v)
-  && hasTexts('title', 'workstream')((v as EditDraft).base)
-  && Array.isArray((v as EditDraft).base.body)
-  && (v as EditDraft).base.body.every((x) => typeof x === 'string');
-/** open edits by finding id, kept across a restart too */
-export const editDrafts = keptDrafts('finding-edit', isEditDraft);
+export const editDrafts = findingEditCheckpoints();
 
 /** a form's three fields, as typed */
 export type Typed = { title: string; ws: string; body: string };
@@ -41,7 +37,9 @@ export async function saveFindingEdit(
   editsOut.set(id, sent);
   const result = await store.dispatch(EditFinding, edit, { idempotencyKey: 'f-edit-' + id })
     .finally(() => editsOut.delete(id));
-  return landEdit(id, sent, result, cancelled());
+  const refusal = landEdit(id, sent, result, cancelled());
+  flushKeptDrafts();
+  return refusal;
 }
 
 export async function saveNewFinding(
@@ -50,7 +48,9 @@ export async function saveNewFinding(
   const input = { dealId, ...sentAsFinding(sent), origin: 'human' as const };
   const result = await store.dispatch(CreateFinding, input, { idempotencyKey: 'f-create-' + dealId });
   if (!result.ok || cancelled()) return undefined;
-  return landCreated(dealId, sent, createdRecord(store.get(), result.value.opId, 'findings'));
+  const made = landCreated(dealId, sent, createdRecord(store.get(), result.value.opId, 'findings'));
+  flushKeptDrafts();
+  return made;
 }
 
 /**
@@ -81,7 +81,7 @@ const refusalOf = (error: Failure) =>
  * A new finding half written, by deal: leaving the page (another tab, another deal) or pressing Escape keeps it, and
  * the form comes back with it when the Findings page is opened again. Cancel or creating the finding clears it.
  */
-export const newFindingDrafts = keptDrafts('new-finding', hasTexts('title', 'ws', 'body'));   // kept across a restart
+export const newFindingDrafts = newFindingCheckpoints();
 
 /**
  * #115 and #771: a new finding's Create has landed. The kept form, which a form closed and opened again meanwhile

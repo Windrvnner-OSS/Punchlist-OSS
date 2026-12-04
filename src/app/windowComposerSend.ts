@@ -7,7 +7,7 @@ import { composerDrafts, composerText, composerVersion, launchSlotOf, setCompose
 import { conversationIntakePending, submitConversation } from './conversationIntake';
 import { convKey, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
 import type { CatalogRequest } from './dispatchCatalog';
-import { moveKey } from './keptText';
+import { flushKeptDrafts, moveKey } from './keptText';
 import {
   boxWithRefused, interruptedNow, keptForRetry, setLogQuestion, showsLogQuestion, takeFromBox,
 } from './refusedCommands';
@@ -77,11 +77,10 @@ async function sendComposer(
   if (composerVersion(key) === version) setComposerText(key, '');
   const sent = new Set(chips.map(({ id }) => id));
   store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => chip.conv !== key || !sent.has(chip.id)) }));
-  if (launchSlot && ownsLaunchSlot(scope, launchSlot)) {
-    composerDrafts().next.delete(launchSlot);
-    return ok({ kind: 'composerSent', sent: true, navigation: scopeHash(scope) });
-  }
-  return ok({ kind: 'composerSent', sent: true });
+  const launched = launchSlot && ownsLaunchSlot(scope, launchSlot);
+  if (launched) composerDrafts().next.delete(launchSlot);
+  flushKeptDrafts();
+  return ok({ kind: 'composerSent', sent: true, ...(launched ? { navigation: scopeHash(scope) } : {}) });
 }
 
 async function logQuestion(store: Store, dealId: string, key: string): Promise<Result<ComposerSent>> {

@@ -1,4 +1,5 @@
-import { keptDrafts, flushKeptDrafts } from './keptText';
+import { fieldCheckpoints } from './draftCheckpointKeepers';
+import { flushKeptDrafts } from './keptText';
 import { differsFromResponse, isFieldDraft, type FieldDraft } from './fieldDraftValue';
 import type { Question } from '../domain/model';
 import type { State } from './state';
@@ -9,7 +10,7 @@ export type FieldValue = { value: string; rev: number };
 export type ReadField = (state: State) => FieldValue | undefined;
 type Watchable = { get(): State; subscribe(fn: () => void): () => void };
 
-export const unsavedFields = keptDrafts('edit-field', isFieldDraft);
+export const unsavedFields = fieldCheckpoints();
 
 const fieldExits = new Set<() => void>();
 
