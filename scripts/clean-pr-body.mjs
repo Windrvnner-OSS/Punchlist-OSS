@@ -64,13 +64,23 @@ export function stripAttribution(body) {
   return kept.join('');
 }
 
-export async function cleanPullRequest({ body, patchBody, readBody }) {
+const SAVE_ATTEMPTS = 3;
+
+export async function cleanPullRequest({ body, patchBody, readBody, attempts = SAVE_ATTEMPTS }) {
   if (!body) return { changed: false, remaining: [] };
   const cleaned = stripAttribution(body);
   if (cleaned === body) return { changed: false, remaining: aiAttributionIn(body) };
+  // Edits cannot be saved conditionally, so read once more right before the save and clean the newer text instead.
+  const latest = readBody ? await readBody() : body;
+  if (latest !== body) return cleanNewerBody({ latest, patchBody, readBody, attempts });
   await patchBody(cleaned);
   const saved = readBody ? await readBody() : cleaned;
   return { changed: true, remaining: aiAttributionIn(saved ?? '') };
+}
+
+function cleanNewerBody({ latest, patchBody, readBody, attempts }) {
+  if (attempts <= 1) throw new Error('Pull request body kept changing; it was not overwritten.');
+  return cleanPullRequest({ body: latest, patchBody, readBody, attempts: attempts - 1 });
 }
 
 function hasBody(record) {
