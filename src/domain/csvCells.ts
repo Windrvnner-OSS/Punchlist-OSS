@@ -15,6 +15,7 @@ export class CsvCells {
   constructor(
     private readonly onCell: (cell: string, quoted: boolean) => void,
     private readonly onRow: () => void = () => {},
+    private readonly preserveLineBreaks = false,
   ) {}
 
   /** the next piece of the file's text */
@@ -62,7 +63,8 @@ export class CsvCells {
   }
 
   private endCell(): void {
-    this.onCell(this.field.replace(/\r\n?/g, '\n'), this.wasQuoted);
+    const text = this.preserveLineBreaks ? this.field : this.field.replace(/\r\n?/g, '\n');
+    this.onCell(text, this.wasQuoted);
     this.field = '';
     this.wasQuoted = false;
     this.cellsInRow++;

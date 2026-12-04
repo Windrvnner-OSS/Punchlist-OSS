@@ -30,7 +30,9 @@ export function cellsAsShown(plain: Sheet[], shown: Sheet[]): Sheet[] {
 }
 
 /** CSV as written by Excel and LibreOffice: commas, fields in double quotes when they hold a comma, quote or line break, "" for a quote. */
-export function parseCsv(text: string, bare?: (field: string) => string): string[][] {
+export function parseCsv(
+  text: string, bare?: (field: string) => string, options?: { preserveLineBreaks?: boolean },
+): string[][] {
   // `bare` rewrites a field written without quotes; LibreOffice quotes every text cell, so a bare field is a number or a date
   const rows: string[][] = [];
   let row: string[] = [];
@@ -40,6 +42,7 @@ export function parseCsv(text: string, bare?: (field: string) => string): string
       rows.push(row);
       row = [];
     },
+    options?.preserveLineBreaks,
   );
   cells.push(text);
   cells.end();
