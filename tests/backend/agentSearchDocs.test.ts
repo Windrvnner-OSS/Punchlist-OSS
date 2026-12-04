@@ -3,8 +3,9 @@
  * The chat's search of documents comes in fixed pages of 8 from the keyword ranking, which the search helper reads as
  * they are: no fast-model pick, and a blackline's clean draft beside it, within the 8 (#1102).
  */
-import { describe, it, expect } from 'vitest';
-import { resultValue } from '../../src/domain/result';
+import { describe, it, expect, vi } from 'vitest';
+import type { MeaningSearch } from '../../src/backend/meaningSearch';
+import { fail, ok, resultValue } from '../../src/domain/result';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -39,6 +40,8 @@ function setupIn(
   tools: Record<string, unknown>[],
   refuseOver = Infinity,
   help: Record<string, unknown> = NO_HELP,
+  meaning?: MeaningSearch,
+  other: DocRecord[] = [],
 ) {
   const turns: Call[] = []; const reads: Call[] = []; const picks: Call[] = [];
   const svc = new StandInService(async (c) => {
@@ -53,11 +56,11 @@ function setupIn(
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
   const docs = {
     attachedRoom: () => 'Attachments',
-    records: () => room,
-    wanted: async (_d: string, ids: string[]) => room.filter((r) => ids.includes(r.docId))
+    records: (dealId: string) => dealId === 'd1' ? room : other,
+    wanted: async (dealId: string, ids: string[]) => docs.records(dealId).filter((r) => ids.includes(r.docId))
       .map((r) => ({ docId: r.docId, name: r.name, read: () => new TextEncoder().encode(r.name) })),
   };
-  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8 });
+  const ai = nodeAi({ service: svc, keeper, repo: memRepo(clock), clock, docs, width: 8, meaning });
   return { ai, turns, reads, picks };
 }
 /** the documents a read was given, in the order it lists them */
@@ -73,7 +76,7 @@ const RANKED = ['01', '02', '03', '04', '05', '05 (blackline)', '06', '07', '08'
 describe('searching documents from the chat, a page at a time', () => {
   it('exposes the keyword ranking before chat batching', async () => {
     const s = setup(docs(), docs(2));
-    const ranked = resultValue(await s.ai.rankDocuments!('d1', 'turbine warranty'));
+    const ranked = resultValue(await s.ai.rankDocuments!('d1', 'turbine warranty')).items;
     expect(ranked.map(({ name }) => name)).toEqual([
       ...RANKED.slice(0, 4), 'Turbine warranty 05 (blackline).pdf', 'Turbine warranty 05.pdf', ...RANKED.slice(6),
     ]);
@@ -148,4 +151,130 @@ describe('what the search helper writes is kept as written', () => {
     expect(s.turns[1].prompt).toContain('opened');
     expect(s.turns[1].prompt).toContain(' Helper words.\t');
   }, 60_000);
+});
+
+
+function meaningFake(scores: ReadonlyMap<string, number>, zeroTextId?: string): MeaningSearch {
+  return {
+    async needs() { return false; },
+    async put() {},
+    async cover() {},
+    async endIngestion() {},
+    async close() {},
+    async rank(_dealId, _query, ids) {
+      const ranked = new Map(ids.flatMap((id) => scores.has(id) ? [[id, scores.get(id)!]] : []));
+      const indexed = ranked.size + (zeroTextId && ids.includes(zeroTextId) ? 1 : 0);
+      const status = { serving: indexed ? 'small' as const : null, indexed,
+        total: ids.length, unembedded: ids.length - ranked.size };
+      return { result: ok(ranked), status };
+    },
+  };
+}
+
+it('shares meaning order across catalog and chat and reads scored rows before any deal tail', async () => {
+  const cosine = [[ROOM[4].docId, -1], [ROOM[5].docId, 0], [ROOM[8].docId, 0]] as const;
+  const other = [doc(100, 'Annex 01.pdf'), doc(101, 'Annex 02.pdf')];
+  const meaning = meaningFake(new Map(cosine), ROOM[40].docId);
+  const s = setupIn(ROOM, [docs(), docs(100)], Infinity, NO_HELP, meaning, other);
+  const ranked = resultValue(await s.ai.rankDocuments!('d1', 'turbine warranty'));
+  expect(ranked.meaningIndex).toEqual({
+    serving: 'small', indexed: 4, total: ROOM.length, unembedded: ROOM.length - 3,
+  });
+  expect(ranked.items.slice(0, 3).map(({ name }) => name)).toEqual([
+    'Turbine warranty 06.pdf', 'Turbine warranty 09.pdf', 'Turbine warranty 05.pdf',
+  ]);
+  expect(ranked.items.slice(3, 6).map(({ name }) => name)).toEqual([
+    'Permit 01.pdf', 'Permit 02.pdf', 'Permit 03.pdf',
+  ]);
+  const answer = resultValue(await s.ai.answer({ ...ask('Hello'), dealId: undefined, dealIds: ['d2', 'd1'] }));
+  // The reader groups the chosen page by deal in its prompt.
+  expect(names(s.reads[0]).slice(0, 3)).toEqual(ranked.items.slice(0, 3).map(({ name }) => name));
+  expect(names(s.reads[0]).slice(3).sort()).toEqual([
+    'Annex 01.pdf', 'Annex 02.pdf', 'Permit 01.pdf', 'Permit 02.pdf', 'Permit 03.pdf',
+  ]);
+  const unembedded = ROOM.length + other.length - 3;
+  const count = `Ranked by meaning: 3 · Unranked: ${unembedded}`;
+  expect(answer.research?.steps[0].result).toContain(`${count} · 8 opened · 0 passages`);
+  expect(s.reads[0].prompt).toContain(count);
+  expect(s.turns[1].prompt).toContain(count);
+  expect(s.turns[2].prompt).toContain(count);
+  expect(s.turns[2].prompt).toContain('no page 100');
+  expect(s.reads).toHaveLength(1);
+});
+
+it('reports an all-unembedded room to both models', async () => {
+  const s = setupIn(ROOM, [docs()], Infinity, NO_HELP, meaningFake(new Map()));
+  const answer = resultValue(await s.ai.answer(ask('Hello')));
+  const count = `Ranked by meaning: 0 · Unranked: ${ROOM.length}`;
+  expect(s.reads[0].prompt).toContain(count);
+  expect(s.turns[1].prompt).toContain('path/id order within each deal');
+  expect(answer.research?.steps[0].result).toContain(count);
+});
+
+it('reports an empty eligible inventory without reading a page', async () => {
+  const s = setupIn([], [docs()], Infinity, NO_HELP, meaningFake(new Map()));
+  const answer = resultValue(await s.ai.answer(ask('Hello')));
+  expect(s.reads).toHaveLength(0);
+  expect(s.turns[1].prompt).toContain('No eligible documents to search');
+  expect(s.turns[1].prompt).toContain('Ranked by meaning: 0 · Unranked: 0');
+  expect(answer.research?.steps[0].result).toContain('Ranked by meaning: 0 · Unranked: 0');
+});
+
+it('reports an exhausted meaning failure without reading keyword matches', async () => {
+  const meaning = meaningFake(new Map());
+  const meaningIndex = { serving: null, indexed: 0, total: ROOM.length, unembedded: ROOM.length };
+  const message = 'Meaning search could not encode the query';
+  vi.spyOn(meaning, 'rank').mockResolvedValue({
+    result: fail({ kind: 'failed', message }), status: meaningIndex,
+  });
+  const s = setupIn(ROOM, [docs()], Infinity, NO_HELP, meaning);
+  expect(await s.ai.rankDocuments!('d1', 'turbine warranty')).toEqual(
+    fail({ kind: 'failed', message, meaningIndex }),
+  );
+  const answer = resultValue(await s.ai.answer(ask('Hello')));
+  expect(s.reads).toHaveLength(0);
+  expect(s.turns[1].prompt).toContain(message);
+  expect(answer.research?.steps[0].result).toContain(message);
+});
+
+it('leaves a blank catalog query empty and refuses a blank chat search before ranking', async () => {
+  const meaning = meaningFake(new Map([[ROOM[0].docId, 1]]));
+  const rank = vi.spyOn(meaning, 'rank');
+  const s = setupIn(ROOM, [{ ...docs(), query: '  ' }], Infinity, NO_HELP, meaning);
+  expect(resultValue(await s.ai.rankDocuments!('d1', '  '))).toEqual({
+    items: [], meaningIndex: { serving: null, indexed: 0, total: 0, unembedded: 0 },
+  });
+  expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+  expect(s.turns[1].prompt).toContain('search without a query');
+  expect(rank).not.toHaveBeenCalled();
+});
+
+
+it('keeps draft families and secondary presentation within the scored segment', async () => {
+  const clean = [
+    doc(101, 'Credit Agreement (draft 1).pdf'),
+    doc(102, 'Credit Agreement (draft 2).pdf'),
+    doc(103, 'Credit Agreement (draft 3).pdf'),
+  ];
+  const blacklines = [
+    doc(104, 'Guarantee blackline.pdf'), doc(105, 'Lease blackline.pdf'), doc(106, 'Side letter blackline.pdf'),
+  ];
+  const ties = [doc(109, 'A side memo.pdf'), doc(108, 'A side memo.pdf')];
+  const ordinary = doc(107, 'Credit Summary.pdf');
+  const room = [...ROOM, ...clean, ...blacklines, ...ties, ordinary];
+  const scores = new Map([
+    ...blacklines.map(({ docId }, index) => [docId, 1 - index * 0.1] as const),
+    [clean[0].docId, 0.5], [ordinary.docId, 0.4], [clean[2].docId, 0.3],
+  ]);
+  const meaning = meaningFake(scores);
+  const rank = vi.spyOn(meaning, 'rank');
+  const s = setupIn(room, [], Infinity, NO_HELP, meaning);
+  const result = resultValue(await s.ai.rankDocuments!('d1', 'A side memo'));
+  const ids = result.items.map(({ docId }) => docId);
+  expect(ids.slice(0, 8)).toEqual([
+    blacklines[0].docId, blacklines[1].docId, clean[0].docId, clean[2].docId, ordinary.docId,
+    blacklines[2].docId, ties[1].docId, ties[0].docId,
+  ]);
+  expect(rank.mock.calls[0][2]).toHaveLength(result.items.length);
+  expect(ids.indexOf(clean[1].docId)).toBe(8);
 });

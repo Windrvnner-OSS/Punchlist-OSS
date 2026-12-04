@@ -85,6 +85,9 @@ it('shares one full PDF extraction and keeps the final page and conversion annot
   expect(standIn.calls).toEqual(['Board minutes.doc']);
   expect(fixture.windows()).toEqual(expect.arrayContaining(['Credit facility, page 145', 'Conversion annotation']));
   expect(await fixture.meaning.needs(dealId, idOf(original))).toBe(false);
+  expect(val(await fixture.backend.ai.rankDocuments!(dealId, 'Credit')).meaningIndex).toEqual({
+    serving: 'small', indexed: 2, total: 2, unembedded: 0,
+  });
 });
 
 it('saves words after inference failure', async () => {
@@ -102,10 +105,11 @@ it('bypasses the injected meaning index when disabled by control', async () => {
   searchControl.enabled = false;
   try {
     const fixture = setup();
-    const access = ['needs', 'put', 'cover', 'endIngestion', 'close'] as const;
+    const access = ['needs', 'put', 'cover', 'rank', 'endIngestion', 'close'] as const;
     const calls = access.map((name) => vi.spyOn(fixture.meaning, name));
     put(fixture.room, 'Credit.pdf', pdf('Credit facility'));
     await fixture.index();
+    expect(val(await fixture.backend.ai.rankDocuments!(dealId, 'credit')).meaningIndex).toBeNull();
     await fixture.backend.close();
     expect(fixture.docs.records(dealId)[0]?.words).toContain('credit');
     for (const call of calls) expect(call).not.toHaveBeenCalled();

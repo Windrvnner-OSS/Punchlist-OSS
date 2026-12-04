@@ -145,7 +145,7 @@ export function composeBackend(o: BackendOptions): Backend {
     onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : track(ai.firstPass(dealId))),
   });
   ai = nodeAi({
-    service: o.service, linksNow,
+    service: o.service, linksNow, meaning,
     docs: {
       records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
       wanted: docs.wanted, away: docs.away, shut: docs.shut,

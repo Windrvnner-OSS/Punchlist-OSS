@@ -1,0 +1,45 @@
+import type { MeaningIndexStatus } from '../domain/meaningSearch';
+import { fail, ok, type Result } from '../domain/result';
+import type { DocRecord } from './documents';
+import type { MeaningSearch } from './meaningSearch';
+
+export interface DocumentRanking {
+  records: DocRecord[];
+  meaningIndex: MeaningIndexStatus;
+}
+
+type Order = {
+  pathOf: (record: DocRecord) => string;
+  present: (scored: DocRecord[]) => DocRecord[];
+};
+
+const compare = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
+
+export function emptyMeaningRanking(): DocumentRanking {
+  return { records: [], meaningIndex: { serving: null, indexed: 0, total: 0, unembedded: 0 } };
+}
+
+/** Apply draft and secondary presentation only to the cosine-scored segment (#1823). */
+export async function rankMeaning(
+  meaning: MeaningSearch, dealId: string, query: string, eligible: DocRecord[], order: Order,
+): Promise<Result<DocumentRanking>> {
+  if (!eligible.length) return ok(emptyMeaningRanking());
+  const { result, status } = await meaning.rank(dealId, query, eligible.map(({ docId }) => docId));
+  if (!result.ok) {
+    return result.error.kind === 'failed' ? fail({ ...result.error, meaningIndex: status }) : result;
+  }
+
+  const scored: { record: DocRecord; score: number }[] = [];
+  const tail: DocRecord[] = [];
+  for (const record of eligible) {
+    const score = result.value.get(record.docId);
+    if (score === undefined) tail.push(record);
+    else scored.push({ record, score });
+  }
+  const byPath = (left: DocRecord, right: DocRecord) =>
+    compare(order.pathOf(left), order.pathOf(right)) || compare(left.docId, right.docId);
+  scored.sort((left, right) => right.score - left.score || byPath(left.record, right.record));
+  tail.sort(byPath);
+  const records = [...order.present(scored.map(({ record }) => record)), ...tail];
+  return ok({ records, meaningIndex: status });
+}

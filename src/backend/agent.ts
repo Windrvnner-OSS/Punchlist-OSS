@@ -1,11 +1,9 @@
 /**
  * The chat agent (decisions page, Conversations). A conversation's answer is worked out in turns by the
  * model the person chose (the main session), which has four tools:
- *   - search: what (documents, findings, Q&A or all), a query and a page. Every kind is ranked by the same keyword
- *     scoring and comes a page at a time. A document page is the next `width` documents of the keyword ranking
- *     (folder paths and file names included), which a search helper on the fast model reads on the model service,
- *     returning passages with document and page. Findings and Q&A are records the app holds, `searchPage` a page,
- *     each whole, with no model call (agentSearch.ts).
+ *   - search: what (documents, findings, Q&A or all), a query and a page. A document page is the next batch of
+ *     the ranking, which a helper on the fast model reads and returns passages from. Findings and Q&A use
+ *     keyword scoring and return up to `searchPage` records a page, each whole, with no model call (agentSearch.ts).
  *   - read: documents named by id or path, at most eight in one call, attached to the main session's next turn.
  *   - folder: a folder named as the person says it, and what to look for. The documents in it are put in the
  *     order to read them (ai.ts: by keyword score and then by path, with each family kept together), and the

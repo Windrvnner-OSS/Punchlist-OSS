@@ -317,6 +317,11 @@ describe('the page a search asks for', () => {
     expect(pageNumber(3)).toBe(3);
     for (const v of [undefined, 0, -1, 1.5, 'two', null]) expect(pageNumber(v)).toBe(1);
   });
+  it('directs exact document lookups to read in both tool modes', () => {
+    const search = toolSpecs(8).find((tool) => tool.name === 'search');
+    expect(search?.description).toContain('Use read for a known document id or path');
+    expect(inlineTools(8)).toContain('Use read for a known document id or path');
+  });
   it('is offered by the tool in both forms', () => {
     const search = toolSpecs(8).find((x) => x.name === 'search');
     expect(search).toBeTruthy();

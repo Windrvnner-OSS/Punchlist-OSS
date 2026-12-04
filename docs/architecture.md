@@ -114,9 +114,13 @@ updates to the next animation frame (#359).
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
   each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
-  query. It pages the keyword ranking before chat batching by `control.limits.searchPage` and returns the document
-  id, name, folder, and one-based rank across all pages. Until a deal is indexed, search returns matches from
-  document names, paths, summaries, and keywords. An empty page can miss matches in document text.
+  query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
+  id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
+  inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and
+  `unembedded` counts documents without vectors for the serving model. Keyword ranking returns null status.
+  A failed meaning read carries its error and available status through the bridge and catalog. The catalog and
+  chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
+  and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
   that need review. Drafts behind closed folders retain their membership, name, and path in the catalog.
   `LinkDocuments`, `UnlinkDocuments`, and `SetCurrentDraft` each write one transaction through the private
@@ -453,7 +457,29 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
-- **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
+- **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
+  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
+  declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
+  remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's
+  last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a
+  finding's own documents among them); from the first turn the model chooses whether to search and what to search for,
+  and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Search comes a page at a time.
+  Findings, Q&A and document search with meaning off use keyword scoring. A document page is the next batch of the
+  ranking, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a
+  helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come
+  `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept
+  conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each.
+  What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
+  holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
+  any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
+  Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add
+  unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
+  the answer, and runs only when the person presses its button. The composer's slash commands are in
+  `src/app/slashCommands.ts`.
+  With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
+  research step and both model-facing texts report full-query ranked and unranked counts before paging. The
+  page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
+  reports a read error. The backend takes the meaning index through an optional composition dependency.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays

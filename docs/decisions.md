@@ -308,7 +308,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D). An answer with no steps shows no research label (#1498).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
-- The chat's search gives its results a page at a time, ranked by one keyword scoring (BM25): documents `limits.docsPerCall` a page from the ranking, findings and Q&A `limits.searchPage` a page, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted, each record whole and each Q&A row in full. The model asks for any page (#1102, #1091).
+- Chat search pages the document ranking in batches of `limits.docsPerCall` and uses BM25 when meaning is off.
+  Findings and Q&A use BM25 and return up to `limits.searchPage` records per page, each whole. Their pages shrink
+  when needed to fit within half of the kept conversation before compaction. The model can ask for any page
+  (#1102, #1091, #1823).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
@@ -358,6 +361,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   again by every later run and every 5-minute check of the folders (#427).
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
+- Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
+- Meaning search scores each eligible document by exact best-passage cosine, the maximum across all passage and
+  query slices (#1823).
+- Catalog and chat share the per-deal order. The cosine segment sorts by descending score, room path, and id,
+  then applies secondary-document and draft-family order. The unembedded tail includes zero-text reads and sorts by
+  room path and id. Chat interleaves deals within each segment, with every scored row before the tail (#1823).
+- Index status names the serving model and counts complete frames for the requested model over the full eligible
+  inventory. It counts documents without vectors for the serving model before paging. A failed meaning rank returns
+  its error with available status (#1823).
 - Scheduled indexing retries missing meaning frames even when listings are unchanged, including attached files.
   The serving model stays active until a complete listing and complete frames cover the reconciled inventory (#1823).
 - A deal whose word index file of the current version is missing has its folders read again at the next check, once
