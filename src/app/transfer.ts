@@ -268,7 +268,7 @@ export interface ImportChange {
 }
 export interface ImportPreviewRow {
   line: number;
-  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion';
+  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion' | 'waiting-on-conflict';
   n: number;
   changes: ImportChange[];
   suggestion?: Suggestion;
@@ -281,6 +281,8 @@ export interface ImportPreview {
   updated: number;
   /** deleted questions a row matches, brought back */
   restored: number;
+  /** rows whose question has two versions: left as it is until a person chooses one (#1739) */
+  waiting?: number;
   changes: ImportChange[];
   /** the changes to a question's retained log cells ("Other log cells"), apart from `changes` (#1779) */
   cellChanges?: ImportChange[];
@@ -313,13 +315,15 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
     const line = lineOf(row, index);
     const id = plan.rowIds.get(index)!;
     const was = live.get(id);
+    if (plan.waiting.has(index)) return { line, outcome: 'waiting-on-conflict', n: was!.n, changes: [] };
     return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
   });
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
   const cellChanges = retainedCellChanges(state, live, writes);
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
-    restored: count('restored'), changes: importFieldChanges(rows),
+    restored: count('restored'), ...(plan.waiting.size ? { waiting: plan.waiting.size } : {}),
+    changes: importFieldChanges(rows),
     ...(cellChanges.length ? { cellChanges } : {}), suggestions: [...suggestions.values()],
   };
 }

@@ -19,6 +19,7 @@ import { numbering } from './questions';
 import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
 import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
@@ -102,10 +103,20 @@ const revertOf = (
 
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
+/**
+ * A question in two versions cannot be edited until a person chooses one, so an import leaves it as it is and the
+ * preview lists its row as waiting on the conflict. The rest of the file is imported (#1739).
+ */
+function waitsOnConflict(state: State, id: string): boolean {
+  return !!conflictFor(state, id);
+}
+
 export interface ImportPlan extends Plan {
   /** Preview metadata lives only on the in-memory plan (#1771). */
   rowIds: Map<number, string>;
   matches: Map<number, string>;
+  /** The rows whose question is waiting on a conflict, by row index (#1739) */
+  waiting: Set<number>;
 }
 
 /**
@@ -168,9 +179,15 @@ export const ImportQuestions = define({
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
     const rowIds = new Map<number, string>();
+    const waiting = new Set<number>();
     for (const [idx, row] of input.rows.entries()) {
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
       const id = matchOf.get(idx); let existing = id ? work.get(id) : undefined;
+      if (id && existing && waitsOnConflict(state, id)) {               // #1739: its content stays as it is until chosen
+        rowIds.set(idx, id);
+        waiting.add(idx);
+        continue;
+      }
       if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
         const was = gone.get(id)!;
         const n = numbers.has(was.n) ? ++maxN : was.n;
@@ -252,7 +269,7 @@ export const ImportQuestions = define({
     for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
-    const preview = { rowIds, matches: matchOf };
+    const preview = { rowIds, matches: matchOf, waiting };
     if (!upserts.length) {
       return ok({ ...preview, upserts, audit: [], message: 'Nothing in the file differs from the log' });
     }

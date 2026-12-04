@@ -80,7 +80,7 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
 function pagedPreview(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
-  const { rows, changes, suggestions, created, updated, restored, skippedRows: _kept, ...rest } = preview;
+  const { rows, changes, suggestions, created, updated, restored, waiting, skippedRows: _kept, ...rest } = preview;
   const { cellChanges = [], ...file } = rest;
   const { preparedRows, skipped, badDates, unknownValues, unread = [] } = file;
   // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
@@ -92,7 +92,7 @@ function pagedPreview(
   const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread };
   const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues } : file;
   return {
-    ...fields, created, updated, restored, list,
+    ...fields, created, updated, restored, ...(waiting ? { waiting } : {}), list,
     ...paged<(typeof lists)[keyof typeof lists][number]>(lists[list], page),
   };
 }

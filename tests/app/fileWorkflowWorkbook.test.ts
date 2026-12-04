@@ -99,7 +99,8 @@ it('submits the current workbook form once and refuses an older mapping', async 
     expect((await send({ kind: 'heading', text: '2', source: form.current.view.headingSource })).ok).toBe(true);
     expect(form.current.view.plan).toMatchObject({
       total: QUESTIONS + 1, unread: `Row ${QUESTIONS + 2} Status: Pending lender review`,
-      preview: { created: 1 },
+      // #1739: Every row whose question has two versions waits on its conflict and the rest is imported.
+      preview: { created: 1, waiting: before.filter(({ conflict }) => conflict).length },
     });
     await checkHostedImportRoutes(fixture, added);
     const stale = { kind: 'submit', version: form.current.version };
@@ -152,16 +153,22 @@ async function loadPickedWorkbook(
   expect(form.current.view.table?.sheet).toBe(SHEET);
 }
 
-async function checkHostedImportRoutes({ store, dealId, dispatch, snapshot, before }: WorkbookFixture, text: string) {
+async function checkHostedImportRoutes({ store, dealId, snapshot, before }: WorkbookFixture, text: string) {
   const { rows } = prepareImport([[text]], suggestMapping(['Question']));
   const input = { dealId, rows };
-  await expect(dispatch({ name: 'PreviewQaImport', input }))
-    .resolves.toMatchObject({ ok: true, value: { kind: 'action', data: { created: 1 } } });
-  const pending = resultValue(await dispatch({ name: 'ApplyQaImport', input }));
-  if (pending.kind !== 'confirmation') throw new Error('Expected import approval');
-  await expect(windowCatalog(store).confirm(pending.receipt, { kind: 'cancel' }))
-    .resolves.toEqual({ ok: true, value: { kind: 'canceled' } });
-  expect(await snapshot()).toEqual(before);
+  // #1739: The window session refuses the hosted import actions; a hosted session owns the preview and the receipt.
+  const hosted = createCatalogSession(store, { kind: 'desktop' });
+  try {
+    await expect(hosted.dispatch({ name: 'PreviewQaImport', input }))
+      .resolves.toMatchObject({ ok: true, value: { kind: 'action', data: { created: 1 } } });
+    const pending = resultValue(await hosted.dispatch({ name: 'ApplyQaImport', input }));
+    if (pending.kind !== 'confirmation') throw new Error('Expected import approval');
+    await expect(hosted.confirm(pending.receipt, { kind: 'cancel' }))
+      .resolves.toEqual({ ok: true, value: { kind: 'canceled' } });
+    expect(await snapshot()).toEqual(before);
+  } finally {
+    hosted.dispose();
+  }
 }
 
 async function checkOutsideRefusal(store: WorkbookFixture['store'], dealId: string, id: string) {
