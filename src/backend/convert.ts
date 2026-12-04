@@ -533,7 +533,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
     const header = note.split('\n', 1)[0];
     const [, had, count] = header.split(' ');
     const comments = Number(count);
-    const commentText = note.slice(header.length + 1);
+    const commentText = note.slice(header.length + 1).replace(/\r\n?/g, '\n');
     return {
       ...(had === undefined ? {} : { had: Number(had) }),
       ...(comments ? { comments, ...(commentText ? { commentText } : {}) } : {}),
