@@ -6,7 +6,6 @@ import { entryId } from '../../src/app/commands/keptVersions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Finding, Operation, Question, Tombstone } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import type { Repository, Transaction } from '../../src/ports';
 import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
