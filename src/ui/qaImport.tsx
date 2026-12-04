@@ -9,13 +9,14 @@ import { FileInput, PickFileRow } from './fileDrop';
 import { previewImport, type ImportLocation, type ImportTable } from '../app/transfer';
 import type { ImportField } from '../domain/importExport';
 import {
-  clearQaImport, keepQaImport, keptQaImport, loadQaImport, prepareQaImport, qaImportMakesLog,
-  replaceQaImport, submitQaImport, summarizeQaImport, type ImportMode, type QaChoices,
+  clearQaImport, keepQaImport, loadQaImport, prepareQaImport, qaImportForm, qaImportMakesLog,
+  qaSubmissionIdentity, replaceQaImport, summarizeQaImport, type QaChoices,
 } from '../app/qaImport';
 import { QaImportLayout, type QaImportLayoutView } from '../app/qaImportLayout';
 import { importKey } from '../app/keptImports';
 import { useKeptImportsReady, useFreshOnCrash } from './keptImports';
 import { QaImportForm } from './qaImportForm';
+import { submitWindowQaImport } from '../app/windowCatalog';
 import type { Store } from '../app/store';
 
 /** What the dialog is doing while the person waits */
@@ -62,7 +63,8 @@ function QaImportDialog({ dealId, fresh }: { dealId: string; fresh: boolean }) {
 /** The file as read and every choice made for it, starting from what was kept on this PC unless it starts fresh */
 function useQaImportState(store: Store, dealId: string, fresh: boolean) {
   const key = importKey.qa(dealId);
-  const [kept] = useState(() => (fresh ? null : keptQaImport(key)));
+  const [kept] = useState(() => (fresh ? null : qaImportForm(store, dealId)));
+  const submission = useRef(qaSubmissionIdentity(key));
   const choices = kept?.choices;
   const [layout, setLayout] = useState<QaImportLayoutView>();
   const [reader] = useState(() => new QaImportLayout(
@@ -73,7 +75,6 @@ function useQaImportState(store: Store, dealId: string, fresh: boolean) {
   useEffect(() => () => reader.cancel(), [reader]);
   // where the file is, which the desktop app knows: the deal's log is that file
   const [path, setPath] = useState<string | null>(choices?.path ?? null);
-  const [mode, setMode] = useState<ImportMode>(choices?.mode ?? 'merge');
   const [answered, setAnswered] = useState(!!choices?.answered);
   // the file becomes the deal's log only if this stays checked; the app sets it until the person does (touched)
   const [makeLog, setMakeLog] = useState(!!choices?.makeLog);
@@ -89,7 +90,7 @@ function useQaImportState(store: Store, dealId: string, fresh: boolean) {
   // another choice, the dialog closed) and changes nothing. The layout numbers its own sheet reads and proposals.
   const token = useRef(0);
   return {
-    key, table, mapping, reader, accepted, path, setPath, mode, setMode, answered, setAnswered,
+    key, submission, table, mapping, reader, accepted, path, setPath, answered, setAnswered,
     makeLog, setMakeLog, touched, busy: layoutBusy(reading, asking) || busy, setBusy, wantedSheet,
     error: error || readError, setError, restart, setRestart, fileRef, token, unapplied, warning,
   };
@@ -105,13 +106,13 @@ function layoutBusy(reading: boolean, asking: boolean): Busy {
 /** What the import will do with the file as mapped: its rows, and what they add to and change in the deal */
 function useImportPlan(store: Store, dealId: string, qa: QaImportState) {
   const state = useAppState();
-  const { table, mapping, mode, answered, accepted } = qa;
+  const { table, mapping, answered, accepted } = qa;
   const file = useMemo(() => (table && mapping ? prepareQaImport(table, mapping) : null), [table, mapping]);
   const prepared = file?.prepared ?? null;
   // The same plan the command would run, without committing it.
   const dry = useMemo(
-    () => (prepared?.rows.length ? previewImport(store, dealId, mode, prepared.rows, answered, accepted) : null),
-    [prepared, mode, answered, accepted, state.questions, state.tombstones],
+    () => (prepared?.rows.length ? previewImport(store, dealId, prepared.rows, answered, accepted) : null),
+    [prepared, answered, accepted, state.questions, state.tombstones],
   );
   return {
     ...summarizeQaImport(qa.key, prepared, dry),
@@ -127,13 +128,18 @@ export type ImportPlan = ReturnType<typeof useImportPlan>;
  * over", which asks first, or the import itself lets it go.
  */
 function useKeepAsItChanges(qa: QaImportState) {
-  const { key, table, mapping, path, mode, answered, makeLog, touched, accepted } = qa;
-  // Hand choices to the app before the next frame.
+  const { key, table, mapping, path, answered, makeLog, touched, accepted } = qa;
+  // #1739: Opening an unchanged form is display work, including after Retry.
+  const opened = useRef(false);
   useLayoutEffect(() => {
-    if (table && mapping) {
-      keepQaImport(key, table, { mapping, path, mode, answered, makeLog, touched: touched.current, accepted });
+    if (!opened.current) {
+      opened.current = true;
+      return;
     }
-  }, [table, mapping, path, mode, answered, makeLog, accepted]);
+    if (table && mapping) {
+      keepQaImport(key, table, { mapping, path, answered, makeLog, touched: touched.current, accepted });
+    }
+  }, [table, mapping, path, answered, makeLog, accepted]);
 }
 
 /** What the person can do in the dialog: read a file, ask the model, read the file again, import, start over, close */
@@ -159,9 +165,9 @@ function useQaImportActions(store: Store, dealId: string, qa: QaImportState, pla
       setError(cleared.error.message);
       return;
     }
+    qa.submission.current = undefined;
     reader.replace(null);
     qa.setPath(null);
-    qa.setMode('merge');
     qa.setAnswered(false);
     qa.setMakeLog(false);
     qa.touched.current = false;
@@ -207,6 +213,7 @@ function fileReading(store: Store, dealId: string, qa: QaImportState) {
       setError(replaced.error.message);
       return;
     }
+    qa.submission.current = undefined;
     const { table, path, askForLayout } = read.value;
     reader.replace(table);
     qa.setPath(path);
@@ -234,15 +241,19 @@ function fileReading(store: Store, dealId: string, qa: QaImportState) {
 
 /** Display the app's submission outcome and restore the original controls when requested. */
 async function runImport(store: Store, dealId: string, qa: QaImportState, plan: ImportPlan) {
-  const { table, mapping, path, mode, answered, makeLog, touched } = qa;
+  const { table, mapping, path, answered, makeLog, touched } = qa;
   const { reading, warning } = qa.reader.view;
   if (qa.busy || reading || warning || !table || !mapping || !plan.total || plan.dryError) return;
   qa.setBusy('importing');
   qa.setError('');
   qa.setRestart(false);
-  const choices = { mapping, path, mode, answered, makeLog, touched: touched.current, accepted: qa.accepted };
+  const choices = { mapping, path, answered, makeLog, touched: touched.current, accepted: qa.accepted };
   try {
-    const result = await submitQaImport(store, dealId, { table, choices }, plan.prepared?.rows ?? []);
+    const submission = qa.submission.current;
+    const result = await submitWindowQaImport(
+      store, dealId, { table, choices }, plan.prepared?.rows ?? [], submission,
+    );
+    if (!submission) qa.submission.current = qaSubmissionIdentity(qa.key);
     if (result.ok) store.ui({ dialog: null });
     else {
       if (result.restore) restoreChoices(qa, result.restore.table, result.restore.choices);
@@ -256,7 +267,6 @@ async function runImport(store: Store, dealId: string, qa: QaImportState, plan: 
 function restoreChoices(qa: QaImportState, table: ImportTable, choices: QaChoices) {
   qa.reader.replace(table, choices.mapping, choices.accepted);
   qa.setPath(choices.path);
-  qa.setMode(choices.mode);
   qa.setAnswered(choices.answered);
   qa.setMakeLog(choices.makeLog);
   qa.touched.current = choices.touched;

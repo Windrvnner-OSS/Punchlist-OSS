@@ -144,6 +144,8 @@ export const RevertIssuesList = define({
   },
 });
 
+export const ISSUES_LIST_CHANGED = 'This issues list changed. Review it again before removing it.';
+
 /**
  * Remove an issues list from a deal, long after its notice has gone. Each finding the list made that
  * nobody has touched since (still at its first version, open, with no question linked) goes to Deleted, from where it can
@@ -168,7 +170,7 @@ export const RemoveIssuesList = define({
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const parts = removable(state, d.id, input.doc);
     if (staleApproval(state, ctx.opId, input, parts)) {
-      return fail(rejected('This issues list changed. Review it again before removing it.'));
+      return fail(rejected(ISSUES_LIST_CHANGED));
     }
     if (!parts.made.length && !parts.joined.length) return fail(rejected('Nothing of this list is left to remove'));
     const upserts: Upsert[] = []; const removes = []; const audit: AuditDraft[] = [];

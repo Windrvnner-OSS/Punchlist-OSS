@@ -9,6 +9,7 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { reassess } from '../../src/app/findings';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -39,16 +40,25 @@ describe('Update from documents fails after its retries', () => {
     const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
     const csv = ['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1} on item ${i * 7919 % 10007}?"`)].join('\n');
     const table = readCsv(new TextEncoder().encode(csv)); if (!table.ok) throw new Error('csv');
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: prepareImport(table.value.rows, suggestMapping(table.value.columns)).rows }, { quiet: true })).ok).toBe(true);
+    const { rows } = prepareImport(table.value.rows, suggestMapping(table.value.columns));
+    expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
     await store.dispatch(CreateFinding, { dealId, title: 'Liability cap', workstream: 'Legal', body: ['The cap is not stated.'], origin: 'chat' }, { quiet: true });
     const findingId = Object.values(store.get().findings)[0].id; const f = () => store.get().findings[findingId];
 
-    await reassess(store, dealId, findingId); await new Promise((r) => setTimeout(r, 0));
+    await reassess(store, dealId, findingId);
     const notice = store.get().ui.toasts.at(-1)!;
-    expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.'); expect(notice.action?.label).toBe('Retry');
+    expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.');
+    expect(notice.action).toMatchObject({ label: 'Retry', intentId: expect.any(String) });
+    expect(notice.action).not.toHaveProperty('run');
     expect(f().body).toEqual(['The cap is not stated.']);                         // nothing was changed by the failure
 
-    notice.action!.run!(); for (let i = 0; i < 20 && JSON.stringify(f().body) !== JSON.stringify(NEW.body); i++) await new Promise((r) => setTimeout(r, 5));
-    expect(calls).toBe(2); expect(f().body).toEqual(NEW.body);
+    const result = await windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: notice.action?.intentId },
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(calls).toBe(2);
+    expect(f().body).toEqual(NEW.body);
+    store.closing();
+    await repo.close();
   });
 });

@@ -42,7 +42,7 @@ class ImportKeeper {
       this.connection = 'ready';
       void this.flush();
     }
-    this.touched.clear();
+    if (this.connection !== 'unavailable') this.touched.clear();
   }
 
   private partsOf(key: string): KeptImportPart[] {
@@ -62,13 +62,16 @@ class ImportKeeper {
   /** Construct a batch only when its predecessor's result is known. */
   flush(retry = false): boolean | Promise<boolean> {
     if (this.writing) return this.writing.then(() => this.flush(retry));
-    if (this.connection !== 'ready') return !this.touched.size;
+    const recover = this.connection === 'unavailable' && retry;
+    if (this.connection !== 'ready' && !recover) return !this.touched.size;
     if (!this.queue.length && !this.owed.size && !(retry && this.whole.size)) return true;
     const changes = this.takeBatch(retry);
     const checkpoints = this.checkpoints.splice(0);
     const written = this.port!.write(changes);
     const complete = (saved: boolean) => {
-      if (!saved) this.markRefused(changes);
+      if (!saved && recover) this.queue.unshift(...changes);
+      if (!saved && !recover) this.markRefused(changes);
+      if (saved && recover && !this.queue.length) this.touched.clear();
       for (const checkpoint of checkpoints) checkpoint(saved);
       return saved;
     };
@@ -104,7 +107,8 @@ class ImportKeeper {
   }
 
   private later(change: KeptImportChange) {
-    if (this.connection === 'opening') this.touched.add(change.key);
+    // #1739: A checkpoint cannot acknowledge choices made after a retained read failed.
+    if (this.connection === 'opening' || this.connection === 'unavailable') this.touched.add(change.key);
     else if (this.connection !== 'ready') return;
     if (!this.queue.length) queueMicrotask(() => { void this.flush(); });
     if (this.whole.delete(change.key) && !('drop' in change)) {
@@ -190,6 +194,7 @@ export const importKey = {
 } as const;
 
 interface SubmissionActions<Submission> {
+  admit?: () => Result<never> | undefined;
   importRows: (submission: Submission) => Promise<Result<unknown>>;
   keepLog: (submission: Submission) => Promise<Result<unknown>>;
   release: (correlation: string) => Promise<Result<boolean>>;
@@ -211,6 +216,9 @@ export async function finishKeptSubmission<Submission extends { key: string; don
   if (!log.ok) {
     return fail({ ...log.error, message: `Imported, but the Q&A log could not be kept: ${log.error.message}` });
   }
+  // #1739: Completion cannot replace or clear a submission that has since been retired.
+  const completionRefused = actions.admit?.();
+  if (completionRefused) return completionRefused;
   if (!(await saveImport(key, { submission: { ...submission, done: true } }))) {
     const message = 'Imported, but completion could not be kept on this PC. Retry to finish.';
     return fail({ kind: 'storageFull', message });
@@ -220,6 +228,8 @@ export async function finishKeptSubmission<Submission extends { key: string; don
   if (!released.value) {
     return fail({ kind: 'rejected', message: 'Imported, but completion could not be recorded. Retry to finish.' });
   }
+  const removalRefused = actions.admit?.();
+  if (removalRefused) return removalRefused;
   dropImport(key);
   return ok(undefined);
 }

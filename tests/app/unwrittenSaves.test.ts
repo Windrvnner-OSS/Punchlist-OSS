@@ -1,6 +1,7 @@
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
 import { describe, it, expect } from 'vitest';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, Mem, ELSEWHERE, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -38,7 +39,9 @@ async function deal(store: Store, size = N) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
   const csv = ['No.,Question,Response', ...Array.from({ length: size }, (_, k) => `${k + 1},"Question ${k + 1}: please confirm item ${k + 1}.",`)].join('\n');
   const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv');
-  const r = await store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows: prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows }, { quiet: true }); expect(r.ok).toBe(true);
+  const { rows } = prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns));
+  const r = await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true });
+  expect(r.ok).toBe(true);
   return id;
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
@@ -80,7 +83,12 @@ describe('a save the Punchlist folder could not take', () => {
     const back = away(kv);
     await store.dispatch(CreateQuestion, { dealId, text: 'Added while away' });
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!; expect(said.action?.label).toBe('Retry');
-    back(); said.action!.run!(); said.action!.run!(); await new Promise((r) => setTimeout(r, 50));
+    back();
+    const window = windowCatalog(store);
+    const request = { name: 'RunNotice' as const, input: { intentId: said.action?.intentId } };
+    const retry = window.dispatch(request);
+    await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false });
+    await expect(retry).resolves.toMatchObject({ ok: true });
     expect(dealQuestions(store.get(), dealId).filter((x) => x.text === 'Added while away')).toHaveLength(1);
     expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);
     expect((await restart(kv, dealId)).interruptedOps().filter((o) => o.state === 'interrupted')).toEqual([]);

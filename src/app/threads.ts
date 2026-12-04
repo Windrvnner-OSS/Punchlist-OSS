@@ -7,9 +7,20 @@ import { editLocal } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
+import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { modelThreadSchema } from '../ports/modelThread';
-import { ok } from '../domain/result';
+import { fail, ok } from '../domain/result';
+import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
+import { groupSuggestionPairs, missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
+
+/** Answer text for a response or question, with finding links as words and citation markers removed. */
+export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
+export const answerText = (message: Message) =>
+  withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
+
+/** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
+export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));
 
 /** The exchanges in thread order, including a final question whose answer has yet to appear. */
 export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {
@@ -110,6 +121,29 @@ const Kept = z.object({
   thread: Thread.optional(),
   offer: Offer.optional(),
 });
+const SUGGESTIONS_KEY = 'threadsSuggested';
+const SuggestionFacts = z.array(z.unknown().transform(decodeSuggested)).catch([])
+  .transform((facts) => facts.filter((fact) => fact !== null));
+const KeptSuggestions = z.record(z.string(), SuggestionFacts).catch({});
+
+function localSuggestionPair(pair: SuggestedEntry[]) {
+  // The local store has one write order, with the newest fact at the end.
+  const newestFirst = [...pair].reverse();
+  return suggestionPair(pair[0], (matches) => newestFirst.find(matches));
+}
+
+function existingLocalSuggestion(entries: SuggestedEntry[], fact: SuggestedEntry) {
+  const pair = entries.filter((entry) => sameSuggestionPair(entry, fact));
+  if (pair.length) return localSuggestionPair(pair);
+}
+
+function readLocalSuggestions(local: LocalStore) {
+  const facts = KeptSuggestions.parse(local.read(SUGGESTIONS_KEY));
+  return Object.fromEntries(Object.entries(facts).map(([key, entries]) => {
+    return [key, groupSuggestionPairs(entries, (entry) => entry).map(localSuggestionPair)];
+  }));
+}
+
 /**
  * Conversations kept in the window's local store, for a Store given no ConversationStore (the browser demo). A save adds
  * messages to a conversation by id and never writes the whole set back, so two windows asking in one conversation each
@@ -138,6 +172,30 @@ export function localConversations(local: LocalStore): ConversationStore {
       });
       return saved.ok ? ok(undefined) : saved;
     },
-    ...(local.watch ? { watch: (onChange: () => void) => local.watch!((key) => { if (key === 'threads') onChange(); }) } : {}),
+    async loadSuggested() {
+      return ok(readLocalSuggestions(local));
+    },
+    async saveSuggested(key, entry, mode) {
+      const fact = decodeSuggested(entry);
+      if (!fact) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
+      let existing: SuggestedEntry | undefined;
+      const saved = editLocal(local, SUGGESTIONS_KEY, (raw) => {
+        const all = KeptSuggestions.parse(raw);
+        const entries = all[key] ?? [];
+        const current = mode === 'copy' ? existingLocalSuggestion(entries, fact) : undefined;
+        if (current && !missingCopiedFact(current, fact)) {
+          existing = current;
+          return raw;
+        }
+        return { ...all, [key]: [...entries, fact] };
+      });
+      if (existing) return { ...ok(undefined), existing };
+      return saved.ok ? ok(undefined) : saved;
+    },
+    ...(local.watch ? {
+      watch: (onChange: () => void) => local.watch!((key) => {
+        if (key === 'threads' || key === SUGGESTIONS_KEY) onChange();
+      }),
+    } : {}),
   };
 }

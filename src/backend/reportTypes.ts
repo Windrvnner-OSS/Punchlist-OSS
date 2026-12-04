@@ -16,9 +16,11 @@ export interface ReadLine {
   advisor: string;
   /** each issue it raised, with the finding written for it or the one that covers it */
   issues: ReadIssue[];
-  /** an earlier draft whose issues this one was compared with */
-  from?: string;
-  /** findings of that draft's issues this one no longer raises */
+  /** Other drafts whose read results were shown for comparison (#1802). */
+  compared?: string[];
+  /** The current draft used for this comparison, when one was identified. */
+  current?: string;
+  /** Findings of issues that the model says this family's current draft no longer raises. */
   dropped?: string[];
   /** issues the last try gave with no page that opens, so not raised: counted, so none is lost without a trace */
   unplaced?: number;
@@ -100,10 +102,12 @@ export interface SentDoc {
 
 export interface ReportKit {
   dealId: string;
-  /** the documents that may be reports: not a blackline, an earlier draft or a closed folder's */
+  /** The documents that may be reports, excluding blacklines and closed folders. */
   docs: DocRecord[];
-  /** an earlier draft of a document, by the newest draft's id */
+  /** The other drafts of a document, by id. */
   earlier: Map<string, string[]>;
+  /** The shared family clues for the report read. */
+  family?: (docId: string) => { text: string; selected: string | null; handles: string[] } | undefined;
   /** the deal's check log, as written so far */
   lines: () => Promise<ReportLine[]>;
   say: (line: ReportLine) => Promise<void>;

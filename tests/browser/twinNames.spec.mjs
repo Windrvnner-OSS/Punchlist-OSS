@@ -119,7 +119,8 @@ async function removeFromMine(page, dealId, name) {
 async function deleteDeal(page, dealId, name) {
   await goTo(page, dealId);
   await clearNotices(page);
-  await page.evaluate((id) => store.ui({ deleteDeal: { dealId: id, typed: '', error: '' } }), dealId);
+  await page.click('#deal-more');
+  await page.click('#deal-delete');
   await page.waitForSelector('#dd-name');
   const first = await text(page, '.ddtext');
   const typedName = await page.evaluate((id) => store.get().deals[id].name, dealId);

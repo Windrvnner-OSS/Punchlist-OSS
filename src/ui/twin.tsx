@@ -1,7 +1,8 @@
+import { windowCatalog } from '../app/windowCatalog';
 import { useAppState, useStore } from './hooks';
 import { Modal } from './dialogs';
 import { Icon } from './icons';
-import { SetDealMember, isMine } from '../app/commands/members';
+import { isMine } from '../app/commands/members';
 import { dealHash } from '../app/state';
 import { matchingDealKinds, type TwinFound } from '../app/dupes';
 import type { DealKinds } from '../app/state';
@@ -22,8 +23,12 @@ export function TwinConfirm({ found, kinds = {}, back, anyway }: { found: TwinFo
   if (!d) return null;
   const mine = isMine(s, d.id);
   const go = async () => {
-    if (!mine) { const r = await store.dispatch(SetDealMember, { dealId: d.id, on: true }, { idempotencyKey: `add-${d.id}` }); if (!r.ok) return; }
-    store.ui({ newDeal: null }); location.hash = dealHash(store.get().prefs, d.id);
+    if (!mine) {
+      const result = await windowCatalog(store).dispatch({ name: 'SetDealMember', input: { dealId: d.id, on: true } });
+      if (!result.ok || result.value.kind !== 'command') return;
+    }
+    store.ui({ newDeal: null });
+    location.hash = dealHash(store.get().prefs, d.id);
   };
   const goWords = mine ? `Open ${d.name}` : `Add ${d.name} to My Deals`;
   return (

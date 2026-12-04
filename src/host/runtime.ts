@@ -7,6 +7,7 @@ import { realTime, type Time } from '../app/storeTime';
 import { systemClock, ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../adapters/spreadsheet';
 import type { Backend } from '../backend/compose';
+import { readFileAtPath } from '../backend/importFile';
 import { fail, ok, unavailable, type Result } from '../domain/result';
 import { serve, startTrim } from '../desktop/host';
 import type { Services } from '../ports';
@@ -22,7 +23,13 @@ export function hostServices(backend: Backend): StoreServices {
     qaLogs: backend.qaLogs,
     session: backend.session,
     conversations: backend.conversations,
-    fs: { pickFolders: null, pathFor: null, save: async () => unavailable('Native file operations are unavailable.') },
+    fs: {
+      pickFolders: null,
+      pathFor: null,
+      // a spreadsheet path given to a command-line or MCP caller is read here, as the desktop window reads one
+      readPath: readFileAtPath,
+      save: async () => unavailable('Native file operations are unavailable.'),
+    },
     clock: systemClock,
     ids: ulidIds,
   };

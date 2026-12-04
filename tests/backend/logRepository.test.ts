@@ -2216,3 +2216,24 @@ describe('a write that throws keeps its text (#1646)', () => {
     expect(!result.ok && result.error).toEqual({ kind: 'unreachable', message });
   });
 });
+
+it('peekAll returns null for a deal it cannot read and the links just written otherwise', async () => {
+  const { repo, shared } = pc('Writing PC', 'tester');
+  const dealId = 'd_01HZZZZZZZZZZZZZZZZ0000000';
+  const kind = 'familyLink' as const;
+  const writes = Array.from({ length: 2_000 }, (_, index) => {
+    const docId = `doc_${index}`;
+    const id = `fl_${dealId}_${docId}`;
+    return { kind, id, data: { dealId, docId, id }, expectedRev: null };
+  });
+  val(await repo.transaction({ writes, index: { dealId, add: writes.map(({ id }) => ({ kind, id })) } }));
+  expect(repo.peekAll?.(kind, dealId)?.map(({ id }) => id)).toEqual(writes.map(({ id }) => id));
+
+  const read = shared.read.bind(shared);
+  shared.read = (name) => {
+    if (name.includes(dealId)) throw new Error('The deal file is locked');
+    return read(name);
+  };
+  const reader = pc('Reading PC', 'tester', shared).repo;
+  expect(reader.peekAll?.(kind, dealId)).toBeNull();
+});

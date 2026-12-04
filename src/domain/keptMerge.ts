@@ -19,7 +19,7 @@
  */
 import type { SheetEdit } from './sheets';
 import { formKeys, matchQuestions, senderFor, type MatchRow } from './qaMatch';
-import { numberParts } from './logWrite';
+import { numberParts } from './questionNumber';
 
 export type KeptTable = { columns: string[]; cols: number[]; rows: string[][]; lines: number[]; lastRow: number };
 export interface KeptMerge {

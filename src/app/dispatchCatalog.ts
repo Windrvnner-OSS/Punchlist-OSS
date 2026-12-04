@@ -1,4 +1,7 @@
-import type { z } from 'zod';
+import { dispatchPreferences } from './windowPreferences';
+import { keepSuggestionProposal } from './windowSuggestions';
+import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
+import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
 import {
@@ -7,20 +10,35 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
+import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealReads';
 import { loadedDeal } from './actions/loadedDeal';
+import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
+import { prepareHostedQaImport } from './actions/qaImport';
+import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
-import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
+import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
+import { dispatchSetup } from './installCatalog';
 import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
+import {
+  isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
+} from './qaImport';
+import { folderAdmission, staleWindow } from './folderReplacement';
+import { dispatchWindowRecord, windowRecordRequest } from './windowRecordRequests';
+import { dispatchWindowStartup, windowStartupRequest } from './windowStartup';
 import type { Store } from './store';
 
-export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
+export type CatalogRequest = { name: string; input: unknown; submissionId?: string; base?: unknown };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean }
+  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
+  | { kind: 'reloadWindow' }
+  | { kind: 'questionEditor'; actor: string }
+  | { kind: 'qaImportRestore'; form: QaKept; message: string }
+  | QaImportReopened
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -64,27 +82,48 @@ function adaptInput(
 }
 
 export function parseHostedRequest(store: Store, request: CatalogRequest) {
-  const entry = hostedEntry(request.name);
-  const policy = hostedPolicy(request.name);
+  return parseCatalogRequest(store, request, { mode: 'hosted' });
+}
+
+type CatalogMode = { mode: 'hosted' } | { mode: 'inProcess'; context: CallContext };
+
+function parseCatalogRequest(store: Store, request: CatalogRequest, selection: CatalogMode) {
+  const { name } = request;
+  const hosted = selection.mode === 'hosted';
+  const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, selection.context.kind);
+  const entry = hosted ? hostedEntry(name) : CATALOG.find((candidate) => candidate.name === name);
   if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
   // #1739: Folder selection belongs to the separate file intake workflow.
-  const creation = entry.name === 'CreateDeal' ? { input: request.input } : undefined;
-  if (creation && isFolderCreation(creation.input)) {
-    return fail(notFound('Catalog entry not found', request.name));
-  }
-  if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
-    const refused = store.commandAdmission(entry.name);
-    if (refused) return refused;
-  }
+  const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
+  if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
+  const refused = catalogAdmission(store, entry, policy, hosted);
+  if (refused) return refused;
   const input = creation ? creation.input : request.input;
-  const schema = hostedInput(entry);
-  const adapted = adaptInput(store, { ...entry, input: schema }, input, policy.reference, true);
+  const parsed = parseCatalogInput(store, entry, input, policy.reference, hosted);
+  return parsed.ok ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId }) : parsed;
+}
+
+function parseCatalogInput(
+  store: Store, entry: Parameters<typeof hostedInput>[0], input: unknown, slot: ReferenceSlot | undefined,
+  hosted: boolean,
+) {
+  const schema = hosted ? hostedInput(entry) : entry.input;
+  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot, hosted);
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
     return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
   }
-  return ok({ entry, policy, input: structuredClone(parsed.data), submissionId: request.submissionId });
+  return ok(hosted ? structuredClone(parsed.data) : parsed.data);
+}
+
+function catalogAdmission(
+  store: Store, entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { writeAction?: boolean }, hosted: boolean,
+) {
+  if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
+    const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
+    return store.commandAdmission(entry.name, { quiet });
+  }
 }
 
 function isFolderCreation(input: unknown): boolean {
@@ -112,53 +151,186 @@ function prepareChecklistEdit(store: Store, input: ReturnType<typeof EditDeal.in
   return Promise.resolve(ok(undefined));
 }
 
-/** #1739: The context comes from the host. Submission identity travels separately from schema input. */
+/** #1739: Keep existing in-process callers on their original schemas during migration. */
 export async function dispatchCatalog(
   store: Store, request: CatalogRequest, context: CallContext,
 ): Promise<Result<ActionOutcome>> {
-  const { name } = request;
-  const policy = admittedPolicy(name, context.kind);
-  const entry = policy && CATALOG.find((candidate) => candidate.name === name);
-  if (!policy || !entry) return fail(notFound('Catalog entry not found', name));
-  if (entry.kind === 'command' || policy.writeAction) {
-    const refused = store.commandAdmission(name);
-    if (refused) return refused;
+  const session = createCatalogSession(store, context, undefined, 'inProcess');
+  try {
+    return await session.dispatch(request);
+  } finally {
+    session.dispose();
   }
-  const input = adaptInput(store, entry, request.input, policy.reference);
-  if (!input.ok) return input;
-  if (entry.kind === 'action') {
-    const outcome = await entry.run(store, input.value, 'hosted');
-    return outcome.ok ? ok({ kind: 'action', data: outcome.value }) : outcome;
+}
+
+async function dispatchRetainedImport(
+  store: Store, request: CatalogRequest, live: () => boolean,
+): Promise<Result<ActionOutcome>> {
+  const input = retainedQaImportInput.safeParse(request.input);
+  if (!input.success) return actionParseFailure(input.error);
+  const result = await submitRetainedQaImport(store, input.data, live);
+  if (result.ok) return ok({ kind: 'action', data: null });
+  return result.restore ? ok({ kind: 'qaImportRestore', form: result.restore, message: result.error.message }) : result;
+}
+
+const runNoticeInput = z.strictObject({ intentId: z.uuid() });
+const dismissNoticeInput = z.strictObject({ noticeId: z.number().int().positive() });
+
+// #1739: A window can act on its local notices through the same session.
+async function dispatchNotice(
+  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
+  live: () => boolean,
+): Promise<Result<ActionOutcome>> {
+  if (request.name === 'DismissNotice') {
+    const input = dismissNoticeInput.safeParse(request.input);
+    if (!input.success) return actionParseFailure(input.error);
+    const dismissed = store.dismissToast(input.data.noticeId);
+    return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
   }
-  const prepare = recordsLoader(policy.loadRecords);
-  const outcome = await store.dispatch(entry, input.value, { submissionId: request.submissionId }, policy.loadRecords
-    ? (input) => prepare(store, input)
-    : undefined);
-  return outcome.ok ? ok({ kind: 'command', ...outcome.value }) : outcome;
+  const input = runNoticeInput.safeParse(request.input);
+  if (!input.success) return actionParseFailure(input.error);
+  return store.runNotice(input.data.intentId, (opId) => dispatch({ name: 'Retry', input: { opId } }), live);
 }
 
 /** #1739: Both hosted transports keep a catalog session for each peer on its current Store. */
-export function createCatalogSession(store: Store, context: CallContext, signal?: AbortSignal) {
-  const confirmations = confirmationRegistry(signal);
+export function createCatalogSession(
+  store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
+) {
+  const isWindow = context.kind === 'desktop' && context.window;
+  const refusal = () => isWindow ? folderAdmission(store) : undefined;
+  const confirmations = confirmationRegistry(signal, () => !refusal());
+  let disposed = false;
+  const live = () => confirmations.live() && !store.quiescing;
+  const admitted = mode === 'inProcess' ? confirmations.live : live;
+  // #1739: Checkpoint local drafts even after a replacement has retired folder admission.
+  function localExit(request: CatalogRequest) {
+    if (isWindow && !disposed && !signal?.aborted) return dispatchLocalExit(store, request);
+  }
+  const cleanup = new Set<() => void>();
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    confirmations.dispose();
+    for (const stop of cleanup) stop();
+    cleanup.clear();
+    signal?.removeEventListener('abort', dispose);
+  }
+  signal?.addEventListener('abort', dispose, { once: true });
+  // #1739: The owning Store drains an admitted answer even after its window closes.
+  function drainedProposal(request: CatalogRequest) {
+    if (isWindow && mode === 'hosted' && request.name === 'KeepSuggestionProposal') {
+      const envelope = windowActionEnvelope.safeParse(request);
+      if (!envelope.success) return actionParseFailure(envelope.error);
+      return keepSuggestionProposal('window', store, request.input);
+    }
+  }
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
-    if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+    const exit = drainedProposal(request) ?? localExit(request);
+    if (exit) return exit;
+    const refused = refusal();
+    if (refused) return refused;
+    if (!admitted()) return staleWindow();
+    if (mode === 'inProcess') return dispatchInProcess(store, request, context);
+    if (isWindow) {
+      return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
+    }
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, confirmations);
+    return runHostedRequest(store, parsed.value, confirmations, context);
   }
 
   return {
-    describe: () => describeCatalog(context.kind),
-    dispatch, confirm: confirmations.confirm, dispose: confirmations.dispose,
+    describe: () => describeCatalog(context.kind, mode),
+    dispatch, dispose, hasReceipt: confirmations.hasReceipt,
+    confirm: async (receipt: string, answer: unknown) => refusal() ?? confirmations.confirm(receipt, answer),
   };
+}
+
+function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {
+  const parsed = parseCatalogRequest(store, request, { mode: 'inProcess', context });
+  return parsed.ok ? executeHostedRequest(store, parsed.value) : parsed;
+}
+
+type WindowSession = {
+  store: Store;
+  confirmations: ConfirmationRegistry;
+  live: () => boolean;
+  cleanup: Set<() => void>;
+  dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>;
+};
+
+function windowRoute<Schema extends z.ZodType>(
+  names: readonly string[], schema: Schema,
+  run: (session: WindowSession, input: z.output<Schema>) => Promise<Result<ActionOutcome>>,
+  invalid = actionParseFailure,
+) {
+  return {
+    names,
+    dispatch(session: WindowSession, request: CatalogRequest) {
+      const parsed = schema.safeParse(request);
+      return parsed.success ? run(session, parsed.data) : invalid(parsed.error);
+    },
+  };
+}
+
+function entryNames(schema: { options: readonly { shape: { name: { value: string } } }[] }) {
+  return schema.options.map(({ shape }) => shape.name.value);
+}
+
+/**
+ * Built on first use, not at load: the schemas it names come from modules that reach this one through the window
+ * catalog, so building it at load depends on the order those modules are first imported.
+ */
+let builtWindowRoutes: ReturnType<typeof buildWindowRoutes> | undefined;
+const windowRoutes = () => (builtWindowRoutes ??= buildWindowRoutes());
+
+function buildWindowRoutes() {
+  return [
+    windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, (session, input) => {
+      const { store, cleanup, live, dispatch } = session;
+      return dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live, dispatch);
+    }),
+    windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
+      dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
+    windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
+      dispatchWindowDealOperation(store, input, live)),
+    windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
+      dispatchWindowDealRead(store, input, live)),
+  ];
+}
+
+async function dispatchWindowAction(
+  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
+  confirmations: ConfirmationRegistry, live: () => boolean, context: CallContext, cleanup: Set<() => void>,
+): Promise<Result<ActionOutcome>> {
+  const route = windowRoutes().find(({ names }) => names.includes(request.name));
+  if (route) return route.dispatch({ store, confirmations, live, cleanup, dispatch }, request);
+  const envelope = windowActionEnvelope.safeParse(request);
+  if (!envelope.success) return actionParseFailure(envelope.error);
+  const lifecycle = dispatchLifecycle('window', store, request);
+  if (lifecycle) return lifecycle;
+  const setup = dispatchSetup('window', { services: store.services, store, dispatch }, request);
+  if (setup) return setup;
+  const preferences = dispatchPreferences(store, request);
+  if (preferences) return preferences;
+  if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
+    return dispatchNotice(store, request, dispatch, live);
+  }
+  if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
+  if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
+    return fail(notFound('Catalog entry not found', request.name));
+  }
+  const parsed = parseHostedRequest(store, request);
+  return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
 
 function runHostedRequest(
-  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry,
+  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, context: CallContext,
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
+  if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations, context);
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -168,6 +340,20 @@ function runHostedRequest(
   }
   if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
   return executeHostedRequest(store, request);
+}
+
+async function retryOperation(
+  store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry, context: CallContext,
+): Promise<Result<ActionOutcome>> {
+  const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
+    if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+    if (context.kind === 'outside' && !hostedPolicy(operation.command) && !isCorrelatedQaImport(operation)) {
+      return fail(notFound('Catalog entry not found', operation.command));
+    }
+  });
+  if (!result.ok) return result;
+  const { reopened, ...command } = result.value;
+  return ok(reopened ?? { kind: 'command', ...command });
 }
 
 async function guardHostedRequest(
@@ -193,7 +379,9 @@ async function guardHostedRequest(
   if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const { confirms, affected, impact, run } = prepared.value;
   if (!confirms) return run();
-  return confirmations.publish('approve', affected, run, impact);
+  // #1773: Changing accepted matches prepares a fresh receipt for this deal.
+  const replace = entry.name === 'ApplyQaImport' ? `ApplyQaImport:${(input as { dealId: string }).dealId}` : undefined;
+  return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
 async function executeHostedRequest(store: Store, { entry, policy, input, submissionId }: ParsedRequest) {
@@ -222,4 +410,7 @@ const guardedWorkflows = new Map<string, (
   ['RemoveIssuesList', prepareListRemoval],
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
+  ['ApplyQaImport', prepareHostedQaImport],
+  ['CloseSettledQuestions', prepareHostedCloseSettled],
+  ['UndoLastImport', prepareHostedUndoLastImport],
 ]);

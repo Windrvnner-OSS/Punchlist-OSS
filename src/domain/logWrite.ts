@@ -10,6 +10,7 @@ import type { Question } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
 import { prepareImport, IMPORT_FIELDS, sameText, type Mapping, type ImportField } from './importExport';
 import { matchQuestions } from './qaMatch';
+import { numberParts } from './questionNumber';
 
 /** every field the app keeps up to date in the log, where the log has a column for it */
 export const FIELDS: ImportField[] = [
@@ -45,11 +46,6 @@ export interface LogWrite {
   taken: Record<string, Record<string, string>>;
 }
 
-/** a log's question number as it is written ("Q4", "4.", "#004", "A-4"): what comes before the number, the number, and what after */
-export const numberParts = (v: string) => {
-  const m = /^\s*(\D*?)0*(\d+)\s*([.)]?)\s*$/.exec(v);
-  return m ? { pre: m[1], n: +m[2], post: m[3] } : null;
-};
 /**
  * Which row of the log stands for each question, by question id: the row's index in `table.rows`. The import's own
  * lookup (`matchQuestions`, #1080), with each row's number as the log writes it ("Q4", "4.", "#004"). After a

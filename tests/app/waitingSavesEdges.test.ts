@@ -1,8 +1,9 @@
 // Edge cases of saves that could not be written. Stand-in folders.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { Store } from '../../src/app/store';
 import { CONNECTED } from '../../src/app/connection';
-import { memRepo, disk, refuse, Mem, type Disk } from '../adapters/memRepo';
+import { memRepo, disk, refuse, ELSEWHERE, Mem, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -34,7 +35,8 @@ function start(kv: Disk = disk(), local = new MemoryLocal(), shared?: ReturnType
 const rows = (from: number, n: number) => { const csv = ['No.,Question,Response', ...Array.from({ length: n }, (_, k) => `${from + k},"Question ${from + k}.",`)].join('\n'); const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv'); return prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows; };
 async function deal(store: Store, size = 20) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
-  const r = await store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows: rows(1, size) }, { quiet: true }); expect(r.ok).toBe(true);
+  const r = await store.dispatch(ImportQuestions, { dealId: id, rows: rows(1, size) }, { quiet: true });
+  expect(r.ok).toBe(true);
   return id;
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
@@ -68,7 +70,9 @@ describe('a save that could not be written, at the edges', () => {
     const firstToast = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
     back();
     expect((await store.dispatch(CreateQuestion, { dealId, text: 'Second card: list key customers' }, { idempotencyKey: 'card-q-' + dealId })).ok).toBe(true);
-    firstToast.action!.run!(); await tick(50);                                   // the first notice's Retry
+    await expect(windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: firstToast.action?.intentId },
+    })).resolves.toMatchObject({ ok: true });
     const texts = dealQuestions(store.get(), dealId).map((x) => x.text);
     const offeredAfterRestart = (await restart(kv, dealId)).interruptedOps().map((o) => (o.input as any).text);
     expect({ firstWritten: texts.includes('First card: confirm the leverage covenant'), inBar: store.interruptedOps().length, offeredAfterRestart }).toEqual({ firstWritten: true, inBar: 0, offeredAfterRestart: [] });
@@ -77,9 +81,12 @@ describe('a save that could not be written, at the edges', () => {
   it('a second import into the same deal leaves an import that could not be written waiting', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const back = away(kv);
-    await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rows(100, 5) }, { idempotencyKey: 'import-' + dealId });
+    await store.dispatch(ImportQuestions, { dealId, rows: rows(100, 5) }, { idempotencyKey: 'import-' + dealId });
     back();
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rows(200, 5) }, { idempotencyKey: 'import-' + dealId })).ok).toBe(true);
+    const imported = await store.dispatch(ImportQuestions, { dealId, rows: rows(200, 5) }, {
+      idempotencyKey: 'import-' + dealId,
+    });
+    expect(imported.ok).toBe(true);
     expect(store.interruptedOps().map((o) => o.command)).toEqual(['ImportQuestions']);
   });
 
@@ -135,9 +142,54 @@ describe('the notice’s Retry', () => {
     expect(!r.ok && r.error.kind).toBe('failed');
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·');
     busy = false;
-    said?.action?.run?.(); await tick(50);
+    await expect(windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: said?.action?.intentId },
+    })).resolves.toMatchObject({ ok: true });
     expect({ label: said?.action?.label, written: dealQuestions(store.get(), dealId).some((x) => x.text === 'Asked while the journal was busy') }).toEqual({ label: 'Retry', written: true });
   });
+
+  it('keeps an unjournaled Retry after a failed read and refuses it when the base changed', async () => {
+    const { store, repo } = start();
+    const dealId = await deal(store);
+    const question = q(store, dealId, 5);
+    const transaction = repo.transaction.bind(repo);
+    const blocked = vi.spyOn(repo, 'transaction').mockResolvedValueOnce({
+      ok: false, error: { kind: 'failed', message: 'Journal busy' },
+    });
+    try {
+      await expect(store.dispatch(SetQuestionStatus, { dealId, questionId: question.id, status: 'closed' }))
+        .resolves.toMatchObject({ ok: false });
+      expect(blocked.mock.calls[0][0].writes.map(({ kind }) => kind)).toEqual(['op']);
+    } finally {
+      blocked.mockRestore();
+    }
+    const notice = store.get().ui.toasts.find(({ text }) => text === 'Couldn’t save ·');
+    const run = () => windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: notice?.action?.intentId },
+    });
+    const read = vi.spyOn(repo, 'get').mockResolvedValueOnce({
+      ok: false, error: { kind: 'unreachable', message: 'Journal unavailable' },
+    });
+    try {
+      await expect(run()).resolves.toMatchObject({ ok: false, error: { kind: 'unreachable' } });
+    } finally {
+      read.mockRestore();
+    }
+    expect(store.get().ui.toasts).toContain(notice);
+    repo.peer.change('question', question.id, { ...question, text: 'Newer words' }, ELSEWHERE);
+    await repo.sync();
+    const writes = vi.spyOn(repo, 'transaction').mockImplementation(transaction);
+    try {
+      await expect(run()).resolves.toMatchObject({
+        ok: false, error: { kind: 'rejected', message: expect.stringContaining('would write over newer work') },
+      });
+      expect(writes).not.toHaveBeenCalled();
+      expect(q(store, dealId, 5)).toMatchObject({ text: 'Newer words', status: question.status });
+    } finally {
+      writes.mockRestore();
+    }
+  });
+
 });
 
 describe('a field’s resend on reconnect', () => {
@@ -159,7 +211,9 @@ describe('more edge cases', () => {
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
     back(); repo.peer.change('question', five.id, { ...five, status: 'answered', text: 'Theirs' }, { by: 'sroe', from: 'PC B', at: '2026-11-17T10:05:00.000Z' });
     await repo.sync(); await (store as any).reloadTargets([five.id]);
-    said.action!.run!(); await tick(50);
+    await expect(windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: said.action?.intentId },
+    })).resolves.toMatchObject({ ok: false });
     expect(q(store, dealId, 5)).toMatchObject({ text: 'Theirs', status: 'answered' });
     expect(store.get().ui.toasts.at(-1)!.text).toMatch(/changed since/);
     expect(store.interruptedOps()).toHaveLength(1);                                       // still the person's to discard

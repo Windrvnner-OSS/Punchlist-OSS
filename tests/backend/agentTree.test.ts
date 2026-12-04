@@ -65,12 +65,12 @@ it('opens only the exact path when two folders share a name under different pare
   expect(view(docs, 'Room/A/Permits').files.items.map((f) => f.docId)).toEqual(['doc_1']);
 });
 
-it('marks the newest draft of a family families.ts finds and says where it is', () => {
+it('shows every draft of a family without inferring a current draft', () => {
   const drafts = ['01', '02', '03'].map((month, i) => doc(i + 1, `Room/2025-${month}-10/SPA.docx`));
   const out = withFamilies(drafts, families(drafts.map((d) => ({ docId: d.docId, path: d.path }))));
   expect(out.map((d) => d.family?.drafts)).toEqual([3, 3, 3]);
-  expect(out.filter((d) => d.family?.newest).map((d) => d.docId)).toEqual(['doc_3']);
-  expect(out[0].family?.newestPath).toBe('Room/2025-03-10/SPA.docx');
+  expect(out.every((line) => line.family?.chosen === false)).toBe(true);
+  expect(out[0].family?.details.drafts.map(({ path }) => path)).toEqual(drafts.map(({ path }) => path));
 });
 
 it('leaves documents that families.ts does not group without a family note', () => {

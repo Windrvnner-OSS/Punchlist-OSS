@@ -1,4 +1,5 @@
 // The cards an answer opens to add it as a new question or a new finding.
+import { noticeEffect } from '../app/noticeIntents';
 import { useRef, useState } from 'preact/hooks';
 import { useSaveOut } from './saveOut';
 import { useAppState, useStore } from './hooks';
@@ -162,5 +163,5 @@ function toastCreated(store: Store, created: Finding | undefined) {
   const open = () => {
     location.hash = href.slice(1);
   };
-  store.toast('Finding created', 'done', { label: 'Open', run: open });
+  store.toast('Finding created', 'done', noticeEffect(store, 'Open', 'local', open));
 }

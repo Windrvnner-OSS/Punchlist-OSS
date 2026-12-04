@@ -5,6 +5,11 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
+import { checkFolderControlHandoff, checkOperationControls, useFolder } from './operationControlWindow.mjs';
+import { checkDescribeFailure, checkFirstFolder } from './setupWindow.mjs';
+import { checkSettingsReplacement } from './folderReplacement.mjs';
+import { checkDelayedFolderRollback } from './folderRollback.mjs';
+import { checkWindowClose, openQuestionResponse, responseBox } from './closeWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -113,46 +118,17 @@ async function forceDesktopExit(app) {
   await exited;
 }
 
-const responseBox = '.qpanel [aria-label="Response"]';
-async function openQuestionResponse(page, dealId) {
-  await page.evaluate((id) => { location.hash = '#qa-' + id; }, dealId);
-  await page.waitForFunction(
-    (id) => store.get().dealLoad[id] === 'loaded' && document.querySelector('.qapage'),
-    dealId,
-  );
-  const questionId = await page.evaluate((id) => {
-    const question = Object.values(store.get().questions).find((record) => record.dealId === id);
-    store.ui({ selectedQuestion: question.id });
-    return question.id;
-  }, dealId);
-  await page.waitForSelector(responseBox);
-  return questionId;
-}
-
-// 0 the first start asks for the shared folder and saves nothing before; the OneDrive one is offered
-let app = await launch(); let page = await app.firstWindow();
-{
-  await page.waitForSelector('#connect #cf-use'); await shown(app);
-  const offered = await page.textContent('#cf-path');
-  for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await page.waitForTimeout(600);
-    await page.screenshot({ path: path.join(shots, `desktop-connect-${theme}-${w}x${h}.png`) });
-  }
-  say('first-start-asks-for-folder', offered === shared && !fs.existsSync(shared), String(offered));
-  await page.click('#cf-use');
-  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 20000 });
-  const saved = JSON.parse(fs.readFileSync(path.join(home, 'local', 'settings.json'), 'utf8')).sharedFolder;
-  say('folder-connected', saved === shared && fs.existsSync(shared), saved);
-  await app.close();
-}
+let app = await launch();
+let page = await app.firstWindow();
+await checkFirstFolder({ app, page, home, shared, shots, shown, say });
+await checkDescribeFailure(await started(), say);
 
 // 1 the window opens on the real backend, with the PC's user and nothing of Node in reach
 ({ app, page } = await started());
 {
   const s = await page.evaluate(() => ({ user: store.get().user?.name, node: typeof require + typeof process, keys: Object.keys(window.punchlist).sort().join() }));
   say('opens-on-backend', s.user === os.userInfo().username, JSON.stringify(s));
-  const expectedKeys = 'call,describe,on,pathFor,persist';
+  const expectedKeys = 'active,call,describe,on,pathFor,persist';
   say('window-has-no-node', s.node === 'undefinedundefined' && s.keys === expectedKeys, JSON.stringify(s));
   const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize());
   say('min-size-1024x640', min[0] === 1024 && min[1] === 640, JSON.stringify(min));
@@ -183,6 +159,32 @@ let app = await launch(); let page = await app.firstWindow();
     return { before: before.ok, after: after.ok && new TextDecoder().decode(after.value.bytes) };
   }, pathFromDisk);
   say('import-reads-only-selected-path', read.before === false && read.after === text);
+}
+
+// The renderer uses its local window session for records with public access left off.
+{
+  const name = 'Project Window Catalog';
+  await page.click('#fr-new, #new-deal');
+  await page.waitForSelector('#nd-name, #add-new');
+  if (await page.$('#add-new')) await page.click('#add-new');
+  await page.fill('#nd-name', name);
+  await page.click('#nd-create');
+  await page.waitForFunction((label) => Object.values(store.get().deals).some((deal) => deal.name === label), name);
+  const id = await page.evaluate((label) => {
+    return Object.values(store.get().deals).find((deal) => deal.name === label).id;
+  }, name);
+  await page.evaluate((dealId) => { location.hash = `qa-${dealId}`; }, id);
+  await page.click('#qa-add');
+  const question = await page.waitForFunction((dealId) =>
+    Object.values(store.get().questions).find((row) => row.dealId === dealId), id);
+  say('window-catalog-adds-question-on-owning-store', (await question.jsonValue()).text === '');
+  await page.click('#deal-more');
+  await page.getByRole('menuitem', { name: 'Delete Deal…' }).click();
+  await page.fill('#dd-name', name);
+  await page.click('#dd-next');
+  await page.click('#dd-go');
+  await page.waitForFunction((dealId) => !store.get().deals[dealId], id);
+  say('window-catalog-deletes-after-two-stages', true);
 }
 
 // 2 a deal made in the window is written to the shared folder, and its folder is indexed
@@ -218,6 +220,7 @@ let dealId;
 {
   const asked = await page.evaluate((id) => store.dispatch(store.commandNamed('CreateQuestion'), { dealId: id, text: 'Please confirm the lock-up ratio.\nAnd the test date.' }), dealId);
   say('question-saved', asked.ok, JSON.stringify(asked));
+  await checkOperationControls(page, dealId, say);
   // screenshots to look at by eye: both themes at both sizes screens are checked at
   await shown(app);
   for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
@@ -304,22 +307,19 @@ let dealId;
   await page.evaluate(() => store.ui({ settings: false }));
 }
 
+if (!await checkSettingsReplacement(app, page, { root, home, shared, dealId }, say)) {
+  await app.close();
+  process.exit(1);
+}
+
 // Change to another folder: the app starts again there with none of this PC's records from the last one, and changing back finds them
 {
   const other = path.join(root, 'Elsewhere');
-  // the answer comes once the backend has started on the folder; the window then reloads on it
-  // the reload can start before the answer is carried back to this script, which then sees the page's context go: the
-  // folder was taken all the same, and the checks below read what the backend and the folder hold after the reload
-  const use = async (folder) => {
-    const reloaded = page.waitForEvent('load', { timeout: 15000 });
-    const r = await page.evaluate((f) => window.punchlist.call('place', 'use', [f]), folder).catch((e) => { if (/context was destroyed/i.test(String(e?.message))) return { ok: true }; throw e; });
-    await reloaded; return r;
-  };
-  const moved = await use(other);
+  const moved = await checkFolderControlHandoff(app, page, other, dealId, say);
   const leaked = fs.readdirSync(other, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(other, f)).isFile() && fs.readFileSync(path.join(other, f), 'utf8').includes('Project Desktop'));
   const deals = await page.evaluate(() => window.punchlist.call('repo', 'list', ['deal']));
   say('change-folder-starts-clean', moved.ok && leaked.length === 0 && deals.ok && deals.value.length === 0, JSON.stringify({ moved, leaked, deals: deals.ok && deals.value.length }));
-  const back = await use(shared);
+  const back = await useFolder(page, shared);
   const again = await page.evaluate(() => window.punchlist.call('repo', 'list', ['deal']));
   say('change-back-finds-records', back.ok && again.ok && again.value.some((d) => d.envelope.data.name === 'Project Desktop'), JSON.stringify({ back, n: again.ok && again.value.length }));
 }
@@ -361,6 +361,8 @@ let dealId;
   if (!fileFixture) fs.chmodSync(locked, 0o700);
 }
 
+await checkDelayedFolderRollback(page, { root, shared }, say);
+
 // 5 one copy of the app per user: a second start hands over to the first and exits
 {
   // The second copy can exit while Playwright is still attaching to it; Playwright then rejects a call of its own that no
@@ -373,6 +375,11 @@ let dealId;
   say('single-instance', second === true && stillOne === 1, JSON.stringify({ second, stillOne }));
 }
 await app.close();
+
+const closeCsv = path.join(root, 'Close test.csv');
+fs.writeFileSync(closeCsv, 'Number,Question,Submitted by,Other contact\n'
+  + '1,What consents are outstanding?,Counsel,Analyst');
+await checkWindowClose(started, { dealId, csv: closeCsv }, say);
 
 // 6 a connected folder that has gone (OneDrive unlinked) brings back the connect page, saying which folder, and nothing is written
 {
@@ -459,7 +466,9 @@ await app.close();
   const page = await app.firstWindow(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.waitForSelector('#signin #si-key'); await shown(app);
   const heading = await page.textContent('#signin h1');
-  say('first-start-signs-in-before-the-folder', !(await page.$('#connect')) && heading === 'Sign In to Intelligence');
+  const noStore = await page.evaluate(() => !window.store);
+  say('first-start-signs-in-before-the-folder', noStore && !(await page.$('#connect'))
+    && heading === 'Sign In to Intelligence');
   say('no-sign-in-window-pops-up', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1);
   const snap = async (name) => { for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);

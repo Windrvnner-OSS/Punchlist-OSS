@@ -9,15 +9,15 @@ import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
 import { COMMANDS } from './commands/all';
 import { Undo } from './commands/undo';
-import { DiscardOperation } from './operationControls';
+import { DiscardOperation, Retry } from './operationControls';
 
 export type CatalogEntry = Command<any, any> | Action<any, any, any>;
 
 export const CATALOG: CatalogEntry[] = [...COMMANDS, ...ACTIONS];
 
-type HostedEntry = CatalogEntry | typeof DiscardOperation;
+type HostedEntry = CatalogEntry | typeof DiscardOperation | typeof Retry;
 
-const hostedEntries: HostedEntry[] = [...CATALOG, Undo, DiscardOperation];
+const hostedEntries: HostedEntry[] = [...CATALOG, Undo, DiscardOperation, Retry];
 
 export function hostedEntry(name: string): HostedEntry | undefined {
   if (hostedPolicy(name)) return hostedEntries.find((entry) => entry.name === name);
@@ -51,7 +51,7 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   return z.strictObject(shape);
 }
 
-export type CallContext = { kind: 'desktop' | 'outside' };
+export type CallContext = { kind: 'desktop'; window?: true } | { kind: 'outside' };
 export type ClientKind = CallContext['kind'];
 
 export interface CatalogDescription {

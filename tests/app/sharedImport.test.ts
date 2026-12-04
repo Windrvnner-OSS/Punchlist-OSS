@@ -71,8 +71,8 @@ const clashes = (p: PC) => Object.keys(p.store.get().conflicts).length;
 describe('the same list imported on two PCs before they sync', () => {
   it('2,000 rows imported on both PCs are 2,000 questions after the files sync, each in one version', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(2000);
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(A, ImportQuestions, { dealId, rows: file });
+    await run(B, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(2000); expect(clashes(p)).toBe(0); expect(new Set(qs(p, dealId).map((q) => q.n)).size).toBe(2000); }
   }, 120_000);
@@ -98,8 +98,8 @@ describe('the same list imported on two PCs before they sync', () => {
       if (index < 450) return { ...row, respondedBy: row.respondedBy.replace('ヒカリ', 'ひかり') };
       return row;
     });
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: variants });
+    await run(A, ImportQuestions, { dealId, rows: file });
+    await run(B, ImportQuestions, { dealId, rows: variants });
     await syncAll(A, B);
     for (const peer of [A, B]) {
       expect([qs(peer, dealId).length, clashes(peer)]).toEqual([2000, 0]);
@@ -111,8 +111,8 @@ describe('the same list imported on two PCs before they sync', () => {
     const file = rows(2);
     const original = [{ ...file[0], askedBy: 'Lender  A' }, { ...file[1], askedBy: 'Acme.' }];
     const variants = [{ ...file[0], askedBy: 'Lender A' }, { ...file[1], askedBy: 'Acme' }];
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: original });
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: variants });
+    await run(A, ImportQuestions, { dealId, rows: original });
+    await run(B, ImportQuestions, { dealId, rows: variants });
     await syncAll(A, B);
     for (const peer of [A, B]) {
       expect(qs(peer, dealId).map((row) => row.askedBy).sort()).toEqual(['Acme', 'Acme.', 'Lender  A', 'Lender A']);
@@ -121,13 +121,22 @@ describe('the same list imported on two PCs before they sync', () => {
   });
 
   it('an edit and a renumbering made on one PC after its import stand, with no second version, when the other PC imports the same list', async () => {
-    const { A, B, dealId } = await twoPCs(); const file = rows(2000); file[9] = { ...file[9], n: 9 };     // two rows numbered 9, so one is renumbered
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
-    const q7 = qs(A, dealId).find((q) => q.n === 7)!, q9 = qs(A, dealId).find((q) => q.n === 9 && q.text === file[9].text)!, q11 = qs(A, dealId).find((q) => q.n === 11)!;
+    const { A, B, dealId } = await twoPCs();
+    const file = rows(2000);
+    file[9] = { ...file[9], n: 9 };
+    await run(A, ImportQuestions, { dealId, rows: file });
+    const q7 = qs(A, dealId)[6];
+    const q9 = qs(A, dealId)[9];
+    const q11 = qs(A, dealId)[10];
+    // An older import could have left the duplicate file number on both rows.
+    expect(await A.repo.transaction({
+      writes: [{ kind: 'question', id: q9.id, expectedRev: q9.rev, data: { ...q9, n: 9 } }],
+    })).toMatchObject({ ok: true });
+    await A.store.retryDeal(dealId);
     await run(A, EditQuestionField, { dealId, questionId: q7.id, field: 'text', value: 'Reworded on A' });
     await run(A, RenumberQuestion, { dealId, questionId: q9.id });
     await run(A, SetResponse, { dealId, questionId: q11.id, response: 'Typed on A' });
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(B, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) {
       expect(qs(p, dealId)).toHaveLength(2000); expect(clashes(p)).toBe(0);
@@ -139,7 +148,7 @@ describe('the same list imported on two PCs before they sync', () => {
 
   it('a change made on each PC to its own copy of the same question is two versions for a person to choose between', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(200);
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file }); await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(A, ImportQuestions, { dealId, rows: file }); await run(B, ImportQuestions, { dealId, rows: file });
     const id = qs(A, dealId).find((q) => q.n === 3)!.id; expect(B.store.get().questions[id]).toBeDefined();
     await run(A, EditQuestionField, { dealId, questionId: id, field: 'text', value: 'A’s words' });
     await run(B, EditQuestionField, { dealId, questionId: id, field: 'text', value: 'B’s words' });
@@ -150,38 +159,61 @@ describe('the same list imported on two PCs before they sync', () => {
   it('real duplicates within one list stay separate questions, on one PC and after two PCs import it', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(300);
     const dup = { ...file[10] }; const twice = [...file, dup, { ...file[20], n: null }, { ...file[20], n: null }];
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: twice });
+    await run(A, ImportQuestions, { dealId, rows: twice });
     expect(qs(A, dealId)).toHaveLength(303);
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: twice });
+    await run(B, ImportQuestions, { dealId, rows: twice });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(303); expect(clashes(p)).toBe(0); expect(qs(p, dealId).filter((q) => q.text === dup.text)).toHaveLength(2); }
   }, 60_000);
 
+  // #1770: A new question takes the next free number, so two PCs holding different logs number one file differently.
+  it('a file numbered differently on the two PCs is one set of questions, each in one version', async () => {
+    const { A, B, dealId } = await twoPCs();
+    const earlier = rows(150).map((row) => ({ ...row, text: `Earlier log: ${row.text}` }));
+    await run(A, ImportQuestions, { dealId, rows: earlier });
+    const file = rows(1000);
+    await run(A, ImportQuestions, { dealId, rows: file });
+    await run(B, ImportQuestions, { dealId, rows: file });
+    const onA = qs(A, dealId).find((q) => q.text === file[0].text)!;
+    const onB = qs(B, dealId).find((q) => q.text === file[0].text)!;
+    expect([onA.id, onA.n, onB.n]).toEqual([onB.id, 151, 1]);
+    await run(A, EditQuestionField, { dealId, questionId: onA.id, field: 'text', value: 'Reworded on A' });
+    await run(A, SetResponse, { dealId, questionId: qs(A, dealId)[200].id, response: 'Typed on A' });
+    await syncAll(A, B);
+    for (const p of [A, B]) {
+      expect(qs(p, dealId)).toHaveLength(1150); expect(clashes(p)).toBe(0);
+      expect(p.store.get().questions[onA.id].text).toBe('Reworded on A');
+      expect(p.store.get().questions[qs(A, dealId)[200].id].response).toBe('Typed on A');
+      expect(qs(p, dealId).filter((q) => q.text.startsWith('Earlier log:'))).toHaveLength(150);
+    }
+    expect(new Set(qs(A, dealId).map((q) => q.n)).size).toBe(1150);
+    expect(qs(B, dealId).map((q) => q.n).sort()).toEqual(qs(A, dealId).map((q) => q.n).sort());
+  }, 120_000);
+
   it('the same party asking the same words under another number, or another party under the same number, is its own question', async () => {
     const { A, B, dealId } = await twoPCs(); const base = rows(1)[0];
     const file = [base, { ...base, n: 2 }, { ...base, askedBy: 'Lender B' }];
-    await run(A, ImportQuestions, { dealId, mode: 'append', rows: file }); await run(B, ImportQuestions, { dealId, mode: 'append', rows: file });
+    await run(A, ImportQuestions, { dealId, rows: file }); await run(B, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(3); expect(clashes(p)).toBe(0); }
   }, 60_000);
 
-  it('Append on one PC leaves out rows the deal has, and adds the ones the person accepts (#1676)', async () => {
-    const { A, dealId } = await twoPCs(); const file = rows(500);
-    await run(A, ImportQuestions, { dealId, mode: 'append', rows: file });
-    await run(A, ImportQuestions, { dealId, mode: 'append', rows: file });
-    expect(qs(A, dealId)).toHaveLength(500);
-    const first = qs(A, dealId)[0].id;
-    const accepted = file.slice(0, 100).map((row, i) => ({ line: i + 2, text: row.text, questionId: first }));
-    await run(A, ImportQuestions, { dealId, mode: 'append', rows: file, accepted });
-    expect(qs(A, dealId)).toHaveLength(600);
+  it('importing a 1,000-row lender file twice on one PC leaves the same 1,000 questions', async () => {
+    const { A, dealId } = await twoPCs();
+    const file = rows(1000);
+    await run(A, ImportQuestions, { dealId, rows: file });
+    const before = qs(A, dealId);
+    const again = await run(A, ImportQuestions, { dealId, rows: file });
+    expect(again.value.unchanged).toBe(true);
+    expect(qs(A, dealId)).toEqual(before);
   }, 60_000);
 
   it('a question deleted on one PC after its import, and brought in again by the other PC unaware, stays deleted and can be restored', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(400);
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(A, ImportQuestions, { dealId, rows: file });
     const gone = qs(A, dealId).find((q) => q.n === 5)!;
     await run(A, DeleteQuestion, { dealId, questionId: gone.id });
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(B, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(399); expect(clashes(p)).toBe(0); expect(p.store.get().tombstones[gone.id]).toBeDefined(); }
     await run(B, RestoreQuestion, { dealId, questionId: gone.id });
@@ -191,17 +223,18 @@ describe('the same list imported on two PCs before they sync', () => {
 
   it('Undo of an import on one PC takes back only its own copies: the other PC’s import of the same list stands, and the undone ones wait in Recently deleted', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(400);
-    const r = await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    const r = await run(B, ImportQuestions, { dealId, rows: file });
     await run(B, Undo, { opId: r.value.opId });
     expect(qs(B, dealId)).toHaveLength(0); expect(deletedOf(B.store.get(), dealId)).toHaveLength(400);
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(A, ImportQuestions, { dealId, rows: file });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(400); expect(clashes(p)).toBe(0); expect(deletedOf(p.store.get(), dealId)).toHaveLength(0); }
   }, 60_000);
 
   it('Undo of an import on both PCs leaves no questions, every one restorable', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(300);
-    const a = await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file }); const b = await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    const a = await run(A, ImportQuestions, { dealId, rows: file });
+    const b = await run(B, ImportQuestions, { dealId, rows: file });
     await run(A, Undo, { opId: a.value.opId }); await run(B, Undo, { opId: b.value.opId });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(0); expect(clashes(p)).toBe(0); expect(deletedOf(p.store.get(), dealId)).toHaveLength(300); }
@@ -217,7 +250,7 @@ describe('the same list imported on two PCs before they sync', () => {
       text: index % 2 ? row.text.toUpperCase() : row.text.replace(/\.$/, ''),
       askedBy: index < PARTIES.length || index % 3 ? row.askedBy : row.askedBy.toLowerCase(),
     }));
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file }); await run(B, ImportQuestions, { dealId, mode: 'merge', rows: resaved });
+    await run(A, ImportQuestions, { dealId, rows: file }); await run(B, ImportQuestions, { dealId, rows: resaved });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(500); expect(clashes(p)).toBe(0); }
     expect(qs(A, dealId).map((q) => q.text).sort()).toEqual(qs(B, dealId).map((q) => q.text).sort());
@@ -228,9 +261,10 @@ describe('the same list imported on two PCs before they sync', () => {
     const lenderA = rows(200).map((r) => ({ ...r, askedBy: 'Lender A' }));
     const lenderB = rows(200).map((r) => ({ ...r, askedBy: 'Lender B', text: `Confirm whether lease ${r.n} at site ${r.n * 7} renews automatically.` }));   // wording unlike Lender A's, so merge never reads it as theirs
     const loose = rows(50).map((r) => ({ ...r, n: null, askedBy: 'Bidder 1', text: `Unnumbered: ${r.text}` }));
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: lenderA });         // only A has Lender A's list: its numbers 1-200 are taken there
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: lenderB }); await run(B, ImportQuestions, { dealId, mode: 'merge', rows: lenderB });
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: loose }); await run(B, ImportQuestions, { dealId, mode: 'merge', rows: loose });
+    // Only A has Lender A's list, which takes Q1–Q200.
+    await run(A, ImportQuestions, { dealId, rows: lenderA });
+    await run(A, ImportQuestions, { dealId, rows: lenderB }); await run(B, ImportQuestions, { dealId, rows: lenderB });
+    await run(A, ImportQuestions, { dealId, rows: loose }); await run(B, ImportQuestions, { dealId, rows: loose });
     const edited = qs(B, dealId).find((q) => q.text === lenderB[4].text)!;
     await run(B, EditQuestionField, { dealId, questionId: edited.id, field: 'workstream', value: 'Typed on B' });
     await syncAll(A, B);
@@ -247,10 +281,10 @@ describe('the same list imported on two PCs before they sync', () => {
 
   it('Undo of an import on one PC leaves the other PC’s import whole, its typed responses included, at deal scale', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(2000);
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(A, ImportQuestions, { dealId, rows: file });
     const typed = qs(A, dealId).slice(0, 20);
     for (const q of typed) await run(A, SetResponse, { dealId, questionId: q.id, response: `Typed on A for Q${q.n}` });
-    const r = await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file }); await run(B, Undo, { opId: r.value.opId });
+    const r = await run(B, ImportQuestions, { dealId, rows: file }); await run(B, Undo, { opId: r.value.opId });
     await syncAll(A, B);
     for (const p of [A, B]) {
       expect([qs(p, dealId).length, clashes(p), deletedOf(p.store.get(), dealId).length]).toEqual([2000, 0, 0]);
@@ -260,23 +294,23 @@ describe('the same list imported on two PCs before they sync', () => {
 
   it('after an Undo the other PC’s import outlives, the questions carry no deletion: they can be deleted, and a re-import calls none restored', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(50);
-    await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
-    const r = await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file }); await run(B, Undo, { opId: r.value.opId });
+    await run(A, ImportQuestions, { dealId, rows: file });
+    const r = await run(B, ImportQuestions, { dealId, rows: file }); await run(B, Undo, { opId: r.value.opId });
     await syncAll(A, B);
     for (const p of [A, B]) expect(Object.keys(p.store.get().tombstones)).toHaveLength(0);
     const id = qs(A, dealId)[0].id; await run(A, DeleteQuestion, { dealId, questionId: id }); await run(B, DeleteQuestion, { dealId, questionId: qs(B, dealId)[1].id });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(48); expect(deletedOf(p.store.get(), dealId)).toHaveLength(2); expect(clashes(p)).toBe(0); }
-    const again = await run(A, ImportQuestions, { dealId, mode: 'merge', rows: [{ ...file[5], workstream: 'Tax' }] });
+    const again = await run(A, ImportQuestions, { dealId, rows: [{ ...file[5], workstream: 'Tax' }] });
     expect(A.store.get().questions[qs(A, dealId).find((q) => q.text === file[5].text)!.id].workstream).toBe('Tax'); expect(again.value).toBeDefined();
   }, 60_000);
 
   it('a person’s deletion of a copy they typed into stands over the other PC’s import Undo, so what they typed can be restored', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(300);
-    await run(B, ImportQuestions, { dealId, mode: 'merge', rows: file });
+    await run(B, ImportQuestions, { dealId, rows: file });
     const q4 = qs(B, dealId).find((q) => q.n === 4)!;
     await run(B, SetResponse, { dealId, questionId: q4.id, response: 'Typed on B' }); await run(B, DeleteQuestion, { dealId, questionId: q4.id });
-    const r = await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file }); await run(A, Undo, { opId: r.value.opId });
+    const r = await run(A, ImportQuestions, { dealId, rows: file }); await run(A, Undo, { opId: r.value.opId });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(clashes(p)).toBe(0); expect(deletedOf(p.store.get(), dealId).find((t) => t.id === q4.id)).toBeDefined(); }
     await run(A, RestoreQuestion, { dealId, questionId: q4.id }); await syncAll(A, B);
@@ -287,8 +321,8 @@ describe('the same list imported on two PCs before they sync', () => {
 it('builds an ID from the party in lowercase with accents removed, whichever spelling each PC’s file has', async () => {
   const { A, B, dealId } = await twoPCs();
   const spelled = (parties: string[]) => rows(40).map((row, index) => ({ ...row, askedBy: parties[index % 4] }));
-  await run(A, ImportQuestions, { dealId, mode: 'merge', rows: spelled(['Müller Capital', 'Lender A', 'ACME', 'Zoë']) });
-  await run(B, ImportQuestions, { dealId, mode: 'merge', rows: spelled(['MULLER CAPITAL', 'lender a', 'Acme', 'ZOE']) });
+  await run(A, ImportQuestions, { dealId, rows: spelled(['Müller Capital', 'Lender A', 'ACME', 'Zoë']) });
+  await run(B, ImportQuestions, { dealId, rows: spelled(['MULLER CAPITAL', 'lender a', 'Acme', 'ZOE']) });
   await syncAll(A, B);
   const id = (row: { n: number; text: string }, party: string) => derivedId('q', [dealId, String(row.n), party, key(row.text)]);
   const first = rows(40)[0];
@@ -307,8 +341,8 @@ it('never gives two different parties one ID on two PCs (other letters, spaces, 
     ['Lender B.', 'Lender B'],
   ];
   for (const [first, second] of sets) {
-    await run(A, ImportQuestions, { dealId, mode: 'append', rows: [{ ...row, askedBy: first }] });
-    await run(B, ImportQuestions, { dealId, mode: 'append', rows: [{ ...row, askedBy: second }] });
+    await run(A, ImportQuestions, { dealId, rows: [{ ...row, askedBy: first }] });
+    await run(B, ImportQuestions, { dealId, rows: [{ ...row, askedBy: second }] });
   }
   await syncAll(A, B);
   expect(qs(A, dealId)).toHaveLength(sets.length * 2);
@@ -318,8 +352,8 @@ it('never gives two different parties one ID on two PCs (other letters, spaces, 
 it('keeps different workstreams on the same imported ID in two versions', async () => {
   const { A, B, dealId } = await twoPCs();
   const [row] = rows(1);
-  await run(A, ImportQuestions, { dealId, mode: 'merge', rows: [{ ...row, workstream: 'Real Estate' }] });
-  await run(B, ImportQuestions, { dealId, mode: 'merge', rows: [{ ...row, workstream: 'Real  Estate' }] });
+  await run(A, ImportQuestions, { dealId, rows: [{ ...row, workstream: 'Real Estate' }] });
+  await run(B, ImportQuestions, { dealId, rows: [{ ...row, workstream: 'Real  Estate' }] });
   await syncAll(A, B);
   expect([clashes(A), clashes(B)]).toEqual([1, 1]);
 });
@@ -327,8 +361,8 @@ it('keeps different workstreams on the same imported ID in two versions', async 
 it('coalesces the name on a response imported on two PCs', async () => {
   const { A, B, dealId } = await twoPCs();
   const [row] = rows(1);
-  await run(A, ImportQuestions, { dealId, mode: 'merge', rows: [{ ...row, respondedBy: 'Spónsor' }] });
-  await run(B, ImportQuestions, { dealId, mode: 'merge', rows: [{ ...row, respondedBy: 'SPONSOR' }] });
+  await run(A, ImportQuestions, { dealId, rows: [{ ...row, respondedBy: 'Spónsor' }] });
+  await run(B, ImportQuestions, { dealId, rows: [{ ...row, respondedBy: 'SPONSOR' }] });
   await syncAll(A, B);
   expect([clashes(A), clashes(B)]).toEqual([0, 0]);
 });

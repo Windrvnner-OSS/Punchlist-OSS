@@ -1,18 +1,20 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { ulidIds } from '../../src/adapters/mocks';
 import { composeBackend } from '../../src/backend/compose';
-import { Question } from '../../src/domain/model';
+import { Operation, Question, type Finding } from '../../src/domain/model';
 import { resultValue, type Result } from '../../src/domain/result';
 import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import { connectLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
-import type { connectOrStart } from '../../src/host/connect';
 import {
-  base, buildFixture, cleanFixture, fixture, fixtureCall, processHost, processTimeout, readDurable, seed,
+  base, buildFixture, cleanFixture, fixture, fixtureCall, fixtureConnector,
+  processHost, processTimeout, readDurable, seed,
 } from './hostLifecycleHarness';
 import type { ViewSnapshot } from '../../src/app/hostChanges';
 import { callerView } from './hostEchoHarness';
@@ -30,16 +32,11 @@ afterAll(() => {
   cleanFixture(disabled);
 });
 
-async function connector(directory = enabled): Promise<typeof connectOrStart> {
-  const built = await import(pathToFileURL(path.join(directory, 'connect.mjs')).href);
-  return built.connectOrStart;
-}
-
 test('both transports share a hosted catalog and keep confirmation receipts private', async () => {
   const options = fixture();
   const input = await seed(options);
   const host = await processHost(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   const other = resultValue(await connect(options.install, 'outside'));
   try {
@@ -78,11 +75,49 @@ test('both transports share a hosted catalog and keep confirmation receipts priv
   }
 }, processTimeout);
 
+test('the public socket retries a durable operation once and the inherited peer sees it settled', async () => {
+  const options = fixture();
+  const input = await seed(options);
+  const backend = composeBackend(options.backendOptions(options.folder));
+  const opId = ulidIds.next('op');
+  try {
+    const question = resultValue(await backend.repo.get('question', input.questionId))!;
+    const operation = Operation.parse({
+      id: opId, command: 'EditQuestionField', input, dealId: input.dealId, targets: [input.questionId],
+      state: 'interrupted', startedAt: new Date(base).toISOString(), baseRevs: { [input.questionId]: question.rev },
+    });
+    resultValue(await backend.repo.transaction({
+      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: null }],
+    }));
+  } finally {
+    await backend.close();
+  }
+  const host = await processHost(options);
+  const connect = await fixtureConnector(enabled);
+  const outside = resultValue(await connect(options.install, 'outside'));
+  try {
+    const names = resultValue(await outside.catalog.describe());
+    expect(names).toContainEqual(expect.objectContaining({ name: 'Retry', confirms: false }));
+    const request = { name: 'Retry', input: { opId } };
+    await expect(outside.catalog.dispatch(request)).resolves.toMatchObject({
+      ok: true, value: { kind: 'command', opId },
+    });
+    expect(await callerRequest(host, 'catalog.dispatch', request)).toMatchObject({ ok: false });
+    const durable = await readDurable(options, input.questionId);
+    expect(durable.text).toBe(input.value);
+    expect(durable.operation).toMatchObject({ id: opId, state: 'succeeded' });
+    expect(durable.audit.filter((entry) => entry.opId === opId)).toHaveLength(1);
+  } finally {
+    await outside.close();
+    await host.close();
+  }
+}, processTimeout);
+
 test('inherited confirmation commits and refuses a stolen receipt', async () => {
   const options = fixture();
   const { dealId, questionId } = await seed(options);
   const host = await processHost(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   try {
     const request = { name: 'DeleteQuestion', input: { dealId, questionId } };
@@ -122,7 +157,7 @@ async function detachmentCase(transport: 'outside' | 'inherited', stage: 'before
   const options = fixture();
   const input = await seed(options);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_CATALOG_BARRIER: stage });
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = transport === 'outside' ? resultValue(await connect(options.install, 'outside')) : undefined;
   const request = { name: 'EditQuestionField', input };
   try {
@@ -170,12 +205,79 @@ function callerRequest(host: Awaited<ReturnType<typeof processHost>>, kind: stri
   return host.ipc.next(id);
 }
 
+test('inherited and public catalog checks contend in both directions', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options, base, { PUNCHLIST_FIXTURE_WORK: 'check' });
+  const connect = await fixtureConnector(enabled);
+  const outside = resultValue(await connect(options.install, 'outside'));
+  const inherited = (request: CatalogRequest) => callerRequest(host, 'catalog.dispatch', request);
+  const publicRequest = (request: CatalogRequest) => outside.catalog.dispatch(request);
+  let activeCheck: Promise<unknown> | undefined;
+  try {
+    const names = resultValue(await outside.catalog.describe()).map(({ name }) => name);
+    expect(names).toContain('CheckEverything');
+    expect(names).toContain('Reassess');
+    expect(names).not.toContain('PollDealCheck');
+    for (const [active, waiting] of [[inherited, publicRequest], [publicRequest, inherited]] as const) {
+      const request = { name: 'CheckEverything', input: { dealId, deep: true } };
+      activeCheck = active(request);
+      const observed = await Promise.race([activeCheck, host.control.next('check started')]);
+      expect(observed).toMatchObject({ dealId, deep: true });
+      expect(await waiting(request)).toMatchObject({ ok: false, error: { reason: 'busy' } });
+      host.control.send('release check');
+      expect(await activeCheck).toMatchObject({ ok: true });
+    }
+    const page = { name: 'OpenCitedPage', input: { dealId, doc: 'Doc.pdf', docId: 'doc', loc: '' } };
+    for (const dispatch of [inherited, publicRequest]) {
+      expect(await dispatch(page)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    }
+  } finally {
+    host.control.send('release check');
+    await Promise.allSettled([activeCheck]);
+    await outside.close();
+    await host.close();
+  }
+}, processTimeout);
+
+test('Reassess reaches the selected finding on both hosted transports', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options, base, { PUNCHLIST_FIXTURE_WORK: 'check' });
+  const connect = await fixtureConnector(enabled);
+  const outside = resultValue(await connect(options.install, 'outside'));
+  const inherited = (request: CatalogRequest) => callerRequest(host, 'catalog.dispatch', request);
+  const external = (request: CatalogRequest) => outside.catalog.dispatch(request);
+  try {
+    for (const [index, dispatch] of [inherited, external].entries()) {
+      const title = `Finding ${index + 1}`;
+      const created = await dispatch({
+        name: 'CreateFinding', input: { dealId, title, workstream: 'Legal', body: ['Original detail.'] },
+      });
+      expect(created).toMatchObject({ ok: true, value: { kind: 'command' } });
+      const snapshot = await fixtureCall(host, 'snapshot') as { findings: Record<string, Finding> };
+      const selected = Object.values(snapshot.findings).find((finding) => finding.title === title);
+      expect(selected).toBeDefined();
+      const input = { dealId, findingId: selected!.id };
+      const request = dispatch({ name: 'Reassess', input });
+      const started = host.control.next('reassess started');
+      expect(await request).toMatchObject({ ok: true, value: { kind: 'command' } });
+      expect(await started).toEqual(input);
+      host.control.send('release reassess');
+    }
+  } finally {
+    host.control.send('release reassess');
+    await outside.close();
+    await host.close();
+  }
+}, processTimeout);
+
 test('a default-off host allows inherited catalog requests only', async () => {
   const options = fixture();
   await seed(options);
   const host = await processHost(options, base, {}, undefined, disabled);
   try {
-    const connect = await connector(disabled);
+    const connect = await fixtureConnector(disabled);
     await expect(connect(options.install, 'outside')).resolves.toMatchObject({
       ok: false, error: { reason: 'unavailable' },
     });
@@ -189,7 +291,7 @@ test('both transports reply when catalog admission throws', async () => {
   const options = fixture();
   const { dealId } = await seed(options);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_CATALOG_BARRIER: 'throw' });
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   try {
     const request = { name: 'GetDeal', input: { deal: dealId } };
@@ -209,7 +311,7 @@ test('catalog transport validates payloads and correlates concurrent responses',
   const options = fixture();
   const { dealId } = await seed(options);
   const host = await processHost(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   try {
     for (const send of [
@@ -224,7 +326,7 @@ test('catalog transport validates payloads and correlates concurrent responses',
       await expect(Promise.all(requests.map(send))).resolves.toMatchObject([
         { ok: false, error: { kind: 'invalid' } },
         { ok: true, value: { kind: 'action', data: { id: dealId } } },
-        { ok: false, error: { kind: 'notFound', recordId: 'ApplyQaImport' } },
+        { ok: false, error: { kind: 'invalid' } },
       ]);
     }
   } finally {
@@ -236,7 +338,7 @@ test('catalog transport validates payloads and correlates concurrent responses',
 test('catalog validates both deal deletion stages and invalidates a receipt on restart', async () => {
   const options = fixture();
   const { dealId } = await seed(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const first = await processHost(options);
   const outside = resultValue(await connect(options.install, 'outside'));
   const request = { name: 'DeleteDeal', input: { dealId } };
@@ -278,24 +380,29 @@ test('one outside Undo reverses one desktop portfolio import', async () => {
   const options = fixture();
   const seeded = await seedUndoPortfolio(options);
   const host = await processHost(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   try {
     const rows = pastedRows();
     expect(rows).toHaveLength(2376);
-    const imported = resultValue(await callerRequest(host, 'catalog.dispatch', {
-      name: 'ImportQuestions', input: { dealId: seeded.target, mode: 'append', rows },
+    const pending = resultValue(await callerRequest(host, 'catalog.dispatch', {
+      name: 'ApplyQaImport', input: { dealId: seeded.target, rows },
     }) as Result<ActionOutcome>);
-    if (imported.kind !== 'command') throw new Error('Expected one import operation');
+    if (pending.kind !== 'confirmation') throw new Error('Expected portfolio import confirmation');
+    expect(await readPortfolioQuestions(options, seeded.target)).toEqual([]);
+    const applied = resultValue(await callerRequest(host, 'catalog.confirm', {
+      receipt: pending.receipt, answer: { kind: 'approve' },
+    }) as Result<ActionOutcome>);
+    const opId = importOperationId(applied);
     const before = await readPortfolioQuestions(options, seeded.target);
     expect(before.map(({ id }) => id)).toHaveLength(new Set(before.map(({ id }) => id)).size);
     expect(before.sort((first, second) => first.n - second.n).map(({ n, text }) => ({ n, text })))
       .toEqual(rows.map(({ n, text }) => ({ n, text })));
-    const undone = resultValue(await outside.catalog.dispatch({ name: 'Undo', input: { opId: imported.opId } }));
+    const undone = resultValue(await outside.catalog.dispatch({ name: 'Undo', input: { opId } }));
     if (undone.kind !== 'command') throw new Error('Expected one inverse operation');
     const repo = composeBackend(options.backendOptions(options.folder));
     try {
-      await checkUndoPortfolio(repo.repo, seeded, imported.opId, undone.opId, before);
+      await checkUndoPortfolio(repo.repo, seeded, opId, undone.opId, before);
     } finally {
       await repo.close();
     }
@@ -304,6 +411,40 @@ test('one outside Undo reverses one desktop portfolio import', async () => {
     await host.close();
   }
 }, processTimeout);
+
+test('a spreadsheet path dropped into the host imports through one approval', async () => {
+  const options = fixture();
+  const seeded = await seedUndoPortfolio(options);
+  const host = await processHost(options);
+  const rows = pastedRows();
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-drop-'));
+  const file = path.join(folder, 'Counsel log.csv');
+  const lines = rows.map(({ n, text }) => `${n},"${text.replaceAll('"', '""')}",Counsel`);
+  fs.writeFileSync(file, ['No.,Question,Submitted by', ...lines].join('\r\n'));
+  try {
+    const pending = resultValue(await callerRequest(host, 'catalog.dispatch', {
+      name: 'ApplyQaImport', input: { dealId: seeded.target, path: file },
+    }) as Result<ActionOutcome>);
+    if (pending.kind !== 'confirmation') throw new Error('Expected the dropped file to ask for approval');
+    expect(await readPortfolioQuestions(options, seeded.target)).toEqual([]);
+    const applied = resultValue(await callerRequest(host, 'catalog.confirm', {
+      receipt: pending.receipt, answer: { kind: 'approve' },
+    }) as Result<ActionOutcome>);
+    expect(applied).toMatchObject({ kind: 'action', data: { created: rows.length } });
+    const stored = await readPortfolioQuestions(options, seeded.target);
+    expect(stored.sort((first, second) => first.n - second.n).map(({ n, text }) => ({ n, text })))
+      .toEqual(rows.map(({ n, text }) => ({ n, text })));
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+    await host.close();
+  }
+}, processTimeout);
+
+function importOperationId(applied: ActionOutcome) {
+  const data = applied.kind === 'action' ? applied.data as { opId?: string } : undefined;
+  if (!data?.opId) throw new Error('Expected one import operation');
+  return data.opId;
+}
 
 async function readPortfolioQuestions(options: ReturnType<typeof fixture>, dealId: string) {
   const backend = composeBackend(options.backendOptions(options.folder));
@@ -319,7 +460,7 @@ test('incompatible and malformed public frames retire only the sending connectio
   const options = fixture();
   await seed(options);
   const host = await processHost(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   const endpoint = await ownershipEndpoint(options.install);
   try {
@@ -346,16 +487,16 @@ test('inherited Undo takes back an outside import and refuses after a later edit
   const options = fixture();
   const { dealId } = await seed(options);
   const host = await processHost(options);
-  const connect = await connector();
+  const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
   try {
     const [row] = pastedRows();
     const imported = async (text: string) => {
-      const result = resultValue(await outside.catalog.dispatch({
-        name: 'ImportQuestions', input: { dealId, mode: 'append', rows: [{ ...row, n: 2, text }] },
+      const pending = resultValue(await outside.catalog.dispatch({
+        name: 'ApplyQaImport', input: { dealId, rows: [{ ...row, n: 2, text }] },
       }));
-      if (result.kind !== 'command') throw new Error('Expected import');
-      return result.opId;
+      if (pending.kind !== 'confirmation') throw new Error('Expected import confirmation');
+      return importOperationId(resultValue(await outside.catalog.confirm(pending.receipt, { kind: 'approve' })));
     };
     const undo = (opId: string) => callerRequest(host, 'catalog.dispatch', { name: 'Undo', input: { opId } });
     const undone = await undo(await imported('Initial import'));

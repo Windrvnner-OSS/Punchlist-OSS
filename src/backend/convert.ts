@@ -16,10 +16,31 @@ import { refusal } from './refusal';
 import { publishStagedPdf } from './stagedPdf';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
-/** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
-export type Converter = ((file: string, outDir: string, outName: string, info?: { tracked?: number }, /** the document's own name, when the file is kept under another (an attached file): what a file-name field in it prints */ shownAs?: string) => Promise<string>) & { id: string; /** every sheet of a spreadsheet as text, in order; `asShown` gives values as the file shows them (1,234.50) rather than plain (1234.5; dates always month first); `formulas` gives a formula cell's formula ("=LEN(B2)") in place of its value */ sheets?: (file: string, asShown?: boolean, formulas?: boolean) => Promise<Sheet[]>; /** an .xlsx made from an OpenDocument spreadsheet in one file (domain/sheets exportDocument) */ workbook?: (fods: string) => Promise<Uint8Array>; /** a Word file and a PDF made from an OpenDocument text in one file (the deal memo, domain/memoDoc) */ document?: (fodt: string) => Promise<{ docx: Uint8Array; pdf: Uint8Array }>; /** writes values into a copy of a spreadsheet, keeping everything else in it, and returns the copy's bytes (see `SheetEdit` in domain/sheets) */ edit?: (file: string, sheet: string, steps: SheetEdit[]) => Promise<Uint8Array>; /** a word-processing file's text (.docx, .doc, .odt, .rtf), one paragraph or list entry a line, numbering kept as the file shows it */ text?: (file: string) => Promise<string>; /** the tracked changes and comments in a file, for a converter that can list them */ changes?: (file: string) => Promise<{ passages: { before: string; after: string; changes: { kind: 'insert' | 'delete' | 'format' | 'comment'; by: string; at: string; text: string }[] }[]; tracked: number; complete: boolean }> };
-
-
+/** The converter ID records which converter produced the document’s page count. */
+export type Converter = ((
+  file: string,
+  outDir: string,
+  outName: string,
+  info?: ConvertInfo,
+  /** The document's own name for file-name fields when its attachment copy has another name. */
+  shownAs?: string,
+) => Promise<string>) & {
+  id: string;
+  /** Read every sheet in order. asShown keeps display formatting and formulas returns formula text. */
+  sheets?: (file: string, asShown?: boolean, formulas?: boolean) => Promise<Sheet[]>;
+  /** Create an XLSX workbook from a flat OpenDocument spreadsheet. */
+  workbook?: (fods: string) => Promise<Uint8Array>;
+  /** Re-export an older workbook to XLSX for preview. */
+  previewWorkbook?: (file: string) => Promise<Uint8Array>;
+  /** Create a Word file and a PDF from a flat OpenDocument text file. */
+  document?: (fodt: string) => Promise<{ docx: Uint8Array; pdf: Uint8Array }>;
+  /** Write values into a spreadsheet copy and return its bytes. */
+  edit?: (file: string, sheet: string, steps: SheetEdit[]) => Promise<Uint8Array>;
+  /** Extract word-processing text, keeping paragraph breaks and list numbering. */
+  text?: (file: string) => Promise<string>;
+  /** List tracked changes and comments. */
+  changes?: (file: string) => Promise<ChangeList>;
+};
 
 /** run a program and wait; when it overruns, it and everything it started are stopped */
 function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
@@ -42,7 +63,9 @@ function looksRight(file: string): boolean {
   const ext = path.extname(file).toLowerCase(); const head = Buffer.alloc(8); let n = 0;
   try { const fd = fs.openSync(file, 'r'); try { n = fs.readSync(fd, head, 0, 8, 0); } finally { fs.closeSync(fd); } } catch { return false; }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
-  if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.pptm', '.odt', '.odp'].includes(ext)) return starts(0x50, 0x4b, 0x03, 0x04);
+  if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
+    return starts(0x50, 0x4b, 0x03, 0x04);
+  }
   if (['.doc', '.dot', '.ppt', '.pps'].includes(ext)) return starts(0xd0, 0xcf, 0x11, 0xe0);
   if (ext === '.rtf') return starts(0x7b, 0x5c, 0x72, 0x74, 0x66);
   return true;
@@ -53,8 +76,8 @@ function looksRight(file: string): boolean {
  * the file to open, where to put the PDF (or "-" for none), where to write the list of
  * tracked changes (or "-" for none), and the document's own name, which its file-name fields are set to
  * (`NameFields`). It opens the file out of sight; writes the list if asked; writes the PDF, which shows a
- * document's tracked changes as markup (a document with none is unchanged); and reports "ok" and how many tracked
- * changes there were, in a second small file.
+ * document's tracked changes as markup (a document with none is unchanged). When converting a Word file, the second
+ * small file reports "ok" followed by the tracked change and comment counts, then comment text for search.
  *
  * The list is one line per thing, fields separated by tabs: "N" and the number of tracked changes; "C", kind, author, time
  * and words for each change or comment; and after the changes of a paragraph, "P" with the paragraph as it was and as it is.
@@ -86,8 +109,11 @@ Sub Run
   If doc.supportsService("com.sun.star.text.TextDocument") Then
     had = doc.Redlines.Count
     If Left(list, 1) <> "-" Then ListChanges doc, sfa, list
-    If Left(out, 1) <> "-" Then NameFields doc, shown
     note = "ok " & had
+    If Left(out, 1) <> "-" Then
+      NameFields doc, shown
+      note = note & " " & CommentIndex(doc)
+    End If
   End If
   If Left(out, 1) <> "-" And (filter = "impress_pdf_Export" Or filter = "draw_pdf_Export") Then
     NameShapes doc.DrawPages, shown
@@ -168,9 +194,23 @@ Sub Done(note As String, userUrl As String, sfa As Object)
   Dim t As Object
   t = createUnoService("com.sun.star.io.TextOutputStream")
   t.setOutputStream(sfa.openFileWrite(userUrl & "/punchlist-done.txt"))
+  t.setEncoding("UTF-8")
   t.writeString(note) : t.closeOutput()
   StarDesktop.terminate()
 End Sub
+
+Function CommentIndex(doc As Object) As String
+  Dim fields As Object, field As Object, count As Long, text As String
+  fields = doc.TextFields.createEnumeration()
+  Do While fields.hasMoreElements()
+    field = fields.nextElement()
+    If field.supportsService("com.sun.star.text.TextField.Annotation") Then
+      count = count + 1
+      text = text & Chr(10) & field.Content
+    End If
+  Loop
+  CommentIndex = count & text
+End Function
 
 Sub ListChanges(doc As Object, sfa As Object, url As String)
   Dim t As Object, styles As Object, st As Object, i As Long
@@ -195,6 +235,15 @@ Sub ListChanges(doc As Object, sfa As Object, url As String)
   Next i
   t.closeOutput()
 End Sub
+
+Function EscapeComment(s As String) As String
+  Dim r As String
+  r = Join(Split(s, Chr(92)), Chr(92) & Chr(92))
+  r = Join(Split(r, Chr(13) & Chr(10)), Chr(10))
+  r = Join(Split(r, Chr(13)), Chr(10))
+  r = Join(Split(r, Chr(10)), Chr(92) & "n")
+  EscapeComment = Join(Split(r, Chr(9)), Chr(92) & "t")
+End Function
 
 Function Flat(s As String) As String
   Dim r As String
@@ -251,7 +300,8 @@ Sub WalkPara(p As Object, t As Object)
     ElseIf kind = "Annotation" Then
       f = r.TextField
       touched = True
-      t.writeString("C" & Chr(9) & "Comment" & Chr(9) & Flat(f.Author) & Chr(9) & Stamp(f.DateTimeValue) & Chr(9) & Flat(f.Content) & Chr(10))
+      t.writeString("C" & Chr(9) & "Comment" & Chr(9) & Flat(f.Author) & Chr(9) & _
+        Stamp(f.DateTimeValue) & Chr(9) & EscapeComment(f.Content) & Chr(10))
     End If
   Loop
   If touched Then t.writeString("P" & Chr(9) & Flat(was) & Chr(9) & Flat(now) & Chr(10))
@@ -349,13 +399,31 @@ export interface ChangedPassage { before: string; after: string; changes: Tracke
 /** `tracked` is how many tracked changes the file has. `complete` is false when some of them are in a part of the file the list does not reach. */
 export interface ChangeList { passages: ChangedPassage[]; tracked: number; complete: boolean }
 
+function changeKind(kind: string): TrackedChange['kind'] {
+  if (kind === 'Insert') return 'insert';
+  if (kind === 'Delete') return 'delete';
+  if (kind === 'Comment') return 'comment';
+  return 'format';
+}
+
+/** The macro escapes comment text to keep it in a single field (#1780). */
+function unescapeComment(text: string): string {
+  const decoded: Record<string, string> = { n: '\n', t: '\t', '\\': '\\' };
+  return text.replace(/\\([nt\\])/g, (_escape, char: string) => decoded[char]);
+}
+
 /** Reads the list the macro wrote. A change that runs from one paragraph into the next (a paragraph break deleted or added) joins the two into one passage. */
 export function readChangeList(text: string): ChangeList {
   const passages: ChangedPassage[] = []; let tracked = 0; let listed = 0; let pending: TrackedChange[] = []; let open: { before: string; after: string } | null = null;
   for (const line of text.split('\n')) {
     const f = line.split('\t');
     if (f[0] === 'N') tracked = Number(f[1]) || 0;
-    else if (f[0] === 'C') { const kind = f[1] === 'Insert' ? 'insert' : f[1] === 'Delete' ? 'delete' : f[1] === 'Comment' ? 'comment' : 'format'; if (kind !== 'comment') listed++; pending.push({ kind, by: f[2] ?? '', at: f[3] ?? '', text: f[4] ?? '' }); }
+    else if (f[0] === 'C') {
+      const kind = changeKind(f[1]);
+      if (kind !== 'comment') listed++;
+      const text = f[4] ?? '';
+      pending.push({ kind, by: f[2] ?? '', at: f[3] ?? '', text: kind === 'comment' ? unescapeComment(text) : text });
+    }
     else if (f[0] === 'P') {
       let before = f[1] ?? '', after = f[2] ?? '';
       if (open) { const first = pending[0]?.kind; before = open.before + (first === 'insert' ? '' : '\n') + before; after = open.after + (first === 'delete' ? '' : '\n') + after; open = null; }
@@ -368,8 +436,12 @@ export function readChangeList(text: string): ChangeList {
 const escaped = (v: string) => v.replace(/\\/g, '\\\\').replace(/\r\n?|\n/g, '\\n').replace(/\t/g, '\\t');
 /** the edit job the macro reads: the file, the sheet, then a line per step */
 export const editJob = (url: string, sheet: string, steps: SheetEdit[]) => [url, escaped(sheet), ...steps.map((x) => x.kind === 'rows' ? `R\t${x.after}\t${x.count}` : typeof x.value === 'number' ? `N\t${x.row}\t${x.col}\t${x.value}` : `S\t${x.row}\t${x.col}\t${escaped(x.value)}`), ''].join('\n');
-/** set by a converter when it is given one: how many tracked changes the file had */
-export interface ConvertInfo { tracked?: number }
+/** Counts reported by the converter for a Word file. */
+export interface ConvertInfo {
+  tracked?: number;
+  comments?: number;
+  commentText?: string;
+}
 
 /**
  * A settings folder for one run of LibreOffice that no other run is using, so two runs at once (another converter, or
@@ -390,6 +462,21 @@ export function holdFolder(profile: string): { folder: string; free: () => void 
       if (pid > 0 && !alive) { fs.rmSync(lock, { force: true }); got = take(); }
     }
     if (got) return { folder, free: () => fs.rmSync(lock, { force: true }) };
+  }
+}
+
+async function exportWorkbook(
+  start: (...args: string[]) => Promise<void>, extension: string, stageInput: (file: string) => void,
+): Promise<Uint8Array> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-export-'));
+  try {
+    const file = path.join(dir, `export${extension}`);
+    stageInput(file);
+    const out = path.join(dir, 'out');
+    await start('--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', out, file);
+    return new Uint8Array(fs.readFileSync(path.join(out, 'export.xlsx')));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -439,13 +526,14 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   // programs open (260 characters for the whole path), so it opens a copy under a short name in its own settings folder
   async function job(
     file: string, out: string | null, list: string | null, shownAs = path.basename(file),
-  ): Promise<{ had?: number }> {
+  ): Promise<{ had?: number; comments?: number; commentText?: string }> {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
     const done = path.join(user, 'punchlist-done.txt'); fs.rmSync(done, { force: true });
     sweep(user);                                                                                    // a copy that a run that was stopped left behind
     // the first free name: a leftover that could not be removed (still held) does not stop this run
     let copy = ''; for (let n = 1; !copy || fs.existsSync(copy); n++) copy = path.join(user, `punchlist-in${n > 1 ? `-${n}` : ''}${shortExt(file)}`);
+    let note: string;
     try {
       fs.copyFileSync(file, copy);
       const jobLines = [
@@ -454,10 +542,22 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       ];
       fs.writeFileSync(path.join(user, 'punchlist-job.txt'), jobLines.join('\n'));
       await start('macro:///Standard.Punchlist.Run');
-    } finally { try { fs.rmSync(copy, { force: true }); } catch { /* still held by a LibreOffice being stopped: cleared at the next run */ } }
-    const note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : 'failed: nothing was reported';
+      note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : 'failed: nothing was reported';
+    } finally {
+      fs.rmSync(done, { force: true });
+      try {
+        fs.rmSync(copy, { force: true });
+      } catch { /* a stopping LibreOffice can still hold the copy; the next run removes it */ }
+    }
     if (!note.startsWith('ok')) throw new Error(note.replace(/^failed: /, '') || 'it did not finish');
-    const [, had] = note.split(' '); return had === undefined ? {} : { had: Number(had) };
+    const header = note.split('\n', 1)[0];
+    const [, had, count] = header.split(' ');
+    const comments = Number(count);
+    const commentText = note.slice(header.length + 1).replace(/\r\n?/g, '\n');
+    return {
+      ...(had === undefined ? {} : { had: Number(had) }),
+      ...(comments ? { comments, ...(commentText ? { commentText } : {}) } : {}),
+    };
   }
   const convert = (file: string, outDir: string, outName: string, info?: ConvertInfo, shownAs?: string) =>
     one(() => {
@@ -487,14 +587,10 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       return files.sort((a, b) => (at(a) < at(b) ? -1 : at(a) > at(b) ? 1 : 0)).map((f) => ({ name: f.replace(/^in-/, '').replace(/\.csv$/, ''), grid: parseCsv(fs.readFileSync(path.join(out, f), 'utf8').replace(/^\uFEFF/, ''), asShown ? undefined : isoDate) }));
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
-  const workbook = (fods: string) => one(async (): Promise<Uint8Array> => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-export-'));
-    try {
-      fs.writeFileSync(path.join(dir, 'export.fods'), fods);
-      await start('--convert-to', 'xlsx:Calc MS Excel 2007 XML', '--outdir', dir, path.join(dir, 'export.fods'));
-      return new Uint8Array(fs.readFileSync(path.join(dir, 'export.xlsx')));
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  });
+  const workbook = (fods: string) => one(() => exportWorkbook(start, '.fods', (file) => fs.writeFileSync(file, fods)));
+  const previewWorkbook = (file: string) => one(() =>
+    exportWorkbook(start, shortExt(file), (copy) => fs.copyFileSync(file, copy)),
+  );
   const edit = (file: string, sheet: string, steps: SheetEdit[]) => one(async (): Promise<Uint8Array> => {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
@@ -520,7 +616,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       return fs.readFileSync(out, 'utf8').replace(/^\uFEFF/, '');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
-  const document = (fodt: string) => one(async (): Promise<{ docx: Uint8Array; pdf: Uint8Array }> => {
+  const exportDocument = (fodt: string) => one(async (): Promise<{ docx: Uint8Array; pdf: Uint8Array }> => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-memo-'));
     try {
       const file = path.join(dir, 'memo.fodt'); fs.writeFileSync(file, fodt);
@@ -529,7 +625,9 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
       return { docx: new Uint8Array(fs.readFileSync(path.join(dir, 'memo.docx'))), pdf: new Uint8Array(fs.readFileSync(path.join(dir, 'memo.pdf'))) };
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   });
-  return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });
+  return Object.assign(convert, {
+    id: 'libreoffice', changes, sheets, workbook, previewWorkbook, edit, document: exportDocument, text,
+  });
 }
 
 /**
@@ -542,8 +640,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
 export async function pdfLook(
   bytes: Uint8Array, sample = 40,
 ): Promise<{ pages: number; texts: string[] | undefined }> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
+  const doc = await openPdf(bytes);
   try {
     const n = doc.numPages; const which = n <= sample ? Array.from({ length: n }, (_, i) => i + 1) : Array.from({ length: sample }, (_, i) => 1 + Math.floor((i * n) / sample)); const text: string[] = [];
     for (const i of which) {
@@ -558,9 +655,24 @@ export async function pdfLook(
   } finally { await doc.destroy(); }
 }
 
+async function openPdf(bytes: Uint8Array) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  return pdfjs.getDocument({
+    data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0,
+  }).promise;
+}
+
+export async function pdfMetadata(bytes: Uint8Array) {
+  const doc = await openPdf(bytes);
+  try {
+    return await doc.getMetadata();
+  } finally {
+    await doc.destroy();
+  }
+}
+
 /** How many pages a PDF has. Throws when it cannot be opened (corrupt, or locked with a password). */
 export async function pdfPages(bytes: Uint8Array): Promise<number> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
+  const doc = await openPdf(bytes);
   try { return doc.numPages; } finally { await doc.destroy(); }
 }

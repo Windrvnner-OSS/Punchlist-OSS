@@ -17,7 +17,7 @@ async function seed(page) {
     for (let k = 0; k < 300; k++) await run('CreateFinding', { dealId: big, title: `Finding ${k + 1}: the operating assumption in schedule ${k + 1} differs`, workstream: 'Technical' });
     for (let k = 0; k < 3; k++) await run('CreateFinding', { dealId: small, title: `Finding ${k + 1}`, workstream: 'Technical' });
     const rows = Array.from({ length: 2000 }, (_, k) => ({ line: k + 2, n: k + 1, text: `Question ${k + 1}: what is the position on item ${k + 1}?`, response: '', askedBy: 'Lender A', received: '', workstream: '', priority: 'High', respondedBy: '', responded: '', status: '' }));
-    await run('ImportQuestions', { dealId: big, mode: 'append', rows }); store.ui({ toasts: [] });
+    await run('ImportQuestions', { dealId: big, rows }); store.ui({ toasts: [] });
     // findings in the list's order (dealFindings: newest first), questions by number
     const s = store.get(); const fs = (d) => Object.values(s.findings).filter((f) => f.dealId === d).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id)).map((f) => f.id); const qs = Object.values(s.questions).filter((q) => q.dealId === big).sort((a, b) => a.n - b.n).map((q) => q.id);
     return { big, small, bigF: fs(big), smallF: fs(small), qs };
@@ -67,5 +67,20 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) for (const scheme of ['dark', '
   say(`${at}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await page.close();
 }
+const railPage = await ctx0.newPage();
+await railPage.goto(URL + '#qa-' + ids.big);
+const group = railPage.locator('.grp-h').filter({ hasText: 'Live' });
+await group.waitFor();
+await railPage.waitForFunction(() => store.get().prefs.railOpen.live === true);
+await group.click();
+await railPage.reload();
+await railPage.waitForFunction(() => store.get().boot.stage === 'ready' && store.get().ui.route.name === 'qa');
+say('the-folded-opening-group-stays-folded-after-reload', (await group.getAttribute('aria-expanded')) === 'false');
+await railPage.goto(URL + '#deals');
+await railPage.waitForFunction(() => store.get().ui.route.name === 'home');
+await railPage.goto(URL + '#qa-' + ids.small);
+await railPage.waitForFunction(() => store.get().prefs.railOpen.live === true);
+say('later-navigation-opens-the-folded-group', (await group.getAttribute('aria-expanded')) === 'true');
+await railPage.close();
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length; console.log(`\n${results.length - failed}/${results.length} passed`); process.exit(failed ? 1 : 0);

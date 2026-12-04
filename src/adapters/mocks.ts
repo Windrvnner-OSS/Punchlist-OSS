@@ -10,7 +10,7 @@ import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
-import { failedWith, ok, fail, resultValue, settled, signedOut, type Result } from '../domain/result';
+import { failedWith, ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
@@ -178,6 +178,8 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       keep(dealId, done ? null : cur.folders);
       return { folders: cur.folders, log: cur.log, done };
     }),
+    readDocumentFile: async () => unavailable('Document file reads are unavailable in the mock service.'),
+    readSheet: async () => unavailable('Spreadsheet source reads are unavailable in the mock service.'),
     page: async (dealId, ref, loc) => {
       const doc = ref.doc; const id = ref.docId;
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
@@ -247,8 +249,17 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
     }),
     // the demo's credit agreement has three drafts in dated folders; every other document is in no family
     drafts: (dealId, docId) => gate(opts, 'drafts', () => {
-      const name = 'Credit agreement (draft 1).pdf'; if (docId !== mockDocId(dealId, name) && !MOCK_DRAFTS.some(([d]) => docId === mockDocId(dealId, `${d}/${name}`))) return [];
-      return [{ doc: name, docId: mockDocId(dealId, name), date: '2026-04-15', folder: 'VDR/Legal/Drafts/2026-04-15' }, ...MOCK_DRAFTS.map(([d, date]) => ({ doc: name, docId: mockDocId(dealId, `${d}/${name}`), date, folder: `VDR/Legal/Drafts/${d}` }))];
+      const name = 'Credit agreement (draft 1).pdf';
+      const chosen = mockDocId(dealId, name);
+      const other = MOCK_DRAFTS.map(([dateFolder, date]) => ({
+        doc: name, docId: mockDocId(dealId, `${dateFolder}/${name}`), date,
+        folder: `VDR/Legal/Drafts/${dateFolder}`, current: false,
+      }));
+      if (docId !== chosen && !other.some((draft) => draft.docId === docId)) return [];
+      return [
+        { doc: name, docId: chosen, date: '2026-04-15', folder: 'VDR/Legal/Drafts/2026-04-15', current: true },
+        ...other,
+      ];
     }),
   };
 }

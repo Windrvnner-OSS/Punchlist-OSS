@@ -211,7 +211,7 @@ test('host shutdown drains queued edits before retiring its heartbeat and endpoi
   const options = fixture();
   const input = await seed(options);
   const localFile = path.join(options.install.windowPath, 'window-local.json');
-  const seedLocal = JSON.stringify({ notThese: [] });
+  const seedLocal = JSON.stringify({});
   writeFileSync(localFile, seedLocal);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_HOLD_CACHED: '1' });
   try {
@@ -551,4 +551,5 @@ test.each(['shutdown', 'switch', 'rollback'] as const)(
       await host.close();
     }
   },
+  processTimeout,
 );

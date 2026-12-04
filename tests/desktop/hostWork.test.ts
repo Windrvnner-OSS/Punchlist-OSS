@@ -7,6 +7,7 @@ import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import { KEPT_TEXT_KEY } from '../../src/ports';
 import type { Operation, Question } from '../../src/domain/model';
+import type { SuggestedEntry } from '../../src/domain/suggested';
 import { control } from '../../src/control';
 import { STALE_MS } from '../../src/app/store';
 import { holdDraftEdit } from '../../src/app/draftEditPresence';
@@ -41,7 +42,7 @@ test('an unattached host starts folder discovery for its deals', async () => {
   } finally {
     await host.close();
   }
-});
+}, processTimeout);
 
 test('retirement stops Store waits before admitted work completes', async () => {
   const options = fixture();
@@ -65,7 +66,7 @@ test('retirement stops Store waits before admitted work completes', async () => 
     await admitted;
     await closing;
   }
-});
+}, processTimeout);
 
 test('a kept response protects a question at the empty-response RequestDraft boundary', async () => {
   const options = fixture();
@@ -94,7 +95,7 @@ test('a kept response protects a question at the empty-response RequestDraft bou
   } finally {
     await host.close();
   }
-});
+}, processTimeout);
 
 test('an explicit deal open joins draft recovery after record publication', async () => {
   const options = fixture();
@@ -173,11 +174,11 @@ test('accepted chat persists the answer and suggestions after all clients detach
     expect(await host.control.next('suggestion')).toContain(input.questionId);
     await fixtureCall(host, 'edit', input);
     host.control.send('release suggestion');
-    const proposed = await fixtureCall(host, 'proposed', messageId) as Record<string, { id: string; text: string }[]>;
-    expect(proposed[messageId].map(({ text }) => text)).toEqual(expect.arrayContaining([
+    const proposed = await fixtureCall(host, 'proposed', { key, messageId }) as SuggestedEntry[];
+    expect(proposed.map(({ text }) => text)).toEqual(expect.arrayContaining([
       'Please provide the operating budget.',
     ]));
-    expect(proposed[messageId].map(({ id }) => id)).not.toContain(input.questionId);
+    expect(proposed.map(({ question }) => question)).not.toContain(input.questionId);
     const questions = Object.values(await fixtureCall(host, 'questions') as Record<string, Question>);
     expect(questions.map(({ text }) => text)).toEqual(expect.arrayContaining([
       'What reports are due quarterly?', 'When does the operating covenant start?',
@@ -433,4 +434,4 @@ test('draft all skips a response held after its request joins the question queue
     releaseWrite.resolve();
     await host.close();
   }
-});
+}, processTimeout);

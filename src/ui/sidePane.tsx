@@ -4,6 +4,7 @@
  * width on the right (ui.css). Escape or the close button puts it away; "Open finding page" goes to the finding's page.
  * A suggested open question opens here too, to be checked before an answer becomes its response.
  */
+import { dismissAndCheckPane } from '../app/dismissInWindow';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput, fmtDate } from './hooks';
 import { Icon } from './icons';
@@ -16,7 +17,11 @@ import { pageHash, type Message } from '../app/state';
 import type { Question, Source } from '../domain/model';
 
 /** `thread`: the conversation beside it, where the answer a suggested question was offered for is */
-export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thread: Message[] }) {
+export function SidePane({ onOpen, thread, conversation }: {
+  onOpen: (s: Source) => void;
+  thread: Message[];
+  conversation: string;
+}) {
   const store = useStore(); const s = useAppState(); const side = s.ui.side;
   const pane = useRef<HTMLElement>(null);
   // opened from the keyboard, the focus goes into the pane; when it closes, back to what opened it, if that is still there
@@ -35,7 +40,11 @@ export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thre
               selectedQuestion: q.id, qaFilter: { status: 'all', workstream: '', text: '' },
             })}>Open in Q&amp;A</button>}
           <button type="button" class="btn sm ico" id="side-close" aria-label="Close" title="Close" onClick={close}><Icon name="close" size={14} /></button></div>
-        <div class="spbody">{q && answer ? <QuestionCheck key={q.id + answer.id} q={q} answer={answer} close={close} /> : <p class="emptyline">That question is no longer here.</p>}</div>
+        <div class="spbody">
+          {q && answer
+            ? <QuestionCheck key={q.id + answer.id} q={q} answer={answer} conversation={conversation} close={close} />
+            : <p class="emptyline">That question is no longer here.</p>}
+        </div>
       </aside>
     );
   }
@@ -50,13 +59,28 @@ export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thre
   );
 }
 
+type QuestionCheckProps = {
+  q: Question;
+  answer: Message;
+  conversation: string;
+  close: () => void;
+};
+
+/** Once the answer is the response, the focus goes to what the pane now says unless it is elsewhere on the page. */
+function focusUsed(box: HTMLElement | null) {
+  const active = document.activeElement;
+  if (!active || active === document.body || box?.closest('#sidepane')?.contains(active)) {
+    box?.querySelector<HTMLElement>('#side-used')?.focus({ preventScroll: true });
+  }
+}
+
 /**
  * A suggested open question, to check before an answer becomes its response: the question in full, its details, its
  * response now and the answer that would take its place. Nothing changes until a person chooses Use as response
  * (asked again first when that would replace a response); "Not this one" puts the suggestion away. Once used, the pane
  * stays open and shows the question with its new response; undone, it is back to the check.
  */
-function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; close: () => void }) {
+function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
   const store = useStore();
   const [replace, setReplace] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -65,19 +89,16 @@ function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; clo
     const result = await useAnswer(store, q.dealId, q.id, answer, over);
     setReplace(null);
     if (!result.ok) return;
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!active || active === document.body || box.current?.closest('#sidepane')?.contains(active)) {
-        box.current?.querySelector<HTMLElement>('#side-used')?.focus({ preventScroll: true });
-      }
-    });
+    requestAnimationFrame(() => focusUsed(box.current));
   };
   const askUse = () => {
     const response = responseToReplace(store.get().questions[q.id]);
     if (response === null) void use();
     else setReplace(response);
   };
-  const notThis = () => { store.putAway(answer.id, q.id); close(); };
+  const notThis = async () => {
+    if (await dismissAndCheckPane(store, conversation, answer.id, q.id)) close();
+  };
   // read from the question itself, so an Undo puts the check back
   if (answerWasUsed(q, answer)) return (
     <div class="qcheck" ref={box}>

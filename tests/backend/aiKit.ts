@@ -13,7 +13,8 @@ import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
 const describing = vi.hoisted(() => ({
-  tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100,
+  tries: 3, rest: 60_000, atOnce: 4, heard: 50, arrivals: 100,
+  builtInSynonyms: true,
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
 export { describing };
@@ -22,7 +23,6 @@ vi.mock('../../src/control', async (original) => {
   const limits = {
     ...actual.control.limits,
     get describeTries() { return describing.tries; },
-    get keywordsKept() { return describing.keywords; },
     get describeAtOnce() { return describing.atOnce; },
     get heardBatch() { return describing.heard; },
     get arrivals() { return describing.arrivals; },
@@ -36,7 +36,13 @@ vi.mock('../../src/control', async (original) => {
     get summaryWords() { return describing.summaryWords; },
     get riskTitleWords() { return describing.riskTitleWords; },
   };
-  return { ...actual, control: { ...actual.control, limits, timings, memo } };
+  const search = {
+    ...actual.control.search,
+    get builtInSynonyms() {
+      return describing.builtInSynonyms;
+    },
+  };
+  return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
 
 export class Mem implements Folder {
@@ -130,6 +136,8 @@ type SetupMore = Partial<AiOptions> & {
   describe?: Reply;
   wordIndex?: WordIndex;
   changes?: AiDocs['changes'];
+  notes?: AiDocs['notes'];
+  deckComments?: AiDocs['deckComments'];
   pageText?: AiDocs['pageText'];
   talks?: boolean;
 };
@@ -163,11 +171,13 @@ function nodeAiFor({ svc, docs, keeper, usage, options }: {
 
 function docsFor(
   recs: Record<string, DocRecord[]>,
-  { describes, wordIndex, changes, pageText, clock: now }: SetupMore,
+  { describes, wordIndex, changes, notes, deckComments, pageText, clock: now }: SetupMore,
 ): AiDocs {
   const docs: AiDocs = {
     ...(wordIndex ? { wordIndex } : {}),
     ...(changes ? { changes } : {}),
+    ...(notes ? { notes } : {}),
+    ...(deckComments ? { deckComments } : {}),
     attachedRoom: () => 'Attachments',
     records: (d) => recs[d] ?? [],
     wanted: async (d, ids) =>
@@ -235,6 +245,8 @@ export function setup(
     }),
     wordIndex,
     changes,
+    notes,
+    deckComments,
     pageText,
     talks = false,
     ...options
@@ -255,7 +267,7 @@ export function setup(
   // Most tests use a service that keeps no conversations.
   if (!talks) (svc as { converse?: unknown }).converse = undefined;
   const keeper = new StoreKeeper(svc, new Mem(), { recheckMs: 0, clock });
-  const docs = docsFor(recs, { describes, wordIndex, changes, pageText, clock: more.clock });
+  const docs = docsFor(recs, { describes, wordIndex, changes, notes, deckComments, pageText, clock: more.clock });
   const { ai, repo, trace, announced } = nodeAiFor({ svc, docs, keeper, usage, options });
   return {
     ai, svc, calls, turns, agentCalls, fixCalls, affectCalls, verifyCalls, hearCalls, describeCalls,

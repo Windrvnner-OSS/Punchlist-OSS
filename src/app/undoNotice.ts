@@ -7,7 +7,12 @@
  */
 import type { Plan } from './command';
 import type { Store } from './store';
+import { windowCatalog, type WindowCatalog } from './windowCatalog';
 import type { State } from './state';
+import { showReopenedQaImport } from './qaImport';
+import { keepNoticeAfter } from './noticeIntents';
+
+export { createNoticeIntent, noticeIntentsFor, type NoticeSignIn, type NoticeWork } from './noticeIntents';
 
 type Notice = State['ui']['toasts'][number];
 type NoticeAction = Notice['action'];
@@ -49,6 +54,7 @@ export function replaceNoticeDealNames(
 /** Undo refusals that can clear, so the notice comes back with its Undo to try again. */
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
+
 /**
  * Signed out, nothing can run: says so, and shows the notice again with its action, to stay until it is used after
  * sign-in or dismissed (it would otherwise go after `Store.TOAST_MS`). Returns whether it was signed out.
@@ -63,13 +69,51 @@ export function keepUntilSignedIn(
   return true;
 }
 
+// #1739: The notice stays available while a retryable failure or another click owns the intent.
+async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: string) {
+  const result = await catalog.dispatch({ name: 'RunNotice', input: { intentId } });
+  if (!result.ok) return keepNoticeAfter(result) ? 'keep' : 'dismiss';
+  if (result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
+  return result.value.kind === 'reloadWindow' ? 'reload' : 'dismiss';
+}
+
+export function noticeActions(store: Store, catalog: WindowCatalog) {
+  const run = async (t: Notice, onReload?: () => void) => {
+    const act = t.action;
+    if (act?.opId) {
+      void undoFromNotice(store, t, catalog);
+      return;
+    }
+    if (act?.intentId) {
+      const outcome = await runNoticeIntent(store, catalog, act.intentId);
+      if (outcome === 'keep') return;
+      await dismiss(t);
+      if (outcome === 'reload') onReload?.();
+      return;
+    }
+    await dismiss(t);
+  };
+  const dismiss = async ({ id, kept }: Notice) => {
+    if (!kept) {
+      store.hideToast(id);
+      return;
+    }
+    const result = await catalog.dispatch({ name: 'DismissNotice', input: { noticeId: id } });
+    if (!result.ok) store.toast(result.error.message, 'warn');
+  };
+  return { run, dismiss };
+}
+
 /** A notice's Undo, pressed or reached with Ctrl Z. */
-export async function undoFromNotice(store: Store, notice: UndoNotice): Promise<void> {
-  store.dismissToast(notice.id);   // at once: the panel the undo changes takes back the focus the button had
+export async function undoFromNotice(
+  store: Store, notice: UndoNotice, catalog: WindowCatalog = windowCatalog(store),
+): Promise<void> {
+  // #1739: Hide the notice before the panel that Undo changes takes focus.
+  void catalog.dispatch({ name: 'DismissNotice', input: { noticeId: notice.id } });
   const opId = notice.action?.opId;
   if (!opId) return;   // only a notice with an Undo comes here; its callers check
   if (keepUntilSignedIn(store, notice.text, notice.glyph, notice.action, notice)) return;
-  const result = await store.undo(opId);
+  const result = await catalog.dispatch({ name: 'Undo', input: { opId } });
   if (!result.ok && CAN_CLEAR.has(result.error.kind)) {
     store.toast(notice.text, notice.glyph, notice.action, false, undefined, notice.cut, notice.dealIds);
   }

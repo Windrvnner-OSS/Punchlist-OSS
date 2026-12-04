@@ -41,7 +41,6 @@ const BATCHES: Limit[] = [
   ['limits.arrivals', 100, 10, null],
   ['limits.sortPaths', 150, 10, null],
   ['limits.titleWords', 40, 5, null],
-  ['limits.keywordsKept', 30, 5, null],
 ];
 
 /** limits on how much the model or a person writes into a record, and how much the app keeps */
@@ -55,7 +54,6 @@ const WRITES_AND_KEEPS: Limit[] = [
   ['limits.folderLabelMax', 60, 20, 255],
   ['limits.undoKept', 200, 50, null],
   ['limits.auditEntries', 200, 10, null],
-  ['limits.putAwayKept', 2000, 100, null],
   ['limits.folderChatsKept', 30, 5, null],
   ['limits.openPdfsKept', 20, 1, null],
   ['limits.historyTurns', 6, 1, null],
