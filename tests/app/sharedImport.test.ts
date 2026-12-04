@@ -121,6 +121,30 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(303); expect(clashes(p)).toBe(0); expect(qs(p, dealId).filter((q) => q.text === dup.text)).toHaveLength(2); }
   }, 60_000);
 
+  // #1770: A new question takes the next free number, so two PCs holding different logs number the same file differently.
+  it('a file imported where the two PCs assign it different numbers is one set of questions, each in one version', async () => {
+    const { A, B, dealId } = await twoPCs();
+    const earlier = rows(150).map((row) => ({ ...row, text: `Earlier log: ${row.text}` }));
+    await run(A, ImportQuestions, { dealId, rows: earlier });
+    const file = rows(1000);
+    await run(A, ImportQuestions, { dealId, rows: file });
+    await run(B, ImportQuestions, { dealId, rows: file });
+    const onA = qs(A, dealId).find((q) => q.text === file[0].text)!;
+    const onB = qs(B, dealId).find((q) => q.text === file[0].text)!;
+    expect([onA.id, onA.n, onB.n]).toEqual([onB.id, 151, 1]);
+    await run(A, EditQuestionField, { dealId, questionId: onA.id, field: 'text', value: 'Reworded on A' });
+    await run(A, SetResponse, { dealId, questionId: qs(A, dealId)[200].id, response: 'Typed on A' });
+    await syncAll(A, B);
+    for (const p of [A, B]) {
+      expect(qs(p, dealId)).toHaveLength(1150); expect(clashes(p)).toBe(0);
+      expect(p.store.get().questions[onA.id].text).toBe('Reworded on A');
+      expect(p.store.get().questions[qs(A, dealId)[200].id].response).toBe('Typed on A');
+      expect(qs(p, dealId).filter((q) => q.text.startsWith('Earlier log:'))).toHaveLength(150);
+    }
+    expect(new Set(qs(A, dealId).map((q) => q.n)).size).toBe(1150);
+    expect(qs(B, dealId).map((q) => q.n).sort()).toEqual(qs(A, dealId).map((q) => q.n).sort());
+  }, 120_000);
+
   it('the same party asking the same words under another number, or another party under the same number, is its own question', async () => {
     const { A, B, dealId } = await twoPCs(); const base = rows(1)[0];
     const file = [base, { ...base, n: 2 }, { ...base, askedBy: 'Lender B' }];
