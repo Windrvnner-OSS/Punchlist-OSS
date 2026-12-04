@@ -38,19 +38,16 @@ export async function ingestWhileReading(
   search: MeaningSearch | undefined, dealId: string, docId: string, windows: AsyncIterable<string>,
 ): Promise<void> {
   const source = windows[Symbol.asyncIterator]();
-  let failed = false;
-  let extractionError: unknown;
-  const next = async () => {
-    try {
-      return await source.next();
-    } catch (error) {
-      failed = true;
-      extractionError = error;
-      throw error;
-    }
+  let pending: Promise<IteratorResult<string>> | undefined;
+  let draining = false;
+  const next = () => {
+    if (draining) return Promise.resolve({ done: true, value: undefined } as const);
+    pending = Promise.resolve().then(() => source.next());
+    return pending;
   };
-  // Give inference a pull-only view so returning from its loop cannot close the source before word indexing ends.
+  // Hand the source back to word indexing after any pull left in flight by an exited worker (#1823).
   await ingestMeaning(search, dealId, docId, { [Symbol.asyncIterator]: () => ({ next }) });
-  if (failed) throw extractionError;
+  draining = true;
+  await pending;
   while (!(await source.next()).done) { /* the extraction counts words as it runs */ }
 }
