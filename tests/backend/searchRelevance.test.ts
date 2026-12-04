@@ -2,6 +2,7 @@
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { searchArm } from './searchRelevance/arms';
+import { buildEnglishRoom } from './searchRelevance/englishRoom';
 import { formatTable, summarize } from './searchRelevance/metrics';
 import { buildSearchRoom, type LabelledQuestion, libraryPairCount, RIVAL_PAGES } from './searchRelevance/room';
 import { searchWithVariants, standInWriter } from './searchRelevance/variants';
@@ -71,7 +72,8 @@ const standInCases = [
   { hitRate: 0.5, wrongRate: 0, label: 'Partial coverage' },
   { hitRate: 0.5, wrongRate: 1, label: 'Precision check (every miss writes a wrong variant)' },
 ];
-const includeArmB = process.env.PUNCHLIST_RELEVANCE_ARMS?.split(',').some((arm) => arm.trim() === 'b');
+const relevanceArms = process.env.PUNCHLIST_RELEVANCE_ARMS?.split(',').map((arm) => arm.trim());
+const includeArmB = relevanceArms?.includes('b');
 const seedTimeout = 240_000;
 
 async function report(seed: number) {
@@ -114,3 +116,15 @@ if (!seeds.every(Number.isInteger)) throw new Error('PUNCHLIST_RELEVANCE_SEEDS m
 it.each(seeds)('reports current search relevance for seed %i', async (seed) => {
   await report(seed);
 }, seedTimeout * (includeArmB ? 1 + 2 * standInCases.length : 1));
+
+if (relevanceArms?.includes('english')) {
+  it.each(seeds)('reports real English search relevance for seed %i', async (seed) => {
+    const { docs, questions } = buildEnglishRoom(seed);
+    const table = await measure(questions, docs.length, searchArm(docs).rankFor);
+    console.info([
+      `Real English room | Arm A: today's keyword search | seed ${seed}`,
+      `First page: ${control.limits.docsPerCall} documents`,
+      formatTable(table),
+    ].join('\n'));
+  }, seedTimeout);
+}
