@@ -61,5 +61,6 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
     path, sheet: table.sheet, headerRow: table.headerRow, mapping: chosen.value,
     columns: table.columns, cols: table.cols, rows: table.rows,
   };
-  return ok({ source, rows: prepared.rows, unread: prepared.unread });
+  const { rows: preparedRows, unread, skipped, badDates, unknownValues } = prepared;
+  return ok({ source, preparedRows, unread, skipped, badDates, unknownValues });
 }

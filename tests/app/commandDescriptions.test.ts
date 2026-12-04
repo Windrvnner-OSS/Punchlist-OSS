@@ -174,10 +174,13 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
   return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
 }
 
-describe('commands the window asks first about', () => {
+const HOSTED_CONFIRMATIONS = ['ApplyQaImport', 'CloseSettledQuestions'];
+
+describe('entries that ask first', () => {
   it('are exactly the commands marked as confirming', () => {
     const marked = ALL.filter((command) => command.confirms).map((command) => command.name).sort();
-    expect([...new Set(ASKS_OF_COMMANDS.map(([command]) => command))].sort()).toEqual(marked);
+    const window = new Set(ASKS_OF_COMMANDS.map(([command]) => command));
+    expect([...window, ...HOSTED_CONFIRMATIONS].sort()).toEqual(marked);
   });
 
   it('account for every confirm in the window, each occurrence', () => {

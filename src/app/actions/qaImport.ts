@@ -1,24 +1,32 @@
 /** Preview and apply a Q&A import: the preview writes nothing, the apply reports what it did (#1627). */
 import { z } from 'zod';
 import { defineAction } from '../action';
+import { prepareGuardedCommand } from '../actionConfirmation';
+import { sameConfirmationValue } from '../confirmationValues';
 import {
-  ImportQuestions, ImportQuestionsInput, NOTHING_TO_IMPORT, RevertImport,
+  ImportQuestions, ImportQuestionsInput, NOTHING_TO_IMPORT, RevertImport, type ImportPlan,
 } from '../commands/importQuestions';
-import { duplicatesFor, previewImport, type ImportPreview } from '../transfer';
+import { importFieldChanges, importPreviewOf, previewImport, type ImportPreview } from '../transfer';
 import { fail, ok, rejected, type Result } from '../../domain/result';
 import type { Store } from '../store';
+import { dealQuestions, type State } from '../state';
+import type { Tombstone } from '../../domain/model';
 import { ImportPath, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
+import { pageField, paged } from './reads';
 import { QaPath, qaPathRefusal, readQaPath } from './qaImportPath';
 
-/** The import command's own input, but for the check the apply adds itself; the defaulted fields may be left out. */
-const ImportInput = ImportQuestionsInput.omit({ leftOut: true }).extend({
+/** The import command's input, with deal name lookup and optional choices. */
+const ImportInput = ImportQuestionsInput.extend({
   dealId: z.string().min(1).describe('The id of a deal'),
   rows: z.array(ImportQuestionsInput.shape.rows.element).describe('The rows of the log'),
 }).partial({ answerResponded: true, accepted: true });
 
-const PathInput = ImportInput.omit({ rows: true }).extend(QaPath);
-const PreviewInput = z.union([PathInput, ImportInput]);
+const previewList = z.enum(['rows', 'changes', 'suggestions']).optional()
+  .describe('The import outcomes, individual field changes, or suggested matches to read');
+const previewPaging = { list: previewList, page: pageField };
+const PathInput = ImportInput.omit({ rows: true }).extend({ ...QaPath, ...previewPaging }).strict();
+const PreviewInput = z.union([PathInput, ImportInput.extend(previewPaging).strict()]);
 const ApplyInput = ImportInput.extend({ path: ImportPath.optional() });
 
 type Input = z.infer<typeof ApplyInput>;
@@ -39,17 +47,33 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
   if ('rows' in input) {
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
-    return previewImport(store, input.dealId, input.mode, input.rows, input.answerResponded, input.accepted);
+    return previewImport(store, input.dealId, input.rows, input.answerResponded, input.accepted);
   }
-  const { dealId, mode, answerResponded, accepted } = input;
+  const { dealId, answerResponded, accepted } = input;
   const ready = await loadedDeal(store, dealId);
   if (!ready.ok) return ready;
   const read = await readQaPath(store, dealId, input);
   if (!read.ok) return read;
-  const { rows } = read.value;
+  const { preparedRows: rows } = read.value;
   if (!rows.length) return fail(rejected(NOTHING_TO_IMPORT));
-  const preview = previewImport(store, dealId, mode, rows, answerResponded, accepted);
+  const preview = previewImport(store, dealId, rows, answerResponded, accepted);
   return preview.ok ? ok({ ...preview.value, ...read.value }) : preview;
+}
+
+function pagedPreview(
+  preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
+) {
+  const { rows, changes, suggestions, created, updated, restored, ...file } = preview;
+  const { preparedRows, skipped, badDates, unknownValues } = file;
+  // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
+  const outcomes = hosted && preparedRows ? rows.map((row, index) => ({ ...row, input: preparedRows[index] })) : rows;
+  const fieldsChanged = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
+  const lists = { rows: outcomes, changes: fieldsChanged, suggestions };
+  const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues } : file;
+  return {
+    ...fields, created, updated, restored, list,
+    ...paged<(typeof lists)[keyof typeof lists][number]>(lists[list], page),
+  };
 }
 
 export const PreviewQaImport = defineAction({
@@ -57,45 +81,96 @@ export const PreviewQaImport = defineAction({
   description: 'Preview the rows of a Q&A log or read them from a file path, without changing the deal',
   confirms: false,
   input: PreviewInput,
-  run: previewOf,
+  async run(store, input, transport) {
+    const preview = await previewOf(store, input);
+    return preview.ok ? ok(pagedPreview(preview.value, input.list ?? 'rows', input.page, transport === 'hosted'))
+      : preview;
+  },
 });
 
-/** A row an append left out as a repeat of a question (#1676), as the apply reports it. */
-type LeftOut = { line: number; text: string; n: number };
-
-/** The rows the apply will leave out; the import refuses if they differ when it plans, so the list is exact. */
-function leftOutOf(store: Store, input: Input): LeftOut[] {
-  return duplicatesFor(store.get(), input.dealId, input.mode, input.rows, input.accepted ?? [])
-    .map(({ line, text, n }) => ({ line, text, n }));
-}
-
-/**
- * Applied again, a merge finds every row on its question: it writes nothing and reports no operation. An append leaves
- * out each row that repeats a question (same text and sender) and lists it in `leftOut`; a caller adds one by passing
- * an `accepted` entry for its line and text, as the preview's `duplicates` give it.
- */
 export const ApplyQaImport = defineAction({
   name: 'ApplyQaImport',
-  description: 'Import the rows of a Q&A log into a deal; say how many questions it added, updated and left out',
-  confirms: false,
+  description: 'Import the rows of a Q&A log into a deal; say how many questions it added, updated and restored',
+  // #1773: CLI and MCP requests use the hosted approval before dispatching the command.
+  confirms: true,
   input: ApplyInput,
   async run(store, input) {
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
-    const leftOut = leftOutOf(store, input);
-    const { path: _path, ...reviewed } = input;
-    const done = await store.dispatch(ImportQuestions, {
-      ...reviewed, answerResponded: input.answerResponded ?? false, accepted: input.accepted ?? [],
-      leftOut: leftOut.map((row) => row.line),
-    });
-    if (!done.ok) return fail(done.error);
-    // an import that writes nothing records no operation, so there is no opId to Undo
-    if (done.value.unchanged) {
-      return ok({ opId: undefined as string | undefined, created: 0, updated: 0, restored: 0, leftOut });
-    }
-    const { created, restore, buried } = recordedUndo(store, done.value.opId, RevertImport);
-    return ok({
-      opId: done.value.opId, created: created.length, updated: restore.length, restored: buried.length, leftOut,
-    });
+    const done = await store.dispatch(ImportQuestions, commandInput(input));
+    return done.ok ? ok(importedCounts(store, done.value)) : done;
   },
 });
+
+function commandInput({ path: _path, ...input }: Input) {
+  return {
+    ...input, answerResponded: input.answerResponded ?? false, accepted: input.accepted ?? [],
+  };
+}
+
+function importedCounts(store: Store, done: { opId: string; unchanged?: boolean }) {
+  if (done.unchanged) return { opId: undefined as string | undefined, created: 0, updated: 0, restored: 0 };
+  const { created, restore, buried } = recordedUndo(store, done.opId, RevertImport);
+  return { opId: done.opId, created: created.length, updated: restore.length, restored: buried.length };
+}
+
+// #1773: Membership and revisions protect the numbering and matching read set at repository commit.
+function observeImport(
+  state: State, dealId: string, durable: { id: string; rev: number; envelope: { data: unknown } }[],
+) {
+  const live = dealQuestions(state, dealId);
+  const notes = Object.values(state.tombstones).filter((note) => note.dealId === dealId && note.kind === 'question');
+  const notesById = new Map(notes.map((note) => [note.id, note]));
+  const deleted = durable.filter(({ envelope }) =>
+    (envelope.data as Partial<Tombstone> | undefined)?.kind === 'question');
+  const revisions = new Map(deleted.map(({ id, rev }) => [id, rev]));
+  if (notes.length !== deleted.length || deleted.some(({ id, envelope }) =>
+    !sameConfirmationValue(notesById.get(id)?.snapshot, (envelope.data as Tombstone).snapshot))) {
+    return fail({ kind: 'conflict', message: 'Deleted questions changed since the deal was loaded' });
+  }
+  return ok({
+    affected: [],
+    expects: [
+      ...live.map(({ id, rev }) => ({ kind: 'question' as const, id, rev })),
+      ...deleted.map(({ id, rev }) => ({ kind: 'tombstone' as const, id, rev })),
+    ],
+    expectsMembers: [
+      { dealId, kind: 'question' as const, ids: live.map(({ id }) => id) },
+      { dealId, kind: 'tombstone' as const, ids: durable.map(({ id }) => id) },
+    ],
+    tombstoneRevisions: revisions,
+  });
+}
+
+export async function prepareHostedQaImport(store: Store, input: Input, submissionId?: string) {
+  const ready = await importable(store, input);
+  if (!ready.ok) return ready;
+  const { dealId } = input;
+  const notes = await store.services.repo.list('tombstone', dealId);
+  if (!notes.ok) return notes;
+  const state = store.get();
+  const canonical = commandInput(input);
+  const pending = prepareGuardedCommand(store, {
+    command: ImportQuestions, input: canonical, submissionId, hostedRequest: input,
+    observe(state) {
+      const taken = input.path && qaPathRefusal(store, dealId, input.path);
+      return taken ? fail(rejected(taken)) : observeImport(state, dealId, notes.value);
+    },
+    shouldConfirm: () => true,
+    affected: (_observation, plan) => plan.upserts.filter(({ kind }) => kind === 'question')
+      .map(({ record, expectedRev }) => ({
+        kind: 'question' as const, id: record.id, label: String(record.text),
+        rev: expectedRev === 'any' ? null : expectedRev,
+      })),
+    impact: (plan) => pagedPreview(importPreviewOf(state, canonical, plan as ImportPlan), 'rows'),
+  });
+  if (!pending.ok) return pending;
+  return ok({
+    ...pending.value,
+    async run() {
+      const applied = await pending.value.run();
+      if (!applied.ok || applied.value.kind !== 'command') return applied;
+      return ok({ kind: 'action' as const, data: importedCounts(store, applied.value) });
+    },
+  });
+}

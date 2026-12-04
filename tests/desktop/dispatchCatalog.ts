@@ -3,7 +3,7 @@ import { GetDeal } from '../../src/app/actions/readDeals';
 import * as catalog from '../../src/app/catalog';
 import { catalogPolicy } from '../../src/app/catalogPolicy';
 import { inputSchemaOf } from '../../src/app/commandSchema';
-import { type ActionOutcome, dispatchCatalog } from '../../src/app/dispatchCatalog';
+import { type ActionOutcome, createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import type { RunningHost } from '../../src/host/lifecycle';
@@ -19,8 +19,8 @@ const getDeal = (store: Store, deal: string) => dispatchCatalog(store, { name: '
 const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
-  'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport', 'UndoLastImport',
-  'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog',
+  'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
+  'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
@@ -28,14 +28,15 @@ const confirming = [
 ];
 const fileNames = [
   'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
-  'ReadCitedPage', 'PreviewQaImport', 'ApplyQaImport', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
+  'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
   'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-  'ImportQuestions', 'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
+  'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions', 'UndoLastImport',
+  'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
@@ -80,7 +81,7 @@ test('the in-process catalog and hosted control policy list each entry once', ()
   expect(catalogPolicy.map(([name]) => name).sort())
     .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation', 'Retry'].sort());
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
-    .toEqual([...confirming, 'UndoLastImport'].sort());
+    .toEqual([...confirming, 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
 }, processTimeout);
 
 test('catalog policy selects exactly the commands that prepare deal records', () => {
@@ -88,8 +89,9 @@ test('catalog policy selects exactly the commands that prepare deal records', ()
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft', 'EditFinding',
     'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus', 'CloseSettledQuestions',
     'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft', 'SetFindingStatus',
-    'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding', 'ImportQuestions', 'ImportIssuesList',
+    'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding', 'ImportIssuesList',
     'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff', 'RegroupDealItems',
+    'UndoLastImport',
   ];
   const actual = [...catalogPolicy].filter(([, policy]) => policy.loadRecords);
   expect(actual.map(([name, policy]) => [name, policy.loadRecords]).sort())
@@ -448,9 +450,15 @@ test('catalog ApplyQaImport returns its operation and audits the signed-in actor
       n: 7, text: 'Who signs?', askedBy: 'Counsel', workstream: 'Legal', priority: '', status: '',
       received: '', responded: '', response: '', respondedBy: '',
     };
-    const result = resultValue(await host.accept(({ store }) => dispatchCatalog(store, {
-      name: 'ApplyQaImport', input: { dealId: 'Original', mode: 'merge', rows: [row], actor: 'Forged' },
-    }, desktop)));
+    const peer = createCatalogSession(host.active()!.store, desktop);
+    const name = 'ApplyQaImport';
+    const input = { dealId: 'Original', rows: [row] };
+    expect(await peer.dispatch({ name, input: { ...input, actor: 'Forged' } }))
+      .toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    const preview = resultValue(await peer.dispatch({ name, input }));
+    if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
+    const result = resultValue(await peer.confirm(preview.receipt, { kind: 'approve' }));
+    peer.dispose();
     expect(result).toMatchObject({ kind: 'action', data: { created: 1, opId: expect.any(String) } });
     const { repo } = host.active()!.backend;
     const [created] = resultValue(await repo.list('question', id(0)));

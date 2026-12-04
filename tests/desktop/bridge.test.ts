@@ -175,7 +175,7 @@ describe('desktop bridge', () => {
     expect((await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
     const dealId = Object.values(A.get().deals)[0].id; await A.loadDeal(dealId, { gaps: false });
     const rows = Array.from({ length: 2000 }, (_, i) => ({ n: i + 1, text: `Please provide the revenue by customer for entity ${i + 1}.`, askedBy: 'Lender A', received: '2026-11-02', workstream: 'Financial', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const }));
-    expect((await A.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+    expect((await A.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
     await B.refreshSync(); await B.loadDeal(dealId, { gaps: false });
     const q = Object.values(B.get().questions).find((x) => x.dealId === dealId && x.n === 1234)!;
     // the person on the first PC opens the first delete pop-up; what that PC has taken in comes back over the bridge

@@ -263,7 +263,7 @@ test('catalog transport validates payloads and correlates concurrent responses',
       await expect(Promise.all(requests.map(send))).resolves.toMatchObject([
         { ok: false, error: { kind: 'invalid' } },
         { ok: true, value: { kind: 'action', data: { id: dealId } } },
-        { ok: false, error: { kind: 'notFound', recordId: 'ApplyQaImport' } },
+        { ok: false, error: { kind: 'invalid' } },
       ]);
     }
   } finally {
@@ -322,19 +322,24 @@ test('one outside Undo reverses one desktop portfolio import', async () => {
   try {
     const rows = pastedRows();
     expect(rows).toHaveLength(2376);
-    const imported = resultValue(await callerRequest(host, 'catalog.dispatch', {
-      name: 'ImportQuestions', input: { dealId: seeded.target, mode: 'append', rows },
+    const pending = resultValue(await callerRequest(host, 'catalog.dispatch', {
+      name: 'ApplyQaImport', input: { dealId: seeded.target, rows },
     }) as Result<ActionOutcome>);
-    if (imported.kind !== 'command') throw new Error('Expected one import operation');
+    if (pending.kind !== 'confirmation') throw new Error('Expected portfolio import confirmation');
+    expect(await readPortfolioQuestions(options, seeded.target)).toEqual([]);
+    const applied = resultValue(await callerRequest(host, 'catalog.confirm', {
+      receipt: pending.receipt, answer: { kind: 'approve' },
+    }) as Result<ActionOutcome>);
+    const opId = importOperationId(applied);
     const before = await readPortfolioQuestions(options, seeded.target);
     expect(before.map(({ id }) => id)).toHaveLength(new Set(before.map(({ id }) => id)).size);
     expect(before.sort((first, second) => first.n - second.n).map(({ n, text }) => ({ n, text })))
       .toEqual(rows.map(({ n, text }) => ({ n, text })));
-    const undone = resultValue(await outside.catalog.dispatch({ name: 'Undo', input: { opId: imported.opId } }));
+    const undone = resultValue(await outside.catalog.dispatch({ name: 'Undo', input: { opId } }));
     if (undone.kind !== 'command') throw new Error('Expected one inverse operation');
     const repo = composeBackend(options.backendOptions(options.folder));
     try {
-      await checkUndoPortfolio(repo.repo, seeded, imported.opId, undone.opId, before);
+      await checkUndoPortfolio(repo.repo, seeded, opId, undone.opId, before);
     } finally {
       await repo.close();
     }
@@ -343,6 +348,12 @@ test('one outside Undo reverses one desktop portfolio import', async () => {
     await host.close();
   }
 }, processTimeout);
+
+function importOperationId(applied: ActionOutcome) {
+  const data = applied.kind === 'action' ? applied.data as { opId?: string } : undefined;
+  if (!data?.opId) throw new Error('Expected one import operation');
+  return data.opId;
+}
 
 async function readPortfolioQuestions(options: ReturnType<typeof fixture>, dealId: string) {
   const backend = composeBackend(options.backendOptions(options.folder));
@@ -390,11 +401,11 @@ test('inherited Undo takes back an outside import and refuses after a later edit
   try {
     const [row] = pastedRows();
     const imported = async (text: string) => {
-      const result = resultValue(await outside.catalog.dispatch({
-        name: 'ImportQuestions', input: { dealId, mode: 'append', rows: [{ ...row, n: 2, text }] },
+      const pending = resultValue(await outside.catalog.dispatch({
+        name: 'ApplyQaImport', input: { dealId, rows: [{ ...row, n: 2, text }] },
       }));
-      if (result.kind !== 'command') throw new Error('Expected import');
-      return result.opId;
+      if (pending.kind !== 'confirmation') throw new Error('Expected import confirmation');
+      return importOperationId(resultValue(await outside.catalog.confirm(pending.receipt, { kind: 'approve' })));
     };
     const undo = (opId: string) => callerRequest(host, 'catalog.dispatch', { name: 'Undo', input: { opId } });
     const undone = await undo(await imported('Initial import'));

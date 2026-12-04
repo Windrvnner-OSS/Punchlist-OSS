@@ -24,6 +24,7 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from '../../src/app/actions/qaMaintenance';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
@@ -189,8 +190,10 @@ const rows = (): Row[] => {
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
-    noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
-    noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(PreviewCloseSettledQuestions, gone),
+    noDeal(PreviewUndoLastImport, gone),
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
     noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
     noDeal(PreviewUnresolved, gone),

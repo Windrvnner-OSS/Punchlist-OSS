@@ -40,7 +40,8 @@ const refresh = (store: Pick<Store, 'refreshChecklist'>, { dealId }: { dealId: s
 export const CloseSettledQuestions = define({
   name: 'CloseSettledQuestions',
   description: 'Close the questions whose checklist items are settled, refusing if any has changed since',
-  confirms: false,
+  // #1774: The host confirms the reviewed selection.
+  confirms: true,
   input: z.object({
     dealId: DealId,
     questionIds: z.array(QuestionId).min(1).describe('The questions to close'),
