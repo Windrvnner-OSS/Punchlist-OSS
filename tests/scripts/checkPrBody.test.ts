@@ -127,7 +127,7 @@ it.each([undefined, '{invalid', '{"pull_request":{}}'])('fails closed on an inva
   const files: Record<string, string> = text === undefined ? {} : { 'event.json': text };
   const result = await runCli(
     files,
-    (dir) => (text === undefined ? {} : { GITHUB_EVENT_PATH: join(dir, 'event.json') }),
+    (dir) => ({ GITHUB_EVENT_PATH: text === undefined ? '' : join(dir, 'event.json') }),
     '#!/bin/sh\nexit 2\n',
   );
   expect(result.status).toBe(1);
