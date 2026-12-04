@@ -1,17 +1,20 @@
 // @vitest-environment node
+import fs from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { treeKit } from '../../src/backend/agentTreeKit';
+import type { nodeAi } from '../../src/backend/ai';
 import { composeBackend } from '../../src/backend/compose';
 import * as blacklines from '../../src/backend/blacklines';
+import { hashBytes } from '../../src/backend/documents';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { sweep, type ReportLine } from '../../src/backend/reports';
-import { roomPath } from '../../src/backend/roomPath';
+import { ATTACHED, roomPath } from '../../src/backend/roomPath';
 import { StandInService } from '../../src/backend/service';
 import { familyLinkId } from '../../src/domain/familyLink';
 import { ask, isFirstTurn, searching, setup as chat } from './aiKit';
-import { clock, keepLines, tmp } from './docsKit';
+import { clock, FA, keepLines, put, tmp } from './docsKit';
 import { kit } from './reportsFixtures';
 import { deal, doc, sentNames, setup, val } from './reviewKit';
 
@@ -192,14 +195,14 @@ function backendOn(root: string, label: string) {
   });
 }
 
-async function indexedDeal() {
+async function indexedDeal(drafts = [first, current]) {
   const root = tmp();
   const backend = backendOn(root, 'Office');
   const dealWrite = {
     kind: 'deal' as const, id: DEAL, data: { id: DEAL, folders: [{ path: 'vdr' }] }, expectedRev: null,
   };
   val(await backend.repo.transaction({ writes: [dealWrite], index: { dealId: '_', add: [dealWrite] } }));
-  const lines = [first, current, ...baseRoom()].map((record) => ({ v: 1, at: clock(), pc: 'office', ...record }));
+  const lines = [...drafts, ...baseRoom()].map((record) => ({ v: 1, at: clock(), pc: 'office', ...record }));
   keepLines(root, lines, DEAL);
   return { root, backend };
 }
@@ -322,3 +325,58 @@ it('marks an older-only finding when the chosen current is read first', async ()
     id: finding.id, why: 'No longer raised in Independent Engineer Report.pdf',
   }]);
 });
+
+it.each([{ copy: false }, { copy: true }])('keeps membership and the current choice behind a closed folder (copy: $copy)',
+  async ({ copy }) => {
+    const open = { ...first, summary: 'Initial agreement', stated: { version: { page: 1, quote: 'First draft' } } };
+    const closed = {
+      ...current, rel: `Restricted/${current.name}`, summary: 'Revised agreement',
+      hash: hashBytes(FA), size: FA.length,
+      stated: { version: { page: 2, quote: 'Confidential execution draft' } },
+      properties: { Title: 'Confidential financing terms' },
+      created: Date.parse(at),
+    };
+    const attachment = { ...closed, folder: ATTACHED, rel: `${DEAL}/office/${current.docId}.pdf` };
+    const { backend, root } = await indexedDeal(copy ? [open, closed, attachment] : [open, closed]);
+    if (copy) put(path.join(root, 'shared', 'attachments'), attachment.rel, FA);
+    const read = fs.readdirSync;
+    const restricted = path.join('vdr', 'Restricted');
+    const folders = vi.spyOn(fs, 'readdirSync').mockImplementation(((folder: fs.PathLike, options?: never) => {
+      if (folder === 'vdr') return ['Finance', 'Restricted'];
+      if (folder === restricted) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
+      return read(folder, options);
+    }) as typeof fs.readdirSync);
+    const describeSoon = vi.spyOn(backend.ai as ReturnType<typeof nodeAi>, 'describeSoon')
+      .mockImplementation(() => undefined);
+    try {
+      await writeLinks(backend);
+      const { families } = val(await backend.docs.families!(DEAL));
+      const linkedFamily = families.find(({ mode }) => mode === 'linked')!;
+      const drafts = val(await backend.docs.drafts(DEAL, first.docId));
+      expect(linkedFamily.drafts.map(({ docId }) => docId)).toEqual([first.docId, current.docId]);
+      expect(drafts.map(({ docId }) => docId)).toEqual([first.docId, current.docId]);
+      expect(linkedFamily.drafts[1]).toMatchObject({ path: `vdr/${closed.rel}`, current: true, gone: false });
+      expect(drafts[1]).toMatchObject({ doc: closed.name, folder: 'vdr/Restricted', current: true, gone: false });
+      expect(linkedFamily.drafts[0].clues).toContainEqual({ kind: 'Stated version (model reading, p. 1)',
+        text: 'First draft' });
+      expect(drafts[0].clues).toEqual(linkedFamily.drafts[0].clues);
+      const visible = [
+        { kind: 'File name', text: closed.name },
+        { kind: 'Folder', text: 'vdr/Restricted' },
+      ];
+      const expected = copy ? [
+        ...visible,
+        { kind: 'Stated version (model reading, p. 2)', text: 'Confidential execution draft' },
+        { kind: 'created', text: at },
+        { kind: 'Property Title', text: 'Confidential financing terms' },
+      ] : visible;
+      expect.soft(linkedFamily.drafts[1].clues).toEqual(expected);
+      expect.soft(drafts[1].clues).toEqual(expected);
+      val(await backend.docs.queueFamilyDescriptions!(DEAL, [current.docId, first.docId]));
+      expect(describeSoon.mock.calls).toEqual([[DEAL, copy ? [current.docId, first.docId] : [first.docId]]]);
+    } finally {
+      describeSoon.mockRestore();
+      folders.mockRestore();
+      await backend.close();
+    }
+  });
