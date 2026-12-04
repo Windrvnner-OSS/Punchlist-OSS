@@ -1,4 +1,5 @@
 import type { Operation } from '../domain/model';
+import { matchKey } from '../domain/names';
 import { fail, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import {
@@ -76,11 +77,11 @@ function isKeptChoices(choices: QaChoices | undefined) {
     && (choices.mode === 'merge' || choices.mode === 'append');
 }
 
-/** How many parties the Submitted by column names, in any case or spacing. */
+/** How many parties the Submitted by column names, under the name matching rule. */
 function qaImportPartyCount(table: ImportTable | null, mapping: Mapping | null) {
   const column = mapping?.askedBy;
   if (!table || column == null) return 0;
-  const names = table.rows.map((row) => String(row[column] ?? '').trim().toLowerCase());
+  const names = table.rows.map((row) => matchKey(String(row[column] ?? '')));
   return new Set(names.filter(Boolean)).size;
 }
 

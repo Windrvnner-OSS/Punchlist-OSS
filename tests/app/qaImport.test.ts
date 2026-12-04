@@ -295,7 +295,7 @@ function partiesTable(parties: string[]) {
 it('makes a consolidated log the deal\'s Q&A log unless the person chose otherwise', () => {
   const untouched = { makeLog: false, touched: false };
   const two = partiesTable(['Lender A', ' lender a ', 'Sponsor']);
-  const one = partiesTable(['Lender A', ' LENDER A', 'lender a ']);
+  const one = partiesTable(['Lender A', ' LÉNDER A', 'lender a ']);
   expect(qaImportMakesLog(two.table, two.mapping, untouched)).toBe(true);
   expect(qaImportMakesLog(one.table, one.mapping, untouched)).toBe(false);
   expect(qaImportMakesLog(two.table, { ...two.mapping, askedBy: null }, untouched)).toBe(false);
