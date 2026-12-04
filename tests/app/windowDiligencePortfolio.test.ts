@@ -1,12 +1,11 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
-import { prepareUnresolved, retryUnresolved, selectUnresolved } from '../../src/app/addUnresolved';
+import { selectUnresolved } from '../../src/app/addUnresolved';
 import { unresolvedChoices } from '../../src/app/addUnresolvedChoices';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { initializeKeptText } from '../../src/app/keptText';
 import type { Store } from '../../src/app/store';
 import { windowCatalog } from '../../src/app/windowCatalog';
-import { keepWindowUnresolvedChoices, submitWindowUnresolved } from '../../src/app/windowUnresolvedChoices';
 import { ok, resultValue } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout } from '../desktop/hostLifecycleHarness';
@@ -44,19 +43,31 @@ async function applyOnePortfolioChoice(store: Store, dealId: string) {
     .mockImplementationOnce(async ({ items }) => ok(items.map((_, index) => index === 0 ? null : 'Provide evidence.')))
     .mockImplementationOnce(async ({ items }) => ok(items.map(() => 'Provide the missing evidence.')));
   store.services.ai.phrase = phrases;
-  const preview = resultValue((await prepareUnresolved(store, dealId))!);
+  const window = windowCatalog(store);
+  const prepared = resultValue(await window.dispatch({ name: 'PrepareUnresolved', input: { dealId } }));
+  if (prepared.kind !== 'unresolvedPrepared') throw new Error('Expected a prepared preview');
+  const { preview } = prepared;
   expect(preview.out).toHaveLength(1);
-  const ready = resultValue(await retryUnresolved(store, dealId, preview.out))(preview)!;
+  const retried = resultValue(await window.dispatch({ name: 'RetryUnresolved', input: { dealId, out: preview.out } }));
+  if (retried.kind !== 'unresolvedRetried') throw new Error('Expected a retried preview');
+  const ready = retried.update(preview)!;
   expect(phrases.mock.calls[1][0].items.map(({ id }) => id)).toEqual([preview.out[0].findingId]);
   const kept = ready.points.find((point) => point.key === preview.out[0].key)!;
-  keepWindowUnresolvedChoices(store, dealId, {
-    off: new Set(ready.points.filter((point) => point !== kept).map(({ key }) => key)),
-    linked: new Map(),
-  });
+  resultValue(await window.dispatch({
+    name: 'KeepUnresolvedChoices',
+    input: { dealId, off: ready.points.filter((point) => point !== kept).map(({ key }) => key), linked: [] },
+  }));
   const { off, linked } = unresolvedChoices(dealId);
-  const selected = selectUnresolved(ready, off, linked);
+  const { points, links } = selectUnresolved(ready, off, linked);
   const before = structuredClone(store.get().questions);
-  expect(await submitWindowUnresolved(store, dealId, selected)).toMatchObject({ kind: 'added' });
+  const applied = resultValue(await window.dispatch({
+    name: 'SubmitUnresolvedReview', input: { dealId, points, links },
+  }));
+  if (applied.kind !== 'unresolvedApplied' || applied.result.kind !== 'added') {
+    throw new Error('Expected an added question');
+  }
+  const journal = resultValue(await store.services.repo.get('op', applied.result.opId));
+  expect(journal?.envelope.data).toMatchObject({ command: 'AddUnresolved', state: 'succeeded' });
   const after = store.get().questions;
   const added = Object.keys(after).filter((id) => !before[id]);
   expect(added).toHaveLength(1);

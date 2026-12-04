@@ -1,9 +1,12 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { beforeAll, expect, it } from 'vitest';
+import { MemoryLocal } from '../../src/adapters/local';
 import {
-  narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved,
+  narrowUnresolved, retryUnresolved, selectUnresolved, type UnresolvedPreview,
 } from '../../src/app/addUnresolved';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { initializeKeptText } from '../../src/app/keptText';
 import { linkApproval } from '../../src/app/unresolvedLinks';
 import { itemId } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
@@ -11,6 +14,8 @@ import type { ChecklistRow } from '../../src/ports';
 import { setup, type Call, val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { deal, make } from './importKit';
+
+beforeAll(() => initializeKeptText(new MemoryLocal()));
 
 /** each point of a phrase call, by its record id (#1162), and its words */
 const tags = /^((?:i|f)_[0-9A-Za-z]+): \[(?:gap|finding)\] (.+)$/gm;
@@ -31,8 +36,23 @@ async function fixture(answer: (call: Call) => { items: ReturnType<typeof reply>
 async function previewOf({ store, dealId }: Awaited<ReturnType<typeof fixture>>) {
   const counts: number[] = [];
   const signal = new AbortController().signal;
-  const preview = val((await prepareUnresolved(store, dealId, { count: (count) => counts.push(count), signal }))!);
+  const outcome = val(await windowCatalog(store).dispatch({
+    name: 'PrepareUnresolved', input: { dealId, progress: { count: (count: number) => counts.push(count), signal } },
+  }));
+  if (outcome.kind !== 'unresolvedPrepared') throw new Error('Expected a prepared preview');
+  const preview = outcome.preview;
   return { preview, counts };
+}
+
+async function apply(
+  { store, dealId }: Awaited<ReturnType<typeof fixture>>,
+  { points, links }: Pick<UnresolvedPreview, 'points' | 'links'>,
+) {
+  const outcome = val(await windowCatalog(store).dispatch({
+    name: 'SubmitUnresolvedReview', input: { dealId, points, links },
+  }));
+  if (outcome.kind !== 'unresolvedApplied') throw new Error('Expected an Apply outcome');
+  return outcome.result;
 }
 
 it('quietly retries a transient model failure and adds every question to its checklist item', async () => {
@@ -43,7 +63,7 @@ it('quietly retries a transient model failure and adds every question to its che
     if (calls.length === 1) throw new Error('The model did not answer this time');
     return { items };
   });
-  const { store, dealId, rows } = env;
+  const { store, rows } = env;
   const { preview, counts } = await previewOf(env);
   expect(counts).toEqual([rows.length]);
   expect(calls[1]).toEqual(calls[0]);
@@ -52,7 +72,7 @@ it('quietly retries a transient model failure and adds every question to its che
     rows.map((row) => [row.id, questionFor(row.text)]),
   );
   expect(Object.values(store.get().questions)).toEqual([]);
-  expect(await submitUnresolved(store, dealId, preview)).toEqual({ kind: 'added', opId: expect.any(String) });
+  expect(await apply(env, preview)).toEqual({ kind: 'added', opId: expect.any(String) });
   expect(Object.values(store.get().questions).map((q) => [q.linkedItem?.id, q.text])).toEqual(
     rows.map((row) => [row.id, questionFor(row.text)]),
   );
@@ -79,19 +99,22 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selection = preview.links[0];
   const linked = new Map([[selection.point.key, linkApproval(selection)]]);
   const old = selectUnresolved(preview, off, linked);
-  const refused = await retryUnresolved(store, dealId, preview.out);
+  const retry = () => windowCatalog(store).dispatch({
+    name: 'RetryUnresolved', input: { dealId, out: preview.out },
+  });
+  const refused = await retry();
   expect(refused.ok === false && refused.error.message).toContain('left a point without a question');
   expect(selectUnresolved(preview, off, linked)).toEqual(old);
   available = true;
-  const update = await retryUnresolved(store, dealId, preview.out);
-  const ready = update.ok ? update.value(preview) : undefined;
+  const update = val(await retry());
+  const ready = update.kind === 'unresolvedRetried' ? update.update(preview) : undefined;
   expect(requested.at(-1)).toEqual([missing]);
   expect(ready?.out).toEqual([]);
   expect(ready?.points[4].text).toBe(missing);
   const selected = selectUnresolved(ready ?? null, off, linked);
   expect(selected.links).toEqual(old.links);
   expect(selected.points.filter((p) => p.text !== missing)).toEqual(old.points);
-  expect(await submitUnresolved(store, dealId, selected)).toEqual({ kind: 'added', opId: expect.any(String) });
+  expect(await apply(env, selected)).toEqual({ kind: 'added', opId: expect.any(String) });
   const questions = Object.values(store.get().questions);
   expect(questions).toHaveLength(rows.length - 1);
   expect(questions.find((q) => q.id === existing.id)).toMatchObject({
@@ -102,11 +125,11 @@ it('retries only the missing question and keeps the selected link, unchecked poi
 
 it('writes nothing if a selected gap settles after the preview and narrows the still-open preview', async () => {
   const env = await fixture((call) => ({ items: reply(call) }));
-  const { store, dealId, rows } = env;
+  const { store, rows } = env;
   const { preview } = await previewOf(env);
   const settled = rows[0];
   rows[0] = { ...settled, result: 'satisfied' };
-  const result = await submitUnresolved(store, dealId, preview);
+  const result = await apply(env, preview);
   expect(result).toMatchObject({ kind: 'changed', count: 1 });
   if (result.kind !== 'changed') throw new Error('Expected the stale preview to be refused');
   expect(Object.values(store.get().questions)).toEqual([]);

@@ -5,6 +5,7 @@ import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding, Reassess } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { SetResponse } from '../../src/app/commands/questions';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { useQuestionDraft } from '../../src/app/drafting';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
@@ -14,6 +15,7 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
+import { make } from './importKit';
 import { call, transactions } from './dispatchCatalogWrites';
 const busy = { ok: false, error: { kind: 'rejected', reason: 'busy' } };
 
@@ -476,3 +478,19 @@ test('an occupied import key leaves the other submission identity available', as
     expect(Object.values(store.get().questions)).toHaveLength(2);
   }, (options) => seedHeaders(options, ['Project Import'], 1), repo.services);
 }, processTimeout);
+
+test.each(['PrepareUnresolved', 'RetryUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview'])(
+  '%s is private to the window and validates its input',
+  async (name) => {
+    const { store } = make();
+    const request = { name, input: { dealId: '', actor: 'extra' } };
+    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    expect(window.describe().map((entry) => entry.name)).not.toContain(name);
+    for (const context of [{ kind: 'desktop' }, { kind: 'outside' }] as const) {
+      const session = createCatalogSession(store, context);
+      expect(session.describe().map((entry) => entry.name)).not.toContain(name);
+      await expect(session.dispatch(request)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    }
+    await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  },
+);
