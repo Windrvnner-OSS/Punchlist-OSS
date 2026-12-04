@@ -20,6 +20,7 @@ import type { WindowDealOperation } from './actions/windowDealOperations';
 import type { WindowRecordRequest } from './windowRecordRequests';
 import type { WindowStartupRequest } from './windowStartup';
 import type { Store } from './store';
+import { reportDraftRefusal } from './windowCheckpointOutcome';
 import { folderAdmission } from './folderReplacement';
 import { savePreferenceChange } from './localSettings';
 
@@ -146,7 +147,7 @@ export async function submitWindowQaImport(
 /** Stage the local draft in the owning session before returning to the editor. */
 export async function checkpointWindowDraft(store: Store, input: DraftCheckpoint) {
   const outcome = await windowCatalog(store).dispatch({ name: 'CheckpointDraft', input });
-  if (input.durable && !outcome.ok) store.toast(`Draft not saved: ${outcome.error.message}`, 'warn');
+  if (input.durable && !outcome.ok) reportDraftRefusal(store, outcome.error);
   return outcome;
 }
 

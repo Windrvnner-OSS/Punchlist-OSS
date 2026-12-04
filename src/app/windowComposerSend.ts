@@ -7,7 +7,8 @@ import { composerDrafts, composerText, composerVersion, launchSlotOf, setCompose
 import { conversationIntakePending, submitConversation } from './conversationIntake';
 import { convKey, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
 import type { CatalogRequest } from './dispatchCatalog';
-import { flushKeptDrafts, moveKey } from './keptText';
+import { flushKeptDraftsResult, moveKey } from './keptText';
+import { reportDraftRefusal } from './windowCheckpointOutcome';
 import {
   boxWithRefused, interruptedNow, keptForRetry, setLogQuestion, showsLogQuestion, takeFromBox,
 } from './refusedCommands';
@@ -80,7 +81,8 @@ async function sendComposer(
   store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => chip.conv !== key || !sent.has(chip.id)) }));
   const launched = launchSlot && ownsLaunchSlot(scope, launchSlot);
   if (launched) composerDrafts().next.delete(launchSlot);
-  flushKeptDrafts();
+  const saved = flushKeptDraftsResult();
+  if (!saved.ok) reportDraftRefusal(store, saved.error);
   return ok({ kind: 'composerSent', sent: true, ...(launched ? { navigation: scopeHash(scope) } : {}) });
 }
 
