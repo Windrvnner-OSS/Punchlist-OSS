@@ -6,7 +6,8 @@
  * Attaching changes no record. On a finding, the file joins the finding's sources
  * only when the person says so (addToSources).
  */
-import { noticeEffect } from './noticeIntents';
+import { createNoticeIntent } from './noticeIntents';
+import { commandBusy } from './actionKeys';
 import type { Store } from './store';
 import { settled } from './settled';
 import type { Attachment } from './state';
@@ -27,8 +28,13 @@ const attachmentUnavailable = () => fail(notFound(ATTACHMENT_UNAVAILABLE));
 
 /** A failed attachment no longer has a chip to move when its deal is recovered (#745). */
 function offerAttachmentRetry(store: Store, target: AttachmentTarget, file: File) {
-  const action: { label: string; intentId: string } = noticeEffect(store, 'Retry', 'local', () =>
-    attachFiles(store, retryTargets.get(action) ?? target, [file]));
+  const action: { label: string; intentId: string } = createNoticeIntent(store, 'Retry', 'local', async (_r, live) => {
+    const destination = retryTargets.get(action) ?? target;
+    // A full composer keeps the notice; an ended window or sign-in discards the late upload (#745).
+    if (!attachmentRoom(store, destination, 1)) return commandBusy();
+    await Promise.all(startAttachments(store, destination, [file], live));
+    return ok({ kind: 'action', data: null });
+  });
   retryTargets.set(action, target);
   const dealName = store.get().deals[target.dealId]?.name;
   const destination = dealName ? ` to ${dealName}` : '';

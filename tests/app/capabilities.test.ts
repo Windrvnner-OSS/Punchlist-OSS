@@ -61,6 +61,23 @@ it.each(['layout', 'reword', 'sameMeaning'] as const)('publishes %s when install
   expect(Object.getOwnPropertyDescriptor(store.get().can, method)).toMatchObject({ value: true });
 });
 
+it.each(['checkAll', 'checklist'] as const)('keeps both flags current when %s is installed after boot', async (method) => {
+  const { store } = make();
+  const service = store.services.ai[method];
+  delete store.services.ai[method];
+  await store.boot();
+  expect(store.get().can[method]).toBe(false);
+  const notify = vi.fn();
+  store.subscribe(notify);
+
+  Object.assign(store.services.ai, { [method]: service });
+
+  // The model-availability flag and the capability flag each publish once, with no loop.
+  expect(store.get().can[method]).toBe(true);
+  expect(store.get().dealCapabilities[method]).toBe(true);
+  expect(notify).toHaveBeenCalledTimes(2);
+});
+
 it.each(optionalPorts)('publishes the %s port appearing and disappearing after boot', async (port) => {
   const { store } = make();
   await store.boot();

@@ -371,6 +371,42 @@ it.each(['sign-out', 'replacement'] as const)('does not publish a late upload af
   expect(store.get().ui.toasts.some(({ text }) => text === 'This attachment is unavailable')).toBe(false);
 });
 
+it('does not publish a late retried upload after its window is replaced', async () => {
+  const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
+  const attach = vi.fn<DocumentService['attach']>()
+    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'First refusal' }))
+    .mockReturnValueOnce(finish.promise);
+  const { store } = make({ docs: { attach } });
+  const dealId = await deal(store);
+  const scope = { kind: 'deal', dealId } as const;
+  await windowCatalog(store).dispatch({
+    name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) },
+  });
+  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
+  const retrying = windowCatalog(store).dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
+  retireWindowCatalog(store);
+  finish.resolve(ok({ doc: 'Facility 1.pdf', docId: 'facility' }));
+  await retrying;
+  expect(store.get().ui.attachments).toEqual([]);
+});
+
+it('keeps the Retry notice when the composer is full', async () => {
+  const attach = vi.fn<DocumentService['attach']>()
+    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'First refusal' }))
+    .mockImplementation(async (_dealId, { name }) => ok({ doc: name, docId: name }));
+  const { store } = make({ docs: { attach } });
+  const dealId = await deal(store);
+  const scope = { kind: 'deal', dealId } as const;
+  const session = windowCatalog(store);
+  await session.dispatch({ name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) } });
+  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
+  await session.dispatch({ name: 'AttachConversationFiles', input: { scope, files: pdfs('Other', MAX_ATTACHED) } });
+  const retried = await session.dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
+  expect(retried).toMatchObject({ ok: false });
+  expect(store.get().ui.toasts.some(({ action }) => action?.intentId === notice?.action?.intentId)).toBe(true);
+});
+
 it('does not publish a late upload after its conversation scope is deleted', async () => {
   const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
   const attach = vi.fn<DocumentService['attach']>().mockReturnValue(finish.promise);
