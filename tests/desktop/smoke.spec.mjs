@@ -189,6 +189,32 @@ let app = await launch(); let page = await app.firstWindow();
   say('import-reads-only-selected-path', read.before === false && read.after === text);
 }
 
+// The renderer uses its local window session for records with public access left off.
+{
+  const name = 'Project Window Catalog';
+  await page.click('#fr-new, #new-deal');
+  await page.waitForSelector('#nd-name, #add-new');
+  if (await page.$('#add-new')) await page.click('#add-new');
+  await page.fill('#nd-name', name);
+  await page.click('#nd-create');
+  await page.waitForFunction((label) => Object.values(store.get().deals).some((deal) => deal.name === label), name);
+  const id = await page.evaluate((label) => {
+    return Object.values(store.get().deals).find((deal) => deal.name === label).id;
+  }, name);
+  await page.evaluate((dealId) => { location.hash = `qa-${dealId}`; }, id);
+  await page.click('#qa-add');
+  const question = await page.waitForFunction((dealId) =>
+    Object.values(store.get().questions).find((row) => row.dealId === dealId), id);
+  say('window-catalog-adds-question-on-owning-store', (await question.jsonValue()).text === '');
+  await page.click('#deal-more');
+  await page.getByRole('menuitem', { name: 'Delete Deal…' }).click();
+  await page.fill('#dd-name', name);
+  await page.click('#dd-next');
+  await page.click('#dd-go');
+  await page.waitForFunction((dealId) => !store.get().deals[dealId], id);
+  say('window-catalog-deletes-after-two-stages', true);
+}
+
 // 2 a deal made in the window is written to the shared folder, and its folder is indexed
 let dealId;
 {

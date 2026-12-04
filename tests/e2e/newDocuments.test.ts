@@ -9,7 +9,7 @@ import { logOf } from './splitKit';
 import {
   isAgentAsk, agentWalks, isDescribeAsk, isAffectsAsk, itemsIn, listed, escapeRegExp,
 } from '../backend/reviewKit';
-import { followDealRoute } from '../../src/shell/dealRoute';
+import { followDealRoute } from '../../src/app/windowStartup';
 import { watchFolders, freshen, FOLDER_CHECK } from '../../src/app/folderWatch';
 import { AddFolders } from '../../src/app/commands/deals';
 import type { nodeAi } from '../../src/backend/ai';

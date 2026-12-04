@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { ulidIds } from '../../src/adapters/mocks';
 import { composeBackend } from '../../src/backend/compose';
-import { Operation, Question } from '../../src/domain/model';
+import { Operation, Question, type Finding } from '../../src/domain/model';
 import { resultValue, type Result } from '../../src/domain/result';
 import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import { connectLocal } from '../../src/host/localSocket';
@@ -208,6 +208,73 @@ function callerRequest(host: Awaited<ReturnType<typeof processHost>>, kind: stri
   host.ipc.send('command', { kind, id, value });
   return host.ipc.next(id);
 }
+
+test('inherited and public catalog checks contend in both directions', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options, base, { PUNCHLIST_FIXTURE_WORK: 'check' });
+  const connect = await connector();
+  const outside = resultValue(await connect(options.install, 'outside'));
+  const inherited = (request: CatalogRequest) => callerRequest(host, 'catalog.dispatch', request);
+  const publicRequest = (request: CatalogRequest) => outside.catalog.dispatch(request);
+  let activeCheck: Promise<unknown> | undefined;
+  try {
+    const names = resultValue(await outside.catalog.describe()).map(({ name }) => name);
+    expect(names).toContain('CheckEverything');
+    expect(names).toContain('Reassess');
+    expect(names).not.toContain('PollDealCheck');
+    for (const [active, waiting] of [[inherited, publicRequest], [publicRequest, inherited]] as const) {
+      const request = { name: 'CheckEverything', input: { dealId, deep: true } };
+      activeCheck = active(request);
+      const observed = await Promise.race([activeCheck, host.control.next('check started')]);
+      expect(observed).toMatchObject({ dealId, deep: true });
+      expect(await waiting(request)).toMatchObject({ ok: false, error: { reason: 'busy' } });
+      host.control.send('release check');
+      expect(await activeCheck).toMatchObject({ ok: true });
+    }
+    const page = { name: 'OpenCitedPage', input: { dealId, doc: 'Doc.pdf', docId: 'doc', loc: '' } };
+    for (const dispatch of [inherited, publicRequest]) {
+      expect(await dispatch(page)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    }
+  } finally {
+    host.control.send('release check');
+    await Promise.allSettled([activeCheck]);
+    await outside.close();
+    await host.close();
+  }
+}, processTimeout);
+
+test('Reassess reaches the selected finding on both hosted transports', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options, base, { PUNCHLIST_FIXTURE_WORK: 'check' });
+  const connect = await connector();
+  const outside = resultValue(await connect(options.install, 'outside'));
+  const inherited = (request: CatalogRequest) => callerRequest(host, 'catalog.dispatch', request);
+  const external = (request: CatalogRequest) => outside.catalog.dispatch(request);
+  try {
+    for (const [index, dispatch] of [inherited, external].entries()) {
+      const title = `Finding ${index + 1}`;
+      const created = await dispatch({
+        name: 'CreateFinding', input: { dealId, title, workstream: 'Legal', body: ['Original detail.'] },
+      });
+      expect(created).toMatchObject({ ok: true, value: { kind: 'command' } });
+      const snapshot = await fixtureCall(host, 'snapshot') as { findings: Record<string, Finding> };
+      const selected = Object.values(snapshot.findings).find((finding) => finding.title === title);
+      expect(selected).toBeDefined();
+      const input = { dealId, findingId: selected!.id };
+      const request = dispatch({ name: 'Reassess', input });
+      const started = host.control.next('reassess started');
+      expect(await request).toMatchObject({ ok: true, value: { kind: 'command' } });
+      expect(await started).toEqual(input);
+      host.control.send('release reassess');
+    }
+  } finally {
+    host.control.send('release reassess');
+    await outside.close();
+    await host.close();
+  }
+}, processTimeout);
 
 test('a default-off host allows inherited catalog requests only', async () => {
   const options = fixture();

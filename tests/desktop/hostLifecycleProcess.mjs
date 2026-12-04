@@ -70,6 +70,20 @@ function instrumentWork({ control, workCalls }, backend) {
       return result;
     };
   }
+  if (process.env.PUNCHLIST_FIXTURE_WORK === 'check') {
+    backend.ai.checkAll = async (input) => {
+      control.send('check started', input);
+      await control.next('release check');
+      return { ok: true, value: {
+        at: null, items: 0, findings: 0, toReassess: 0, newFindings: 0, sample: null, offerDeep: false,
+      } };
+    };
+    backend.ai.reassess = async (input) => {
+      control.send('reassess started', input);
+      await control.next('release reassess');
+      return { ok: true, value: { body: ['Checked supporting material.'], sources: [] } };
+    };
+  }
   if (process.env.PUNCHLIST_FIXTURE_WORK === 'draft') {
     const releaseAll = control.next('release all drafts');
     backend.ai.draft = async ({ questionId, questionText }) => {

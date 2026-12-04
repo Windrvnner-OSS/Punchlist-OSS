@@ -2,7 +2,8 @@ import { expect, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
-import { Deal, firstMember } from '../../src/domain/model';
+import type { Repository } from '../../src/ports';
+import { Deal, firstMember, type Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices, type StoreServices } from '../../src/host/runtime';
@@ -112,4 +113,18 @@ export async function seedCatalogPortfolio(options: ReturnType<typeof fixture>) 
     await Promise.all([office.close(), home.close()]);
     peer.clean();
   }
+}
+
+export function beforeCommit(
+  repo: Repository, command: string, inject: (write: Repository['transaction']) => Promise<void>,
+) {
+  const transact = repo.transaction.bind(repo);
+  return vi.spyOn(repo, 'transaction').mockImplementation(async (tx) => {
+    const settling = tx.writes.some(({ kind, data }) => {
+      const operation = data as Operation | undefined;
+      return kind === 'op' && operation?.command === command && operation.state === 'succeeded';
+    });
+    if (settling) await inject(transact);
+    return transact(tx);
+  });
 }
