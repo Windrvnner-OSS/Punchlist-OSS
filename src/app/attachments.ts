@@ -218,9 +218,12 @@ function markMissing(store: Store, dealId: string, checked: string[], missing: s
  * the shared folder was removed, or has not synced here yet), nothing is sent and a notice names it, rather than the
  * message going without it.
  */
-export async function filesSendable(store: Store, dealId: string, files: { doc: string; docId: string }[]) {
+export async function filesSendable(
+  store: Store, dealId: string, files: { doc: string; docId: string }[], current = () => true,
+) {
   const checked = files.map((file) => file.docId);
   const readiness = await unsendableOf(store, dealId, checked);
+  if (!current()) return false;
   if (!readiness.ok) {
     store.toast(readiness.error.message, 'warn');
     return false;
