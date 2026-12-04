@@ -5,6 +5,7 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { shownDraftBase } from '../../src/app/draftAcceptanceBase';
 import { windowCatalog } from '../../src/app/windowCatalog';
+import { Operation } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { ok, resultValue } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';
@@ -77,6 +78,40 @@ test('a peer finding edit during the response save leaves the draft unused', asy
     expect(result).toMatchObject({ kind: 'draftAcceptanceRefused', refusal: 'refused' });
     expect(store.get().questions[input.questionId]).toMatchObject({ response: typed, draft: base.draft });
     expect(store.get().findings[findingId].title).toBe('Peer edit');
+  } finally {
+    await store.quiesce();
+  }
+});
+
+test('a peer question edit after the response is durable leaves the newer record and ready draft in place', async () => {
+  const { store, repo, input, catalog, base } = await readyDraft();
+  const { questionId } = input;
+  const transact = repo.transaction.bind(repo);
+  const typed = '  Exact typed response  ';
+  let acknowledged = false;
+  vi.spyOn(repo, 'transaction').mockImplementation(async (transaction) => {
+    const result = await transact(transaction);
+    const [write] = transaction.writes;
+    if (acknowledged || !result.ok || transaction.writes.length !== 1 || write.kind !== 'op') return result;
+    const op = Operation.safeParse(write.data);
+    if (!op.success || op.data.command !== 'SetResponse' || op.data.state !== 'succeeded') return result;
+    acknowledged = true;
+    const saved = store.get().questions[questionId];
+    expect(saved.response).toBe(typed);
+    repo.peer.change('question', questionId, { ...saved, askedBy: 'Peer organization' }, ELSEWHERE);
+    await repo.sync();
+    await vi.waitFor(() => expect(store.get().questions[questionId].askedBy).toBe('Peer organization'));
+    return result;
+  });
+  try {
+    const accepted = resultValue(await catalog.dispatch({
+      name: 'AcceptDraft', base, input: { ...input, replacement: { typed, over: base.response } },
+    }));
+    expect(acknowledged).toBe(true);
+    expect(accepted).toMatchObject({ kind: 'draftAcceptanceRefused', refusal: 'refused' });
+    expect(store.get().questions[questionId]).toMatchObject({
+      response: typed, draft: base.draft, askedBy: 'Peer organization',
+    });
   } finally {
     await store.quiesce();
   }
