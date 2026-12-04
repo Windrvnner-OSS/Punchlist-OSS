@@ -24,6 +24,7 @@ const shared = [
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
+  'ReadSuggestions',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry',
 ];
