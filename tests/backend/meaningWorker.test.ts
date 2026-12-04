@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtemp, rm } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
@@ -61,9 +61,11 @@ test('acknowledges encoded batches and serves a waiting rank between batches', a
   const { search, gate } = start('boundary');
   await search.put('deal', 'prior', batches('credit agreement'));
   const yielded = vi.fn();
+  const finalBatch = deferred<void>();
   async function* input() {
     yield ['hold'];
     yielded();
+    await finalBatch.promise;
     yield ['final page'];
   }
   const pending = search.put('deal', 'pending', input());
@@ -74,7 +76,11 @@ test('acknowledges encoded batches and serves a waiting rank between batches', a
   await new Promise<void>((resolve) => setImmediate(resolve));
   Atomics.store(gate, 1, 1);
   Atomics.notify(gate, 1);
-  expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
+  try {
+    expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
+  } finally {
+    finalBatch.resolve(undefined);
+  }
   await pending;
   expect(await search.needs('deal', 'pending')).toBe(false);
 });
@@ -197,3 +203,13 @@ async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
     status: { serving: 'small', indexed: 0, total: 1, unembedded: 0 },
   });
 }
+
+test('starts the installed worker from its unpacked physical path', async () => {
+  const resources = path.join(root, 'packaged resources');
+  const workerFolder = path.join(resources, 'app.asar.unpacked', 'dist-desktop');
+  await mkdir(workerFolder, { recursive: true });
+  await copyFile(fixture, path.join(workerFolder, 'meaning-worker.mjs'));
+  const search = desktopMeaning(root, root, resources, { meaningSearch: true, meaningModel: 'small' })!;
+  searches.push(search);
+  await expect(search.needs('deal', 'document')).resolves.toBe(true);
+});
