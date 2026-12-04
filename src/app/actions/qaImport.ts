@@ -80,11 +80,14 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
 function pagedPreview(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
-  const { rows, changes, suggestions, created, updated, restored, skippedRows: _kept, ...file } = preview;
+  const { rows, changes, suggestions, created, updated, restored, skippedRows: _kept, ...rest } = preview;
+  const { cellChanges = [], ...file } = rest;
   const { preparedRows, skipped, badDates, unknownValues, unread = [] } = file;
   // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
   const outcomes = hosted && preparedRows ? rows.map((row, index) => ({ ...row, input: preparedRows[index] })) : rows;
-  const fieldsChanged = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
+  const fieldChanges = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
+  // #1779: the retained log cells a question's update replaces are listed with its field changes
+  const fieldsChanged = [...fieldChanges, ...cellChanges].sort((first, second) => first.n - second.n);
   // #1772: The dates and values a dropped file could not give are read a page at a time, as the window shows them.
   const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread };
   const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues } : file;

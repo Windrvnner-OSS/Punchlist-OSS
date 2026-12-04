@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { PreviewQaImport } from '../../src/app/actions/qaImport';
 import { previewImport } from '../../src/app/transfer';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { deal, make, sheet } from './importKit';
@@ -63,5 +64,21 @@ it('shows a replacement when a value contains the preview separator and a headin
     field: 'Other log cells',
     from: '"number": "1" · "Note": "Alpha" · "Team": "Credit"',
     to: '"number": "1" · "Note": "Alpha · Team: Credit"',
+  });
+});
+
+it('lists a retained cell replacement in the changes page of the hosted preview', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const [row] = sheet(headers, [['1', question(1), '', '', 'Lender']]);
+  const seeded = await store.dispatch(ImportQuestions, {
+    dealId, rows: [{ ...row, columns: [{ heading: 'Note', value: 'Previous' }] }],
+  });
+  expect(seeded.ok).toBe(true);
+  const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
+  const page = await PreviewQaImport.run(store, { dealId, rows: [next], list: 'changes' }, 'hosted');
+  expect(page.ok && page.value).toMatchObject({
+    updated: 1,
+    items: [{ n: 1, field: 'Other log cells', from: 'number: 1 · Note: Previous', to: 'number: 1 · Note: Updated' }],
   });
 });
