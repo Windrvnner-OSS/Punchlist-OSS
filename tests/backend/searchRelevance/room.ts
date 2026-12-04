@@ -79,8 +79,8 @@ function makeClause(
     case 'identifier': {
       const token = `ref${index}`;
       assert.deepEqual(indexWords(token), [token]);
-      // the token is unique to its page; rivals only carry the ordinary word beside it
-      return { answer: token, query: [token], rivalTerms: ['ref'] };
+      // the token is unique to its page; rivals carry a near identifier, which an exact word search must not confuse
+      return { answer: token, query: [token], rivalTerms: [`${token}x`] };
     }
     case 'library': {
       const { short, long } = pairs[Math.floor(index / CLASSES.length) % pairs.length];

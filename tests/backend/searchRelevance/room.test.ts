@@ -115,7 +115,7 @@ it('puts one unrelated query term on three pages in distinct rival documents', (
   }
   for (const { text, cls, docId } of room.questions) {
     const terms = text.split(' ');
-    const rivalTerms = cls === 'library' ? terms.slice(1) : terms;
+    const rivalTerms = cls === 'library' ? terms.slice(1) : cls === 'identifier' ? [`${text}x`] : terms;
     const docs = rivalTerms.flatMap((term) => rivalDocs.get(term) ?? []);
     expect(new Set(docs).size).toBe(3);
     expect(docs).toHaveLength(3);
