@@ -1,0 +1,60 @@
+// @vitest-environment node
+import { expect, it, vi } from 'vitest';
+import { MemoryLocal } from '../../src/adapters/local';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { initializeKeptText, readKeptDraft } from '../../src/app/keptText';
+import { NewDealDraftSession, keptNewDeal } from '../../src/app/newDealDraft';
+import type { Store } from '../../src/app/store';
+import { checkpointWindowDraft, windowCatalog } from '../../src/app/windowCatalog';
+import type { DraftCheckpoint } from '../../src/app/windowDraftCheckpoints';
+import { fail } from '../../src/domain/result';
+import { KEPT_TEXT_KEY } from '../../src/ports';
+
+const local = new MemoryLocal();
+initializeKeptText(local);
+const dealId = 'd_deal';
+const store = { get: () => ({ deals: { [dealId]: {} } }) } as unknown as Store;
+const saved = (name: string, key: string) => readKeptDraft(local.read(KEPT_TEXT_KEY), name, key);
+
+it('admits standalone draft snapshots only in the owning window', async () => {
+  const rename = { text: 'New name', base: 'Prior name' };
+  const finding = { title: 'Title', ws: 'Finance', body: 'Body', base: { title: 'Old', workstream: '', body: [] } };
+  const cases: [DraftCheckpoint, string, string, unknown][] = [
+    [{ kind: 'rename', dealId, draft: rename }, 'deal-name', dealId, rename],
+    [{ kind: 'finding', findingId: 'f_finding', draft: finding }, 'finding-edit', 'f_finding', finding],
+    [{ kind: 'composer', scope: { kind: 'deal', dealId }, text: 'Draft question' },
+      'composer', `deal:${dealId}`, 'Draft question'],
+  ];
+  const cli = createCatalogSession(store, { kind: 'desktop' });
+  expect(cli.describe().some((entry) => entry.name === 'CheckpointDraft')).toBe(false);
+  for (const [input, map, key, value] of cases) {
+    await expect(cli.dispatch({ name: 'CheckpointDraft', input })).resolves.toMatchObject({ ok: false });
+    expect(saved(map, key)).toBeUndefined();
+    const checkpoint = checkpointWindowDraft(store, input);
+    expect(saved(map, key)).toEqual(value);
+    await expect(checkpoint).resolves.toMatchObject({ ok: true });
+  }
+  await expect(windowCatalog(store).dispatch({
+    name: 'CheckpointDraft', input: { kind: 'rename', dealId, draft: null },
+  })).resolves.toMatchObject({ ok: true });
+  expect(saved('deal-name', dealId)).toBeUndefined();
+});
+
+it('keeps the newest snapshot in memory after a local storage refusal and persists it on retry', async () => {
+  const session = new NewDealDraftSession(true, () => {});
+  const submitted = { name: 'Wind', counterparty: 'Seller', folders: [] };
+  const latest = { ...submitted, counterparty: 'Seller Holdings' };
+  const checkpoint = (draft: ReturnType<typeof keptNewDeal>) =>
+    checkpointWindowDraft(store, { kind: 'newDeal', draft });
+  const initial = { ...submitted, path: '', reading: [] };
+  await expect(checkpoint(initial)).resolves.toMatchObject({ ok: true });
+  const write = vi.spyOn(local, 'write').mockReturnValueOnce(fail({ kind: 'storageFull', message: 'Disk full' }));
+  session.settle(submitted, latest, 'D:\\Room', checkpoint);
+  expect(keptNewDeal()).toMatchObject({ ...latest, path: 'D:\\Room' });
+  expect(saved('new-deal', 'new')).toEqual(initial);
+  await expect(checkpoint(keptNewDeal())).resolves.toMatchObject({ ok: true });
+  expect(saved('new-deal', 'new')).toMatchObject({ ...latest, path: 'D:\\Room' });
+  session.settle(latest, latest, '', checkpoint);
+  expect(saved('new-deal', 'new')).toBeUndefined();
+  write.mockRestore();
+});

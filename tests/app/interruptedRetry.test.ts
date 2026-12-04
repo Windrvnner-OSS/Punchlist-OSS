@@ -81,7 +81,7 @@ describe('Retry of interrupted work from Home', () => {
     const next = await restartWithoutOpening(saved);
     const pending = next.store.interruptedOps().find((operation) => operation.command === 'SetResponse')!;
     expect(pending).toBeDefined();
-    expect((await next.store.retryOp(pending.id))?.ok).toBe(true);
+    expect(await next.store.retryOp(pending.id)).toMatchObject({ ok: true, value: { opId: pending.id } });
     await next.store.loadDeal(dealId, { gaps: false });
     expect(next.store.get().questions[questionId].response).toBe('The agreement is executed.');
     expect(next.store.interruptedOps()).toEqual([]);

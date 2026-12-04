@@ -4,7 +4,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
-import { SetResponse } from '../../src/app/commands/questions';
+import { EditQuestionField, SetResponse } from '../../src/app/commands/questions';
 import {
   canRequestDraft, eligibleForDraft, editResponseMerge, hasLogVersion, keepResolvedMerges,
   keepResponseVersion, lastQuestionEditor, requestQuestionDraft,
@@ -15,6 +15,7 @@ import { keepImportedLog } from '../../src/app/qaLog';
 import { wordingHash } from '../../src/domain/model';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import type { Question } from '../../src/domain/model';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
@@ -388,4 +389,48 @@ it('has no editor name, and does not reject, when the audit read rejects', async
   const { store, q } = await mergeFixture();
   store.services.repo.audit = async () => { throw new Error('audit gone'); };
   expect(await lastQuestionEditor(store, q.id)).toBe('');
+});
+
+it('hands off newer merged text and retains newer sides when a pending Keep succeeds', async () => {
+  const { store, dealId, q } = await mergeFixture();
+  expect(await store.dispatch(EditQuestionField, {
+    dealId, questionId: q.id, field: 'priority', value: 'Low',
+  })).toMatchObject({ ok: true });
+  const stop = keepResolvedMerges(store, handFieldText);
+  const dispatch = store.dispatch.bind(store);
+  let release!: () => void;
+  let published!: () => void;
+  const pending = new Promise<void>((resolve) => { release = resolve; });
+  const visible = new Promise<void>((resolve) => { published = resolve; });
+  const hold = vi.spyOn(store, 'dispatch').mockImplementationOnce(async (...args) => {
+    const result = await dispatch(...args);
+    published();
+    await pending;
+    return result;
+  });
+  try {
+    editResponseMerge(q.id, MERGED);
+    const fields = setResponseMergeSide(q.id, {}, 'priority', 'log');
+    const kept = keepResponseVersion(store, dealId, q.id, 'merged', { merged: MERGED, fields, seen: LOG_DATE });
+    await visible;
+    const catalog = windowCatalog(store);
+    await expect(catalog.dispatch({
+      name: 'CheckpointMerge', input: { kind: 'text', dealId, questionId: q.id, text: TYPED },
+    })).resolves.toMatchObject({ ok: true });
+    await expect(catalog.dispatch({
+      name: 'CheckpointMerge', input: { kind: 'side', dealId, questionId: q.id, field: 'priority', side: 'app' },
+    })).resolves.toMatchObject({ ok: true });
+    release();
+    expect(await kept).toMatchObject({ ok: true });
+    expect(store.get().questions[q.id]).toMatchObject({ response: MERGED, priority: 'High' });
+    expect(unsavedFields.get(`${q.id}:response`)).toEqual({ text: TYPED, base: MERGED, rev: -1 });
+    expect(responseMergeView(q.id)).toMatchObject({ fields: { priority: 'app' } });
+    expect(storage.read(KEPT_TEXT_KEY)).toMatchObject({
+      'qa-merge-sides': [[q.id, { newer: { priority: 'app' } }]],
+    });
+  } finally {
+    release();
+    hold.mockRestore();
+    stop();
+  }
 });
