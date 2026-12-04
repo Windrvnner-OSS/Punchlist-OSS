@@ -65,3 +65,25 @@ it('keeps the newest snapshot in memory after a local storage refusal and persis
   expect(saved('new-deal', 'new')).toBeUndefined();
   write.mockRestore();
 });
+
+it('reports a refused durable checkpoint and keeps the staged text for the next flush', async () => {
+  vi.useFakeTimers();
+  const initial = { name: 'Wind', folders: [], path: '' };
+  const latest = { ...initial, name: 'Wind Portfolio' };
+  await checkpointWindowDraft(store, { kind: 'newDeal', draft: initial });
+  expect(flushKeptDrafts()).toBe(true);
+  const refusal = fail({ kind: 'storageFull', message: 'Disk full' });
+  const write = vi.spyOn(local, 'write').mockReturnValueOnce(refusal);
+  try {
+    const input = { kind: 'newDeal' as const, draft: latest, durable: true };
+    const request = checkpointWindowDraft(store, input);
+    expect(keptNewDeal()).toEqual(latest);
+    await expect(request).resolves.toEqual(refusal);
+    expect(saved('new-deal', 'new')).toEqual(initial);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(saved('new-deal', 'new')).toEqual(latest);
+  } finally {
+    write.mockRestore();
+    vi.useRealTimers();
+  }
+});

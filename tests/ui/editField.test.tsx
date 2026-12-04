@@ -6,7 +6,7 @@ import { restartKeptText } from './keptTextSession';
 import { EditField, ReadOnlyContext } from '../../src/ui/editField';
 import { CONNECTED } from '../../src/app/connection';
 import { changedElsewhere } from '../../src/app/changedElsewhere';
-import { unsavedFields } from '../../src/app/fieldDrafts';
+import { flushFieldDrafts, unsavedFields } from '../../src/app/fieldDrafts';
 
 /** A tiny host standing in for the store: the field commits, the "record" changes when the host says so. */
 function mount(initial: string, multiline = true, keep?: string) {
@@ -369,6 +369,7 @@ describe('EditField', () => {
     await act(() => { render(<EditField keep="q1:text" label="Question" multiline value="Provide the" rev={1} commit={commit} debounceMs={500} />, host); });
     const el = host.querySelector('textarea')!;
     await act(() => { el.dispatchEvent(new FocusEvent('focus')); el.value = 'Provide the executed EPC contract'; el.dispatchEvent(new Event('input', { bubbles: true })); });
+    window.addEventListener('pagehide', flushFieldDrafts, { once: true });
     window.dispatchEvent(new Event('pagehide'));                         // reload, well inside the debounce
     expect(sent).toEqual(['Provide the executed EPC contract']);        // sent at once rather than waiting out the debounce
     // the next start: a fresh copy of the module, the record still holding what it had

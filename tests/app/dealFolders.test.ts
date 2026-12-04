@@ -11,8 +11,9 @@ import {
 import { createDealFromForm, findDealTwin, openDeleteDeal } from '../../src/app/dealSetup';
 import { matchingDealKinds } from '../../src/app/dupes';
 import { locate, openLocate } from '../../src/app/relink';
-import { initializeKeptText } from '../../src/app/keptText';
+import { initializeKeptText, readKeptDraft } from '../../src/app/keptText';
 import { fail, ok, type Result } from '../../src/domain/result';
+import { KEPT_TEXT_KEY } from '../../src/ports';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
 
@@ -31,7 +32,8 @@ async function fixture() {
   return { store, repo };
 }
 
-beforeAll(() => initializeKeptText(new MemoryLocal()));
+const local = new MemoryLocal();
+beforeAll(() => initializeKeptText(local));
 
 describe('folder actions run without a window', () => {
   it('removes only the chosen waiting folder when two labels are the same', () => {
@@ -119,6 +121,7 @@ describe('folder actions run without a window', () => {
     expect(keptNewDeal()).toMatchObject({
       name: 'Lucérne', path: 'D:/Transactions/Still typing', folders: [debt, permits], reading: [],
     });
+    expect(readKeptDraft(local.read(KEPT_TEXT_KEY), 'new-deal', 'new')).toEqual(keptNewDeal());
   });
 
   it('creating a deal refuses one folder written two ways as listed twice', async () => {

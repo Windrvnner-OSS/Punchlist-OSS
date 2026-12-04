@@ -427,6 +427,7 @@ it('hands off newer merged text and retains newer sides when a pending Keep succ
     expect(responseMergeView(q.id)).toMatchObject({ fields: { priority: 'app' } });
     expect(storage.read(KEPT_TEXT_KEY)).toMatchObject({
       'qa-merge-sides': [[q.id, { newer: { priority: 'app' } }]],
+      'edit-field': [[`${q.id}:response`, { text: TYPED, base: MERGED, rev: -1 }]],
     });
   } finally {
     release();
