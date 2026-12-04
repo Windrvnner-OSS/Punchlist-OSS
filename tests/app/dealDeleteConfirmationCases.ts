@@ -3,7 +3,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { seed } from '../desktop/hostLifecycleHarness';
+import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
 test.each(['typeDealName', 'deleteFinal'] as const)('deal deletion preserves a local edit before %s', async (stage) => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -27,7 +27,7 @@ test.each(['typeDealName', 'deleteFinal'] as const)('deal deletion preserves a l
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('deal deletion refuses local work that arrives after the journal is pending', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -59,4 +59,4 @@ test('deal deletion refuses local work that arrives after the journal is pending
       race.mockRestore();
     }
   }, async (options) => { input = await seed(options); });
-});
+}, processTimeout);

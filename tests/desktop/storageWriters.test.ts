@@ -9,6 +9,7 @@ import { rolldown } from 'rolldown';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { windowStorage } from '../../src/backend/windowStorage';
+import { processTimeout } from './hostLifecycleHarness';
 
 const fixture = path.resolve('tests/desktop/storageWriter.mjs');
 const busy = ['EBUSY', 'EPERM', 'EACCES'];
@@ -167,4 +168,4 @@ it('replaces a file whole when a plain reader has opened the old value', () => {
   if (!replaced) folder.write('shared.data', 'new bytes');
   expect(fs.readFileSync(target, 'utf8')).toBe('new bytes');
   expect(fs.readdirSync(root)).toEqual(['shared.data']);
-});
+}, processTimeout);

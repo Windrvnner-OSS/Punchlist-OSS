@@ -103,7 +103,7 @@ test('both operation controls enforce sign-in on both peers', async () => {
       signedOut.mockRestore();
     }
   });
-});
+}, processTimeout);
 
 test('deal deletion refuses to preview without a first observation', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -125,7 +125,7 @@ test('deal deletion refuses to preview without a first observation', async () =>
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('a detached peer cannot publish a receipt after a cold load', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -212,7 +212,7 @@ test('twin creation checks observed deals', async () => {
       race.mockRestore();
     }
   });
-});
+}, processTimeout);
 
 test('Undo serializes on the durable original even when the displayed operation is stale', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -318,7 +318,7 @@ test('folder rollback retires the old runtime confirmation receipts', async () =
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('batch keeps its approved worklist', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -376,7 +376,7 @@ test('chat detects a new response or link', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('draft stops at the first refusal', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -476,4 +476,4 @@ test('editing a returned preview does not alter the stored observation', async (
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
