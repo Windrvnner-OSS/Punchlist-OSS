@@ -509,6 +509,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).
   Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+- Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
+  coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 
 ## Deal screen
 
