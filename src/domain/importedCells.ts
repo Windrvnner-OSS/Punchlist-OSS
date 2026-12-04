@@ -4,12 +4,12 @@ import type { Question } from './model';
 
 export const namesSomeone = (value: string): boolean => key(value) !== '';
 
-/** Keep mapped cells that the question's own fields do not hold (#1779). */
+/** Keep the file number, unread mapped cells, and unmapped columns (#1779). */
 export function withImportedCells(question: Question, row: ImportRow): Question {
   const cells: Record<string, string> = {};
   const number = row.cells?.number;
   if (number?.trim()) {
-    if (number !== String(question.n)) cells.number = number;
+    cells.number = number;
   } else if (question.importedCells?.number !== undefined) {
     cells.number = question.importedCells.number;
   }
@@ -19,18 +19,39 @@ export function withImportedCells(question: Question, row: ImportRow): Question 
     const value = raw?.trim() ? raw : question.importedCells?.[field];
     if (value !== undefined) cells[field] = value;
   }
-  if (!namesSomeone(row.askedBy)) {
-    // a new question already holds the cell as its sender; only a matched one keeps the sender it had
-    const given = row.askedBy.trim() && row.askedBy !== question.askedBy ? row.askedBy : undefined;
-    const sender = given ?? question.importedCells?.askedBy;
+  if (!row.askedBy.trim()) {
+    const sender = question.importedCells?.askedBy;
     if (sender !== undefined) cells.askedBy = sender;
+  } else if (!namesSomeone(row.askedBy) && row.askedBy !== question.askedBy) {
+    cells.askedBy = row.askedBy;
   }
+  question = withImportedColumns(question, row);
   if (Object.keys(cells).length) return { ...question, importedCells: cells };
   const { importedCells, ...rest } = question;
   return importedCells === undefined ? question : rest;
 }
 
-/** A question's imported cells for a preview line: "number: Q12 · priority: Urgent", in a fixed order (#1779). */
-export function describeCells(cells: Question['importedCells']): string {
-  return Object.entries(cells ?? {}).map(([field, value]) => `${field}: ${value}`).join(' · ');
+/** A row with unmapped cells replaces the whole previous array in file order (#1779). */
+function withImportedColumns(question: Question, row: ImportRow): Question {
+  return row.columns?.length ? { ...question, importedColumns: row.columns } : question;
+}
+
+/** The imported cells and columns as one preview field (#1779). */
+function describeCells(question: Question, quoted = false): string {
+  const format = (heading: string, value: string) => quoted
+    ? `${JSON.stringify(heading)}: ${JSON.stringify(value)}`
+    : `${heading}: ${value}`;
+  const mapped = Object.entries(question.importedCells ?? {}).map(([heading, value]) => format(heading, value));
+  const unmapped = (question.importedColumns ?? []).map(({ heading, value }) => format(heading, value));
+  return [...mapped, ...unmapped].join(' · ');
+}
+
+/** Quote ambiguous cell boundaries so a replacement is visible even when the plain text matches (#1779). */
+export function describeCellChange(before: Question, after: Question): { from: string; to: string } | undefined {
+  const from = describeCells(before);
+  const to = describeCells(after);
+  if (from !== to) return { from, to };
+  const quotedFrom = describeCells(before, true);
+  const quotedTo = describeCells(after, true);
+  return quotedFrom !== quotedTo ? { from: quotedFrom, to: quotedTo } : undefined;
 }

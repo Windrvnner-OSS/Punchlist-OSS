@@ -207,6 +207,11 @@ export const Provenance = z.object({
 }).loose();
 export type Provenance = z.infer<typeof Provenance>;
 
+export const ImportedColumn = z.object({
+  heading: z.string().describe('The column heading as written, or blank when the column has no heading'),
+  value: z.string().describe('The cell value as written'),
+});
+
 export const Question = Record.extend({
   id: QuestionId,
   dealId: DealId,
@@ -226,8 +231,9 @@ export const Question = Record.extend({
   linkedItem: z.object({ id: z.string().min(1).describe('The id of the checklist item') }).loose().optional()
     .describe('The checklist item the question was asked for'),
   draft: Draft.optional().describe('The draft response that is waiting for a person to use or discard it'),
+  importedColumns: z.array(ImportedColumn).optional().describe('Unmapped Q&A log cells in file order'),
   importedCells: z.record(z.string(), z.string()).optional()
-    .describe("Cells of the Q&A log row that the question's own fields do not hold, as the file wrote them"),
+    .describe('The file number and other retained mapped Q&A log cells as written'),
   /**
    * A person's choice between this question's two versions with the Q&A log (Resolve), until the next update writes it into
    * the file: the update it answers (`of`, that update's `last.at`) and the cells to record as holding the app's. Kept on the

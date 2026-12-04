@@ -50,7 +50,7 @@ it('keeps unread cells in field order and preserves them when the row is blank',
   expect(withImportedCells(kept, { ...blank, askedBy: '   ', cells: spaces })).toEqual(kept);
 });
 
-it('removes each stored cell when its incoming value is represented by a question field', () => {
+it('keeps the file number even when it matches the question number', () => {
   const kept = { ...question, importedCells: cells };
   const parsed: ImportRow = {
     ...blank,
@@ -62,7 +62,22 @@ it('removes each stored cell when its incoming value is represented by a questio
     askedBy: 'Firm',
   };
   const cleared = withImportedCells(kept, parsed);
-  expect(cleared).not.toHaveProperty('importedCells');
-  expect(cleared).toEqual(question);
+  expect(cleared).toEqual({ ...question, importedCells: { number: '12' } });
   expect(kept.importedCells).toEqual(cells);
+});
+
+it('clears a retained sender cell when it matches the question sender again', () => {
+  const original = { ...question, askedBy: '.' };
+  const first = withImportedCells(original, { ...blank, askedBy: '.' });
+  expect(first.importedCells).toBeUndefined();
+  const second = withImportedCells(first, { ...blank, askedBy: ' . ' });
+  expect(second.importedCells).toEqual({ askedBy: ' . ' });
+  const third = withImportedCells(second, { ...blank, askedBy: '.' });
+  expect(third.importedCells).toBeUndefined();
+});
+
+it('keeps a nameless sender cell on a question with a named sender', () => {
+  const updated = withImportedCells({ ...question, askedBy: 'Firm' }, { ...blank, askedBy: '.' });
+  expect(updated.askedBy).toBe('Firm');
+  expect(updated.importedCells).toEqual({ askedBy: '.' });
 });
