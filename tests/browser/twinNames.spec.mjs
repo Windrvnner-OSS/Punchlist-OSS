@@ -6,6 +6,7 @@ const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const SHOTS = process.env.SHOTS;
 const LONG = 'Northwind Capital Infrastructure Holdings Refinancing and Recapitalization';
 const LONG_PARTY = 'Fabrikam Infrastructure Partners Fund IV (Lux) SCSp';
+const SPACED_NAME = 'Project Cedar  Point';
 const results = [];
 const say = (id, ok, note = '') => {
   results.push([id, ok]);
@@ -21,15 +22,16 @@ async function open(width = 1280, height = 736, scheme = 'dark') {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForSelector('#fr-new');
-  const ids = await page.evaluate(async ([long, longParty]) => {
+  const ids = await page.evaluate(async ([long, longParty, spacedName]) => {
     const make = [
       ['Kestrel', 'Adatum Renewable'], ['Kestrel', 'Wingtip'], [long, longParty], [long, 'Oak'], ['Coho', ''],
+      [spacedName, ''],
     ];
     for (const [name, counterparty] of make) {
       await store.dispatch(store.commandNamed('CreateDeal'), { name, folders: [], counterparty }, { quiet: true });
     }
     return Object.fromEntries(Object.values(store.get().deals).map((d) => [d.counterparty || d.name, d.id]));
-  }, [LONG, LONG_PARTY]);
+  }, [LONG, LONG_PARTY, SPACED_NAME]);
   return { ctx, page, ids };
 }
 
@@ -115,13 +117,17 @@ async function removeFromMine(page, dealId, name) {
   return { asked, told, fit };
 }
 
-/** Delete Deal: both dialogs, typed with the name alone, and the notice once it is gone */
-async function deleteDeal(page, dealId, name) {
+async function openDeleteDialog(page, dealId) {
   await goTo(page, dealId);
   await clearNotices(page);
   await page.click('#deal-more');
   await page.click('#deal-delete');
   await page.waitForSelector('#dd-name');
+}
+
+/** Delete Deal: both dialogs, typed with the name alone, and the notice once it is gone */
+async function deleteDeal(page, dealId, name) {
+  await openDeleteDialog(page, dealId);
   const first = await text(page, '.ddtext');
   const typedName = await page.evaluate((id) => store.get().deals[id].name, dealId);
   await page.fill('#dd-name', typedName);
@@ -136,6 +142,26 @@ async function deleteDeal(page, dealId, name) {
   const told = await notice(page);
   await shot(page, `${name}-delete-notice`);
   return { first, second, told, fit };
+}
+
+async function checkExactName(page, dealId) {
+  await openDeleteDialog(page, dealId);
+  const names = await page.$$eval('.ddtext b', (elements) => elements.map((element) => ({
+    name: element.textContent,
+    whiteSpace: getComputedStyle(element).whiteSpace,
+  })));
+  say('Delete Deal preserves the stored spaces in both bold names',
+    names.length === 2 && names.every(({ name, whiteSpace }) => name === SPACED_NAME && whiteSpace === 'pre-wrap'),
+    JSON.stringify(names));
+
+  await page.fill('#dd-name', 'Project Cedar Point');
+  await page.press('#dd-name', 'Enter');
+  say('Delete Deal rejects the single-spaced name',
+    await page.locator('#dd-next').isDisabled() && await page.locator('#dd-go').count() === 0);
+  await page.fill('#dd-name', SPACED_NAME);
+  await page.click('#dd-next');
+  await page.waitForSelector('#dd-go');
+  say('Delete Deal enables Delete for Good after the exact name', await page.locator('#dd-go').isEnabled());
 }
 
 async function checkWording() {
@@ -169,6 +195,7 @@ async function checkWording() {
     && single.told.text === 'Project Coho deleted' && single.told.whole
     && single.first.startsWith('Project Coho will be deleted')
     && !page.errors.length, JSON.stringify({ single, errors: page.errors }));
+  await checkExactName(page, ids[SPACED_NAME]);
   await ctx.close();
 }
 
