@@ -36,12 +36,14 @@ export function checkHistory(baseline, prior, hits) {
   const before = groupPaths(prior);
   const priorOrder = new Map(prior.map(({ group }, index) => [group, index]));
   const released = releasedByDeletedGroups(prior, baseline, hits);
+  const relabels = freedByRelabels(prior, baseline);
   const problems = [];
   for (const [id, paths] of groupPaths(baseline)) {
     let raised = paths.length - (before.get(id)?.length ?? 0);
     if (raised <= 0) continue;
     const [{ group, file, chain }] = paths;
     raised -= takeHandovers(paths, released, priorOrder.get(group), raised);
+    raised -= takeRelabels(paths, before.get(id)?.length ?? 0, relabels, raised);
     for (let index = 0; index < raised; index++) {
       problems.push(`Temporary operation is above main's allowance: ${file} ${chain}`);
     }
@@ -98,4 +100,34 @@ export function compareHits(hits, baseline) {
   const stale = allowed.filter((entry) => !actualKeys.has(key(entry)))
     .map(({ file, source, chain }) => `Stale operation allowance in ${file}: ${source} (${chain})`);
   return [...surplusHits(hits, allowed), ...stale];
+}
+
+const relabelSite = ({ group, file, source, column, chain }) =>
+  JSON.stringify([group, file, source, column, chain.split(' -> ').at(-1)]);
+
+// #1739: A chain a group no longer lists on a line frees its allowance for another chain to the same call from the
+// same line, so the list never grows when only the route to the call changes.
+function freedByRelabels(prior, baseline) {
+  const current = groupPaths(baseline);
+  const freed = new Map();
+  for (const [id, paths] of groupPaths(prior)) {
+    for (const entry of paths.slice(current.get(id)?.length ?? 0)) {
+      const site = relabelSite(entry);
+      freed.set(site, (freed.get(site) ?? 0) + 1);
+    }
+  }
+  return freed;
+}
+
+// #1739: Each freed allowance covers one new chain of the group, for the same line and the same call.
+function takeRelabels(paths, earlierCount, freed, raised) {
+  let covered = 0;
+  for (const entry of paths.slice(earlierCount)) {
+    const site = relabelSite(entry);
+    if (!(freed.get(site) > 0)) continue;
+    freed.set(site, freed.get(site) - 1);
+    covered++;
+    if (covered === raised) break;
+  }
+  return covered;
 }

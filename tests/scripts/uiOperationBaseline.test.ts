@@ -57,8 +57,8 @@ describe('temporary operation ownership (#1739)', () => {
     const paths = baseline.flatMap((entry) => allowedPaths(entry)).map(entryKey).sort();
     // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(2129);
-    expect(digest).toBe('1fb2a348375423133e58b00a4cc9cc1a6e8ea3c8227c69d62b1d21d869026ee0');
+    expect(paths).toHaveLength(1869);
+    expect(digest).toBe('9ed78a685370f4c741821245ead5161c264829c14b0308ca0135a679d471d6de');
   });
 
   it.each([
@@ -108,6 +108,36 @@ describe('operation allowances ignore line text', () => {
   it('allows a later group to drop a path of a chain that an earlier group also holds', () => {
     const prior = [group('first', 'old text', 2), group('second', 'old text', 2)];
     expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 1)], prior)).toEqual([]);
+  });
+
+  // #1739: Only the route to a call changes; the group keeps one allowance for the line and the call.
+  const routed = (name: string, route: string, source = 'old text'): AllowanceGroup => ({
+    group: name, symbols: ['start', route, 'call'], files: { 'src/ui/screen.tsx': [{
+      source, column: 3, chains: [[1, 0, route === 'start' ? 2 : 1, 2]],
+    }] },
+  });
+
+  it('covers a new route to the same call on the same line by the route it replaces', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const current = [{ ...routed('first', 'new route'), symbols: ['start', 'new route', 'call'] }];
+    expect(checkHistory(current, prior)).toEqual([]);
+  });
+
+  it('refuses a new route when the line or the call differs from the removed one', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const otherLine = [{ ...routed('first', 'new route', 'other text'), symbols: ['start', 'new route', 'call'] }];
+    const otherCall = [{ ...routed('first', 'new route'), symbols: ['start', 'new route', 'other call'] }];
+    expect(checkHistory(otherLine, prior)).toHaveLength(1);
+    expect(checkHistory(otherCall, prior)).toHaveLength(1);
+  });
+
+  it('covers only as many new routes as routes were removed', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const current = [{
+      group: 'first', symbols: ['start', 'new route', 'second route', 'call'],
+      files: { 'src/ui/screen.tsx': [{ source: 'old text', column: 3, chains: [[1, 0, 1, 3], [1, 0, 2, 3]] }] },
+    }];
+    expect(checkHistory(current, prior)).toHaveLength(1);
   });
 
   it('refuses a group that gains a path of a chain it already holds', () => {
