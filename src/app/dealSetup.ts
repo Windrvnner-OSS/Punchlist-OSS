@@ -4,6 +4,7 @@ import { CreateDeal } from './commands/deals';
 import { createdRecord } from './createdRecord';
 import { addDealFolders, folderListed, patchDealForm, type DealForm } from './dealFolders';
 import { likelyTwin, type TwinFound } from './dupes';
+import { windowCatalog } from './windowCatalog';
 import type { Store } from './store';
 import type { Deal } from '../domain/model';
 
@@ -102,27 +103,42 @@ async function takeTypedPath({ form, existing, typed, addPath, typedTaken }: Dea
 }
 
 // #1739: Capture the repository's observation once, when the first confirmation starts.
-function readDeleteObservation(store: Store, dealId?: string) {
-  const repo = store.services.repo;
-  return repo.seen ? settled(() => repo.seen!(dealId)) : undefined;
-}
-
 export async function requireDeleteObservation(store: Store, dealId: string) {
-  const read = await readDeleteObservation(store, dealId);
-  return read ?? fail(rejected('This folder cannot observe the deal before deleting it'));
+  const repo = store.services.repo;
+  return repo.seen ? settled(() => repo.seen!(dealId))
+    : fail(rejected('This folder cannot observe the deal before deleting it'));
 }
 
-/** Keep the snapshot taken at the first confirmation, while later edits can still land on another PC. */
+const deletionOpenings = new WeakMap<Store, object>();
+
 export async function openDeleteDeal(store: Store, dealId: string) {
-  const repo = store.services.repo;
-  store.ui({ deleteDeal: { dealId, typed: '', error: '', ...(repo.seen ? { reading: true } : {}) } });
-  const result = await readDeleteObservation(store);
+  const catalog = windowCatalog(store);
+  const previous = store.get().ui.deleteDeal?.receipt;
+  if (previous) void catalog.confirm(previous, { kind: 'cancel' });
+  const opening = { dealId, typed: '', error: '' };
+  deletionOpenings.set(store, opening);
+  store.ui({ deleteDeal: opening });
+  const result = await catalog.dispatch({ name: 'DeleteDeal', input: { dealId } });
   const dialog = store.get().ui.deleteDeal;
-  if (!result || dialog?.dealId !== dealId || dialog.seen) return;
+  const current = deletionOpenings.get(store) === opening && dialog?.dealId === dealId;
   if (!result.ok) {
+    if (!current) return;
     store.ui({ deleteDeal: null });
     store.toast(result.error.message, 'warn', undefined, false, undefined, undefined, [dealId]);
     return;
   }
-  store.ui({ deleteDeal: { ...dialog, reading: undefined, seen: result.value } });
+  if (result.value.kind !== 'confirmation') return;
+  if (!current || dialog.receipt) {
+    await catalog.confirm(result.value.receipt, { kind: 'cancel' });
+    return;
+  }
+  store.ui({ deleteDeal: { ...dialog, receipt: result.value.receipt } });
+}
+
+export function headerOnlyDeal(submit: Pick<DealFormSubmit, 'existing' | 'form' | 'typed'>) {
+  return !submit.existing && !submit.form.folders.length && !submit.typed.trim();
+}
+
+export function createdDealFor(store: Store, opId: string) {
+  return createdRecord(store.get(), opId, 'deals');
 }
