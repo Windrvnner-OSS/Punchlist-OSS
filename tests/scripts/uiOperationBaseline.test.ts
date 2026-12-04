@@ -3,7 +3,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { allowedPaths, checkHistory, key, type AllowanceGroup } from '../../scripts/ui-operation-allowance.mjs';
+import {
+  allowedPaths, checkHistory, compareHits, entryKey, key, numberedPaths, type AllowanceGroup,
+} from '../../scripts/ui-operation-allowance.mjs';
 
 const baseline: AllowanceGroup[] = JSON.parse(readFileSync('scripts/ui-operations-baseline.json', 'utf8'));
 const records = 'Raw record commands, deal load/check/index and on-demand reads';
@@ -28,8 +30,8 @@ describe('temporary operation ownership (#1739)', () => {
     expect(mergeBase.map((entry) => entry.group)).toEqual(migrations.slice(turn));
     expect(committed.map((entry) => entry.group)).toEqual(migrations.slice(turn + 1));
 
-    const removed = new Set(baseline.filter((entry) => !committed.includes(entry)).flatMap(allowedPaths).map(key));
-    const retained = committed.flatMap(allowedPaths).map(key);
+    const removed = new Set(numberedPaths(baseline).filter((entry) => entry.group === group).map(key));
+    const retained = numberedPaths(committed).map(key);
     expect(retained.filter((path) => removed.has(path))).toEqual([]);
     expect(checkHistory(committed, mergeBase)).toEqual([]);
     expect(checkHistory(committed, baseline)).toEqual([]);
@@ -42,7 +44,7 @@ describe('temporary operation ownership (#1739)', () => {
   });
 
   it('preserves every operation path from before the 4d-1 regrouping', () => {
-    const paths = baseline.flatMap(allowedPaths).map(key).sort();
+    const paths = baseline.flatMap((entry) => allowedPaths(entry)).map(entryKey).sort();
     // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
     expect(paths).toHaveLength(2647);
@@ -78,5 +80,43 @@ describe('temporary operation ownership (#1739)', () => {
     ['qa.tsx', 'Store.setPrefs', [lifecycle, drafts, files]],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
+  });
+});
+
+// #1739: An allowance is the group, file, symbol chain and occurrence; the text and column of its line never matter.
+describe('operation allowances ignore line text', () => {
+  const entry = (source: string, column: number, count: number) => ({
+    source, column, chains: Array.from({ length: count }, (_, index) => [index + 1, 0]),
+  });
+  const group = (name: string, source = 'old text', count = 1): AllowanceGroup => ({
+    group: name, symbols: ['chain'], files: { 'src/ui/screen.tsx': [entry(source, 3, count)] },
+  });
+  const hit = (line: number, occurrence: number, source = 'new text') => ({
+    file: 'src/ui/screen.tsx', line, column: 9, source, chain: 'chain', occurrence,
+  });
+
+  it('matches a hit whose line was edited', () => {
+    expect(compareHits([hit(4, 1)], [group('first')])).toEqual([]);
+  });
+
+  it('reports every line of a chain that has more hits than allowed', () => {
+    const problems = compareHits([hit(4, 1), hit(9, 2)], [group('first')]);
+    expect(problems).toEqual(['src/ui/screen.tsx:4,9 chain: 2 hits, 1 allowed']);
+  });
+
+  it('reports an allowance with no hit left as stale', () => {
+    const problems = compareHits([hit(4, 1)], [group('first', 'old text', 2)]);
+    expect(problems).toEqual(['Stale operation allowance in src/ui/screen.tsx: old text (chain)']);
+  });
+
+  it('numbers a chain shared by two groups so that the earlier group leaving never moves the later one', () => {
+    const both = numberedPaths([group('first'), group('second')]);
+    const later = numberedPaths([group('second')]);
+    expect(new Set(both.map(key)).size).toBe(2);
+    expect(both.filter(({ group: name }) => name === 'second').map(key)).toEqual(later.map(key));
+  });
+
+  it('still refuses a path moved to a later group', () => {
+    expect(checkHistory([group('second')], [group('first')])).toHaveLength(1);
   });
 });

@@ -85,7 +85,10 @@ composition into app workers. It reports the file, location and resolved symbol 
 The check follows approved display methods and class constructors to detect operations reached through them.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
-It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
+A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
+editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
+It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
+and the merge base caps each group's paths.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
