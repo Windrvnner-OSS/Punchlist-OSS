@@ -10,6 +10,7 @@
  * here: in it, colors come from the system (the forced-colors block in src/styles.css).
  */
 import { namesMatch } from './domain/names';
+import type { MeaningModel } from './domain/meaningSearch';
 
 /** One value: what it is now, a one-line note for whoever edits it, and what is wrong with a value outside its range
  * (null when fine). */
@@ -319,6 +320,12 @@ const SPEC = {
     ),
   },
   search: {
+    meaningSearch: flag(true, 'Rank documents by meaning on this PC.'),
+    meaningModel: choice<MeaningModel>(
+      'medium',
+      'Small is faster and lighter. Medium is more accurate and is the default.',
+      ['small', 'medium'],
+    ),
     builtInSynonyms: flag(
       true,
       'Expand searches with the synonyms library and initials learned from file names. ' +
