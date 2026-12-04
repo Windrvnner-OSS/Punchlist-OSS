@@ -10,7 +10,7 @@ export interface LabelledQuestion {
   phrase?: string;
 }
 
-type PageSlot = { doc: RoomDoc; pageIndex: number };
+export type PageSlot = { doc: RoomDoc; pageIndex: number };
 type Clause = { answer: string; query: string[]; rivalTerms: string[] };
 
 /**
@@ -56,15 +56,19 @@ function zipfWords(rand: () => number, words: string[]): () => string {
 
 function backgroundRoom(rand: () => number, words: string[]): RoomDoc[] {
   const zipf = zipfWords(rand, words);
+  return buildRoomDocuments(rand, () => {
+    const wordCount = 80 + Math.floor(rand() * 420);
+    return Array.from({ length: wordCount }, zipf).join(' ');
+  });
+}
+
+export function buildRoomDocuments(rand: () => number, makePage: () => string): RoomDoc[] {
   return Array.from({ length: 1000 }, (_, index) => {
     // Sample each part of the long-document range so even the smallest room meets the page count.
     const pageCount = index < LONG_DOCUMENTS
       ? 150 + Math.floor((index + rand()) * 151 / LONG_DOCUMENTS)
       : 1 + Math.floor(rand() * 6);
-    const pages = Array.from({ length: pageCount }, () => {
-      const wordCount = 80 + Math.floor(rand() * 420);
-      return Array.from({ length: wordCount }, zipf).join(' ');
-    });
+    const pages = Array.from({ length: pageCount }, makePage);
     return { id: `d${index}`, name: `Document ${index}.pdf`, pages };
   });
 }
@@ -101,7 +105,7 @@ function append({ doc, pageIndex }: PageSlot, sentence: string): void {
   doc.pages[pageIndex] += `\n${sentence}`;
 }
 
-function addRivals(rand: () => number, pool: PageSlot[], target: RoomDoc, terms: string[]): void {
+export function addRivals(rand: () => number, pool: PageSlot[], target: RoomDoc, terms: string[]): void {
   const used = new Set([target.id]);
   while (used.size < RIVAL_PAGES + 1) {
     const slot = pool[Math.floor(rand() * pool.length)];
@@ -110,6 +114,19 @@ function addRivals(rand: () => number, pool: PageSlot[], target: RoomDoc, terms:
     append(slot, `The sample register lists ${term}.`);
     used.add(slot.doc.id);
   }
+}
+
+export function selectRoomPages(rand: () => number, docs: RoomDoc[], count: number) {
+  const slots = docs.flatMap((doc) => doc.pages.map((_, pageIndex) => ({ doc, pageIndex })));
+  const selected = new Set<PageSlot>();
+  while (selected.size < count) {
+    selected.add(slots[Math.floor(rand() * slots.length)]);
+  }
+
+  // Keep target pages in document order so validity tests can locate them from the fixture text.
+  const targets = slots.filter((slot) => selected.has(slot));
+  const rivalPool = slots.filter((slot) => !selected.has(slot));
+  return { targets, rivalPool };
 }
 
 /** how many distinct abbreviation pairs the library questions draw on (they repeat across the 400 questions) */
@@ -126,15 +143,7 @@ export function buildSearchRoom(seed: number): { docs: RoomDoc[]; questions: Lab
   assert.equal(new Set(concepts).size, QUESTION_COUNT * WORDS_PER_CONCEPT);
 
   const docs = backgroundRoom(rand, words.slice(0, BACKGROUND_WORDS));
-  const slots = docs.flatMap((doc) => doc.pages.map((_, pageIndex) => ({ doc, pageIndex })));
-  const selected = new Set<PageSlot>();
-  while (selected.size < QUESTION_COUNT) {
-    selected.add(slots[Math.floor(rand() * slots.length)]);
-  }
-
-  // Keep target pages in document order so validity tests can locate them from the fixture text.
-  const targets = slots.filter((slot) => selected.has(slot));
-  const rivalPool = slots.filter((slot) => !selected.has(slot));
+  const { targets, rivalPool } = selectRoomPages(rand, docs, QUESTION_COUNT);
   const questions = targets.map((slot, index) => {
     const cls = CLASSES[index % CLASSES.length];
     const offset = index * WORDS_PER_CONCEPT;
