@@ -1,4 +1,5 @@
 // Shared work between PCs: a clash stays on the one record it belongs to, a person chooses, and nothing is lost.
+import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
@@ -361,7 +362,8 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       await new Promise((r) => setTimeout(r, 20));
       const ui = m.store.get().ui;
       expect(ui.indexWaiting[d]).toBeUndefined(); expect(ui.indexStalled).not.toContain(d); expect(ui.indexWhy[d]).toBeUndefined(); expect(m.store.get().indexing[d]).toBeUndefined();
-      const polled = polls; retry.action!.run!(); await new Promise((r) => setTimeout(r, 20));
+      const polled = polls;
+      await runNoticeAction(m.store, retry.action);
       expect(asked).toBe(1); expect(polls).toBe(polled); expect(m.store.get().ui.toasts.filter((x) => x.text === 'Couldn’t start indexing').length).toBe(1);   // nothing started and nothing more said for a deal that is not there
       expect(m.store.get().ui.toasts.some((x) => x.text === 'Project Proseware deleted' && !x.action)).toBe(true);   // the deletion is final: its notice offers nothing
     } finally { stop(); Object.assign(RETRY, was); }
