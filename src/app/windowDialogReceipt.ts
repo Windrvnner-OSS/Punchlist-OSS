@@ -13,7 +13,7 @@ export function watchWindowDialog(
   const unsubscribe = store.subscribe(() => {
     if (!ownsDialog() || !current()) cancel();
   });
-  const release = store.onStop(cancel);
+  const release = store.lifetime.own(cancel);
   return () => {
     unsubscribe();
     release();

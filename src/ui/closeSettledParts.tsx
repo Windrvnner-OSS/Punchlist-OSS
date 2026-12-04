@@ -1,31 +1,56 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { settledPreview } from '../app/settledView';
 import type { Store } from '../app/store';
+import { submitWindowCloseSettled } from '../app/windowCloseSettledView';
 import { windowCatalog } from '../app/windowCatalog';
 
 export function useCloseSettledReview(store: Store, dealId: string) {
-  const [receipt, setReceipt] = useState<string>();
+  const [review, setReview] = useState<{ receipt?: string; error?: string }>({});
   const [tries, setTries] = useState(0);
   useEffect(() => {
     let mounted = true;
-    setReceipt(undefined);
+    setReview({});
     void windowCatalog(store).dispatch({ name: 'ReviewCloseSettled', input: { dealId } }).then((result) => {
-      if (mounted && result.ok && result.value.kind === 'closeSettledReview') setReceipt(result.value.receipt);
+      if (!mounted) return;
+      if (!result.ok) setReview({ error: result.error.message });
+      else if (result.value.kind === 'closeSettledReview') setReview({ receipt: result.value.receipt });
     });
     return () => { mounted = false; };
   }, [store, dealId, tries]);
-  return { receipt, retry: () => setTries(tries + 1) };
+  return { ...review, retry: () => setTries((count) => count + 1) };
+}
+
+export function useCloseSettledSubmit(store: Store, receipt: string | undefined) {
+  const locked = useRef(false);
+  const [submitted, setSubmitted] = useState<ReturnType<typeof settledPreview>>();
+  const [outcome, setOutcome] = useState<Awaited<ReturnType<typeof submitWindowCloseSettled>>>();
+  const submit = async (preview: ReturnType<typeof settledPreview>) => {
+    if (locked.current || !receipt) return;
+    locked.current = true;
+    setSubmitted(preview);
+    setOutcome(undefined);
+    try {
+      setOutcome(await submitWindowCloseSettled(store, {
+        name: 'SubmitCloseSettled', input: { receipt, questionIds: preview.pickedIds },
+      }));
+    } finally {
+      locked.current = false;
+      setSubmitted(undefined);
+    }
+  };
+  return { submitted, outcome, submit, locked };
 }
 
 type CloseSettledListProps = Pick<ReturnType<typeof settledPreview>, 'close' | 'out'> & {
   off: ReadonlySet<string>;
   fresh: boolean;
+  busy: boolean;
   failure?: string;
   onRetry(): void;
   onPick(id: string, checked: boolean): void;
 };
 
-export function CloseSettledList({ close, out, off, fresh, failure, onRetry, onPick }: CloseSettledListProps) {
+export function CloseSettledList({ close, out, off, fresh, busy, failure, onRetry, onPick }: CloseSettledListProps) {
   return <div class="llist" id="cs-list">
     {failure !== undefined ? <p class="loadfail" id="cs-failed">{failure}{' '}
       <button type="button" class="tundo" id="cs-retry" onClick={onRetry}>Retry</button></p>
@@ -34,7 +59,7 @@ export function CloseSettledList({ close, out, off, fresh, failure, onRetry, onP
       : <>
         {close.length > 0 && <div class="lgrp">To Close <span>{close.length.toLocaleString('en-US')}</span></div>}
         {close.map(({ q, item, where }) => <label class="lrow" key={q.id}>
-          <input type="checkbox" checked={!off.has(q.id)} onChange={(event) =>
+          <input type="checkbox" disabled={busy} checked={!off.has(q.id)} onChange={(event) =>
             onPick(q.id, (event.currentTarget as HTMLInputElement).checked)} />
           <span class="lq"><b>Q{q.n}</b>{q.text}
             <span class="lfor" title={`${item} · ${where}`}>{item} · {where}</span>

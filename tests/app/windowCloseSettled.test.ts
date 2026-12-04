@@ -4,6 +4,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Question } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { deferred } from '../fixtures/deferred';
 import { processTimeout } from '../desktop/hostLifecycleHarness';
 
 const row = {
@@ -37,6 +38,8 @@ test('the window closes only picked settled questions, rejects stale and repeate
       const outside = createCatalogSession(store, { kind: 'outside' });
       const review = { name: 'ReviewCloseSettled', input: { dealId } };
       expect(await outside.dispatch(review)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+      expect(await catalog.dispatch(review)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+      store.ui({ dialog: { kind: 'closeSettled', dealId } });
       const form = resultValue(await catalog.dispatch(review));
       if (form.kind !== 'closeSettledReview') throw new Error('Expected a Close Settled review receipt');
       const picks = Object.values(store.get().questions)
@@ -54,9 +57,22 @@ test('the window closes only picked settled questions, rejects stale and repeate
       expect(resultValue(await repo.list('question', dealId))).toEqual(before);
       expect(await journal()).toEqual(beforeOps);
 
-      store.services.ai.checklist = async () => ok([row]);
       const selected = picks.slice(0, 2);
-      const closed = resultValue(await submit(selected));
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      store.services.ai.checklist = async () => {
+        entered.resolve();
+        await release.promise;
+        return ok([row]);
+      };
+      const inFlight = submit(selected);
+      await entered.promise;
+      try {
+        expect(await submit([picks[2]])).toMatchObject({ ok: false, error: { reason: 'busy' } });
+      } finally {
+        release.resolve();
+      }
+      const closed = resultValue(await inFlight);
       if (closed.kind !== 'command') throw new Error('Expected a Close Settled operation');
       const after = resultValue(await repo.list('question', dealId));
       const revisions = new Map(before.map(({ id, rev }) => [id, rev]));
@@ -74,3 +90,37 @@ test('the window closes only picked settled questions, rejects stale and repeate
     }, async (options) => { ({ dealId } = await seedCatalogPortfolio(options)); });
   }, processTimeout,
 );
+
+test('retiring the mounted review before write admission leaves the questions and journal intact', async () => {
+  let dealId: string;
+  await withCatalogHost(async (host) => {
+    const { store, repo, conflicts } = await setup(host, dealId);
+    const catalog = createCatalogSession(store, { kind: 'desktop', window: true });
+    store.ui({ dialog: { kind: 'closeSettled', dealId: 'd_00000000000000000000000000' } });
+    const request = { name: 'ReviewCloseSettled', input: { dealId } };
+    expect(await catalog.dispatch(request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    store.ui({ dialog: { kind: 'closeSettled', dealId } });
+    const review = resultValue(await catalog.dispatch(request));
+    if (review.kind !== 'closeSettledReview') throw new Error('Expected a Close Settled review receipt');
+    const question = Object.values(store.get().questions)
+      .find(({ id, status }) => !conflicts[id] && status === 'open')!;
+    const before = await repo.get('question', question.id);
+    const journal = await repo.list('op');
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    store.services.ai.checklist = async () => {
+      entered.resolve();
+      await release.promise;
+      return ok([row]);
+    };
+    const submission = catalog.dispatch({
+      name: 'SubmitCloseSettled', input: { receipt: review.receipt, questionIds: [question.id] },
+    });
+    await entered.promise;
+    store.ui({ dialog: { kind: 'deleted', dealId } });
+    release.resolve();
+    expect(await submission).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    expect(await repo.get('question', question.id)).toEqual(before);
+    expect(await repo.list('op')).toEqual(journal);
+  }, async (options) => { ({ dealId } = await seedCatalogPortfolio(options)); });
+}, processTimeout);

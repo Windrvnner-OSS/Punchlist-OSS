@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { DealId, QuestionId } from '../domain/model';
 import { fail, notFound, ok } from '../domain/result';
+import { commandBusy } from './actionKeys';
+import { clearSettledPicks } from './closeSettledPicks';
 import { commandParseFailure } from './command';
 import { CloseSettledQuestions, isCloseRefusal } from './commands/closeSettled';
 import type { CatalogRequest } from './dispatchCatalog';
@@ -35,12 +37,13 @@ function runClose(
   });
 }
 
-type Review = { receipt: string; dealId: string; current: () => boolean };
+type Review = { receipt: string; dealId: string; current: () => boolean; submitting: boolean };
 
-function beginReview(store: Store, dealId: string, live: () => boolean): Review {
+function beginReview(store: Store, dealId: string, live: () => boolean): Review | undefined {
   const { user, ui: { dialog } } = store.get();
+  if (dialog?.kind !== 'closeSettled' || dialog.dealId !== dealId || !live()) return;
   const current = () => live() && store.get().user?.name === user?.name && store.get().ui.dialog === dialog;
-  return { dealId, receipt: crypto.randomUUID(), current };
+  return { dealId, receipt: crypto.randomUUID(), current, submitting: false };
 }
 
 async function closeOne(store: Store, dealId: string, questionId: string, live: () => boolean) {
@@ -57,6 +60,8 @@ export function windowCloseSettled(store: Store, live: () => boolean) {
   async function open(dealId: string) {
     if (!store.get().deals[dealId]) return unavailable();
     const opened = beginReview(store, dealId, live);
+    if (!opened) return unavailable();
+    if (review?.current() && review.submitting) return commandBusy();
     review = opened;
     await store.refreshChecklist(dealId);
     if (review !== opened || !opened.current()) return unavailable();
@@ -66,11 +71,21 @@ export function windowCloseSettled(store: Store, live: () => boolean) {
   async function submit(receipt: string, questionIds: string[]) {
     const active = review;
     if (!active || active.receipt !== receipt || !active.current()) return unavailable();
-    const result = await runClose(store, active.dealId, questionIds, active.dealId,
-      () => review === active && active.current());
-    if (!result.ok) return result;
-    if (review === active) review = undefined;
-    return ok({ kind: 'command' as const, ...result.value });
+    if (active.submitting) return commandBusy();
+    const current = () => review === active && active.current();
+    active.submitting = true;
+    try {
+      const result = await runClose(store, active.dealId, questionIds, active.dealId, current);
+      if (!result.ok) return result;
+      if (current()) {
+        clearSettledPicks(store, active.dealId);
+        store.ui({ dialog: null });
+      }
+      if (review === active) review = undefined;
+      return ok({ kind: 'command' as const, ...result.value });
+    } finally {
+      active.submitting = false;
+    }
   }
 
   function dispatch(request: WindowCloseSettledRequest) {
