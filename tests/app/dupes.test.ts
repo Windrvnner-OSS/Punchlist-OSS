@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Deal } from '../../src/domain/model';
-import { likelyTwin } from '../../src/app/dupes';
+import { likelyTwin, matchingDealKinds } from '../../src/app/dupes';
 
 const at = (day: number) => new Date(Date.UTC(2026, 10, day)).toISOString();
 const deal = (n: number, name: string, counterparty = '', folders: string[] = [], day = 1) => Deal.parse({ id: `d_${String(n).padStart(26, '0')}`, rev: 0, createdAt: at(day), updatedAt: at(day), name, counterparty, folders: folders.map((path) => ({ path, label: 'VDR', files: 10, size: '1 MB', indexed: 10, reviewed: 0 })) });
@@ -72,4 +72,10 @@ describe('a likely duplicate deal', () => {
     const both = likelyTwin({ deals: d }, { name: 'Lucerne', counterparty: 'Northwind Partners' }, [room('d_00000000000000000000000001')]);
     expect(both).toMatchObject({ named: true, room: { matched: 188 } });
   });
+});
+
+it('matches accented deal kinds while keeping blanks and inner spaces significant', () => {
+  const wanted = { sector: ' Café ', product: ' ', technology: 'Wind  Power' };
+  const existing = { sector: 'CAFE', product: ' ', technology: 'Wind Power' };
+  expect(matchingDealKinds(wanted, existing)).toEqual(['sector']);
 });
