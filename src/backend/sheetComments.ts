@@ -69,6 +69,23 @@ function sheetCommentParts(parts: ReadonlyMap<string, Buffer>, file: string): Sh
   return wanted;
 }
 
+function commentsAtCells(legacy: CellComment[], threaded: ReturnType<typeof threadedRows>): CellComment[] {
+  const ids = new Map(threaded.map(({ id, comment }) => [id, comment]));
+  const notes: CellComment[] = [];
+  for (const note of legacy) {
+    const thread = note.by.startsWith('tc=') && ids.get(note.by.slice(3));
+    // Excel displays a thread at the cell named by its matching compatibility note (#1785).
+    if (thread) thread.cell = note.cell;
+    else notes.push(note);
+  }
+  for (const { parent, comment } of threaded) {
+    if (parent) comment.cell = ids.get(parent)?.cell || comment.cell;
+    if (!comment.cell) throw new Error('An Excel comment has no cell reference');
+    notes.push(comment);
+  }
+  return notes;
+}
+
 function sheetRows(files: ReadonlyMap<string, Buffer>, name: string, parts: SheetPart[], people: Map<string, string>) {
   const legacy: CellComment[] = [];
   const threaded: ReturnType<typeof threadedRows> = [];
@@ -81,7 +98,7 @@ function sheetRows(files: ReadonlyMap<string, Buffer>, name: string, parts: Shee
       for (const note of legacyRows(xml, name)) legacy.push(note);
     }
   }
-  return [...legacy, ...threaded.map(({ comment }) => comment)];
+  return commentsAtCells(legacy, threaded);
 }
 
 /** Read comments alongside the workbook grid. The worksheet relationships supply their owners (#1785). */
