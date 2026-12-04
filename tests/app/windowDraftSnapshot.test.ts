@@ -83,7 +83,8 @@ test('a peer finding edit during the response save leaves the draft unused', asy
   }
 });
 
-test('a peer question edit after the response is durable leaves the newer record and ready draft in place', async () => {
+test('a peer question edit after the response is durable ' +
+  'leaves the newer record and ready draft in place', async () => {
   const { store, repo, input, catalog, base } = await readyDraft();
   const { questionId } = input;
   const transact = repo.transaction.bind(repo);
