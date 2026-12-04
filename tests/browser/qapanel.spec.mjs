@@ -18,7 +18,13 @@ async function newDeal(page, name, rows = ROWS) {
   await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
   const id = await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name);
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length === 3, id, { timeout: 30000 });
-  await page.evaluate(([d, rows]) => store.dispatch(store.commandNamed('ImportQuestions'), { dealId: d, mode: 'append', rows: rows.map(([text, response, respondedBy, responded, priority]) => ({ n: null, text, askedBy: 'Lamna Capital', received: '2026-10-28', workstream: 'Legal', priority, response, respondedBy, responded, status: response ? 'answered' : '' })) }, { quiet: true }), [id, rows]);
+  await page.evaluate(([dealId, seeds]) => {
+    const rows = seeds.map(([text, response, respondedBy, responded, priority]) => ({
+      n: null, text, askedBy: 'Lamna Capital', received: '2026-10-28', workstream: 'Legal',
+      priority, response, respondedBy, responded, status: response ? 'answered' : '',
+    }));
+    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
+  }, [id, rows]);
   await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 });
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .list');
   await page.evaluate(() => store.ui({ qaFilter: { status: 'all', workstream: '', text: '' } })); await page.waitForFunction((n) => document.querySelectorAll('.md .li').length === n, rows.length);
@@ -403,7 +409,7 @@ async function growTo(page, dealId, count) {
     const row = (k) => ({ n: null, text: `Provide item ${k + 1}.`, askedBy: 'Humongous Capital', received: '2026-10-28',
       workstream: 'Legal', priority: '', response: '', respondedBy: '', responded: '', status: 'open' });
     const rows = Array.from({ length: count - have }, (_, k) => row(k));
-    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId: d, mode: 'append', rows }, { quiet: true });
+    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId: d, rows }, { quiet: true });
   }, [dealId, count]);
   await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 });
 }

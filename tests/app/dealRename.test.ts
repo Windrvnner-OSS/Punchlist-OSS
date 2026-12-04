@@ -165,7 +165,7 @@ it('holds a two-version deal rename for a choice among 104 unrelated question co
     n: index + 1, text, askedBy: 'Counsel', received: '2026-11-01', workstream: 'Financing', priority: 'High',
     response: '', respondedBy: '', responded: '', status: '',
   } as const));
-  expect((await app.store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows })).ok).toBe(true);
+  expect((await app.store.dispatch(ImportQuestions, { dealId: id, rows })).ok).toBe(true);
   for (const question of Object.values(app.store.get().questions)) {
     const peer = { ...question, response: 'See the updated credit agreement.' };
     app.repo.peer.edit('question', question.id, peer, ELSEWHERE);

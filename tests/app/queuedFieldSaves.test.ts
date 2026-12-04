@@ -57,7 +57,7 @@ const rows = (n: number) => { const csv = ['No.,Question,Response', ...Array.fro
 async function deal(m: ReturnType<typeof start>) {
   await m.store.boot(); await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const id = Object.keys(m.store.get().deals)[0]; await m.store.loadDeal(id);
-  expect((await m.store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows: rows(SIZE) }, { quiet: true })).ok).toBe(true);
+  expect((await m.store.dispatch(ImportQuestions, { dealId: id, rows: rows(SIZE) }, { quiet: true })).ok).toBe(true);
   expect(dealQuestions(m.store.get(), id).length).toBe(SIZE);
   return id;
 }

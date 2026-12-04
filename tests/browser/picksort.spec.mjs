@@ -31,7 +31,8 @@ async function start(size, scheme, room) {
   }, [TECH]);
   // 2,000 questions: every party, and the app's workstreams with the log's own; one in fifty names no party, one in forty no workstream
   const ws = ['Technical', 'Legal', 'Commercial', 'Financial', 'Structure', 'Insurance', 'Tax', 'Regulatory & permits', 'Real estate', 'HR & benefits', 'IT & cyber', 'Antitrust & FDI', 'Compliance', 'Environmental & social', ...OWN_WS];
-  await page.evaluate(([d, parties, ws]) => store.dispatch(store.commandNamed('ImportQuestions'), { dealId: d, mode: 'append', rows: Array.from({ length: 2000 }, (_, i) => ({
+  await page.evaluate(([d, parties, ws]) => store.dispatch(store.commandNamed('ImportQuestions'), {
+    dealId: d, rows: Array.from({ length: 2000 }, (_, i) => ({
     n: null, text: `Question ${i + 1} on the project's ${['permits', 'offtake', 'grid', 'insurance'][i % 4]}`, askedBy: i % 50 === 7 ? '' : parties[i % parties.length], received: '2026-10-28',
     workstream: i % 40 === 3 ? '' : ws[i % ws.length], priority: '', response: '', respondedBy: '', responded: '', status: '' })) }, { quiet: true }), [id, PARTIES, ws]);
   return { ctx, page, id };

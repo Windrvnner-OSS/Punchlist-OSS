@@ -5,8 +5,8 @@ import { parseArgs } from 'node:util';
 import { nextPaint } from './hostPaintClock.mjs';
 import { openPaint, stagePaint } from './hostPaintFixture.mjs';
 import { coldGlyphReference, identifyGlyphs, tracedGlyphReferences, watchGlyphs } from './hostPaintGlyphs.mjs';
-import { coldPaintLatency, report, summarize } from './hostPaintReport.mjs';
-import { startTrace } from './hostPaintTrace.mjs';
+import { coldPaintLatency, report, summarizeMeasurement } from './hostPaintReport.mjs';
+import { startMeasurementTrace, startTrace } from './hostPaintTrace.mjs';
 
 const { values: options } = parseArgs({ options: {
   timing: { type: 'boolean' }, 'app-dir': { type: 'string' }, 'trace-dir': { type: 'string' },
@@ -119,7 +119,7 @@ async function measure(stage, mode, focused) {
     await nextPaint(page);
     const references = await tracedGlyphReferences(page, selector, ['MMMM0', ...paced, ...burst]);
     await watchGlyphs(page, selector);
-    const finish = await startTrace(page);
+    const finish = await startMeasurementTrace(page);
     let trace;
 
     try {
@@ -145,10 +145,7 @@ async function measure(stage, mode, focused) {
       fs.writeFileSync(path.join(options['trace-dir'], `${mode}-${focused ? 'focused' : 'ordinary'}.json`),
         JSON.stringify({ ...trace, cold: coldTrace }));
     }
-    const { marks, screenshots, intervals } = trace;
-    const frames = await identifyGlyphs(page, screenshots, references);
-    const payloads = await page.evaluate(() => window.paint.payloads());
-    const result = summarize({ mode, focused, cold, paced, burst, frames, marks, intervals, payloads });
+    const result = await summarizeMeasurement(page, trace, references, { mode, focused, cold, paced, burst });
     if (field) await conflicts(page, field, second);
     return { result, seed };
   } finally {

@@ -11,7 +11,7 @@ import { num, plural } from './counts';
 import { titleStyle } from './titleStyle';
 import { HeadingRowField } from './headingRowField';
 import { IMPORT_FIELDS, type Mapping, type ImportField, type Prepared } from '../domain/importExport';
-import { previewFields, unreadSummary, type ImportMode, type QaPreviewRow } from '../app/qaImport';
+import { previewFields, unreadSummary, type QaPreviewRow } from '../app/qaImport';
 import { offersSheetPicker } from '../app/listRead';
 import { logChoice } from '../app/qaLog';
 import { SERVICE, AI_LABEL } from '../control';
@@ -19,8 +19,6 @@ import type { ImportTable, ImportChange } from '../app/transfer';
 import type { Suggestion } from '../domain/qaMatch';
 import type { Store } from '../app/store';
 import type { Busy, ImportPlan, QaImportActions, QaImportState } from './qaImport';
-
-const MERGE_TIP = 'Matched by wording, then by number';
 
 type ReadQa = QaImportState & { table: ImportTable; mapping: Mapping };
 
@@ -31,7 +29,7 @@ export function QaImportForm({ store, dealId, qa, plan, actions }: {
   plan: ImportPlan;
   actions: QaImportActions;
 }) {
-  const { table, mapping, busy, mode } = qa;
+  const { table, mapping, busy } = qa;
   const importing = busy === 'importing';
   const onMakeLog = (on: boolean) => {
     qa.touched.current = true;
@@ -48,16 +46,11 @@ export function QaImportForm({ store, dealId, qa, plan, actions }: {
       <ColumnsRow table={table} mapping={mapping} unapplied={qa.unapplied}
         importing={importing} onMap={actions.pickColumn} />
       <PreviewRow mapping={mapping} rows={plan.previewRows} />
-      <ModeRow mode={mode} importing={importing} onPick={qa.setMode} />
       {mapping.response != null && <AnsweredRow answered={qa.answered} importing={importing} onPick={qa.setAnswered} />}
-      {mode === 'merge' && !!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
-      {mode === 'merge' && !!plan.preview?.suggestions.length && (
+      {!!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
+      {!!plan.preview?.suggestions.length && (
         <SuggestionsRow qa={qa} suggestions={plan.preview.suggestions} label="Could Match" id="im-suggest"
           heads={['Row', 'In the file', 'Could be']} button="Accept" />
-      )}
-      {mode === 'append' && !!plan.preview?.duplicates.length && (
-        <SuggestionsRow qa={qa} suggestions={plan.preview.duplicates} label="Already There" id="im-duplicates"
-          heads={['Row', 'In the file', 'Same as']} button="Add Anyway" />
       )}
       {qa.restart
         ? <LeaveFoot id="im-restart-ask" ask="Clear this import and start over?" go="Start Over"
@@ -202,26 +195,6 @@ function previewCell(field: ImportField, row: QaPreviewRow, mapping: Mapping) {
   return value.trim() ? '—' : '';
 }
 
-/** What happens to questions the deal already has: merged, or added again as new */
-function ModeRow({ mode, importing, onPick }: {
-  mode: ImportMode;
-  importing: boolean;
-  onPick: (mode: ImportMode) => void;
-}) {
-  const tip = (e: Event) => showTip(e.currentTarget as HTMLElement, MERGE_TIP);
-  const untip = (e: Event) => hideTip(e.currentTarget as HTMLElement);
-  return (
-    <div class="srow"><div class="k">Existing Questions</div><div class="seg">
-      <button type="button" data-immode="merge" disabled={importing} class={mode === 'merge' ? 'on' : ''}
-        aria-description={MERGE_TIP} onMouseEnter={tip} onMouseLeave={untip} onClick={() => onPick('merge')}>
-        Merge
-      </button>
-      <button type="button" data-immode="append" disabled={importing} class={mode === 'append' ? 'on' : ''}
-        onClick={() => onPick('append')}>Append as New</button>
-    </div></div>
-  );
-}
-
 function AnsweredRow({ answered, importing, onPick }: {
   answered: boolean;
   importing: boolean;
@@ -238,8 +211,7 @@ function AnsweredRow({ answered, importing, onPick }: {
 
 /**
  * Rows listed with the question each is or could be, and one button each. Rows that matched no question could slot in
- * as a question (nothing is applied until the person accepts it; a row left alone is added as a new question). In an
- * append, rows that repeat a question are left out until the person adds them (#1676).
+ * as a question (nothing is applied until the person accepts it; a row left alone is added as a new question).
  */
 function SuggestionsRow({ qa, suggestions, label, id, heads, button }: {
   qa: ReadQa;
@@ -337,18 +309,17 @@ function footLine(qa: ReadQa, plan: ImportPlan) {
   if (qa.mapping.text == null) return 'Choose the question column';
   if (plan.dryError) return `Can’t import this file: ${plan.dryError}`;
   if (!plan.total) return 'No rows with a question';
-  return importSummary(qa.mode, plan).join(' · ');
+  return importSummary(plan).join(' · ');
 }
 
 /** "Import 2,000 questions · 1,950 new · 50 existing will change", then what was left out or not read */
-function importSummary(mode: ImportMode, plan: ImportPlan) {
+function importSummary(plan: ImportPlan) {
   const { preview, total } = plan;
   return [
     `Import ${plural(total, 'question')}`,
     preview ? `${num(preview.created)} new` : '',
-    preview && mode === 'merge' ? `${num(preview.updated)} existing will change` : '',
+    preview ? `${num(preview.updated)} existing will change` : '',
     preview?.restored ? `${num(preview.restored)} deleted brought back` : '',
-    preview?.duplicates.length ? `${plural(preview.duplicates.length, 'row')} already there left out` : '',
     ...leftOutNotes(plan.prepared),
   ].filter(Boolean);
 }

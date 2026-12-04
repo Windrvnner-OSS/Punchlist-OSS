@@ -8,6 +8,8 @@ import {
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
+import { prepareHostedQaImport } from './actions/qaImport';
+import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
 import { EditDeal } from './commands/deals';
@@ -273,7 +275,9 @@ async function guardHostedRequest(
   if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const { confirms, affected, impact, run } = prepared.value;
   if (!confirms) return run();
-  return confirmations.publish('approve', affected, run, impact);
+  // #1773: Changing accepted matches prepares a fresh receipt for this deal.
+  const replace = entry.name === 'ApplyQaImport' ? `ApplyQaImport:${(input as { dealId: string }).dealId}` : undefined;
+  return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
 async function executeHostedRequest(store: Store, { entry, policy, input, submissionId }: ParsedRequest) {
@@ -302,4 +306,7 @@ const guardedWorkflows = new Map<string, (
   ['RemoveIssuesList', prepareListRemoval],
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
+  ['ApplyQaImport', prepareHostedQaImport],
+  ['CloseSettledQuestions', prepareHostedCloseSettled],
+  ['UndoLastImport', prepareHostedUndoLastImport],
 ]);

@@ -1,9 +1,7 @@
 import { expect, it, vi } from 'vitest';
 // @ts-expect-error The Electron paint adapter runs as JavaScript in the fixture build.
 import { paintWindow } from '../desktop/hostPaintWindow.mjs';
-// @ts-expect-error The desktop paint report is a standalone JavaScript module.
 import { coldPaintLatency, summarize } from '../desktop/hostPaintReport.mjs';
-// @ts-expect-error The desktop trace reader is a standalone JavaScript module.
 import { parseTrace } from '../desktop/hostPaintTrace.mjs';
 import { make, emptyDeal } from './dealKit';
 import { replaceFixtureSource } from '../desktop/fixtureSource';
@@ -58,7 +56,7 @@ it('times cold open to visible glyphs and reads the frame interval from the meas
   ], text)).toBe(3);
 });
 
-it('rejects a candidate paint report when an update was published but never received', () => {
+it('rejects a candidate paint report when an update was published but never received', async () => {
   const evidence = {
     mode: 'candidate', focused: false, cold: 3, paced: ['first'], burst: ['last'],
     frames: [{ at: 3, value: 'first' }, { at: 7, value: 'last' }],
@@ -66,11 +64,13 @@ it('rejects a candidate paint report when an update was published but never rece
       'view:publish:first': 0, 'view:receipt:first': 1, 'view:dom:first': 2,
       'view:publish:last': 4, 'view:dom:last': 6,
     },
-    intervals: [16.666], payloads: [],
+    intervals: [16.666], payloads: {},
+    diagnosticContext: { references: [], referenceFrames: [], stalls: [] },
+    diagnose: async () => ({ frames: [], references: [] }),
   };
-  expect(summarize(evidence).samples).toHaveLength(1);
+  expect((await summarize(evidence)).samples).toHaveLength(1);
   const { 'view:receipt:first': _missing, ...marks } = evidence.marks;
-  expect(() => summarize({ ...evidence, marks })).toThrow('Missing evidence for candidate/false/first');
+  await expect(summarize({ ...evidence, marks })).rejects.toThrow('Missing evidence for candidate/false/first');
 });
 
 it('substitutes fixture source literally after normalizing CRLF', () => {

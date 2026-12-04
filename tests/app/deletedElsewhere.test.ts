@@ -73,7 +73,7 @@ async function world(o: { questions?: number; findings?: number } = {}) {
   const dealId = A.store.get().ops[r.value.opId].targets[0] ?? Object.values(A.store.get().deals)[0].id;
   await A.store.loadDeal(dealId, { gaps: false });
   await run(A, AddDealItems, { dealId, items: ITEMS.map((text) => ({ text, from: [{ layer: 'broad', value: '' }] })) });
-  if (o.questions) await run(A, ImportQuestions, { dealId, mode: 'append', rows: rows(o.questions) });
+  if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
   for (let i = 0; i < (o.findings ?? 0); i++) await run(A, CreateFinding, { dealId, title: `${TOPICS[i % TOPICS.length]} ${i + 1}`, workstream: 'Legal', body: [`The ${TOPICS[i % TOPICS.length]} needs a closer look. [1]`], sources: [EPC], origin: 'chat' });
   await syncAll(A, B); await A.store.loadDeal(dealId, { gaps: false }); await B.store.loadDeal(dealId, { gaps: false });
   return { A, B, dealId };
