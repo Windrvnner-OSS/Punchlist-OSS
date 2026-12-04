@@ -57,10 +57,18 @@ test.each(['retirement', 'actor change', 'sign-out', 'answer replacement'] as co
       if (change === 'answer replacement') store.setThread(conversation, [{ ...message, text: 'New answer' }]);
       release.resolve();
       expect(await editing).toMatchObject({ ok: false });
-      expect(await applying).toMatchObject({ ok: false });
+      const expectedReason = {
+        retirement: 'Catalog session is no longer available',
+        'actor change': 'Sign-in changed',
+        'sign-out': 'Signed out',
+        'answer replacement': 'The answer changed',
+      }[change];
+      expect(await applying).toMatchObject({ ok: false, error: { message: expectedReason } });
       storage.mockRestore();
       actor?.mockRestore();
       signOut?.mockRestore();
+      const writes = Object.values(store.get().ops).filter(({ command }) => command === 'UseAsResponse');
+      expect(writes.map(({ id }) => id)).toEqual([prior.opId]);
       expect(store.get().questions[questionId].response).toBe('Saved response');
       expect(await store.undo(prior.opId)).toMatchObject({ ok: true });
       expect(store.get().questions[questionId].response).toBe('');

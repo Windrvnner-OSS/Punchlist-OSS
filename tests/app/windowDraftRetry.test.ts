@@ -6,7 +6,7 @@ import { ok, resultValue } from '../../src/domain/result';
 import { refuse, toAQuestion } from '../adapters/memRepo';
 import { deal, make } from './conversationsKit';
 
-test('a window draft request retries its durable reply under the original operation without another model call', async () => {
+test('window draft retry reuses the durable reply and original operation', async () => {
   const draft = vi.fn(async () => ok({ status: 'found' as const, text: 'Signed agreement', sources: [] }));
   const { store, repo } = make({ ai: { draft } });
   let restore = () => {};
@@ -17,7 +17,7 @@ test('a window draft request retries its durable reply under the original operat
     Object.assign(store.replyWait, { first: 10, max: 30 });
     restore = refuse(repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'),
       () => Object.assign(new Error('Write unavailable'), { code: 'EIO' }));
-    const request = { name: 'RequestQuestionDraft', input: { dealId, questionId } };
+    const request = { name: 'RequestQuestionDraft', input: { dealId, questionId } } as const;
     const catalog = windowCatalog(store);
     const started = resultValue(await catalog.dispatch(request));
     if (started.kind !== 'command') throw new Error('Expected a draft request');

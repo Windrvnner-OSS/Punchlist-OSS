@@ -4,6 +4,7 @@ import { expect, test, vi } from 'vitest';
 import './keptTextSession';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { convKey } from '../../src/app/conversationScope';
+import type { Message } from '../../src/app/state';
 import { resultValue } from '../../src/domain/result';
 import { Chip } from '../../src/ui/composerParts';
 import { Exchange } from '../../src/ui/conversationParts';
@@ -22,7 +23,7 @@ test.each(['composer', 'sent message'] as const)('adds the attachment from the %
     const at = store.get().findings[findingId].updatedAt;
     const chip = { ...file, dealId, findingId, id: 'attachment', name: file.doc, conv: convKey(scope),
       state: 'done' as const };
-    const mine = { id: 'question', role: 'me' as const, state: 'done' as const, text: 'What changed?', at, attached: [file] };
+    const mine: Message = { id: 'question', role: 'me', state: 'done', text: 'What changed?', at, attached: [file] };
     const controlView = control === 'composer' ? <Chip chip={chip} scope={scope} />
       : <Exchange scope={scope} mine={mine} reply={undefined} waiting={undefined}
         onOpen={() => undefined} suggest={undefined} />;

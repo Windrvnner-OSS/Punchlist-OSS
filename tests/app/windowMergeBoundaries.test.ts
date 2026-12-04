@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { MemoryLocal } from '../../src/adapters/local';
 import { expect, test, vi } from 'vitest';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
@@ -11,9 +12,11 @@ import { deal, make } from './conversationsKit';
 import { boundaries, crossBoundary } from './windowBoundaryFixture';
 import { keepResponseLog } from './windowMergeFixture';
 
-initializeKeptText(make().local);
+initializeKeptText(new MemoryLocal());
 
-test.each([...boundaries, 'new log', 'peer response'] as const)('discards a deferred merge after %s', async (change) => {
+const changes = [...boundaries, 'new log', 'peer response'] as const;
+
+test.each(changes)('discards a deferred merge after %s', async (change) => {
   const reply = gate<ReturnType<typeof ok<{ text: string }>>>();
   const { store } = make({ ai: { merge: () => reply.promise } });
   try {
@@ -22,7 +25,9 @@ test.each([...boundaries, 'new log', 'peer response'] as const)('discards a defe
     const [questionId] = Object.keys(store.get().questions);
     resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: 'App text' }));
     const shown = await keepResponseLog(store, dealId, questionId);
-    resultValue(await windowCatalog(store).dispatch({ name: 'SelectResponseMerge', input: { ...shown, again: false } }));
+    resultValue(await windowCatalog(store).dispatch({
+      name: 'SelectResponseMerge', input: { ...shown, again: false },
+    }));
     expect(responseMergeView(questionId).busy).toBe(true);
     let restore = () => {};
     if (change === 'new log') {
