@@ -7,6 +7,7 @@
 import type { Family } from './families';
 import type { LinkProblem } from './familyLinks';
 import { pageOfList, type Page } from '../domain/page';
+import { oneLine } from './agentPrompts';
 
 /** a document as the tree shows it: its path from the data room's own folder (name last), and what is known of it */
 export interface TreeDoc {
@@ -25,6 +26,18 @@ export type FolderEntry = { name: string; path: string; docs: number };
 export type FolderView = { path: string; folders: Page<FolderEntry>; files: Page<DocLine> };
 /** a path that is no folder: the data room's top-level listing instead, never a guess at what was meant */
 export type NotAFolder = { notFound: string; root: FolderView };
+
+/** A document's line points to its family's clues and marks any decision or link problem (#1805). */
+export function familyNoteFor(doc?: DocLine, hasBlock = true): string {
+  const review = doc?.review ? ' (link needs review)' : '';
+  const family = doc?.family;
+  if (!family) return review;
+  const name = oneLine(family.details.name);
+  const note = hasBlock
+    ? ` [one of ${family.drafts} drafts of this document; their clues are listed once under ${name}]`
+    : ' [Family clues are available by reading this draft.]';
+  return note + (family.chosen ? ' (current chosen)' : '') + review;
+}
 
 const SEPARATOR = '/';
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);

@@ -1,6 +1,6 @@
 import type { DocRecord } from './documents';
 import type { Family, FamilyDraft } from './families';
-import { shownFolder } from './roomPath';
+import { shownFolder, shownPath } from './roomPath';
 
 export interface DraftClue { kind: string; text: string }
 
@@ -59,10 +59,12 @@ export function familyBlock(
     'The file times and properties are supporting clues. Some clues may be missing.',
   ];
   for (const draft of family.drafts) {
-    heading.push(`  ${handle(draft.docId)}: ${draft.path}${draft.current ? ' (current chosen)' : ''}`);
+    const record = records.get(draft.docId);
+    const path = record ? shownPath(record, room ?? 'Attachments') : draft.path;
+    heading.push(`  ${handle(draft.docId)}: ${path}${draft.current ? ' (current chosen)' : ''}`);
     const missing = missingDraft(draft, family.selectedDocId);
     if (missing) heading.push(`    ${missing}`);
-    for (const { kind, text } of draftClues(draft, records.get(draft.docId), room)) {
+    for (const { kind, text } of draftClues(draft, record, room)) {
       heading.push(`    ${kind}: ${text}`);
     }
   }

@@ -7,7 +7,7 @@
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
 import { roomPath } from './roomPath';
-import { automaticFamilies, type Family } from './families';
+import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { visibleFamily } from './familyClues';
 import { withFamilies, type DocLine } from './agentTree';
@@ -17,6 +17,7 @@ export interface TreeKitInput {
   records: DocRecord[];
   gone?: DocRecord[];
   links?: LinkRead[];
+  attachedRoom?: string;
   /** the documents out of reach because a folder they are in may not be opened, each with that folder */
   shut: Map<string, string>;
   /** each blackline's clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
@@ -30,8 +31,12 @@ export interface TreeKitInput {
 export interface TreeKit {
   dealId: string;
   docs: DocLine[];
+  docsById: ReadonlyMap<string, DocLine>;
   /** the documents this person may open: what a read may name */
   records: DealDoc[];
+  /** The open and gone records whose clues may be listed, by document ID (#1805). */
+  clueRecords: ReadonlyMap<string, DocRecord>;
+  attachedRoom?: string;
   describeFamilies?(docIds: string[]): void;
   find(query: string): DealDoc[];
   /** the closed folders holding documents that answer to the query, named once each */
@@ -46,10 +51,9 @@ function hiddenIds(input: TreeKitInput): Set<string> {
 }
 
 /** #1799: Listing one member queues the unread drafts of the same family. */
-function familyDescriptions(found: Family[], queue: (docIds: string[]) => void) {
-  const byId = new Map(found.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
+function familyDescriptions(docsById: ReadonlyMap<string, DocLine>, queue: (docIds: string[]) => void) {
   return (docIds: string[]) => {
-    const shown = new Set(docIds.flatMap((docId) => byId.get(docId) ?? []));
+    const shown = new Set(docIds.flatMap((docId) => docsById.get(docId)?.family?.details ?? []));
     if (shown.size) queue([...shown].flatMap((family) => family.drafts.map(({ docId }) => docId)));
   };
 }
@@ -71,10 +75,16 @@ export function treeKit(input: TreeKitInput): TreeKit {
   const visible = families.map((family) => visibleFamily(family, hidden))
     .filter((family) => family.drafts.length > 1 && family.drafts.some((draft) => !draft.gone));
   const everythingOpen = new Set(open.map((r) => r.docId));
+  const docs = withFamilies(listed, visible, problems);
+  const docsById = new Map(docs.map((doc) => [doc.docId, doc]));
   return {
     dealId: input.dealId,
-    docs: withFamilies(listed, visible, problems),
-    ...(input.describe ? { describeFamilies: familyDescriptions(visible, input.describe) } : {}),
+    docs,
+    docsById,
+    clueRecords: new Map([...open, ...(input.gone ?? []).filter((rec) => !hidden.has(rec.docId))]
+      .map((rec) => [rec.docId, rec])),
+    attachedRoom: input.attachedRoom,
+    ...(input.describe ? { describeFamilies: familyDescriptions(docsById, input.describe) } : {}),
     records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),
     closed: (query) => {

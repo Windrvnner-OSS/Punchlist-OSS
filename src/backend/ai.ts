@@ -1620,8 +1620,9 @@ export function nodeAi(o: AiOptions) {
   async function send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare,
     retryPath: (doc: DealDoc) => string,
-  ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
+  ): Promise<{ files: string[]; listing: string; got: Sent[]; listedHandles: string[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
+    const listedHandles = new Set<string>();
     const idOf = (s: Sent) => docHandle(s, spansDeals);
     // the passages this request lists are counted afresh (#1381)
     share.listed = 0;
@@ -1657,11 +1658,15 @@ export function nodeAi(o: AiOptions) {
       }
       for (const family of shownFamilies) {
         const candidates = visibleFamily(family, hidden);
-        const handle = (docId: string) => docHandle({ dealId, rec: { docId } }, spansDeals);
+        const handle = (docId: string) => {
+          const id = docHandle({ dealId, rec: { docId } }, spansDeals);
+          if (records.has(docId)) listedHandles.add(id);
+          return id;
+        };
         lines.push(asData(familyBlock(candidates, records, handle, o.docs.attachedRoom(dealId))));
       }
     }
-    return { files, listing: lines.join('\n'), got };
+    return { files, listing: lines.join('\n'), got, listedHandles: [...listedHandles] };
   }
   const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
 
@@ -1815,6 +1820,7 @@ export function nodeAi(o: AiOptions) {
       return treeKit({
         dealId, records: o.docs.records(dealId), gone, shut: shutOf(dealId, gone),
         clean: cleanOf(dealId), where: whereIn(dealId),
+        attachedRoom: o.docs.attachedRoom(dealId),
         describe: (ids) => describeSoon(dealId, ids), links: linkReads(dealId) ?? [],
         rank: (not, query) => {
           shortNamesFor(dealId);
