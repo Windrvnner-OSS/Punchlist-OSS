@@ -113,6 +113,21 @@ describe('blacklines', () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ b3: null });
   });
+  it('leaves the clean draft unclear when it matches two families, whichever one has a chosen current draft', () => {
+    const dealId = 'd_00000000000000000000000000';
+    const at = '2026-01-01T00:00:00.000Z';
+    const chosen = (docId: string): LinkRead => ({
+      inConflict: false,
+      link: { id: familyLinkId(dealId, docId), rev: 1, createdAt: at, updatedAt: at, dealId, docId,
+        mode: 'auto', family: null, current: true },
+    });
+    const docs = [
+      doc('b3', 'Legal/Lease redline.pdf'), doc('l1', 'One/Lease v1.pdf'), doc('l2', 'One/Lease v2.pdf'),
+      doc('l3', 'Two/Lease v1.pdf'), doc('l4', 'Two/Lease v2.pdf'),
+    ];
+    expect(cleanDrafts(docs).get('b3')).toBeNull();
+    expect(cleanDrafts(docs, [chosen('l2')]).get('b3')).toBeNull();
+  });
   it('stands alone when its name finds no clean draft', () => {
     const m = cleanDrafts([
       doc('a1', 'Legal/Side letter blackline.pdf'), doc('x', 'Legal/Lease.pdf'),

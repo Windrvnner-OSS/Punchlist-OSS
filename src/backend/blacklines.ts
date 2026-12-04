@@ -99,7 +99,8 @@ function chooseClean(
   const families = [...new Set(names.flatMap((name) => [...(groups.get(name) ?? [])]))];
   const chosen = families.filter((family) => family.chosen
     && (family.linked || nearby.length !== 1));
-  if (chosen.length === 1) return familyCleanDraft(chosen[0], named);
+  // a choice in one family does not say which family the blackline belongs to when several fit (#1802)
+  if (chosen.length === 1 && families.length === 1) return familyCleanDraft(chosen[0], named);
   if (nearby.length === 1) return nearby[0].docId;
   if (onlyNearby && !nearby.length) return undefined;
   if (families.length === 1) {
