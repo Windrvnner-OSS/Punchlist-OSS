@@ -72,7 +72,7 @@ it('requests a draft on a full portfolio, saves confirmed typing, and restores t
   await store.settled(requested.value.opId);
   expect(draft).toHaveBeenCalledExactlyOnceWith({ dealId, questionId: q.id, questionText: q.text });
   expect(question(1034).draft).toMatchObject({ status: 'found', text: DRAFT });
-  const accepted = await useQuestionDraft(store, q, { typed: TYPED, over: '', elsewhere: false });
+  const accepted = await useQuestionDraft(store, store.get().questions[q.id], { typed: TYPED, over: '', elsewhere: false });
   if (accepted.kind !== 'accepted') throw new Error('Expected the draft to become the response');
   expect(question(1034)).toMatchObject({ response: DRAFT, status: 'answered', provenance: { origin: 'ai' } });
   expect(await store.undo(accepted.opId)).toMatchObject({ ok: true });
@@ -95,7 +95,7 @@ it('retries a kept reply after its write attempts fail without asking the model 
   expect(requestQuestionDraft(store, question(212))).toBeUndefined();
   await vi.waitFor(() => expect(question(212).draft).toMatchObject({ status: 'found', text: DRAFT, opId }));
   expect(draft).toHaveBeenCalledTimes(1);
-  await expect(useQuestionDraft(store, q)).resolves.toMatchObject({ kind: 'accepted' });
+  await expect(useQuestionDraft(store, store.get().questions[q.id])).resolves.toMatchObject({ kind: 'accepted' });
 });
 
 it('preserves typed text and the draft when a colleague’s response prevents replacement', async () => {
@@ -111,7 +111,7 @@ it('preserves typed text and the draft when a colleague’s response prevents re
   repo.peer.change('question', q.id, { ...question(81), response: theirs, updatedAt: coworker.at }, coworker);
   await repo.sync();
   await vi.waitFor(() => expect(question(81).response).toBe(theirs));
-  const accepted = await useQuestionDraft(store, q, { typed: TYPED, over: '', elsewhere: false });
+  const accepted = await useQuestionDraft(store, store.get().questions[q.id], { typed: TYPED, over: '', elsewhere: false });
   expect(accepted).toEqual({ kind: 'responseChanged' });
   expect(question(81)).toMatchObject({ response: theirs, draft: { status: 'found', text: DRAFT } });
   expect(unsavedFields.get(`${q.id}:response`)).toEqual(entry);

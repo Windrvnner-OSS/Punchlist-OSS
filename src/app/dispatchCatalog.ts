@@ -46,7 +46,7 @@ export type ActionOutcome =
   | { kind: 'questionEditor'; actor: string }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | ComposerSent
-  | WindowUnresolvedOutcome
+  | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
   | QaImportReopened
   | ConfirmationPreview;
 

@@ -25,6 +25,7 @@ import type { ActionOutcome } from './dispatchCatalog';
 import { reassess } from './findings';
 import type { State } from './state';
 import type { ExecuteOptions, Store } from './store';
+import { dispatchWindowDraftAcceptance, windowAcceptDraft } from './windowDraftAcceptance';
 import { dispatchWindowDraftRequest, windowDraftStart } from './windowQuestionActions';
 import { checkShownAnswer, windowAnswerWrite } from './windowAnswerWrites';
 
@@ -97,6 +98,7 @@ export const windowRecordRequest = z.union([
   entry('CreateQuestion', z.union([createQuestion, cardQuestion])),
   windowAnswerWrite,
   windowDraftStart,
+  windowAcceptDraft,
   fieldEntry('EditQuestionField', strictInput(EditQuestionField)),
   fieldEntry('SetResponse', strictInput(SetResponse)),
   entry('SetQuestionStatus', strictInput(SetQuestionStatus)),
@@ -123,6 +125,7 @@ export async function dispatchWindowRecord(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, live: () => boolean,
 ): Promise<Result<ActionOutcome>> {
   if (request.name === 'RequestQuestionDraft') return dispatchWindowDraftRequest(store, request.input, live);
+  if (request.name === 'AcceptDraft') return dispatchWindowDraftAcceptance(store, request, live);
   const quiet = request.name === 'CreateDeal' || request.name === 'DeleteDeal' || 'base' in request;
   const removingMembership = request.name === 'SetDealMember' && !request.input.on;
   const cardFinding = request.name === 'CreateFinding' && isAnswerCard(request.input);

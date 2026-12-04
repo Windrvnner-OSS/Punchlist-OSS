@@ -76,3 +76,31 @@ test('starts one window draft and reports an early refusal once', async () => {
 const successfulDraft = () => ({
   ok: true as const, value: { status: 'found' as const, text: 'The agreement is in the room.', sources: [] },
 });
+
+test('accepts a shown draft after saving a whitespace-only replacement and lets Undo restore the saved value', async () => {
+  const { SetResponse } = await import('../../src/app/commands/questions');
+  const { store } = make({ ai: { draft: async () => successfulDraft() } });
+  try {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What is the agreement?' }));
+    const [questionId] = Object.keys(store.get().questions);
+    const input = { dealId, questionId };
+    resultValue(await store.dispatch(SetResponse, { ...input, response: 'Prior response' }));
+    const catalog = windowCatalog(store);
+    const request = resultValue(await catalog.dispatch({ name: 'RequestQuestionDraft', input }));
+    if (request.kind !== 'command') throw new Error('Expected a started draft');
+    await store.settled(request.opId);
+    const shown = store.get().questions[questionId];
+    if (!shown.draft) throw new Error('Expected a ready draft');
+    const base = { rev: shown.rev, response: shown.response, draft: shown.draft, linkedFinding: null };
+    const accepted = resultValue(await catalog.dispatch({
+      name: 'AcceptDraft', base, input: { ...input, replacement: { typed: '  \t ', over: shown.response } },
+    }));
+    if (accepted.kind !== 'command') throw new Error('Expected an accepted draft');
+    expect(store.get().questions[questionId].response).toBe(successfulDraft().value.text);
+    expect(await store.undo(accepted.opId)).toMatchObject({ ok: true });
+    expect(store.get().questions[questionId]).toMatchObject({ response: '', draft: shown.draft });
+  } finally {
+    await store.quiesce();
+  }
+});

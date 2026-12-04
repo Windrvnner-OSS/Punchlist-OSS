@@ -399,7 +399,7 @@ test('equivalent draft acceptances contend and a different base follows target o
     resultValue(await call(store, 'RequestQuestionDraft', input));
     resultValue(await store.dispatch(SetResponse, { ...input, response: 'Original response' }));
     armed = true;
-    const question = { id: input.questionId, dealId: input.dealId };
+    const question = store.get().questions[input.questionId];
     const first = useQuestionDraft(store, question, {
       typed: 'Original response', over: 'Original response', elsewhere: false,
     });
