@@ -1,5 +1,5 @@
 /**
- * The text of a Word (.docx, .docm) or PowerPoint (.pptx, .pptm, .ppsx, .ppsm) file, read straight from the file with no converter.
+ * Read text directly from a Word (.docx, .docm) or PowerPoint (.pptx, .pptm, .ppsx, .ppsm) file.
  * Such a file is a zip of XML parts: Word's text is in word/document.xml and its header, footer, footnote and endnote
  * parts, PowerPoint's in one part per slide. Indexing uses this text, and Word quote checks can use it too.
  * Quotes from .doc and .rtf use the converter's text when Word quotes are checked against the document.
@@ -10,6 +10,7 @@
  */
 import { control } from '../control';
 import { notePart, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
+import { commentsFromParts, deckCommentPart, type DeckComment } from './deckComments';
 import { xmlText, XML_PREFIX } from './officeXml';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
@@ -91,8 +92,22 @@ export interface OfficeText {
   notes: number;
 }
 
+export class DeckAnnotationReadError extends Error {}
+
+function readDeckAnnotation<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (cause) {
+    throw new DeckAnnotationReadError('PowerPoint annotations could not be read', { cause });
+  }
+}
+
 export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
-  return notesFromParts(unzip(bytes, notePart), textOf);
+  return readDeckAnnotation(() => notesFromParts(unzip(bytes, notePart), textOf));
+}
+
+export function deckComments(bytes: Uint8Array): DeckComment[] {
+  return readDeckAnnotation(() => commentsFromParts(unzip(bytes, deckCommentPart), textOf));
 }
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
@@ -104,9 +119,11 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
       .map(([, part]) => textOf(part.toString('utf8'), 'a:t', 'a:p'));
     // Each read has the existing unzip limit, so notes do not take room away from the slide body (#1781).
     const notes = officeNotes(bytes);
+    const comments = deckComments(bytes);
     return {
       text: slides.join('\n'), first: slides[0] ?? '', tracked: 0,
-      extra: notes.map((note) => note.text).join('\n'), comments: 0, notes: notes.length,
+      extra: [...comments, ...notes].map((entry) => entry.text).join('\n'),
+      comments: comments.length, notes: notes.length,
     };
   }
   const wanted = /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/;
