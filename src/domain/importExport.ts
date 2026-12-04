@@ -86,11 +86,61 @@ export function dateReadings(v: unknown): string[] {
   return [];
 }
 
-export interface ImportRow { /** the row's line in the file, header being line 1 */ line?: number; n: number | null; text: string; askedBy: string; received: string; workstream: string; priority: '' | 'High' | 'Medium' | 'Low'; response: string; respondedBy: string; responded: string; status: QuestionStatus | '' }
+export interface ImportRow {
+  /** the row's line in the file, header being line 1 */
+  line?: number;
+  n: number | null;
+  text: string;
+  askedBy: string;
+  received: string;
+  workstream: string;
+  priority: '' | 'High' | 'Medium' | 'Low';
+  response: string;
+  respondedBy: string;
+  responded: string;
+  status: QuestionStatus | '';
+  cells?: Record<string, string>;
+}
 export interface Prepared { rows: ImportRow[]; skipped: number; badDates: number; unknownValues: number; /** each date or value counted above, where it is: "Row 14 Received: 31/31/2026" */ unread: string[] }
 
-const PRIORITY: Record<string, ImportRow['priority']> = { high: 'High', medium: 'Medium', low: 'Low' };
-const STATUS: Record<string, QuestionStatus> = { open: 'open', outstanding: 'open', answered: 'answered', closed: 'closed' };
+const PRIORITY = new Map<string, ImportRow['priority']>([
+  ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'],
+]);
+const STATUS = new Map<string, QuestionStatus>([
+  ['open', 'open'], ['outstanding', 'open'], ['answered', 'answered'], ['closed', 'closed'],
+]);
+
+function noteUnknownValue(
+  prepared: Prepared,
+  unread: (field: ImportField, raw: string) => void,
+  field: 'priority' | 'status',
+  value: string,
+  known: ReadonlyMap<string, string>,
+): void {
+  if (!value || known.has(value.toLowerCase())) return;
+  prepared.unknownValues++;
+  unread(field, value);
+}
+
+/** Keep the original number and unread mapped cells for the question's import record (#1779). */
+function keepRawCells(
+  prepared: Prepared, table: string[][], get: (row: string[], key: ImportField) => string,
+): Prepared {
+  let index = 0;
+  for (const source of table) {
+    if (!get(source, 'text')) continue;
+    const row = prepared.rows[index++];
+    const cells: Record<string, string> = {};
+    const number = get(source, 'n');
+    if (number.trim()) cells.number = number;
+    for (const field of ['priority', 'status', 'received', 'responded'] as const) {
+      const raw = get(source, field);
+      if (!row[field] && raw.trim()) cells[field] = raw;
+    }
+    if (Object.keys(cells).length) row.cells = cells;
+  }
+  return prepared;
+}
 
 /**
  * Apply a column mapping to a raw table. Rows without a question are skipped and counted; so are values that could not be read.
@@ -138,13 +188,13 @@ export function prepareImport(table: string[][], mapping: Mapping, lines?: numbe
     const n = /^\d{1,9}$/.test(nRaw) && +nRaw > 0 ? +nRaw : null;
     // the workstream as the log writes it, capitals included: never put into the app's spelling (#1059)
     const ws = get(r, 'workstream');
-    if (pr && !PRIORITY[pr.toLowerCase()]) { out.unknownValues++; unread('priority', pr); }
-    if (st && !STATUS[st.toLowerCase()]) { out.unknownValues++; unread('status', st); }
+    noteUnknownValue(out, unread, 'priority', pr, PRIORITY);
+    noteUnknownValue(out, unread, 'status', st, STATUS);
     // names and workstream are kept whole, as the cell gives them
     const row: ImportRow = {
       n, text, askedBy: get(r, 'askedBy'), received: '', workstream: ws,
-      priority: PRIORITY[pr.toLowerCase()] ?? '', response: get(r, 'response'),
-      respondedBy: get(r, 'respondedBy'), responded: '', status: STATUS[st.toLowerCase()] ?? '', line,
+      priority: PRIORITY.get(pr.toLowerCase()) ?? '', response: get(r, 'response'),
+      respondedBy: get(r, 'respondedBy'), responded: '', status: STATUS.get(st.toLowerCase()) ?? '', line,
     };
     out.rows.push(row);
     const rec = date('received'), res = date('responded');
@@ -172,7 +222,7 @@ export function prepareImport(table: string[][], mapping: Mapping, lines?: numbe
     for (const c of col) { if (c.readings.length === 1) c.done(c.readings[0]); else c.bad(); }
   }
   out.unread.sort((x, y) => +x.split(' ')[1] - +y.split(' ')[1]);   // in row order, as the file reads; the sort keeps each row's own order
-  return out;
+  return keepRawCells(out, table, get);
 }
 
 /**

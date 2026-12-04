@@ -96,7 +96,11 @@ describe('prepareImport', () => {
     if (!t.ok) return;
     const p = prepareImport(t.value.rows, suggestMapping(t.value.columns));
     expect(p.badDates).toBe(0);
-    expect(p.rows[0]).toEqual({ n: 37, text: 'First\nSecond', askedBy: 'Lender', received: '2026-11-01', workstream: 'Legal', priority: 'High', response: 'Yes.', respondedBy: 'Sponsor', responded: '2026-11-02', status: 'answered', line: 2 });
+    expect(p.rows[0]).toEqual({
+      n: 37, text: 'First\nSecond', askedBy: 'Lender', received: '2026-11-01', workstream: 'Legal',
+      priority: 'High', response: 'Yes.', respondedBy: 'Sponsor', responded: '2026-11-02', status: 'answered',
+      line: 2, cells: { number: '37' },
+    });
   });
   it('an export, and a new Q&A log, never name the person in the app who accepted a draft; who responded is kept', () => {
     // the person who wrote an answer in the app stays in the app; who responded on the outside is wanted
