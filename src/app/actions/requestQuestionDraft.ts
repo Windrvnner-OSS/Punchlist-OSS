@@ -33,14 +33,6 @@ function resumeKeptDraft(store: Store, dealId: string, question: DraftQuestion |
 
 export const draftRequestKey = (questionId: string) => 'draft-' + questionId;
 
-/** Retry a kept reply before making another request to the model. */
-export function requestQuestionDraft(store: Store, question: DraftQuestion) {
-  if (resumeKeptDraft(store, question.dealId, question)) return;
-  return store.dispatch(RequestDraft, { dealId: question.dealId, questionId: question.id }, {
-    idempotencyKey: draftRequestKey(question.id),
-  });
-}
-
 /** The stored question with this id: an own key only, as "toString" is not a question id. */
 const ownQuestion = (store: Store, id: string) =>
   (Object.hasOwn(store.get().questions, id) ? store.get().questions[id] : undefined);

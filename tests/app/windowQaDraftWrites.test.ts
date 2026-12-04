@@ -170,3 +170,37 @@ test.each(['SetResponse', 'AcceptDraft'])('keeps a draft and reports a refused %
     await store.quiesce();
   }
 });
+
+test('a cold question draft cannot start after its window retires during loading', async () => {
+  const { gate } = await import('../fixtures/gate');
+  const { retireWindowCatalog } = await import('../../src/app/windowCatalog');
+  const first = make();
+  const draft = vi.fn(async () => successfulDraft());
+  const reopened = make({ kv: first.kv, ai: { draft } });
+  const { store } = reopened;
+  const entered = gate<void>();
+  const release = gate<void>();
+  try {
+    const dealId = await deal(first.store);
+    resultValue(await first.store.dispatch(CreateQuestion, { dealId, text: 'Where is the agreement?' }));
+    const [questionId] = Object.keys(first.store.get().questions);
+    await store.boot();
+    expect(store.get().dealLoad[dealId]).toBeUndefined();
+    const load = store.loadDeal.bind(store);
+    vi.spyOn(store, 'loadDeal').mockImplementation(async (...args) => {
+      entered.resolve();
+      await release.promise;
+      return load(...args);
+    });
+    const request = windowCatalog(store).dispatch({ name: 'RequestQuestionDraft', input: { dealId, questionId } });
+    await entered.promise;
+    retireWindowCatalog(store);
+    release.resolve();
+    expect(await request).toMatchObject({ ok: false });
+    expect(draft).not.toHaveBeenCalled();
+    expect(store.get().questions[questionId]?.draft).toBeUndefined();
+  } finally {
+    release.resolve();
+    await Promise.all([store.quiesce(), first.store.quiesce()]);
+  }
+});

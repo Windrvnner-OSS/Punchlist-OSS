@@ -7,7 +7,7 @@ import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
 import { EditQuestionField, SetResponse } from '../../src/app/commands/questions';
 import {
   canRequestDraft, eligibleForDraft, editResponseMerge, hasLogVersion, keepResolvedMerges,
-  keepResponseVersion, lastQuestionEditor, requestQuestionDraft,
+  keepResponseVersion, lastQuestionEditor,
   responseMergeView, selectResponseMerge, setResponseMergeSide, useQuestionDraft, watchResponseMerges,
 } from '../../src/app/drafting';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
@@ -64,12 +64,17 @@ afterEach(async () => {
   }
 });
 
+async function requestDraft(store: Store, { dealId, id: questionId }: Question) {
+  const result = await windowCatalog(store).dispatch({ name: 'RequestQuestionDraft', input: { dealId, questionId } });
+  if (!result.ok || result.value.kind !== 'command') throw new Error('Expected a draft request');
+  return result.value.opId;
+}
+
 it('requests a draft on a full portfolio, saves confirmed typing, and restores that typing on Undo', async () => {
   const { store, dealId, draft, question } = await fixture(QUESTIONS.length);
   const q = question(1034);
-  const requested = await requestQuestionDraft(store, q);
-  if (!requested?.ok) throw new Error('Expected a draft request');
-  await store.settled(requested.value.opId);
+  const opId = await requestDraft(store, q);
+  await store.settled(opId);
   expect(draft).toHaveBeenCalledExactlyOnceWith({ dealId, questionId: q.id, questionText: q.text });
   expect(question(1034).draft).toMatchObject({ status: 'found', text: DRAFT });
   const shown = store.get().questions[q.id];
@@ -86,14 +91,12 @@ it('retries a kept reply after its write attempts fail without asking the model 
   Object.assign(store.replyWait, { first: 10, max: 30 });
   const back = refuse(repo.shared, (text) => toAQuestion(text) && text.includes('"status":"found"'),
     () => Object.assign(new Error('Write unavailable'), { code: 'EIO' }));
-  const requested = await requestQuestionDraft(store, q);
-  if (!requested?.ok) throw new Error('Expected a draft request');
-  const { opId } = requested.value;
+  const opId = await requestDraft(store, q);
   await store.settled(opId);
   await vi.waitFor(() => expect(store.hasKeptReply(opId)).toBe(true));
   expect(question(212).draft?.status).toBe('failed');
   back();
-  expect(requestQuestionDraft(store, question(212))).toBeUndefined();
+  expect(await requestDraft(store, question(212))).toBe(opId);
   await vi.waitFor(() => expect(question(212).draft).toMatchObject({ status: 'found', text: DRAFT, opId }));
   expect(draft).toHaveBeenCalledTimes(1);
   await expect(useQuestionDraft(store, store.get().questions[q.id])).resolves.toMatchObject({ kind: 'accepted' });
@@ -102,9 +105,8 @@ it('retries a kept reply after its write attempts fail without asking the model 
 it('preserves typed text and the draft when a colleague’s response prevents replacement', async () => {
   const { store, repo, question } = await fixture();
   const q = question(81);
-  const requested = await requestQuestionDraft(store, q);
-  if (!requested?.ok) throw new Error('Expected a draft request');
-  await store.settled(requested.value.opId);
+  const opId = await requestDraft(store, q);
+  await store.settled(opId);
   const entry = { text: TYPED, base: '', rev: question(81).rev };
   unsavedFields.set(`${q.id}:response`, entry);
   const theirs = 'The remaining authorizations arrived with the supplemental disclosure.';

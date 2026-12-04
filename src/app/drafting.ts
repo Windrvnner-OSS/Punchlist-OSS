@@ -7,7 +7,6 @@ import type { Store } from './store';
 import { settled } from './settled';
 import { canRequestDraft } from './commands/drafts';
 import { eligibleForDraft, runDraftAll, stopDraftAll, typingIn } from './actions/draftAll';
-import { requestQuestionDraft } from './actions/requestQuestionDraft';
 import { qaKept, type State } from './state';
 import { chooseVersion, type VersionPick } from './qaLog';
 import { hasTexts, keptDrafts } from './keptText';
@@ -23,7 +22,6 @@ import type { Services } from '../ports';
 export { canRequestDraft };
 
 export { eligibleForDraft, stopDraftAll, typingIn };
-export { requestQuestionDraft };
 export { shownDraftBase, type DraftAcceptanceBase } from './draftAcceptanceBase';
 export { useQuestionDraft, requestDraft } from './windowDraftRequests';
 
