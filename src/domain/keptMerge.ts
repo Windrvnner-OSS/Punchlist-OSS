@@ -17,6 +17,7 @@
  * version they edited counts as empty there. Pure: the tables are as the
  * import reads them (tableFrom), and steps count rows and columns from 0 on the log's sheet.
  */
+import { matchKey, sameName } from './names';
 import type { SheetEdit } from './sheets';
 import { formKeys, matchQuestions, type MatchRow } from './qaMatch';
 import { numberParts } from './logWrite';
@@ -142,7 +143,7 @@ function lookupCols(text: [number, number], n: [number, number], by: [number, nu
 }
 /** a row's keys for the lookup's identity: its text forms, each with its sender and number */
 const identityKeys = (row: MatchRow) => formKeys(row.text)
-  .map((form) => `${form}\u0000${row.askedBy.trim()}\u0000${row.n ?? ''}`);
+  .map((form) => `${form}\u0000${matchKey(row.askedBy)}\u0000${row.n ?? ''}`);
 /**
  * Rows another row of the list has the same number, text (as the file holds it) and sender as: the lookup can't tell
  * them apart.
@@ -205,7 +206,7 @@ function otherCandidates(row: MatchRow, xRows: MatchRow[], k: number, xAlike: bo
     const keys = new Set(identityKeys(xRows[k]));
     return xRows.flatMap((r, c) => (c !== k && identityKeys(r).some((key) => keys.has(key)) ? [c] : []));
   }
-  if (row.askedBy.trim() === xRows[k].askedBy.trim()) return null;
+  if (sameName(row.askedBy, xRows[k].askedBy)) return null;
   const forms = formKeys(xRows[k].text);
   if (!forms.some((key) => freeX.has(key) || freeB.has(key))) return null;
   const sameText = (r: MatchRow) => formKeys(r.text).some((key) => forms.includes(key));

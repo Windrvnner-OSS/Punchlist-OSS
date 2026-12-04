@@ -3,6 +3,7 @@
  * holds it and its sender, or because the person accepted the app's suggestion for a row that matched nothing. A
  * suggestion is only ever shown, never applied alone.
  */
+import { matchKey } from './names';
 import { z } from 'zod';
 import { QuestionId, type Question } from './model';
 import { fileForms, type ImportRow } from './importExport';
@@ -24,8 +25,8 @@ const plain = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '
 /** the line a row stands for in the person's file, blank rows counted */
 export const lineOf = (row: ImportRow, idx: number) => row.line ?? idx + 2;
 
-/** a name as written, spaces around it aside */
-const sender = (name: string) => name.trim();
+/** A sender key distinguishes a blank from a written name whose marks all fold away (#262). */
+const sender = (name: string) => name.trim() ? `=${matchKey(name)}` : '';
 
 /** what the lookup reads of a row: its number (as its reader reads it), its question and who submitted it */
 export type MatchRow = Pick<ImportRow, 'n' | 'text' | 'askedBy'>;
@@ -52,13 +53,13 @@ const placeKey = (form: string, name: string, n: number | null) => `${form}\u000
 function questionNames<Q extends MatchQuestion>(q: Q, senders: SenderOf<Q>[], tier: number): string[] {
   if (tier < 0) return sender(q.askedBy) ? ['any'] : ['any', 'blank'];
   const name = sender(senders[tier](q));
-  return tier > 0 && !name ? [] : [`=${name}`];
+  return tier > 0 && !name ? [] : [name];
 }
 /** the sender a row looks under in a pass: its own name; in the last tier, a blank question, or any for a blank row */
 const rowName = (row: MatchRow, tier: number) => {
   const name = sender(row.askedBy);
   if (tier < 0) return name ? 'blank' : 'any';
-  return `=${name}`;
+  return name;
 };
 
 /**

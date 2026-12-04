@@ -81,12 +81,14 @@ describe('a merge matches the sender too', () => {
     const bySender = dealQuestions(store.get(), dealId).map((q) => `${q.askedBy}|${q.response}`);
     expect(bySender).toEqual(['Lender A|Reply', 'Lender B|Reply']);
   });
-  it('the same sender, exactly as written, is the same question; a different capital is not', async () => {
+  it('the same sender matches across capitals and accents', async () => {
     const { store } = make(); const dealId = await deal(store);
     await importCsv(store, dealId, 'No.,Question,Submitted by\n1,Same words,Lender A\n', 'append');
     await importCsv(store, dealId, csv('Lender A'));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(1);
-    await importCsv(store, dealId, csv('lender a'));
+    await importCsv(store, dealId, csv('lénder a'));
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(1);
+    await importCsv(store, dealId, csv('\u0301'));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2);
   });
   it('a row naming no sender matches any sender; the same sender is taken first', async () => {
@@ -95,6 +97,21 @@ describe('a merge matches the sender too', () => {
     await importCsv(store, dealId, 'No.,Question,Response\n1,Same words,Reply\n');
     expect(dealQuestions(store.get(), dealId).map((q) => q.response)).toEqual(['Reply']);
   });
+});
+
+it('matches 150 sender spelling variants in a 2,000-question merge', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const heading = 'No.,Question,Submitted by,Response\n';
+  const original = Array.from({ length: 2000 }, (_, index) =>
+    `${index + 1},Confirm the terms for entity ${index + 1}.,Muller ${index + 1},`);
+  const variants = original.slice(0, 150).map((line) => line.replace('Muller', 'MÜLLER') + 'Confirmed');
+  await importCsv(store, dealId, heading + original.join('\n'));
+  const before = dealQuestions(store.get(), dealId).map((row) => row.id);
+  await importCsv(store, dealId, heading + variants.join('\n'));
+  const after = dealQuestions(store.get(), dealId);
+  expect(after.map((row) => row.id)).toEqual(before);
+  expect(after.filter((row) => row.response === 'Confirmed')).toHaveLength(150);
 });
 
 describe('a row that matches a deleted question', () => {

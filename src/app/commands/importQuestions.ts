@@ -9,6 +9,7 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
+import { matchKey } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft } from '../command';
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
@@ -165,7 +166,8 @@ export const ImportQuestions = define({
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
-      const parts = [d.id, row.n == null ? '' : String(row.n), key(row.askedBy), key(row.text)]; const base = parts.join('\0');
+      const parts = [d.id, row.n == null ? '' : String(row.n), matchKey(row.askedBy), key(row.text)];
+      const base = parts.join('\0');
       let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
       while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }
       nth.set(base, k + 1); return qid;
