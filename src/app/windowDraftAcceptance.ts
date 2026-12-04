@@ -10,6 +10,7 @@ import {
 } from './draftAcceptanceBase';
 import { saveThenAcceptDraft } from './draftWriteSequence';
 import type { Store } from './store';
+import { windowWriteAdmission } from './windowWriteAdmission';
 
 export const windowAcceptDraft = z.strictObject({
   name: z.literal('AcceptDraft'),
@@ -36,8 +37,10 @@ export async function dispatchWindowDraftAcceptance(
 ) {
   const { base, input: { replacement, ...target } } = request;
   const actor = store.get().user?.name;
+  const session = windowWriteAdmission(store, live);
   const admit = (expected: DraftAcceptanceBase) => {
-    if (!live()) return fail(notFound('Catalog session is no longer available'));
+    const refused = session();
+    if (refused) return refused;
     const state = store.get();
     const question = state.questions[target.questionId];
     if (question?.dealId !== target.dealId) return fail(notFound('Question not found', target.questionId));

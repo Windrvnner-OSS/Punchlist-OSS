@@ -29,6 +29,7 @@ import { dispatchWindowMerge, windowMergeRequest } from './windowResponseMerge';
 import { dispatchWindowCloseSettled, windowCloseSettled } from './windowCloseSettled';
 import { dispatchWindowDraftAcceptance, windowAcceptDraft } from './windowDraftAcceptance';
 import { dispatchWindowDraftRequest, windowDraftStart } from './windowQuestionActions';
+import { windowWriteAdmission } from './windowWriteAdmission';
 import { checkShownAnswer, windowAnswerWrite } from './windowAnswerWrites';
 
 function strictInput<Parsed, Raw>(command: Command<Parsed, Raw>): z.ZodType<Parsed, Raw> {
@@ -330,7 +331,7 @@ async function dispatchOwned<I extends { dealId: string }, Raw>(
   options: GuardedOptions, live: () => boolean,
   load = true, owned?: CheckOwnership,
 ): Promise<Result<ActionOutcome>> {
-  const admit = recordAdmission(store, live);
+  const admit = windowWriteAdmission(store, live);
   const prepare = dealPreparation(store, input.dealId, admit);
   const guarded = owned ? {
     ...command,
@@ -348,14 +349,6 @@ function commandResult(result: Result<{ opId: string; unchanged?: boolean }>): R
   return result.ok ? ok({ kind: 'command', ...result.value }) : result;
 }
 
-function recordAdmission(store: Store, live: () => boolean): NonNullable<ExecuteOptions['admit']> {
-  const actor = store.get().user?.name;
-  return () => {
-    if (!live()) return fail(notFound('Catalog session is no longer available'));
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-  };
-}
-
 function dealPreparation(store: Store, dealId: string, admit: NonNullable<ExecuteOptions['admit']>) {
   const checkCurrent = (): Result<void> => admit() ?? ok(undefined);
   return async <T>(run: (check: () => Result<void>) => Result<T> | Promise<Result<T>>, load = true) => {
@@ -371,7 +364,7 @@ function dealPreparation(store: Store, dealId: string, admit: NonNullable<Execut
 function withPreparedDeal<T>(
   store: Store, dealId: string, live: () => boolean, run: () => Result<T> | Promise<Result<T>>,
 ) {
-  return dealPreparation(store, dealId, recordAdmission(store, live))(run);
+  return dealPreparation(store, dealId, windowWriteAdmission(store, live))(run);
 }
 
 async function dispatchQuestion(
@@ -381,7 +374,7 @@ async function dispatchQuestion(
   const idempotencyKey = askOrigin
     ? askOrigin.kind === 'finding' ? `f-q-${askOrigin.findingId}` : `ck-q-${askOrigin.itemId}`
     : card ? `card-q-${dealId}` : 'qa-add';
-  const admit = recordAdmission(store, live);
+  const admit = windowWriteAdmission(store, live);
   const prepare = dealPreparation(store, dealId, admit);
   const beforePlanning = () => prepare(async (check) => {
     await CreateQuestion.prepare?.(store, input, { retained: false });
