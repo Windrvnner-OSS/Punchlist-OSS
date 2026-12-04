@@ -11,6 +11,7 @@ export interface MeaningWorkerOptions {
   modelPath: string;
   model: MeaningModel;
   retries: number;
+  workerPath?: string;
 }
 
 export type MeaningRequest =
@@ -78,7 +79,7 @@ class WorkerConnection {
 }
 
 const spawnWorker = (options: MeaningWorkerOptions) =>
-  new Worker(new URL('./meaning-worker.mjs', import.meta.url), { workerData: options });
+  new Worker(options.workerPath ?? new URL('./meaning-worker.mjs', import.meta.url), { workerData: options });
 
 export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnWorker): MeaningSearch {
   let connection: WorkerConnection | undefined;
@@ -145,7 +146,8 @@ export function desktopMeaning(
   const modelPath = resources
     ? path.join(resources, 'meaning-models')
     : path.join(appPath, 'vendor', 'meaning-models');
+  const workerPath = resources && path.join(resources, 'app.asar.unpacked', 'dist-desktop', 'meaning-worker.mjs');
   return startMeaningWorker({
-    localPath, modelPath, model: search.meaningModel, retries: control.limits.aiRetries,
+    localPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,
   }, spawn);
 }

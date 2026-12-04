@@ -1,5 +1,8 @@
 # Requirements
 
+The installer supports Windows x64. Native Arm64 and x64 emulation on Windows on Arm are outside the supported
+and tested target. Offline meaning search requires the x64 [Visual C++ runtime][vc-runtime].
+
 To run the Windows app, configure a model provider, set the organization name, and connect a writable Punchlist folder.
 
 Set these values in the control file, `src/control.ts`. It describes each setting and its allowed range.
@@ -323,7 +326,10 @@ Set the following in the control file:
 
 ## 3. Install
 
-- **Build the installer on a Windows PC:** Copy LibreOffice into `vendor/libreoffice` (see the README in that folder), then run `npm ci` and `npm run installer`. The installer is written to `out/installer`. It is not signed, so Windows SmartScreen shows a warning once.
+- On a Windows x64 PC, copy [LibreOffice](../vendor/libreoffice/README.md) into `vendor/libreoffice` and stage
+  both [meaning search models](../vendor/meaning-models/README.md). Run `npm ci` and `npm run installer`.
+  The build verifies the staged models and writes the unsigned installer to `out/installer`. Windows SmartScreen
+  shows a warning the first time you run it.
 - **Set up the Punchlist folder in OneDrive:** OneDrive provides automatic folder discovery and sync. Give the team
   edit access to the same folder.
   1. In OneDrive, create a folder named `Punchlist` (the name set in `desktop.sharedFolder`).
@@ -350,3 +356,5 @@ After the first install, check the following:
 - That the chosen model service's replies keep to the JSON the app asks for and cite pages correctly
 
 The live tests (`npm run e2e:live`) check model replies on the Claude API only. The AI check (`npm run ai:check -- <openai|claude|north>`) runs a short check on any of the three services, with the API key or North token in `PUNCHLIST_AI_KEY`.
+
+[vc-runtime]: https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist
