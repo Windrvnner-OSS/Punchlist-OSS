@@ -43,6 +43,49 @@ async function fixture(suggest: Suggest, conversations?: (local: Store['services
   return { store, dealId, scope, byText, answers };
 }
 
+it('dispatches the selected model proposal through the window catalog', async () => {
+  const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)));
+  const catalog = windowCatalog(env.store);
+  const dispatch = vi.spyOn(catalog, 'dispatch');
+  try {
+    await ask(env.store, env.scope, 'What does the base case assume?');
+    const [answer] = env.answers();
+    const question = env.byText(OPERATING);
+    expect(dispatch).toHaveBeenCalledWith({
+      name: 'KeepSuggestionProposal',
+      input: {
+        conversation: convKey(env.scope), answerId: answer.id, answer: ANSWER,
+        questionId: question.id, text: OPERATING, order: 0,
+      },
+    });
+    expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([question.id]);
+  } finally {
+    dispatch.mockRestore();
+  }
+});
+
+it('keeps a proposal from an admitted answer while the Store drains', async () => {
+  const started = gate<void>();
+  const finish = gate<void>();
+  const env = await fixture(async ({ questions }) => {
+    started.resolve();
+    await finish.promise;
+    return ok(named(questions, OPERATING));
+  });
+  const asking = ask(env.store, env.scope, 'What does the base case assume?');
+  await started.promise;
+  const drained = env.store.quiesce();
+  finish.resolve();
+  await asking;
+  await drained;
+  const [answer] = env.answers();
+  const question = env.byText(OPERATING);
+  const saved = val(await localConversations(env.store.services.local).loadSuggested());
+  expect(saved[convKey(env.scope)]).toEqual([
+    { answer: answer.id, question: question.id, text: question.text, proposed: true, order: 0 },
+  ]);
+});
+
 it('restores the exact proposal under its answer in a new Store', async () => {
   const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)));
   await ask(env.store, env.scope, 'What does the base case assume?');
@@ -192,7 +235,8 @@ it('offers each question under the newest answer that proposed it, and never one
   const operating = env.byText(OPERATING);
   expect([...suggestions(env.store.get(), env.scope)]).toEqual([[second.id, [operating.id]]]);
   val(await windowCatalog(env.store).dispatch({
-    name: 'DismissSuggestion', input: { answerId: second.id, questionId: operating.id },
+    name: 'DismissSuggestion',
+    input: { conversation: convKey(env.scope), answerId: second.id, questionId: operating.id },
   }));
   expect(suggestions(env.store.get(), env.scope).size).toBe(0);
   val(await env.store.dispatch(SetResponse, { dealId: env.dealId, questionId: operating.id, response: ANSWER }));
@@ -281,7 +325,7 @@ it('edited back to the same text, the proposal holds again; a dismissal stays by
   expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([q.id]);
   // put away, then reworded and put back: it was put away for this answer and question, so it stays away
   val(await windowCatalog(env.store).dispatch({
-    name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id },
+    name: 'DismissSuggestion', input: { conversation: convKey(env.scope), answerId: answer.id, questionId: q.id },
   }));
   val(await edit('Which lock-up ratio was agreed?'));
   val(await edit(OPERATING));

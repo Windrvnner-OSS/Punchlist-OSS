@@ -11,8 +11,8 @@ import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { modelThreadSchema } from '../ports/modelThread';
 import { fail, ok } from '../domain/result';
-import { decodeSuggested } from '../domain/suggested';
-import { groupSuggestionPairs, suggestionPair } from '../domain/suggestionPair';
+import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
+import { groupSuggestionPairs, missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 
 /** Answer text for a response or question, with finding links as words and citation markers removed. */
 export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
@@ -126,15 +126,21 @@ const SuggestionFacts = z.array(z.unknown().transform(decodeSuggested)).catch([]
   .transform((facts) => facts.filter((fact) => fact !== null));
 const KeptSuggestions = z.record(z.string(), SuggestionFacts).catch({});
 
+function localSuggestionPair(pair: SuggestedEntry[]) {
+  // The local store has one write order, with the newest fact at the end.
+  const newestFirst = [...pair].reverse();
+  return suggestionPair(pair[0], (matches) => newestFirst.find(matches));
+}
+
+function existingLocalSuggestion(entries: SuggestedEntry[], fact: SuggestedEntry) {
+  const pair = entries.filter((entry) => sameSuggestionPair(entry, fact));
+  if (pair.length) return localSuggestionPair(pair);
+}
+
 function readLocalSuggestions(local: LocalStore) {
   const facts = KeptSuggestions.parse(local.read(SUGGESTIONS_KEY));
   return Object.fromEntries(Object.entries(facts).map(([key, entries]) => {
-    // The local store already has one write order, with the newest fact at the end.
-    const pairs = groupSuggestionPairs(entries, (entry) => entry);
-    return [key, pairs.map((pair) => {
-      pair.reverse();
-      return suggestionPair(pair[0], (matches) => pair.find(matches));
-    })];
+    return [key, groupSuggestionPairs(entries, (entry) => entry).map(localSuggestionPair)];
   }));
 }
 
@@ -169,13 +175,21 @@ export function localConversations(local: LocalStore): ConversationStore {
     async loadSuggested() {
       return ok(readLocalSuggestions(local));
     },
-    async saveSuggested(key, entry) {
+    async saveSuggested(key, entry, mode) {
       const fact = decodeSuggested(entry);
       if (!fact) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
+      let existing: SuggestedEntry | undefined;
       const saved = editLocal(local, SUGGESTIONS_KEY, (raw) => {
         const all = KeptSuggestions.parse(raw);
-        return { ...all, [key]: [...(all[key] ?? []), fact] };
+        const entries = all[key] ?? [];
+        const current = mode === 'copy' ? existingLocalSuggestion(entries, fact) : undefined;
+        if (current && !missingCopiedFact(current, fact)) {
+          existing = current;
+          return raw;
+        }
+        return { ...all, [key]: [...entries, fact] };
       });
+      if (existing) return { ...ok(undefined), existing };
       return saved.ok ? ok(undefined) : saved;
     },
     ...(local.watch ? {

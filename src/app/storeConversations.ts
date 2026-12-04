@@ -1,6 +1,6 @@
 import { fail, ok, signedOut, type Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
-import { suggestionPair } from '../domain/suggestionPair';
+import { missingCopiedFact, sameSuggestionPair, suggestionPair } from '../domain/suggestionPair';
 import type { ConversationStore } from '../ports';
 import { scopeOfKey } from './conversationScope';
 import { settled } from './settled';
@@ -8,10 +8,7 @@ import type { Message, State } from './state';
 import type { Store } from './store';
 import { localConversations, merged } from './threads';
 
-type SuggestionWrite = { key: string; entry: SuggestedEntry };
-
-const samePair = (left: SuggestedEntry, right: SuggestedEntry) =>
-  left.answer === right.answer && left.question === right.question;
+type SuggestionWrite = { key: string; entry: SuggestedEntry; mode?: 'copy' };
 
 function sameSuggestionFact(saved: SuggestedEntry | undefined, entry: SuggestedEntry) {
   if (!saved) return false;
@@ -23,14 +20,6 @@ function sameSuggestionFact(saved: SuggestedEntry | undefined, entry: SuggestedE
       saved.verdict?.verdict === entry.verdict.verdict && saved.verdict.why === entry.verdict.why;
   }
   return saved.putAway === true;
-}
-
-/** #1120: Recovery fills missing facts without replacing a proposal or verdict kept on the copy. */
-function missingCopiedFact(saved: SuggestedEntry | undefined, entry: SuggestedEntry) {
-  if (!saved) return true;
-  if (entry.putAway) return !saved.putAway;
-  if (entry.proposed) return !saved.proposed && (!saved.verdict || saved.text === entry.text);
-  return !saved.verdict && (!saved.proposed || saved.text === entry.text);
 }
 
 function copiedSuggestionFacts(entry: SuggestedEntry, ids: Readonly<Record<string, string>>): SuggestedEntry[] {
@@ -47,14 +36,20 @@ function keptOnPc(result: Result<void>) {
   return 'keptLocally' in result && result.keptLocally === true;
 }
 
-function withSuggestion(suggested: State['suggested'], { key, entry }: SuggestionWrite): State['suggested'] {
+function withSuggestion(suggested: State['suggested'], { key, entry, mode }: SuggestionWrite): State['suggested'] {
   const entries = suggested[key] ?? [];
-  const index = entries.findIndex((previous) => samePair(previous, entry));
-  const previous = entries[index];
+  const previous = entries.find((fact) => sameSuggestionPair(fact, entry));
+  // #1120: A refused recovery write still fills gaps when the Store reloads facts from peers.
+  if (mode === 'copy' && !missingCopiedFact(previous, entry)) return suggested;
   const facts = previous ? [entry, previous] : [entry];
   const folded = suggestionPair(entry, (matches) => facts.find(matches));
-  const next = [...entries];
-  next[index === -1 ? next.length : index] = folded;
+  return replaceSuggestion(suggested, key, folded);
+}
+
+function replaceSuggestion(suggested: State['suggested'], key: string, entry: SuggestedEntry) {
+  const next = [...(suggested[key] ?? [])];
+  const index = next.findIndex((previous) => sameSuggestionPair(previous, entry));
+  next[index === -1 ? next.length : index] = entry;
   return { ...suggested, [key]: next };
 }
 
@@ -91,13 +86,46 @@ export class ConversationThreads {
    * A locally kept message is shared when the folder is available again. If neither copy could be saved,
    * keep the text in the window with Retry, or in the composer when intake was refused.
    */
-  async keep(key: string, messages: Message[], intake = false): Promise<Result<void>> {
+  async keep(key: string, content: Message[] | SuggestionWrite, intake = false): Promise<Result<void>> {
     const person = this.store.get().user?.name;
-    const r = await settled(() => this.port.save(key, messages));
+    const r = Array.isArray(content)
+      ? await this.saveThread(key, content, intake, person)
+      : await this.saveSuggestion(content, person);
     if (person !== this.store.get().user?.name) return r;
-    if (r.ok || keptOnPc(r)) this.unsavedThreads.delete(key);
+    if (r.ok) {
+      this.keepFailed = false;
+      return r;
+    }
+    const retry = intake ? undefined : { label: 'Retry', run: () => void this.store.track(this.retryKeeps(person)) };
+    if (!this.store.services.conversations) {
+      this.store.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
+      return r;
+    }
+    // #1739: A bridge refusal can report unreachable before the PC copy has been written.
+    if (!keptOnPc(r)) {
+      const why = r.error.kind === 'failed' && r.error.reason === 'diskFull'
+        ? 'the disk is full' : 'this PC’s copy can’t be written';
+      const where = intake ? 'The question is still in the composer.' : 'Your message is still here to copy or retry.';
+      this.store.toast(`Conversation not saved — ${why}. ${where}`, 'warn', retry, true);
+      return r;
+    }
+    if (!this.keepFailed) {
+      const where = r.error.kind === 'storageFull'
+        ? 'Conversation not saved for your other PCs — the disk is full. It is kept on this PC.'
+        : 'Conversation not saved for your other PCs — the Punchlist folder can’t be reached. '
+          + 'It is kept on this PC and saved when the folder is back.';
+      this.store.toast(where, 'warn', undefined, true);
+    }
+    this.keepFailed = true;
+    return ok(undefined);
+  }
+
+  private async saveThread(key: string, messages: Message[], intake: boolean, person: string | undefined) {
+    const result = await settled(() => this.port.save(key, messages));
+    if (person !== this.store.get().user?.name) return result;
+    if (result.ok || keptOnPc(result)) this.unsavedThreads.delete(key);
     else if (!intake) this.unsavedThreads.set(key, messages);
-    return this.reportKeep(r, intake);
+    return result;
   }
 
   keepSuggested(key: string, entry: SuggestedEntry): Promise<Result<void>> {
@@ -132,36 +160,48 @@ export class ConversationThreads {
 
   /** A thread and its suggestion facts can be saved in different attempts. */
   private async keepCopiedSuggestion(key: string, entry: SuggestedEntry, person: string | undefined) {
-    const saved = this.store.get().suggested[key]?.find((fact) => samePair(fact, entry));
+    if (person !== this.store.get().user?.name) return;
+    const saved = this.store.get().suggested[key]?.find((fact) => sameSuggestionPair(fact, entry));
     if (sameSuggestionFact(saved, entry)) {
       const pending = [...this.unsavedSuggestions].find((write) =>
-        write.key === key && samePair(write.entry, entry) && sameSuggestionFact(write.entry, entry));
-      if (pending) return this.saveSuggestion(pending, person);
+        write.key === key && sameSuggestionPair(write.entry, entry) && sameSuggestionFact(write.entry, entry));
+      if (pending) return this.keep(pending.key, pending);
     }
-    if (missingCopiedFact(saved, entry)) return this.keepSuggestionWrite({ key, entry }, person);
+    if (missingCopiedFact(saved, entry)) return this.keep(key, { key, entry, mode: 'copy' });
   }
 
   /** A repeated dismissal is complete once kept. A refusal still has the exact write to retry. */
   private async keepSuggestionWrite(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
     const { key, entry } = write;
     const state = this.store.get();
-    const sameDismissal = (fact: SuggestedEntry) => fact.putAway && samePair(fact, entry);
-    if (entry.putAway && person === state.user?.name && state.suggested[key]?.some(sameDismissal)) {
+    if (person !== state.user?.name) return fail(signedOut('Sign in to save suggestions'));
+    const sameDismissal = (fact: SuggestedEntry) => fact.putAway && sameSuggestionPair(fact, entry);
+    if (entry.putAway && state.suggested[key]?.some(sameDismissal)) {
       const pending = [...this.unsavedSuggestions].find((write) => write.key === key && sameDismissal(write.entry));
-      return pending ? this.saveSuggestion(pending, person) : ok(undefined);
+      return pending ? this.keep(pending.key, pending) : ok(undefined);
     }
-    return this.saveSuggestion(write, person);
+    return this.keep(write.key, write);
   }
 
   private async saveSuggestion(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
-    if (person !== this.store.get().user?.name) return fail(signedOut('Sign in to save suggestions'));
-    const result = await settled(() => this.port.saveSuggested(write.key, write.entry));
+    const { key, entry, mode } = write;
+    const result: Awaited<ReturnType<ConversationStore['saveSuggested']>> = await settled(() =>
+      mode ? this.port.saveSuggested(key, entry, mode) : this.port.saveSuggested(key, entry));
     const state = this.store.get();
     if (person !== state.user?.name) return fail(signedOut('Sign in to save suggestions'));
     if (result.ok || keptOnPc(result)) this.unsavedSuggestions.delete(write);
     else this.unsavedSuggestions.add(write);
-    this.store.publishThreads(state.threads, withSuggestion(state.suggested, write));
-    return this.reportKeep(result);
+    const suggested = result.ok && result.existing ? this.applyPeerSuggestion(state.suggested, key, result.existing)
+      : withSuggestion(state.suggested, write);
+    this.store.publishThreads(state.threads, suggested);
+    return result;
+  }
+
+  private applyPeerSuggestion(suggested: State['suggested'], key: string, existing: SuggestedEntry) {
+    const saved = replaceSuggestion(suggested, key, existing);
+    const pending = [...this.unsavedSuggestions].filter((write) =>
+      write.key === key && sameSuggestionPair(write.entry, existing));
+    return pending.reduce(withSuggestion, saved);
   }
 
   clearRetries() {
@@ -177,40 +217,13 @@ export class ConversationThreads {
     }
     for (const write of [...this.unsavedSuggestions]) {
       await this.inSuggestionOrder(async () => {
-        if (this.unsavedSuggestions.has(write)) await this.saveSuggestion(write, person);
+        if (person === this.store.get().user?.name && this.unsavedSuggestions.has(write)) {
+          await this.keep(write.key, write);
+        }
       });
     }
   }
 
-  private reportKeep(r: Result<void>, intake = false): Result<void> {
-    if (r.ok) {
-      this.keepFailed = false;
-      return r;
-    }
-    const person = this.store.get().user?.name;
-    const retry = intake ? undefined : { label: 'Retry', run: () => void this.store.track(this.retryKeeps(person)) };
-    if (!this.store.services.conversations) {
-      this.store.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
-      return r;
-    }
-    // #1739: A bridge refusal can report unreachable before the PC copy has been written.
-    if (!keptOnPc(r)) {
-      const why = r.error.kind === 'failed' && r.error.reason === 'diskFull'
-        ? 'the disk is full' : 'this PC’s copy can’t be written';
-      const where = intake ? 'The question is still in the composer.' : 'Your message is still here to copy or retry.';
-      this.store.toast(`Conversation not saved — ${why}. ${where}`, 'warn', retry, true);
-      return r;
-    }
-    if (!this.keepFailed) {
-      const where = r.error.kind === 'storageFull'
-        ? 'Conversation not saved for your other PCs — the disk is full. It is kept on this PC.'
-        : 'Conversation not saved for your other PCs — the Punchlist folder can’t be reached. '
-          + 'It is kept on this PC and saved when the folder is back.';
-      this.store.toast(where, 'warn', undefined, true);
-    }
-    this.keepFailed = true;
-    return ok(undefined);
-  }
   private keepFailed = false;
 
   /** A restore or peer read must publish before a queued suggestion write can update the same state. */

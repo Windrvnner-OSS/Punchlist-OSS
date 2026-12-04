@@ -18,6 +18,7 @@ import type { Folder } from './logRepository';
 import type { ConversationStore, KeptMessage } from '../ports';
 import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
+import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
@@ -55,7 +56,8 @@ function parseLine(raw: string): Line | null {
       || typeof line.at !== 'string' || typeof line.by !== 'string' || typeof line.key !== 'string') return null;
   if ('s' in line) {
     const entry = decodeSuggested(line.s);
-    return entry && !('m' in line) ? { ...line, s: entry } : null;
+    if (!entry || 'm' in line || (line.copy !== undefined && line.copy !== true)) return null;
+    return { ...line, s: entry };
   }
   const message = line.m;
   if (!message || typeof message.id !== 'string' || typeof message.text !== 'string'
@@ -186,7 +188,7 @@ function messageThreads(conversations: Map<string, Map<string, MessageLine>> | u
 
 type MessageLines = Map<string, Map<string, Map<string, MessageLine>>>;
 type Position = { seq: number; file: number; highestOwn: number };
-type Payload = { m: KeptMessage } | { s: SuggestedEntry };
+type Payload = { m: KeptMessage } | Pick<SuggestionLine, 's' | 'copy'>;
 
 function takeMessage(people: MessageLines, line: MessageLine) {
   let conversations = people.get(line.by);
@@ -323,10 +325,19 @@ export function conversationLog(o: ConversationLogOptions): Required<Conversatio
     async save(key, messages) {
       return save(key, (person) => freshMessages(messages, log.byPerson.get(person)?.get(key)));
     },
-    async saveSuggested(key, entry) {
+    async saveSuggested(key, entry, mode) {
       const suggestion = decodeSuggested(entry);
       if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
-      return save(key, () => [{ s: suggestion }]);
+      let existing: SuggestedEntry | undefined;
+      const result = save(key, (person) => {
+        const saved = mode === 'copy' ? log.suggestions.pair(person, key, suggestion) : undefined;
+        if (saved && !missingCopiedFact(saved, suggestion)) {
+          existing = saved;
+          return [];
+        }
+        return [mode === 'copy' ? { s: suggestion, copy: true } : { s: suggestion }];
+      });
+      return result.ok && existing ? { ...result, existing } : result;
     },
     ...watchLog(watchers, log.poll, o.pollMs ?? 5000),
   };

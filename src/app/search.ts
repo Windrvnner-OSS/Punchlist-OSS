@@ -7,7 +7,8 @@ import type { TwinFocus } from './dealLabel';
 import {
   type State, type UiState, dealQuestions, dealFindings, dealHash, dealTwinLabels, pageHash, myDeals,
 } from './state';
-import { conversationDocs, docIndex, scopeHash } from './conversations';
+import { conversationDocs, docIndex } from './conversationDocs';
+import { scopeHash } from './conversationScope';
 import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey } from '../domain/model';
 import type { Item } from '../domain/checklist';

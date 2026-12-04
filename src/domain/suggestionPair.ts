@@ -1,5 +1,16 @@
 import type { SuggestedEntry } from './suggested';
 
+export const sameSuggestionPair = (left: SuggestedEntry, right: SuggestedEntry) =>
+  left.answer === right.answer && left.question === right.question;
+
+/** #1120: Recovery fills missing facts without replacing a proposal or verdict kept on the copy. */
+export function missingCopiedFact(saved: SuggestedEntry | undefined, entry: SuggestedEntry) {
+  if (!saved) return true;
+  if (entry.putAway) return !saved.putAway;
+  if (entry.proposed) return !saved.proposed && (!saved.verdict || saved.text === entry.text);
+  return !saved.verdict && (!saved.proposed || saved.text === entry.text);
+}
+
 export function groupSuggestionPairs<Fact>(facts: Fact[], entryOf: (fact: Fact) => SuggestedEntry): Fact[][] {
   const pairs = new Map<string, Fact[]>();
   for (const fact of facts) {

@@ -45,8 +45,11 @@ export interface ConversationStore {
    * A shared-folder refusal carries `keptLocally` when the PC copy committed.
    */
   save(key: string, messages: KeptMessage[]): Promise<Result<void> & { keptLocally?: true }>;
-  /** Keep one suggestion fact without changing the answer. It has the same local-commit result as save. */
-  saveSuggested(key: string, entry: SuggestedEntry): Promise<Result<void> & { keptLocally?: true }>;
+  /** Keep one suggestion fact. Recovery copies only missing facts and returns the current pair if skipped. */
+  saveSuggested(key: string, entry: SuggestedEntry, mode?: 'copy'): Promise<Result<void> & {
+    keptLocally?: true;
+    existing?: SuggestedEntry;
+  }>;
   /** The signed-in person's folded suggestion facts, by conversation key. */
   loadSuggested(): Promise<Result<Record<string, SuggestedEntry[]>>>;
   /** another PC added to the person's conversations; returns a function that stops listening */

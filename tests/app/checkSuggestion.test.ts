@@ -127,6 +127,26 @@ it('retries the exact verdict when local storage refuses it, without checking ag
   expect(addresses).toHaveBeenCalledTimes(1);
 });
 
+it('offers only a save retry when rechecking returns the same verdict and the save fails', async () => {
+  const { store, addresses, conversation, answerId, questionId } = await setup();
+  await askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+  const local = store.services.local;
+  const write = local.write.bind(local);
+  const refusal = vi.spyOn(local, 'write').mockImplementation((key, value) => key === 'threadsSuggested'
+    ? fail({ kind: 'storageFull', message: 'Disk full' }) : write(key, value));
+  try {
+    await askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+    const card = suggestedCards(store.get(), conversation).cards.get(answerId)?.[0];
+    expect(card?.verdict).toEqual(verdict);
+    expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+      text: expect.stringContaining('Conversation not saved'), action: expect.objectContaining({ label: 'Retry' }),
+    }));
+    expect(addresses).toHaveBeenCalledTimes(2);
+  } finally {
+    refusal.mockRestore();
+  }
+});
+
 it('shows Retry when the model fails after a peer reload recreates the same kept verdict', async () => {
   const { store, addresses, conversation, answerId, questionId } = await setup();
   val(await store.keepSuggested(conversation, { answer: answerId, question: questionId, text, verdict }));

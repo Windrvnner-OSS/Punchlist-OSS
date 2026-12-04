@@ -148,7 +148,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
           <Messages scope={scope} thread={thread} onOpen={openDoc} />
         </div>
       </div>
-      {side && <SidePane onOpen={openDoc} thread={thread} />}
+      {side && <SidePane onOpen={openDoc} thread={thread} conversation={convKey(scope)} />}
       {open && readDeal && !stale && <DocPanel dealId={readDeal} docs={docs}
         index={state.ui.docAside ? null : state.ui.doc} aside={state.ui.docAside} headed={isAsking(scope)} />}
     </div>

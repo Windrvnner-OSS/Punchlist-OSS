@@ -17,7 +17,11 @@ import { pageHash, type Message } from '../app/state';
 import type { Question, Source } from '../domain/model';
 
 /** `thread`: the conversation beside it, where the answer a suggested question was offered for is */
-export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thread: Message[] }) {
+export function SidePane({ onOpen, thread, conversation }: {
+  onOpen: (s: Source) => void;
+  thread: Message[];
+  conversation: string;
+}) {
   const store = useStore(); const s = useAppState(); const side = s.ui.side;
   const pane = useRef<HTMLElement>(null);
   // opened from the keyboard, the focus goes into the pane; when it closes, back to what opened it, if that is still there
@@ -36,7 +40,11 @@ export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thre
               selectedQuestion: q.id, qaFilter: { status: 'all', workstream: '', text: '' },
             })}>Open in Q&amp;A</button>}
           <button type="button" class="btn sm ico" id="side-close" aria-label="Close" title="Close" onClick={close}><Icon name="close" size={14} /></button></div>
-        <div class="spbody">{q && answer ? <QuestionCheck key={q.id + answer.id} q={q} answer={answer} close={close} /> : <p class="emptyline">That question is no longer here.</p>}</div>
+        <div class="spbody">
+          {q && answer
+            ? <QuestionCheck key={q.id + answer.id} q={q} answer={answer} conversation={conversation} close={close} />
+            : <p class="emptyline">That question is no longer here.</p>}
+        </div>
       </aside>
     );
   }
@@ -51,13 +59,20 @@ export function SidePane({ onOpen, thread }: { onOpen: (s: Source) => void; thre
   );
 }
 
+type QuestionCheckProps = {
+  q: Question;
+  answer: Message;
+  conversation: string;
+  close: () => void;
+};
+
 /**
  * A suggested open question, to check before an answer becomes its response: the question in full, its details, its
  * response now and the answer that would take its place. Nothing changes until a person chooses Use as response
  * (asked again first when that would replace a response); "Not this one" puts the suggestion away. Once used, the pane
  * stays open and shows the question with its new response; undone, it is back to the check.
  */
-function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; close: () => void }) {
+function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
   const store = useStore();
   const [replace, setReplace] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -81,7 +96,7 @@ function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; clo
   const notThis = async () => {
     const side = store.get().ui.side;
     const result = await windowCatalog(store).dispatch({
-      name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id },
+      name: 'DismissSuggestion', input: { conversation, answerId: answer.id, questionId: q.id },
     });
     if (result.ok && store.get().ui.side === side) close();
   };

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fail, notFound, ok, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
-import { scopeOfKey } from '../conversations';
+import { scopeOfKey } from '../conversationScope';
 import { finishedAnswer, stillAsks } from '../suggestedQuestion';
 import { answerText } from '../threads';
 import { CheckAnswer } from './checkAnswer';
@@ -57,6 +57,7 @@ export const CheckSuggestion = defineAction({
     const kept = await store.keepSuggested(conversation, {
       answer: answerId, question: questionId, text, verdict: checked.value,
     });
-    return kept.ok ? checked : kept;
+    // #1120: The conversation notice retries the save, even when the model returned the same verdict.
+    return kept.ok ? checked : { ...kept, suggestionSavePending: true as const };
   },
 });

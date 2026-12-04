@@ -247,7 +247,7 @@ function SuggestedQuestion({ question, conversation, answer, verdict, askUse }: 
   const dismiss = async () => {
     const side = store.get().ui.side;
     const result = await windowCatalog(store).dispatch({
-      name: 'DismissSuggestion', input: { answerId: answer.id, questionId: question.id },
+      name: 'DismissSuggestion', input: { conversation, answerId: answer.id, questionId: question.id },
     });
     if (result.ok && beside && store.get().ui.side === side) store.ui({ side: null });
   };

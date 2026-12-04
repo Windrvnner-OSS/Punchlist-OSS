@@ -1,4 +1,5 @@
 import { dispatchPreferences } from './windowPreferences';
+import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
@@ -199,6 +200,10 @@ export function createCatalogSession(
     if (isWindow && !disposed && !signal?.aborted) return dispatchLocalExit(store, request);
   }
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+    // #1739: The owning Store drains an admitted answer even after its window closes.
+    if (isWindow && mode === 'hosted' && request.name === 'KeepSuggestionProposal') {
+      return keepSuggestionProposal('window', store, request.input);
+    }
     const exit = localExit(request);
     if (exit) return exit;
     const refused = refusal();

@@ -8,6 +8,7 @@ import type { Message } from './state';
 import type { Store } from './store';
 import { proposeQuestion } from './suggestedQuestion';
 import { answeredTexts, carriedThread } from './threads';
+import { windowCatalog } from './windowCatalog';
 
 export async function answer(
   store: Store, scope: Scope, messageId: string, text: string, prior: Message[],
@@ -48,7 +49,7 @@ async function proposeFor(store: Store, scope: Scope, messageId: string) {
   const key = convKey(scope);
   const list = store.get().threads[key] ?? [];
   const answer = list.find((message) => message.id === messageId && message.state === 'done');
-  if (answer) await proposeQuestion(store, key, scope.dealId, answer, answeredTexts(list));
+  if (answer) await proposeQuestion(store, windowCatalog(store), key, scope.dealId, answer, answeredTexts(list));
 }
 
 type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;

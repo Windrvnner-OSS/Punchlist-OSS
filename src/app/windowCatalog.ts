@@ -1,4 +1,5 @@
 import type { PreferenceRequest } from './windowPreferences';
+import type { ProposalRequest } from './windowSuggestions';
 import type { LifecycleRequest } from './windowLifecycle';
 import type { ConfirmationAnswer } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
@@ -15,7 +16,11 @@ type Session = ReturnType<typeof createCatalogSession>;
 type WindowRequest =
   | LifecycleRequest
   | PreferenceRequest
-  | { name: 'CheckSuggestion'; input: { conversation: string; answerId: string; questionId: string } }
+  | ProposalRequest
+  | {
+    name: 'CheckSuggestion' | 'DismissSuggestion';
+    input: { conversation: string; answerId: string; questionId: string };
+  }
   | { name: 'SignInFromNotice'; input: Record<string, never> }
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }

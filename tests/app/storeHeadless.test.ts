@@ -14,7 +14,9 @@ import type { Message } from '../../src/app/state';
 import { localConversations } from '../../src/app/threads';
 import { val } from '../backend/reviewKit';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
-import { memRepo, disk } from '../adapters/memRepo';
+import { conversationLog } from '../../src/backend/conversationLog';
+import { fail } from '../../src/domain/result';
+import { Mem, memRepo, disk } from '../adapters/memRepo';
 
 const clock = { now: () => '2026-11-19T10:00:00.000Z' };
 let sequence = 0;
@@ -107,6 +109,61 @@ describe('a Store with no browser globals', () => {
       ]);
     } finally {
       reopened.dispose();
+    }
+  });
+
+  const peerArrivals = ['visible', 'synced later', 'after a local refusal'];
+  it.each(peerArrivals)('preserves a peer verdict written during recovery (%s)', async (visibility) => {
+    const app = recoveryApp();
+    const dealId = await recoveryDeal(app);
+    const { store } = app;
+    val(await store.dispatch(CreateDeal, { name: 'Copy', folders: [] }));
+    const copyId = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+    const key = convKey({ kind: 'deal', dealId });
+    const copyKey = convKey({ kind: 'deal', dealId: copyId });
+    const shared = new Mem();
+    const pc = (installId: string, time: string) => conversationLog({
+      shared, local: new Mem(), installId, user: () => 'reader', clock: () => time,
+    });
+    const port = pc('office', '2026-11-19T12:00:00.000Z');
+    const peer = pc('home', '2026-11-19T11:00:00.000Z');
+    const pair = { answer: 'answer', question: 'original', text: 'Was it signed?' };
+    const copyPair = { ...pair, question: 'copied' };
+    const verdict = { verdict: 'no', why: 'The newer agreement was not signed.' } as const;
+    val(await port.save(key, [{ id: pair.answer, role: 'ai', state: 'done', text: 'Signed.', at: clock.now() }]));
+    val(await port.saveSuggested(key, { ...pair, proposed: true, order: 0 }));
+    val(await port.saveSuggested(key, { ...pair, verdict: { verdict: 'yes', why: 'It was signed.' } }));
+    const save = port.saveSuggested.bind(port);
+    const list = shared.list.bind(shared);
+    const sharedFiles = vi.spyOn(shared, 'list');
+    if (visibility !== 'visible') {
+      sharedFiles.mockImplementation(() => list().filter((file) => !file.startsWith('talk-home-')));
+    }
+    const recovering = new Store({ ...store.services, conversations: {
+      ...port,
+      async saveSuggested(...args) {
+        if (visibility === 'after a local refusal' && args[0] === copyKey && args[1].verdict) {
+          return fail({ kind: 'failed', reason: 'diskFull', message: 'Local copy could not be saved' });
+        }
+        const result = await save(...args);
+        if (args[0] === copyKey && args[1].proposed) val(await peer.saveSuggested(copyKey, { ...copyPair, verdict }));
+        return result;
+      },
+    } });
+    try {
+      await recovering.boot();
+      val(await recovering.conversationsRestored());
+      expect(recovering.get().suggested[copyKey]).toBeUndefined();
+      await recovering.tookCopy(dealId, copyId, { [dealId]: copyId, original: copyPair.question });
+      sharedFiles.mockRestore();
+      if (visibility !== 'visible') val(await recovering.loadConversations());
+      const expected = [{ ...copyPair, proposed: true, order: 0, verdict }];
+      expect(val(await port.loadSuggested())[copyKey]).toEqual(expected);
+      expect(recovering.get().suggested[copyKey]).toEqual(expected);
+    } finally {
+      sharedFiles.mockRestore();
+      recovering.dispose();
+      store.dispose();
     }
   });
 

@@ -10,13 +10,15 @@ import { convKey, scopeOfKey, type Scope } from './conversationScope';
 import { dealQuestions, type Message, type State } from './state';
 import type { Store } from './store';
 import { answeredTexts, answerText } from './threads';
+import type { WindowCatalog } from './windowCatalog';
 
 /**
  * Once an answer on a deal's or a finding's conversation finishes, the model proposes the open questions it may
  * address, if any, kept with the conversation for the cards under it (`suggestedFor`). A failed call proposes none.
  */
 export async function proposeQuestion(
-  store: Store, key: string, dealId: string, message: Message, answered: ReadonlySet<string>,
+  store: Store, catalog: WindowCatalog, key: string, dealId: string, message: Message,
+  answered: ReadonlySet<string>,
 ) {
   const ai = store.services.ai;
   const state = store.get();
@@ -34,7 +36,10 @@ export async function proposeQuestion(
     if (current.user?.name !== person || !stillAnswered(current, key, message.id, answer)) return;
     const asked = offered.get(id);
     if (asked && stillAsks(current, asked)) {
-      await store.keepSuggested(key, { answer: message.id, question: id, text: asked.text, proposed: true, order });
+      await catalog.dispatch({
+        name: 'KeepSuggestionProposal',
+        input: { conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order },
+      });
     }
   }
 }
@@ -50,11 +55,6 @@ export function finishedAnswer(state: State, key: string, answerId: string) {
 }
 
 export const verdictKey = (answerId: string, questionId: string) => `${answerId}|${questionId}`;
-
-export function keptSuggestionVerdict(state: State, key: string, answerId: string, questionId: string) {
-  const entry = state.suggested[key]?.find((entry) => entry.answer === answerId && entry.question === questionId);
-  if (entry?.text === state.questions[questionId]?.text) return entry?.verdict;
-}
 
 /**
  * The one freshness check for a proposal, at the reply and at display: the question is still there, still open, and
