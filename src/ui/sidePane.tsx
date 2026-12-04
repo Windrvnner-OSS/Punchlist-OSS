@@ -4,7 +4,7 @@
  * width on the right (ui.css). Escape or the close button puts it away; "Open finding page" goes to the finding's page.
  * A suggested open question opens here too, to be checked before an answer becomes its response.
  */
-import { windowCatalog } from '../app/windowCatalog';
+import { dismissedBesideSame } from '../app/dismissInWindow';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, lastInput, fmtDate } from './hooks';
 import { Icon } from './icons';
@@ -72,6 +72,14 @@ type QuestionCheckProps = {
  * (asked again first when that would replace a response); "Not this one" puts the suggestion away. Once used, the pane
  * stays open and shows the question with its new response; undone, it is back to the check.
  */
+/** Once the answer is the response, the focus goes to what the pane now says unless it is elsewhere on the page. */
+function focusUsed(box: HTMLElement | null) {
+  const active = document.activeElement;
+  if (!active || active === document.body || box?.closest('#sidepane')?.contains(active)) {
+    box?.querySelector<HTMLElement>('#side-used')?.focus({ preventScroll: true });
+  }
+}
+
 function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
   const store = useStore();
   const [replace, setReplace] = useState<string | null>(null);
@@ -81,12 +89,7 @@ function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
     const result = await useAnswer(store, q.dealId, q.id, answer, over);
     setReplace(null);
     if (!result.ok) return;
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!active || active === document.body || box.current?.closest('#sidepane')?.contains(active)) {
-        box.current?.querySelector<HTMLElement>('#side-used')?.focus({ preventScroll: true });
-      }
-    });
+    requestAnimationFrame(() => focusUsed(box.current));
   };
   const askUse = () => {
     const response = responseToReplace(store.get().questions[q.id]);
@@ -94,11 +97,7 @@ function QuestionCheck({ q, answer, conversation, close }: QuestionCheckProps) {
     else setReplace(response);
   };
   const notThis = async () => {
-    const side = store.get().ui.side;
-    const result = await windowCatalog(store).dispatch({
-      name: 'DismissSuggestion', input: { conversation, answerId: answer.id, questionId: q.id },
-    });
-    if (result.ok && store.get().ui.side === side) close();
+    if (await dismissedBesideSame(store, conversation, answer.id, q.id)) close();
   };
   // read from the question itself, so an Undo puts the check back
   if (answerWasUsed(q, answer)) return (
