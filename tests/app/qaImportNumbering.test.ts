@@ -5,6 +5,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { CreateQuestion, DeleteQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
+import { prepareImport, questionsSheet, suggestMapping } from '../../src/domain/importExport';
 import { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { largeDeal, make, QUESTIONS } from './dealKit';
@@ -177,4 +178,40 @@ it('imports an unchanged file again when its first repeated row updated an exist
   const again = resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
   expect(again.unchanged).toBe(true);
   expect(responses()).toEqual(first);
+});
+
+// Identical questions from one sender match in file order, like an XLOOKUP that finds the same key twice (#1770).
+const repeated = (n: number, response: string) => ({
+  n, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
+  response, respondedBy: 'Target', responded: '', status: '' as const,
+});
+
+async function importedPair() {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  const rows = [repeated(2, 'First'), repeated(1, 'Second')];
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  const answers = () => dealQuestions(made.store.get(), dealId).map(({ n, response }) => [n, response]);
+  return { made, dealId, rows, answers };
+}
+
+it('imports the exported log of repeated questions again without swapping their responses', async () => {
+  const { made, dealId, answers } = await importedPair();
+  const table = questionsSheet(dealQuestions(made.store.get(), dealId));
+  const rows = prepareImport(table.slice(1).map((row) => row.map(String)), suggestMapping(table[0].map(String))).rows;
+  const before = answers();
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  expect(answers()).toEqual(before);
+});
+
+it('brings back deleted repeated questions each with its own response', async () => {
+  const { made, dealId, rows, answers } = await importedPair();
+  const before = answers();
+  for (const { id } of dealQuestions(made.store.get(), dealId)) {
+    resultValue(await made.store.dispatch(DeleteQuestion, { dealId, questionId: id }));
+  }
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  expect(answers()).toEqual(before);
 });

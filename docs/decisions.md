@@ -111,9 +111,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
   (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
-- New imported questions take the next main-log numbers in file order, after every live and deleted number. A row
-  first finds the live question it created, while that question still has the row's text and sender, so importing a
-  file again, or updating the log from it, never swaps repeated questions (#1770).
+- New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
+- Rows of one file that read the same (the same words from the same sender) match questions in file order, as an
+  XLOOKUP that finds one key twice does, so a file read again, or an export of the log, never swaps repeated
+  questions. A row that is the only one of its words still prefers the question with its number (#1770).
 - A question number is read one way, by the import and by Update Q&A Log: digits with an optional prefix and a closing
   dot or parenthesis, such as 4, Q4, #004, A-4 and 4. (#1770).
 - A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full

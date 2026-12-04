@@ -13,12 +13,12 @@ import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '.
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
-import { withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { formKeys, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
-import { importedIdAt, matchCreatedFirst, rowOrdinals } from '../../domain/importedIds';
+import { derivedId } from '../../domain/derivedId';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -53,13 +53,39 @@ function deletedQuestions(state: State, dealId: string) {
  * Which question each row is, by row index. Look up each row among the live questions, then the deleted ones,
  * and add the suggestions the person accepted.
  */
+// #1770: Rows that read the same match in file order, as an XLOOKUP finding one key twice does: a file's numbers are
+// not the log's. A row that is the only one of its words still prefers the question with its number.
 function importMatches(
   state: State, dealId: string, rows: ImportRow[], accepted: AcceptedMatch[],
 ): Map<number, string> {
-  const pools = [dealQuestions(state, dealId), [...deletedQuestions(state, dealId).gone.values()]];
+  const deleted = [...deletedQuestions(state, dealId).gone.values()].sort((first, second) => first.n - second.n);
+  const pools = [dealQuestions(state, dealId), deleted];
   const known = new Set(pools.flat().map((q) => q.id));
-  const matched = matchCreatedFirst(dealId, rows, pools);
-  return withAccepted(matched, rows, accepted, known);
+  const repeated = repeatedRows(rows);
+  const inOrder = matchRowsAmong(rows, (at) => repeated.has(at), pools, true);
+  const taken = new Set(inOrder.values());
+  const open = pools.map((pool) => pool.filter(({ id }) => !taken.has(id)));
+  const byNumber = matchRowsAmong(rows, (at) => !repeated.has(at), open, false);
+  return withAccepted(new Map([...inOrder, ...byNumber]), rows, accepted, known);
+}
+
+/** The rows of a file that read the same as another row of it: the same words from the same sender. */
+function repeatedRows(rows: ImportRow[]) {
+  const places = new Map<string, number[]>();
+  for (const [at, row] of rows.entries()) {
+    const reads = `${formKeys(row.text)[0]}\0${row.askedBy.trim()}`;
+    places.set(reads, [...(places.get(reads) ?? []), at]);
+  }
+  return new Set([...places.values()].filter((same) => same.length > 1).flat());
+}
+
+/** `matchQuestions` for the rows `wanted` picks, by their place in the file. */
+function matchRowsAmong(
+  rows: ImportRow[], wanted: (at: number) => boolean, pools: Question[][], ignoreNumbers: boolean,
+) {
+  const places = [...rows.keys()].filter(wanted);
+  const found = matchQuestions(places.map((at) => rows[at]), pools, undefined, { ignoreNumbers });
+  return new Map([...found].map(([index, id]) => [places[index], id]));
 }
 
 /** What an import of no rows, or an issues list of no points, is refused with. */
@@ -118,23 +144,18 @@ export const ImportQuestions = define({
     // a deleted question a row matches is brought back rather than copied
     const { buried, gone } = deletedQuestions(state, d.id);
     const matchOf = importMatches(state, d.id, input.rows, input.accepted);
-    // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list
-    // imported on two PCs before they meet makes the same records, and the change files hold one of each. The id is
-    // fixed at creation: an edit or renumbering later never changes it. The k-th row of the file with the same four
-    // makes its own question: k is the row's position among them, whether or not the earlier ones made a question
-    // (#1770), and part of the id. An id the deal already holds, live, deleted or in two versions, passes to the next
-    // k, so a new row cannot write over another record.
+    // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list imported
+    // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
+    // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
+    // question (k is part of the id), and an id the deal already holds, live, deleted or in two versions, passes to the next k,
+    // so a new row cannot write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
-    const ordinals = rowOrdinals(d.id, input.rows);
-    const importedId = (at: number) => {
-      const { parts, index } = ordinals[at];
-      let k = index;
-      let qid = importedIdAt(parts, k);
-      while (held(qid)) {
-        k++;
-        qid = importedIdAt(parts, k);
-      }
-      return qid;
+    const nth = new Map<string, number>();
+    const importedId = (row: ImportRow) => {
+      const parts = [d.id, row.n == null ? '' : String(row.n), key(row.askedBy), key(row.text)]; const base = parts.join('\0');
+      let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
+      while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }
+      nth.set(base, k + 1); return qid;
     };
     const restored: Tombstone[] = [];
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
@@ -163,7 +184,7 @@ export const ImportQuestions = define({
       } else {
         // #1770: The file number is a matching key, never the main-log number for a new question.
         const n = ++maxN;
-        const id = importedId(idx);
+        const id = importedId(row);
         q = Question.parse({
           id,
           dealId: d.id,
