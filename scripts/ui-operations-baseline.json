@@ -276,64 +276,6 @@
           ]
         }
       ],
-      "src/ui/citedEditor.tsx": [
-        {
-          "source": "const clip = readClip(data.getData(CITED_TYPE));",
-          "column": 16,
-          "chains": [
-            [1, 39, 169],
-            [1, 39, 170]
-          ]
-        },
-        {
-          "source": "if (clip) return clipForFinding(clip, sources);",
-          "column": 7,
-          "chains": [
-            [1, 136, 39, 169],
-            [1, 136, 39, 170]
-          ]
-        },
-        {
-          "source": "if (clip) return clipForFinding(clip, sources);",
-          "column": 35,
-          "chains": [
-            [1, 136, 39, 169],
-            [1, 136, 39, 170]
-          ]
-        },
-        {
-          "source": "insertCited(incomingText(event.clipboardData, sources), box, sources);",
-          "column": 15,
-          "chains": [
-            [1, 138, 39, 169],
-            [1, 138, 39, 170]
-          ]
-        },
-        {
-          "source": "insertCited(incomingText(event.dataTransfer, sources), box, sources);",
-          "column": 15,
-          "chains": [
-            [1, 138, 39, 169],
-            [1, 138, 39, 170]
-          ]
-        },
-        {
-          "source": "onPaste={(event) => pasteCited(event, element(), sources)}",
-          "column": 27,
-          "chains": [
-            [1, 139, 138, 39, 169],
-            [1, 139, 138, 39, 170]
-          ]
-        },
-        {
-          "source": "onDragStart={noDrag} onDragOver={noDrag} onDrop={(event) => dropCited(event, element(), sources)}",
-          "column": 67,
-          "chains": [
-            [1, 137, 138, 39, 169],
-            [1, 137, 138, 39, 170]
-          ]
-        }
-      ],
       "src/ui/closeSettled.tsx": [
         {
           "source": "const outcome = await closeSettledQuestions(store, dealId, pickedIds, 'close-settled-' + dealId)",
@@ -430,141 +372,6 @@
           ]
         }
       ],
-      "src/ui/editField.tsx": [
-        {
-          "source": "const input = useFieldInput(value, rev, keep, type, commit, debounceMs, onText, read, multiline);",
-          "column": 17,
-          "chains": [
-            [1, 154, 155, 80]
-          ]
-        },
-        {
-          "source": "} = input;",
-          "column": 7,
-          "chains": [
-            [1, 152, 154, 155, 80]
-          ]
-        },
-        {
-          "source": "ref: ref as any, value: draft, placeholder, dir: 'auto' as const, 'aria-label': label,",
-          "column": 10,
-          "chains": [
-            [1, 168]
-          ]
-        },
-        {
-          "source": "const field = multiline ? <textarea rows={1} {...common} />",
-          "column": 52,
-          "chains": [
-            [1, 149, 168]
-          ]
-        },
-        {
-          "source": ": type === 'date' ? dateControl(common, focused || half || !!draft) : <input type=\"text\" {...common} />;",
-          "column": 37,
-          "chains": [
-            [1, 149, 168]
-          ]
-        },
-        {
-          "source": ": type === 'date' ? dateControl(common, focused || half || !!draft) : <input type=\"text\" {...common} />;",
-          "column": 98,
-          "chains": [
-            [1, 149, 168]
-          ]
-        },
-        {
-          "source": "{cap.icon}{shown}{field}</span> : <>{shown}{field}</>}",
-          "column": 27,
-          "chains": [
-            [1, 151, 149, 168]
-          ]
-        },
-        {
-          "source": "{cap.icon}{shown}{field}</span> : <>{shown}{field}</>}",
-          "column": 53,
-          "chains": [
-            [1, 151, 149, 168]
-          ]
-        },
-        {
-          "source": "{fieldNotes(input, value, () => retry(false), () => retry(true), takeTheirs)}",
-          "column": 19,
-          "chains": [
-            [1, 152, 154, 155, 80]
-          ]
-        },
-        {
-          "source": "const input = useLocalInput(kept?.text ?? value, value, type);",
-          "column": 17,
-          "chains": [
-            [1, 155, 80]
-          ]
-        },
-        {
-          "source": "const [save, view] = useFieldSave({ value, rev }, keep, kept, input, lockedRef);",
-          "column": 65,
-          "chains": [
-            [1, 152, 155, 80]
-          ]
-        },
-        {
-          "source": "const events = inputEvents(input, save, { commit, debounceMs, multiline, locked });",
-          "column": 30,
-          "chains": [
-            [1, 152, 155, 80]
-          ]
-        },
-        {
-          "source": "cancelCompositionEnd(input);",
-          "column": 26,
-          "chains": [
-            [1, 152, 155, 80]
-          ]
-        },
-        {
-          "source": "useFieldLifecycle({ save, keep, read, commit, onText, input, locked });",
-          "column": 57,
-          "chains": [
-            [1, 152, 155, 80]
-          ]
-        },
-        {
-          "source": "...view, ...events, locked, retry, takeTheirs, draft: input.draft, focused: input.focused, half: input.half,",
-          "column": 17,
-          "chains": [
-            [1, 150, 152, 155, 80]
-          ]
-        },
-        {
-          "source": "...view, ...events, locked, retry, takeTheirs, draft: input.draft, focused: input.focused, half: input.half,",
-          "column": 40,
-          "chains": [
-            [1, 153, 152, 155, 80]
-          ]
-        },
-        {
-          "source": "const { after } = useContext(StoreContext) ?? realTime;",
-          "column": 11,
-          "chains": [
-            [1, 80]
-          ]
-        },
-        {
-          "source": "notSavedAtFocus, untouched, ref, composition, compositionEnd, after,",
-          "column": 67,
-          "chains": [
-            [1, 148, 80]
-          ]
-        },
-        {
-          "source": "type LocalInput = ReturnType<typeof useLocalInput>;",
-          "column": 37,
-          "chains": [
-            [1, 155, 80]
-          ]
-        }
-      ],
       "src/ui/findingAsk.tsx": [
         {
           "source": "await draft.log(text, () => store.dispatch(CreateQuestion, {",
@@ -618,24 +425,6 @@
           "column": 29,
           "chains": [
             [1, 157, 73, 83]
-          ]
-        }
-      ],
-      "src/ui/pastList.tsx": [
-        {
-          "source": "const { rows, words, now, hasConversations } = pastConversationList(store, { dealId, allDeals, search });",
-          "column": 50,
-          "chains": [
-            [1, 60, 107],
-            [1, 60, 114]
-          ]
-        },
-        {
-          "source": "rows: ReturnType<typeof pastConversationList>['rows']; now: Date; chosen: number;",
-          "column": 27,
-          "chains": [
-            [1, 60, 107],
-            [1, 60, 114]
           ]
         }
       ],
@@ -751,15 +540,6 @@
           "chains": [
             [1, 159, 45, 47, 170],
             [1, 159, 83]
-          ]
-        }
-      ],
-      "src/ui/research.tsx": [
-        {
-          "source": "if (working) return store.repeat(1000, () => tick((n) => n + 1));",
-          "column": 25,
-          "chains": [
-            [1, 88]
           ]
         }
       ],
