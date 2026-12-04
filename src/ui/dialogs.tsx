@@ -10,15 +10,17 @@ import { versionsWord, dealHash, dealLabel, type DealKinds } from '../app/state'
 import { keepNewDeal } from '../app/newDealDraft';
 import { useNewDealDraft } from './useNewDealDraft';
 import { PickList } from './pickList';
-import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName, RemoveFolder, DeleteDeal } from '../app/commands/deals';
+import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName } from '../app/commands/deals';
 import {
   chosenDealFolder, droppedFolderPaths, folderName, guessLabel, pickDealFolders, readDealFolder,
-  removeWaitingFolder, restoreDealFolder,
+  removeWaitingFolder, restoreDealFolder, type DealForm,
 } from '../app/dealFolders';
-import { submitDealForm } from '../app/dealSetup';
+import { createdDealFor, headerOnlyDeal, submitDealForm } from '../app/dealSetup';
+import { windowCatalog } from '../app/windowCatalog';
+import { useWindowApproval } from './windowApproval';
 import { checklistListCounts } from '../app/dealCounts';
 import { TwinConfirm } from './twin';
-import type { Folder } from '../domain/model';
+import type { Deal, Folder } from '../domain/model';
 
 /**
  * The one modal primitive. Only one is open at a time: while it is, the app behind is inert,
@@ -121,20 +123,68 @@ const enterToBrowse = (e: KeyboardEvent) => {
   document.getElementById('nd-browse')?.focus();
 };
 
+function useDealFormReceipts(
+  store: ReturnType<typeof useStore>, form: DealForm, existing: Deal | null,
+  set: (patch: Partial<DealForm>) => void, close: () => void,
+) {
+  const [removing, setRemoving] = useState<Pick<Folder, 'path' | 'label'> | null>(null);
+  const approval = useWindowApproval(store, existing?.id ?? 'create');
+  const created = (opId: string) => {
+    const deal = createdDealFor(store, opId);
+    if (!deal) return;
+    close();
+    location.hash = dealHash(store.get().prefs, deal.id);
+  };
+  const createHeader = async () => {
+    set({ busy: true, error: '' });
+    const { name, counterparty, kinds } = form;
+    const result = await approval.ask({ name: 'CreateDeal', input: { name, counterparty, ...kinds } },
+      (error) => set({ error: error.message }));
+    set({ busy: false });
+    if (result?.kind === 'command') created(result.opId);
+  };
+  const createAnyway = async () => {
+    set({ busy: true });
+    const result = await approval.approve();
+    set({ busy: false });
+    if (result?.ok && result.value.kind === 'command') created(result.value.opId);
+  };
+  const askRemove = (folder: Folder) => {
+    if (!existing) return;
+    setRemoving({ path: folder.path, label: folder.label.trim() || folderName(folder.path) });
+    void approval.ask({ name: 'RemoveFolder', input: { dealId: existing.id, path: folder.path } });
+  };
+  const keepFolder = () => {
+    approval.cancel();
+    if (removing) backTo(removing.path);
+    setRemoving(null);
+  };
+  const removeFolder = async () => {
+    await approval.approve();
+    setRemoving(null);
+  };
+  const twin = !existing && approval.preview?.affected[0];
+  const dialog = existing && removing && approval.preview ? <AskFirst
+    ask={`Remove ${removing.label} from ${existing.name}?`} go="Remove"
+    onKeep={keepFolder} onGo={() => void removeFolder()} />
+    : twin ? <TwinConfirm found={{ dealId: twin.id, named: true }} kinds={form.kinds}
+      back={approval.cancel} anyway={() => void createAnyway()} /> : null;
+  return { askRemove, createHeader, dialog };
+}
+
 export function NewDealDialog() {
   const store = useStore(); const s = useAppState();
   const nd = s.ui.newDeal!; const existing = nd.forDeal ? s.deals[nd.forDeal] : null;
   const [path, setPath] = useState('');
   const [pasting, setPasting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  // a folder's × asks first, in place of this dialog as the deal-twin ask is, and Keep it comes back to it
-  const [removing, setRemoving] = useState<{ path: string; label: string } | null>(null);
   const set = (patch: Partial<typeof nd>) => store.ui((ui) => ({ newDeal: ui.newDeal ? { ...ui.newDeal, ...patch } : null }));
   // closed with its work done: a deal made, or folders added to one. Only the New deal form keeps a draft to let go of
   const close = () => {
     if (!existing) keepNewDeal(null);
     store.ui({ newDeal: null });
   };
+  const { askRemove, createHeader, dialog: receiptDialog } = useDealFormReceipts(store, nd, existing, set, close);
   // once Create has been pressed the deal is being written and cannot be called back: Escape, the × and a click outside
   // wait for it, rather than closing as if canceled while the deal is made anyway
   const creating = () => !!store.get().ui.newDeal?.busy;
@@ -197,15 +247,15 @@ export function NewDealDialog() {
     if (needName) return;
     const typedTaken = () => setPath('');
     const submit = { form: nd, typed: path, existing: existing ?? undefined, anyway, addPath, typedTaken };
+    if (headerOnlyDeal({ form: nd, typed: path, existing: existing ?? undefined })) return createHeader();
     const { done, deal } = await submitDealForm(store, submit);
     if (!done) return;
     close();
     if (deal) location.hash = dealHash(store.get().prefs, deal.id);
   };
 
-  const askRemove = (f: Folder) => setRemoving({ path: f.path, label: f.label.trim() || folderName(f.path) });
   const pasteField = <PasteField path={path} setPath={setPath} add={() => void addTyped()} busy={scanning} />;
-  if (existing && removing) return <AskFirst ask={`Remove ${removing.label} from ${existing.name}?`} go="Remove" onKeep={() => { setRemoving(null); backTo(removing.path); }} onGo={() => { setRemoving(null); void store.dispatch(RemoveFolder, { dealId: existing.id, path: removing.path }); }} />;
+  if (receiptDialog) return receiptDialog;
   if (!existing && nd.twin && s.deals[nd.twin.dealId]) return <TwinConfirm found={nd.twin} kinds={nd.kinds} back={() => set({ twin: undefined })} anyway={() => { set({ twin: undefined }); void create(true); }} />;
   return (
     <Modal onClose={dismiss} label={existing ? 'Folders' : 'New deal'} className="nddlg">
@@ -315,16 +365,41 @@ function Kinds({ kinds, set }: { kinds: DealKinds; set: (k: DealKinds) => void }
 export function DeleteDealDialog() {
   const store = useStore(); const s = useAppState();
   const dd = s.ui.deleteDeal; const d = dd ? s.deals[dd.dealId] : undefined;
-  const close = () => store.ui({ deleteDeal: null });
+  const catalog = windowCatalog(store);
+  const close = () => {
+    store.ui({ deleteDeal: null });
+    if (dd?.receipt) void catalog.confirm(dd.receipt, { kind: 'cancel' });
+  };
   if (!dd || !d) return null;
-  const label = dealLabel(s, d);      // what the dialogs and the notice call it; the name alone is what is typed (#27)
-  const named = !dd.reading && matchesDealName(dd.typed, d.name);
-  const next = () => { if (named) store.ui({ deleteDeal: { ...dd, sure: true, error: '' } }); };
+  const label = dealLabel(s, d);
+  const named = !!dd.receipt && matchesDealName(dd.typed, d.name);
+  const next = async () => {
+    if (!named || !dd.receipt) return;
+    const result = await catalog.confirm(dd.receipt, { kind: 'typeName', name: dd.typed });
+    const current = store.get().ui.deleteDeal;
+    if (current?.receipt !== dd.receipt) {
+      if (result.ok && result.value.kind === 'confirmation') {
+        await catalog.confirm(result.value.receipt, { kind: 'cancel' });
+      }
+      return;
+    }
+    if (!result.ok) {
+      store.ui({ deleteDeal: { ...current, error: result.error.message } });
+    } else if (result.value.kind === 'confirmation' && result.value.stage === 'deleteFinal') {
+      store.ui({ deleteDeal: { ...current, receipt: result.value.receipt, sure: true, error: '' } });
+    }
+  };
   const go = async () => {
-    const r = await store.dispatch(DeleteDeal, { dealId: d.id, typedName: dd.typed, ...(dd.seen ? { seen: dd.seen } : {}) }, { idempotencyKey: 'dd-go', quiet: true });
-    if (!r.ok) { store.ui({ deleteDeal: { ...dd, error: r.error.message } }); return; }
+    if (!dd.receipt) return;
+    const result = await catalog.confirm(dd.receipt, { kind: 'approve' });
+    if (!result.ok) {
+      if (store.get().ui.deleteDeal?.receipt === dd.receipt) {
+        store.ui({ deleteDeal: { ...dd, error: result.error.message } });
+      }
+      return;
+    }
+    if (result.value.kind !== 'command') return;
     close();
-    // a twin's longer label gives way at its end, so "deleted" stays in view; a name of its own reads as before
     store.toast(`${label} deleted`, 'done', undefined, false, undefined, label === d.name ? undefined : label);
     location.hash = 'deals';
   };
@@ -345,8 +420,15 @@ export function DeleteDealDialog() {
       {/* the name in bold, what tells it from its twin after it in plain text: the name is what is typed */}
       <p class="ddtext"><b>{d.name}</b>{label.slice(d.name.length)} will be deleted with its findings and its Q&amp;A.
         Type <b>{d.name}</b> to continue.</p>
-      <input class="field in" id="dd-name" placeholder="Deal name" aria-label="Deal name" value={dd.typed} onInput={(e) => store.ui({ deleteDeal: { ...dd, typed: (e.currentTarget as HTMLInputElement).value, error: '' } })} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); next(); } }} />   {/* without preventDefault the same key press would go on to the button the second pop-up puts the focus on */}
-      <div class="xfoot"><span class="grow" /><button type="button" class="btn sm pri" id="dd-next" disabled={!named} onClick={next}>Continue</button></div>
+      <input class="field in" id="dd-name" placeholder="Deal name" aria-label="Deal name" value={dd.typed}
+        onInput={(event) => store.ui({ deleteDeal: { ...dd, typed: event.currentTarget.value, error: '' } })}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter') return;
+          event.preventDefault();
+          void next();
+        }} />
+      <div class="xfoot"><span class="grow" /><button type="button" class="btn sm pri" id="dd-next"
+        disabled={!named} onClick={() => void next()}>Continue</button></div>
     </Modal>
   );
 }
