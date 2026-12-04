@@ -17,21 +17,24 @@ import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../deskt
 
 const shared = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-  'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
+  'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
+  'RequestDraft', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-  'ImportQuestions', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
+  'PreviewQaImport', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
   'ReadSuggestions',
+  'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
-  'Retry',
+  'Retry', 'ReadDocumentFile', 'ReadSheet',
 ];
 
 const confirmed = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
-  'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation',
+  'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation', 'ApplyQaImport',
+  'CloseSettledQuestions', 'UndoLastImport',
 ];
 
 test('both peers discover the hosted confirmation policy', () => {
@@ -78,14 +81,14 @@ test('hosted input transforms once', async () => {
         ok: false, error: { kind: 'invalid' },
       });
     }
-    for (const name of ['ReadChecklistImport', 'ApplyQaImport', 'UndoLastImport']) {
+    for (const name of ['ReadChecklistImport', 'ImportQuestions']) {
       expect(dispatch.parseHostedRequest(store, {
         name,
         get input(): never { throw new Error('Unexpected input access'); },
       })).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: name } });
     }
   }, (options) => seedHeaders(options, ['Project Only', 'Project Shared', 'Project Shared'], 3));
-});
+}, processTimeout);
 
 test('creation previews the matching twin', async () => {
   await withCatalogHost(async (host) => {
@@ -126,7 +129,7 @@ test('creation previews the matching twin', async () => {
       await backend.close();
     }
   });
-});
+}, processTimeout);
 
 test('membership previews removal', async () => {
   await withCatalogHost(async (host) => {
@@ -144,7 +147,7 @@ test('membership previews removal', async () => {
     const addition = await peer.dispatch({ name: 'SetDealMember', input: { dealId: id(1), on: true } });
     expect(addition).toMatchObject({ ok: true, value: { kind: 'command', opId: expect.any(String) } });
   }, (options) => seedHeaders(options, ['Project Only', 'Project Other'], 1));
-});
+}, processTimeout);
 
 test('edit previews actual checklist writes', async () => {
   await withCatalogHost(async (host) => {
@@ -166,7 +169,7 @@ test('edit previews actual checklist writes', async () => {
       name: 'SetItemsOff', input: { dealId, off: [itemId] },
     })).resolves.toMatchObject({ ok: true, value: { kind: 'command' } });
   }, (options) => seedHeaders(options, ['Project Only'], 1));
-});
+}, processTimeout);
 
 test('chat previews response replacement', async () => {
   await withSeededQuestion(async (store, input) => {
@@ -179,7 +182,7 @@ test('chat previews response replacement', async () => {
     });
     expect(store.get().questions[questionId].response).toBe('Initial');
   });
-});
+}, processTimeout);
 
 test('question deletion names the question', async () => {
   await withSeededQuestion(async (store, input) => {
@@ -192,7 +195,7 @@ test('question deletion names the question', async () => {
     });
     expect(store.get().questions[questionId]).toBeDefined();
   });
-});
+}, processTimeout);
 
 test('finding deletion names the finding', async () => {
   await withSeededQuestion(async (store, { dealId }) => {
@@ -206,7 +209,7 @@ test('finding deletion names the finding', async () => {
     });
     expect(store.get().findings[findingId]).toBeDefined();
   });
-});
+}, processTimeout);
 
 test('folder removal identifies the existing folder', async () => {
   await withCatalogHost(async (host, options) => {
@@ -220,7 +223,7 @@ test('folder removal identifies the existing folder', async () => {
     });
     expect(store.get().deals[dealId].folders).toHaveLength(1);
   }, (options) => seedHeaders(options, ['Project Only'], 1));
-});
+}, processTimeout);
 
 function direct(store: Store, name: string, input: unknown) {
   return store.dispatch(store.commandNamed(name)!, input).then(resultValue);
@@ -250,7 +253,7 @@ test('list removal reports kept marks', async () => {
     });
     expect(Object.keys(store.get().findings)).toHaveLength(2);
   });
-});
+}, processTimeout);
 
 test('batch preview freezes eligible questions', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -264,7 +267,7 @@ test('batch preview freezes eligible questions', async () => {
       .toEqual({ ok: true, value: { kind: 'canceled' } });
     expect(store.get().questions[questionId].draft).toBeUndefined();
   });
-});
+}, processTimeout);
 
 test('delete preview captures the first observation', async () => {
   await withCatalogHost(async (host) => {
@@ -289,7 +292,7 @@ test('delete preview captures the first observation', async () => {
     expect(await backend.repo.list('op')).toEqual(before);
     expect(store.get().deals[id(0)]).toBeDefined();
   }, (options) => seedHeaders(options, ['Project Only'], 1));
-});
+}, processTimeout);
 
 test('draft replacement preserves editor text', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -332,7 +335,7 @@ test('receipt belongs to one peer and runtime', async () => {
     });
     expect(store.get().questions[questionId]).toBeDefined();
   });
-});
+}, processTimeout);
 
 test('only one answer consumes a receipt', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -349,7 +352,7 @@ test('only one answer consumes a receipt', async () => {
     expect(results).toMatchObject([{ ok: true }, { ok: false, error: { kind: 'notFound' } }]);
     expect(store.get().questions[questionId]).toBeUndefined();
   });
-});
+}, processTimeout);
 
 test('Undo uses the durable operation from either peer', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -366,7 +369,7 @@ test('Undo uses the durable operation from either peer', async () => {
       expect(store.get().questions[questionId].text).toBe('Original');
     }
   });
-});
+}, processTimeout);
 
 test('discard confirms only the displayed unfinished operation', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -400,7 +403,7 @@ test('discard confirms only the displayed unfinished operation', async () => {
     expect(resultValue(await repo.get('op', shown.id))?.envelope.data).toMatchObject({ state: 'discarded' });
     expect(store.get().questions[questionId].text).toBe('Original');
   });
-});
+}, processTimeout);
 
 test('queued approval checks its actual write set', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -436,7 +439,7 @@ test('queued approval checks its actual write set', async () => {
       blocked.mockRestore();
     }
   });
-});
+}, processTimeout);
 
 test('question delete preserves a concurrent edit', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -468,7 +471,7 @@ test('question delete preserves a concurrent edit', async () => {
       update.mockRestore();
     }
   });
-});
+}, processTimeout);
 
 test('conflict preview identifies each alternative', async () => {
   let seeded!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;

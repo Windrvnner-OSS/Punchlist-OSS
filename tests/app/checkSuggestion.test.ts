@@ -13,6 +13,7 @@ import { fail, ok } from '../../src/domain/result';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { deal, make } from './importKit';
+import { runNoticeAction } from './runNoticeAction';
 
 const text = 'Which version of the agreement was signed?';
 const answer: Message = {
@@ -128,8 +129,7 @@ it('retries the exact verdict when local storage refuses it, without checking ag
   const retry = store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'))?.action;
   expect(retry?.label).toBe('Retry');
   refusal.mockRestore();
-  retry!.run!();
-  await store.quiesce();
+  val(await runNoticeAction(store, retry));
   expect(val(await port.loadSuggested())[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
   expect(addresses).toHaveBeenCalledTimes(1);
 });

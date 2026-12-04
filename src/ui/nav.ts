@@ -3,6 +3,7 @@
  * UI patch (which question is selected, which document is open). The Shell collects
  * the patch when it applies the route, so the two land in one state change.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import type { Store } from '../app/store';
 import { pageHash, type UiState } from '../app/state';
 import { lastInput } from './hooks';
@@ -57,7 +58,7 @@ export function takeFocusAfter(): string[] {
  */
 export function followHash(store: Store, apply: () => void): () => void {
   const changed = (event: HashChangeEvent) => {
-    store.leftAddress(event.oldURL);
+    void windowCatalog(store).dispatch({ name: 'LeaveWindowAddress', input: { address: event.oldURL } });
     apply();
   };
   apply();

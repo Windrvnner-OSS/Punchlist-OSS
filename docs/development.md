@@ -60,6 +60,13 @@ Store with stand-in ports. Run the test in Node without a window.
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism
 ```
 
+The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,000 labelled questions over a seeded room
+of 1,000 documents and 12,000 pages through `AiService.rankDocuments`, and prints, for each class of question, how
+often the right document is first, within the first page of results (`limits.docsPerCall`) and found at all. It runs
+seed 1 by default and takes about 90 seconds a seed. `PUNCHLIST_RELEVANCE_SEEDS=1,2,3` runs more seeds, and
+`PUNCHLIST_RELEVANCE_ARMS=b` also runs a stand-in query-variant writer that knows each answer (no model is called), so
+its tables are bounds, a best case and a worst case, not a model's result. It takes several minutes.
+
 The static checks scan tracked files for secrets and attribution.
 They also scan the text each branch commit adds, and its commit message, so a secret or attribution added and then
 removed in the same branch still fails.
@@ -80,7 +87,7 @@ A UI `import()` or `require()` call must name its module with a plain string, `r
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
 The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
-composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
+composition into app workers. It reports the file, location and resolved symbol chain. The remaining groups in
 `scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
 The check follows approved display methods and class constructors to detect operations reached through them.
 The scanner recognizes the validated synchronous close entry by its declaration. It recognizes install dispatch,
@@ -89,9 +96,14 @@ globals, index fixture and peer controls. The scanner still follows operations r
 casts, aliases, wrappers, and form or lifecycle callbacks.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
-It rejects unmatched paths and stale entries, and the merge base caps each group's paths. Each key includes
-the file, trimmed source line, column, resolved chain, and occurrence. Moving a line vertically preserves its
-key when those fields stay the same.
+A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
+editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
+It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
+and the merge base caps each group's paths. A group deleted by its own migration may hand each exact baseline entry
+once to a group that followed it in the merge base, with the same file, symbol chain, source text, column and occurrence
+in the prior baseline, current baseline and current source.
+The focused window catalog suites in `tests/app` cover record requests, deal operations, document reads, startup,
+and toast intents. The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
@@ -163,7 +175,9 @@ Any other method, property, or construct is review's job, for example `.map`, `.
 logic on state, references that are not called (`const f = Date.now`, `rows.sort` passed as a value), and named
 constants.
 
-The GitHub Actions workflow also builds the Windows installer when it is started by hand.
+- `ci.yml` runs the repository checks and builds the Windows installer when started by hand.
+- `pr-body-attribution.yml` uses the shared attribution patterns on a pull request's title and description. It only
+  reads: the check fails and names each line to delete, and fails when the GitHub API read fails.
 
 A new browser suite needs an entry in `tests/browser/suite-times.json` (a unit test checks the file lists every suite).
 After `npm run check:all`, `npm run browser:times` rewrites the file from that run's suite times, scaled to CI speed,

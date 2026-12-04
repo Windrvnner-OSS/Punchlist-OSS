@@ -1,4 +1,4 @@
-import { windowCatalog } from '../app/windowCatalog';
+import { windowCatalog, windowSetupForms } from '../app/windowCatalog';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
@@ -40,8 +40,7 @@ export function SettingsDialog() {
   const store = useStore(); const s = useAppState();
   const hasSignIn = s.can.signin;
   const hasSharedFolder = s.can.place;
-  const signIn = useMemo(() => store.settingsSignIn(), [store, hasSignIn]);
-  const sharedFolder = useMemo(() => store.settingsSharedFolder(), [store, hasSharedFolder]);
+  const { signIn, sharedFolder } = useMemo(() => windowSetupForms(store), [store, hasSignIn, hasSharedFolder]);
   const close = () => store.ui({ settings: false });
   const u = s.user;
   const checklist = checklistLine(checklistTotals(firmOf(s.firmList).lists));

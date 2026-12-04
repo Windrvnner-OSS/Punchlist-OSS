@@ -12,17 +12,21 @@ const NOT_INDEXING = 'The deal is not being indexed; new documents in a ready de
 
 /** The start of the run: a start that throws is a failed result; `undefined` means the deal went while asked. */
 async function startRun(store: Store, dealId: string, folders: Folder[]): Promise<Result<unknown>> {
-  return settled(async () => (await beginIndexing(store, dealId, folders)) ?? ok(undefined));
+  return settled(async () => (await beginIndexing(
+    store, dealId, folders, () => store.get().deals[dealId]?.stage === 'indexing',
+  )) ?? ok(undefined));
 }
+
+export const indexDealInput = z.object({
+  dealId: z.string().min(1).describe('The deal whose folders to index'),
+});
 
 export const IndexDeal = defineAction({
   name: 'IndexDeal',
   description: 'Start indexing the folders of a deal. When the start is refused, the app tries again by itself, '
     + 'further apart each time, as it does for a person\'s start, and the refusal is returned',
   confirms: false,
-  input: z.object({
-    dealId: z.string().min(1).describe('The deal whose folders to index'),
-  }),
+  input: indexDealInput,
   run: async (store: Store, input): Promise<Result<{ started: true }>> => {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;

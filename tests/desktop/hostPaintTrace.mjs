@@ -32,20 +32,68 @@ export async function startTrace(page) {
   };
 }
 
+// #1739: Observe renderer stalls without scheduling frames in the measurement loop.
+export async function startMeasurementTrace(page) {
+  const observer = await page.evaluateHandle(() => {
+    const observer = new PerformanceObserver((list) => {
+      for (const { duration, startTime } of list.getEntries()) {
+        performance.mark(`view:long:${duration}`, { startTime });
+      }
+    });
+    observer.observe({ type: 'longtask' });
+    return observer;
+  });
+  const disconnect = async () => {
+    try {
+      await observer.evaluate((observer) => observer.disconnect());
+    } finally {
+      await observer.dispose();
+    }
+  };
+  let finish;
+  try {
+    finish = await startTrace(page);
+  } catch (error) {
+    await disconnect();
+    throw error;
+  }
+  return async () => {
+    try {
+      return await finish();
+    } finally {
+      await disconnect();
+    }
+  };
+}
+
+const longTaskPrefix = 'view:long:';
+
+function displayInterval(event, renderer) {
+  if (event.pid !== renderer || event.name !== 'ExternalBeginFrameSource::OnBeginFrame') return 0;
+  return traceMilliseconds(event.args?.begin_frame_args?.interval_delta_us ?? 0);
+}
+
 export function parseTrace(events) {
   const marks = {};
   const screenshots = [];
-  const renderer = events.find(({ name }) => name.startsWith('view:'))?.pid;
+  const stalls = [];
+  const renderer = events.find(({ name }) => name.startsWith('view:') && !name.startsWith(longTaskPrefix))?.pid;
   const intervals = [];
   for (const event of events) {
     const at = traceMilliseconds(event.ts);
     if (event.name === 'Screenshot' && event.args?.snapshot) screenshots.push({ at, data: event.args.snapshot });
-    if (event.pid === renderer && event.name === 'ExternalBeginFrameSource::OnBeginFrame') {
-      const interval = event.args?.begin_frame_args?.interval_delta_us;
-      if (interval > 0) intervals.push(traceMilliseconds(interval));
+    const interval = displayInterval(event, renderer);
+    if (interval > 0) intervals.push(interval);
+    if (event.name.startsWith(longTaskPrefix)) {
+      // #1739: Preserve stall marks when the other timing marks needed to identify the renderer are missing.
+      if (renderer === undefined || event.pid === renderer) {
+        stalls.push({ at, ms: Number(event.name.slice(longTaskPrefix.length)) });
+      }
+      continue;
     }
     if (event.name.startsWith('view:')) marks[event.name] ??= at;
   }
   screenshots.sort((first, second) => first.at - second.at);
-  return { marks, screenshots, intervals };
+  stalls.sort((first, second) => first.at - second.at);
+  return { marks, screenshots, intervals, stalls };
 }

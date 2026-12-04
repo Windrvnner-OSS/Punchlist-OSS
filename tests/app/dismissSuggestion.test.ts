@@ -20,6 +20,7 @@ import { deferred } from '../fixtures/deferred';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { deal, make } from './importKit';
+import { runNoticeAction } from './runNoticeAction';
 
 const at = '2026-11-01T00:00:00Z';
 const otherDeal = 'd_01HZZZZZZZZZZZZZZZZ0000099';
@@ -154,8 +155,7 @@ it('retries the exact refused dismissal after reloading the conversation', async
   const retry = store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'))?.action;
   expect(retry?.label).toBe('Retry');
   refusal.mockRestore();
-  retry!.run!();
-  await store.quiesce();
+  val(await runNoticeAction(store, retry));
   expect(val(await port.loadSuggested())[key]).toEqual([{ ...entry, putAway: true }]);
 });
 
@@ -232,7 +232,7 @@ it('retains all 2,500 catalog dismissals across a segmented log reload', async (
     n: index + 1, text, response: '', askedBy: '', received: '', workstream: '', priority: '' as const,
     respondedBy: '', responded: '', status: '' as const,
   }));
-  val(await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }));
+  val(await store.dispatch(ImportQuestions, { dealId, rows }));
   const questions = dealQuestions(store.get(), dealId);
   expect(questions.length).toBeGreaterThan(2000);
   const entries = Array.from({ length: 2500 }, (_, index): SuggestedEntry => ({

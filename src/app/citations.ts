@@ -168,9 +168,11 @@ export const shownDrafts = (drafts: DraftRef[] | undefined) => (drafts && drafts
 /** The first draft entry for the open document. */
 export const currentDraft = (drafts: DraftRef[], docId: string) => drafts.find((draft) => draft.docId === docId);
 
-/** The newest draft, when this document is an earlier one. */
-export const newerThan = (drafts: DraftRef[], docId: string) =>
-  drafts.length > 1 && drafts[0].docId !== docId && currentDraft(drafts, docId) ? drafts[0] : null;
+/** The chosen current draft when a different family member is open (#1802). */
+export function newerThan(drafts: DraftRef[], docId: string): DraftRef | null {
+  if (!currentDraft(drafts, docId)) return null;
+  return drafts.find((draft) => draft.docId !== docId && draft.current && !draft.gone) ?? null;
+}
 
 /** Whether the document is among the finding's sources: the same document, not merely the same name. */
 export const inSources = (finding: Pick<Finding, 'sources'>, docId: string) =>

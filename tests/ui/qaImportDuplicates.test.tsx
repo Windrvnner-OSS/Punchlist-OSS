@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// An "Append as New" import lists a row that repeats a question, leaves it out, and adds it when told (#1676).
+// The Q&A window uses the same matching behavior as other import callers.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -44,17 +44,17 @@ afterEach(() => {
   }
 });
 
-/** The import dialog on a deal of 2,000 questions, with the file above kept as an Append as New. */
+/** The import dialog on a deal of 2,000 questions, with the file above ready to import. */
 async function dialog() {
   const app = recoveryApp();
   const dealId = await recoveryDeal(app);
   await keptImportsReady;
   const rows = Array.from({ length: EXISTING }, (_, i) => rowFor(i + 1));
-  expect((await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows })).ok).toBe(true);
+  expect((await app.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
   const read = await readImportBytes(app.store, 'Q&A.csv', Uint8Array.from(new TextEncoder().encode(csv())));
   if (!read.ok) throw new Error(read.error.message);
   const choices = {
-    mapping: read.value.mapping, path: null, mode: 'append', answered: false, makeLog: false, touched: true,
+    mapping: read.value.mapping, path: null, answered: false, makeLog: false, touched: true,
   };
   keepImport(importKey.qa(dealId), { table: read.value, choices });
   const screen = document.createElement('div');
@@ -67,27 +67,21 @@ async function dialog() {
   return { app, dealId, screen, get: <T extends Element>(id: string) => screen.querySelector<T>(id)! };
 }
 
-describe('an Append as New import of a file whose first rows are questions the deal already has', () => {
-  it('lists those rows, counts only the new ones, and says how many it leaves out', async () => {
+describe('an import of rows the deal already has', () => {
+  it('shows the counts without the removed import choices or duplicate row', async () => {
     const { get, screen } = await dialog();
-    expect(screen.querySelectorAll('#im-duplicates tbody tr')).toHaveLength(REPEATED);
-    expect(get('#im-duplicates').textContent).toContain('Q1: Question 1:');
-    expect(get('#im-line').textContent).toContain(`${NEW} new`);
-    expect(get('#im-line').textContent).toContain(`${REPEATED} rows already there left out`);
-  });
-
-  it('adds a row the person adds anyway, and only that one', async () => {
-    const { app, dealId, get, screen } = await dialog();
-    await act(() => get<HTMLButtonElement>('#im-duplicates [data-accept]').click());
-    expect(screen.querySelectorAll('#im-duplicates tbody tr')).toHaveLength(REPEATED - 1);
-    expect(get('#im-line').textContent).toContain(`${NEW + 1} new`);
-    await clickAndWaitForImportIdle(screen, '#im-go');
-    expect(dealQuestions(app.store.get(), dealId)).toHaveLength(EXISTING + NEW + 1);
-  });
-
-  it('shows no such list in a merge, which matches those rows to their questions', async () => {
-    const { get, screen } = await dialog();
-    await act(() => get<HTMLButtonElement>('[data-immode="merge"]').click());
+    expect(screen.querySelector('[data-immode]')).toBeNull();
     expect(screen.querySelector('#im-duplicates')).toBeNull();
+    expect(get('#im-line').textContent).toContain(`${NEW} new · 0 existing will change`);
+  });
+
+  it('keeps the matched questions and adds only new rows', async () => {
+    const { app, dealId, screen } = await dialog();
+    const before = dealQuestions(app.store.get(), dealId);
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    const after = dealQuestions(app.store.get(), dealId);
+    expect(after).toHaveLength(EXISTING + NEW);
+    expect(after.slice(0, EXISTING)).toEqual(before);
+    expect(after.at(-1)).toMatchObject({ n: EXISTING + NEW, text: textOf(EXISTING + NEW) });
   });
 });

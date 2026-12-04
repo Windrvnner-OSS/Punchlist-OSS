@@ -18,6 +18,7 @@ import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { gate } from '../fixtures/gate';
 import { deal, make } from './importKit';
+import { runNoticeAction } from './runNoticeAction';
 
 type Suggest = NonNullable<AiService['suggestQuestion']>;
 /** the ids of the offered questions with these texts, as a stand-in model names them */
@@ -178,8 +179,7 @@ it('retries all exact proposals after a local refusal and a reload', async () =>
   const notice = env.store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'));
   expect(notice).toMatchObject({ sticky: true, action: { label: 'Retry' } });
   refusal.mockRestore();
-  notice!.action!.run!();
-  await env.store.quiesce();
+  val(await runNoticeAction(env.store, notice?.action));
   const expected = [INSURANCE, OPERATING].map((text, order) => ({
     answer: answer.id, question: env.byText(text).id, text, proposed: true, order,
   }));

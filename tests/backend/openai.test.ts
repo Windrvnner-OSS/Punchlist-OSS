@@ -2,6 +2,7 @@
 // The connector for OpenAI-compatible servers, on a stand-in server in memory: what it sends, what it reads
 // back, the conversations it keeps on each API, the three ways of calling tools, and how it fails. No network and no key.
 import { describe, it, expect } from 'vitest';
+import { zipOf } from './fixtures/zipOf';
 import { openAiService } from '../../src/backend/openai';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -191,10 +192,10 @@ describe('the OpenAI-compatible connector', () => {
 
   it('a spreadsheet needs the converter to go in as text; anything that is neither a PDF nor text is refused', async () => {
     const api = fakeServer(); const s = svc(api);
-    await expect(s.upload({ name: 'Model.xlsx', bytes: new Uint8Array([0x50, 0x4b, 3, 4]) })).rejects.toThrow(/no converter/);
+    await expect(s.upload({ name: 'Model.xlsx', bytes: zipOf({}) })).rejects.toThrow(/no converter/);
     await expect(s.upload({ name: 'photo.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xfe]) })).rejects.toThrow(/cannot read photo\.jpg/);
     const sheets = { sheets: async () => [{ name: 'Debt', grid: [['DSCR', '1.32']] }] } as any;
-    const id = await svc(api, { convert: sheets }).upload({ name: 'Model.xlsx', bytes: new Uint8Array([0x50, 0x4b, 3, 4]) });
+    const id = await svc(api, { convert: sheets }).upload({ name: 'Model.xlsx', bytes: zipOf({}) });
     expect(api.files.get(id)).toMatchObject({ name: 'Model.xlsx.txt', type: 'text/plain', text: 'Sheet "Debt"\nDSCR\t1.32' });   // named as the text it now is
   });
 
@@ -225,7 +226,7 @@ describe('the OpenAI-compatible connector', () => {
     const s = svc(api, { api: 'chat', convert: sheets });
     const pdf = await s.upload({ name: 'doc_1__Credit Agreement.pdf', bytes: text('%PDF-1.7 a page') });
     const note = await s.upload({ name: 'doc_2__Note.txt', bytes: text('The ratio is 1.25x.') });
-    const sheet = await s.upload({ name: 'doc_3__Model.xlsx', bytes: new Uint8Array([0x50, 0x4b, 3, 4]) });
+    const sheet = await s.upload({ name: 'doc_3__Model.xlsx', bytes: zipOf({}) });
     expect([...api.files.keys()]).toEqual([pdf]);                                    // only the PDF is in the server's store
     await s.complete({ model: 'fast', prompt: 'q', files: [pdf, note, sheet] });
     const content = api.sent[0].body.messages[0].content;

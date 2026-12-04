@@ -3,10 +3,11 @@ import type { VersionConflict } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
+import type { FamilyLink } from '../domain/familyLink';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
-import type { PageView, SyncState, FolderPlace, Seen } from '../ports';
+import type { PageView, SyncState, FolderPlace } from '../ports';
 import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
@@ -69,7 +70,8 @@ export interface Attachment {
   missing?: boolean;
 }
 /** 'failed' can be retried; 'missing' is the backend saying the file is not in the deal's folders */
-export type PageState = 'loading' | 'failed' | { kind: 'missing'; message: string } | PageView;
+export type PageState = 'loading' | { kind: 'missing'; message: string } | { kind: 'failed'; message: string }
+  | PageView;
 
 /** One version of a record in a clash. `data` is null when what was stored could not be read. */
 export interface ConflictVersion {
@@ -78,7 +80,7 @@ export interface ConflictVersion {
   here?: boolean;
   /** this version is the record deleted (it has no data) */
   deleted?: boolean;
-  data: Question | Finding | Deal | Item | ListRecord | null;
+  data: Question | Finding | Deal | Item | ListRecord | FamilyLink | null;
   /** exactly what was stored, kept so that nothing is lost when a version cannot be read */
   raw: unknown;
   /** The unparsed snapshot that accompanied a deletion (#1739). */
@@ -88,10 +90,18 @@ export interface ConflictVersion {
 }
 /** A record with versions nobody has chosen between. It belongs to that one record and to nothing else. */
 /** `dealId` is '' for the firm's list, which belongs to no deal. */
-export interface Conflict { kind: ClashKind; id: string; dealId: string; versions: ConflictVersion[] }
+export interface Conflict {
+  kind: Exclude<ClashKind, 'familyLink'>;
+  id: string;
+  dealId: string;
+  versions: ConflictVersion[];
+}
+/** Family links have a catalog resolver and no screen of their own (#1798). */
+export type FamilyLinkConflict = Omit<Conflict, 'kind'> & { kind: 'familyLink' };
+export type RecordConflict = Conflict | FamilyLinkConflict;
 
 /** Give callers the stored alternatives while the chooser uses parsed records (#1739). */
-export function storedConflict({ id, versions }: Conflict): VersionConflict {
+export function storedConflict({ id, versions }: Pick<RecordConflict, 'id' | 'versions'>): VersionConflict {
   return {
     recordId: id,
     versions: versions.map(({ data: _parsed, raw, ...metadata }) => ({
@@ -100,11 +110,15 @@ export function storedConflict({ id, versions }: Conflict): VersionConflict {
   };
 }
 
+export type ToastAction =
+  | { label: string; opId: string; intentId?: never }
+  | { label: string; intentId: string; opId?: never };
+
 /** `sticky`: it stays until the person closes it, or the next change is made; `stays`: the next change does not take it away either */
 export interface Toast {
   id: number;
   text: string;
-  action?: { label: string; opId?: string; intentId?: string; run?: () => void };
+  action?: ToastAction;
   sticky?: boolean;
   stays?: boolean;
   /** Kept on this PC across restarts until closed. */
@@ -121,7 +135,6 @@ export interface Toast {
 
 /** What kind of deal a new deal is, picked on the New deal form: its structure, sector and technology. */
 export type DealKinds = { product?: string; sector?: string; technology?: string };
-
 export interface UiState extends HostActivity {
   connectionNow?: number;
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
@@ -166,7 +179,7 @@ export interface UiState extends HostActivity {
   newDeal: null | { name: string; folders: { path: string; label: string; files: number; size: string }[]; error: string; busy: boolean; forDeal?: DealId; kinds?: DealKinds; counterparty?: string; /** a likely duplicate the form is asking about */ twin?: import('./dupes').TwinFound };
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
-  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; seen?: Seen; reading?: true };
+  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; receipt?: string; busy?: boolean };
   findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
   /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
   checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';
@@ -178,6 +191,7 @@ export interface UiState extends HostActivity {
 export interface State {
   activity: HostActivity;
   can: Capabilities;
+  dealCapabilities: { checkAll: boolean; checklist: boolean };
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
   net: { down: boolean; model?: boolean };
@@ -195,6 +209,8 @@ export interface State {
   tombstones: Record<string, Tombstone>; // by record id
   /** every loaded deal's checklist items, by id */
   items: Record<string, Item>;
+  familyLinks: Record<string, FamilyLink>;
+  familyLinkConflicts: Record<string, FamilyLinkConflict>;
   /** the firm's lists, one record each (`l_…`; domain/checklist listId), a bucket like the others */
   firmList: Record<string, ListRecord>;
   /** who has which deal in their list: every person's record on every deal, by id */
@@ -218,7 +234,7 @@ export interface State {
   pages: Record<string, PageState>;
   /** ids of the documents loaded in the user's store right now (read-only, from the backend) */
   cached: Record<string, true>;
-  /** a document's drafts, newest first (empty when it has none), by `${dealId}|${docId}`; read once, when it is first shown */
+  /** unranked drafts by `${dealId}|${docId}`, empty when there are none; read when the document is first shown */
   drafts: Record<string, import('../ports').DraftRef[]>;
   /** every place a document sits, its first place first, by `${dealId}|${docId}`; read once, when it is first shown */
   places: Record<string, import('../ports').DocPlaceRef[]>;
@@ -239,6 +255,7 @@ const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
 export const initialState = (can = capabilities()): State => ({
   activity: initialHostActivity(),
   can,
+  dealCapabilities: { checkAll: can.checkAll, checklist: can.checklist },
   boot: { stage: 'session' },
   net: { down: false },
   user: null,
@@ -251,6 +268,8 @@ export const initialState = (can = capabilities()): State => ({
   findings: {},
   tombstones: {},
   items: {},
+  familyLinks: {},
+  familyLinkConflicts: {},
   firmList: {},
   members: {},
   ops: {},

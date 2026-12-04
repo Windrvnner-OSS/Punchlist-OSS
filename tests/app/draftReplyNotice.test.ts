@@ -19,7 +19,7 @@ it('a full disk exposes an admitted Retry Now notice that stays dismissed', asyn
     ['Draft not saved: storage is full ·', 'Retry Now'],
   ]);
   expect(sticky()[0].action).toMatchObject({ intentId: expect.any(String) });
-  expect(sticky()[0].action?.run).toBeUndefined();
+  expect(sticky()[0].action).not.toHaveProperty('run');
 
   for (let round = 0; round < 3; round++) {
     for (const toast of sticky()) store.dismissToast(toast.id);

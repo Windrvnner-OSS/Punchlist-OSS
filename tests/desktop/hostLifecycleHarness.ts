@@ -3,6 +3,7 @@ import { fork } from 'node:child_process';
 import { once } from 'node:events';
 import { createServer, type Socket } from 'node:net';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, vi } from 'vitest';
 import { build, type Plugin } from 'vite';
@@ -15,6 +16,7 @@ import { ownershipEndpoint } from '../../src/host/ownership';
 import { saveSharedFolder } from '../../src/desktop/host';
 import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
+import type { connectOrStart } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
 // @ts-expect-error The builder is a standalone JavaScript script.
@@ -35,6 +37,11 @@ export function deferred<T>() {
     resolve = done;
   });
   return { promise, resolve };
+}
+
+export async function fixtureConnector(directory: string): Promise<typeof connectOrStart> {
+  const built = await import(pathToFileURL(path.join(directory, 'connect.mjs')).href);
+  return built.connectOrStart;
 }
 
 export function fixture() {
@@ -73,7 +80,10 @@ const fixtureImports = `
         const fixtureRequest = (runtime, args) => {
           const [name, input] = args;
           if (name === 'window confirmation') {
-            const touched = async () => { setupCalls++; return ok(undefined); };
+            const touched = async () => {
+              setupCalls++;
+              return ok(undefined);
+            };
             runtime.store.services.signin = { status: touched, signIn: touched, paste: touched };
             runtime.store.services.place = { get: touched, pick: touched, use: touched };
             fixture.window = windowSession(runtime.store, { kind: 'desktop', window: true });

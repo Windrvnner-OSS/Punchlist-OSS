@@ -2,10 +2,10 @@ import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { State } from '../../src/app/state';
 import { noticeActions } from '../../src/app/undoNotice';
-import { Operation } from '../../src/domain/model';
+import { Operation, Question } from '../../src/domain/model';
 import { resultValue, fail } from '../../src/domain/result';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { deferred, seed } from '../desktop/hostLifecycleHarness';
+import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
 test('Retry refuses an absent or unreadable operation and one owned by a live window', async () => {
   await withCatalogHost(async (host) => {
@@ -41,7 +41,7 @@ test('Retry refuses an absent or unreadable operation and one owned by a live wi
       transaction.mockRestore();
     }
   });
-});
+}, processTimeout);
 
 test.each(['session', 'actor'] as const)('Retry rechecks its %s after awaiting a base record', async (change) => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -91,14 +91,16 @@ test.each(['session', 'actor'] as const)('Retry rechecks its %s after awaiting a
       block.mockRestore();
     }
   }, async (options) => { input = await seed(options); });
-});
+}, processTimeout);
 
 test.each([true, false])('an unjournaled Undo notice checks its original revision (changed: %s)', async (changed) => {
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
     const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    const edit = resultValue(await window.dispatch({ name: 'EditQuestionField', input }));
+    const saved = resultValue(await repo.get('question', input.questionId))!;
+    const base = Question.parse(saved.envelope.data).text;
+    const edit = resultValue(await window.dispatch({ name: 'EditQuestionField', input, base }));
     if (edit.kind !== 'command') throw new Error('Expected edit');
     const refusal = vi.spyOn(repo, 'transaction').mockResolvedValueOnce(fail({
       kind: 'unreachable', message: 'Journal is locked',
@@ -130,7 +132,7 @@ test.each([true, false])('an unjournaled Undo notice checks its original revisio
       writes.mockRestore();
     }
   }, async (options) => { input = await seed(options); });
-});
+}, processTimeout);
 
 const journalRefusals = ['none', 'notice read', 'retry read'] as const;
 
@@ -184,4 +186,4 @@ test.each(journalRefusals)('Retry recovers a pending create after a lost journal
       text: input.text,
     }));
   }, async (options) => { ({ dealId } = await seed(options)); });
-});
+}, processTimeout);

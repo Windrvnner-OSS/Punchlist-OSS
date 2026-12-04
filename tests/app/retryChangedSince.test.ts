@@ -37,7 +37,8 @@ async function deal(store: Store) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
   const csv = ['No.,Question,Response', ...Array.from({ length: 2000 }, (_, k) => `${k + 1},"Question ${k + 1}: please confirm item ${k + 1}.",`)].join('\n');
   const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv');
-  expect((await store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows: prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows }, { quiet: true })).ok).toBe(true);
+  const { rows } = prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns));
+  expect((await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true })).ok).toBe(true);
   return id;
 }
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }));

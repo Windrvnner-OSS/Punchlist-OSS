@@ -17,7 +17,7 @@ async function seed(page) {
     for (let k = 0; k < 300; k++) await run('CreateFinding', { dealId: big, title: `Finding ${k + 1}: the operating assumption in schedule ${k + 1} differs`, workstream: 'Technical' });
     for (let k = 0; k < 3; k++) await run('CreateFinding', { dealId: small, title: `Finding ${k + 1}`, workstream: 'Technical' });
     const rows = Array.from({ length: 2000 }, (_, k) => ({ line: k + 2, n: k + 1, text: `Question ${k + 1}: what is the position on item ${k + 1}?`, response: '', askedBy: 'Lender A', received: '', workstream: '', priority: 'High', respondedBy: '', responded: '', status: '' }));
-    await run('ImportQuestions', { dealId: big, mode: 'append', rows }); store.ui({ toasts: [] });
+    await run('ImportQuestions', { dealId: big, rows }); store.ui({ toasts: [] });
     // findings in the list's order (dealFindings: newest first), questions by number
     const s = store.get(); const fs = (d) => Object.values(s.findings).filter((f) => f.dealId === d).sort((a, b) => b.raisedAt.localeCompare(a.raisedAt) || a.id.localeCompare(b.id)).map((f) => f.id); const qs = Object.values(s.questions).filter((q) => q.dealId === big).sort((a, b) => a.n - b.n).map((q) => q.id);
     return { big, small, bigF: fs(big), smallF: fs(small), qs };

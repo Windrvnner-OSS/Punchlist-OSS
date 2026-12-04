@@ -352,20 +352,17 @@ it('rejects extra calls in a shell composition and extra uses of known browser t
   }, { ...fixture, 'src/shell/common.tsx': common, 'src/shell/main.tsx': browser });
 });
 
-it('scans raw Store actions in the lifecycle and deal route shells', () => {
+it('scans raw Store actions in the lifecycle shell', () => {
   const raw = `import type { Store } from '../app/store';
     export function listen(store: Store) {
       window.addEventListener('focus', () => store.retryOp('raw'));
     }`;
   const runtime = 'src/shell/windowRuntime.ts';
-  const route = 'src/shell/dealRoute.ts';
   withFixture((hits) => {
-    for (const file of [runtime, route]) {
-      expect(hits).toContainEqual(expect.objectContaining({
-        file, line: 3, chain: 'src/app/store.ts#Store.retryOp',
-      }));
-    }
-  }, { ...fixture, [runtime]: raw, [route]: raw });
+    expect(hits).toContainEqual(expect.objectContaining({
+      file: runtime, line: 3, chain: 'src/app/store.ts#Store.retryOp',
+    }));
+  }, { ...fixture, [runtime]: raw });
 });
 
 it('rejects a duplicate cleanup registration even when it copies the exact shell call', () => {
@@ -396,4 +393,25 @@ it('rejects other calls to the desktop startup workers', () => {
         chain: expect.stringContaining('startInstall') }),
     ]));
   }, { ...fixture, 'src/shell/desktop.tsx': desktop });
+});
+
+it('numbers the hits of one chain in a file by position, whatever the text of their lines', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'punchlist-operation-numbers-'));
+  const sources = {
+    'src/app/store.ts': 'export class Store { retryOp(id: string) { void id; } }',
+    'src/ui/screen.ts': `import type { Store } from '../app/store';
+      export function first(store: Store) { store.retryOp('a'); }
+      export function second(store: Store) { store.retryOp('a very different line'); }`,
+  };
+  try {
+    for (const [file, source] of Object.entries(sources)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), source);
+    }
+    const hits = scanOperationSymbols(root, Object.keys(sources));
+    expect(hits.filter(({ chain }) => chain.includes('Store.retryOp')).map(({ occurrence }) => occurrence))
+      .toEqual([1, 2]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

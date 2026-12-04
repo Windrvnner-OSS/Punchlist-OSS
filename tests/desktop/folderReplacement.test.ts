@@ -63,7 +63,10 @@ it('waits for an admitted native call on the original backend before it publishe
   let finish!: () => void;
   const nativeCall = new Promise<void>((resolve) => { finish = resolve; });
   keeper.track(nativeCall);
-  const switching = keeper.use(replacement).then((result) => { entered(result); return result; });
+  const switching = keeper.use(replacement).then((result) => {
+    entered(result);
+    return result;
+  });
   try {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(entered).not.toHaveBeenCalled();

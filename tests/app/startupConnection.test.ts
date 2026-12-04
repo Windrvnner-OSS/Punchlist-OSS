@@ -61,6 +61,29 @@ describe('desktop startup', () => {
     stop();
   });
 
+  it('advances once when a key is accepted during handoff from an established account', async () => {
+    const signin = signInPort();
+    const advance = vi.fn();
+    const startup = startupConnection({ signin }, true, advance);
+    if (startup.stage !== 'signin') throw new Error('Expected Sign In');
+    const stop = startup.form.start();
+    await vi.advanceTimersByTimeAsync(0);
+    let accept!: (result: Result<void>) => void;
+    signin.paste.mockReturnValueOnce(new Promise((resolve) => { accept = resolve; }));
+    startup.form.setKey('stand-in key');
+    const pending = startup.form.useKey();
+    signin.status.mockResolvedValue(ok({ ...signedOut, firstSetup: false }));
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(advance).toHaveBeenCalledOnce();
+
+    signin.status.mockResolvedValue(ok(signedIn));
+    accept(ok(undefined));
+    await pending;
+    await vi.advanceTimersByTimeAsync(0);
+    expect(advance).toHaveBeenCalledExactlyOnceWith({ stage: 'ready' });
+    stop();
+  });
+
   it('opens Connect without a repository when optional sign-in is absent', async () => {
     expect((await startupConnection({ place: folderPort() }, false, vi.fn())).stage).toBe('connect');
     expect((await startupConnection({}, true, vi.fn())).stage).toBe('ready');

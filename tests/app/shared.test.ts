@@ -1,6 +1,6 @@
 // Shared work between PCs: a clash stays on the one record it belongs to, a person chooses, and nothing is lost.
+import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect } from 'vitest';
-import { gate } from '../fixtures/gate';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -129,11 +129,20 @@ describe('a clash belongs to one record', () => {
     const m = make(); const d = await deal(m, 'Proseware');
     const a = await question(m, d, 'First'); const b = await question(m, d, 'Second'); await question(m, d, 'Third');
     await peer(m, b, { text: 'Second, reworded at home' });
-    const fine = await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n1,First,Answered in the file\n2,Second,\n4,A fourth,\n') });
+    const fine = await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+      '#,Question,Response\n'
+      + '1,First,Answered in the file\n'
+      + '2,Second,\n'
+      + '4,A fourth,\n',
+    ) });
     expect(fine.ok).toBe(true);
     expect(m.store.get().questions[a].response).toBe('Answered in the file');
     expect(dealQuestions(m.store.get(), d)).toHaveLength(4);
-    const stopped = await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n2,Second,Overwritten by the file\n3,Third,Also answered\n') });
+    const stopped = await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+      '#,Question,Response\n'
+      + '2,Second,Overwritten by the file\n'
+      + '3,Third,Also answered\n',
+    ) });
     expect(stopped.ok).toBe(false); expect(!stopped.ok && stopped.error.message).toBe('Q2 has two versions. Choose one first');
     expect(dealQuestions(m.store.get(), d).find((q) => q.n === 3)!.response).toBe('');     // all or nothing: the other row did not land either
   });
@@ -362,7 +371,8 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
       await new Promise((r) => setTimeout(r, 20));
       const ui = m.store.get().ui;
       expect(ui.indexWaiting[d]).toBeUndefined(); expect(ui.indexStalled).not.toContain(d); expect(ui.indexWhy[d]).toBeUndefined(); expect(m.store.get().indexing[d]).toBeUndefined();
-      const polled = polls; retry.action!.run!(); await new Promise((r) => setTimeout(r, 20));
+      const polled = polls;
+      await runNoticeAction(m.store, retry.action);
       expect(asked).toBe(1); expect(polls).toBe(polled); expect(m.store.get().ui.toasts.filter((x) => x.text === 'Couldn’t start indexing').length).toBe(1);   // nothing started and nothing more said for a deal that is not there
       expect(m.store.get().ui.toasts.some((x) => x.text === 'Project Proseware deleted' && !x.action)).toBe(true);   // the deletion is final: its notice offers nothing
     } finally { stop(); Object.assign(RETRY, was); }
@@ -451,47 +461,6 @@ describe('indexing progress is shown, not saved, until it finishes', () => {
     expect(store.get().net.down).toBe(false); expect(store.get().boot.error).toBe('Nobody is signed in.');
     answer = 'in'; await store.retryBoot(); expect(store.get().boot.stage).toBe('ready');
   });
-  it('a probe and Retry that wait on the same sign-in start the app once', async () => {
-    const real = mockSession({ latency: [0, 0] });
-    const checking = gate<void>();
-    const finish = gate<void>();
-    let loads = 0;
-    const session: Session = { load: async () => {
-      loads++;
-      if (loads === 1) return fail({ kind: 'unreachable', message: 'away' });
-      checking.resolve();
-      await finish.promise;
-      return real.load();
-    } };
-    let watches = 0; const local = Object.assign(new MemoryLocal(), { watch: (_f: (key: string) => void) => { watches++; return () => {}; } });
-    const repo = memRepo(clock.now, { ...disk(), label: 'PC A' });
-    const store = new Store({
-      repo,
-      ai: mockAi({ latency: [0, 0] }, repo),
-      docs: mockDocuments({ latency: [0, 0] }),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
-      sheets: csvCodec,
-      session,
-      local,
-      clock,
-      ids,
-    });
-    await store.boot(); expect(store.get().net.down).toBe(true);
-    const stages = [store.get().boot.stage];
-    const off = store.subscribe((state) => {
-      if (stages.at(-1) !== state.boot.stage) stages.push(state.boot.stage);
-    });
-    const probe = store.probeOnce();
-    await checking.promise;
-    const retry = store.retryBoot();
-    finish.resolve();
-    await Promise.all([probe, retry]);
-    off();
-    expect(loads).toBe(2); // The offline read and one shared recovery read.
-    expect(store.get().boot.stage).toBe('ready');
-    expect(watches).toBe(2); // The store's and the conversations' listeners, once each.
-    expect(stages).toEqual(['session', 'deals', 'journal', 'ready']);
-  });
   it('past the session step, the offline bar\'s probe goes to the folder, not the sign-in, and start-up carries on once the folder is back', async () => {
     let answer: 'signedOut' | 'in' = 'in'; let down = false;
     const real = mockSession({ latency: [0, 0] });
@@ -567,7 +536,11 @@ describe('the same number given twice', () => {
   });
   it('an import row on a number two questions hold, with wording that matches neither, is a question of its own; neither is touched', async () => {
     const m = make(); const d = await deal(m, 'Proseware'); await question(m, d, 'One'); const b = await question(m, d, 'Two'); await twin(m, b, 'Two, added at home');
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n1,One,Answered\n2,"Two, reworded",Which of them?\n') })).ok).toBe(true);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: rowsFrom(
+      '#,Question,Response\n'
+      + '1,One,Answered\n'
+      + '2,"Two, reworded",Which of them?\n',
+    ) })).ok).toBe(true);
     expect(dealQuestions(m.store.get(), d).map((q) => `${q.n}: ${q.text} | ${q.response}`)).toEqual(['1: One | Answered', '2: Two | ', '2: Two, added at home | ', '3: Two, reworded | Which of them?']);
   });
   it('the app\'s own export merges back after two questions came to share a number: each row is matched by its wording', async () => {
@@ -576,15 +549,17 @@ describe('the same number given twice', () => {
     const t = readCsv(file.value.bytes); if (!t.ok) throw new Error('csv');
     const rows = prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows; expect(rows.map((r) => r.n)).toEqual([1, 2, 2]);
     const before = JSON.stringify(m.store.get().questions);
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows })).ok).toBe(true);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows })).ok).toBe(true);
     expect(JSON.stringify(m.store.get().questions)).toBe(before);                     // nothing in the file differs
     // a response written in the file against one of them lands on that one only
     const edited = rows.map((r) => (r.text === 'Two, added at home' ? { ...r, response: 'From the file' } : r));
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: edited })).ok).toBe(true);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: edited })).ok).toBe(true);
     expect([m.store.get().questions[b].response, m.store.get().questions[c].response]).toEqual(['', 'From the file']);
-    // two rows that read as the same one of them: the second is another question under that number, as for any repeated number
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: [rows[1], { ...rows[1], response: 'Again' }] })).ok).toBe(true);
-    expect(dealQuestions(m.store.get(), d).filter((q) => q.n === 2).map((q) => q.response).sort()).toEqual(['', 'Again', 'From the file']);
+    // two rows that read as the same one of them: the second becomes a new question with the next free number
+    const repeats = [rows[1], { ...rows[1], response: 'Again' }];
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows: repeats })).ok).toBe(true);
+    expect(dealQuestions(m.store.get(), d).filter(({ n }) => n >= 2).map(({ n, response }) => [n, response]))
+      .toEqual([[2, ''], [2, 'From the file'], [3, 'Again']]);
   });
   it('findings have no code: two made at once on two PCs are simply two findings, ' +
     'with nothing to renumber', async () => {

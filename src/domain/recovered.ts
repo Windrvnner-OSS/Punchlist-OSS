@@ -9,6 +9,7 @@
  */
 import { derivedId } from './derivedId';
 import { itemId } from './checklist';
+import { familyLinkId } from './familyLink';
 import { firstMember, Folder, type RecordKind } from './model';
 
 /** the copy's id: one per deal and PC, so a PC never makes two copies of one deal and two PCs never make the same one */
@@ -23,7 +24,7 @@ export interface Had { kind: RecordKind; id: string; versions: (unknown | null)[
 export interface Copied { kind: RecordKind; id: string; data: unknown; alongside: unknown[]; deletedAlongside: boolean }
 
 /** the kinds of record a deal's copy holds: its members are not copied (the copy is in the list of the person who keeps it) */
-const COPIED: ReadonlySet<RecordKind> = new Set<RecordKind>(['question', 'finding', 'item', 'tombstone']);
+const COPIED: ReadonlySet<RecordKind> = new Set<RecordKind>(['question', 'finding', 'item', 'tombstone', 'familyLink']);
 
 /** every string in `value` that is an old id, changed to its new one: values, and keys (a Q&A log's cells sent, by question) */
 export function remap<T>(value: T, ids: ReadonlyMap<string, string>): T {
@@ -67,6 +68,11 @@ export function recoveredIds(dealId: string, copyId: string, had: Had[]): Map<st
   const ids = new Map<string, string>([[dealId, copyId]]);
   for (const h of had) {
     if (!COPIED.has(h.kind) || ids.has(h.id)) continue;
+    if (h.kind === 'familyLink') {
+      const docId = live(h).find((version) => typeof version.docId === 'string')?.docId;
+      if (typeof docId === 'string') ids.set(h.id, familyLinkId(copyId, docId));
+      continue;
+    }
     const text = live(h).map((v) => v.text).find((t): t is string => typeof t === 'string' && !!t.trim());
     // an item's id is made from its deal and wording (itemId), as on any deal; anything else from the copy and its old id
     const next = h.kind === 'item' && text ? itemId(copyId, text) : /^[a-z]+_/.test(h.id) ? derivedId(h.id.slice(0, h.id.indexOf('_')), ['recovered', copyId, h.id]) : null;

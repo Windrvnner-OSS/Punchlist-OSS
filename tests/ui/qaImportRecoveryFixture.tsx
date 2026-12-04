@@ -37,7 +37,7 @@ export async function preparedImport(app: RecoveryApp, dealId: string) {
   if (!read.ok) throw new Error(read.error.message);
   const choices = {
     mapping: { text: 0, askedBy: 1, response: 2 }, path: '/synthetic/Lender Q&A.csv',
-    mode: 'append', answered: true, makeLog: true, touched: true,
+    answered: true, makeLog: true, touched: true,
   };
   keepImport(importKey.qa(dealId), { table: read.value, choices });
   return { table: read.value, choices };

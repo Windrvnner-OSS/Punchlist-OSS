@@ -4,11 +4,13 @@ import { checkBeforeFolder } from './operationControlWindow.mjs';
 
 // The first start offers the OneDrive folder and constructs the Store after the choice is saved.
 export async function checkFirstFolder({ app, page, home, shared, shots, shown, say }) {
-  await page.waitForSelector('#connect #cf-use'); await shown(app);
+  await page.waitForSelector('#connect #cf-use');
+  await shown(app);
   const offered = await page.textContent('#cf-path');
   for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await page.waitForTimeout(600);
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await page.waitForTimeout(600);
     await page.screenshot({ path: path.join(shots, `desktop-connect-${theme}-${w}x${h}.png`) });
   }
   say('first-start-asks-for-folder', offered === shared && !fs.existsSync(shared), String(offered));

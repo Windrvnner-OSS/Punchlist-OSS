@@ -1,9 +1,11 @@
 import { z } from 'zod';
 import { SERVICE } from '../control';
 import { fail, notFound, ok, settled, type Failure, type Result } from '../domain/result';
-import type { AiSignIn, SharedPlace, SignInStatus } from '../ports';
+import type { AiSignIn, SignInStatus } from '../ports';
 import { scopedEntry, type CatalogScope } from './catalogPolicy';
-import { startupConnection, type InstallServices, type SignInActions, type StartupConnection } from './connection';
+import {
+  startupConnection, type InstallServices, type SharedFolderActions, type SignInActions, type StartupConnection,
+} from './connection';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
 import { replaceWindowFolder } from './folderReplacement';
 import type { Store } from './store';
@@ -127,7 +129,7 @@ export function connectedServices(
     startSso: () => setupResult(dispatch, 'StartSso', {}),
     paste: (key) => setupResult(dispatch, 'UseApiKey', { key }),
   };
-  const place: SharedPlace | undefined = services.place && {
+  const place: SharedFolderActions | undefined = services.place && {
     get: () => setupResult(dispatch, 'SharedFolderStatus', {}),
     pick: () => setupResult(dispatch, 'PickSharedFolder', {}),
     use: (path) => setupResult(dispatch, 'UseSharedFolder', { path }),

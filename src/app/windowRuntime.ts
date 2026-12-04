@@ -5,9 +5,8 @@ import { initializeKeptText, saveKeptDrafts } from './keptText';
 import type { Store } from './store';
 import { checkpointWindow, checkpointWindowDrafts } from './windowCheckpoint';
 import { bindWindowLifecycle, watchConnectionClock } from './windowLifecycle';
-import { retireWindowCatalog } from './windowCatalog';
+import { retireWindowCatalog, windowCatalog } from './windowCatalog';
 import { followRailPreferences } from './railPreferences';
-import { startUnattended } from './unattended';
 import type { KeptImports } from '../ports';
 
 export interface RetainedWindowReads {
@@ -26,7 +25,7 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
   const stops: (() => void)[] = [];
   let flushFields: () => boolean;
   let initialization: Promise<void> | undefined;
-  let unattended = false;
+  let unattended: Promise<void> | undefined;
   const checkpoint = () => checkpointWindowDrafts(flushFields);
   const acknowledge = () => checkpointWindow(flushFields);
   const pagehide = (persisted: boolean) => {
@@ -39,18 +38,18 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
   };
   const own = (...stop: (() => void)[]) => { stops.push(...stop); };
   bindWindowLifecycle(store, {
-    own,
     initialize: () => initialization ??= initialize(),
-    beforeBoot() {
-      if (unattended) return;
-      unattended = true;
-      stops.push(startUnattended(store));
-      if (options.openingHash !== undefined) stops.push(followRailPreferences(store, options.openingHash));
-    },
+    beforeBoot: () => unattended ??= start(),
     hidden: saveKeptDrafts,
     pagehide,
     checkpoint: acknowledge,
   });
+
+  async function start() {
+    const result = await windowCatalog(store).dispatch({ name: 'StartWindowUnattended', input: {} });
+    if (!result.ok) store.toast(result.error.message, 'warn');
+    else if (options.openingHash !== undefined) own(followRailPreferences(store, options.openingHash));
+  }
 
   async function initialize() {
     initializeKeptText(store.services.local);
@@ -61,7 +60,9 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
     if (desktop) bindFolderRuntime(store, {
       ...desktop, checkpoint: acknowledge, pendingFields: fields.pendingFieldSaves,
     });
-    stops.push(drafts.startKeepingDrafts(store), store.watchSignIn(), watchConnectionClock(store));
+    const result = await drafts.startKeepingDrafts(store);
+    if (!result.ok) store.toast(result.error.message, 'warn');
+    else own(store.watchSignIn(), watchConnectionClock(store));
   }
 
   return own;

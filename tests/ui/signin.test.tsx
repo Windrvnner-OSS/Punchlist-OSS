@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Intelligence sign-in, in Settings and on the first-setup page: only the ways the control file turns on; a pasted key signs
 // in once the service takes it, and a refused one stays in the field with the reason; Change… once signed in.
+import { windowSetupForms } from '../../src/app/windowCatalog';
 import { describe, it, expect, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -35,7 +36,7 @@ async function mount(signin: AiSignIn) {
     local: new MemoryLocal(), fs: { pickFolders: null, pathFor: null, save: async () => ok('canceled') },
     clock: systemClock, ids: ulidIds, signin,
   });
-  const form = store.settingsSignIn();
+  const { signIn: form } = windowSetupForms(store);
   if (!form) throw new Error('Expected the Settings sign-in form');
   await act(() => { render(<SignInRow form={form} />, root); });
   await settle();
