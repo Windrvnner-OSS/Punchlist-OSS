@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, signedOut, type Result } from '../domain/result';
 import { actionParseFailure } from './action';
@@ -26,7 +27,7 @@ export async function dispatchConversationFiles(
     return fail(notFound('This conversation is unavailable'));
   }
   const target = { dealId, findingId: scope.kind === 'finding' ? scope.findingId : undefined, conv: convKey(scope) };
-  const current = () => live() && store.get().user?.name === actor && !store.readOnly();
+  const current = () => live() && samePerson(store.get().user?.name, actor) && !store.readOnly();
   await Promise.all(startAttachments(store, target, files, current, scopeCurrent));
   return ok({ kind: 'action', data: null });
 }

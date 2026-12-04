@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import type { Operation } from '../domain/model';
 import { fail, ok, rejected, type Failure, type Result } from '../domain/result';
 import type { Command } from './command';
@@ -136,7 +137,7 @@ export class OperationRetry {
     if (needsNewConfirmation(operation.input) && !matchesApproval(operation, opts.approved)) {
       return this.runtime.refuse(retryConfirmationRefusal(), opts);
     }
-    if (this.store.get().user?.name !== actor) return operationChanged(operation.id);
+    if (!samePerson(this.store.get().user?.name, actor)) return operationChanged(operation.id);
     return this.store.commandAdmission(operation.command, opts) ?? opts.admit?.(operation) ?? authorize?.(operation);
   }
 }

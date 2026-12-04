@@ -15,6 +15,7 @@
  * person to choose between versions. Two PCs adding to the same conversation each keep their messages.
  */
 import type { Folder } from './logRepository';
+import { samePerson } from '../domain/names';
 import type { ConversationStore, KeptMessage } from '../ports';
 import { errorText, failedAs, ok, fail, type Failure, type Result } from '../domain/result';
 import { decodeSuggested, type SuggestedEntry } from '../domain/suggested';
@@ -186,13 +187,11 @@ function messageThreads(conversations: Map<string, Map<string, MessageLine>> | u
     [key, [...messages.values()].sort(order).map((line) => line.m)]));
 }
 
-type MessageLines = Map<string, Map<string, Map<string, MessageLine>>>;
+type MessageLines = Map<string, Map<string, MessageLine>>;
 type Position = { seq: number; file: number; highestOwn: number };
 type Payload = { m: KeptMessage } | Pick<SuggestionLine, 's' | 'copy'>;
 
-function takeMessage(people: MessageLines, line: MessageLine) {
-  let conversations = people.get(line.by);
-  if (!conversations) people.set(line.by, conversations = new Map());
+function takeMessage(conversations: MessageLines, line: MessageLine) {
   let messages = conversations.get(line.key);
   if (!messages) conversations.set(line.key, messages = new Map());
   const current = messages.get(line.m.id);
@@ -227,7 +226,7 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
   const seenLocal = new Map<string, number>();
   // Only the line IDs of other people's conversations are kept in memory.
   const ids = new Set<string>();
-  const byPerson: MessageLines = new Map();
+  const messages: MessageLines = new Map();
   const suggestions = suggestionLog(later);
   let heldFor: string | undefined;
   let peerChanged = false;
@@ -240,16 +239,16 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
       position.highestOwn = Math.max(position.highestOwn, line.seq);
       position.seq = Math.max(position.seq, line.seq);
     }
-    if (line.by !== heldFor) return false;
-    return 's' in line ? suggestions.take(line) : takeMessage(byPerson, line);
+    if (!samePerson(line.by, heldFor)) return false;
+    return 's' in line ? suggestions.take(line) : takeMessage(messages, line);
   }
 
   function refresh() {
     const me = o.user();
     // When another person signs in, read everything again and keep only their lines.
-    if (me !== heldFor) {
+    if (!samePerson(me, heldFor)) {
       ids.clear();
-      byPerson.clear();
+      messages.clear();
       suggestions.clear();
       seen.clear();
       seenLocal.clear();
@@ -271,7 +270,7 @@ function readLog(o: ConversationLogOptions, position: Position, watchers: Readon
     return changed;
   }
 
-  return { refresh, poll, take, byPerson, suggestions, seen, seenLocal };
+  return { refresh, poll, take, messages, suggestions, seen, seenLocal };
 }
 
 function logWriter(o: ConversationLogOptions, position: Position, log: ReturnType<typeof readLog>) {
@@ -279,12 +278,12 @@ function logWriter(o: ConversationLogOptions, position: Position, log: ReturnTyp
   const limit = o.segmentBytes ?? 1_000_000;
   const own = () => `talk-${o.installId}-${position.file}.jsonl`;
 
-  return function save(key: string, fresh: (person: string) => Payload[]) {
+  return function save(key: string, fresh: () => Payload[]) {
     const before = position.seq;
     try {
       log.refresh();
       const by = o.user();
-      const payloads = fresh(by);
+      const payloads = fresh();
       if (!payloads.length) return ok(undefined);
       const at = clock();
       const out = payloads.map((payload): Line => ({
@@ -317,20 +316,20 @@ export function conversationLog(o: ConversationLogOptions): Required<Conversatio
 
   return {
     async load() {
-      return loaded(log.refresh, () => messageThreads(log.byPerson.get(o.user())));
+      return loaded(log.refresh, () => messageThreads(log.messages));
     },
     async loadSuggested() {
-      return loaded(log.refresh, () => log.suggestions.read(o.user()));
+      return loaded(log.refresh, () => log.suggestions.read());
     },
     async save(key, messages) {
-      return save(key, (person) => freshMessages(messages, log.byPerson.get(person)?.get(key)));
+      return save(key, () => freshMessages(messages, log.messages.get(key)));
     },
     async saveSuggested(key, entry, mode) {
       const suggestion = decodeSuggested(entry);
       if (!suggestion) return fail({ kind: 'failed', message: 'The conversation suggestion could not be read.' });
       let existing: SuggestedEntry | undefined;
-      const result = save(key, (person) => {
-        const saved = mode === 'copy' ? log.suggestions.pair(person, key, suggestion) : undefined;
+      const result = save(key, () => {
+        const saved = mode === 'copy' ? log.suggestions.pair(key, suggestion) : undefined;
         if (saved && !missingCopiedFact(saved, suggestion)) {
           existing = saved;
           return [];

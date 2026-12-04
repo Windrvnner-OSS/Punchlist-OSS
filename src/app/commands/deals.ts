@@ -5,7 +5,8 @@ import { typedDeleteNameMatches } from '../dealDeleteName';
 import { Deal, DealGroup, DealId, Folder, Tombstone, memberId } from '../../domain/model';
 import { firstMember } from './members';
 import { ok, fail, notFound, rejected } from '../../domain/result';
-import { ItemId, key, leftBehind, turnedOffIn } from '../../domain/checklist';
+import { ItemId, leftBehind, turnedOffIn } from '../../domain/checklist';
+import { namesMatch } from '../../domain/names';
 import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, setOff, usableFirm } from './checklist';
 import type { State } from '../state';
@@ -433,10 +434,9 @@ function relabelDealFolder(deal: Deal, input?: DealEdit['folder']) {
     notice: label ? `Folder labeled ${label}` : 'Folder label cleared',
   });
 }
-
 // #1739: Explicit toggles and a swap both contribute to the same prospective checklist writes.
 function editChecklist(state: State, deal: Deal, next: Deal, before: DealHeader, input: DealEdit, ctx: PlanCtx) {
-  const changed = checklistLayers.some((layer) => layer in before && key(next[layer]) !== key(deal[layer]));
+  const changed = checklistLayers.some((layer) => layer in before && !namesMatch(next[layer], deal[layer]));
   const layerChanged = changed && state.dealLoad[deal.id] === 'loaded';
   const added = layerChanged ? addItems(state, deal.id, missingItems(state, next), ctx) : { upserts: [], ids: [] };
   const swap = input.swap && layerChanged ? swapItems(state, deal, next, before) : { off: [], on: [] };

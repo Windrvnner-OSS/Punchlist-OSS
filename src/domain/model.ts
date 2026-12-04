@@ -9,6 +9,7 @@
  */
 import { z } from 'zod';
 import { control } from '../control';
+import { partyIdPart } from './names';
 
 const ISO = z.string().min(20); // full ISO 8601 timestamp
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(isRealDate, 'not a calendar date');
@@ -166,7 +167,8 @@ export const Member = Record.extend({
 }).loose();
 export type Member = z.infer<typeof Member>;
 /** the id of a person's record on a deal: the deal and the person's name, so every PC names it the same way */
-export const memberId = (dealId: string, person: string): string => `m_${dealId}_${encodeURIComponent(person.trim().toLowerCase())}`;
+export const memberId = (dealId: string, person: string): string =>
+  `m_${dealId}_${encodeURIComponent(partyIdPart(person))}`;
 /** The person's own record on a new deal, written with the deal itself (CreateDeal, and a deal's recovered copy). */
 export const firstMember = (dealId: string, person: string, at: string): Member => ({ id: memberId(dealId, person), rev: 0, createdAt: at, updatedAt: at, dealId, person, on: true });
 /**

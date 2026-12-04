@@ -1,3 +1,4 @@
+import { samePerson } from '../../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
@@ -19,7 +20,7 @@ export const DismissSuggestion = defineAction({
     const person = store.get().user?.name;
     const restored = await store.conversationsRestored();
     if (!restored.ok) return restored;
-    if (store.get().user?.name !== person) return fail(signedOut('Sign-in changed'));
+    if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed'));
     const refused = store.commandAdmission('DismissSuggestion');
     if (refused) return refused;
     const state = store.get();

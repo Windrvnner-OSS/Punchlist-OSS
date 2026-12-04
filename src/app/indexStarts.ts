@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import type { Folder } from '../domain/model';
 import { fail, notFound, type Result } from '../domain/result';
 import { windowsPath } from '../domain/sheets';
@@ -36,7 +37,7 @@ export function startCommittedIndexing(
   const actor = store.get().user?.name;
   const run = async () => {
     const state = store.get();
-    if (!live() || state.user?.name !== actor || !state.deals[dealId]) return undefined;
+    if (!live() || !samePerson(state.user?.name, actor) || !state.deals[dealId]) return undefined;
     const committed = selectFolders(liveFolders(state, state.deals[dealId]), paths);
     if (!committed) return fail(notFound('The folders changed before indexing could start'));
     runtime.generation.set(dealId, indexGeneration(store, dealId) + 1);

@@ -1,3 +1,4 @@
+import { samePerson } from '../../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
@@ -26,7 +27,7 @@ export const ReadSuggestions = defineAction({
       if (!ready.ok) return ready;
     }
     const state = store.get();
-    if (state.user?.name !== person) return fail(signedOut('Sign-in changed'));
+    if (!samePerson(state.user?.name, person)) return fail(signedOut('Sign-in changed'));
     if (!Object.hasOwn(state.threads, conversation)) return missing();
     return ok(suggestedCards(state, conversation).kept);
   },

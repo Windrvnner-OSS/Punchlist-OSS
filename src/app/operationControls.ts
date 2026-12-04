@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { OpId, Operation } from '../domain/model';
 import { fail, notFound, ok, rejected, settled, type Result } from '../domain/result';
@@ -109,7 +110,7 @@ export async function previewDiscard(store: Store, opId: string, confirmations: 
   if (!read.ok) return read;
   const refused = store.commandAdmission(DiscardOperation.name);
   if (refused) return refused;
-  if (store.get().user?.name !== actor) return operationChanged(opId);
+  if (!samePerson(store.get().user?.name, actor)) return operationChanged(opId);
   const { operation, revision } = read.value;
   const label = commandLabel(operation.command, operation.input);
   const affected = [{ kind: 'op' as const, id: opId, label, rev: revision }];
@@ -181,7 +182,7 @@ function queuedUndo(
       const refused = store.commandAdmission(Undo.name);
       if (refused) return refused;
       if (!current.ok) return current;
-      if (store.get().user?.name !== actor
+      if (!samePerson(store.get().user?.name, actor)
         || undoTargets(store, current.value.operation).some((id) => !targets.has(id))) {
         return operationChanged(input.opId);
       }
@@ -201,7 +202,7 @@ export async function discardApproved(
     const read = await store.discardCandidate(opId, revision);
     const refused = store.commandAdmission(DiscardOperation.name);
     if (refused) return refused;
-    if (store.get().user?.name !== actor) return operationChanged(opId);
+    if (!samePerson(store.get().user?.name, actor)) return operationChanged(opId);
     if (!read.ok) return read;
     return await drop(opId, revision, read.value.operation) ?? ok(undefined);
   });
