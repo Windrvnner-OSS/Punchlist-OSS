@@ -69,6 +69,7 @@ test.each([
       input = await seed(options);
     });
   },
+  processTimeout,
 );
 
 test.each([false, true])('conflict selection rejects a new head (window: %s)', async (window) => {
@@ -180,6 +181,7 @@ test.each(['retained note edit', 'unrelated question delete'] as const)(
       seeded = await seedCatalogPortfolio(options);
     });
   },
+  processTimeout,
 );
 
 test.each(['parent', 'unrelated'] as const)('queued approval after a %s deal edit', async (scope) => {
@@ -234,7 +236,7 @@ test.each(['parent', 'unrelated'] as const)('queued approval after a %s deal edi
   }, async (home) => {
     seeded = await seed(home);
   });
-});
+}, processTimeout);
 
 
 test('list removal refuses a question linked during the write', async () => {
@@ -268,7 +270,7 @@ test('list removal refuses a question linked during the write', async () => {
   }, async (options) => {
     seeded = await seed(options);
   });
-});
+}, processTimeout);
 
 test('guarded approval refuses a different signed-in person before the write', async () => {
   let seeded!: Awaited<ReturnType<typeof seed>>;
@@ -302,7 +304,7 @@ test('guarded approval refuses a different signed-in person before the write', a
   }, async (options) => {
     seeded = await seed(options);
   });
-});
+}, processTimeout);
 
 test('queued approval refuses a changed write set after an unrelated edit', async () => {
   let seeded!: Awaited<ReturnType<typeof seed>>;
@@ -360,4 +362,4 @@ test('queued approval refuses a changed write set after an unrelated edit', asyn
   }, async (options) => {
     seeded = await seed(options);
   });
-});
+}, processTimeout);

@@ -4,6 +4,7 @@
  * they are: no fast-model pick, and a blackline's clean draft beside it, within the 8 (#1102).
  */
 import { describe, it, expect } from 'vitest';
+import { resultValue } from '../../src/domain/result';
 import { nodeAi } from '../../src/backend/ai';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
@@ -70,6 +71,16 @@ const RANKED = ['01', '02', '03', '04', '05', '05 (blackline)', '06', '07', '08'
   ...Array.from({ length: 15 }, (_v, i) => two(i + 16))].map((x) => `Turbine warranty ${x}.pdf`);
 
 describe('searching documents from the chat, a page at a time', () => {
+  it('exposes the keyword ranking before chat batching', async () => {
+    const s = setup(docs(), docs(2));
+    const ranked = resultValue(await s.ai.rankDocuments!('d1', 'turbine warranty'));
+    expect(ranked.map(({ name }) => name)).toEqual([
+      ...RANKED.slice(0, 4), 'Turbine warranty 05 (blackline).pdf', 'Turbine warranty 05.pdf', ...RANKED.slice(6),
+    ]);
+    expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);
+    expect(s.reads.map(names)).toEqual([RANKED.slice(0, 8), RANKED.slice(8, 16)]);
+  }, 60_000);
+
   it('reads the first and second 8 of the ranking, with no pick, and says how many pages there are', async () => {
     const s = setup(docs(), docs(2));
     expect((await s.ai.answer(ask('Hello'))).ok).toBe(true);

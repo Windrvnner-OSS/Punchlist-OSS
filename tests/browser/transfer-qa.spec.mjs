@@ -285,15 +285,10 @@ try {
         step2.changes.some((c) => c[1] === 'Response' && c[3] === 'Updated response'),
       JSON.stringify(step2.changes),
     );
-    await page.click('[data-immode="append"]');
-    // the file's first row repeats a question, so an Append leaves it out and lists it (#1676)
-    const appendLine = await page.textContent('#im-line');
-    const appendCounts = /Import 3 questions · 2 new · 1 row already there left out · 1 date/.test(
-      appendLine,
+    say(
+      'import-uses-one-matching-rule',
+      !(await page.$('[data-immode]')) && !(await page.$('#im-duplicates')) && !!(await page.$('#im-changes')),
     );
-    const noChanges = !(await page.$('#im-changes'));
-    say('import-append-counts', appendCounts && noChanges && !!(await page.$('#im-duplicates')), appendLine);
-    await page.click('[data-immode="merge"]');
     await page.selectOption('.immap select[data-immap="text"]', '');
     say(
       'import-needs-question-column',
@@ -321,7 +316,7 @@ try {
       after[2].response === 'Has a response' &&
       after[2].status === 'open' &&
       after[2].received === '' &&
-      after[3].n === 7 &&
+      after[3].n === 4 &&
       after[3].status === 'closed';
     say(
       'import-applied',

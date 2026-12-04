@@ -143,3 +143,24 @@ it('tracks separately the raw notice registrations made by the same worker', () 
     expect(paths.some(({ chain }) => chain.endsWith('Toast.action.run'))).toBe(false);
   });
 });
+
+it('numbers the hits of one chain in a file by position, whatever the text of their lines', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'punchlist-operation-numbers-'));
+  const sources = {
+    'src/app/store.ts': 'export class Store { retryOp(id: string) { void id; } }',
+    'src/ui/screen.ts': `import type { Store } from '../app/store';
+      export function first(store: Store) { store.retryOp('a'); }
+      export function second(store: Store) { store.retryOp('a very different line'); }`,
+  };
+  try {
+    for (const [file, source] of Object.entries(sources)) {
+      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      writeFileSync(path.join(root, file), source);
+    }
+    const hits = scanOperationSymbols(root, Object.keys(sources));
+    expect(hits.filter(({ chain }) => chain.includes('Store.retryOp')).map(({ occurrence }) => occurrence))
+      .toEqual([1, 2]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});

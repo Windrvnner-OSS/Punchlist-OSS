@@ -27,7 +27,8 @@ describe('deletes across PCs at deal scale, realistic list', () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe', -4000);
     await A.store.boot(); await A.store.dispatch(CreateDeal, { name: 'Proseware Solar', folders: [] }); const dealId = Object.keys(A.store.get().deals)[0]; await A.store.loadDeal(dealId, { gaps: false });
     const { items } = dealList();
-    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: items.map((t, i) => row(i + 1, t, i % 4 ? '' : reply(i, 'A'))) }));
+    const rows = items.map((text, index) => row(index + 1, text, index % 4 ? '' : reply(index, 'A')));
+    okd(await A.store.dispatch(ImportQuestions, { dealId, rows }));
     carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await settle();
     const qs = dealQuestions(A.store.get(), dealId); expect(qs.length).toBe(2400);
     // spread over the list, not one block

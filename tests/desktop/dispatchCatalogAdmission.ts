@@ -91,7 +91,7 @@ test('catalog signed-out actions refuse before loads and writes', async () => {
   await withCatalogHost((host) => noCatalogEffects(host, async (store) => {
     const readOnly = vi.spyOn(store, 'readOnly').mockReturnValue('Sign in to make changes');
     try {
-      const input = { dealId, mode: 'merge', rows: [qaRow] };
+      const input = { dealId, rows: [qaRow] };
       expect(await dispatchCatalog(store, { name: 'ApplyQaImport', input }, desktop)).toMatchObject(signedOut);
       for (const name of [
         'ApplyIssuesList', 'ApplyChecklistImport', 'ApplyUnresolved', 'CheckEverything', 'DraftAll', 'IndexDeal',

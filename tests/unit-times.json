@@ -22,6 +22,7 @@
     "tests/app/updateMeanwhile.test.ts": 24370,
     "tests/backend/ai.test.ts": 8545,
     "tests/backend/changeLog.test.ts": 5507,
+    "tests/backend/check-agent-scale.test.ts": 84861,
     "tests/backend/check-away.test.ts": 21446,
     "tests/backend/checklistImportAi.test.ts": 11971,
     "tests/backend/csvFile.test.ts": 6710,

@@ -417,13 +417,13 @@ describe('Retry of interrupted work from Home', () => {
       ? failRecoveryWrite(app, (tx) => operationWrite(tx, 'ImportQuestions', 'succeeded'), 'Question write failed')
       : undefined;
     await app.store.dispatch(ImportQuestions, {
-      dealId, mode: 'append', rows: rows('Original import'),
+      dealId, rows: rows('Original import'),
     }, { idempotencyKey: key, quiet: true });
     restore?.();
     const imported = Object.values(app.store.get().ops).find((op) => op.idempotencyKey === key);
     if (!imported) throw new Error('The import did not reach the journal');
     if (state === 'discarded') await expectReleasedImport(app.store, key, { abandon: true });
-    await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: rows('Later import') });
+    await app.store.dispatch(ImportQuestions, { dealId, rows: rows('Later import') });
     for (let number = 0; number < 260; number++) {
       await app.store.dispatch(CreateQuestion, { dealId, text: `Later question ${number}` }, { quiet: true });
     }

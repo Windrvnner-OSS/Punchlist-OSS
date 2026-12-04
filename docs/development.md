@@ -60,6 +60,13 @@ Store with stand-in ports. Run the test in Node without a window.
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism
 ```
 
+The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,000 labelled questions over a seeded room
+of 1,000 documents and 12,000 pages through `AiService.rankDocuments`, and prints, for each class of question, how
+often the right document is first, within the first page of results (`limits.docsPerCall`) and found at all. It runs
+seed 1 by default and takes about 90 seconds a seed. `PUNCHLIST_RELEVANCE_SEEDS=1,2,3` runs more seeds, and
+`PUNCHLIST_RELEVANCE_ARMS=b` also runs a stand-in query-variant writer that knows each answer (no model is called), so
+its tables are bounds, a best case and a worst case, not a model's result. It takes several minutes.
+
 The static checks scan tracked files for secrets and attribution.
 They also scan the text each branch commit adds, and its commit message, so a secret or attribution added and then
 removed in the same branch still fails.
@@ -85,9 +92,13 @@ composition into app workers. It reports the file, location and resolved symbol 
 The check follows approved display methods and class constructors to detect operations reached through them.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
-It rejects unmatched paths and stale entries, and the merge base caps each group's paths. The focused window
-catalog suites in `tests/app` cover record requests, deal operations, document reads, startup, and toast intents.
-The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
+A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
+editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
+It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
+and the merge base caps each group's paths. A group deleted by its own migration may hand its paths to a later
+group, up to the number it held.
+The focused window catalog suites in `tests/app` cover record requests, deal operations, document reads, startup,
+and toast intents. The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
