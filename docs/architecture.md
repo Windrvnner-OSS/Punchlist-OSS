@@ -338,8 +338,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. The newest draft in each family is read first.
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
-- **Search covers all indexed documents.** It expands abbreviations learned from document paths (`shortNames.ts`)
-  alongside the control file’s synonym library.
+- **Search covers all indexed documents.** Unless `search.builtInSynonyms` is switched off (it is on by default),
+  searches expand abbreviations from the control file's synonym library and those learned from document paths
+  (`shortNames.ts`).
 - **Descriptions are queued when documents are read.** A check or search can continue while the descriptions
   run in the background.
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when

@@ -1750,7 +1750,7 @@ describe('what a document is', () => {
     val(await s.ai.answer(ask('Who is the sponsor?'))); expect(sentNames(s.calls[1])).toEqual(['Information memorandum.pdf']);
   });
 
-  it('a description is read loosely and capped; when the service cannot be reached, nothing is kept and the next read asks again', async () => {
+  it('reads a description loosely and retries it on the next read if the service is unreachable', async () => {
     const bareTwo = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', bareTwo, { describes: true,
       describe: () => ({ summary: ' A senior credit agreement. ', keywords: ['lock-up', ' covenant ', 7, '', ...Array.from({ length: 40 }, (_, i) => `k${i}`)], type: 'Credit agreement' }) });
@@ -1758,7 +1758,7 @@ describe('what a document is', () => {
     const fa = s.recs.d1.find((r) => r.name === FA.name)!;
     expect(fa.summary).toBe(' A senior credit agreement. ');
     expect(fa.keywords!.slice(0, 3)).toEqual(['lock-up', 'covenant', 'k0']);
-    expect(fa.keywords!.length).toBe(30);
+    expect(fa.keywords).toHaveLength(42);
     expect(s.describeCalls[0].prompt).toContain('Include the other words people use for the same things');
     // the service down while describing: nothing is kept, no try is counted against the document, the answer is not held up, and the next read asks again
     let down = true;
@@ -1803,20 +1803,23 @@ describe('what a document is', () => {
     describing.atOnce = 4;
   });
 
-  it('asks for as many search terms of a document as the control file says, and keeps no more', async () => {
-    describing.keywords = 4;
-    const terms = Array.from({ length: 12 }, (_, i) => `term${i}`);
+  it('keeps all 3,000 search terms without asking for a maximum', async () => {
+    const terms = Array.from({ length: 3000 }, (_, i) => `term${i}`);
     const recs = { d1: [bare(FA, 'lender'), bare(SIDE, 'step-in')] };
     const opts = {
       describes: true as const,
       describe: () => ({ summary: 'A credit agreement.', keywords: terms }),
     };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'lender step-in', recs, opts);
-    val(await s.ai.answer(ask('Lender step-in?'))); await s.ai.described('d1');
-    expect(s.describeCalls.length).toBeGreaterThan(0);
-    for (const call of s.describeCalls) expect(call.prompt).toContain('up to 4 terms');
-    for (const rec of recs.d1) expect(rec.keywords).toEqual(terms.slice(0, 4));
-    describing.keywords = 30;
+    val(await s.ai.answer(ask('Lender step-in?')));
+    await s.ai.described('d1');
+    expect(s.describeCalls).toHaveLength(recs.d1.length);
+    for (const call of s.describeCalls) {
+      expect.soft(call.prompt).not.toMatch(/up to \d+ terms/i);
+    }
+    for (const rec of recs.d1) {
+      expect.soft(rec.keywords).toEqual(terms);
+    }
   });
 
   it(
