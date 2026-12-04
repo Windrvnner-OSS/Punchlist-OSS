@@ -6,7 +6,7 @@ import { applyFamilyLinks } from '../../src/backend/familyLinks';
 import { automaticFamilies } from '../../src/backend/families';
 import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
 import { ok, resultValue, type Result } from '../../src/domain/result';
-import { emptyDeal, make } from './dealKit';
+import { emptyDeal, make, refusal } from './dealKit';
 
 type Link = Pick<FamilyLink, 'docId' | 'mode' | 'family' | 'current'>;
 type ActionName = 'LinkDocuments' | 'UnlinkDocuments' | 'SetCurrentDraft';
@@ -189,3 +189,98 @@ it('SetCurrentDraft leaves a link in a removed folder alone when repairing compe
   expect(listed.families.find(({ mode }) => mode === 'linked')?.drafts.filter(({ current }) => current))
     .toMatchObject([{ docId: 'draft_4' }]);
 });
+
+it('refuses an unknown document, one document and an ambiguous path with a reason', async () => {
+  const { store, dealId } = await setup();
+  expect(refusal(await run(store, 'LinkDocuments', dealId, 'missing', 'draft_0'))).toMatchObject({
+    kind: 'notFound', message: 'Document not found', recordId: 'missing',
+  });
+  for (const docs of [['draft_0'], ['draft_0', 'Legal/Agreement 0 v1.docx']]) {
+    expect(refusal(await run(store, 'LinkDocuments', dealId, ...docs))).toMatchObject({
+      kind: 'rejected', message: 'Link at least two different documents',
+    });
+  }
+  expect(refusal(await run(store, 'LinkDocuments', dealId, 'Diligence/Same.pdf', 'draft_0'))).toEqual({
+    kind: 'rejected', reason: 'ambiguous',
+    message: 'More than one document matches Diligence/Same.pdf: duplicate_a, duplicate_b',
+  });
+});
+
+it('joins listed documents to the one family that holds one of them and refuses two families', async () => {
+  const { store, dealId } = await setup(
+    linked('draft_0', 'first', true), linked('draft_1', 'first'),
+    linked('draft_3', 'second'), linked('draft_4', 'second'),
+  );
+  resultValue(await run(store, 'LinkDocuments', dealId, numbered(1_810), 'draft_0'));
+  expectLink(store, dealId, linked(numbered(1_810), 'first'));
+  expectLink(store, dealId, linked('draft_0', 'first', true));
+  expect(refusal(await run(store, 'LinkDocuments', dealId, 'draft_0', 'draft_3'))).toMatchObject({
+    kind: 'rejected',
+    message: expect.stringMatching(/Agreement 0 v1\.docx.*Agreement 1 v1\.docx.*[Uu]nlink/),
+  });
+});
+
+it('LinkDocuments links only the listed members when starting from an automatic family', async () => {
+  const { store, dealId } = await setup(auto('draft_1', true));
+  resultValue(await run(store, 'LinkDocuments', dealId, 'draft_1', 'draft_0'));
+  expectLink(store, dealId, linked('draft_0', 'draft_0'));
+  expectLink(store, dealId, linked('draft_1', 'draft_0'));
+  expect(store.get().familyLinks[familyLinkId(dealId, 'draft_2')]).toBeUndefined();
+});
+
+it('LinkDocuments refuses documents from two automatic families and names both', async () => {
+  const { store, dealId } = await setup();
+  expect(refusal(await run(store, 'LinkDocuments', dealId, 'draft_0', 'draft_4'))).toMatchObject({
+    kind: 'rejected', message: expect.stringMatching(/agreement 0.*agreement 1.*Unlink/),
+  });
+});
+
+it('LinkDocuments leaves an existing family alone when its first draft is linked again', async () => {
+  const key = numbered(1_810);
+  const { store, dealId } = await setup(
+    linked(key, key), linked('draft_1', key, true), linked('draft_2', key),
+  );
+  resultValue(await run(store, 'UnlinkDocuments', dealId, key));
+  expect(refusal(await run(store, 'LinkDocuments', dealId, key, numbered(1_811)))).toMatchObject({
+    kind: 'rejected', message: expect.stringMatching(/Agreement 0 v2\.docx.*Unlink/),
+  });
+  expectLink(store, dealId, alone(key));
+  expectLink(store, dealId, linked('draft_1', key, true));
+});
+
+it('leaves a linked family with no chosen current when its current draft is unlinked', async () => {
+  const { store, dealId } = await setup(linked('draft_0', 'first', true), linked('draft_1', 'first'),
+    linked('draft_2', 'first'));
+  resultValue(await run(store, 'UnlinkDocuments', dealId, 'draft_0'));
+  expectLink(store, dealId, alone('draft_0'));
+  expectLink(store, dealId, linked('draft_1', 'first'));
+  expectLink(store, dealId, linked('draft_2', 'first'));
+});
+
+it('dissolves a linked family left with one draft', async () => {
+  const { store, dealId } = await setup(linked('draft_0', 'first'), linked('draft_1', 'first', true));
+  const result = resultValue(await run(store, 'UnlinkDocuments', dealId, 'draft_0'));
+  expectLink(store, dealId, alone('draft_0'));
+  expectLink(store, dealId, auto('draft_1'));
+  resultValue(await store.undo(result.opId));
+  expectLink(store, dealId, linked('draft_0', 'first'));
+  expectLink(store, dealId, linked('draft_1', 'first', true));
+});
+
+it.each(['UnlinkDocuments', 'SetCurrentDraft'] as const)('refuses %s on a document with no family', async (name) => {
+  const { store, dealId } = await setup();
+  expect(refusal(await run(store, name, dealId, numbered(1_810)))).toMatchObject({
+    kind: 'rejected', message: `Document ${numbered(1_810)} is not in a draft family`,
+  });
+});
+
+it.each(['LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft'] as const)(
+  'refuses %s when the backend cannot list draft families', async (name) => {
+    const made = make();
+    stores.push(made.store);
+    const dealId = await emptyDeal(made);
+    expect(refusal(await run(made.store, name, dealId, 'draft_0', 'draft_1'))).toEqual({
+      kind: 'rejected', message: 'The backend does not offer this',
+    });
+  },
+);
