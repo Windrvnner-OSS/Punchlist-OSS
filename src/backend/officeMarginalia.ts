@@ -2,7 +2,6 @@ import { attribute, completeElements, elements, openingTags, relatedPart, RELATI
 
 export type XMLText = (xml: string, textTag: string, paraTag: string, preserve?: boolean) => string;
 
-const COMMENT = new RegExp(`<${XML_PREFIX}comment\\b[^>]*>([\\s\\S]*?)</${XML_PREFIX}comment\\s*>`, 'g');
 const NOTE_BODY = new RegExp(`<${XML_PREFIX}ph\\b[^>]*\\btype\\s*=\\s*["']body["']`);
 
 export const PRESENTATION = 'ppt/presentation.xml';
@@ -16,8 +15,7 @@ export interface SpeakerNote { slide: number; text: string }
 
 /** Each entry in the Word comments part has its own text, including replies (#1780). */
 export function wordComments(xml: string, textOf: XMLText): string[] {
-  return Array.from(xml.matchAll(COMMENT),
-    (comment) => textOf(comment[1], 'w:t', 'w:p', true).replace(/\n$/, ''));
+  return completeElements(xml, 'comment').map(([, , body]) => textOf(body, 'w:t', 'w:p', true).replace(/\n$/, ''));
 }
 
 function noteTarget(xml: string): string | undefined {

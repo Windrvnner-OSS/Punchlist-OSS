@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
+import { readDirect, type DirectRead } from '../../src/backend/directRead';
+import { put, tmp } from './docsKit';
 import { deckComments, DIRECT, officeNotes, officeText } from '../../src/backend/officeText';
 import { deckWithNotes, zipOf } from './fixtures/zipOf';
 
@@ -21,6 +23,29 @@ it.each(['w', 'word'])('reads Word comments and replies with the %s prefix', (pr
     text: 'Body\n', first: 'Body\n', tracked: 0, comments: 3, notes: 0,
     extra: 'Main & first\tnext\nline\nReply\nLast',
   });
+});
+
+it('rejects a Word file with an unclosed comment and marks its text unread', () => {
+  const bytes = zipOf({
+    'word/document.xml': '<w:p><w:t>Body</w:t></w:p>',
+    'word/comments.xml': '<w:comments><w:comment w:id="1"><w:p><w:t>Unclosed</w:t></w:p>',
+  });
+  const file = put(tmp(), 'Memo.docx', bytes);
+  const read: DirectRead = { textUnread: false };
+  const handled = readDirect(undefined, 'd1', 'doc1', 'Memo.docx', file, read);
+  expect(() => officeText(bytes, 'Memo.docx')).toThrow('Word comments could not be read');
+  expect(handled).toBe(true);
+  expect(read.textUnread).toBe(true);
+  expect(read.words).toBeUndefined();
+});
+
+it('counts a self-closing Word comment separately from the comment that follows', () => {
+  const bytes = zipOf({
+    'word/document.xml': '<w:p><w:t>Body</w:t></w:p>',
+    'word/comments.xml': '<w:comments><w:comment w:id="1"/>' +
+      '<w:comment w:id="2"><w:p><w:t>Next</w:t></w:p></w:comment></w:comments>',
+  });
+  expect(officeText(bytes, 'Memo.docx')).toMatchObject({ comments: 2, extra: '\nNext' });
 });
 
 it('keeps only speaker notes with content and follows the slide relationships', () => {

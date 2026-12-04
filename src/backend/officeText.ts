@@ -92,22 +92,24 @@ export interface OfficeText {
   notes: number;
 }
 
-export class DeckAnnotationReadError extends Error {}
+export class OfficeAnnotationReadError extends Error {}
 
-function readDeckAnnotation<T>(read: () => T): T {
+function readAnnotation<T>(message: string, read: () => T): T {
   try {
     return read();
   } catch (cause) {
-    throw new DeckAnnotationReadError('PowerPoint annotations could not be read', { cause });
+    throw new OfficeAnnotationReadError(message, { cause });
   }
 }
 
 export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
-  return readDeckAnnotation(() => notesFromParts(unzip(bytes, notePart), textOf));
+  return readAnnotation('PowerPoint annotations could not be read', () =>
+    notesFromParts(unzip(bytes, notePart), textOf));
 }
 
 export function deckComments(bytes: Uint8Array): DeckComment[] {
-  return readDeckAnnotation(() => commentsFromParts(unzip(bytes, deckCommentPart), textOf));
+  return readAnnotation('PowerPoint annotations could not be read', () =>
+    commentsFromParts(unzip(bytes, deckCommentPart), textOf));
 }
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
@@ -145,7 +147,9 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
   const tracked = (xml.match(/<w:(?:ins|del|moveFrom|moveTo|rPrChange|pPrChange|tblPrChange|trPrChange|tcPrChange|sectPrChange|cellIns|cellDel)[\s>]/g) ?? []).length;
   const commentsPart = 'word/comments.xml';
   const commentsXml = requireCompleteWord ? undefined : unzip(bytes, (name) => name === commentsPart).get(commentsPart);
-  const comments = commentsXml ? wordComments(commentsXml.toString('utf8'), textOf) : [];
+  const comments = commentsXml
+    ? readAnnotation('Word comments could not be read', () => wordComments(commentsXml.toString('utf8'), textOf))
+    : [];
   return {
     text: [text, ...others].join('\n'), first: text, tracked,
     extra: comments.join('\n'), comments: comments.length, notes: 0,

@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { DeckAnnotationReadError, officeText } from './officeText';
+import { OfficeAnnotationReadError, officeText } from './officeText';
 import { UnzipTooLarge } from './zipParts';
 import { topWords } from './words';
 import { countWords, type WordIndex } from './wordIndex';
@@ -33,8 +33,8 @@ export function readDirect(
     index?.add(dealId, docId, countWords(searchable, text.first));
     return true;
   } catch (error) {
-    // The PDF fallback cannot carry PowerPoint notes or comments (#1784, #1786).
-    if (!(error instanceof UnzipTooLarge || error instanceof DeckAnnotationReadError)) return false;
+    // The PDF fallback cannot recover Office annotations (#1780, #1784, #1786).
+    if (!(error instanceof UnzipTooLarge || error instanceof OfficeAnnotationReadError)) return false;
     fileRead.words = undefined;
     fileRead.textUnread = true;
     return true;
