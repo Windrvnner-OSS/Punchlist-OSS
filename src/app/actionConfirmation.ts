@@ -14,7 +14,13 @@ export type ConfirmationPreview = {
   stage: 'approve' | 'typeDealName' | 'deleteFinal';
   affected: AffectedRecord[];
   impact?: unknown;
+  checklistSwap?: { off: number; on: number };
 };
+
+export function sameConfirmationTarget(first: ConfirmationPreview, next: ConfirmationPreview): boolean {
+  return first.stage === next.stage && sameConfirmationValue(first.affected, next.affected)
+    && sameConfirmationValue(first.impact, next.impact);
+}
 
 export const ConfirmationAnswer = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('approve') }),
@@ -82,7 +88,10 @@ export type Observation = {
   tombstoneRevisions?: ReadonlyMap<string, number>;
 };
 
+export type GuardedOptions = Pick<import('./store').ExecuteOptions, 'over' | 'quiet' | 'idempotencyKey'>;
+
 type GuardedRequest<I> = {
+  options?: GuardedOptions;
   command: Command<I, any>;
   input: I;
   observe(state: State): Result<Observation>;
@@ -215,7 +224,8 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
     validate: () => guarded.plan(store.get(), input, context),
     async run(): Promise<Result<ActionOutcome>> {
       const result = await store.dispatchParsed(guarded, input, {
-        submissionId, ...(confirms ? { noRetry: true, hostedRequest: request.hostedRequest ?? input } : {}),
+        ...request.options, submissionId,
+        ...(confirms ? { noRetry: true, hostedRequest: request.hostedRequest ?? input } : {}),
       });
       return result.ok ? ok({ kind: 'command', ...result.value }) : result;
     },

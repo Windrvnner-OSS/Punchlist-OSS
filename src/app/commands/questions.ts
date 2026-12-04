@@ -27,20 +27,22 @@ const onChecklist = (state: State, dealId: string, id: string): boolean => {
   const rows = state.checklists[dealId]; return Array.isArray(rows) && rows.some((r) => r.id === id);
 };
 
+export const createQuestionInput = z.object({
+  dealId: DealId,
+  text: z.string().default('').describe('The question as asked'),
+  workstream: z.string().default('').describe('The workstream the question belongs to'),
+  askedBy: z.string().default('').describe('Who asked it; the firm when left blank'),
+  received: YMDorBlank.default('').describe('The date it was received, as YYYY-MM-DD, or blank'),
+  linkedFinding: FindingId.optional().describe('The finding the question is about'),
+  linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
+  askOrigin: AskOrigin.optional().describe('Where the question is asked from; its links are worked out from it'),
+});
+
 export const CreateQuestion = define({
   name: 'CreateQuestion',
   description: 'Add a question to a deal\'s Q&A list, optionally linked to a finding or a checklist item',
   confirms: false,
-  input: z.object({
-    dealId: DealId,
-    text: z.string().default('').describe('The question as asked'),
-    workstream: z.string().default('').describe('The workstream the question belongs to'),
-    askedBy: z.string().default('').describe('Who asked it; the firm when left blank'),
-    received: YMDorBlank.default('').describe('The date it was received, as YYYY-MM-DD, or blank'),
-    linkedFinding: FindingId.optional().describe('The finding the question is about'),
-    linkedItem: z.string().min(1).optional().describe('The id of the checklist item the question is for'),
-    askOrigin: AskOrigin.optional().describe('Where the question is asked from; its links are worked out from it'),
-  }),
+  input: createQuestionInput,
   targets: (_s, i) => [numbering(i.dealId)],
   async prepare(store, { dealId, askOrigin }, { retained }) {
     // Retry from Home loads the deal's records, but does not read its checklist.
@@ -258,7 +260,7 @@ function responseUndo(
 export const DeleteQuestion = define({
   name: 'DeleteQuestion',
   description: 'Delete a question; it can be restored from Deleted',
-  // The window asks first: the Delete on a question (src/ui/qa.tsx)
+  // The window asks first: the Delete on a question (src/ui/questionRecordActions.tsx)
   confirms: true,
   input: z.object({ dealId: DealId, questionId: QuestionId }),
   targets: (_s, i) => [i.questionId],

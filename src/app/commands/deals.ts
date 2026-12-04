@@ -62,23 +62,25 @@ export const dealNameRoom = (typed: string) => {
   return DEAL_NAME_MAX - 8;
 };
 
+export const createDealInput = z.object({
+  name: z.string().trim().min(1, 'Give the deal a name')
+    .describe('The deal\'s name; "Project " is put in front when missing'),
+  folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
+  indexHere: IndexHere,
+  counterparty: z.string().trim().optional().describe('The other party to the deal'),
+  product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
+  sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
+  technology: z.string().trim().optional()
+    .describe('The deal\'s technology, as named in the firm\'s checklist lists'),
+});
+
 export const CreateDeal = define({
   name: 'CreateDeal',
   description: 'Create a deal with its data room folders, and add it to the person\'s deals',
   // The window asks first only when a deal of the same name or data room exists: the twin check
   // (src/ui/twin.tsx, mounted in src/ui/dialogs.tsx)
   confirms: true,
-  input: z.object({
-    name: z.string().trim().min(1, 'Give the deal a name')
-      .describe('The deal\'s name; "Project " is put in front when missing'),
-    folders: z.array(FolderInput).min(0).describe('The data room folders to add to the deal'),
-    indexHere: IndexHere,
-    counterparty: z.string().trim().optional().describe('The other party to the deal'),
-    product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
-    sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
-    technology: z.string().trim().optional()
-      .describe('The deal\'s technology, as named in the firm\'s checklist lists'),
-  }),
+  input: createDealInput,
   targets: () => [],
   plan(state, input, ctx) {
     const seen = new Set<string>();
@@ -293,7 +295,7 @@ export const GROUP_LABEL: Record<Deal['group'], string> = { live: 'Live', monito
 /** the same statuses as the list on the left names its sections, the deals under each: "Pitches". One name, in the number the place needs. */
 export const GROUP_HEADING: Record<Deal['group'], string> = { live: 'Live', monitor: 'Monitoring', pitch: 'Pitches', closed: 'Closed' };
 
-const DealEditInput = z.object({
+export const DealEditInput = z.object({
   dealId: DealId,
   name: z
     .string()

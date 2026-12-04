@@ -16,7 +16,7 @@ import { conflictLabel } from '../recordLabel';
 import { sameContent } from '../../domain/versions';
 
 const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
-const Wanted = z.object({
+export const Wanted = z.object({
   text: z.string().describe('The item\'s wording'),
   section: z.string().optional().describe('The section heading it goes under'),
   subsection: z.string().optional().describe('The subsection heading it goes under'),

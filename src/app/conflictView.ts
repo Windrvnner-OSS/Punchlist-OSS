@@ -106,3 +106,8 @@ export function keptFieldKeys(kept: Record<string, string>) {
     others: (Object.keys(kept) as ImportField[]).filter((field) => field !== 'response'),
   };
 }
+
+
+export function conflictValue(data: unknown, key: string): unknown {
+  if (data && typeof data === 'object' && key in data) return (data as Record<string, unknown>)[key];
+}
