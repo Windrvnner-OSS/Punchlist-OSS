@@ -318,13 +318,14 @@ describe('the same list imported on two PCs before they sync', () => {
   }, 60_000);
 });
 
-it('builds an ID from the party in lowercase with accents removed, whichever spelling each PC’s file has', async () => {
+it('builds an ID from the party in lowercase, accents removed, whatever spelling each PC’s file has', async () => {
   const { A, B, dealId } = await twoPCs();
   const spelled = (parties: string[]) => rows(40).map((row, index) => ({ ...row, askedBy: parties[index % 4] }));
   await run(A, ImportQuestions, { dealId, rows: spelled(['Müller Capital', 'Lender A', 'ACME', 'Zoë']) });
   await run(B, ImportQuestions, { dealId, rows: spelled(['MULLER CAPITAL', 'lender a', 'Acme', 'ZOE']) });
   await syncAll(A, B);
-  const id = (row: { n: number; text: string }, party: string) => derivedId('q', [dealId, String(row.n), party, key(row.text)]);
+  const id = (row: { n: number; text: string }, party: string) =>
+    derivedId('q', [dealId, String(row.n), party, key(row.text)]);
   const first = rows(40)[0];
   expect(qs(A, dealId)).toHaveLength(40);
   expect(qs(B, dealId)).toHaveLength(40);
