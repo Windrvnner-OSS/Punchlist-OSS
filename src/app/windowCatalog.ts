@@ -1,3 +1,5 @@
+import type { z } from 'zod';
+import type { SetFindingStatus } from './commands/findings';
 import type { ConfirmationAnswer } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import type { RetainedQaImportInput } from './qaImport';
@@ -17,6 +19,7 @@ type WindowRequest =
   | { name: 'DismissNotice'; input: { noticeId: number } }
   | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput }
   | { name: 'MakeDealMemo'; input: { dealId: string } }
+  | { name: 'SetFindingStatus'; input: z.input<typeof SetFindingStatus.input> }
   | WindowCloseSettledRequest
   | WindowExportRequest
   | WindowQaLogRequest

@@ -9,7 +9,7 @@ import type { PageView, SyncState, FolderPlace, Seen } from '../ports';
 import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
-// the one A to Z order every list a person picks from uses
+import { matchesQaLogPick } from './qaLogVersion';
 import { byName, NO_WORKSTREAM, workstreamChoices } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
@@ -337,7 +337,7 @@ export function qaVersions(s: Pick<State, 'conflicts' | 'deals'>, q: Question): 
 export function qaKept(s: Pick<State, 'deals'>, q: Question): Record<string, string> {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const kept = last?.kept?.[q.id]; if (!kept) return {};
   // a cell a person has chosen for since that update (Resolve; the question's own logPick) is settled
-  const chosen = q.logPick?.of === last!.at ? q.logPick.sent : {};
+  const chosen = q.logPick && matchesQaLogPick(last, q) ? q.logPick.sent : {};
   // compared in the app's terms, so a log that writes Open as "Outstanding" or a date as 11/20/2026 is not taken for a difference
   const read = readLogCells(q, kept);
   return Object.fromEntries(Object.entries(kept).filter(([k]) => !(k in chosen) && !holds(q, k, read[k])));
@@ -348,7 +348,7 @@ export function qaKept(s: Pick<State, 'deals'>, q: Question): Record<string, str
  */
 export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): string[] {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
-  return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
+  return f && s.prefs.qaSeen[q.id] !== last?.version ? Object.keys(f) : [];
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
 export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>

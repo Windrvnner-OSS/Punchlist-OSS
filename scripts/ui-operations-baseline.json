@@ -1164,21 +1164,6 @@
           ]
         },
         {
-          "source": "const commit = async (status: 'open' | 'closed', text: string) => { const r = await store.dispatch(SetFindingStatus, { dealId, findingId, status, note: text.trim() || undefined }, { idempotencyKey: 'fst-' + f.id }); if (r.ok) setNote(null); };",
-          "column": 87,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const commit = async (status: 'open' | 'closed', text: string) => { const r = await store.dispatch(SetFindingStatus, { dealId, findingId, status, note: text.trim() || undefined }, { idempotencyKey: 'fst-' + f.id }); if (r.ok) setNote(null); };",
-          "column": 102,
-          "chains": [
-            [1, 27, 28, 215],
-            [1, 27, 213]
-          ]
-        },
-        {
           "source": "const result = await store.dispatch(DeleteFinding, { dealId, findingId }, { idempotencyKey: 'fdel-' + f.id });",
           "column": 26,
           "chains": [
@@ -1224,15 +1209,6 @@
             [1, 36, 80],
             [1, 36, 88],
             [1, 36, 108]
-          ]
-        },
-        {
-          "source": "{note && <div class=\"fnote\" data-holds-work onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setNoteState(null); requestAnimationFrame(() => document.getElementById('f-status')?.focus()); } }}><div class=\"lbl\">{note.status === 'open' ? 'Reopen' : 'Mark closed'}</div><textarea maxLength={TEXT_MAX} id=\"fnote-text\" rows={2} placeholder=\"Note (optional)\" aria-label=\"Note\" ref={(el) => { if (el && !el.dataset.f) { el.dataset.f = '1'; el.focus(); } }} value={note.text} onInput={(e) => setNote({ ...note, text: (e.currentTarget as HTMLTextAreaElement).value })} /><div class=\"cacts\"><button type=\"button\" class=\"btn sm pri\" id=\"fnote-save\" onClick={() => void commit(note.status, note.text)}>Save</button><button type=\"button\" class=\"btn sm\" onClick={() => setNote(null)}>Cancel</button></div></div>}",
-          "column": 705,
-          "chains": [
-            [1, 175, 27, 28, 215],
-            [1, 175, 27, 213],
-            [1, 175, 88]
           ]
         },
         {
