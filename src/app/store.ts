@@ -2171,9 +2171,9 @@ export class Store {
   private async reloadSession() {
     const sess = await settleResult(() => this.services.session.load());
     if (!sess.ok || !sess.value.models.length) return;
-    const prefs = this.state.prefs;
     const sessionDefaultModel = sess.value.defaultModel;
-    const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+    const model = preferredModel(this.state.prefs, sess.value.models, sessionDefaultModel);
+    // #1739: Restored history and in-flight answers belong to the account that loaded them.
     const changedPerson = !samePerson(sess.value.user.name, this.state.user?.name);
     const conversations = changedPerson ? { threads: {}, suggested: {} } : {};
     if (changedPerson) this.conversationThreads.clearRetries();

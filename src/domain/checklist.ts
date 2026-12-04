@@ -93,7 +93,10 @@ export const ListRecord = FirmLayerList.extend({
 });
 export type ListRecord = z.infer<typeof ListRecord>;
 
-/** Hash the layer, a NUL, and the name ID part (empty for the general list). */
+/**
+ * A list ID is `l_` and the first 24 hex digits of the SHA-256 of its layer, a NUL, and its name ID part.
+ * The general list uses an empty name ID part.
+ */
 export function listId(layer: Layer, name: string): string {
   return 'l_' + sha256Hex(`${layer}\0${layer === 'broad' ? '' : partyIdPart(name)}`).slice(0, 24);
 }
@@ -101,7 +104,7 @@ export function listId(layer: Layer, name: string): string {
 /** The firm's lists, read together: what the functions below take. */
 export interface FirmList<T extends FirmLayerList = FirmLayerList> { lists: T[] }
 
-/** Order the firm's lists by layer, then by name ID part in code-unit order. */
+/** Every PC orders the firm's lists by layer, then by name ID part in code-unit order. */
 export function firmOf(records: Record<string, ListRecord> | ListRecord[]): FirmList<ListRecord> {
   const all = Array.isArray(records) ? records : Object.values(records);
   const lists = [...all].sort((a, b) => {

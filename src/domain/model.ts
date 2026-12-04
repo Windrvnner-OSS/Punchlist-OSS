@@ -177,9 +177,18 @@ export const firstMember = (dealId: string, person: string, at: string): Member 
  * Letters, digits and _ only, since it is part of file names.
  */
 export function ownFilesId(person: string): string {
-  const t = person.trim().toLowerCase(); let a = 0x811c9dc5, b = 0x01000193;    // two 32-bit FNV-1a runs with different seeds: 64 bits, so two people's ids do not meet
-  for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x01000193) ^ (b >>> 15); }
-  return `me_${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
+  const name = partyIdPart(person);
+  // Two 32-bit FNV-1a runs with different seeds give a 64-bit ID.
+  let firstHash = 0x811c9dc5;
+  let secondHash = 0x01000193;
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    firstHash = Math.imul(firstHash ^ code, 0x01000193);
+    secondHash = Math.imul(secondHash ^ code, 0x01000193) ^ (secondHash >>> 15);
+  }
+  const firstHex = (firstHash >>> 0).toString(16).padStart(8, '0');
+  const secondHex = (secondHash >>> 0).toString(16).padStart(8, '0');
+  return `me_${firstHex}${secondHex}`;
 }
 /** Is this id a person's own files (ownFilesId) rather than a deal? */
 export const isOwnFiles = (id: string | undefined): boolean => !!id && id.startsWith('me_');

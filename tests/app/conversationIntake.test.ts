@@ -224,12 +224,14 @@ it('keeps an accepted question retryable when sign-in is lost during its local s
   }
 });
 
-async function replaceSignedInPerson(store: Awaited<ReturnType<typeof start>>['store']) {
+async function replaceSignedInPerson(
+  store: Awaited<ReturnType<typeof start>>['store'], name = 'replacement.account',
+) {
   const session = store.services.session;
   const original = await session.load();
   if (!original.ok) throw new Error(original.error.message);
   vi.spyOn(session, 'load').mockResolvedValue(ok({
-    ...original.value, user: { ...original.value.user, name: 'replacement.account' },
+    ...original.value, user: { ...original.value.user, name },
   }));
   await store['reloadSession']();
 }
@@ -290,6 +292,34 @@ it('refuses a queued question submitted under the previous signed-in identity', 
     expect(save).toHaveBeenCalledOnce();
     expect(asked).not.toHaveBeenCalled();
     expect(store.get().threads[convKey(restoredScope)]).toBeUndefined();
+  } finally {
+    held.resolve();
+    await store.quiesce();
+  }
+});
+
+it('continues saved and queued questions after the signed-in name changes spelling', async () => {
+  const saving = gate<void>();
+  const held = gate<void>();
+  const save = vi.fn<ConversationStore['save']>().mockImplementationOnce(async () => {
+    saving.resolve();
+    await held.promise;
+    return ok(undefined);
+  }).mockResolvedValue(ok(undefined));
+  const { store, scope } = await start({}, { load: async () => ok({}), save });
+  try {
+    const first = submitConversation(store, { scope, text: instructions[28] });
+    await saving.promise;
+    const second = submitConversation(store, { scope, text: instructions[29] });
+    await replaceSignedInPerson(store, ' JDÓE ');
+    held.resolve();
+    expect(await first).toMatchObject({ ok: true });
+    expect(await second).toMatchObject({ ok: true });
+    await store.quiesce();
+    expect(store.get().threads[convKey(scope)]).toMatchObject([
+      { role: 'me', text: instructions[28] }, { role: 'ai', text: answer.text, state: 'done' },
+      { role: 'me', text: instructions[29] }, { role: 'ai', text: answer.text, state: 'done' },
+    ]);
   } finally {
     held.resolve();
     await store.quiesce();

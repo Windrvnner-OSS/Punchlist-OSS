@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { findList, firmOf, FirmLayerList, listId } from '../../src/domain/checklist';
-import { memberId } from '../../src/domain/model';
+import { memberId, ownFilesId } from '../../src/domain/model';
 import { namesMatch, samePerson } from '../../src/domain/names';
 
 const sectorList = (name: string) =>
@@ -78,4 +78,10 @@ it('agrees on identity for every pair of 2,100 Latin person names', () => {
     });
     expect(mismatch, `Identity disagreement for "${name}" and "${people[mismatch]}"`).toBe(-1);
   }
+});
+
+it('shares Home file IDs across spellings of the same name', () => {
+  expect(ownFilesId('Jose')).toBe(ownFilesId('José'));
+  expect(ownFilesId('Ann')).toBe(ownFilesId('ANN'));
+  expect(ownFilesId('Jose')).not.toBe(ownFilesId('Ann'));
 });
