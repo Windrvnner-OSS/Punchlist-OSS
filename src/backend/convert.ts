@@ -17,7 +17,25 @@ import { publishStagedPdf } from './stagedPdf';
 import { parseCsv, type Sheet, type SheetEdit } from '../domain/sheets';
 
 /** `id` names the converter and its setting. It is recorded with a document's page count, so that a PC with a different one does not show pages that may break elsewhere. */
-export type Converter = ((file: string, outDir: string, outName: string, info?: { tracked?: number }, /** the document's own name, when the file is kept under another (an attached file): what a file-name field in it prints */ shownAs?: string) => Promise<string>) & { id: string; /** every sheet of a spreadsheet as text, in order; `asShown` gives values as the file shows them (1,234.50) rather than plain (1234.5; dates always month first); `formulas` gives a formula cell's formula ("=LEN(B2)") in place of its value */ sheets?: (file: string, asShown?: boolean, formulas?: boolean) => Promise<Sheet[]>; /** an .xlsx made from an OpenDocument spreadsheet in one file (domain/sheets exportDocument) */ workbook?: (fods: string) => Promise<Uint8Array>; /** a Word file and a PDF made from an OpenDocument text in one file (the deal memo, domain/memoDoc) */ document?: (fodt: string) => Promise<{ docx: Uint8Array; pdf: Uint8Array }>; /** writes values into a copy of a spreadsheet, keeping everything else in it, and returns the copy's bytes (see `SheetEdit` in domain/sheets) */ edit?: (file: string, sheet: string, steps: SheetEdit[]) => Promise<Uint8Array>; /** a word-processing file's text (.docx, .doc, .odt, .rtf), one paragraph or list entry a line, numbering kept as the file shows it */ text?: (file: string) => Promise<string>; /** the tracked changes and comments in a file, for a converter that can list them */ changes?: (file: string) => Promise<{ passages: { before: string; after: string; changes: { kind: 'insert' | 'delete' | 'format' | 'comment'; by: string; at: string; text: string }[] }[]; tracked: number; complete: boolean }> };
+export type Converter = ((
+  file: string, outDir: string, outName: string, info?: ConvertInfo,
+  /** The document's own name, used to print file-name fields in attached files. */
+  shownAs?: string,
+) => Promise<string>) & {
+  id: string;
+  /** Every sheet in order. `asShown` keeps displayed values and `formulas` returns formulas in formula cells. */
+  sheets?: (file: string, asShown?: boolean, formulas?: boolean) => Promise<Sheet[]>;
+  /** An .xlsx made from the OpenDocument spreadsheet from domain/sheets. */
+  workbook?: (fods: string) => Promise<Uint8Array>;
+  /** Word and PDF versions of the OpenDocument deal memo. */
+  document?: (fodt: string) => Promise<{ docx: Uint8Array; pdf: Uint8Array }>;
+  /** A copy of the spreadsheet with only the requested cells changed. */
+  edit?: (file: string, sheet: string, steps: SheetEdit[]) => Promise<Uint8Array>;
+  /** Text of a word-processing file, paragraph by paragraph, with list numbering kept. */
+  text?: (file: string) => Promise<string>;
+  /** Tracked changes and comments from the file. */
+  changes?: (file: string) => Promise<ChangeList>;
+};
 
 
 
@@ -53,8 +71,8 @@ function looksRight(file: string): boolean {
  * the file to open, where to put the PDF (or "-" for none), where to write the list of
  * tracked changes (or "-" for none), and the document's own name, which its file-name fields are set to
  * (`NameFields`). It opens the file out of sight; writes the list if asked; writes the PDF, which shows a
- * document's tracked changes as markup (a document with none is unchanged); and reports "ok" and how many tracked
- * changes there were, in a second small file.
+ * document's tracked changes as markup (a document with none is unchanged). When converting a Word file, the second
+ * small file reports "ok" followed by the tracked change and comment counts.
  *
  * The list is one line per thing, fields separated by tabs: "N" and the number of tracked changes; "C", kind, author, time
  * and words for each change or comment; and after the changes of a paragraph, "P" with the paragraph as it was and as it is.
@@ -86,8 +104,11 @@ Sub Run
   If doc.supportsService("com.sun.star.text.TextDocument") Then
     had = doc.Redlines.Count
     If Left(list, 1) <> "-" Then ListChanges doc, sfa, list
-    If Left(out, 1) <> "-" Then NameFields doc, shown
     note = "ok " & had
+    If Left(out, 1) <> "-" Then
+      NameFields doc, shown
+      note = note & " " & CountComments(doc)
+    End If
   End If
   If Left(out, 1) <> "-" And (filter = "impress_pdf_Export" Or filter = "draw_pdf_Export") Then
     NameShapes doc.DrawPages, shown
@@ -171,6 +192,16 @@ Sub Done(note As String, userUrl As String, sfa As Object)
   t.writeString(note) : t.closeOutput()
   StarDesktop.terminate()
 End Sub
+
+Function CountComments(doc As Object) As Long
+  Dim fields As Object, field As Object, count As Long
+  fields = doc.TextFields.createEnumeration()
+  Do While fields.hasMoreElements()
+    field = fields.nextElement()
+    If field.supportsService("com.sun.star.text.TextField.Annotation") Then count = count + 1
+  Loop
+  CountComments = count
+End Function
 
 Sub ListChanges(doc As Object, sfa As Object, url As String)
   Dim t As Object, styles As Object, st As Object, i As Long
@@ -368,8 +399,11 @@ export function readChangeList(text: string): ChangeList {
 const escaped = (v: string) => v.replace(/\\/g, '\\\\').replace(/\r\n?|\n/g, '\\n').replace(/\t/g, '\\t');
 /** the edit job the macro reads: the file, the sheet, then a line per step */
 export const editJob = (url: string, sheet: string, steps: SheetEdit[]) => [url, escaped(sheet), ...steps.map((x) => x.kind === 'rows' ? `R\t${x.after}\t${x.count}` : typeof x.value === 'number' ? `N\t${x.row}\t${x.col}\t${x.value}` : `S\t${x.row}\t${x.col}\t${escaped(x.value)}`), ''].join('\n');
-/** set by a converter when it is given one: how many tracked changes the file had */
-export interface ConvertInfo { tracked?: number }
+/** Counts reported by the converter for a Word file. */
+export interface ConvertInfo {
+  tracked?: number;
+  comments?: number;
+}
 
 /**
  * A settings folder for one run of LibreOffice that no other run is using, so two runs at once (another converter, or
@@ -439,7 +473,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
   // programs open (260 characters for the whole path), so it opens a copy under a short name in its own settings folder
   async function job(
     file: string, out: string | null, list: string | null, shownAs = path.basename(file),
-  ): Promise<{ had?: number }> {
+  ): Promise<{ had?: number; comments?: number }> {
     if (!looksRight(file)) throw new Error('the file is not what its name says');
     await ready();
     const done = path.join(user, 'punchlist-done.txt'); fs.rmSync(done, { force: true });
@@ -457,7 +491,12 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
     } finally { try { fs.rmSync(copy, { force: true }); } catch { /* still held by a LibreOffice being stopped: cleared at the next run */ } }
     const note = fs.existsSync(done) ? fs.readFileSync(done, 'utf8').trim() : 'failed: nothing was reported';
     if (!note.startsWith('ok')) throw new Error(note.replace(/^failed: /, '') || 'it did not finish');
-    const [, had] = note.split(' '); return had === undefined ? {} : { had: Number(had) };
+    const [, had, count] = note.split(' ');
+    const comments = Number(count);
+    return {
+      ...(had === undefined ? {} : { had: Number(had) }),
+      ...(comments ? { comments } : {}),
+    };
   }
   const convert = (file: string, outDir: string, outName: string, info?: ConvertInfo, shownAs?: string) =>
     one(() => {
