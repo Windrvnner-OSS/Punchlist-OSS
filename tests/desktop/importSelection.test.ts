@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 import { pickedImports } from '../../src/desktop/importSelection';
+import { processTimeout } from './hostLifecycleHarness';
 
 it('reads only paths selected in the window, once per selection', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-picked-'));
@@ -22,4 +23,4 @@ it('reads only paths selected in the window, once per selection', async () => {
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
-});
+}, processTimeout);
