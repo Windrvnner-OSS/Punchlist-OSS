@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import type { Operation } from '../domain/model';
 import { fail, ok, type Failure, type Result } from '../domain/result';
 import type { Command } from './command';
@@ -38,7 +39,7 @@ function retryNotice(store: Store, runtime: NoticeRuntime, intent: RetryIntent) 
   const savedInput = structuredClone(intent.input);
   const savedRecovery = pending ? structuredClone(pending.input) : savedInput;
   return runtime.intents.create('Retry', 'intelligence', async (retry, live) => {
-    const admit = () => live() && store.get().user?.name === actor ? undefined : operationChanged(opId);
+    const admit = () => live() && samePerson(store.get().user?.name, actor) ? undefined : operationChanged(opId);
     const next = await withOperationLock(runtime.locks, opId, async () => {
       const read = await readJournalOperation(store.services.repo, opId);
       // #1739: A read refusal leaves the attempted pending write unverified.

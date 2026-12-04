@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { fail, notFound, ok, signedOut, type Failure, type Result } from '../domain/result';
 import type { Store } from './store';
 import type { ActionOutcome } from './dispatchCatalog';
@@ -83,7 +84,7 @@ export class NoticeIntents {
     const intent = this.intents.get(intentId);
     const state = this.store.get();
     const notice = state.ui.toasts.find(({ action }) => action?.intentId === intentId);
-    if (!live() || !intent || !notice || (!intent.sessionBound && intent.actor !== state.user?.name)) {
+    if (!live() || !intent || !notice || (!intent.sessionBound && !samePerson(intent.actor, state.user?.name))) {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();

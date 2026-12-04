@@ -39,8 +39,7 @@ export function likelyTwin(
 const KINDS = ['product', 'sector', 'technology'] as const;
 
 function kindMatches(first?: string, second?: string) {
-  const value = first?.trim().toLocaleLowerCase('en-US');
-  return !!value && value === second?.trim().toLocaleLowerCase('en-US');
+  return !!first?.trim() && !!second?.trim() && namesMatch(first, second);
 }
 
 export function matchingDealKinds(kinds: DealKinds, deal: DealKinds) {

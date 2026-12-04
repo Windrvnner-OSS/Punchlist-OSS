@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
 import { Tombstone, type Deal, type Question, type RecordKind } from '../domain/model';
@@ -304,8 +305,8 @@ export function previewDraftBatch(store: Store, dealId: string, confirmations: C
   return confirmations.publish('approve', affected, async () => {
     const refused = store.commandAdmission('DraftAll');
     if (refused) return refused;
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-    const held = (row: Question) => approved.get(row.id) !== row.rev || store.get().user?.name !== actor;
+    if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+    const held = (row: Question) => approved.get(row.id) !== row.rev || !samePerson(store.get().user?.name, actor);
     const result = await runDraftAll(store, dealId, held, false, worklist);
     return result.ok ? ok({ kind: 'action', data: result.value }) : result;
   });
@@ -322,7 +323,7 @@ export async function previewDealDeletion(
   if (!confirmations.live()) return fail(notFound('Confirmation is no longer available'));
   const refused = store.commandAdmission(DeleteDeal.name);
   if (refused) return refused;
-  if (store.get().deals[dealId]?.rev !== deal.rev || store.get().user?.name !== actor) {
+  if (store.get().deals[dealId]?.rev !== deal.rev || !samePerson(store.get().user?.name, actor)) {
     return fail({ kind: 'conflict', message: 'The deal changed while it was being read' });
   }
   const repo = store.services.repo;
@@ -407,7 +408,8 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
         const linked = question.linkedFinding;
         const sameFinding = !linked || state.findings[linked]?.rev === (op?.resultRevs?.[linked] ?? findingRev);
         if (!current || current.rev !== expected || current.response !== savedText
-          || !sameConfirmationValue(current.draft, question.draft) || state.user?.name !== actor || !sameFinding) {
+          || !sameConfirmationValue(current.draft, question.draft)
+          || !samePerson(state.user?.name, actor) || !sameFinding) {
           return Promise.resolve(fail(changedElsewhere('conflict')));
         }
         const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: current.response });

@@ -35,7 +35,7 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 - The records are deals, questions, findings, members, tombstones (a deleted record, kept so that it can be restored), operations (entries in the undo journal), each deal's checklist items, and the lists in the master checklist. Each record also has an append-only history. Their shapes are defined by the zod schemas in `src/domain/model.ts` and `src/domain/checklist.ts`.
 - IDs are opaque ULIDs with a prefix for the kind of record (`d_`, `q_`, `f_`, `op_`). When two PCs can each create the same record from the same source, the record takes an ID derived from that source, so both PCs create the same record:
   - A checklist item's ID (`i_`) is derived from the deal and the item's wording.
-  - Each list in the master checklist has an ID (`l_`) derived from its layer and name.
+  - Each list in the master checklist has an ID (`l_`) derived from its layer and the name rule's ID part.
   - An imported question's or issues-list finding's ID is derived by `derivedId` (`src/domain/derivedId.ts`).
 
   A derived ID is fixed when the record is created: edits and renumbering never change it. A question's number is display data only.
@@ -496,7 +496,11 @@ report is claimed while it is read, and the claim is renewed for as long as the 
 
 A deal's checklist is made up of its own item records, linked to the findings and questions that bear on them (#2). The code is in `src/domain/checklist.ts`, `src/app/commands/checklist.ts`, `src/app/checklistImport.ts`, and `src/app/state.ts`. What is not built yet is described in [linking-design.md](linking-design.md).
 
-- **The master checklist's lists** are one record per list (kind `firmList`, with an `l_` ID derived from its layer and its name's key), so two different lists brought in at the same time never clash. The content of a version is its items, in order. The name as typed, the file, and who brought the list in are bookkeeping fields. While a list is in two versions, deals get only the items that every version holds (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
+- **The master checklist's lists** are one record per list (kind `firmList`). A new list's `l_` ID is derived
+  from its layer and the name rule's ID part. An import that matches an existing list by name keeps that list's ID.
+  The content of a version is its items, in order. The name as typed, the file, and who brought the list in are
+  bookkeeping fields. While a list is in two versions, deals get only the items that every version holds
+  (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
 - **A bring-in** (bringing in a list from the master checklist) adds the new items to every deal that uses the list and is not marked Closed. "Undo all" first restores the list. If that is refused (because the list has changed since, or another PC brought in the same items), it undoes nothing else. Otherwise, it then undoes each deal's additions, leaving turned on any item that another of the deal's lists holds (`undoBringIn`).
   The checklist import retains the reviewed destination items and General wording. `BringInList` checks the destination
   revision at planning and writing, and uses a read-only General revision check for removals based on that list.

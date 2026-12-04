@@ -70,13 +70,14 @@ it('replaces retained cells with the latest readable raw cells', () => {
 });
 
 it('clears a retained sender cell when it matches the question sender again', () => {
-  const original = { ...question, askedBy: '.' };
+  const original = { ...question, askedBy: '.', importedCells: { status: 'Pending' } };
   const first = withImportedCells(original, { ...blank, askedBy: '.' });
-  expect(first.importedCells).toBeUndefined();
+  expect(first.importedCells).toEqual({ status: 'Pending' });
   const second = withImportedCells(first, { ...blank, askedBy: ' . ' });
-  expect(second.importedCells).toEqual({ askedBy: ' . ' });
+  expect(second.importedCells).toEqual({ status: 'Pending', askedBy: ' . ' });
   const third = withImportedCells(second, { ...blank, askedBy: '.' });
-  expect(third.importedCells).toBeUndefined();
+  expect(third.importedCells).toEqual({ status: 'Pending' });
+  expect(third.askedBy).toBe('.');
 });
 
 it('keeps a nameless sender cell on a question with a named sender', () => {

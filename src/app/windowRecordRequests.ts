@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { ItemFrom, ItemId } from '../domain/checklist';
 import { DealId } from '../domain/model';
@@ -298,7 +299,7 @@ function dealPreparation(store: Store, dealId: string, live: () => boolean) {
   const actor = store.get().user?.name;
   const checkCurrent = (): Result<void> => {
     if (!live()) return fail(notFound('Catalog session is no longer available'));
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+    if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
     return ok(undefined);
   };
   return async <T>(run: (check: () => Result<void>) => Result<T> | Promise<Result<T>>, load = true) => {

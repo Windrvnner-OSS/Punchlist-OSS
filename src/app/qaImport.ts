@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { DealId, type Operation } from '../domain/model';
-import { nameCanon } from '../domain/names';
+import { nameCanon, samePerson } from '../domain/names';
 import { fail, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import {
@@ -205,7 +205,7 @@ type SubmissionGuard = { key: string; actor: string | undefined; live(): boolean
 
 function retainedSubmissionRefusal(store: Store, key: string, guard?: SubmissionGuard) {
   if (!guard) return;
-  if (!guard.live() || store.get().user?.name !== guard.actor || savedSubmission(key)?.key !== guard.key) {
+  if (!guard.live() || !samePerson(store.get().user?.name, guard.actor) || savedSubmission(key)?.key !== guard.key) {
     return missingQaImport();
   }
   return store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
@@ -305,7 +305,7 @@ export async function submitRetainedQaImport(
   if (!live() || !saved || saved.key !== input.submission || !current) return missingQaImport();
   const refused = store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
   if (refused) return refused;
-  if (store.get().user?.name !== actor) return missingQaImport();
+  if (!samePerson(store.get().user?.name, actor)) return missingQaImport();
   const selected = retainedForm(current, saved, input);
   if (!selected) return missingQaImport();
   const { table, choices } = selected;

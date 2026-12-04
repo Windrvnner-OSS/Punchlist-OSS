@@ -25,7 +25,7 @@ it('ignores damaged facts, isolates people, and keeps message-only readers compa
   const shared = new Mem();
   const store = open(shared, 'reader');
   await store.save(key, [message]);
-  append(shared, 'office', 0, '2026-11-01', { s: proposal });
+  append(shared, 'office', 0, '2026-11-01', { s: proposal }, 'RÉADER');
   append(shared, 'office', 1, '2026-11-01', { s: { ...verdict, text: 'Different wording?' } });
   append(shared, 'office', 2, '2026-11-01', { s: { ...dismissal, putAway: 'broken' } });
   append(shared, 'office', 3, '2026-11-01', { s: dismissal }, 'another-person');

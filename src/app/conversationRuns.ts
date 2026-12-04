@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import type { Message } from './state';
 import type { Store } from './store';
 
@@ -26,6 +27,6 @@ export function startConversationRun(store: Store, key: string, pending: Message
 
 export function liveConversationRun(store: Store, key: string, messageId: string) {
   const run = activeRuns.get(store)?.get(runKey(key, messageId));
-  if (run?.actor !== store.get().user?.name) return;
+  if (!samePerson(run?.actor, store.get().user?.name)) return;
   if (run && store.get().threads[key]?.includes(run.pending)) return run;
 }

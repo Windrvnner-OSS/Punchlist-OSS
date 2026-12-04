@@ -544,6 +544,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
   workstream pick lists in the editors show each group once and keep the stored value (#262).
+- Firm checklist list names, the person signed in, and a deal's product, sector and technology values match using the
+  same name rule; a member's record ID and a list's record ID use its ID part (#262).
+- Deciding whether a person changed a value compares it character for character, so a change of capitals or
+  accents is saved.
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).

@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
 import { actionParseFailure } from './action';
@@ -37,7 +38,7 @@ async function confirmDraftAll(store: Store, dealId: string, live: () => boolean
   if (!showingDeal() || !store.get().ui.confirmDraftAll) return fail(rejected('Confirm Draft All first'));
   store.ui({ confirmDraftAll: false });
   const actor = store.get().user?.name;
-  const ownsBatch = () => live() && !!actor && store.get().user?.name === actor;
+  const ownsBatch = () => live() && !!actor && samePerson(store.get().user?.name, actor);
   if (!ownsBatch() || !showingDeal() || !store.get().deals[dealId]) {
     return fail(notFound('Draft All is no longer available', dealId));
   }
