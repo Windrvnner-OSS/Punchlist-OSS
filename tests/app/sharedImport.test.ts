@@ -298,12 +298,21 @@ it('builds an ID from the party in lowercase with accents removed, whichever spe
   expect([clashes(A), clashes(B)]).toEqual([0, 0]);
 });
 
-it('never gives two different parties one ID: inner spaces and a final period still count', async () => {
-  const { A, dealId } = await twoPCs();
+it('never gives two different parties one ID on two PCs (other letters, spaces, a final period)', async () => {
+  const { A, B, dealId } = await twoPCs();
   const [row] = rows(1);
-  const parties = ['Lender A', 'Lender  A', 'Lender A.', 'Lender B'];
-  await run(A, ImportQuestions, { dealId, mode: 'append', rows: parties.map((askedBy) => ({ ...row, askedBy })) });
-  expect(new Set(qs(A, dealId).map((question) => question.id)).size).toBe(parties.length);
+  const sets: [string, string][] = [
+    ['Йота Банк', 'Иота Банк'],
+    ['Lender  A', 'Lender A'],
+    ['Lender B.', 'Lender B'],
+  ];
+  for (const [first, second] of sets) {
+    await run(A, ImportQuestions, { dealId, mode: 'append', rows: [{ ...row, askedBy: first }] });
+    await run(B, ImportQuestions, { dealId, mode: 'append', rows: [{ ...row, askedBy: second }] });
+  }
+  await syncAll(A, B);
+  expect(qs(A, dealId)).toHaveLength(sets.length * 2);
+  expect([clashes(A), clashes(B)]).toEqual([0, 0]);
 });
 
 it('keeps different workstreams on the same imported ID in two versions', async () => {

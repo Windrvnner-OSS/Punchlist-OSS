@@ -3,8 +3,9 @@ import { namesMatch } from '../domain/names';
 import { groupedWorkstreams, NO_WORKSTREAM, selectedWorkstream } from '../domain/order';
 
 /**
- * The workstreams an edit control offers (#262): the firm's own and the ones records use, spellings that differ only in
- * capitals or accents once, A to Z. A blank, or a workstream named like the list's own "No workstream", is none: the control adds its own.
+ * The workstreams an edit control offers (#262): the firm's own and the ones records use, A to Z, with spellings that
+ * differ only in capitals or accents listed once. A blank, or a workstream named like the list's own "No workstream",
+ * is none: the control adds its own.
  */
 export function workstreamPickList(used: Iterable<string>): string[] {
   return groupedWorkstreams([...WORKSTREAMS, ...used]).filter((name) => name !== NO_WORKSTREAM);

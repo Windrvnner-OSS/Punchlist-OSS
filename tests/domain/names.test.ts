@@ -23,3 +23,17 @@ it('returns the same existing canonical spellings after shuffling over 2,000 nam
   expect(input.map(canonical).every((name) => input.some((value) => value.trim() === name))).toBe(true);
   expect(input.slice(-6).map(canonical)).toEqual(['Lender A', 'Lender  A', 'Acme', 'Acme.', '', '']);
 });
+
+it('builds an id part that never joins two names the rule keeps apart', () => {
+  const marks = Array.from({ length: 0x63 }, (_, index) => String.fromCharCode(0x300 + index));
+  const letters = [...'abcdefghijklmnopqrstuvwxyzαβγδεζηθικλμνξοπρστυφχψωиійў'];
+  const clash = letters.flatMap((letter) => marks.map((mark) => `${letter}${mark}`))
+    .flatMap((spelled) => letters.map((letter) => [spelled, letter]))
+    .filter(([spelled, letter]) => {
+      const joined = names.partyIdPart(spelled) === names.partyIdPart(letter);
+      return joined && !names.namesMatch(spelled, letter);
+    });
+  expect(clash).toEqual([]);
+  expect(names.partyIdPart(' Müller CAPITAL ')).toBe('muller capital');
+  expect(names.partyIdPart('Йота')).not.toBe(names.partyIdPart('Иота'));
+});

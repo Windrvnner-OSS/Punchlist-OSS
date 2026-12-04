@@ -115,8 +115,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches
   a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with IDs derived from the deal,
-  number, the party written in lowercase with accents removed, and wording, so capitals and accents never make a
-  duplicate and two parties that do not match never share an ID (#262).
+  number, the party in lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make
+  a duplicate and two parties that do not match never share an ID (#262).
 - When an "Append as New" import contains a row that is a real duplicate of an existing question (the same question text and submitter, with no fuzzy matching), the row is raised to the person instead of being added silently: it is left out and listed with the question it repeats, and added only when the person chooses **Add Anyway** (#1676). The preview and `ApplyQaImport` list those rows too; a caller adds one by passing an `accepted` entry for its line and text.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
@@ -488,7 +488,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
-  collator order. The workstream pick lists in the editors show each group once and keep the stored value (#262).
+  collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
+  workstream pick lists in the editors show each group once and keep the stored value (#262).
 - Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).

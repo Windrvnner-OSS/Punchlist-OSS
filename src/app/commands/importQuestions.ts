@@ -158,11 +158,12 @@ export const ImportQuestions = define({
     const matchOf = importMatches(state, d.id, input.mode, input.rows, input.accepted);
     const repeats = duplicateRows(state, d.id, input.mode, input.rows, input.accepted);
     if (leftOutMoved(input.leftOut, repeats, input.rows)) return fail(rejected(LEFT_OUT_CHANGED));
-    // A new question's id is made from the deal, the file's own number, the party (lowercase, accents removed) and the wording, so the same list imported
-    // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
-    // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
-    // question (k is part of the id), and an id the deal already holds, live, deleted or in two versions, passes to the next k,
-    // so a question already made, or a row added again by Append, is never a write over another record.
+    // A new question's id is made from the deal, the file's own number, the party (lowercase, accents removed) and
+    // the wording, so the same list imported on two PCs before they meet makes the same records, and the change files
+    // hold one of each. The id is fixed at creation: an edit or renumbering later never changes it. The k-th row of
+    // the file with the same four makes its own question (k is part of the id), and an id the deal already holds,
+    // live, deleted or in two versions, passes to the next k, so a question already made, or a row added again by
+    // Append, is never a write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
