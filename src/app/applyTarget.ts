@@ -174,7 +174,8 @@ export function itemDealsTouched(state: State, plan: Plan) {
 
 /** #1804: The deals whose family links this plan writes or removes, so their opened drafts are read afresh. */
 export function familyLinkDealsTouched(state: State, plan: Plan) {
-  const written = plan.upserts.flatMap((write) => write.kind === 'familyLink' ? [(write.record as FamilyLink).dealId] : []);
+  const written = plan.upserts.flatMap((write) => write.kind === 'familyLink'
+    ? [(write.record as FamilyLink).dealId] : []);
   const removed = (plan.removes ?? []).flatMap((remove) => remove.kind === 'familyLink'
     ? [state.familyLinks[remove.id]?.dealId] : []);
   return new Set([...written, ...removed].filter((dealId): dealId is string => !!dealId));

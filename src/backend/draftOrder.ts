@@ -30,8 +30,10 @@ function statedClue(value: unknown): Stated | undefined {
   return value.quote.trim() ? { page: value.page, quote: value.quote } : undefined;
 }
 
-/** The version and date a description reply quotes from the document itself; undefined when it quotes neither (#1799). */
-export function statedOf(reply: { version?: unknown; date?: unknown }): { version?: Stated; date?: Stated } | undefined {
+/** The version and date a description reply quotes from the document itself; undefined when neither (#1799). */
+export function statedOf(
+  reply: { version?: unknown; date?: unknown },
+): { version?: Stated; date?: Stated } | undefined {
   const version = statedClue(reply.version);
   const date = statedClue(reply.date);
   if (!version && !date) return undefined;
