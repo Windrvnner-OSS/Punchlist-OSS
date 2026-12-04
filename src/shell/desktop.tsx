@@ -37,13 +37,14 @@ async function startApp() {
   (window as unknown as { store: Store }).store = store;
   const warn = (message: string) => store.toast(message, 'warn', undefined, 'stays');
   const imports = bridgedKeptImports(api, warn);
-  const parts = await imports.read(() => {});
-  const reload = { label: 'Reload', run: () => location.reload() };
-  if (!local.ok) store.toast(local.error.message, 'warn', reload, 'stays');
-  if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');
-  const warnings = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
-  if (warnings?.ok) for (const warning of warnings.value) warn(warning);
-  await run(store, { ...imports, read: async () => parts }, () => api.active?.() === true);
+  await run(store, imports, () => api.active?.() === true, {
+    localError: local.ok ? undefined : local.error.message,
+    reload: () => location.reload(),
+    async warnings() {
+      const result = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
+      return result?.ok ? result.value : [];
+    },
+  });
 }
 
 function showStartup(startup: StartupConnection) {

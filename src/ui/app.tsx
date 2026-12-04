@@ -66,14 +66,14 @@ function Shell() {
   const ro = s.signin?.out ? store.readOnly() : null;
   return (
     <SignedOutContext.Provider value={ro}><ReadOnlyContext.Provider value={ro}>
-      <ShellStage state={s} store={store} />
+      <ShellStage state={s} catalog={catalog} />
       <Notices catalog={catalog} />
       <ShellDialogs state={s} />
     </ReadOnlyContext.Provider></SignedOutContext.Provider>
   );
 }
 
-function ShellStage({ state: s, store }: { state: State; store: Store }) {
+function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalog }) {
   const ready = s.boot.stage === 'ready';
   const route = s.ui.route;
   const scope = scopeOfRoute(route);
@@ -87,7 +87,7 @@ function ShellStage({ state: s, store }: { state: State; store: Store }) {
         <section class="stage">
           <main class={`view homeview ${route.name !== 'home' ? 'top' : ''} ${scope ? 'chatview' : ''}`}
             id="view" tabIndex={-1}>
-            <ShellPage state={s} store={store} />
+            <ShellPage state={s} catalog={catalog} />
           </main>
           {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
         </section>
@@ -95,9 +95,9 @@ function ShellStage({ state: s, store }: { state: State; store: Store }) {
   );
 }
 
-function ShellPage({ state, store }: { state: State; store: Store }) {
+function ShellPage({ state, catalog }: { state: State; catalog: WindowCatalog }) {
   if (state.boot.stage !== 'ready') {
-    return state.boot.error ? <BootFailed message={state.boot.error} retry={() => store.retryBoot()} />
+    return state.boot.error ? <BootFailed message={state.boot.error} retry={() => { void catalog.dispatch({ name: 'RetryWindowBoot', input: {} }); }} />
       : <BootShell />;
   }
   const route = state.ui.route;
@@ -383,7 +383,7 @@ export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {})
   const { run, dismiss } = noticeActions(store, catalog);
   return (
     <div class="notices" ref={root}>
-      {s.net.down && <NetBar />}
+      {s.net.down && <NetBar catalog={catalog} />}
       {s.signin?.out && <SignInBar />}
       <InterruptedBar catalog={catalog} />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
@@ -403,13 +403,12 @@ export function Notices({ catalog: supplied }: { catalog?: WindowCatalog } = {})
   );
 }
 
-function NetBar() {
-  const store = useStore();
+function NetBar({ catalog }: { catalog: WindowCatalog }) {
   const [hidden, setHidden] = useState(false);
   if (hidden) return null;
   return (
     <Notice class="netbar" role="alert" glyph="warn" onClose={() => setHidden(true)}
-      actions={[{ label: 'Retry Now', run: () => void store.probeOnce() }]}>
+      actions={[{ label: 'Retry Now', run: () => void catalog.dispatch({ name: 'ProbeWindow', input: {} }) }]}>
       <NoticeWords text="Not connected · Retrying" />
     </Notice>
   );
