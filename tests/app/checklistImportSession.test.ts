@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { runNoticeAction } from './runNoticeAction';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { ApplyChecklistImport } from '../../src/app/actions/checklistImport';
@@ -196,8 +197,8 @@ it('brings in the restored review, holds the draft until the write, and offers U
   expect(list.items).toHaveLength(2375);
   expect(list.items[0]).toMatchObject({ text: 'Provide the executed EPC contract and all amendments.' });
   const undo = state.ui.toasts.find((toast) => toast.action?.label === 'Undo All')?.action;
-  expect(undo?.run).toBeTypeOf('function');
-  undo?.run?.();
+  expect(undo?.intentId).toBeTypeOf('string');
+  await runNoticeAction(app.store, undo);
   await vi.waitFor(() => expect(app.store.get().firmList[listId('broad', '')]).toBeUndefined());
 });
 
