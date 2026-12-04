@@ -45,8 +45,8 @@ describe('temporary operation ownership (#1739)', () => {
     const paths = baseline.flatMap(allowedPaths).map(key).sort();
     // Snapshot of the decoded union. Refresh as migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(1144);
-    expect(digest).toBe('b313b08aa361ec0f0dd29a403bb38bd882954227569e4077e69dd4b8e429a897');
+    expect(paths).toHaveLength(1120);
+    expect(digest).toBe('ebe121dc646f7b7b7d59c9fbb13334946ccbbcceb923b4eac72256eb74bedeaa');
   });
 
   it.each([

@@ -1654,28 +1654,6 @@
           ]
         },
         {
-          "source": "const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })",
-          "column": 21,
-          "chains": [
-            [1, 88]
-          ]
-        },
-        {
-          "source": "const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })",
-          "column": 36,
-          "chains": [
-            [1, 29, 101]
-          ]
-        },
-        {
-          "source": "<QaTools dealId={dealId} view={view} ro={ro} onAdd={() => void add()} />",
-          "column": 72,
-          "chains": [
-            [1, 198, 29, 101],
-            [1, 198, 88]
-          ]
-        },
-        {
           "source": "{load === 'failed' ? <p class=\"loadfail\" style=\"padding:16px 12px\">Couldn\u2019t load this deal\u2019s questions. <button type=\"button\" class=\"tundo\" onClick={() => void store.retryDeal(dealId)}>Retry</button></p>",
           "column": 173,
           "chains": [
@@ -4481,88 +4459,6 @@
           "column": 25,
           "chains": [
             [1, 88]
-          ]
-        }
-      ],
-      "src/ui/resolve.tsx": [
-        {
-          "source": "const choice = selectResponseMerge(store, q, logText, again);",
-          "column": 20,
-          "chains": [
-            [1, 69, 102],
-            [1, 69, 113]
-          ]
-        },
-        {
-          "source": "if (!choice) return;",
-          "column": 10,
-          "chains": [
-            [1, 164, 69, 102],
-            [1, 164, 69, 113]
-          ]
-        },
-        {
-          "source": "const mergeRef = useRef(mergeIt); mergeRef.current = mergeIt;",
-          "column": 27,
-          "chains": [
-            [1, 165, 69, 102],
-            [1, 165, 69, 113]
-          ]
-        },
-        {
-          "source": "const mergeRef = useRef(mergeIt); mergeRef.current = mergeIt;",
-          "column": 56,
-          "chains": [
-            [1, 165, 69, 102],
-            [1, 165, 69, 113]
-          ]
-        },
-        {
-          "source": "mergeIt();",
-          "column": 7,
-          "chains": [
-            [1, 165, 69, 102],
-            [1, 165, 69, 113]
-          ]
-        },
-        {
-          "source": "<div role=\"radiogroup\" aria-label=\"Versions\" onKeyDown={arrows}>",
-          "column": 67,
-          "chains": [
-            [1, 163, 165, 69, 102],
-            [1, 163, 165, 69, 113]
-          ]
-        },
-        {
-          "source": "{(pick === 'merged' || has || (resp && s.can.merge)) && <div class=\"rsv-m\">",
-          "column": 50,
-          "chains": [
-            [1, 32, 102],
-            [1, 32, 113]
-          ]
-        },
-        {
-          "source": "onMerge={(byKey) => { lost.current = byKey; void mergeIt(); }} />}",
-          "column": 64,
-          "chains": [
-            [1, 165, 69, 102],
-            [1, 165, 69, 113]
-          ]
-        },
-        {
-          "source": "again={pick === 'merged' && s.can.merge && Object.keys(kept).length ? () => mergeIt(true) : null}",
-          "column": 37,
-          "chains": [
-            [1, 32, 102],
-            [1, 32, 113]
-          ]
-        },
-        {
-          "source": "again={pick === 'merged' && s.can.merge && Object.keys(kept).length ? () => mergeIt(true) : null}",
-          "column": 85,
-          "chains": [
-            [1, 165, 69, 102],
-            [1, 165, 69, 113]
           ]
         }
       ],

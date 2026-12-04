@@ -79,13 +79,23 @@ browser storage, cookies, the Cache API, network calls, timers, list work, loops
 A UI `import()` or `require()` call must name its module with a plain string, `require` is
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
-The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
-composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
-`scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
-The check follows approved display methods and class constructors to detect operations reached through them.
-Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
-including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
-It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
+The blocking operation guard (`npm run check:ops`) follows TypeScript symbols from screens and shell
+composition into app workers. It reports the source location and the resolved symbol chain. The guard follows
+approved display methods and constructors through their bodies and stops at the validated catalog entry
+points. UI code renders projected state and sends operations through the catalog. Layout and focus stay in
+the renderer (#1384, #1619, #1739).
+
+The four groups in `scripts/ui-operations-baseline.json` record temporary operation paths. Each path belongs to
+the earliest migration that removes its shared entry point. The guard rejects new paths and stale allowances.
+The committed merge base caps each group's paths, and the script tests pin the decoded set and check ownership.
+Use `node scripts/check-ui-operations.mjs --list` to inspect what the full tree still reaches.
+
+The merge sequence retires the record, lifecycle, draft, and file-workflow groups in order. The last
+file-workflow paths read the memo, issues-list, rewording, same-meaning, and Q&A log capabilities. After
+the sibling catalog migrations and capability projections (#1810) land, run the scanner on the combined
+tree. Remove the remaining allowances when their paths disappear, then make the script test require an
+empty baseline and run `npm run check:ops` against the combined result (#1739).
+
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.

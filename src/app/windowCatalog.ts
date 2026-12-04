@@ -3,10 +3,12 @@ import { createCatalogSession } from './dispatchCatalog';
 import type { RetainedQaImportInput } from './qaImport';
 import type { WindowCloseSettledRequest } from './windowCloseSettled';
 import type { WindowExportRequest } from './windowExport';
+import type { WindowQaPanelRequest } from './windowQaPanel';
 import type { WindowQaLogRequest } from './windowQaLog';
 import type { WindowFolderRequest } from './windowFolders';
 import type { WindowImportRequest } from './windowImports';
 import type { Store } from './store';
+import { resolveProjection } from './resolveSelection';
 
 type Session = ReturnType<typeof createCatalogSession>;
 type WindowRequest =
@@ -18,6 +20,7 @@ type WindowRequest =
   | WindowCloseSettledRequest
   | WindowExportRequest
   | WindowQaLogRequest
+  | WindowQaPanelRequest
   | WindowFolderRequest
   | WindowImportRequest;
 
@@ -26,13 +29,17 @@ export type WindowCatalog = {
   confirm(receipt: string, answer: ConfirmationAnswer): ReturnType<Session['confirm']>;
 };
 
-const windows = new WeakMap<Store, Session>();
+type WindowView = WindowCatalog & { resolveView: typeof resolveProjection };
+const windows = new WeakMap<Store, Session & WindowView>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
-export function windowCatalog(store: Store): WindowCatalog {
+export function windowCatalog(store: Store): WindowView {
   let session = windows.get(store);
   if (!session) {
-    session = createCatalogSession(store, { kind: 'desktop', window: true });
+    session = {
+      ...createCatalogSession(store, { kind: 'desktop', window: true }),
+      resolveView: resolveProjection,
+    };
     windows.set(store, session);
   }
   return session;

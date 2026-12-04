@@ -228,6 +228,17 @@ window catalog issues receipts for placing retained workbook edits and undoing t
 placement leaves the workbook and retained edits available for the next update. Undo rechecks its import and
 affected questions before writing.
 
+Resolve submits the workbook update identity from the versions on screen. The version command checks it at
+write admission. After a successful write, the app posts the Undo notice and advances the owning review to the
+next unresolved question. The Q&A table projects whether the selected question opens in the conflict or detail
+panel and which neighbor the detail panel opens after deletion.
+
+Close Settled opens a window receipt for the mounted review of that deal and refreshes the checklist. Submit
+sends the receipt and the picked question IDs, locking the displayed choices while the app revalidates them.
+The window reuses `CloseSettledQuestions` for bulk and single closes, including the checklist refresh before
+writing, refusal if any submitted question is no longer settled, and the status command's Undo. A refusal keeps
+the choices. A successful write clears only the review that submitted it.
+
 The window session runs Q&A and findings exports and memo generation through the existing conversion and save
 workers. The native picker returns an opaque destination ID. A retired session cannot start a write with a
 late picker result. Memo Retry and Save As carry the pending attempt, and Open carries the written-file ID only

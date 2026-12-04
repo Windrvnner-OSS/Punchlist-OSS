@@ -77,7 +77,7 @@ import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
-import { NoticeIntents, withdrawRemovedUndo } from './undoNotice';
+import { noticeIntentsFor, withdrawRemovedUndo } from './undoNotice';
 
 type Listener = (s: State) => void;
 
@@ -245,7 +245,7 @@ export class Store {
 
   /** the timers and the clock screens use (#1407) */
   private readonly time: Time;
-  private readonly lifetime: StoreLifetime;
+  readonly lifetime: StoreLifetime;
   readonly after = (ms: number, fn: () => unknown, unref?: boolean) =>
     this.lifetime.after(ms, fn, unref);
   readonly repeat = (ms: number, fn: () => unknown) => this.lifetime.repeat(ms, fn);
@@ -258,8 +258,6 @@ export class Store {
   retainHeartbeat() {
     this.lifetime.retainHeartbeat();
   }
-
-  onStop(dispose: () => void): () => void { return this.lifetime.own(dispose); }
 
   quiesce(): Promise<void> {
     this.retainHeartbeat();
@@ -1395,9 +1393,8 @@ export class Store {
     }
   }
 
-  private readonly noticeIntents = new NoticeIntents(this);
-  createNoticeIntent: NoticeIntents['create'] = (...args) => this.noticeIntents.create(...args);
-  runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
+  private readonly noticeIntents = noticeIntentsFor(this);
+  runNotice: ReturnType<typeof noticeIntentsFor>['run'] = (...args) => this.noticeIntents.run(...args);
   private readonly onFailure = operationFailureNotices(this, {
     intents: this.noticeIntents, locks: this.rerun,
     checkBases: (...args) => this.operationRetry.checkBases(...args),

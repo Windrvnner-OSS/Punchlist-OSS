@@ -82,6 +82,21 @@ export type NoticeWork = (
 
 type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork; requiresSignIn: boolean };
 
+const storeIntents = new WeakMap<Store, NoticeIntents>();
+
+export function noticeIntentsFor(store: Store) {
+  let intents = storeIntents.get(store);
+  if (!intents) {
+    intents = new NoticeIntents(store);
+    storeIntents.set(store, intents);
+  }
+  return intents;
+}
+
+export function createNoticeIntent(store: Store, ...args: Parameters<NoticeIntents['create']>) {
+  return noticeIntentsFor(store).create(...args);
+}
+
 // #1739: An opaque intent is usable only while its notice and actor still belong to the window.
 export class NoticeIntents {
   private readonly intents = new Map<string, NoticeIntent>();

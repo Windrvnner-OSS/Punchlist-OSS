@@ -136,7 +136,7 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
     case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'importIssues': return <IssuesListDialog dealId={dealId} />;
     case 'placeKept': return <PlaceKeptDialog key={dialog.receipt} {...dialog} />;
-    case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
+    case 'closeSettled': return <CloseSettledDialog key={dealId} dealId={dealId} />;
     case 'undoImport': return <UndoImportDialog view={dialog} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
     case 'resolveQa': return <ResolveDialog key="rsv" dealId={dealId} questionId={dialog.questionId} />;

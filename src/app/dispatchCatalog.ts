@@ -23,7 +23,8 @@ import {
 import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders';
 import { windowCloseSettled, type CloseSettledReview } from './windowCloseSettled';
 import { windowImports } from './windowImports';
-import { dispatchWindowQaLog } from './windowQaLog';
+import { createWindowQaPanelQuestion, type QaPanelOutcome } from './windowQaPanel';
+import { dispatchWindowQaLog, type ResolveMergeOutcome } from './windowQaLog';
 import type { ChecklistFormOutcome } from './windowChecklistImport';
 import type { IssuesFormOutcome } from './windowIssuesImport';
 import type { QaImportFormOutcome } from './windowQaImport';
@@ -31,12 +32,12 @@ import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean }
+  | { kind: 'command'; opId: string; unchanged?: boolean; nextQuestionId?: string }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
-  | ConfirmationPreview | CloseSettledReview
+  | ConfirmationPreview | CloseSettledReview | ResolveMergeOutcome | QaPanelOutcome
   | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome | QaImportFormOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -238,6 +239,7 @@ function dispatchWindowAction(
     return runWindowExport(store, request, live);
   }
   if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input, live);
+  if (request.name === 'AddQaPanelQuestion') return createWindowQaPanelQuestion(store, request.input);
   return dispatchWindowQaLog(store, request, { live, confirmations })
     ?? dispatchWindowFolders(store, request, { live, confirmations });
 }

@@ -1,3 +1,4 @@
+import { createNoticeIntent } from './undoNotice';
 /**
  * Making the deal memo: one press, nothing marked by hand. The backend gives the model-written
  * parts (a summary, a rating of each open finding, and the findings grouped into risks, the key ones written up); the rest is taken from the records as they stand when it
@@ -153,7 +154,7 @@ function savedMemo(store: Store, file: SavedFile, memo?: MemoWrite): SavedMemo {
 
 // #1739: saveMemo exposes the picked-file ID after the write succeeds.
 function memoSaved(store: Store, { open }: SavedMemo) {
-  const action = open ? store.createNoticeIntent('Open', async () => {
+  const action = open ? createNoticeIntent(store, 'Open', async () => {
     const result = await openMemo(store, open);
     if (!result.ok) store.toast(result.error.message, 'warn');
     return ok({ kind: 'action', data: null });
@@ -218,7 +219,7 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
   const label = next.error.kind === 'conflict' ? 'Save As…' : 'Retry';
   // #1739: A pending write already has the converted bytes and only needs the local file service.
   const requiresSignIn = false;
-  const action = store.createNoticeIntent(label, async () => {
+  const action = createNoticeIntent(store, label, async () => {
     await retry();
     return ok({ kind: 'action', data: null });
   }, requiresSignIn);
@@ -287,7 +288,7 @@ export async function runMemo(store: Store, dealId: string, live = () => true): 
     if (result.value.status === 'pending') memoNotSaved(store, result.value);
     return;
   }
-  const retry = store.createNoticeIntent('Retry', async () => {
+  const retry = createNoticeIntent(store, 'Retry', async () => {
     await runMemo(store, dealId, live);
     return ok({ kind: 'action', data: null });
   });

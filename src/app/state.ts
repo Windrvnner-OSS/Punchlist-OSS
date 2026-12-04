@@ -158,12 +158,7 @@ export interface UiState extends HostActivity {
   firmChecklist: null | { step: 'lists' } | { step: 'import'; layer?: import('../domain/checklist').Layer; name?: string };
   palette: boolean;
   /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */
-  dialog: null
-    | { kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues'
-        | 'closeSettled' | 'addUnresolved'; dealId: DealId }
-    | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId }
-    | import('./windowKeptLog').KeptLogDialog
-    | import('./windowUndoImport').UndoImportDialog;
+  dialog: import('./windowDialog').WindowDialog;
   selectedQuestion: QuestionId | null;
   searchFocus: string | null;
   /** the checklist item open beside the list on the Checklist page */
