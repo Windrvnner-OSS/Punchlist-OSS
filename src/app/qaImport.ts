@@ -42,6 +42,7 @@ interface Submission {
   table: Omit<ImportTable, 'bytes'>;
   choices: QaChoices;
   rows: ImportRow[];
+  skippedRows?: Prepared['skippedRows'];
   /** the lines of the rows an Append left out as repeats when it was sent: the write refuses if they changed (#1676) */
   leftOut?: number[];
   done?: boolean;
@@ -408,7 +409,11 @@ async function chooseSubmission(
   const { bytes, ...table } = current.table;
   const key = 'qa-import:' + store.services.ids.next('op');
   const leftOut = repeatLines(store, dealId, current.choices, rows);
-  const next: Submission = { key, table, rows, choices: current.choices, leftOut };
+  const { skippedRows } = prepareQaTable(current.table, current.choices.mapping);
+  const next: Submission = {
+    key, table, rows, choices: current.choices, leftOut,
+    ...(skippedRows.length ? { skippedRows } : {}),
+  };
   if (!saved) return ok(next);
   const snapshot = ({ choices, table }: Submission) => [
     comparableChoices(choices), table.name, table.sheet, table.headerRow, table.rows, table.lines,
@@ -443,7 +448,7 @@ async function importFreshRows(store: Store, dealId: string, submission: Submiss
   if (taken) return fail({ kind: 'rejected', message: taken });
   return store.dispatch(ImportQuestions, {
     dealId, mode: choices.mode, rows, answerResponded: choices.answered, accepted: choices.accepted ?? [],
-    leftOut: submission.leftOut,
+    leftOut: submission.leftOut, skippedRows: submission.skippedRows,
   }, { ...dialogReportsFailure, idempotencyKey: submission.key, admit });
 }
 

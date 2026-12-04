@@ -31,7 +31,7 @@ import type { State } from '../state';
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));
 export const ImportRowSchema = z.object({
   cells: z.record(z.string(), z.string()).optional()
-    .describe('The file number and unread mapped Q&A log cells as written, by field'),
+    .describe('The file number and retained mapped Q&A log cells as written, by field'),
   columns: z.array(ImportedColumn).optional()
     .describe('Non-blank cells of unmapped columns in file order, with verbatim headings and values'),
   line: z.number().int().positive().optional().describe('The row\'s line in the file'),
@@ -80,6 +80,10 @@ export const ImportQuestionsInput = z.object({
   mode: z.enum(['merge', 'append'])
     .describe('Merge matches rows to existing questions; append adds every row as new but a row that repeats one'),
   rows: z.array(ImportRowSchema).min(1, NOTHING_TO_IMPORT).describe('The rows of the log'),
+  skippedRows: z.array(z.object({
+    line: z.number().int().positive().describe('The skipped row’s line in the file'),
+    cells: z.array(ImportedColumn).describe('All non-blank cells in file column order'),
+  })).optional().describe('Rows with no question text and their original cells, in file order'),
   /** the person checked "Mark questions that have a response as Answered" */
   answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
   /** the lines of the rows an append was told it leaves out as repeats: it refuses if others are left out now */
@@ -280,9 +284,10 @@ export const ImportQuestions = define({
       index: add.length ? { dealId: d.id, add, remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       // only findings this import wrote: a finding it left alone is never put back (#50)
       inverse: revertOf(d.id, created, restore, wroteFindings, restored),
-      // the file's rows are needed only to run the import again after an interruption: a done import is kept without them, as
-      // its last one is kept for "Undo last import" however long ago, and Undo needs only the inverse and results
-      settledInput: { dealId: d.id, mode: input.mode },
+      // Applied rows live on questions. Skipped rows stay on the operation (#1779).
+      settledInput: {
+        dealId: d.id, mode: input.mode, ...(input.skippedRows === undefined ? {} : { skippedRows: input.skippedRows }),
+      },
       message: importedMessage(created.length, updated, back.length, repeats.size),
     });
   },

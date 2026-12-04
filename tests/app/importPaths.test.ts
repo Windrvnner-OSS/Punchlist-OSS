@@ -176,3 +176,22 @@ it('returns unread cells when a Q&A file contains only skipped rows', async () =
   });
   expect(dealQuestions(store.get(), dealId)).toEqual([]);
 });
+
+
+it('carries skipped rows from a Q&A path preview through apply and omits an unchanged CLI operation', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Notes.csv', 'Number,Question,Note\n1,Confirm maturities,\n2,,Retention detail\n');
+  const preview = value(await PreviewQaImport.run(store, { dealId, mode: 'merge', path: file }));
+  const skippedRows = [{ line: 3, cells: [{ heading: 'Number', value: '2' }, {
+    heading: 'Note', value: 'Retention detail',
+  }] }];
+  expect(preview.skippedRows).toEqual(skippedRows);
+  const input = ApplyQaImport.input.parse({
+    dealId, mode: 'merge', path: file, rows: preview.rows, skippedRows: preview.skippedRows,
+  });
+  const first = value(await ApplyQaImport.run(store, input));
+  expect(store.get().ops[first.opId!].input).toEqual({ dealId, mode: 'merge', skippedRows });
+  expect(value(await ApplyQaImport.run(store, input)).opId).toBeUndefined();
+});
