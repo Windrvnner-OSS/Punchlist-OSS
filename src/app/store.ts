@@ -18,7 +18,7 @@ import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
-import { projectCapabilities, watchServiceChanges } from './serviceCapabilities';
+import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
@@ -78,7 +78,7 @@ import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
-import { NoticeIntents, withdrawRemovedUndo, type NoticeWork } from './undoNotice';
+import { NoticeIntents, withdrawRemovedUndo } from './undoNotice';
 
 type Listener = (s: State) => void;
 
@@ -285,9 +285,8 @@ export class Store {
     this.lifetime = new StoreLifetime(this.time);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
-    services.ai = this.watchModel(services.ai);
-    // #1739: Installing a service after boot, as the demo and tests do, refreshes state.can.
-    this.services = new Proxy<Services>(services, watchServiceChanges(this.refreshCapabilities));
+    services.ai = observeServices(this.watchModel(services.ai), () => this.refreshCapabilities());
+    this.services = observeServices(services, () => this.refreshCapabilities());
     settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
@@ -1397,11 +1396,7 @@ export class Store {
   }
 
   private readonly noticeIntents = new NoticeIntents(this);
-
-  createNoticeIntent(label: string, run: NoticeWork) {
-    return this.noticeIntents.create(label, run);
-  }
-
+  createNoticeIntent: NoticeIntents['create'] = (...args) => this.noticeIntents.create(...args);
   runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
   private readonly onFailure = operationFailureNotices(this, {
     intents: this.noticeIntents, locks: this.rerun,
@@ -1629,10 +1624,7 @@ export class Store {
 
   /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
   async boot(o: { retry?: boolean } = {}): Promise<void> {
-    try {
-      this.refreshCapabilities();
-      await this.bootSteps(o);
-    }
+    try { this.refreshCapabilities(); await this.bootSteps(o); }
     catch (e) { this.bootFailed({ kind: 'failed', message: e instanceof Error && e.message ? e.message : 'Something went wrong while starting' }); }
   }
   /** Try starting again after a failure, from the step that failed. A closed sign-in window opens again only here. */
@@ -2191,18 +2183,7 @@ export class Store {
       const down = !(r as { ok: boolean }).ok && (r as { error?: Failure }).error?.kind === 'unreachable';
       if (!!this.state.net.model !== down) this.set({ ...this.state, net: { ...this.state.net, model: down } });
     };
-    return new Proxy<Services['ai']>(ai, {
-      ...watchServiceChanges(this.refreshCapabilities),
-      get(target, key) {
-        const method = Reflect.get(target, key);
-        if (typeof method !== 'function' || !MODEL_CALLS.has(key)) return method;
-        return (...args: unknown[]) => {
-          const result = method.apply(target, args);
-          if (result instanceof Promise) void result.then(seen(++asked), () => undefined);
-          return result;
-        };
-      },
-    });
+    return new Proxy(ai, { get: (t, k) => { const f = Reflect.get(t, k); return typeof f !== 'function' || !MODEL_CALLS.has(k) ? f : (...a: unknown[]) => { const r = f.apply(t, a); if (r instanceof Promise) void r.then(seen(++asked), () => undefined); return r; }; } });
   }
   private refreshCapabilities = () => {
     const can = projectCapabilities(this.services, this.state.can);

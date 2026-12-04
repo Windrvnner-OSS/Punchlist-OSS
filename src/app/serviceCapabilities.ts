@@ -8,9 +8,9 @@ export function projectCapabilities(services: Services, previous: Capabilities):
   return flags.some((flag) => next[flag] !== previous[flag]) ? next : previous;
 }
 
-/** Demo and test services can be installed or removed by direct assignment. */
-export function watchServiceChanges(changed: () => void): ProxyHandler<object> {
-  return {
+/** Demo and test services can be installed or removed by direct assignment (#1739). */
+export function observeServices<T extends object>(target: T, changed: () => void): T {
+  return new Proxy(target, {
     set(target, key, value, receiver) {
       const written = Reflect.set(target, key, value, receiver);
       if (written) changed();
@@ -21,5 +21,5 @@ export function watchServiceChanges(changed: () => void): ProxyHandler<object> {
       if (removed) changed();
       return removed;
     },
-  };
+  });
 }
