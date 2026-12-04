@@ -88,7 +88,10 @@ const words = (value: string[], note: string, min: number, max: number, also?: (
  * and in instrumentWords is the UK spelling on purpose: other parties' documents use it, and they must still match.
  */
 const ORDINARY = ['consent', 'letter', 'policy', 'model', 'case', 'rights', 'security', 'charge', 'approval', 'memorandum', 'account', 'sheet', 'agreement', 'contract', 'report', 'lease', 'permit', 'license', 'licence', 'certificate', 'opinion', 'insurance', 'notice', 'schedule'];
-/** abbreviations with more than one common meaning in project finance, left out of the library (a deal's own paths can still spell one out) */
+/**
+ * The search library applies when search.builtInSynonyms is on (#1587).
+ * It omits ambiguous project finance abbreviations. A deal's own paths can still spell them out.
+ */
 const AMBIGUOUS = ['TSA', 'DA', 'CTA', 'APA', 'BOP', 'MRA', 'LMA', 'REC', 'ITC', 'IE', 'LC', 'CP', 'FA', 'EP', 'HoT'];
 /** groups of names for one thing (the synonyms library): each name in one group at most, no ordinary single word, no abbreviation known to mean two things */
 const groups = (value: string[][], note: string, ordinary: readonly string[], ambiguous: readonly string[]): Entry<string[][]> => ({
@@ -303,6 +306,9 @@ const SPEC = {
       ['A', 'B'],
     ),
   },
+  search: {
+    builtInSynonyms: flag(false, 'Expand searches with the synonyms library and initials learned from file names.'),
+  },
   limits: {
     docsPerCall: count(
       8,
@@ -427,8 +433,6 @@ const SPEC = {
       + 'applies to documents indexed after it; those already indexed keep their title until read again.', 5),
     pagesCounted: count(2, "How many of a document's best pages its keyword rank adds up in the search index, "
       + 'so that a clause named on a contents page and on its own page both count.', 1),
-    keywordsKept: count(30, 'Most search terms kept from the model\'s description of a document, and the most it is '
-      + 'asked for.', 5),
     whyWords: count(20, 'Most words the model is asked to use for the one-sentence reason it gives with a suggested '
       + 'answer.', 5),
     titleMax: count(300, 'Most characters in the title a person gives a finding.', 50),
@@ -630,7 +634,7 @@ page pages www http https com`.split(/\s+/),
       ['legal due diligence report', 'legal DD report'],
       ['insurance due diligence report', 'insurance report'],
     ], 'The synonyms and abbreviations library: each group names one thing. ' +
-      'In a search, an abbreviation also searches as its long form.', ORDINARY, AMBIGUOUS),
+      'With search.builtInSynonyms on, a search expands abbreviations to their long forms.', ORDINARY, AMBIGUOUS),
     relationWords: words(['schedule', 'sch', 'sched', 'exhibit', 'exh', 'ex', 'annex', 'annexure', 'appendix', 'app', 'attachment', 'att', 'amendment', 'amend', 'amdt', 'supplement', 'supp',
       'supplemental indenture', 'side letter', 'joinder', 'waiver', 'novation', 'addendum', 'rider', 'change order', 'co', 'pco', 'variation order', 'variation', 'vo', 'signature page',
       'omnibus amendment', 'waiver and amendment', 'deed of amendment', 'deed of variation', 'amendment agreement', 'amendment and restatement agreement', 'supplemental agreement',

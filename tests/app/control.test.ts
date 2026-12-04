@@ -24,6 +24,17 @@ const edited = (change: (c: Record<string, Record<string, unknown>>) => void): C
 };
 
 describe('the control file', () => {
+  it('ships with built-in search synonyms off', () => {
+    expect(control.search.builtInSynonyms).toBe(false);
+  });
+
+  it('rejects a non-boolean built-in search synonyms setting', () => {
+    const invalid = edited((values) => {
+      values.search = { builtInSynonyms: 'yes' };
+    });
+    expect(checkControl(invalid)).toEqual(['search.builtInSynonyms must be true or false.']);
+  });
+
   it('defaults to Word document text for quote matching', () => {
     expect(control.quotes?.wordText).toBe('document');
   });
