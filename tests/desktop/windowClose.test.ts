@@ -46,3 +46,31 @@ it('keeps the last typed field and import choice when retrying a close before th
     key, part: 'choices', value: { mode: 'merge' },
   });
 });
+
+it('refuses a checkpoint when an unreadable import store holds new choices in memory', async () => {
+  vi.resetModules();
+  const imports = await import('../../src/app/keptImports');
+  const { checkpointWindow } = await import('../../src/shell/keptText');
+  const write = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  imports.initializeKeptImports({ read: async () => 'unavailable', write });
+  await imports.keptImportsReady;
+  expect(checkpointWindow(() => true)).toBe(true);
+  imports.keepImport('qa:deal', { choices: { mode: 'append' } });
+  expect(checkpointWindow(() => true)).toBe(false);
+  expect(checkpointWindow(() => true)).toBe(true);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(write).toHaveBeenLastCalledWith([{ key: 'qa:deal', part: 'choices', value: { mode: 'append' } }]);
+});
+
+it('preserves the checkpoint refusal for choices made during a retained read that fails', async () => {
+  vi.resetModules();
+  const imports = await import('../../src/app/keptImports');
+  const { checkpointWindow } = await import('../../src/shell/keptText');
+  const { deferred } = await import('./hostLifecycleHarness');
+  const read = deferred<'unavailable'>();
+  imports.initializeKeptImports({ read: () => read.promise, write: vi.fn(() => false) });
+  imports.keepImport('qa:deal', { choices: { mode: 'append' } });
+  read.resolve('unavailable');
+  await imports.keptImportsReady;
+  expect(checkpointWindow(() => true)).toBe(false);
+});

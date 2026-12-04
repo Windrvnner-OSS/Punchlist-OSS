@@ -36,6 +36,7 @@ import { pickedFile, writePickedFile } from './pickedFile';
 import { pickedImports } from './importSelection';
 import { APP_ORIGIN, guarded, guardedListener } from './sender';
 import { signInBinding, assertControl, control } from '../control';
+import { KEPT_TEXT_KEY } from '../ports';
 import type { Watched } from '../shell/bridge';
 
 // The window's own files are served as app://punchlist/…, a secure origin of its own, rather than file://.
@@ -52,7 +53,13 @@ app.setPath('userData', install.windowPath);
 
 let win: BrowserWindow | null = null;
 let backend: Backend | null = null;
-let windowFolder: string | null = null;
+let generation = 0;
+let documentId = '';
+let documentGeneration = 0;
+let documentHasBackend = false;
+
+const ownsDocument = (id: string) => !!id && id === documentId;
+const ownsFolder = (id: string) => ownsDocument(id) && documentGeneration === generation;
 // Intelligence sign-in, made once at start; the backend, started again on a new folder, keeps it
 let signin: ReturnType<typeof aiSignIn> | null = null;
 
@@ -63,14 +70,23 @@ else {
 }
 
 /** One call from the window to the bridge; while the folder is being changed, the backend's services are not there. */
-function callBridge(service: string, method: string, args: unknown) {
-  const folderChanging = keeper.changing();
-  // #1739: The old window must never continue a journal operation on the replacement folder.
-  const folderReplaced = keeper.backend() && windowFolder !== keeper.state().path;
-  if ((folderChanging || folderReplaced) && service !== 'place' && service !== 'local' && service !== 'keptImports') {
+function callBridge(service: string, method: string, args: unknown, id: string) {
+  const installService = service === 'place' || service === 'local'
+    || service === 'keptImports' || service === 'signin';
+  if (!ownsFolder(id) || (!installService && keeper.changing())) {
     return fail({ kind: 'unreachable', message: 'The app’s backend could not be reached.' });
   }
-  return bridge.call(service, method, args);
+  const work = bridge.call(service, method, args);
+  return installService ? work : keeper.track(work);
+}
+
+function persistWindow(service: string, method: string, args: unknown, id: string) {
+  const localKey = service === 'local' && method === 'put' && Array.isArray(args) ? args[0] : undefined;
+  const checkpoint = localKey === KEPT_TEXT_KEY || (service === 'keptImports' && method === 'write');
+  if (ownsDocument(id) && (ownsFolder(id) || checkpoint || localKey === 'alive')) {
+    return bridge.persist(service, method, args);
+  }
+  return fail({ kind: 'failed', message: 'The window data write was refused' });
 }
 
 function stop(e: unknown) {
@@ -86,22 +102,31 @@ let stopTrim: (() => void) | undefined;
 
 function installBridgeHandlers() {
   const ownWindow = () => win;
-  ipcMain.on('punchlist:import-selection', guardedListener(ownWindow, (_event, file: string) => {
-    selectedImports.add(file);
+  ipcMain.on('punchlist:document', guardedListener(ownWindow, (event) => { event.returnValue = documentId; }));
+  ipcMain.on('punchlist:active', guardedListener(ownWindow, (event, id: string) => {
+    event.returnValue = ownsFolder(id);
   }));
-  ipcMain.handle('punchlist:describe', guarded(ownWindow, () => bridge.describe()));
-  ipcMain.handle('punchlist:call', guarded(ownWindow, (_event, service: string, method: string, args: unknown) =>
-    callBridge(service, method, args)));
-  const persist = guarded(ownWindow, (_event, service: string, method: string, args: unknown) =>
-    bridge.persist(service, method, args));
-  ipcMain.on('punchlist:persist', (event, service: string, method: string, args: unknown) => {
-    try { event.returnValue = persist(event, service, method, args); }
+  ipcMain.on('punchlist:import-selection', guardedListener(ownWindow, (_event, file: string, id: string) => {
+    if (ownsFolder(id)) selectedImports.add(file);
+  }));
+  ipcMain.handle('punchlist:describe', guarded(ownWindow, (_event, id: string) => {
+    if (!ownsFolder(id)) throw new Error('The window no longer owns the shared folder.');
+    return bridge.describe();
+  }));
+  ipcMain.handle('punchlist:call', guarded(ownWindow,
+    (_event, service: string, method: string, args: unknown, id: string) => callBridge(service, method, args, id)));
+  const persist = guarded(ownWindow, (_event, service: string, method: string, args: unknown, id: string) =>
+    persistWindow(service, method, args, id));
+  ipcMain.on('punchlist:persist', (event, service: string, method: string, args: unknown, id: string) => {
+    try { event.returnValue = persist(event, service, method, args, id); }
     catch { event.returnValue = fail({ kind: 'failed', message: 'The window data write was refused' }); }
   });
 }
 
 function sendChange(service: Watched, change?: unknown) {
-  if (win && !win.isDestroyed()) win.webContents.send('punchlist:watch', service, change ?? null);
+  if (win && !win.isDestroyed() && (service === 'local' || ownsFolder(documentId))) {
+    win.webContents.send('punchlist:watch', service, change ?? null);
+  }
 }
 
 async function start() {
@@ -158,6 +183,7 @@ async function start() {
 const keeper = folderKeeper<Backend>({
   localPath: install.places().localPath,
   start: (folder, from) => carryOver(compose(folder, install.places(), from?.person()), from, folder),
+  committed: () => { generation++; },
   changed: serveOn,
 });
 
@@ -206,7 +232,10 @@ const place = {
   async get() {
     // The connected folder was away at launch, or the backend could not start on it: it is looked at again here, as the
     // connect page asks every few seconds, and the window starts again on the app once the backend runs.
-    if (keeper.reopen()) restart();
+    if (keeper.reopen() && !documentHasBackend) {
+      generation++;
+      restart();
+    }
     const now = keeper.state();
     // the team's folders are looked for on each call: a shortcut a person has just added shows up when the connect page looks again
     return ok({
@@ -223,12 +252,9 @@ const place = {
     return ok(r.canceled || !r.filePaths[0] ? null : { path: r.filePaths[0], inOneDrive: inOneDrive(r.filePaths[0]) });
   },
   async use(folder: string) {
-    const before = keeper.backend();
+    const before = generation;
     const r = await keeper.use(folder);
-    // On the new folder the window starts again. A folder that was refused leaves the window as it is, on the folder it had
-    // only if that one could not be gone back to is there no backend, and the window starts again on the connect page.
-    // While the backend before is still closing, the window waits as for one it cannot reach (keeper.changing()).
-    if (r.ok ? keeper.backend() !== before : !!before && !keeper.backend() && !keeper.changing()) restart();
+    if (r.ok && generation !== before) restart();
     return r;
   },
 };
@@ -306,7 +332,9 @@ function open() {
   });
   // #1739: A reload can start while the old document still owns its catalog controls.
   win.webContents.on('did-navigate', () => {
-    windowFolder = keeper.state().path;
+    documentId = randomUUID();
+    documentGeneration = generation;
+    documentHasBackend = !!backend;
   });
   win.on('closed', () => {
     selectedImports.clear();

@@ -43,7 +43,7 @@ async function startApp() {
   if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');
   const warnings = await api.call('local', 'warnings', []).catch(() => undefined) as Result<string[]> | undefined;
   if (warnings?.ok) for (const warning of warnings.value) warn(warning);
-  await run(store, { ...imports, read: async () => parts }, true);
+  await run(store, { ...imports, read: async () => parts }, () => api.active?.() === true);
 }
 
 function showStartup(startup: StartupConnection) {

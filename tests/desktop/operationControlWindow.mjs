@@ -74,15 +74,12 @@ export async function checkFolderControlHandoff(app, page, folder, dealId, say) 
   });
   const moved = await page.evaluate((target) => window.punchlist.call('place', 'use', [target]), folder);
   try {
+    const raw = await page.evaluate(() => window.punchlist.call('repo', 'list', ['deal']));
+    say('old-window-bridge-cannot-read-replacement', moved.ok && raw.error?.kind === 'unreachable');
     const pending = page.locator(`#interrupted-${opId}`);
     await pending.getByRole('button', { name: 'Retry' }).click();
-    const message = 'The app’s backend could not be reached.';
-    await page.waitForFunction(() => {
-      const text = document.querySelector('#toast')?.textContent;
-      return text?.includes('backend could not be reached') || text?.includes('saved action is no longer available');
-    });
-    const toast = await page.locator('#toast').textContent();
-    say('old-window-cannot-retry-on-replacement', moved.ok && toast.includes(message), toast);
+    await page.getByText('Catalog session is no longer available', { exact: true }).first().waitFor();
+    say('old-window-cannot-retry-on-replacement', moved.ok);
     say('old-window-keeps-interrupted-action', await pending.count() === 1);
   } finally {
     const reloaded = page.waitForEvent('load');
@@ -103,7 +100,7 @@ export async function checkFolderControlHandoff(app, page, folder, dealId, say) 
   return moved;
 }
 
-async function interruptedStatus(page, dealId) {
+export async function interruptedStatus(page, dealId) {
   return page.evaluate(async (id) => {
     const state = store.get();
     const question = Object.values(state.questions).find((entry) => entry.dealId === id);

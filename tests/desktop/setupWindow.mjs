@@ -43,8 +43,8 @@ export async function checkDescribeFailure({ app, page }, say) {
     ipcMain.handle(describe, () => { throw new Error('Capability read refused'); });
     ipcMain.removeHandler(call);
     globalThis.sessionLoads = 0;
-    ipcMain.handle(call, (event, service, method, args) => {
-      if (service !== 'session' || method !== 'load') return original(event, service, method, args);
+    ipcMain.handle(call, (event, service, method, args, token) => {
+      if (service !== 'session' || method !== 'load') return original(event, service, method, args, token);
       globalThis.sessionLoads++;
       return { ok: false, error: { kind: 'failed', message: 'Session read refused' } };
     });

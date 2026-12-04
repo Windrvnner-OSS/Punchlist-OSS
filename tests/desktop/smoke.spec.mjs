@@ -7,6 +7,7 @@ import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
 import { checkFolderControlHandoff, checkOperationControls, useFolder } from './operationControlWindow.mjs';
 import { checkDescribeFailure, checkFirstFolder } from './setupWindow.mjs';
+import { checkSettingsReplacement } from './folderReplacement.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -141,7 +142,7 @@ await checkDescribeFailure(await started(), say);
 {
   const s = await page.evaluate(() => ({ user: store.get().user?.name, node: typeof require + typeof process, keys: Object.keys(window.punchlist).sort().join() }));
   say('opens-on-backend', s.user === os.userInfo().username, JSON.stringify(s));
-  const expectedKeys = 'call,describe,on,pathFor,persist';
+  const expectedKeys = 'active,call,describe,on,pathFor,persist';
   say('window-has-no-node', s.node === 'undefinedundefined' && s.keys === expectedKeys, JSON.stringify(s));
   const min = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getMinimumSize());
   say('min-size-1024x640', min[0] === 1024 && min[1] === 640, JSON.stringify(min));
@@ -292,6 +293,11 @@ let dealId;
   const shown = await page.textContent('#s-shared .cf-now');
   say('settings-shows-folder', shown === shared && !!(await page.$('#s-shared-change')), shown);
   await page.evaluate(() => store.ui({ settings: false }));
+}
+
+if (!await checkSettingsReplacement(app, page, { root, home, shared, dealId }, say)) {
+  await app.close();
+  process.exit(1);
 }
 
 // Change to another folder: the app starts again there with none of this PC's records from the last one, and changing back finds them

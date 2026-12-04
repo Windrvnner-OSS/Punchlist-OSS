@@ -10,7 +10,8 @@ import type { Schedule } from '../app/storeSeams';
 import { CONNECTED } from '../app/connection';
 import { startUnattended } from '../app/unattended';
 import { followDealRoute } from './dealRoute';
-import { guardWindowClose, startKeptText } from './keptText';
+import { bindFolderRuntime } from '../app/folderReplacement';
+import { checkpointWindow, guardWindowClose, startKeptText } from './keptText';
 import { initializeKeptImports } from '../app/keptImports';
 import type { KeptImports } from '../ports';
 import '../styles.css';
@@ -23,7 +24,7 @@ export const frameSchedule: Schedule = (fn) => {
 };
 
 /** Theme, focus refresh, mount, and start: the same in both shells once the Store is made. */
-export async function run(store: Store, imports: KeptImports, desktop = false) {
+export async function run(store: Store, imports: KeptImports, desktopActive?: () => boolean) {
   startKeptText(store.services.local);
   initializeKeptImports(imports);
   const [{ App }, { startKeepingDrafts }, { flushFieldDrafts }] = await Promise.all([
@@ -31,7 +32,12 @@ export async function run(store: Store, imports: KeptImports, desktop = false) {
     import('../app/startKeepingDrafts'),
     import('../app/fieldDrafts'),
   ]);
-  if (desktop) {
+  if (desktopActive) {
+    bindFolderRuntime(store, {
+      active: desktopActive,
+      checkpoint: () => checkpointWindow(flushFieldDrafts),
+      freeze: (frozen) => { document.body.inert = frozen; },
+    });
     guardWindowClose(window, flushFieldDrafts, () => {
       store.toast('Your changes couldn’t be saved on this PC. Try closing again.', 'warn', undefined, 'stays');
     });

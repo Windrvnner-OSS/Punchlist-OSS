@@ -16,14 +16,23 @@ export function startKeptText(local: LocalStore) {
   };
 }
 
+/** Both local writes must acknowledge before the desktop changes folders or exits. */
+export function checkpointWindow(flushFields: () => boolean): boolean {
+  let fields = false;
+  try {
+    fields = flushFields() === true;
+  } catch {
+    // A failed field capture must still give imports their own write attempt.
+  }
+  return flushKeptImports() === true && fields;
+}
+
 /** A graceful desktop close or reload can wait when a draft or import was refused. */
 export function guardWindowClose(
   window: Pick<EventTarget, 'addEventListener'>, flushFields: () => boolean, refused: () => void,
 ) {
   window.addEventListener('beforeunload', (event) => {
-    const fields = flushFields();
-    const imports = flushKeptImports();
-    if (fields && imports === true) return;
+    if (checkpointWindow(flushFields)) return;
     event.preventDefault();
     refused();
   });
