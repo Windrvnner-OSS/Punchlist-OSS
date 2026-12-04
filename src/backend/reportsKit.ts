@@ -7,6 +7,8 @@ import type { Repository } from '../ports';
 import type { Source } from '../domain/model';
 import type { DocRecord } from './documents';
 import { families } from './families';
+import { visibleFamily } from './familyClues';
+import type { LinkRead } from './familyLinks';
 import { doubled } from './retry';
 import type { Known, Issue } from './reports';
 
@@ -124,21 +126,19 @@ export interface Candidates {
   blacklines: { has: (docId: string) => boolean };
 }
 
-/**
- * The documents that may be reports, and each newest draft's earlier drafts. Only the newest draft of a report is read,
- * compared with what an earlier draft raised; a blackline and a document in a closed folder are not read.
- */
-export function reportCandidates(all: DocRecord[], c: Candidates) {
+/** Every readable draft remains a report candidate and sees the other drafts' prior results (#1802). */
+export function reportCandidates(all: DocRecord[], c: Candidates, links: readonly LinkRead[] = []) {
+  const candidates = all.filter((record) => !c.blacklines.has(record.docId));
+  const docs = candidates.filter((record) => !c.shut.has(record.docId));
+  const grouped = families(candidates.map((record) => ({ docId: record.docId, path: c.where(record) })), links)
+    .map((family) => visibleFamily(family, c.shut)).filter((family) => family.drafts.length > 1);
+  const familyOf = new Map(grouped.flatMap((family) => family.drafts.map(({ docId }) => [docId, family] as const)));
   const earlier = new Map<string, string[]>();
-  const older = new Set<string>();
-  const paths = all.map((r) => ({ docId: r.docId, path: c.where(r), ...(r.seen ? { seen: r.seen } : {}) }));
-  for (const f of families(paths)) {
-    const drafts = f.drafts.slice(1).map((d) => d.docId);
-    earlier.set(f.drafts[0].docId, drafts);
-    for (const d of drafts) older.add(d);
+  for (const family of grouped) {
+    const ids = family.drafts.map(({ docId }) => docId);
+    for (const id of ids) earlier.set(id, ids.filter((other) => other !== id));
   }
-  const readable = (r: DocRecord) => !c.shut.has(r.docId) && !c.blacklines.has(r.docId) && !older.has(r.docId);
-  return { docs: all.filter(readable), earlier };
+  return { docs, earlier, familyOf };
 }
 
 /** what running sweeps in the background needs */

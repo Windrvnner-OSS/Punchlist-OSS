@@ -23,6 +23,7 @@ import { ResolveConflict, ReopenConflict } from './conflicts';
 import { RestoreVersion } from './keptVersions';
 import { AddDealItems, SetItemsOff, RegroupDealItems, BringInList, RestoreList } from './checklist';
 import { SetDealMember } from './members';
+import { WriteFamilyLinks } from './familyLinks';
 
 export const COMMANDS = [
   CreateDeal, AddFolders, RemoveFolder, RestoreFolder, DeleteDeal, EditDeal, EditFinding, RecordIndexingProgress,
@@ -34,4 +35,5 @@ export const COMMANDS = [
   ResolveConflict, ReopenConflict, RestoreVersion, RenumberQuestion, AddDealItems, SetItemsOff, RegroupDealItems,
   BringInList, RestoreList, SetDealMember, KeepQaLog, SetQaLogFolder, RecordQaLogExport, RestoreQaLogs,
   ChooseQaVersion, RestoreQaVersion, TakeFromQaLog, RestoreQuestionSnapshots,
+  WriteFamilyLinks,
 ];

@@ -7,7 +7,9 @@ import { describe, it, expect } from 'vitest';
 import { setup, doc, val, deal, Mem, OK, LISTED_ID, type Call } from './reviewKit';
 import type { AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
+import type { LinkRead } from '../../src/backend/familyLinks';
 import { roomPath } from '../../src/backend/roomPath';
+import { familyLinkId } from '../../src/domain/familyLink';
 
 /** a document in "Legal", the folder this person may not open, in an open one, or on a drive that dropped */
 const at = (folder: string) => (n: number, name: string, extra: Partial<DocRecord> = {}) =>
@@ -46,7 +48,12 @@ function agentOf(want: (text: string) => string[], DOCS: DocRecord[], onAnswer?:
 
 /** a deal whose documents are readable where `readable` says, with `shut` naming the folder a closed one is in */
 function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[],
-  o: { readable?: (r: DocRecord) => boolean; closed?: (r: DocRecord) => boolean; onAnswer?: () => void } = {}) {
+  o: {
+    readable?: (r: DocRecord) => boolean;
+    closed?: (r: DocRecord) => boolean;
+    onAnswer?: () => void;
+    links?: LinkRead[];
+  } = {}) {
   const folder = (id: string) => DOCS.find((r) => r.docId === id)!.rel.split('/')[0];
   const readable = o.readable ?? ((r: DocRecord) => r.rel.startsWith('Open/'));
   const closed = o.closed ?? ((r: DocRecord) => r.rel.startsWith('Legal/'));
@@ -66,6 +73,7 @@ function kit(DOCS: DocRecord[], items: string[], want: (text: string) => string[
   }) });
   return setup(script, { d1: DOCS }, {
     shared: new Mem(), installId: 'pc', docs, agent: agentOf(want, DOCS, o.onAnswer),
+    linksNow: () => o.links ?? [],
     checklist: () => ({ broad: items.map((text, i) => ({ id: `c${i + 1}`, text })), product: [], sector: [] }),
   } as never);
 }
@@ -73,6 +81,18 @@ const results = async (s: ReturnType<typeof kit>) =>
   val(await s.ai.checklist('d1')).map((r) => [r.id, r.result, ...(r.result === 'unsettled' ? [r.why] : [])]);
 /** each item wants the file named by its first word */
 const named = (text: string) => [`${text.split(' ')[0]}.pdf`];
+
+function storedChoice(docId: string, current: boolean): LinkRead {
+  const dealId = 'd_00000000000000000000000000';
+  const at = '2026-01-01T00:00:00.000Z';
+  return {
+    inConflict: false,
+    link: {
+      id: familyLinkId(dealId, docId), dealId, docId, mode: 'auto', family: null, current,
+      rev: 1, createdAt: at, updatedAt: at,
+    },
+  };
+}
 
 describe('a check while a folder may not be opened by this person', () => {
   it('an item whose documents are in the closed folder waits, naming it; the others are checked', async () => {
@@ -84,14 +104,19 @@ describe('a check while a folder may not be opened by this person', () => {
   });
 
   it('a blackline whose clean draft is closed is out of reach too: it is never found, read or sent', async () => {
+    const current = SHUT(1, 'PPA.docx', { rel: 'Legal/Drafts/2026-04-15/PPA.docx' });
+    const drafts = Array.from({ length: 120 }, (_, index) => [1, 2].map((version) =>
+      OPEN(100 + 2 * index + version, `Portfolio ${index} v${version}.pdf`))).flat();
+    const room = Array.from({ length: 1_760 }, (_, index) => OPEN(1_000 + index, `Parcel ${index}.pdf`));
     const DOCS = [
-      SHUT(1, 'PPA.docx', { rel: 'Legal/Drafts/2026-04-15/PPA.docx' }),
+      current,
       SHUT(5, 'PPA.docx', { rel: 'Legal/Drafts/2026-03-01/PPA.docx' }),
       OPEN(2, 'PPA blackline to PPA v1.pdf'), OPEN(3, 'Datum.pdf'),
+      ...drafts, ...room,
     ];
     const wants = (t: string) => (t.startsWith('PPA') ? ['PPA blackline to PPA v1.pdf'] : named(t));
-    const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], wants,
-      { closed: (r) => r.rel.startsWith('Legal/'), readable: (r) => r.rel.startsWith('Open/') });
+    const links = [storedChoice(current.docId, true), ...drafts.slice(0, 150).map((r) => storedChoice(r.docId, false))];
+    const s = kit(DOCS, ['PPA is signed', 'Datum is signed'], wants, { links });
     await deal(s.repo); val(await s.ai.firstPass('d1'));
     expect(await results(s)).toEqual([['c1', 'unsettled', FOLDER], ['c2', 'satisfied']]);
     for (const c of s.calls) expect(c.files.map((f) => f.name).join(' ')).not.toContain('blackline');

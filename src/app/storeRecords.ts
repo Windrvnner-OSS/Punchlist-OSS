@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import { Deal, Finding, Member, Operation, Question, Tombstone } from '../domain/model';
+import { FamilyLink } from '../domain/familyLink';
 import { Item, ListRecord } from '../domain/checklist';
 import { fingerprint, sameContent } from '../domain/versions';
 import type { Version } from '../ports';
@@ -31,6 +32,7 @@ export function resultsOf(plan: Plan, revs: Record<string, number>): NonNullable
 const recordSchemas = new Map<string, z.ZodType>([
   ['deal', Deal], ['question', Question], ['finding', Finding], ['tombstone', Tombstone],
   ['op', Operation], ['item', Item], ['firmList', ListRecord], ['member', Member],
+  ['familyLink', FamilyLink],
 ]);
 
 export const schemaOfKind = (kind: string) => recordSchemas.get(kind) ?? null;

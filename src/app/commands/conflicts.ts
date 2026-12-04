@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { define } from '../command';
 import { DealId, Tombstone, CLASH_KINDS, type Question } from '../../domain/model';
 import { ok, fail, notFound, rejected } from '../../domain/result';
-import { bucketOf } from '../recordBuckets';
+import { bucketOf, conflictFor } from '../recordBuckets';
 import type { State } from '../state';
 import { sameContent } from '../../domain/versions';
 import { keepAside, otherCopies, sameAsKept, stored, type Aside, type ShownNote } from './keptVersions';
@@ -73,7 +73,7 @@ export const ResolveConflict = define({
   }),
   targets: (_s, i) => [i.recordId],
   plan(state, input, ctx) {
-    const c = state.conflicts[input.recordId];
+    const c = conflictFor(state, input.recordId);
     if (!c || c.dealId !== input.dealId) return fail(notFound('There is nothing to choose here any more', input.recordId));
     const kept = c.versions.find((v) => v.id === input.keep);
     if (!kept) return fail(notFound('That version is no longer one of the choices', input.recordId));

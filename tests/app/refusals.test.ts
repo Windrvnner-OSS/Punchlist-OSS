@@ -15,6 +15,8 @@ import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
+import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
+import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
@@ -147,6 +149,18 @@ const documentRows = (): Row[] => [
   }),
 ];
 
+const FAMILY_WRITES: [Action<any, any, any>, object][] = [
+  [LinkDocuments, { docs: ['d1', 'd2'] }],
+  [UnlinkDocuments, { docs: ['d1'] }],
+  [SetCurrentDraft, { doc: 'd1' }],
+];
+
+const familyWriteRows = (): Row[] => FAMILY_WRITES.flatMap(([action, input]) => [
+  noDeal(action, { deal: 'nope', ...input }),
+  onDeal(action, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+    refusal(await action.run(made.store, { deal: dealId, ...input }))),
+]);
+
 const rows = (): Row[] => {
   const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
@@ -162,6 +176,10 @@ const rows = (): Row[] => {
     onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await RankDocuments.run(made.store, { deal: dealId, query: 'q' })), NO_RANK),
     noReadDeal(GetDocument, { document: 'd' }),
+    noReadDeal(ListFamilies),
+    onDeal(ListFamilies, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ListFamilies.run(made.store, { deal: dealId }))),
+    ...familyWriteRows(),
     onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),
     onDeal(GetDocument, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>

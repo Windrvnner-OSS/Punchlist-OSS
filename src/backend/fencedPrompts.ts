@@ -290,6 +290,9 @@ export function fencedArrivals(lines: string[]): string {
   return asData(lines.join('\n'));
 }
 
+/** Reply fields shared by the individual and batched description reads (#1799). */
+export const DESCRIPTION_SHAPE = '"summary": "…", "keywords": ["…"], "version": null, "date": null';
+
 /** the affects question: the lists every call of it repeats as `shared`, then the arrivals and the question */
 export function documentImpactPrompt(
   arrivals: string, findingLines: string[], hasClosed: boolean, itemLines: string[],
@@ -304,7 +307,7 @@ export function documentImpactPrompt(
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
   const describe = 'Describe each attached document, by its document id, in the same reply.\n'
     + attached.descriptionFields;
-  const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
+  const row = `{"docId": "<document id>", ${DESCRIPTION_SHAPE}}`;
   const prompt = [
     documents, `Attached documents:\n${attached.listing}`, describe, question,
     `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,

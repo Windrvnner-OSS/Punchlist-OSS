@@ -8,10 +8,12 @@ import { startMeasurementTrace } from './hostPaintTrace.mjs';
 
 let browser: Browser;
 let page: Page;
+// Starting the browser and its first page can pass the 10 second hook limit on a busy runner
+const BROWSER_START_MS = 60_000;
 
 beforeAll(async () => {
   browser = await chromium.launch({ channel: 'chrome' });
-});
+}, BROWSER_START_MS);
 
 afterAll(async () => {
   await browser?.close();
@@ -19,7 +21,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   page = await browser.newPage({ viewport: { width: 100, height: 100 } });
-});
+}, BROWSER_START_MS);
 
 afterEach(async () => {
   await page?.close();

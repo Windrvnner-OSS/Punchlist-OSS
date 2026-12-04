@@ -13,6 +13,12 @@ import { docHandle, documentHandlesIn, listedDocumentPath } from './recordIds';
 import { batchesOf, sameDoc } from './agentBatches';
 import { asData } from './documentData';
 import { isObject, readJson } from './lenient';
+import { familyNoteFor } from './agentTree';
+import type { TreeKit } from './agentTreeKit';
+import { familyBlock } from './familyClues';
+import type { Family } from './families';
+
+type DealDocRef = { dealId: string; rec: { docId: string } };
 
 /** a document's key across deals, as a folder read keeps what it has read */
 export const dealDocKey = (doc: { dealId: string; rec: DocRecord }) => `${doc.dealId}|${doc.rec.docId}`;
@@ -61,6 +67,8 @@ export class AgentRun {
   private declined = false;
   /** the documents a read may name, when that is fewer than the deals' records (the check agent's) */
   readable: DealDoc[] | undefined;
+  private readonly trees = new Map<string, TreeKit>();
+  private readonly shownFamilies = new Set<Family>();
   /**
    * handles shown to the model in a tool result or listing (#1685): a read may use one, a citation needs an opened
    * document; kept with the conversation like the opened documents, so a follow-up question can still read them
@@ -105,7 +113,7 @@ export class AgentRun {
   }
 
   /** the id a document is cited by in this run's prompts */
-  idOf(doc: { dealId: string; rec: { docId: string } }): string {
+  idOf(doc: DealDocRef): string {
     return docHandle(doc, this.spansDeals);
   }
 
@@ -126,14 +134,15 @@ export class AgentRun {
   }
 
   /** remember only formatted handles that survived into the text the model gets */
-  noteListing(text: string): void {
+  noteListing(text: string, listedHandles: readonly string[] = []): void {
     for (const handle of this.handlesInListing(text)) this.listedHandles.add(handle);
+    for (const handle of listedHandles) this.listedHandles.add(handle);
   }
 
   handlesInListing(text: string): string[] {
     if (!this.formattedHandles.size) return [];
-    return [...text.matchAll(/ \(id: ([^)]+)\)/g)]
-      .map(([, handle]) => handle)
+    return [...text.matchAll(/ \(id: ([^)]+)\)|^  (\S+): /gm)]
+      .map(([, pathHandle, familyHandle]) => pathHandle ?? familyHandle)
       .filter((handle) => this.formattedHandles.has(handle));
   }
 
@@ -173,10 +182,55 @@ export class AgentRun {
       this.kit.records(dealId).map((rec) => ({ dealId, rec })));
   }
 
+  /** One access-projected tree and its indexes per deal in this run (#1805). */
+  treeFor(dealId: string): TreeKit | undefined {
+    if (!this.kit.tree) return undefined;
+    let tree = this.trees.get(dealId);
+    if (!tree) {
+      tree = this.kit.tree(dealId);
+      this.trees.set(dealId, tree);
+    }
+    return tree;
+  }
+
+  private listedDoc(doc: DealDocRef) {
+    return this.treeFor(doc.dealId)?.docsById.get(doc.rec.docId);
+  }
+
+  familyNote(doc: DealDocRef): string {
+    return familyNoteFor(this.listedDoc(doc));
+  }
+
+  /** Put the complete set of authorized clues for each represented family in the tool result (#1805). */
+  familyBlocks(docs: Iterable<DealDocRef>, room = Infinity): string {
+    const shown = new Set<Family>();
+    const blocks: string[] = [];
+    for (const { dealId, rec } of docs) {
+      const tree = this.treeFor(dealId);
+      const family = tree?.docsById.get(rec.docId)?.family?.details;
+      if (!tree || !family || shown.has(family)) continue;
+      shown.add(family);
+      const handle = (docId: string) => this.idOf({ dealId, rec: { docId } });
+      const block = `\n${asData(familyBlock(family, tree.clueRecords, handle, tree.attachedRoom))}`;
+      if (block.length > room) continue;
+      room -= block.length;
+      blocks.push(block);
+      this.shownFamilies.add(family);
+      for (const draft of family.drafts) {
+        if (tree.docsById.has(draft.docId)) this.formattedHandles.add(handle(draft.docId));
+      }
+    }
+    return blocks.join('');
+  }
+
   /** a document as listed to the main model, by the handle it cites */
-  docLine(doc: Sent): string {
+  docLine(doc: Sent, reserveFamilyNote = false): string {
     const pages = doc.rec.pages ? ` (${doc.rec.pages} pages)` : '';
-    return `${this.idOf(doc)}: ${this.kit.where(doc.rec, doc.dealId)}${pages}`;
+    const listed = this.listedDoc(doc);
+    const family = listed?.family?.details;
+    const hasBlock = reserveFamilyNote || (family !== undefined && this.shownFamilies.has(family));
+    const note = familyNoteFor(listed, hasBlock);
+    return `${this.idOf(doc)}: ${this.kit.where(doc.rec, doc.dealId)}${pages}${note}`;
   }
 
   get steps(): ResearchStep[] {
@@ -316,7 +370,21 @@ export class AgentRun {
     const notFound = missing.length
       ? ` Not found:\n${asData(missing.join('; '))}\nName a document by its id or its path as listed.`
       : '';
-    return `${attached}${notAttached}${notFound}`;
+    return `${this.chosenReadNotes()}${attached}${notAttached}${notFound}${this.familyBlocks(this.whole)}`;
+  }
+
+  /** A read keeps the requested attachment when a person chose a different current draft (#1805). */
+  private chosenReadNotes(): string {
+    const choices = new Set<string>();
+    for (const doc of this.whole) {
+      const family = this.listedDoc(doc)?.family?.details;
+      const chosen = family?.chosen ? family.selectedDocId : null;
+      if (chosen && chosen !== doc.rec.docId) {
+        choices.add(this.idOf({ dealId: doc.dealId, rec: { docId: chosen } }));
+      }
+    }
+    for (const handle of choices) this.listedHandles.add(handle);
+    return [...choices].map((handle) => `Note: a person chose ${handle} as the current draft.\n`).join('');
   }
 
   private selectForRead(doc: DealDoc): Sent {

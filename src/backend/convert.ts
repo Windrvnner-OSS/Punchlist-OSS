@@ -576,8 +576,7 @@ export function libreOfficeConverter(o: { soffice?: string; timeoutMs?: number; 
 export async function pdfLook(
   bytes: Uint8Array, sample = 40,
 ): Promise<{ pages: number; texts: string[] | undefined }> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
+  const doc = await openPdf(bytes);
   try {
     const n = doc.numPages; const which = n <= sample ? Array.from({ length: n }, (_, i) => i + 1) : Array.from({ length: sample }, (_, i) => 1 + Math.floor((i * n) / sample)); const text: string[] = [];
     for (const i of which) {
@@ -592,9 +591,24 @@ export async function pdfLook(
   } finally { await doc.destroy(); }
 }
 
+async function openPdf(bytes: Uint8Array) {
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  return pdfjs.getDocument({
+    data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0,
+  }).promise;
+}
+
+export async function pdfMetadata(bytes: Uint8Array) {
+  const doc = await openPdf(bytes);
+  try {
+    return await doc.getMetadata();
+  } finally {
+    await doc.destroy();
+  }
+}
+
 /** How many pages a PDF has. Throws when it cannot be opened (corrupt, or locked with a password). */
 export async function pdfPages(bytes: Uint8Array): Promise<number> {
-  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(bytes), useSystemFonts: false, isEvalSupported: false, verbosity: 0 }).promise;
+  const doc = await openPdf(bytes);
   try { return doc.numPages; } finally { await doc.destroy(); }
 }

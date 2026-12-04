@@ -1,5 +1,5 @@
 import { firstReadableVersionData } from '../domain/versions';
-import type { Conflict, State } from './state';
+import type { Conflict, RecordConflict, State } from './state';
 
 const NAME_LIMIT = 60;
 
@@ -25,8 +25,9 @@ function firmListLabel(s: State, c: Conflict, data: VersionData): string {
 }
 
 /** What a record in a clash is called when the app has to name it. */
-export function conflictLabel(s: State, c: Conflict): string {
+export function conflictLabel(s: State, c: RecordConflict): string {
   const data = firstReadableVersionData(c.versions) as VersionData;
+  if (c.kind === 'familyLink') return 'This document family link';
   if (c.kind === 'item') return itemLabel(s, c, data);
   if (c.kind === 'firmList') return firmListLabel(s, c, data);
   if (c.kind === 'question') return `Q${s.questions[c.id]?.n ?? data?.n ?? ''}`;
