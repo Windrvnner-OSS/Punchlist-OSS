@@ -563,6 +563,8 @@ export interface SignInStatus {
  * control file (signIn.sso, signIn.apiKey); `status` says which, so the screen shows only those.
  */
 export interface AiSignIn {
+  /** Methods advertised by the desktop bridge before the first status reply. */
+  methods?: Pick<SignInStatus, 'sso' | 'apiKey'>;
   /** whether a token or key is held on this PC that has not expired, which ways of signing in are offered, and why
    * single sign-on stopped opening by itself when the provider kept refusing its token. `firstSetup`: this PC has never
    * signed in, so the window shows only the sign-in page until it does (decisions: "Intelligence sign-in"). */

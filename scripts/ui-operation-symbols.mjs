@@ -2,7 +2,7 @@ import path from 'node:path';
 import { getLibFiles, ts } from '@ts-morph/common';
 import { trustedShellReference } from './ui-operation-shell.mjs';
 
-const screen = /^src\/(?:ui\/|shell\/(?:bridge|common|desktop|main)\.)/;
+const screen = /^src\/(?:ui\/|shell\/(?:bridge|common|desktop|main|windowRuntime|dealRoute)\.)/;
 const member = (node) => node.name && (ts.isClassLike(node.parent) || ts.isInterfaceDeclaration(node.parent));
 const portTypes = new Set([
   'Services', 'AiService', 'DocumentService', 'Repository', 'ConversationStore', 'FileSystem', 'QaLogFiles',

@@ -224,20 +224,20 @@ bound to the folder it opened until the replacement window loads.
 
 The desktop shell starts setup through the install scope before it creates a Store. The setup handlers share
 catalog validation with the active window's Settings. Both sign-in forms request SSO through `StartSso`.
-When sign-in is available, Sign In starts first and its existing poll waits for a successful status read before
-advancing to Connect or the app. Setup is available
-with outside access off. Sign-in results carry status and safe error text. Credentials stay with the sign-in port.
+When sign-in is available, its poll starts first. A usable status shows the Sign In form or advances to Connect or
+the app. Setup is available with outside access off. Sign-in results carry status and safe error text. Credentials stay with the sign-in port.
 
 The window initializes retained fields and imports through its catalog before mounting draft-aware views.
 Boot, retry, focus, visibility changes, and pagehide use the window session. A cached pagehide checkpoints drafts
 and keeps the session. At desktop close, the synchronous close entry validates the request and requires both
 the field and import writes to acknowledge before unload. A refusal keeps the window and its heartbeat active.
-A folder replacement checkpoints both stores before calling the native keeper. Admission is held during the switch,
-restored on refusal, and retired permanently when the replacement commits.
+A folder replacement checkpoints both stores and drains record writes already executing before it calls the native
+keeper. Admission is held during the switch, restored on refusal, and retired when the replacement commits. If the
+original backend recovers after a new document has reached Connect, publication restarts that document.
 
 Theme, landing page, model, rail groups, and column visibility use strict preference patches. Each patch applies
-to the latest local preferences and projects after acknowledgment. Route-driven rail expansion uses the same entry
-and preserves an explicit fold at the opening address, including a fold read after a stale storage revision.
+to the latest local preferences and projects after acknowledgment. The opening address uses an app-owned preference
+change to preserve an explicit fold, including a fold read after a stale storage revision.
 Preference and suggestion dismissal retries
 replay their local intent. A retained-read Reload returns an outcome that the shell uses to reload the window.
 

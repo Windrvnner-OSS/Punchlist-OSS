@@ -2198,9 +2198,9 @@
         },
         {
           "source": "const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);",
-          "column": 17,
+          "column": 18,
           "chains": [
-            [1, 133]
+            [1, 131]
           ]
         },
         {

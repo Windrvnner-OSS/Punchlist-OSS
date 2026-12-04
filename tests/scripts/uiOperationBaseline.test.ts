@@ -41,12 +41,12 @@ describe('temporary operation ownership (#1739)', () => {
     expect(checkHistory([transferred], baseline)).toHaveLength(allowedPaths(owner).length);
   });
 
-  it('preserves every operation path from before the 4d-1 regrouping', () => {
+  it('pins the remaining operation paths after the lifecycle migration', () => {
     const paths = baseline.flatMap(allowedPaths).map(key).sort();
-    // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
+    // Refresh the decoded snapshot when a migration retires allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(2647);
-    expect(digest).toBe('af61c8eff4b587a98ff08a242bcf0d260468effda113d8620bdd20a516c3488c');
+    expect(paths).toHaveLength(2539);
+    expect(digest).toBe('5209e0f5bc090d85dfa1fffa4ab5a3cbbfe2245103df816abe41db5d4e357e4d');
   });
 
   it.each([
@@ -70,12 +70,12 @@ describe('temporary operation ownership (#1739)', () => {
     ['conversation.tsx', 'sendTyped', drafts],
     ['conversationParts.tsx', 'retry', drafts],
     ['composerParts.tsx', 'attachFiles', drafts],
-    ['composerParts.tsx', 'Store.setPrefs', lifecycle],
+    ['composerParts.tsx', 'Store.setPrefs', []],
     ['qa.tsx', 'keepOpenQuestion', drafts],
     ['qa.tsx', 'draftAll', drafts],
     ['qa.tsx', 'markQaLogSeen', files],
     ['qa.tsx', 'UndoLastImport', files],
-    ['qa.tsx', 'Store.setPrefs', [lifecycle, drafts, files]],
+    ['qa.tsx', 'Store.setPrefs', [drafts, files]],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
   });
