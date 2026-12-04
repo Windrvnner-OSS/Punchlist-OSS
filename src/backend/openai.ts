@@ -214,7 +214,6 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   return {
-    workbookText: !inline,
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
     async checkSignIn() {
       const r = await request('/models', undefined, () => true);

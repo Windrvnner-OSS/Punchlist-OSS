@@ -220,7 +220,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
-    ...(o.transport ? {} : { cachesPrefix: true, workbookText: true }),
+    ...(o.transport ? {} : { cachesPrefix: true }),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
       try {
