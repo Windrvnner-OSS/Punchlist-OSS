@@ -114,6 +114,11 @@ updates to the next animation frame (#359).
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
 
+Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
+existing spelling per matching group. Q&A import uses the file's own party spellings for derived question IDs, and
+sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
+stored spelling.
+
 ## The control file
 
 The control file, `src/control.ts`, holds every value a deployment may change: the firm name, the model service and its models, sign-in, limits, timings, default lists, every color, and the desktop settings. Each value has a note and an allowed range. `assertControl()` runs first in the browser shell, the backend, and the build, so a value outside its range stops the app with a message that names it. Because the control file is part of the source, a changed value takes effect only after the app is built again.

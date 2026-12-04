@@ -108,13 +108,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Marking imported questions that have a response as Answered is optional and off by default.
 - Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with
   the same number, exact text and matching sender (Submitted by, under the name rule below), else the one with the
-  exact text and matching sender; a row or question naming no sender matches any sender, the same sender first; a row
-  that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a
+  exact text and matching sender. The name rule ignores capitals and accents, and inner spaces count. A row or
+  question naming no sender matches any sender, the same sender first. A row matching neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a
   question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080).
   This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with
   the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches
   a deleted question brings it back. "Will overwrite" is shown field by field first.
-- The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
+- The same list imported on two PCs makes one set of questions, with IDs derived from the deal,
+  number, the party’s canonical spelling in that file, and wording (#262).
 - When an "Append as New" import contains a row that is a real duplicate of an existing question (the same question text and submitter, with no fuzzy matching), the row is raised to the person instead of being added silently: it is left out and listed with the question it repeats, and added only when the person chooses **Add Anyway** (#1676). The preview and `ApplyQaImport` list those rows too; a caller adds one by passing an `accepted` entry for its line and text.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
@@ -128,7 +129,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), `limits.logRetries` times (default 40, 20 minutes); the notice names who has it open only when the lock file does.
-- An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
+- An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
+  rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
+  Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
+  Matching a row to a question only picks its row and never changes text. Where both changed, two versions are kept.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
 
@@ -479,8 +483,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
-- Party names (Submitted by, Responded by) and workstreams match ignoring capitals and accents (#262).
-  Inner spaces count. Responses and cells of kept edits are compared character for character (#1215).
+- Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
+  collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
+  A group uses the first spelling in collator order, with ties broken by code unit.
+- Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
