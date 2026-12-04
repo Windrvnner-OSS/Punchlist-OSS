@@ -1,3 +1,4 @@
+import { matchesQaLogPick } from './qaLogVersion';
 import type { QaLog, Question } from '../domain/model';
 import { qaLogPath } from '../domain/qaLogPath';
 import { ok, type Result } from '../domain/result';
@@ -55,7 +56,7 @@ export async function finishLogWrite(
 ): Promise<ExportResult> {
   const { plan, kept, archive } = written;
   const sent = new Map(Object.entries(held));
-  const chosen = new Set(qs.filter((q) => q.logPick?.of === log.last?.at && q.logPick).map((q) => q.id));
+  const chosen = new Set(qs.filter((q) => q.logPick && matchesQaLogPick(log.last, q)).map((q) => q.id));
   const { asked, clash } = keptClashes(written, qs, sent);
   const settle = () => settleKeptLogEdits(files, log, kept, asked);
   const settleThen = async <E extends object>(result: E): Promise<E & { unmerged?: number }> => {
@@ -74,7 +75,7 @@ export async function finishLogWrite(
     const took = await takeLogEdits(store, dealId, qs, plan.taken, dealRev, { held, now, kept: keptText, changed });
     if (!took.ok) return settleThen(took);
   }
-  includeLateLogPicks(dealQuestions(store.get(), dealId), chosen, log.last?.at, now, keptText);
+  includeLateLogPicks(dealQuestions(store.get(), dealId), chosen, log.last, now, keptText);
   // the cells the update left as the log has them are in two versions until a person chooses (Resolve); this update's
   // reading replaces the last one's, so a cell settled in the file since is no longer listed
   const last = { archive, at: store.services.clock.now(), by: store.get().user?.name ?? '',

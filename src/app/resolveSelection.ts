@@ -1,3 +1,4 @@
+import { qaLogVersion } from './qaLogVersion';
 import { keptFieldKeys, queuePosition } from './conflictView';
 import { editResponseMerge, responseMergeView } from './drafting';
 import { type VersionPick } from './qaLog';
@@ -24,8 +25,9 @@ type ResolveProjection = {
 };
 
 export function resolveProjection(
-  state: State, dealId: string, questionId: string, queue: string[], seen?: string,
+  state: State, dealId: string, questionId: string, queue: string[],
 ): ResolveProjection {
+  const seen = qaLogVersion(state.deals[dealId]?.qaLogs[0]?.last);
   const q: Question | undefined = state.questions[questionId];
   const kept = q ? qaKept(state, q) : {};
   const { hasResponse: resp, others } = keptFieldKeys(kept);
@@ -48,8 +50,8 @@ export function shownVersionPick(review: ReviewedVersion | undefined, choice: Ch
 }
 
 export function keptMergeSelection(questionId: string) {
-  const { draft, busy, fields } = responseMergeView(questionId);
-  return { merged: { text: draft?.text ?? '', busy, error: '' }, fields };
+  const { draft, busy } = responseMergeView(questionId);
+  return { text: draft?.text ?? '', busy, error: '' };
 }
 
 export function mergeReply(questionId: string, before: DisplayedMerge, error?: string): DisplayedMerge {
@@ -72,7 +74,7 @@ type MergeFields = ReturnType<typeof responseMergeView>['fields'];
 
 export function resolveKeepRequest(
   dealId: string, queue: string[], review: ReviewedVersion | undefined, choice: Choice | undefined,
-  merged: DisplayedMerge, fields: MergeFields,
+  merged: Pick<DisplayedMerge, 'text' | 'busy'>, fields: MergeFields,
 ) {
   const pick = shownVersionPick(review, choice);
   if (!review || !pick || (pick === 'merged' && (merged.busy || !merged.text.trim()))) return;

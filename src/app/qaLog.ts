@@ -8,6 +8,8 @@
  * Submitted by, not a write into their file.
  */
 import { control } from '../control';
+import { matchesQaLogPick, qaLogVersion } from './qaLogVersion';
+import { versionFieldSide, type VersionFields } from './versionFieldSide';
 import { readCells } from './qaLogCells';
 import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
 import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
@@ -43,13 +45,13 @@ export const logOf = (store: Store, dealId: string): QaLog | undefined => store.
 /** Opening a changed question marks its current log update seen and forgets marks from older updates. */
 export function markQaLogSeen(store: Store, questionId: string) {
   const state = store.get();
-  const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.at;
-  const at = updateOf(questionId);
+  const updateOf = (id: string) => state.deals[state.questions[id]?.dealId]?.qaLogs[0]?.last?.version;
+  const version = updateOf(questionId);
   const question = state.questions[questionId];
-  if (at === undefined || !question || !qaChanged(state, question).length) return;
+  if (version === undefined || !question || !qaChanged(state, question).length) return;
   const stale = Object.entries(state.prefs.qaSeen).filter(([id, when]) => updateOf(id) !== when);
   store.setPrefs(({ qaSeen }) => {
-    const next = { ...qaSeen, [questionId]: at };
+    const next = { ...qaSeen, [questionId]: version };
     for (const [id, when] of stale) {
       if (next[id] === when && id !== questionId) delete next[id];
     }
@@ -142,7 +144,7 @@ export async function keepImportedLog(
 export function withPicks(log: QaLog, qs: Question[]): { sent: Record<string, Record<string, string>>; kept: Record<string, Record<string, string>> } {
   const sent: Record<string, Record<string, string>> = { ...(log.last?.sent ?? {}) }; const kept: Record<string, Record<string, string>> = { ...(log.last?.kept ?? {}) };
   for (const q of qs) {
-    if (!q.logPick || q.logPick.of !== log.last?.at) continue;
+    if (!q.logPick || !matchesQaLogPick(log.last, q)) continue;
     sent[q.id] = { ...sent[q.id], ...q.logPick.sent };
     if (kept[q.id]) { const rest = Object.fromEntries(Object.entries(kept[q.id]).filter(([k]) => !(k in q.logPick!.sent))); if (Object.keys(rest).length) kept[q.id] = rest; else delete kept[q.id]; }
   }
@@ -164,7 +166,7 @@ export type VersionPick = 'app' | 'log' | 'merged';
 type VersionSelection = {
   merged?: string;
   drafted?: string;
-  fields?: Record<string, 'app' | 'log'>;
+  fields?: VersionFields;
   /** The update shown to the person, which the command checks again at admission. */
   seen?: string;
   live?: () => boolean;
@@ -173,13 +175,17 @@ type VersionSelection = {
 export async function chooseVersion(
   store: Store, dealId: string, questionId: string, pick: VersionPick, o: VersionSelection = {},
 ): Promise<Result<{ opId: string }>> {
-  const s = store.get(); const q = s.questions[questionId]; const log = logOf(store, dealId);
-  if (!q || q.dealId !== dealId || !log) return fail({ kind: 'notFound', message: 'Question not found' });
-  const shown = qaKept(s, q); if (!Object.keys(shown).length) return fail({ kind: 'rejected', message: `Q${q.n} is no longer in two versions` });
-  // an update since the person was shown the versions may have changed them: they look again before choosing
-  if (o.seen !== undefined && o.seen !== log.last?.at) return fail({ kind: 'rejected', message: 'The Q&A log was updated since. Look at the versions again' });
-  const side = (k: string) => o.fields?.[k] ?? (pick === 'log' ? 'log' : 'app');
-  const theirs = Object.fromEntries(Object.entries(shown).filter(([k]) => side(k) === 'log' && !(pick === 'merged' && k === 'response')));
+  const s = store.get();
+  const q = s.questions[questionId];
+  const version = qaLogVersion(logOf(store, dealId)?.last);
+  if (!q || q.dealId !== dealId) return fail({ kind: 'notFound', message: 'Question not found' });
+  if (o.seen !== undefined && o.seen !== version) {
+    return fail(rejected('The Q&A log was updated since. Look at the versions again'));
+  }
+  const shown = qaKept(s, q);
+  if (!version || !Object.keys(shown).length) return fail(rejected(`Q${q.n} is no longer in two versions`));
+  const theirs = Object.fromEntries(Object.entries(shown).filter(([key]) =>
+    versionFieldSide(pick, o.fields, key) === 'log' && !(pick === 'merged' && key === 'response')));
   const set = readCells(store, q, theirs);
   if (pick === 'merged') set.response = o.merged ?? '';
   // Every cell shown is recorded as what the log holds of the app's. The file is not read again here (a full read of the
@@ -187,7 +193,7 @@ export async function chooseVersion(
   // says what was shown, the app's goes in; where someone changed it again since, it is neither, and stays in two versions.
   const drafted = pick === 'merged' && o.drafted !== undefined && o.merged === o.drafted;
   const r = await store.dispatch(ChooseQaVersion, {
-    dealId, questionId, of: o.seen ?? log.last!.at, set, sent: shown, ...(drafted ? { origin: 'ai' as const } : {}),
+    dealId, questionId, of: version, set, sent: shown, ...(drafted ? { origin: 'ai' as const } : {}),
   }, {
     quiet: true,
     admit: () => o.live?.() === false

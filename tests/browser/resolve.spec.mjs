@@ -27,7 +27,7 @@ async function keepDisplayedStatusAfterRefresh(page, dealId, tag) {
   await page.waitForFunction(savedSide, [questionId, true]);
   await page.evaluate(async ([dealId, id]) => {
     const { last } = store.get().deals[dealId].qaLogs[0];
-    await window.__peer.change(id, { logPick: { of: last.at, sent: last.kept[id] } });
+    await window.__peer.change(id, { logPick: { of: last.version, sent: last.kept[id] } });
   }, [dealId, questionId]);
   await page.waitForSelector('#rsv-done');
   await page.waitForFunction(savedSide, [questionId, false]);
@@ -75,7 +75,7 @@ async function keepTypedMergeResolvedElsewhere(page, dealId, tag) {
   await page.waitForFunction(keptMerge, [questionId, TYPED]);
   await page.evaluate(async ([dealId, id, LOG]) => {
     const { last } = store.get().deals[dealId].qaLogs[0];
-    await window.__peer.change(id, { response: LOG, logPick: { of: last.at, sent: last.kept[id] } });
+    await window.__peer.change(id, { response: LOG, logPick: { of: last.version, sent: last.kept[id] } });
   }, [dealId, questionId, LOG]);
   await page.waitForSelector('#rsv-done');
   const tip = await page.getAttribute('#rsv-done', 'title');
@@ -304,8 +304,13 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   say(tag + 'arrow-keys-move-between-the-three-choices', r1.join() === 'log,true' && r2 === 'rsv-mhead' && r3.join() === 'app,true', JSON.stringify([r1, r2, r3]));
   await page.click('.rsv-q');
   // another PC resolves Q195 (keeps the app's), and this one Q43, at the same time
-  const other = await page.evaluate(async (LOG) => { const q = Object.values(store.get().questions).find((x) => x.n === 195); const of = store.get().deals[q.dealId].qaLogs[0].last.at;
-    await window.__peer.change(q.id, { logPick: { of, sent: { response: LOG } } }); return q.id; }, LOG);
+  const other = await page.evaluate(async (LOG) => {
+    const q = Object.values(store.get().questions).find((x) => x.n === 195);
+    const { version, at } = store.get().deals[q.dealId].qaLogs[0].last;
+    const of = version ?? at;
+    await window.__peer.change(q.id, { logPick: { of, sent: { response: LOG } } });
+    return q.id;
+  }, LOG);
   await page.waitForFunction((id) => !!store.get().questions[id].logPick, other, { timeout: 8000 });
   await page.click('.rsv-q');
   await page.keyboard.press('1');

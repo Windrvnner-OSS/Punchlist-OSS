@@ -1,3 +1,4 @@
+import { qaLogVersion } from '../../src/app/qaLogVersion';
 // @vitest-environment node
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
@@ -251,7 +252,7 @@ async function mergeAndUpdateLog(store: Store, dealId: string, rows: string[][])
     });
     const shown = responseMergeView(question.id);
     expect(shown).toMatchObject({ hasDraft: true, busy: false, draft: { text: MERGED_RESPONSE } });
-    const seen = logOf(store, dealId)?.last?.at;
+    const seen = qaLogVersion(logOf(store, dealId)?.last);
     val(await keepResponseVersion(store, dealId, question.id, 'merged', {
       merged: shown.draft!.text, fields: shown.fields, seen,
     }));

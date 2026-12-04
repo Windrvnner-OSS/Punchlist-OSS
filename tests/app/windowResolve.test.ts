@@ -1,10 +1,12 @@
 // @vitest-environment node
-import { expect, it } from 'vitest';
+import { qaLogVersion } from '../../src/app/qaLogVersion';
+import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
+import { ChooseQaVersion } from '../../src/app/commands/qaLogs';
 import { SetResponse } from '../../src/app/commands/questions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { initializeKeptText } from '../../src/app/keptText';
-import { logOf } from '../../src/app/qaLog';
+import { chooseVersion, logOf } from '../../src/app/qaLog';
 import { dealQuestions, qaKept } from '../../src/app/state';
 import { twoVersions } from './qaLogAppFixture';
 import { exportQaLog } from './qaLogWriteFixture';
@@ -13,7 +15,7 @@ initializeKeptText(new MemoryLocal());
 
 it('requires the reviewed workbook identity at the window and outside catalog boundaries', async () => {
   const { store, dealId, q, box, at } = await twoVersions();
-  const seen = logOf(store, dealId)!.last!.at;
+  const seen = qaLogVersion(logOf(store, dealId)?.last)!;
   box.file = at('Contoso, revised by the lender');
   await exportQaLog(store, dealId);
   expect(qaKept(store.get(), q())).toEqual({ response: 'Contoso, revised by the lender' });
@@ -23,7 +25,7 @@ it('requires the reviewed workbook identity at the window and outside catalog bo
   const request = { name: 'KeepQaLogVersion', input };
   const before = await store.services.repo.list('question', dealId);
   const journal = await store.services.repo.list('op');
-  const current = logOf(store, dealId)!.last!.at;
+  const current = qaLogVersion(logOf(store, dealId)?.last)!;
   expect(await outside.dispatch(request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   expect(await outside.dispatch({ ...request, input: { ...input, seen: current } }))
     .toMatchObject({ ok: false, error: { kind: 'notFound' } });
@@ -49,7 +51,7 @@ it('settles a reviewed choice and advances Resolve without a renderer', async ()
   const catalog = createCatalogSession(store, { kind: 'desktop', window: true });
   const result = await catalog.dispatch({
     name: 'KeepQaLogVersion', input: {
-      dealId, questionId, pick: 'log', merged: '', fields: {}, seen: logOf(store, dealId)!.last!.at,
+      dealId, questionId, pick: 'log', merged: '', fields: {}, seen: qaLogVersion(logOf(store, dealId)?.last)!,
     },
   });
   expect(result).toMatchObject({ ok: true, value: { kind: 'command' } });
@@ -59,4 +61,43 @@ it('settles a reviewed choice and advances Resolve without a renderer', async ()
   expect(store.get().ui.toasts.at(-1)).toMatchObject({
     text: 'Q2: the log’s version taken', action: { label: 'Undo' },
   });
+});
+
+it('rejects a different workbook version even when the clock repeats', async () => {
+  const { store, dealId, q, box, at } = await twoVersions();
+  const seen = qaLogVersion(logOf(store, dealId)?.last)!;
+  const atReview = logOf(store, dealId)!.last!.at;
+  vi.spyOn(store.services.clock, 'now').mockReturnValue(atReview);
+  try {
+    box.file = at('Contoso, revised by the lender');
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
+    expect(logOf(store, dealId)!.last!.at).toBe(atReview);
+  } finally {
+    vi.restoreAllMocks();
+  }
+  const questionId = q().id;
+  const catalog = createCatalogSession(store, { kind: 'desktop', window: true });
+  const worker = await chooseVersion(store, dealId, questionId, 'log', { seen });
+  const window = await catalog.dispatch({
+    name: 'KeepQaLogVersion', input: { dealId, questionId, pick: 'log', merged: '', fields: {}, seen },
+  });
+  const command = await store.dispatch(ChooseQaVersion, {
+    dealId, questionId, of: seen, set: { response: 'Unreviewed' }, sent: { response: 'Contoso' },
+  });
+  expect([window.ok, worker.ok, command.ok]).toEqual([false, false, false]);
+  expect(q().response).toBe('Fabrikam Construction');
+});
+
+it('rejects a merge for a review that has already been resolved before calling the model', async () => {
+  const { store, dealId, q } = await twoVersions();
+  const seen = qaLogVersion(logOf(store, dealId)?.last)!;
+  const questionId = q().id;
+  const model = vi.spyOn(store.services.ai, 'merge');
+  expect(await chooseVersion(store, dealId, questionId, 'app')).toMatchObject({ ok: true });
+  expect(qaKept(store.get(), q())).toEqual({});
+  const catalog = createCatalogSession(store, { kind: 'desktop', window: true });
+  const result = await catalog.dispatch({
+    name: 'SelectResolveMerge', input: { dealId, questionId, seen, again: false },
+  });
+  expect({ ok: result.ok, calls: model.mock.calls.length }).toEqual({ ok: false, calls: 0 });
 });

@@ -359,10 +359,11 @@ it('retains current seen marks and prunes older and missing ones when a change i
   };
   expect(await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last: { ...last, at, changed } },
     { quiet: true })).toMatchObject({ ok: true });
-  store.setPrefs({ qaSeen: { [current.id]: at, [stale.id]: last.at, removed: at } });
+  const mark = logOf(store, dealId)!.last!.version;
+  store.setPrefs({ qaSeen: { [current.id]: mark, [stale.id]: last.version, removed: mark } });
   expect(qaChanged(store.get(), first)).toEqual(['response']);
   markQaLogSeen(store, first.id);
-  const seen = { [current.id]: at, [first.id]: at };
+  const seen = { [current.id]: mark, [first.id]: mark };
   expect(store.get().prefs.qaSeen).toEqual(seen);
   expect(store.services.local.read('prefs')).toMatchObject({ qaSeen: seen });
   expect(qaChanged(store.get(), first)).toEqual([]);

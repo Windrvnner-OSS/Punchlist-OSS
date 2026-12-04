@@ -1,3 +1,4 @@
+import { qaLogVersion } from '../../src/app/qaLogVersion';
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
 import { describe, it, expect } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -257,7 +258,7 @@ describe('a deal\'s Q&A log', () => {
       const { store, dealId, q, saves } = await twoVersions(); const deal = store.get().deals[dealId];
       expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true);
       expect(store.get().deals[dealId]).toBe(deal);
-      expect(q().logPick).toEqual({ of: deal.qaLogs[0].last!.at, sent: { response: 'Contoso' } });
+      expect(q().logPick).toEqual({ of: qaLogVersion(deal.qaLogs[0].last), sent: { response: 'Contoso' } });
       expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
       expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: 'Fabrikam Construction' }]);
       expect(store.get().deals[dealId].qaLogs[0].last!.sent[q().id]).toMatchObject({
@@ -265,7 +266,8 @@ describe('a deal\'s Q&A log', () => {
       });
     });
     it('is refused when another update has replaced the one it answers, so it never settles cells the person did not see', async () => {
-      const { store, dealId, q } = await twoVersions(); const of = store.get().deals[dealId].qaLogs[0].last!.at;
+      const { store, dealId, q } = await twoVersions();
+      const of = qaLogVersion(store.get().deals[dealId].qaLogs[0].last)!;
       expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
       expect(
         await store.dispatch(ChooseQaVersion, {
@@ -279,7 +281,8 @@ describe('a deal\'s Q&A log', () => {
       expect(qaVersions(store.get(), q())).toBe('Two versions');
     });
     it('is refused when the versions the person saw are from an update that another has replaced, so nothing they did not see is written over', async () => {
-      const { store, dealId, q, box, at } = await twoVersions(); const seen = store.get().deals[dealId].qaLogs[0].last!.at;
+      const { store, dealId, q, box, at } = await twoVersions();
+      const seen = qaLogVersion(store.get().deals[dealId].qaLogs[0].last)!;
       box.file = at('Contoso, revised by the lender');
       expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
       expect(

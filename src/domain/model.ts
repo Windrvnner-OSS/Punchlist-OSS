@@ -100,6 +100,7 @@ export const QaLog = z.object({
   mapping: z.record(z.string(), z.number().int().nonnegative().nullable())
     .describe('For each field of a question, the column that holds it, or null when no column does'),
   last: z.object({
+    version: z.string().describe('The operation ID of the recorded workbook update'),
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
@@ -228,8 +229,8 @@ export const Question = Record.extend({
   draft: Draft.optional().describe('The draft response that is waiting for a person to use or discard it'),
   /**
    * A person's choice between this question's two versions with the Q&A log (Resolve), until the next update writes it into
-   * the file: the update it answers (`of`, that update's `last.at`) and the cells to record as holding the app's. Kept on the
-   * question, not the deal's log record, so each choice is a small write of its own and two PCs resolving different
+   * the file: the update it answers (`of`, that update's operation ID) and the cells to record as holding the app's.
+   * Kept on the question, so each choice is a small write of its own and two PCs resolving different
    * questions never touch one record.
    */
   logPick: z.object({

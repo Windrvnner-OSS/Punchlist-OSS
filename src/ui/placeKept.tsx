@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { useStore } from './hooks';
 import { Modal } from './dialogs';
 import { Icon } from './icons';
-import { windowCatalog } from '../app/windowCatalog';
+import { answerKeptPlacement, keptPlacementSelection } from '../app/keptPlacementSelection';
 import type { KeptLogDialog } from '../app/windowKeptLog';
 import {
   changedKeptCells, keptRowTaken, LEAVE_KEPT_OUT, NEW_KEPT_ROW, unplacedKeptCount,
@@ -12,22 +12,18 @@ const shown = (value: string) => value.trim() ? value : '—';
 
 export function PlaceKeptDialog({ receipt, asks, many }: KeptLogDialog) {
   const store = useStore();
-  const [chose, setChose] = useState<(number | undefined)[]>(() => asks.map(() => undefined));
-  const pick = (edit: number, target: number) => setChose((current) =>
-    current.map((choice, index) => index === edit ? target : choice));
-  const answer = async (choices: number[] | null) => {
-    const result = await windowCatalog(store).confirm(receipt, choices
-      ? { kind: 'placeKept', choices } : { kind: 'cancel' });
-    if (!result.ok) store.toast(result.error.message, 'warn');
-  };
+  const [selection] = useState(() => keptPlacementSelection(asks));
+  const [chose, setChose] = useState(selection.current);
+  const pick = (edit: number, target: number) => setChose(selection.pick(edit, target));
+  const answer = (cancel: boolean) => answerKeptPlacement(store, receipt, cancel ? null : selection.submitted());
   const title = many ? 'Where do these edits go?' : 'Where does this edit go?';
   const left = unplacedKeptCount(chose);
   return (
-    <Modal onClose={() => answer(null)} label={title} blur className="sdlg pkdlg">
+    <Modal onClose={() => answer(true)} label={title} blur className="sdlg pkdlg">
       <div class="shead">
         <h2 title={'Saved while the Q&A log was being updated. The rows read alike and '
           + 'nothing tells which one was edited'}>{title}</h2>
-        <button type="button" class="x" id="pk-x" aria-label="Close" title="Close (Esc)" onClick={() => answer(null)}>
+        <button type="button" class="x" id="pk-x" aria-label="Close" title="Close (Esc)" onClick={() => answer(true)}>
           <Icon name="close" size={15} />
         </button>
       </div>
@@ -66,7 +62,7 @@ export function PlaceKeptDialog({ receipt, asks, many }: KeptLogDialog) {
       <div class="xfoot"><span
         id="pk-count">{many ? (left ? `${left} of ${asks.length} to place` : `${asks.length} placed`)
         : ''}</span><span class="grow" /><button class="btn sm pri" type="button" id="pk-go" disabled={left > 0}
-        onClick={() => answer(chose as number[])}>Update Log</button></div>
+        onClick={() => answer(false)}>Update Log</button></div>
     </Modal>
   );
 }

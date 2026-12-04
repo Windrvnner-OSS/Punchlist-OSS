@@ -18,6 +18,8 @@ afterEach(() => {
 });
 
 const AT = '2026-11-20T14:00:00.000Z';
+const VERSION = 'op_current';
+const PREVIOUS_VERSION = 'op_previous';
 const BEFORE = '2026-11-18T14:00:00.000Z';
 const RECORD = { rev: 3, createdAt: BEFORE, updatedAt: AT };
 const id = (prefix: string, number: number) => `${prefix}_${String(number).padStart(26, '0')}`;
@@ -42,7 +44,7 @@ function makeQuestion(text: string, n: number): Question {
   if (draftStatus) question.draft = {
     status: draftStatus, text: LOG_RESPONSE, sources: [], forWording: wordingHash(n === 5 ? 'Old text' : text),
   };
-  if (n === 14 || n === 15) question.logPick = { of: n === 14 ? AT : BEFORE, sent: { response: '' } };
+  if (n === 14 || n === 15) question.logPick = { of: n === 14 ? VERSION : PREVIOUS_VERSION, sent: { response: '' } };
   return question;
 }
 
@@ -68,7 +70,7 @@ function fixture(): State {
     name: 'Q&A', file: 'Consolidated Q&A.csv', folder: 'Portfolio', sheet: 'Log', headerRow: 1,
     headers: [], mapping: {},
     last: {
-      archive: 'Previous Q&A.csv', at: AT, by: 'Deal team', sent: {},
+      version: VERSION, archive: 'Previous Q&A.csv', at: AT, by: 'Deal team', sent: {},
       changed: { [qid(18)]: { priority: 'Low' }, [qid(19)]: { priority: 'Medium' }, [qid(20)]: { priority: '' } },
       kept: {
         [qid(1)]: { status: 'Answered' }, [qid(12)]: { response: LOG_RESPONSE }, [qid(13)]: { response: LOG_RESPONSE },
@@ -76,7 +78,7 @@ function fixture(): State {
       },
     },
   }] });
-  state.prefs = { ...state.prefs, qaSeen: { [qid(19)]: AT, [qid(20)]: BEFORE } };
+  state.prefs = { ...state.prefs, qaSeen: { [qid(19)]: VERSION, [qid(20)]: PREVIOUS_VERSION } };
   return state;
 }
 
@@ -129,8 +131,8 @@ it('keeps the selection in number order and applies status, workstream and text 
   expect(view(state).oneStatus).toBe(true);
   filter(state, 'changed');
   expect(numbers(view(state).list)).toEqual([18, 20]);
-  state.prefs.qaSeen[qid(18)] = AT;
-  state.prefs.qaSeen[qid(20)] = AT;
+  state.prefs.qaSeen[qid(18)] = VERSION;
+  state.prefs.qaSeen[qid(20)] = VERSION;
   expect(view(state).statuses.at(-2)).toEqual({ status: 'changed', count: 0 });
   filter(state, 'all');
   expect(view(state).statuses.map(({ status }) => status)).toEqual(['open', 'answered', 'closed', 'all', 'versions']);

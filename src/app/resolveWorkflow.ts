@@ -1,3 +1,4 @@
+import { qaLogVersion } from './qaLogVersion';
 import { fail, ok, rejected } from '../domain/result';
 import { keepResponseVersion, selectResponseMerge } from './drafting';
 import { logOf } from './qaLog';
@@ -51,10 +52,11 @@ export function requestReviewedMerge(
 ) {
   const state = store.get();
   const question = state.questions[questionId];
-  if (!question || question.dealId !== dealId || logOf(store, dealId)?.last?.at !== seen) {
+  if (!question || question.dealId !== dealId || qaLogVersion(logOf(store, dealId)?.last) !== seen) {
     return fail(rejected('The Q&A log was updated since. Look at the versions again'));
   }
   const fields = qaKept(state, question);
+  if (!Object.keys(fields).length) return fail(rejected(`Q${question.n} is no longer in two versions`));
   const choice = selectResponseMerge(store, question, fields.response ?? '', again);
   return ok({ kind: 'resolveMerge' as const, choice });
 }
