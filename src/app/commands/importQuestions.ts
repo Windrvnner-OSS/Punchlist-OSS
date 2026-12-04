@@ -22,7 +22,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { derivedId } from '../../domain/derivedId';
 import { key } from '../../domain/checklist';
-import { namesSomeone, withImportedCells } from '../../domain/importedCells';
+import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -133,6 +133,15 @@ function leftOutMoved(told: number[] | undefined, repeats: Map<number, string>, 
   if (!told) return false;
   const now = new Set([...repeats.keys()].map((idx) => lineOf(rows[idx], idx)));
   return told.length !== now.size || told.some((line) => !now.has(line));
+}
+
+function noteImportEdit(existing: Question, proposed: Question, noted: Set<string>, audit: AuditDraft[]): boolean {
+  if (sameQuestionExceptRepeatedCells(existing, proposed)) return false;
+  if (!noted.has(proposed.id)) {
+    noted.add(proposed.id);
+    audit.push({ kind: 'edited', recordId: proposed.id, dealId: proposed.dealId, text: 'Updated by import' });
+  }
+  return true;
 }
 
 export const ImportQuestions = define({
@@ -248,8 +257,8 @@ export const ImportQuestions = define({
         q = r.value.record;
       }
       const chk = checkQuestion(q); if (!chk.ok) return fail(rejected(`${where}: ${chk.error.message}`));
+      if (existing && !gone.has(q.id) && !noteImportEdit(existing, q, editedNoted, audit)) continue;
       q.updatedAt = ctx.at;
-      if (existing && !gone.has(q.id) && !editedNoted.has(q.id) && JSON.stringify({ ...existing, updatedAt: '' }) !== JSON.stringify({ ...q, updatedAt: '' })) { editedNoted.add(q.id); audit.push({ kind: 'edited', recordId: q.id, dealId: d.id, text: 'Updated by import' }); }
       work.set(q.id, q);
     }
 

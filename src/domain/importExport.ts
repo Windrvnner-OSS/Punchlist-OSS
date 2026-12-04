@@ -280,20 +280,27 @@ export const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim()
 const longDate = (iso: string) => (iso ? localYmd(iso) : ''); // the local calendar date, written YYYY-MM-DD so it round-trips and sorts in a spreadsheet
 const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
+export function responseOrigin(question: Question): string {
+  const provenance = question.provenance;
+  if (!provenance || !question.response) return '';
+  if (provenance.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(provenance.at)}`;
+  if (provenance.origin === 'chat') return 'From conversation';
+  return '';
+}
+
 /**
  * The Q&A log as Export writes it, and as a deal's new log starts. The person in the app who wrote or accepted an answer
  * stays in the app: an accepted draft says when, not by whom. Who responded on the outside (Responded by)
  * is carried as usual.
  */
 export function questionsSheet(rows: Question[]): (string | number)[][] {
-  const origin = (q: Question) => { const p = q.provenance; if (!p || !q.response) return ''; if (p.origin === 'ai') return `${AI_LABEL} draft, accepted on ${longDate(p.at)}`; if (p.origin === 'chat') return 'From conversation'; return ''; };
   return [['#', 'Workstream', 'Priority', 'Submitted by', 'Question', 'Received', 'Status', 'Response', 'Responded by', 'Date', 'Response origin'],
     ...rows.map((q) => {
       const response = q.provenance?.origin === 'ai'
         ? withoutAbsentMarkers(q.response, q.provenance.sources)
         : q.response;
       return [q.n, q.workstream, q.priority, q.askedBy, q.text, q.received, STATUS_LABEL[q.status],
-        response, q.respondedBy, q.responded, origin(q)];
+        response, q.respondedBy, q.responded, responseOrigin(q)];
     })];
 }
 /** A person's finding whose title the model wrote (an issues-list point) carries the AI mark on its title (#1063). */

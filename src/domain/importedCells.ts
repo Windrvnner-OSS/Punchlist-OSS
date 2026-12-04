@@ -1,5 +1,5 @@
 import { key } from './checklist';
-import type { ImportRow } from './importExport';
+import { responseOrigin, type ImportRow } from './importExport';
 import type { Question } from './model';
 
 export const namesSomeone = (value: string): boolean => key(value) !== '';
@@ -34,6 +34,24 @@ export function withImportedCells(question: Question, row: ImportRow): Question 
 /** A row with unmapped cells replaces the whole previous array in file order (#1779). */
 function withImportedColumns(question: Question, row: ImportRow): Question {
   return row.columns?.length ? { ...question, importedColumns: row.columns } : question;
+}
+
+function withoutRepeatedCells(question: Question) {
+  const { updatedAt, importedCells, importedColumns, ...fields } = question;
+  const { number, ...otherCells } = importedCells ?? {};
+  const cells = number === String(question.n) ? otherCells : importedCells;
+  const origin = responseOrigin(question);
+  const columns = importedColumns?.filter(({ heading, value }) => heading !== 'Response origin' || value !== origin);
+  return {
+    ...fields,
+    ...(cells && Object.keys(cells).length ? { importedCells: cells } : {}),
+    ...(columns?.length ? { importedColumns: columns } : {}),
+  };
+}
+
+/** Repeated export cells alone leave the existing question untouched (#1779). */
+export function sameQuestionExceptRepeatedCells(existing: Question, proposed: Question): boolean {
+  return JSON.stringify(withoutRepeatedCells(existing)) === JSON.stringify(withoutRepeatedCells(proposed));
 }
 
 /** The imported cells and columns as one preview field (#1779). */
