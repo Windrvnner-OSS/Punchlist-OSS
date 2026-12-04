@@ -233,8 +233,11 @@ and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry
 Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
 restores its worksheet and choices for a separate Import request.
 
-The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Text saves
-carry their displayed base. The owning Store prepares confirmation receipts and rechecks observed records before commit.
+The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
+and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
+Accepting a draft carries the shown question and linked finding revisions and draft. Closing settled questions
+rechecks the selection after refreshing the checklist, and generating a response merge checks the shown log and
+question revision. The owning Store prepares confirmation receipts and rechecks observed records before commit.
 The route observer sends `LoadDeal` to load records and check folders. Retirement releases retained draft subscriptions.
 Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
 checks retained input and record bases. Backend calls stay bound to the original folder until reload.
