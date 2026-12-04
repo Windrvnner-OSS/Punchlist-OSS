@@ -1,22 +1,8 @@
-import { followCopies, keepAttachments } from './attachments';
-import { initializeComposerDrafts } from './conversations';
-import { initializeResponseMergeDrafts, keepResolvedMerges } from './drafting';
-import { handFieldText, staleKept } from './fieldDrafts';
-import { renameKept } from './keptText';
+import type { ActionOutcome } from './dispatchCatalog';
+import type { Result } from '../domain/result';
 import type { Store } from './store';
+import { windowCatalog } from './windowCatalog';
 
-/** Start after reading local storage. A recovered copy keeps its unsent attachments and text (#117). */
-export function startKeepingDrafts(store: Store): () => void {
-  initializeComposerDrafts();
-  initializeResponseMergeDrafts();
-  const stopAttachments = keepAttachments(store);
-  const stopCopies = followCopies(store);
-  const stopRenames = store.onRenamed((ids) => renameKept(ids, staleKept));
-  const stopMerges = keepResolvedMerges(store, handFieldText);
-  return () => {
-    stopMerges();
-    stopRenames();
-    stopCopies();
-    stopAttachments();
-  };
+export function startKeepingDrafts(store: Store): Promise<Result<ActionOutcome>> {
+  return windowCatalog(store).dispatch({ name: 'StartKeepingWindowDrafts', input: {} });
 }

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { retireWindowCatalog } from '../../src/app/windowCatalog';
 import { expect, it } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { responseMergeView } from '../../src/app/drafting';
@@ -25,7 +26,7 @@ it('moves saved merge text and field choices when startup recovers a deal before
   initializeKeptText(storage);
   const { startKeepingDrafts } = await import('../../src/app/startKeepingDrafts');
   const { store, repo } = recoveryApp();
-  const stop = startKeepingDrafts(store);
+  await startKeepingDrafts(store);
   try {
     await store.tookCopy('d_original', 'd_recovered', { [original]: copy });
     saveKeptDrafts();   // Recovery must have moved the entries before anyone reads a merge.
@@ -35,7 +36,7 @@ it('moves saved merge text and field choices when startup recovers a deal before
     });
     expect(responseMergeView(copy)).toMatchObject({ draft: entry, fields, hasDraft: true });
   } finally {
-    stop();
+    retireWindowCatalog(store);
     store.closing();
     await repo.close();
   }
