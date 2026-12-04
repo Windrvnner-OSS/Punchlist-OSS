@@ -488,7 +488,8 @@ export class Combined {
   }
   audit(recordId: string, keep: number): AuditEntry[] {
     if (this.purged.has(recordId)) return [];
-    if (['question', 'finding', 'tombstone', 'deal', 'item'].some((kind) => this.gone(kind, recordId))) return [];
+    const dealKinds = ['question', 'finding', 'tombstone', 'deal', 'item', 'familyLink'];
+    if (dealKinds.some((kind) => this.gone(kind, recordId))) return [];
     return this.history(recordId, keep);
   }
   /** Records with versions nobody has chosen between. */

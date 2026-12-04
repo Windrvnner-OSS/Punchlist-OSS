@@ -1,5 +1,6 @@
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
+import type { FamilyLink } from '../domain/familyLink';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
@@ -75,7 +76,7 @@ export interface ConflictVersion {
   here?: boolean;
   /** this version is the record deleted (it has no data) */
   deleted?: boolean;
-  data: Question | Finding | Deal | Item | ListRecord | null;
+  data: Question | Finding | Deal | Item | ListRecord | FamilyLink | null;
   /** exactly what was stored, kept so that nothing is lost when a version cannot be read */
   raw: unknown;
   /** of a question's version: every draft request its history held (`Version.drafts`) */
@@ -83,7 +84,15 @@ export interface ConflictVersion {
 }
 /** A record with versions nobody has chosen between. It belongs to that one record and to nothing else. */
 /** `dealId` is '' for the firm's list, which belongs to no deal. */
-export interface Conflict { kind: ClashKind; id: string; dealId: string; versions: ConflictVersion[] }
+export interface Conflict {
+  kind: Exclude<ClashKind, 'familyLink'>;
+  id: string;
+  dealId: string;
+  versions: ConflictVersion[];
+}
+/** Family links have a catalog resolver and no screen of their own (#1798). */
+export type FamilyLinkConflict = Omit<Conflict, 'kind'> & { kind: 'familyLink' };
+export type RecordConflict = Conflict | FamilyLinkConflict;
 
 /** `sticky`: it stays until the person closes it, or the next change is made; `stays`: the next change does not take it away either */
 export interface Toast {
@@ -196,6 +205,8 @@ export interface State {
   tombstones: Record<string, Tombstone>; // by record id
   /** every loaded deal's checklist items, by id */
   items: Record<string, Item>;
+  familyLinks: Record<string, FamilyLink>;
+  familyLinkConflicts: Record<string, FamilyLinkConflict>;
   /** the firm's lists, one record each (`l_…`; domain/checklist listId), a bucket like the others */
   firmList: Record<string, ListRecord>;
   /** who has which deal in their list: every person's record on every deal, by id */
@@ -249,6 +260,8 @@ export const initialState = (can = capabilities()): State => ({
   findings: {},
   tombstones: {},
   items: {},
+  familyLinks: {},
+  familyLinkConflicts: {},
   firmList: {},
   members: {},
   ops: {},

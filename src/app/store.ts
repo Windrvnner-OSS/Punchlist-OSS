@@ -24,10 +24,10 @@ import type { Command, Plan, PlanCtx } from './command';
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
-import { bucketOf } from './recordBuckets';
-import { PeerReloads } from './peerReloads';
+import { bucketOf, clearConflict, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
+import { PeerReloads, targetKind } from './peerReloads';
 import {
-  type State, type Message, type PageState, type Conflict,
+  type State, type Message, type PageState, type RecordConflict,
   initialState, FIRM, versionsWord, deleteWaits,
 } from './state';
 import {
@@ -701,6 +701,7 @@ export class Store {
     if (s.questions[id]) return `Q${s.questions[id].n}`;
     if (s.findings[id]) return findingName(s.findings[id].title);
     if (s.items[id]) return 'This checklist item';
+    if (s.familyLinks[id]) return 'This document family link';
     if (s.firmList[id]) return 'This list of the firm’s';
     return s.deals[id]?.name ?? 'This';
   }
@@ -722,7 +723,7 @@ export class Store {
       const label = this.recordLabel(late);
       return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`);
     }
-    const hit = touched.map((id) => s.conflicts[id]).find(Boolean);
+    const hit = touched.map((id) => conflictFor(s, id)).find(Boolean);
     if (!hit) return null;
     const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
     return versionsOpen(message);
@@ -1140,33 +1141,56 @@ export class Store {
   }
 
   private apply(plan: Plan, revs: Record<string, number>, op: Operation) {
-    const s = { ...this.state, deals: { ...this.state.deals }, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: { ...this.state.firmList }, members: { ...this.state.members }, conflicts: { ...this.state.conflicts }, ops: { ...this.state.ops, [op.id]: op } };
+    const s = {
+      ...this.state,
+      deals: { ...this.state.deals },
+      questions: { ...this.state.questions },
+      findings: { ...this.state.findings },
+      tombstones: { ...this.state.tombstones },
+      items: { ...this.state.items },
+      familyLinks: { ...this.state.familyLinks },
+      familyLinkConflicts: { ...this.state.familyLinkConflicts },
+      firmList: { ...this.state.firmList },
+      members: { ...this.state.members },
+      conflicts: { ...this.state.conflicts },
+      ops: { ...this.state.ops, [op.id]: op },
+    };
     if (plan.purgeDeal) {
-      for (const bucket of [s.questions, s.findings, s.tombstones, s.items] as Record<string, { dealId: string; id: string }>[]) for (const [id, r] of Object.entries(bucket)) if (r.dealId === plan.purgeDeal && id !== plan.purgeDeal) delete bucket[id];
-      for (const [id, c] of Object.entries(s.conflicts)) if (c.dealId === plan.purgeDeal) delete s.conflicts[id];
+      for (const bucket of [s.questions, s.findings, s.tombstones, s.items, s.familyLinks]) {
+        for (const [id, record] of Object.entries(bucket)) {
+          if (record.dealId === plan.purgeDeal && id !== plan.purgeDeal) delete bucket[id];
+        }
+      }
+      for (const bucket of [s.conflicts, s.familyLinkConflicts]) {
+        for (const [id, conflict] of Object.entries(bucket)) {
+          if (conflict.dealId === plan.purgeDeal) delete bucket[id];
+        }
+      }
     }
-    for (const u of [...plan.upserts.map((x) => ({ id: x.record.id, resolves: x.resolves })), ...(plan.removes ?? [])]) if (u.resolves) delete s.conflicts[u.id];                 // a person chose: the clash is over
-    for (const r of plan.reopen ?? []) { const c = this.conflictOf(r.kind, r.id, revs[r.id] ?? 0, r.versions); if (c) s.conflicts[r.id] = c; }
+    const writes = plan.upserts.map(({ record, resolves }) => ({ id: record.id, resolves }));
+    for (const write of [...writes, ...(plan.removes ?? [])]) {
+      if (write.resolves) clearConflict(s, write.id);
+    }
+    for (const record of plan.reopen ?? []) {
+      const conflict = this.conflictOf(record.kind, record.id, revs[record.id] ?? 0, record.versions);
+      if (conflict) putConflict(s, conflict);
+    }
     for (const u of plan.upserts) {
       const rec: any = { ...u.record };
       if ('rev' in rec) rec.rev = revs[u.record.id];
-      if (u.kind === 'deal') s.deals[rec.id] = rec as Deal;
-      else if (u.kind === 'question') s.questions[rec.id] = this.shownQuestion(rec as Question);
-      else if (u.kind === 'finding') s.findings[rec.id] = rec as Finding;
-      else if (u.kind === 'tombstone') s.tombstones[rec.id] = rec as Tombstone;
-      else if (u.kind === 'item') s.items[rec.id] = rec as Item;
-      else if (u.kind === 'firmList') s.firmList[rec.id] = rec as ListRecord;
-      else if (u.kind === 'member') s.members[rec.id] = rec as Member;
-      else if (u.kind === 'op') s.ops[rec.id] = rec as Operation;
+      if (u.kind === 'op') {
+        s.ops[rec.id] = rec as Operation;
+        continue;
+      }
+      const bucket = bucketOf(s, u.kind);
+      if (bucket) bucket[rec.id] = u.kind === 'question' ? this.shownQuestion(rec as Question) : rec;
     }
-    for (const r of plan.removes ?? []) {
-      if (r.kind === 'deal') delete s.deals[r.id];
-      else if (r.kind === 'question') { delete s.questions[r.id]; if (s.ui.selectedQuestion === r.id) s.ui = { ...s.ui, selectedQuestion: null }; }
-      else if (r.kind === 'finding') delete s.findings[r.id];
-      else if (r.kind === 'tombstone') delete s.tombstones[r.id];
-      else if (r.kind === 'item') delete s.items[r.id];
-      else if (r.kind === 'firmList') delete s.firmList[r.id];
-      else if (r.kind === 'member') delete s.members[r.id];
+    for (const record of plan.removes ?? []) {
+      const bucket = bucketOf(s, record.kind);
+      if (bucket) delete bucket[record.id];
+      if (record.kind === 'question' && s.ui.selectedQuestion === record.id) {
+        s.ui = { ...s.ui, selectedQuestion: null };
+      }
     }
     // a deal whose items changed (a list swap, an item turned off or on, and their Undo) lists and counts them afresh, with no check
     const itemDeals = new Set([...plan.upserts.filter((u) => u.kind === 'item').map((u) => (u.record as Item).dealId), ...(plan.removes ?? []).filter((r) => r.kind === 'item').map((r) => this.state.items[r.id]?.dealId)]);
@@ -1516,7 +1540,11 @@ export class Store {
     return result;
   }
   /** the rev of any record this window holds, by id */
-  private revOf(id: string): number | undefined { const s = this.state; return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id] ?? s.firmList[id] ?? s.members[id])?.rev; }
+  private revOf(id: string): number | undefined {
+    const s = this.state;
+    return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id]
+      ?? s.familyLinks[id] ?? s.firmList[id] ?? s.members[id])?.rev;
+  }
   private async readJournalOperation(opId: string): Promise<Result<{ operation: Operation; revision: number } | null>> {
     const read = await settleResult(() => this.services.repo.get('op', opId));
     if (!read.ok) return read;
@@ -1584,25 +1612,29 @@ export class Store {
   }
 
   /** The unchosen versions of a record, each read through the record's own schema. A version that cannot be read is kept, marked. */
-  private conflictOf(kind: RecordKind, id: string, rev: number, versions: Version[] | undefined): Conflict | null {
+  private conflictOf(
+    kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
+  ): RecordConflict | null {
     if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
     const schema = schemaOfKind(kind)!;
     const read = versions.map((v) => {
       const d = v.data ?? (v.deleted ? v.held : undefined);
       const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
-      const data = r?.success ? (r.data as Deal | Question | Finding | Item | ListRecord) : null;
+      const data = r?.success ? (r.data as RecordConflict['versions'][number]['data']) : null;
       const marks = { ...(v.here ? { here: true } : {}), ...(v.deleted ? { deleted: true } : {}) };
       const drafts = v.drafts ? { drafts: v.drafts } : {};
       return { id: v.id, by: v.by, from: v.from, at: v.at, ...marks, data, raw: v.data, ...drafts };
     });
     const first = firstReadableVersionData(read) as { dealId?: string } | null;
-    return { kind: kind as Conflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read };
+    return { kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read };
   }
   /**
    * Put one loaded record into the buckets, with its unchosen versions if it has any. While a record is in a clash it
    * shows as its first readable version and cannot be edited. Only that record's entry is touched.
    */
-  private take(kind: RecordKind, l: Loaded, s: Pick<State, 'deals' | 'questions' | 'findings' | 'tombstones' | 'items' | 'firmList' | 'members' | 'conflicts'>): void {
+  private take(
+    kind: RecordKind, l: Loaded, s: Parameters<typeof bucketOf>[0] & ConflictBuckets,
+  ): void {
     const bucket = bucketOf(s, kind);
     if (!bucket) return;
     const c = this.conflictOf(kind, l.id, l.rev, l.conflict);
@@ -1613,7 +1645,9 @@ export class Store {
     if (!(CLASH_KINDS as readonly string[]).includes(kind)) { if (l.conflict) this.versionsRead.set(`${kind}/${l.id}`, l.conflict.map((v) => v.id)); else this.versionsRead.delete(`${kind}/${l.id}`); }
     if (kind === 'tombstone') return;                                          // a tombstone has its record's id: it says nothing about that record's versions
     if ((l.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(l.id); else this.newer.delete(l.id);
-    if (c && rec) s.conflicts[l.id] = c; else delete s.conflicts[l.id];
+    if (c && rec) putConflict(s, c);
+    else if (kind === 'familyLink') delete s.familyLinkConflicts[l.id];
+    else delete s.conflicts[l.id];
   }
 
   /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
@@ -1647,7 +1681,13 @@ export class Store {
       if (!ds.ok) return this.bootFailed(ds.error);
       if (!ms.ok) return this.bootFailed(ms.error);
       if (!fl.ok) return this.bootFailed(fl.error);
-      const into = { deals: {} as Record<string, Deal>, questions: this.state.questions, findings: this.state.findings, tombstones: this.state.tombstones, items: this.state.items, firmList: {} as Record<string, ListRecord>, members: {} as Record<string, Member>, conflicts: { ...this.state.conflicts } };
+      const into = {
+        ...this.state,
+        deals: {} as Record<string, Deal>,
+        firmList: {} as Record<string, ListRecord>,
+        members: {} as Record<string, Member>,
+        conflicts: { ...this.state.conflicts },
+      };
       for (const l of ds.value) this.take('deal', l, into);
       for (const l of fl.value) this.take('firmList', l, into);                // the firm's lists, which every deal is checked against
       for (const l of ms.value) this.take('member', l, into);                  // who has which deal in their list
@@ -1799,25 +1839,34 @@ export class Store {
 
   private async loadDealRecords(dealId: string): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
-    const [qs, fs, ts, is] = await listDealRecords(this.services.repo, dealId);
-    if (!qs.ok || !fs.ok || !ts.ok || !is.ok) {
-      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error) as Failure;
+    const records = await listDealRecords(this.services.repo, dealId);
+    const failed = records.find((result) => !result.ok);
+    if (failed) {
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
-      if (e.kind === 'unreachable') this.netDown();
+      if (failed.error.kind === 'unreachable') this.netDown();
       return;
     }
-    const into = { deals: this.state.deals, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: this.state.firmList, members: this.state.members, conflicts: { ...this.state.conflicts } };
+    const into = {
+      ...this.state,
+      questions: { ...this.state.questions },
+      findings: { ...this.state.findings },
+      tombstones: { ...this.state.tombstones },
+      items: { ...this.state.items },
+      familyLinks: { ...this.state.familyLinks },
+      familyLinkConflicts: { ...this.state.familyLinkConflicts },
+      conflicts: { ...this.state.conflicts },
+    };
     try {
-      for (const row of qs.value) this.take('question', row, into);
-      for (const row of fs.value) this.take('finding', row, into);
-      for (const row of ts.value) this.take('tombstone', row, into);
-      for (const row of is.value) this.take('item', row, into);
+      for (const result of records) {
+        if (!result.ok) continue;
+        for (const row of result.value) this.take(row.kind, row, into);
+      }
     } catch (error) {
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
       this.toast(`The deal records could not be loaded. ${errorText(error)}`, 'warn');
       return;
     }
-    this.set({ ...this.state, questions: into.questions, findings: into.findings, tombstones: into.tombstones, items: into.items, conflicts: into.conflicts, dealLoad: { ...this.state.dealLoad, [dealId]: 'loaded' } });
+    this.set({ ...into, dealLoad: { ...into.dealLoad, [dealId]: 'loaded' } });
     this.reportUnreadable();
     await this.recoverDrafts(dealId);
   }
@@ -1995,7 +2044,7 @@ export class Store {
   private async reloadTargets(ids: string[]): Promise<boolean> {
     let all = true;
     for (const id of ids) {
-      const kind: RecordKind = id.startsWith('q_') ? 'question' : id.startsWith('f_') ? 'finding' : id.startsWith('i_') ? 'item' : id.startsWith('m_') ? 'member' : /^l_[0-9a-f]{24}$/.test(id) ? 'firmList' : 'deal';
+      const kind = targetKind(id);
       if (!(await this.reloadRecord(kind, id))) all = false;
       // its deletion note, which shares its id: only where one is listed or the record has gone, so a long list of targets is not read twice
       if ((kind === 'question' || kind === 'finding' || kind === 'deal') && (this.state.tombstones[id] || !bucketOf(this.state, kind)?.[id]) && !(await this.reloadRecord('tombstone', id))) all = false;

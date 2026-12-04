@@ -127,7 +127,9 @@ const SCOPE = /^changes-.+-([A-Za-z0-9_]+)-(\d{4,})\.jsonl$/;
  * (members are indexed under `_`, so start-up reads them together) and the firm's checklist (it names no deal).
  */
 /** the kinds of record kept in the change files (the undo journal's `op` is not) */
-const KINDS: readonly RecordKind[] = ['deal', 'question', 'finding', 'tombstone', 'item', 'firmList', 'member'];
+const KINDS: readonly RecordKind[] = [
+  'deal', 'question', 'finding', 'tombstone', 'item', 'firmList', 'member', 'familyLink',
+];
 const ONLY_IN_DEALS: ReadonlySet<RecordKind> = new Set<RecordKind>(['deal', 'member', 'firmList']);
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 /** the part of the files that holds the deals themselves and the list of them */
@@ -1065,6 +1067,17 @@ export class LogRepository implements Repository {
   }
   /** a record as it stands, read at once, for a caller that cannot wait; not for ops */
   peek(kind: Exclude<RecordKind, 'op'>, id: string): Loaded | null { this.readFor(kind, id); return this.loaded(kind, id); }
+  /** A deal's indexed records, or null if its files cannot be read. */
+  peekAll(kind: Exclude<RecordKind, 'op'>, dealId: string): Loaded[] | null {
+    if (!this.readScope(this.scopeName(dealId))) return null;
+    const ids = this.view.index(dealId).filter((entry) => entry.kind === kind).map((entry) => entry.id);
+    return this.loadedRecords(kind, ids);
+  }
+
+  private loadedRecords(kind: RecordKind, ids: string[]): Loaded[] {
+    return ids.map((id) => this.loaded(kind, id)).filter((record): record is Loaded => record !== null);
+  }
+
   async get(kind: RecordKind, id: string): Promise<Result<Loaded | null>> {
     if (kind === 'op') {
       this.settleNow();
@@ -1077,9 +1090,12 @@ export class LogRepository implements Repository {
     if (kind === 'op') { this.settleNow(); return this.ops.list(); }
     // one deal's records: that deal is read first, if it has not been; every record of a kind: every deal is
     // (a deal's records are written to its own files, or with the deals in `_` when the same change is about the deals)
-    if (!(dealId !== undefined ? this.readScope(this.scopeName(dealId)) : ONLY_IN_DEALS.has(kind) ? this.readScope(GLOBAL) : this.readAll())) return fail(this.miss);
-    const ids = dealId !== undefined ? this.view.index(dealId).filter((e) => e.kind === kind).map((e) => e.id) : this.view.ids(kind);
-    return ok(ids.map((id) => this.loaded(kind, id)).filter((x): x is Loaded => !!x));
+    if (dealId !== undefined) {
+      const records = this.peekAll(kind, dealId);
+      return records ? ok(records) : fail(this.miss);
+    }
+    if (!(ONLY_IN_DEALS.has(kind) ? this.readScope(GLOBAL) : this.readAll())) return fail(this.miss);
+    return ok(this.loadedRecords(kind, this.view.ids(kind)));
   }
   /** a record's history is written with its changes, in its deal's files; the record is not named by kind here, so every deal is read */
   async audit(recordId: string): Promise<Result<AuditEntry[]>> {

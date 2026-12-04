@@ -1,7 +1,17 @@
 import type { RecordKind } from '../domain/model';
 import type { Loaded, Repository } from '../ports';
-import { bucketKey } from './recordBuckets';
+import { bucketKey, conflictFor, type ConflictBuckets } from './recordBuckets';
 import type { State } from './state';
+
+export function targetKind(id: string): RecordKind {
+  if (id.startsWith('q_')) return 'question';
+  if (id.startsWith('f_')) return 'finding';
+  if (id.startsWith('i_')) return 'item';
+  if (id.startsWith('m_')) return 'member';
+  if (id.startsWith('fl_')) return 'familyLink';
+  if (/^l_[0-9a-f]{24}$/.test(id)) return 'firmList';
+  return 'deal';
+}
 
 /** Copy only the survivors when a reload finds the record gone. */
 function withoutRecord<T>(records: Record<string, T>, id: string): Record<string, T> {
@@ -78,7 +88,7 @@ export class PeerReloads {
     const key = bucketKey(kind);
     if (!key) return false;
     const sameRecord = before[key][id] === this.context.getState()[key][id];
-    const sameConflict = kind === 'tombstone' || before.conflicts[id] === this.context.getState().conflicts[id];
+    const sameConflict = kind === 'tombstone' || conflictFor(before, id) === conflictFor(this.context.getState(), id);
     if (sameRecord && sameConflict) return true;
     // An edit or reload may have applied before the batch finished reading.
     this.queuePeerReload(kind, id);
@@ -105,7 +115,7 @@ export class PeerReloads {
 
   /** Copy each touched bucket at most once per batch. */
   private prepareReloadBucket(
-    state: State, key: NonNullable<ReturnType<typeof bucketKey>> | 'conflicts', id: string, present: boolean,
+    state: State, key: NonNullable<ReturnType<typeof bucketKey>> | keyof ConflictBuckets, id: string, present: boolean,
   ): void {
     const records: Record<string, unknown> = state[key];
     // A different bucket reference means this batch already made its working copy.
@@ -126,7 +136,10 @@ export class PeerReloads {
       const key = bucketKey(kind);
       if (!key) continue;
       this.prepareReloadBucket(state, key, id, value !== null);
-      if (kind !== 'tombstone') this.prepareReloadBucket(state, 'conflicts', id, value !== null);
+      if (kind !== 'tombstone') {
+        const conflicts = kind === 'familyLink' ? 'familyLinkConflicts' : 'conflicts';
+        this.prepareReloadBucket(state, conflicts, id, value !== null);
+      }
       if (value) this.context.take(kind, value, state);
       else this.context.forgetVersions(`${kind}/${id}`);
       applied.push(read);
