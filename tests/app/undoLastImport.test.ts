@@ -269,7 +269,7 @@ it('binds Undo Last Import to the observed import and keeps edits made after the
   expect(await catalog.confirm(closed, { kind: 'approve' })).toMatchObject({ ok: false });
   expect(qs(store, dealId)).toHaveLength(2000);
   const first = await preview();
-  await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2)) });
+  await run(store, ImportQuestions, { dealId, rows: fromAnother(rows(2)) });
   expect(await catalog.confirm(first, { kind: 'approve' })).toMatchObject({ ok: false });
   expect(qs(store, dealId)).toHaveLength(2002);
   const second = await preview();
