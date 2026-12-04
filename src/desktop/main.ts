@@ -52,6 +52,7 @@ app.setPath('userData', install.windowPath);
 
 let win: BrowserWindow | null = null;
 let backend: Backend | null = null;
+let windowFolder: string | null = null;
 // Intelligence sign-in, made once at start; the backend, started again on a new folder, keeps it
 let signin: ReturnType<typeof aiSignIn> | null = null;
 
@@ -63,8 +64,11 @@ else {
 
 /** One call from the window to the bridge; while the folder is being changed, the backend's services are not there. */
 function callBridge(service: string, method: string, args: unknown) {
-  if (service !== 'place' && service !== 'local' && service !== 'keptImports' && keeper.changing()) {
-    return { ok: false, error: { kind: 'unreachable', message: 'The app’s backend could not be reached.' } };
+  const folderChanging = keeper.changing();
+  // #1739: The old window must never continue a journal operation on the replacement folder.
+  const folderReplaced = keeper.backend() && windowFolder !== keeper.state().path;
+  if ((folderChanging || folderReplaced) && service !== 'place' && service !== 'local' && service !== 'keptImports') {
+    return fail({ kind: 'unreachable', message: 'The app’s backend could not be reached.' });
   }
   return bridge.call(service, method, args);
 }
@@ -299,6 +303,10 @@ function open() {
   if (!app.isPackaged) win.webContents.on('before-input-event', (_e, input) => { if (input.key === 'F12' && input.type === 'keyDown') win?.webContents.toggleDevTools(); });
   win.webContents.on('did-start-navigation', (event) => {
     if (event.isMainFrame && !event.isSameDocument) selectedImports.clear();
+  });
+  // #1739: A reload can start while the old document still owns its catalog controls.
+  win.webContents.on('did-navigate', () => {
+    windowFolder = keeper.state().path;
   });
   win.on('closed', () => {
     selectedImports.clear();

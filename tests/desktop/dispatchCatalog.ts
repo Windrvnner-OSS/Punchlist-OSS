@@ -79,7 +79,7 @@ test('the in-process catalog and hosted control policy list each entry once', ()
   expect(catalog.CATALOG.map(({ name }) => name).sort()).toEqual(cases.map(({ name }) => name).sort());
   expect(new Set(cases.map(({ name }) => name)).size).toBe(cases.length);
   expect(catalogPolicy.map(([name]) => name).sort())
-    .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation'].sort());
+    .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation', 'Retry'].sort());
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
     .toEqual([...confirming, 'UndoLastImport'].sort());
 }, processTimeout);

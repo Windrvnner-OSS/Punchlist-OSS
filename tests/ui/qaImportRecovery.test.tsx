@@ -1,82 +1,20 @@
 // @vitest-environment jsdom
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { render } from 'preact';
+import { describe, expect, it, vi } from 'vitest';
 import { act } from 'preact/test-utils';
-import './keptTextSession';
 import { clickAndWaitForImportIdle, waitForImportView } from './qaImportTestActions';
-import { StoreContext } from '../../src/ui/hooks';
-import { ImportDialog } from '../../src/ui/qaImport';
-import { App } from '../../src/ui/app';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
 import { importKey, initializeKeptImports, keptImport, keepImport, keptImportsReady } from '../../src/app/keptImports';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { ImportQuestions, undoLastImportPlan } from '../../src/app/commands/importQuestions';
 import { prepareImport } from '../../src/domain/importExport';
 import { ELSEWHERE } from '../adapters/memRepo';
-import { readImportBytes, type ImportTable } from '../../src/app/transfer';
+import { type ImportTable } from '../../src/app/transfer';
 import {
   copyRecoveryDisk, failRecoveryWrite, holdRecoveryWrite, operationWrite, recoveryApp, recoveryDeal, type RecoveryApp,
 } from '../app/recoveryKit';
-
-const screens: HTMLDivElement[] = [];
-beforeAll(() => {
-  vi.stubGlobal('ResizeObserver', class {
-    observe() {}
-    disconnect() {}
-  });
-});
-afterEach(() => {
-  for (const screen of screens.splice(0)) {
-    render(null, screen);
-    screen.remove();
-  }
-});
-
-async function preparedImport(app: RecoveryApp, dealId: string) {
-  await keptImportsReady;
-  const bytes = Uint8Array.from(new TextEncoder().encode(
-    'Question,Submitted by,Custom answer\nConfirm waiver,Contoso,Executed\nConfirm consent,Fabrikam,Granted',
-  ));
-  const read = await readImportBytes(app.store, 'Lender Q&A.csv', bytes);
-  if (!read.ok) throw new Error(read.error.message);
-  const choices = {
-    mapping: { text: 0, askedBy: 1, response: 2 }, path: '/synthetic/Lender Q&A.csv',
-    mode: 'append', answered: true, makeLog: true, touched: true,
-  };
-  keepImport(importKey.qa(dealId), { table: read.value, choices });
-  return { table: read.value, choices };
-}
-
-async function openImport(app: RecoveryApp, dealId: string) {
-  const screen = document.createElement('div');
-  document.body.append(screen);
-  screens.push(screen);
-  await act(() => render(
-    <StoreContext.Provider value={app.store}><ImportDialog dealId={dealId} /></StoreContext.Provider>, screen,
-  ));
-  await vi.waitFor(() => expect(screen.innerHTML).toContain('id="im-go"'));
-  expect(screen.querySelector<HTMLButtonElement>('#im-go')?.disabled).toBe(false);
-  return screen;
-}
-
-async function openRecoveryApp(app: RecoveryApp) {
-  const screen = document.createElement('div');
-  document.body.append(screen);
-  screens.push(screen);
-  await act(() => render(<App store={app.store} />, screen));
-  return screen;
-}
-
-async function retryInterruptedImport(app: RecoveryApp) {
-  const screen = await openRecoveryApp(app);
-  const retry = screen.querySelector<HTMLButtonElement>('.intop .tundo');
-  expect(retry?.textContent).toBe('Retry');
-  await act(() => retry!.click());
-  await waitForImportView(screen, () => screen.querySelector('#im-go') !== null);
-  expect(Object.values(app.store.get().questions)).toHaveLength(0);
-  expect(screen.querySelector('.intop-covered')).not.toBeNull();
-  return screen;
-}
+import {
+  interruptedImport, openImport, openRecoveryApp, preparedImport, retryInterruptedImport,
+} from './qaImportRecoveryFixture';
 
 describe('Q&A import recovery handoff', () => {
   it('keeps the file and all choices until its recoverable operation reaches the journal', async () => {
@@ -126,12 +64,15 @@ describe('Q&A import recovery handoff', () => {
     };
     await clickAndWaitForImportIdle(screen, '#im-go');
     expect(screen.textContent).toContain('Journal busy');
-    app.repo.transaction = original;
     const mapping = screen.querySelector<HTMLSelectElement>('[data-immap="response"]')!;
     await act(() => {
       mapping.value = '1';
       mapping.dispatchEvent(new Event('change', { bubbles: true }));
     });
+    await clickAndWaitForImportIdle(screen, '#im-go');
+    expect(screen.textContent).toContain('Journal busy');
+    expect(Object.values(app.store.get().questions)).toHaveLength(0);
+    app.repo.transaction = original;
     await clickAndWaitForImportIdle(screen, '#im-go');
     expect(Object.values(app.store.get().questions)).toHaveLength(2);
     expect(Object.values(app.store.get().questions).map((question) => question.response)).toEqual(['Contoso', 'Fabrikam']);
@@ -172,27 +113,6 @@ describe('Q&A import recovery handoff', () => {
     },
   );
 });
-
-async function interruptedImport() {
-  const app = recoveryApp();
-  const dealId = await recoveryDeal(app);
-  await preparedImport(app, dealId);
-  const screen = await openImport(app, dealId);
-  const hold = holdRecoveryWrite(app, (transaction) =>
-    transaction.writes.some((write) => write.kind === 'question')
-      && operationWrite(transaction, 'ImportQuestions', 'succeeded'));
-  await act(() => screen.querySelector<HTMLButtonElement>('#im-go')!.click());
-  await hold.entered;
-  const disk = copyRecoveryDisk(app.saved);
-  const key = importKey.qa(dealId);
-  const retained = keptImport(key)!;
-  hold.release();
-  await vi.waitFor(() => expect(keptImport(key)).toBeUndefined());
-  app.store.closing();
-  await app.repo.close();
-  keepImport(key, retained);
-  return { app: recoveryApp(disk), dealId, key, retained };
-}
 
 async function confirmStartOver(screen: HTMLElement) {
   await act(() => screen.querySelector<HTMLButtonElement>('#im-restart')!.click());
@@ -507,6 +427,38 @@ it.each(receiptSteps)('refreshes a committed %s after its receipt is lost', asyn
   } finally {
     app.repo.transaction = transaction;
     app.store.closing();
+    await app.repo.close();
+  }
+});
+
+it('refuses Retry when the interrupted import no longer has its correlated submission', async () => {
+  const { app, key } = await interruptedImport();
+  await app.store.boot();
+  keepImport(key, { submission: null });
+  const [operation] = app.store.interruptedOps();
+  const screen = await openRecoveryApp(app);
+  await act(() => screen.querySelector<HTMLButtonElement>('.intop .tundo')!.click());
+  await vi.waitFor(() => expect(screen.textContent).toContain('The saved import is no longer available'));
+  expect(app.store.get().ui.dialog).toBeNull();
+  expect(app.store.interruptedOps().map(({ id }) => id)).toEqual([operation.id]);
+  expect(Object.keys(app.store.get().questions)).toHaveLength(0);
+  await app.repo.close();
+});
+
+it('reopens the retained worksheet without writing the local form or the journal', async () => {
+  const port = new MemoryKeptImports();
+  initializeKeptImports(port);
+  const { app } = await interruptedImport();
+  await app.store.boot();
+  const writes = vi.spyOn(port, 'write');
+  const journal = vi.spyOn(app.repo, 'transaction');
+  try {
+    await retryInterruptedImport(app);
+    expect(writes).not.toHaveBeenCalled();
+    expect(journal).not.toHaveBeenCalled();
+  } finally {
+    writes.mockRestore();
+    journal.mockRestore();
     await app.repo.close();
   }
 });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import './actionConfirmationRaces';
 import './operationControlsCases';
+import './operationRetryCases';
 import './dealDeleteConfirmationCases';
 import './confirmationWriteRaces';
 import './confirmationPortfolioCases';
@@ -11,7 +12,7 @@ import { Deal, Operation, Question, wordingHash } from '../../src/domain/model';
 import * as dispatch from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { resultValue } from '../../src/domain/result';
-import { deferred, seed } from '../desktop/hostLifecycleHarness';
+import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 
 const shared = [
@@ -23,7 +24,7 @@ const shared = [
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
-  'ReadDocumentFile', 'ReadSheet',
+  'Retry', 'ReadDocumentFile', 'ReadSheet',
 ];
 
 const confirmed = [
@@ -75,7 +76,7 @@ test('hosted input transforms once', async () => {
         ok: false, error: { kind: 'invalid' },
       });
     }
-    for (const name of ['ReadChecklistImport', 'ApplyQaImport', 'UndoLastImport', 'Retry']) {
+    for (const name of ['ReadChecklistImport', 'ApplyQaImport', 'UndoLastImport']) {
       expect(dispatch.parseHostedRequest(store, {
         name,
         get input(): never { throw new Error('Unexpected input access'); },
@@ -309,7 +310,7 @@ test('draft replacement preserves editor text', async () => {
     resultValue(await store.undo(accepted.opId));
     expect(store.get().questions[questionId].response).toBe('  Exact typed response  ');
   });
-});
+}, processTimeout);
 
 test('receipt belongs to one peer and runtime', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
@@ -488,4 +489,4 @@ test('conflict preview identifies each alternative', async () => {
       },
     });
   }, async (options) => { seeded = await seedCatalogPortfolio(options); });
-});
+}, processTimeout);

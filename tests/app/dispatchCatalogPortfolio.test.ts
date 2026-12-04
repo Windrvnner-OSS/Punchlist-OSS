@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import { dispatchCatalog } from '../../src/app/dispatchCatalog';
+import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
+import { Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout } from '../desktop/hostLifecycleHarness';
@@ -47,3 +48,47 @@ test('a portfolio reserves 120 distinct draft targets independently and releases
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
+
+test.each(['window', 'outside'] as const)(
+  '%s can settle one cold portfolio interruption with its original ID',
+  async (winner) => {
+    let input!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
+    await withCatalogHost(async (host) => {
+      const { store, backend } = host.active()!;
+      const { dealId, questionId } = input;
+      const repo = backend.repo;
+      const row = resultValue(await repo.get('question', questionId))!;
+      const opId = store.services.ids.next('op');
+      const operation = Operation.parse({
+        id: opId, dealId, command: 'EditQuestionField', state: 'interrupted',
+        input: { dealId, questionId, field: 'text', value: 'Recovered portfolio question' },
+        targets: [questionId], baseRevs: { [questionId]: row.rev }, startedAt: store.services.clock.now(),
+      });
+      resultValue(await repo.transaction({ writes: [{ kind: 'op', id: opId, data: operation, expectedRev: null }] }));
+      const before = resultValue(await repo.list('question', dealId));
+      const journalBefore = resultValue(await repo.list('op')).filter(({ id }) => id !== opId);
+      expect(resultValue(await repo.get('op', opId))?.envelope.data).toEqual(operation);
+      expect(store.get().dealLoad[dealId]).toBeUndefined();
+      const outside = createCatalogSession(store, { kind: 'outside' });
+      const window = createCatalogSession(store, { kind: 'desktop', window: true });
+      const request = { name: 'Retry', input: { opId } };
+      const [first, second] = winner === 'window' ? [window, outside] : [outside, window];
+      const retry = first.dispatch(request);
+      await expect(second.dispatch(request)).resolves.toMatchObject({
+        ok: false, error: { kind: 'rejected', reason: 'busy' },
+      });
+      await expect(retry).resolves.toMatchObject({ ok: true, value: { kind: 'command', opId } });
+      expect(store.get().dealLoad[dealId]).toBe('loaded');
+      expect(Object.keys(store.get().questions)).toHaveLength(2376);
+      expect(Object.keys(store.get().conflicts)).toHaveLength(101);
+      const previous = new Map(before.map((each) => [each.id, each.rev]));
+      const after = resultValue(await repo.list('question', dealId));
+      expect(after.filter((each) => previous.get(each.id) !== each.rev).map((each) => each.id))
+        .toEqual([questionId]);
+      expect(store.get().questions[questionId].text).toBe('Recovered portfolio question');
+      const journalAfter = resultValue(await repo.list('op'));
+      expect(journalAfter.filter(({ id }) => id !== opId)).toEqual(journalBefore);
+      expect(journalAfter.find(({ id }) => id === opId)?.envelope.data).toMatchObject({ id: opId, state: 'succeeded' });
+    }, async (options) => { input = await seedCatalogPortfolio(options); });
+  }, processTimeout,
+);
