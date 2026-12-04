@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { CreateFinding, DeleteFinding } from '../../src/app/commands/findings';
+import { CreateFinding, DeleteFinding, EditFinding } from '../../src/app/commands/findings';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
 import { dealFindings } from '../../src/app/state';
@@ -90,4 +90,28 @@ it('refuses a displayed join that changes while Import is queued', async () => {
   expect((await importing).ok).toBe(false);
   expect(dealFindings(store.get(), dealId)).toEqual([]);
   expect(form.current.view.review?.fresh.map(({ point }) => point.n)).toEqual(['1']);
+});
+
+it('refuses a queued issues-list submit after its catalog retires', async () => {
+  const dealId = await recoveryDeal(app);
+  const { store } = app;
+  await store.dispatch(CreateFinding, { dealId, title: 'Existing finding', workstream: 'Legal' });
+  const { id: findingId } = dealFindings(store.get(), dealId)[0];
+  store.services.ai.issuesList = async () => ok({ points: [{
+    n: '1', title: 'Joined point', text: 'Joined point', workstream: 'Legal', same: { finding: findingId },
+  }] });
+  await windowCatalog(store).dispatch({ name: 'OpenIssuesImport', input: { dealId } });
+  const { form, use } = await open(dealId);
+  await use({ kind: 'readPaste', text: 'An issues list', pick: form.current.view.pick });
+  const held = holdRecoveryWrite(app, (tx) => operationWrite(tx, 'EditFinding', 'succeeded'));
+  const editing = store.dispatch(EditFinding, {
+    dealId, findingId, title: 'Existing finding', workstream: 'Legal', body: ['An unrelated note'],
+  });
+  await held.entered;
+  const importing = use({ kind: 'submit', version: form.current.version });
+  retireWindowCatalog(store);
+  held.release();
+  expect((await editing).ok).toBe(true);
+  expect((await importing).ok).toBe(false);
+  expect(dealFindings(store.get(), dealId)[0].onLists ?? []).toEqual([]);
 });

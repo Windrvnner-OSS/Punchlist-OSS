@@ -17,7 +17,7 @@ import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import type { AiService } from '../ports';
 import type { Capabilities } from './capabilities';
 import type { checklistRequests } from './listRead';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, notFound, type Result } from '../domain/result';
 import { Undo } from './commands/undo';
 import type { Plan } from './command';
 import { EditDeal } from './commands/deals';
@@ -30,9 +30,12 @@ export { listTarget, theList, type ListTarget } from './checklistReview';
 export interface BringInResult { opIds: string[]; items: number; deals: number; /** deals the items could not be added to, by name, and why */ missed: { deal: string; why: string }[] }
 
 type ListForImport = Pick<FirmLayerList, 'layer' | 'name' | 'items' | 'file' | 'fileDate'>;
-export async function bringIn(store: Store, list: ListForImport, reviewed?: ListReviewRevisions) {
+export async function bringIn(
+  store: Store, list: ListForImport, reviewed?: ListReviewRevisions, live = () => true,
+) {
   const input = { list, reviewed };
-  const r = await store.dispatch(BringInList, input, { quiet: true, idempotencyKey: 'bring-in-list' });
+  const admit = () => live() ? undefined : fail(notFound('The checklist import is no longer available'));
+  const r = await store.dispatch(BringInList, input, { quiet: true, idempotencyKey: 'bring-in-list', admit });
   if (!r.ok) return r;
   // a list brought in again unchanged writes nothing, so there is nothing of it to undo: only an operation in the journal is
   const opIds = store.get().ops[r.value.opId] ? [r.value.opId] : []; let items = 0; let deals = 0; const missed: BringInResult['missed'] = [];
@@ -481,8 +484,8 @@ export function checklistShelf(state: State) {
 /** A reviewed list brought in as its target names it: the general list has no name. */
 export function bringInReviewed(
   store: Store, target: Pick<ListTarget, 'layer' | 'name'>, items: ListItem[], file: string,
-  reviewed?: ListReviewRevisions,
+  reviewed?: ListReviewRevisions, live?: () => boolean,
 ) {
   const name = target.layer === 'broad' ? '' : target.name;
-  return bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed);
+  return bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed, live);
 }

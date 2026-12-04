@@ -174,7 +174,8 @@ export class IssuesListImportSession {
     this.publish();
     try {
       const result = await submitIssuesList(
-        this.store, this.key, { dealId: this.dealId, list: draft.list, points: input }, () => this.draft,
+        this.store, this.key, { dealId: this.dealId, list: draft.list, points: input },
+        () => this.draft, () => this.current(),
       );
       if (!result.ok) {
         this.error = `Couldn’t import: ${result.error.message}`;

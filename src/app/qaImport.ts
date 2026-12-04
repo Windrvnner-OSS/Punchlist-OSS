@@ -198,11 +198,12 @@ export function summarizeQaImport(key: string, prepared: Prepared | null, dry: R
 }
 
 type SubmissionResult = Result<void> & { restore?: QaKept };
-type SubmissionGuard = { key: string; actor: string | undefined; live(): boolean };
+type SubmissionGuard = { key?: string; actor: string | undefined; live(): boolean };
 
 function retainedSubmissionRefusal(store: Store, key: string, guard?: SubmissionGuard) {
   if (!guard) return;
-  if (!guard.live() || store.get().user?.name !== guard.actor || savedSubmission(key)?.key !== guard.key) {
+  const changed = guard.key !== undefined && savedSubmission(key)?.key !== guard.key;
+  if (!guard.live() || store.get().user?.name !== guard.actor || changed) {
     return missingQaImport();
   }
   return store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
@@ -233,7 +234,8 @@ export async function submitQaImport(
     }
     const submission = chosen.value;
     const retained = submission === saved ? {} : { ...current };
-    const admit: QaStepAdmission | undefined = guard && (() => retainedSubmissionRefusal(store, key, guard));
+    const admit: QaStepAdmission | undefined = guard
+      && (() => retainedSubmissionRefusal(store, key, { ...guard, key: submission.key }));
     return await settled(() => finishKeptSubmission(key, submission, {
       admit,
       importRows: async (submission) =>

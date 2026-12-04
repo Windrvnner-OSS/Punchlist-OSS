@@ -54,6 +54,7 @@ export interface QaImportView {
   plan: ReturnType<typeof prepareView>['plan'];
   error: string;
   heading?: HeadingRowDraft['view'];
+  headingSource: number;
   canAsk: boolean;
   mode: QaChoices['mode'];
   answered: boolean;
@@ -61,7 +62,7 @@ export interface QaImportView {
   offerMakeLog: boolean;
   canSubmit: boolean;
 }
-export type QaImportBusy = '' | 'reading' | 'asking' | 'importing';
+type QaImportBusy = '' | 'reading' | 'asking' | 'importing';
 type Choice = Partial<Pick<QaChoices, 'mode' | 'answered' | 'makeLog' | 'touched'>>;
 
 // #1739: Only the mounted form can act on its file, prepared rows and retained submission.
@@ -73,6 +74,7 @@ export class QaImportFormSession {
   private layout: QaImportLayout;
   private lastLayout: QaImportLayoutView;
   private heading?: HeadingRowDraft;
+  private headingSource = 0;
   private busy: QaImportBusy = '';
   private error = '';
   private active = true;
@@ -113,7 +115,8 @@ export class QaImportFormSession {
     return {
       table: table && tableView(table), mapping, busy, wantedSheet, warning, unapplied, plan,
       error: this.error || error, heading: this.heading?.view, canAsk: this.store.get().can.layout,
-      mode: this.choices.mode, answered: this.choices.answered, makeLog: this.choices.makeLog,
+      headingSource: this.headingSource, mode: this.choices.mode,
+      answered: this.choices.answered, makeLog: this.choices.makeLog,
       offerMakeLog: logChoice(this.store, this.dealId, this.choices.path) === 'new',
       canSubmit: !busy && !warning && !!plan.total && !plan.dryError && mapping?.text != null,
     };
@@ -148,6 +151,8 @@ export class QaImportFormSession {
     const { table, mapping, wantedSheet, accepted } = layout;
     const changed = table !== this.lastLayout.table || mapping !== this.lastLayout.mapping
       || accepted !== this.lastLayout.accepted;
+    const previous = this.lastLayout.table;
+    if (table?.bytes !== previous?.bytes || table?.sheet !== previous?.sheet) this.headingSource++;
     this.lastLayout = layout;
     if (table) {
       if (!this.heading) this.setupHeading(table);
@@ -314,7 +319,9 @@ export class QaImportFormSession {
     if (qaSubmissionIdentity(this.key)) {
       return fail({ kind: 'conflict', message: 'The saved import changed. Open it again before importing.' });
     }
-    const result = await submitQaImport(this.store, this.dealId, current, this.preview.rows);
+    const result = await submitQaImport(this.store, this.dealId, current, this.preview.rows, {
+      actor: this.store.get().user?.name, live: this.live,
+    });
     this.submission = qaSubmissionIdentity(this.key);
     return result;
   }

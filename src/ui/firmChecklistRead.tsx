@@ -232,7 +232,7 @@ export function columnsStep(view: ImportView, table: Table) {
 
 /** Where the headings are: the sheet, and the row they sit on. */
 function headingsRow(view: ImportView, table: Table) {
-  const { source, heading, tableVersion, send } = view;
+  const { source, heading, headingSource, send } = view;
   const sheet = source.wantedSheet ?? table.sheet;
   return (
     <div class="srow"><div class="k">Headings</div><div class="imwhere">
@@ -245,7 +245,7 @@ function headingsRow(view: ImportView, table: Table) {
         </select>
       </label>}
       {heading && <HeadingRowInput id="cl-header" view={heading}
-        onInput={(text) => send({ kind: 'heading', tableVersion, text })} />}
+        onInput={(text) => send({ kind: 'heading', source: headingSource, text })} />}
     </div></div>
   );
 }

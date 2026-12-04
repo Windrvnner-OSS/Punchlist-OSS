@@ -6,7 +6,7 @@ import {
   checklistReviewSession, checklistSelection, checklistWordingChoices, failedAs, submitChecklist,
   type ChecklistReviewChange, type ListTarget, type Review,
 } from './checklistImport';
-import { ApplyChecklistImport } from './actions/checklistImport';
+import { applyChecklist } from './actions/checklistImport';
 import { checklistApplyInput, reviewChecklistSource } from './checklistImportPayload';
 import { initialChoices, keepChecklistImport, readKeptChecklist, type ChecklistChoices } from './checklistKept';
 import { NOT_DONE, showChecklistOutcome } from './checklistOutcome';
@@ -479,7 +479,7 @@ export class ChecklistImportSession {
     if (!input) return this.activity('', LIST_CHANGED_SINCE_REVIEW);
     this.activity('importing');
     try {
-      const result = await submitChecklist(this.key, () => ApplyChecklistImport.run(this.store, input));
+      const result = await submitChecklist(this.key, () => applyChecklist(this.store, input, () => this.live));
       if (!result.ok) return this.activity('', `Couldn’t import: ${result.error.message}`);
       // Once written, the dialog goes back to the lists, even if this session was closed during the write.
       this.dispose();

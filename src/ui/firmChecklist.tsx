@@ -26,7 +26,8 @@ export function FirmChecklistDialog() {
   // a file dropped on the empty dialog, handed to the import it opens
   const [dropped, setDropped] = useState<File | null>(null);
   if (at?.step === 'import') {
-    return <KeptChecklistImport layer={at.layer} name={at.name} dropped={dropped} taken={() => setDropped(null)} />;
+    return <KeptChecklistImport layer={at.layer} name={at.name} dropped={dropped}
+      taken={(file) => setDropped((current) => current === file ? null : current)} />;
   }
   const { sections, totals } = checklistShelf(state);
   const clash = choosing ? state.conflicts[choosing] : undefined;
@@ -113,7 +114,7 @@ interface ImportProps {
   /** a file dropped on the empty firm's checklist, read as the import opens */
   dropped?: File | null;
   /** called once the dropped file is taken, so it is read only once */
-  taken?: () => void;
+  taken?: (file: File) => void;
 }
 
 /** The checklist import picks up where it was left on this PC: it waits the moment it takes to read what was kept */
@@ -137,8 +138,9 @@ function ImportChecklistDialog(props: ImportProps & { fresh: boolean }) {
   const { dropped, taken } = props;
   useEffect(() => {
     if (form && dropped) {
-      taken?.();
-      void request(form.id, { kind: 'loadDropped', file: dropped });
+      void request(form.id, { kind: 'loadDropped', file: dropped }).then((result) => {
+        if (result.ok) taken?.(dropped);
+      });
     }
   }, [form, dropped]);
   const [restart, setRestart] = useState(false);

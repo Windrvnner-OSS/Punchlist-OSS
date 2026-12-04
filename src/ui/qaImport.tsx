@@ -17,7 +17,8 @@ export function ImportDialog({ dealId }: { dealId: string }) {
 }
 
 type Form = QaImportFormOutcome['form'];
-type WithoutVersion<Intent> = Intent extends { version: number } ? Omit<Intent, 'version'> : Intent;
+type WithoutVersion<Intent> = Intent extends { version: number } ? Omit<Intent, 'version'>
+  : Intent extends { source: number } ? Omit<Intent, 'source'> : Intent;
 export type SendQaIntent = (change: WithoutVersion<QaImportIntent>) => void;
 
 // #1739: The dialog subscribes to its catalog form and sends the version of the preview it rendered.
@@ -39,7 +40,8 @@ function MountedImport({ form, dispatch }: { form: Form; dispatch: ReturnType<ty
   const [restart, setRestart] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const send: SendQaIntent = (intent) => {
-    const change = intent.kind === 'close' || intent.kind === 'unmount' ? intent : { ...intent, version };
+    const change = intent.kind === 'heading' ? { ...intent, source: view.headingSource }
+      : intent.kind === 'close' || intent.kind === 'unmount' ? intent : { ...intent, version };
     void dispatch({ name: 'QaImportForm', input: { id: form.id, change } });
   };
   const close = () => send({ kind: 'close' });

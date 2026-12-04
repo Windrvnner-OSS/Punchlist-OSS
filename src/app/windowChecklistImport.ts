@@ -28,7 +28,7 @@ const checklistIntent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['flipRemove', 'flipReword']), version, at: position }),
   z.strictObject({ kind: z.literal('setAllWording'), version, checked }),
   z.strictObject({ kind: z.literal('sheet'), tableVersion: version, sheet: z.string() }),
-  z.strictObject({ kind: z.literal('heading'), tableVersion: version, text: z.string() }),
+  z.strictObject({ kind: z.literal('heading'), source: version, text: z.string() }),
   z.strictObject({
     kind: z.literal('pickColumn'), version,
     column: z.enum(['item', 'section', 'subsection']), value: position.nullable(),
@@ -48,7 +48,7 @@ export const checklistImportRequests = [
 
 export type WindowChecklistRequest = z.infer<(typeof checklistImportRequests)[number]>;
 type HeadingView = HeadingRowDraft['view'];
-type ChecklistView = ChecklistImportView & { heading?: HeadingView; tableVersion: number };
+type ChecklistView = ChecklistImportView & { heading?: HeadingView; tableVersion: number; headingSource: number };
 export type ChecklistForm = ImportFormView<ChecklistView>;
 export type ChecklistFormOutcome = { kind: 'checklistImportForm'; form: ChecklistForm; ready: Promise<void> };
 
@@ -56,8 +56,9 @@ function checklistProjection(session: ChecklistImportSession) {
   let heading: HeadingRowDraft | undefined;
   let accepted = session.view.source.table;
   let tableVersion = 0;
-  const form = new WindowImportForm<ChecklistView>({ ...session.view, tableVersion });
-  const publish = () => form.publish({ ...session.view, heading: heading?.view, tableVersion });
+  let headingSource = 0;
+  const form = new WindowImportForm<ChecklistView>({ ...session.view, tableVersion, headingSource });
+  const publish = () => form.publish({ ...session.view, heading: heading?.view, tableVersion, headingSource });
   const reread: ReadRow = (headerRow, accept) => {
     const { table } = session.view.source;
     return table ? session.reread({ sheet: table.sheet, headerRow }, accept) : Promise.resolve();
@@ -65,6 +66,7 @@ function checklistProjection(session: ChecklistImportSession) {
   const sync = () => {
     const { source, step } = session.view;
     if (accepted !== source.table) tableVersion++;
+    if (accepted?.bytes !== source.table?.bytes || accepted?.sheet !== source.table?.sheet) headingSource++;
     accepted = source.table;
     if (step === 'columns' && accepted) {
       heading ??= new HeadingRowDraft(source.importKey, accepted, publish);
@@ -138,25 +140,26 @@ export function windowChecklistImport(store: Store) {
 }
 
 type SourceIntent = Extract<ChecklistIntent, {
-  kind: 'load' | 'loadDropped' | 'sheet' | 'heading' | 'pickColumn' | 'flipBringIn';
+  kind: 'load' | 'loadDropped' | 'sheet' | 'pickColumn' | 'flipBringIn';
 }>;
 
-async function changeSource({ session, projection }: Mounted, change: SourceIntent) {
+async function changeSource({ session }: Mounted, change: SourceIntent) {
   const { source, step, work } = session.view;
+  const takingFile = step === 'pick' && !work.busy;
   switch (change.kind) {
     case 'load':
+      if (!takingFile) return importChanged();
+      await session.load(change.file);
+      break;
     case 'loadDropped':
-      if (step !== 'pick' || work.busy) return importChanged();
-      await session[change.kind](change.file);
+      // A shelf drop is offered once. A kept import takes precedence over the offered file.
+      if (takingFile) await session.loadDropped(change.file);
       break;
     case 'sheet':
       if ((step !== 'read' && step !== 'columns') || !source.table?.sheets.includes(change.sheet)) {
         return importChanged();
       }
       await session.reread({ sheet: change.sheet });
-      break;
-    case 'heading':
-      await projection.heading(change.text);
       break;
     case 'pickColumn':
       if (step !== 'columns' || work.busy === 'reading' || !source.table
@@ -191,10 +194,13 @@ async function changeChecklist(mounted: Mounted, change: ChecklistIntent) {
   if ('version' in change && change.version !== form.current.version) return importChanged();
   if ('tableVersion' in change && change.tableVersion !== form.current.view.tableVersion) return importChanged();
   switch (change.kind) {
+    case 'heading':
+      if (!form.current.view.heading || change.source !== form.current.view.headingSource) return importChanged();
+      await mounted.projection.heading(change.text);
+      return importUpdated();
     case 'load':
     case 'loadDropped':
     case 'sheet':
-    case 'heading':
     case 'pickColumn':
     case 'flipBringIn':
       return changeSource(mounted, change);
@@ -207,7 +213,7 @@ async function changeChecklist(mounted: Mounted, change: ChecklistIntent) {
 }
 
 async function sendChecklistIntent(
-  session: ChecklistImportSession, change: Exclude<ChecklistIntent, SourceIntent | RowIntent>,
+  session: ChecklistImportSession, change: Exclude<ChecklistIntent, SourceIntent | RowIntent | { kind: 'heading' }>,
 ) {
   switch (change.kind) {
     case 'setPaste':

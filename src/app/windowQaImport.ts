@@ -14,7 +14,7 @@ const change = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.enum(['change', 'startOver', 'ask', 'submit']), version }),
   z.strictObject({ kind: z.literal('load'), version, file: importFileInput }),
   z.strictObject({ kind: z.literal('sheet'), version, sheet: z.string() }),
-  z.strictObject({ kind: z.literal('heading'), version, text: z.string() }),
+  z.strictObject({ kind: z.literal('heading'), source: version, text: z.string() }),
   z.strictObject({
     kind: z.literal('column'), version, field: z.enum(IMPORT_FIELDS.map(([field]) => field)),
     value: z.int().nonnegative().nullable(),
@@ -101,12 +101,16 @@ function changeMounted(
     dispose();
     return importUpdated();
   }
+  if (change.kind === 'heading') {
+    if (change.source !== session.form.current.view.headingSource) return importChanged();
+    return session.editHeading(change.text);
+  }
   if (!('version' in change) || change.version !== session.form.current.version) return importChanged();
   return applyChange(session, change);
 }
 
 type VersionedIntent = Extract<QaImportIntent, { version: number }>;
-type SourceIntent = Extract<VersionedIntent, { kind: 'load' | 'sheet' | 'heading' | 'column' }>;
+type SourceIntent = Extract<VersionedIntent, { kind: 'load' | 'sheet' | 'column' }>;
 
 function applySourceChange(session: QaImportFormSession, change: SourceIntent) {
   const { busy, table } = session.form.current.view;
@@ -115,8 +119,6 @@ function applySourceChange(session: QaImportFormSession, change: SourceIntent) {
       return !busy && !table ? session.load(change.file) : importChanged();
     case 'sheet':
       return session.sheet(change.sheet);
-    case 'heading':
-      return session.editHeading(change.text);
     case 'column':
       return session.column(change.field, change.value);
   }
@@ -129,7 +131,6 @@ function applyChange(session: QaImportFormSession, change: VersionedIntent) {
       return busy ? importChanged() : session.ask();
     case 'load':
     case 'sheet':
-    case 'heading':
     case 'column':
       return applySourceChange(session, change);
     case 'change':

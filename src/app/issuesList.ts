@@ -1,5 +1,5 @@
 import { WORKSTREAMS, type ListPoint } from '../domain/model';
-import { fail, ok, rejected, type Result } from '../domain/result';
+import { fail, notFound, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
 import { sameContent } from '../domain/versions';
@@ -115,10 +115,12 @@ export function importIssuesList(
  */
 export async function submitIssuesList(
   store: Store, key: string, submission: IssuesListSubmission, now: () => IssuesListKept | null,
+  live = () => true,
 ) {
   const paste = keptIssuesPaste(key);
   dropImport(key);
-  const admit = issuesImportAdmission(store, submission);
+  const stillReviewed = issuesImportAdmission(store, submission);
+  const admit = () => live() ? stillReviewed() : fail(notFound('The import is no longer available'));
   const result = await importIssuesList(store, submission, admit);
   const keptNow = result.ok ? null : now();
   // #1739: A failed submission cannot restore its review over a replacement kept while the write ran.

@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { ApplyChecklistImport } from '../../src/app/actions/checklistImport';
+import * as checklistActions from '../../src/app/actions/checklistImport';
 import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { importKey, initializeKeptImports, keptImport, keptImportsReady, saveImport } from '../../src/app/keptImports';
@@ -382,7 +382,7 @@ it('reviews the accepted paste through the action after reopening a draft', asyn
 });
 
 it.each([false, true])('applies original items with a blank suggestion (removed: %s)', async (removeBlank) => {
-  const apply = vi.spyOn(ApplyChecklistImport, 'run');
+  const apply = vi.spyOn(checklistActions, 'applyChecklist');
   const session = open();
   const original = 'Provide the operating agreement';
   app.store.services.ai.readList = async () => ok({ lines: [{ n: 1, k: 'item' }, { n: 2, k: 'item' }] });
