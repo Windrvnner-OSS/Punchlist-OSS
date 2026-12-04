@@ -25,7 +25,7 @@ const FolderInput = z.object({
 /** A deal's name as it is kept: the spaces at both ends trimmed, and everything else as typed (#1121). */
 export const cleanName = (n: string) => n.trim();
 /**
- * Deal lookup and duplicate detection compare names with edge whitespace trimmed and each run of whitespace
+ * Deal lookup compares names with edge whitespace trimmed and each run of whitespace
  * (including non-breaking spaces) treated as one space. Stored names retain their internal whitespace.
  */
 export const sameName = (n: string) => n.trim().replace(/\s+/g, ' ');

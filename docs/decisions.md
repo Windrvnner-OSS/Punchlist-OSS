@@ -51,7 +51,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
-  Deal lookup and duplicate matching ignore how many spaces lie between words. Deals may share a name; they are told
+  Deal lookup ignores how many spaces lie between words. Deals may share a name; they are told
   apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices
   that name a deal, as "Project Kestrel (Wingtip)" (#27).
 - Deleting a deal asks for its name typed exactly: every character, capitals, accents and spaces.
@@ -61,7 +61,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - The New Deal form has Name and Counterparty; Structure, Sector, and Technology pick lists; and Folders. × closes it, and there is no Cancel. **Create** stays unavailable until there is a name.
-- Before a new deal is made, a duplicate check asks "Is this Project X?" when the folders' files, or the name and counterparty, match a team deal; nothing is refused.
+- A new deal gets the "Is this Project X?" warning when its folders hold a team deal's data room or when its name
+  and non-blank counterparty both match that deal. Both fields use the app's name rule (#262): the en-US base collator
+  compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  **Create Anyway** proceeds with the new deal.
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
 - Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
 - Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
