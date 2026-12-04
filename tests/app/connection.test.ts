@@ -1,5 +1,5 @@
 // The connection card and the dot on the avatar: what each row says, and when the dot shows.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { connection, clockTime, DOT_WAITING_MS, DOT_ONEDRIVE_MS, DOT_QUIET_MS, NOTICE_ONEDRIVE_MS } from '../../src/app/connection';
 import type { SyncState } from '../../src/ports';
 
@@ -107,4 +107,97 @@ describe('the Intelligence row’s source', () => {
     await store.services.ai.dealBrief('d1'); expect(store.get().net.model).toBe(false);
     await store.services.ai.memo!('d1'); expect(store.get().net.model).toBe(true);
   });
+});
+
+it('refuses fresh window dispatch, confirmation and notice actions after retirement and re-entry', async () => {
+  const { retireWindowCatalog, windowCatalog } = await import('../../src/app/windowCatalog');
+  const { make } = await import('./dealKit');
+  const { store } = make();
+  const catalog = windowCatalog(store);
+  retireWindowCatalog(store);
+  const reentered = windowCatalog(store);
+  const stale = { ok: false, error: { kind: 'notFound', message: 'Catalog session is no longer available' } };
+  expect(await reentered.dispatch({ name: 'Retry', input: { opId: '' } })).toMatchObject(stale);
+  expect(await catalog.dispatch({ name: 'RunNotice', input: { intentId: undefined } })).toMatchObject(stale);
+  expect(await catalog.confirm('old-receipt', { kind: 'approve' })).toMatchObject({
+    ok: false, error: { kind: 'notFound' },
+  });
+});
+
+it('refuses an issued receipt and a visible notice while held and after the same path returns', async () => {
+  const { make, emptyDeal, ids } = await import('./dealKit');
+  const { createCatalogSession } = await import('../../src/app/dispatchCatalog');
+  const { bindFolderRuntime, replaceWindowFolder } = await import('../../src/app/folderReplacement');
+  const { ok } = await import('../../src/domain/result');
+  const { deferred } = await import('../desktop/hostLifecycleHarness');
+  const fixture = make();
+  const dealId = await emptyDeal(fixture);
+  const { store, repo } = fixture;
+  const opId = ids.next('op');
+  const operation = {
+    id: opId, dealId, command: 'EditDeal', state: 'interrupted' as const,
+    startedAt: store.services.clock.now(), targets: [dealId], input: { dealId, name: 'Revised' }, baseRevs: {},
+  };
+  expect(await repo.transaction({ writes: [{ kind: 'op', id: opId, data: operation, expectedRev: null }] }))
+    .toMatchObject({ ok: true });
+  store['set']({ ...store.get(), ops: { ...store.get().ops, [opId]: operation } });
+  const run = vi.fn(async () => ok({ kind: 'action' as const, data: null }));
+  const notice = store['noticeIntents'].create('Reload', run);
+  store.toast('Saved choice awaits reload', 'warn', notice, 'stays');
+
+  let generation = 0;
+  bindFolderRuntime(store, { active: () => generation === 0, checkpoint: () => true, freeze: vi.fn() });
+  const session = createCatalogSession(store, { kind: 'desktop', window: true });
+  const receipt = await session.dispatch({ name: 'DiscardOperation', input: { opId } });
+  if (!receipt.ok || receipt.value.kind !== 'confirmation') throw new Error('Expected a real discard receipt');
+  const token = receipt.value.receipt;
+  const approve = () => session.confirm(token, { kind: 'approve' });
+  const runNotice = () => session.dispatch({ name: 'RunNotice', input: { intentId: notice.intentId } });
+  const reply = deferred<void>();
+  const switching = replaceWindowFolder(store, async () => { await reply.promise; return ok(undefined); });
+  expect(await approve()).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  expect(await runNotice()).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  generation += 2;
+  reply.resolve();
+  await switching;
+  expect(await approve()).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(await runNotice()).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(run).not.toHaveBeenCalled();
+  expect(await repo.get('op', opId)).toMatchObject({ ok: true, value: { envelope: { data: operation } } });
+  store.dispose();
+});
+
+it('lets an admitted write finish and refuses a queued continuation after replacement', async () => {
+  const { make, emptyDeal } = await import('./dealKit');
+  const { EditDeal } = await import('../../src/app/commands/deals');
+  const { bindFolderRuntime } = await import('../../src/app/folderReplacement');
+  const { deferred } = await import('../desktop/hostLifecycleHarness');
+  const fixture = make();
+  const dealId = await emptyDeal(fixture);
+  const { store, repo } = fixture;
+  let active = true;
+  bindFolderRuntime(store, { active: () => active, checkpoint: () => true, freeze: vi.fn() });
+  const entered = deferred<void>();
+  const finish = deferred<void>();
+  const write = repo.transaction.bind(repo);
+  vi.spyOn(repo, 'transaction').mockImplementation(async (transaction) => {
+    const durable = await write(transaction);
+    if (transaction.writes.some((entry) => entry.kind === 'deal' && entry.id === dealId)) {
+      entered.resolve();
+      await finish.promise;
+    }
+    return durable;
+  });
+
+  const admitted = store.dispatch(EditDeal, { dealId, counterparty: 'First edit' });
+  await entered.promise;
+  const queued = store.dispatch(EditDeal, { dealId, counterparty: 'Queued edit' });
+  active = false;
+  finish.resolve();
+  expect(await admitted).toMatchObject({ ok: true });
+  expect(await queued).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(await repo.get('deal', dealId)).toMatchObject({
+    ok: true, value: { envelope: { data: { counterparty: 'First edit' } } },
+  });
+  store.dispose();
 });

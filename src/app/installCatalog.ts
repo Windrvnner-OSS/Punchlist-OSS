@@ -5,6 +5,7 @@ import type { AiSignIn, SharedPlace, SignInStatus } from '../ports';
 import { scopedEntry, type CatalogScope } from './catalogPolicy';
 import { startupConnection, type InstallServices, type StartupConnection } from './connection';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
+import { replaceWindowFolder } from './folderReplacement';
 import type { Store } from './store';
 
 type Dispatch = (request: CatalogRequest) => Promise<Result<ActionOutcome>>;
@@ -79,8 +80,10 @@ const setup = {
     place ? settled(() => place.get()) : unavailable()),
   PickSharedFolder: setupEntry(local, empty, async ({ services: { place } }) =>
     place ? settled(() => place.pick()) : unavailable()),
-  UseSharedFolder: setupEntry(local, z.strictObject({ path: z.string() }), async ({ services: { place } }, { path }) =>
-    place ? settled(() => place.use(path)) : unavailable()),
+  UseSharedFolder: setupEntry(local, z.strictObject({ path: z.string() }), async ({ services, store }, { path }) => {
+    const { place } = services;
+    return place ? replaceWindowFolder(store, () => place.use(path)) : unavailable();
+  }),
   SignInFromNotice: setupEntry(['window'], empty, async ({ store, services, dispatch }) => {
     if (!store) return unavailable();
     const { signin } = store.get();

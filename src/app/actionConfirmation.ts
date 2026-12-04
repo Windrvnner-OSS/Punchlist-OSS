@@ -32,10 +32,10 @@ type Continuation = {
 const missingReceipt = () => fail(notFound('Confirmation is no longer available'));
 
 // #1739: Each catalog peer keeps its own receipts and discards them with the peer or folder runtime.
-export function confirmationRegistry(signal?: AbortSignal) {
+export function confirmationRegistry(signal?: AbortSignal, available: () => boolean = () => true) {
   const pending = new Map<string, Continuation>();
   let disposed = false;
-  const live = () => !disposed && !signal?.aborted;
+  const live = () => !disposed && !signal?.aborted && available();
   function dispose() {
     disposed = true;
     pending.clear();

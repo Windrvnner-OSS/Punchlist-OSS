@@ -18,6 +18,7 @@ import { previewDiscard, undoOperation } from './operationControls';
 import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
+import { folderAdmission, staleWindow } from './folderReplacement';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -184,14 +185,17 @@ async function dispatchNotice(
 export function createCatalogSession(
   store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
 ) {
-  const confirmations = confirmationRegistry(signal);
+  const isWindow = context.kind === 'desktop' && context.window;
+  const refusal = () => isWindow ? folderAdmission(store) : undefined;
+  const confirmations = confirmationRegistry(signal, () => !refusal());
   const live = () => confirmations.live() && !store.quiescing;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
-    if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
+    const refused = refusal();
+    if (refused) return refused;
+    if (!confirmations.live()) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
-    if (!live()) return fail(notFound('Catalog session is no longer available'));
-    const windowAction = context.kind === 'desktop' && context.window
-      ? dispatchWindowAction(store, request, dispatch, live) : undefined;
+    if (store.quiescing) return staleWindow();
+    const windowAction = isWindow ? dispatchWindowAction(store, request, dispatch, live) : undefined;
     if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
@@ -200,7 +204,8 @@ export function createCatalogSession(
 
   return {
     describe: () => describeCatalog(context.kind, mode),
-    dispatch, confirm: confirmations.confirm, dispose: confirmations.dispose,
+    dispatch, dispose: confirmations.dispose,
+    confirm: async (receipt: string, answer: unknown) => refusal() ?? confirmations.confirm(receipt, answer),
   };
 }
 

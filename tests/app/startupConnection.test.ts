@@ -430,3 +430,21 @@ it('keeps polling sign-in status after a synchronous port failure', async () => 
     stop();
   }
 });
+
+it('retries refused Connect discovery over the install catalog on the five-second poll', async () => {
+  const { startInstall } = await import('../../src/app/installCatalog');
+  const place = folderPort();
+  place.get.mockRejectedValueOnce(new Error('Discovery unavailable'))
+    .mockResolvedValue(ok({ ...searching, found: [team] }));
+  const startup = await startInstall({ place }, false, vi.fn());
+  if (!startup.ok || startup.value.stage !== 'connect') throw new Error('Expected Connect');
+  const stop = startup.value.form.start();
+  try {
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(place.use).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(10001);
+    expect(place.use).toHaveBeenCalledExactlyOnceWith(team);
+  } finally {
+    stop();
+  }
+});

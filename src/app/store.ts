@@ -18,6 +18,7 @@ import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
+import { folderAdmission } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
@@ -442,6 +443,7 @@ export class Store {
   commandAdmission(name: string, opts: DispatchOptions = {}) {
     const failure = admissionFailure(this.readOnly(), name, opts.system);
     if (failure) return this.refuse(failure, opts);
+    return folderAdmission(this);
   }
 
   private async dispatchAction<I, In>(
@@ -519,7 +521,8 @@ export class Store {
     // Sequence on every target: wait for whatever is in flight on those records.
     const prior = Promise.all(targets.map((t) => this.queues.get(t) ?? Promise.resolve()));
     const sent = this.watchField(command.name, input, opts);
-    const run = prior.then(() => this.live(() => this.executeRetained(command, input, opId, targets, sent)))
+    const run = prior.then(() => folderAdmission(this)
+      ?? this.live(() => this.executeRetained(command, input, opId, targets, sent)))
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     for (const t of targets) this.queues.set(t, run.catch(() => undefined));
     try {
@@ -1520,6 +1523,8 @@ export class Store {
       const checked = opts.validateRetry && await this.operationRetry.recheck(opId, opts.validateRetry);
       if (checked && !checked.ok) return checked;
     }
+    const folder = folderAdmission(this);
+    if (folder) return folder;
     if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
     return this.execute(command, input, opId, targets, opts, revision);
   }

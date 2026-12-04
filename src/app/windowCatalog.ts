@@ -21,6 +21,7 @@ export type WindowCatalog = {
 };
 
 const windows = new WeakMap<Store, Session>();
+const retired = new WeakSet<Store>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
 export function windowCatalog(store: Store): WindowCatalog {
@@ -36,6 +37,7 @@ function owningSession(store: Store): Session {
   if (!session) {
     session = createCatalogSession(store, { kind: 'desktop', window: true });
     windows.set(store, session);
+    if (retired.has(store)) session.dispose();
   }
   return session;
 }
@@ -43,8 +45,8 @@ function owningSession(store: Store): Session {
 export function retireWindowCatalog(store: Store, preserved = false) {
   // #1739: A page restored from the back-forward cache still owns its mounted catalog.
   if (preserved) return;
+  retired.add(store);
   windows.get(store)?.dispose();
-  windows.delete(store);
 }
 
 // #1739: The fresh-file workflow still owns its freshly prepared rows. A retained form sends only intent and choices.

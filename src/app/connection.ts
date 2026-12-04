@@ -261,6 +261,7 @@ export class SharedFolderConnection {
     const result = await settled(() => this.place.use(path));
     // On success the backend restarts the window on this folder.
     if (!result.ok) this.form.update({ busy: false, error: result.error.message });
+    else if (!this.firstSetup) this.form.update({ busy: false, picked: null });
   }
 }
 
