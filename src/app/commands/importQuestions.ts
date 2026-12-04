@@ -17,8 +17,8 @@ import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatc
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
-import { derivedId } from '../../domain/derivedId';
 import { key } from '../../domain/checklist';
+import { createdByRows, importedIdAt, importedParts } from './importedQuestionIds';
 import { changedSince } from './undo';
 import { commandLabel } from '../commandLabels';
 import type { Operation } from '../../domain/model';
@@ -58,7 +58,15 @@ function importMatches(
 ): Map<number, string> {
   const pools = [dealQuestions(state, dealId), [...deletedQuestions(state, dealId).gone.values()]];
   const known = new Set(pools.flat().map((q) => q.id));
-  return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
+  const created = createdByRows(dealId, rows, new Map(pools.flat().map((q) => [q.id, q])),
+    (row, question) => matchQuestions([row], [[question]]).size > 0);
+  const remaining = rows.flatMap((row, at) => (created.has(at) ? [] : [{ row, at }]));
+  const taken = new Set(created.values());
+  const untaken = pools.map((pool) => pool.filter(({ id }) => !taken.has(id)));
+  const rest = matchQuestions(remaining.map(({ row }) => row), untaken);
+  const matched = new Map(created);
+  for (const [index, id] of rest) matched.set(remaining[index].at, id);
+  return withAccepted(matched, rows, accepted, known);
 }
 
 /** What an import of no rows, or an issues list of no points, is refused with. */
@@ -125,9 +133,9 @@ export const ImportQuestions = define({
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
-      const parts = [d.id, row.n == null ? '' : String(row.n), key(row.askedBy), key(row.text)]; const base = parts.join('\0');
-      let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
-      while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }
+      const parts = importedParts(d.id, row); const base = parts.join('\0');
+      let k = nth.get(base) ?? 0; let qid = importedIdAt(parts, k);
+      while (held(qid)) { k++; qid = importedIdAt(parts, k); }
       nth.set(base, k + 1); return qid;
     };
     const restored: Tombstone[] = [];

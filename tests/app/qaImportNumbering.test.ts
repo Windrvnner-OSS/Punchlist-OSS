@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { DeleteQuestion } from '../../src/app/commands/questions';
+import { DeleteQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
@@ -96,4 +97,43 @@ it('keeps a legacy interrupted append without replaying it as an overwrite', asy
   });
   expect(store.get().questions).toEqual(before);
   expect(resultValue(await repo.get('op', id))?.envelope.data).toEqual(operation);
+});
+
+// A question asked twice by one sender, numbered differently in the file than in the log, keeps its own row.
+it('imports an unchanged file again without swapping the responses of repeated questions', async () => {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  const row = (n: number, response: string) => ({
+    n, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
+    response, respondedBy: response ? 'Target' : '', responded: '', status: '' as const,
+  });
+  const rows = [row(2, 'First'), row(1, 'Second')];
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  const responses = () => dealQuestions(made.store.get(), dealId)
+    .filter(({ askedBy }) => askedBy === 'Lender').map(({ n, response }) => [n, response]);
+  const first = responses();
+  const again = resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  expect(again.unchanged).toBe(true);
+  expect(responses()).toEqual(first);
+});
+
+it('keeps a typed edit of a repeated question when the unchanged file is imported again', async () => {
+  const made = make();
+  await made.store.boot();
+  await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(made.store.get().deals)[0].id;
+  const row = (n: number, response: string) => ({
+    n, text: 'Provide the agreement.', askedBy: 'Lender', received: '', workstream: '', priority: '' as const,
+    response, respondedBy: 'Target', responded: '', status: '' as const,
+  });
+  const rows = [row(2, 'First'), row(1, 'Second')];
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  const [edited] = dealQuestions(made.store.get(), dealId);
+  resultValue(await made.store.dispatch(EditQuestionField, {
+    dealId, questionId: edited.id, field: 'text', value: 'Provide the signed agreement.',
+  }));
+  resultValue(await made.store.dispatch(ImportQuestions, { dealId, rows }));
+  expect(made.store.get().questions[edited.id].text).toBe('Provide the signed agreement.');
 });
