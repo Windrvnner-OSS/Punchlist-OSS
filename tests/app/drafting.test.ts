@@ -391,7 +391,7 @@ it('has no editor name, and does not reject, when the audit read rejects', async
   expect(await lastQuestionEditor(store, q.id)).toBe('');
 });
 
-it('hands off newer merged text and retains newer sides when a pending Keep succeeds', async () => {
+it('hands off newer merged text and retains newer sides when Keep finishes during close', async () => {
   const { store, dealId, q } = await mergeFixture();
   expect(await store.dispatch(EditQuestionField, {
     dealId, questionId: q.id, field: 'priority', value: 'Low',
@@ -420,6 +420,7 @@ it('hands off newer merged text and retains newer sides when a pending Keep succ
     await expect(catalog.dispatch({
       name: 'CheckpointMerge', input: { kind: 'side', dealId, questionId: q.id, field: 'priority', side: 'app' },
     })).resolves.toMatchObject({ ok: true });
+    await store.quiesce();
     release();
     expect(await kept).toMatchObject({ ok: true });
     expect(store.get().questions[q.id]).toMatchObject({ response: MERGED, priority: 'High' });

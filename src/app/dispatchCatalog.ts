@@ -20,6 +20,7 @@ import {
 import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
+import { dispatchLateWindowCheckpoint } from './lateWindowCheckpoint';
 import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
 import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
@@ -194,6 +195,10 @@ export function createCatalogSession(
   const confirmations = confirmationRegistry(signal);
   const live = () => confirmations.live() && !store.quiescing;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+    if (mode === 'hosted' && context.kind === 'desktop' && context.window && !live()) {
+      const checkpoint = dispatchLateWindowCheckpoint(store, request);
+      if (checkpoint) return checkpoint;
+    }
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (!live()) return fail(notFound('Catalog session is no longer available'));

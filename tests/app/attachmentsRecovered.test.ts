@@ -365,6 +365,7 @@ it.each(['sign-out', 'replacement'] as const)('does not publish a late upload af
   await adding;
   expect(store.get().ui.attachments).toEqual([]);
   expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Retry')).toBe(false);
+  expect(store.get().ui.toasts.some(({ text }) => text === 'This attachment is unavailable')).toBe(false);
 });
 
 it('does not publish a late upload after its conversation scope is deleted', async () => {

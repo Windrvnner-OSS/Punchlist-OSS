@@ -75,23 +75,30 @@ function cancelDraftTimer() {
   timer = null;
 }
 
-export function flushKeptDrafts(): boolean;
-export function flushKeptDrafts(outcome: 'result'): Result<void>;
-export function flushKeptDrafts(outcome?: 'result'): boolean | Result<void> {
-  const finish = (result: Result<void>) => outcome === 'result' ? result : result.ok;
-  // An explicit checkpoint leaves the keeper's scheduled write pending if storage refuses.
-  if (outcome === undefined) cancelDraftTimer();
-  if (!dirty) return finish(ok(undefined));
-  if (!local) return finish(fail({ kind: 'failed', message: 'Draft storage is unavailable.' }));
+export function flushKeptDrafts(): boolean {
+  cancelDraftTimer();
+  return writeKeptDrafts().ok;
+}
+
+/** An explicit checkpoint reports a refusal and leaves the keeper scheduled to try again. */
+export function flushKeptDraftsResult(): Result<void> {
+  const result = writeKeptDrafts();
+  if (!result.ok) soon();
+  return result;
+}
+
+function writeKeptDrafts(): Result<void> {
+  if (!dirty) return ok(undefined);
+  if (!local) return fail({ kind: 'failed', message: 'Draft storage is unavailable.' });
   try {
     const saved = editLocal(local, KEPT_TEXT_KEY, mergeDrafts);
-    if (!saved.ok) return finish(saved);
+    if (!saved.ok) return saved;
     cancelDraftTimer();
     for (const [name, map] of maps) baselines.set(name, new Map(map));
     dirty = false;
-    return finish(ok(undefined));
+    return ok(undefined);
   } catch (error) {
-    return finish(failedWith('Could not save drafts', error));
+    return failedWith('Could not save drafts', error);
   }
 }
 let timer: ReturnType<typeof setTimeout> | null = null;

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import type { Store } from '../../src/app/store';
 import type { FieldCommit, FieldComposition, FieldInput } from '../../src/app/fieldSave';
+import { fail } from '../../src/domain/result';
 import { KEPT_TEXT_KEY } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
@@ -41,7 +42,8 @@ async function field(keep?: string) {
     landedEntryText: () => {},
     show: () => {},
   };
-  const store = {} as Store;
+  const toast = vi.fn();
+  const store = { toast } as unknown as Store;
   const save = new FieldSave({ value: original, rev: 1 }, keep, restored, input, store);
   const sent: string[] = [];
   const commit: FieldCommit = async (value) => {
@@ -53,7 +55,7 @@ async function field(keep?: string) {
     save.typed(value, commit, DEBOUNCE);
   };
   const compose = (next: FieldComposition) => { composition = next; };
-  return { save, sent, commit, type, compose, restored };
+  return { save, sent, commit, type, compose, restored, toast };
 }
 
 describe('typing in a field', () => {
@@ -187,6 +189,7 @@ it('settles a normalized save when unchanged text was captured again while leavi
   const typed = '  Updated response';
   let land!: (result: Awaited<ReturnType<FieldCommit>>) => void;
   type(typed);
+  await vi.advanceTimersByTimeAsync(400);
   const pending = save.save(typed, () => new Promise((resolve) => { land = resolve; }));
   save.leave(commit);
   save.receive({ value: 'Updated response', rev: 2 });
@@ -194,4 +197,35 @@ it('settles a normalized save when unchanged text was captured again while leavi
   await pending;
   const { readKeptDraft } = await import('../../src/app/keptText');
   expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toBeUndefined();
+});
+
+it('persists the latest field draft immediately when its record write is refused', async () => {
+  const key = 'q_test:response';
+  const { save, type } = await field(key);
+  const { readKeptDraft } = await import('../../src/app/keptText');
+  type('Revised response');
+  await save.save('Revised response', async () => ({ ok: false }));
+  expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toEqual({
+    text: 'Revised response', base: original, rev: 1,
+  });
+});
+
+it('reports a refused durable field checkpoint and retries after the delayed write has failed', async () => {
+  const key = 'q_test:response';
+  const { save, type, toast } = await field(key);
+  const { readKeptDraft } = await import('../../src/app/keptText');
+  const refusal = fail({ kind: 'storageFull', message: 'Disk full' });
+  vi.spyOn(storage, 'write').mockReturnValueOnce(refusal).mockReturnValueOnce(refusal);
+  type('Revised response');
+  let refuse!: (result: Awaited<ReturnType<FieldCommit>>) => void;
+  const pending = save.save('Revised response', () => new Promise((resolve) => { refuse = resolve; }));
+  await vi.advanceTimersByTimeAsync(400);
+  refuse({ ok: false });
+  await pending;
+  expect.soft(toast).toHaveBeenCalledWith(expect.stringContaining('Disk full'), 'warn');
+  expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toBeUndefined();
+  await vi.advanceTimersByTimeAsync(400);
+  expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toEqual({
+    text: 'Revised response', base: original, rev: 1,
+  });
 });

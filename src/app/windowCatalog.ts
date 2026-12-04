@@ -73,6 +73,8 @@ export async function submitWindowQaImport(
 }
 
 /** Stage the local draft in the owning session before returning to the editor. */
-export function checkpointWindowDraft(store: Store, input: DraftCheckpoint) {
-  return windowCatalog(store).dispatch({ name: 'CheckpointDraft', input });
+export async function checkpointWindowDraft(store: Store, input: DraftCheckpoint) {
+  const outcome = await windowCatalog(store).dispatch({ name: 'CheckpointDraft', input });
+  if (input.durable && !outcome.ok) store.toast(`Draft not saved: ${outcome.error.message}`, 'warn');
+  return outcome;
 }

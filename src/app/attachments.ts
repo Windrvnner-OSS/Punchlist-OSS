@@ -33,7 +33,8 @@ function noticeTargets(store: Store) {
   return targets;
 }
 
-const attachmentUnavailable = () => fail(notFound('This attachment is unavailable'));
+const ATTACHMENT_UNAVAILABLE = 'This attachment is unavailable';
+const attachmentUnavailable = () => fail(notFound(ATTACHMENT_UNAVAILABLE));
 
 /** A failed attachment no longer has a chip to move when its deal is recovered (#745). */
 function offerAttachmentRetry(store: Store, target: AttachmentTarget, file: File, actor?: string) {
@@ -64,21 +65,23 @@ function attachmentRoom(store: Store, target: AttachmentTarget, count: number) {
 let seq = 0;
 
 async function attachOne(
-  store: Store, target: AttachmentTarget, file: File, current: (target: AttachmentTarget) => boolean,
-  beforeRefusal?: (chip: Attachment) => void,
+  store: Store, target: AttachmentTarget, file: File, current: () => boolean,
+  scopeCurrent: (target: AttachmentTarget) => boolean = () => true, beforeRefusal?: (chip: Attachment) => void,
 ) {
   const id = `a${Date.now().toString(36)}${seq++}`;
   const pending: Attachment = { ...target, id, name: file.name, state: 'pending' };
   store.ui((ui) => ({ attachments: [...ui.attachments, pending] }));
   const result = await settled(async () => {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (!current(target)) return attachmentUnavailable();
+    if (!current() || !scopeCurrent(target)) return attachmentUnavailable();
     return store.services.docs.attach(target.dealId, { name: file.name, bytes });
   });
   const chip = store.get().ui.attachments.find((attachment) => attachment.id === id);
   if (!chip) return attachmentUnavailable();
-  if (!current(chip)) {
+  const active = current();
+  if (!active || !scopeCurrent(chip)) {
     removeAttachment(store, id);
+    if (active && result.ok) store.toast(ATTACHMENT_UNAVAILABLE, 'warn');
     return attachmentUnavailable();
   }
   if (!result.ok) {
@@ -98,14 +101,14 @@ export function startAttachments(
 ) {
   const actor = store.get().user?.name;
   const room = attachmentRoom(store, target, files.length);
-  const stillCurrent = (destination: AttachmentTarget) =>
-    current() && uploadScopeCurrent(store, target, destination, scopeCurrent);
+  const stillInScope = (destination: AttachmentTarget) =>
+    uploadScopeCurrent(store, target, destination, scopeCurrent);
   return files.slice(0, room).map((file) => {
     let retryTarget: AttachmentTarget = target;
     // #745: A pending chip can move to a recovered deal before its upload is refused.
-    const result = attachOne(store, target, file, stillCurrent, (chip) => { retryTarget = chip; });
+    const result = attachOne(store, target, file, current, stillInScope, (chip) => { retryTarget = chip; });
     return store.track(result.then((outcome) => {
-      if (!outcome.ok && outcome.error.kind === 'failed' && stillCurrent(retryTarget)) {
+      if (!outcome.ok && outcome.error.kind === 'failed' && current() && stillInScope(retryTarget)) {
         offerAttachmentRetry(store, retryTarget, file, actor);
       }
     }));

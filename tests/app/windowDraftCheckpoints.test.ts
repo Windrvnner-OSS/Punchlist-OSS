@@ -13,7 +13,7 @@ import { KEPT_TEXT_KEY } from '../../src/ports';
 const local = new MemoryLocal();
 initializeKeptText(local);
 const dealId = 'd_deal';
-const store = { get: () => ({ deals: { [dealId]: {} } }) } as unknown as Store;
+const store = { get: () => ({ deals: { [dealId]: {} } }), toast: vi.fn() } as unknown as Store;
 const saved = (name: string, key: string) => readKeptDraft(local.read(KEPT_TEXT_KEY), name, key);
 
 it('admits standalone draft snapshots only in the owning window', async () => {
@@ -86,4 +86,22 @@ it('reports a refused durable checkpoint and keeps the staged text for the next 
     write.mockRestore();
     vi.useRealTimers();
   }
+});
+
+it('accepts a durable snapshot from a retired window session while refusing it outside the window', async () => {
+  const window = createCatalogSession(store, { kind: 'desktop', window: true });
+  const desktop = createCatalogSession(store, { kind: 'desktop' });
+  const outside = createCatalogSession(store, { kind: 'outside' });
+  const draft = { name: 'Late folder read', path: '', folders: [] };
+  const input = { kind: 'newDeal', draft, durable: true };
+  const request = { name: 'CheckpointDraft', input };
+  window.dispose();
+  for (const peer of [desktop, outside]) {
+    await expect(peer.dispatch(request)).resolves.toMatchObject({ ok: false });
+    peer.dispose();
+    await expect(peer.dispatch(request)).resolves.toMatchObject({ ok: false });
+  }
+  expect(saved('new-deal', 'new')).not.toEqual(draft);
+  await expect(window.dispatch(request)).resolves.toMatchObject({ ok: true });
+  expect(saved('new-deal', 'new')).toEqual(draft);
 });
