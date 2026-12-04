@@ -43,13 +43,43 @@ it.each(aiMethods)('turns only %s off when its method is absent', (method) => {
   expect(capabilities({ ai })).toEqual({ ...demoOffered, [method]: false });
 });
 
-it.each(optionalPorts)('reflects the %s port appearing and disappearing after Store construction', (port) => {
+it.each(['layout', 'reword', 'sameMeaning'] as const)('publishes %s when installed after boot', async (method) => {
   const { store } = make();
-  Object.assign(store.services, ports);
-  const allOffered = { ...aiOffered, qaLogs: true, signin: true, place: true };
-  expect(store.get().can).toEqual(allOffered);
+  const service = store.services.ai[method];
+  delete store.services.ai[method];
+  await store.boot();
+  const before = store.get().can;
+  expect(before[method]).toBe(false);
+  const notify = vi.fn();
+  store.subscribe(notify);
+
+  Object.assign(store.services.ai, { [method]: service });
+
+  expect(store.get().can[method]).toBe(true);
+  expect(notify).toHaveBeenCalledExactlyOnceWith(store.get());
+  expect(before[method]).toBe(false);
+  expect(Object.getOwnPropertyDescriptor(store.get().can, method)).toMatchObject({ value: true });
+});
+
+it.each(optionalPorts)('publishes the %s port appearing and disappearing after boot', async (port) => {
+  const { store } = make();
+  await store.boot();
+  const before = store.get().can;
+  expect(before[port]).toBe(false);
+  const notify = vi.fn();
+  store.subscribe(notify);
+
+  Object.assign(store.services, { [port]: ports[port] });
+
+  expect(store.get().can[port]).toBe(true);
+  expect(notify).toHaveBeenCalledExactlyOnceWith(store.get());
+  expect(before[port]).toBe(false);
+  expect(Object.getOwnPropertyDescriptor(store.get().can, port)).toMatchObject({ value: true });
+
+  notify.mockClear();
   delete store.services[port];
-  expect(store.get().can).toEqual({ ...allOffered, [port]: false });
+  expect(store.get().can[port]).toBe(false);
+  expect(notify).toHaveBeenCalledExactlyOnceWith(store.get());
 });
 
 it('loads the deal and only refreshes checklist rows where the service is available', async () => {
