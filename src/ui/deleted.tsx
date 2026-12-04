@@ -1,17 +1,15 @@
+import { windowCatalog } from '../app/windowCatalog';
+import { useWindowApproval } from './windowApproval';
 import { useEffect, useState } from 'preact/hooks';
 import { useAppState, useStore, fmtDateTime } from './hooks';
 import { AskFirst, Modal } from './dialogs';
 import { Icon } from './icons';
-import { RestoreFinding } from '../app/commands/findings';
-import { RestoreQuestion } from '../app/commands/questions';
-import { RemoveIssuesList } from '../app/commands/issuesList';
 import {
-  deletedGroups, deletedIssuesLists, deletedVersionText, issuesListRemoval, removalTargetPresent, showsGroupLabels,
-  visibleDeletedNotes,
+  deletedGroups, deletedIssuesLists, deletedVersionText, issuesListRemoval, issuesListRemovalWords,
+  removalTargetPresent, showsGroupLabels, visibleDeletedNotes,
   type DeletedRow,
 } from '../app/deletedView';
 import { type Finding, type Question } from '../domain/model';
-import { RestoreVersion } from '../app/commands/keptVersions';
 
 /**
  * What has been deleted from a deal and can be put back. A delete still asks first: few people would think to look
@@ -27,32 +25,36 @@ function GroupLabel({ label, count }: { label: string; count: number }) {
 
 const buttons = () => [...document.querySelectorAll<HTMLElement>('.deldlg [data-restore]')];
 type RemovalConfirmation = ReturnType<typeof issuesListRemoval>;
-type RemovalInput = RemovalConfirmation['input'];
 
 /** Replace the Deleted modal with the ask, then return to the selected row (#410). */
 function useListRemoval(
-  lists: ReturnType<typeof deletedIssuesLists>, dealId: string, remove: (input: RemovalInput, at: number) => void,
+  lists: ReturnType<typeof deletedIssuesLists>, dealId: string,
+  remove: (doc: string, approve: ReturnType<typeof useWindowApproval>['approve'], at: number) => void,
 ) {
+  const approval = useWindowApproval(useStore(), dealId);
   const [request, setRequest] = useState<{ confirmation: RemovalConfirmation; key: string; at: number } | null>(null);
   const valid = request && removalTargetPresent(lists, dealId, request.confirmation.input);
   const dismiss = () => {
+    approval.cancel();
     setRequest(null);
     requestAnimationFrame(() => buttons().find((button) => button.dataset.restore === request?.key)?.focus());
   };
   useEffect(() => {
-    if (request && !valid) setRequest(null);
+    if (request && !valid) dismiss();
   }, [request, valid]);
 
   const askRemove = (list: (typeof lists)[number]) => {
     const key = `list:${list.doc}`;
     const at = buttons().findIndex((button) => button.dataset.restore === key);
     setRequest({ confirmation: issuesListRemoval(list, dealId), key, at });
+    void approval.ask({ name: 'RemoveIssuesList', input: { dealId, doc: list.doc } });
   };
-  const confirm = request && valid ? (
-    <AskFirst ask={request.confirmation.ask} text={request.confirmation.text} go="Remove" onKeep={dismiss} onGo={() => {
-      dismiss();
-      remove(request.confirmation.input, request.at);
-    }} />
+  const confirm = request && valid && approval.preview ? (
+    <AskFirst ask={request.confirmation.ask} text={issuesListRemovalWords(approval.preview.impact)} go="Remove"
+      onKeep={dismiss} onGo={() => {
+        setRequest(null);
+        remove(request.confirmation.input.doc, approval.approve, request.at);
+      }} />
   ) : null;
   return { askRemove, confirm };
 }
@@ -64,15 +66,17 @@ function useDeletedActions(dealId: string) {
   const restore = (r: DeletedRow) => {
     const { t } = r;
     const copy = r.copy ? { copy: r.copy.ver } : {};
-    return act(r.key, () => (t.of
-      ? store.dispatch(RestoreVersion, { dealId, entryId: t.id }, { idempotencyKey: 'restore-' + t.id })
+    const catalog = windowCatalog(store);
+    return act(r.key, () => t.of
+      ? catalog.dispatch({ name: 'RestoreVersion', input: { dealId, entryId: t.id } })
       : t.kind === 'finding'
-        ? store.dispatch(RestoreFinding, { dealId, findingId: t.id, ...copy }, { idempotencyKey: 'restore-' + r.key })
-        : store.dispatch(RestoreQuestion, { dealId, questionId: t.id, ...copy }, { idempotencyKey: 'restore-' + r.key })));
+        ? catalog.dispatch({ name: 'RestoreFinding', input: { dealId, findingId: t.id, ...copy } })
+        : catalog.dispatch({ name: 'RestoreQuestion', input: { dealId, questionId: t.id, ...copy } }));
   };
-  const act = async (key: string, run: () => Promise<{ ok: boolean }>, fromAsk?: number) => {
+  const act = async (key: string, run: ReturnType<typeof useWindowApproval>['approve'], fromAsk?: number) => {
     const at = fromAsk ?? buttons().findIndex((b) => b.dataset.restore === key);
-    if (!(await run()).ok) return;
+    const result = await run();
+    if (!result?.ok || result.value.kind !== 'command') return;
     // its row has gone with the button that had the focus: the focus goes to the button that took its place, else the last one
     // (two frames: a removed list's findings are new rows, drawn a frame later)
     const current = store.get();
@@ -95,8 +99,8 @@ function useDeletedActions(dealId: string) {
       (pageList ?? document.getElementById('view'))?.focus({ preventScroll: true });
     });
   };
-  const remove = (input: RemovalInput, at: number) =>
-    void act('list:' + input.doc, () => store.dispatch(RemoveIssuesList, input), at);
+  const remove = (doc: string, approve: ReturnType<typeof useWindowApproval>['approve'], at: number) =>
+    void act(`list:${doc}`, approve, at);
   return { close, restore, remove };
 }
 
