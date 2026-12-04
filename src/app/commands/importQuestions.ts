@@ -8,6 +8,7 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
+import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import {
@@ -149,15 +150,16 @@ export const ImportQuestions = define({
     // a deleted question a row matches is brought back rather than copied
     const { buried, gone } = deletedQuestions(state, d.id);
     const matchOf = importMatches(state, d.id, input.rows, input.accepted);
-    // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list imported
-    // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
-    // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
-    // question (k is part of the id), and an id the deal already holds, live, deleted or in two versions, passes to the next k,
-    // so a new row cannot write over another record.
+    // A new question's id is made from the deal, the file's own number, the party (lowercase, accents removed) and
+    // the wording, so the same list imported on two PCs before they meet makes the same records, and the change files
+    // hold one of each. The id is fixed at creation: an edit or renumbering later never changes it. The k-th row of
+    // the file with the same four makes its own question (k is part of the id), and an id the deal already holds,
+    // live, deleted or in two versions, passes to the next k, so a new row cannot write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
-      const parts = [d.id, row.n == null ? '' : String(row.n), key(row.askedBy), key(row.text)]; const base = parts.join('\0');
+      const parts = [d.id, row.n == null ? '' : String(row.n), partyIdPart(row.askedBy), key(row.text)];
+      const base = parts.join('\0');
       let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
       while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }
       nth.set(base, k + 1); return qid;
@@ -179,12 +181,13 @@ export const ImportQuestions = define({
       if (existing) {
         q = { ...existing };
         // a cell of only spaces is as good as empty here: it never overwrites what the log holds. Any other value is
-        // compared character for character, as the file holds it (decision: the log's edit wins, exactly as written).
+        // compared as the file holds it, with party names and workstreams compared under #262.
         // A Submitted by that names no one (only a period, say) matched as naming no one, so it leaves the party as it is.
         const given = (k: string, v: string) => (k === 'askedBy' ? namesSomeone(v) : v.trim() !== '');
         const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
         for (const k of fields) {
-          if (given(k, row[k]) && !sameText(row[k], (q as any)[k])) (q as any)[k] = row[k];
+          const same = isNameField(k) ? namesMatch : sameText;
+          if (given(k, row[k]) && !same(row[k], q[k])) Object.assign(q, { [k]: row[k] });
         }
         q = withImportedCells(q, row);
       } else {
@@ -215,9 +218,11 @@ export const ImportQuestions = define({
         // the response was written by whoever the file says responded, not by the person running the import (who is in the history entry); a row that names nobody claims no author.
         // The same words with other spaces or line breaks are still the words the response came with: its origin and
         // sources stay, and the file's text is what is stored (#1215).
+        // a responder spelled like the stored one only by capitals or accents is the stored spelling (#262)
+        const responder = row.respondedBy.trim() ? q.respondedBy : row.respondedBy;
         const prov = q.provenance && sameWords(row.response, q.response)
           ? q.provenance
-          : { origin: 'human' as const, sources: [], actor: row.respondedBy, at: ctx.at };
+          : { origin: 'human' as const, sources: [], actor: responder, at: ctx.at };
         const r = setResponse(q, row.response, prov, linked, c);
         if (!r.ok) return r;
         q = { ...r.value.question.record, text: q.text };

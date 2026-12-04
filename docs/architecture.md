@@ -25,7 +25,7 @@ src/
   ui/        Preact components
   shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
   desktop/   the Electron main process and preload script
-  control.ts the control file: every value a deployment may change, importing nothing
+  control.ts the control file: every value a deployment may change, importing only domain/names.ts
 ```
 
 The design uses no event sourcing, no CQRS, and no message bus. A command is a file with a schema and a `plan` function, a port is an interface with a handful of methods, and the Store is a single object.
@@ -129,6 +129,12 @@ updates to the next animation frame (#359).
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
+
+Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
+existing spelling per matching group.
+Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
+sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
+stored spelling.
 
 ## The control file
 

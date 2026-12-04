@@ -212,7 +212,7 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
         <CkHead filters={filters} on={on} offOpen={offOpen} seg={Array.isArray(rows) && counts.all > 0}
           acts={counts.all > 0} more={counts.all > counts.off ? <CkMore dealId={d.id} /> : null} />
         {rows === 'failed' ? <ChecklistUnread dealId={d.id} />
-          : rows === undefined && s.dealCapabilities.checklist ? <div class="ph"><i /><i /><i /><i /></div>
+          : rows === undefined && s.can.checklist ? <div class="ph"><i /><i /><i /><i /></div>
           // with nothing checked yet, the same lines as Overview and Findings: add folders, or how indexing stands
           : !counts.all ? (!d.folders.length ? <NoRoom deal={d} />
             : d.stage === 'indexing' && s.ui.indexStalled.includes(d.id) ? null

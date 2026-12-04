@@ -107,8 +107,9 @@ it('counts saved statuses, unseen changes, both kinds of versions and eligible d
     'Tax', 'Technical', 'No workstream',
   ]);
   expect(qaEditorWorkstreams(state, DEAL).slice(8, 12)).toEqual([
-    'Legal', 'No workstream', 'Project finance', 'Real estate',
+    'Legal', 'Project finance', 'Real estate', 'Regulatory & permits',
   ]);
+  expect(qaEditorWorkstreams(state, DEAL)).not.toContain('No workstream');
 });
 
 it('keeps the selection in number order and applies status, workstream and text filters independently', () => {

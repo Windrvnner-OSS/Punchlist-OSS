@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { qaPageView } from '../../src/app/qaView';
 import { initialState, NO_WORKSTREAM } from '../../src/app/state';
 import {
-  findingExportView, findingFilterFromPage, qaExportView, qaFilterFromPage, questionRowsFor,
+  findingExportView, findingFilterFromPage, qaExportView, qaFilterFromPage, questionRowsFor, toggledFirm,
 } from '../../src/app/transfer';
 import { derivedId } from '../../src/domain/derivedId';
 import { Question } from '../../src/domain/model';
@@ -11,7 +11,8 @@ import { scaleMemoInput } from '../fixtures/memoScale';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 const { deal, findings } = scaleMemoInput;
-const firms = ['', 'Fabrikam Credit', 'Northwind Capital', 'Northwind Capital '];
+const firms = ['', 'Fabrikam Credit', 'Northwind Capital'];
+const partySpellings = [...firms, 'Northwind Capital '];
 const workstreams = ['', 'Legal', 'Technical', '   '];
 const statuses = ['open', 'answered', 'closed'] as const;
 
@@ -21,9 +22,9 @@ function portfolioState() {
   const rows = portfolioQuestions().map((text, index) => Question.parse({
     id: derivedId('q', [deal.id, text]), dealId: deal.id, n: index + 1, text,
     rev: 1, createdAt: deal.createdAt, updatedAt: deal.updatedAt,
-    askedBy: firms[index % firms.length],
-    workstream: workstreams[Math.floor(index / firms.length) % workstreams.length],
-    status: statuses[Math.floor(index / (firms.length * workstreams.length)) % statuses.length],
+    askedBy: partySpellings[index % partySpellings.length],
+    workstream: workstreams[Math.floor(index / partySpellings.length) % workstreams.length],
+    status: statuses[Math.floor(index / (partySpellings.length * workstreams.length)) % statuses.length],
   }));
   state.questions = Object.fromEntries(rows.map((row) => [row.id, row]));
   return state;
@@ -47,18 +48,36 @@ it('exports the same rows as the Q&A page for every shared status and workstream
       for (const [askedBy, allFirms] of selections) {
         const selection = { ...filter, askedBy };
         const view = qaExportView(state, deal.id, selection);
-        const selected = page.list.filter((row) => askedBy.includes(row.askedBy));
+        const selected = page.list.filter((row) => askedBy.some((firm) => firm.trim() === row.askedBy.trim()));
         expect(view.firms).toEqual(firms);
         expect(view.allFirms).toBe(allFirms);
         expect(view.workstreams).toEqual(page.workstreams);
         expect(view.firmsTotal).toBe(page.list.length);
         expect(view.total).toBe(selected.length);
         expect([...view.firmCounts]).toEqual(firms.map((firm) =>
-          [firm, page.list.filter((row) => row.askedBy === firm).length]));
+          [firm, page.list.filter((row) => row.askedBy.trim() === firm).length]));
         expect(questionRowsFor(state, deal.id, selection)).toEqual(selected);
       }
     }
   }
+});
+
+it('exports matching firms at deal scale while showing every original spelling', () => {
+  const state = portfolioState();
+  const rows = Object.values(state.questions);
+  const spellings = Array.from({ length: 150 }, (_, index) => `MÜLLER ${index}`);
+  const selected = rows.slice(0, 2000);
+  for (const [index, row] of selected.entries()) row.askedBy = spellings[index % spellings.length];
+  const askedBy = spellings.map((_, index) => `Muller ${index}`);
+  const filter = { status: 'all' as const, workstream: '', askedBy };
+  const view = qaExportView(state, deal.id, filter);
+  expect(view.total).toBe(2000);
+  expect(new Set(questionRowsFor(state, deal.id, filter).map((row) => row.id)))
+    .toEqual(new Set(selected.map((row) => row.id)));
+  expect(view.firms).toEqual(expect.arrayContaining(spellings));
+  const otherFirms = rows.slice(2000).map((row) => row.askedBy);
+  expect(qaExportView(state, deal.id, { ...filter, askedBy: [...askedBy, ...otherFirms] }).allFirms).toBe(true);
+  expect(toggledFirm([...askedBy, spellings[0]], spellings[0], false)).toEqual(askedBy.slice(1));
 });
 
 it('keeps screen-only Q&A filters out of the export and shows zero counts for firms without matching rows', () => {
@@ -72,7 +91,7 @@ it('keeps screen-only Q&A filters out of the export and shows zero counts for fi
   const filter = { ...qaFilterFromPage(state, deal.id), workstream: 'Insurance' };
   const view = qaExportView(state, deal.id, filter);
   expect(view.firms).toEqual(firms);
-  expect([...view.firmCounts.values()]).toEqual([0, 0, 0, 0]);
+  expect([...view.firmCounts.values()]).toEqual([0, 0, 0]);
   expect(view.firmsTotal).toBe(0);
   expect(view.total).toBe(0);
   expect(view.allFirms).toBe(true);
@@ -120,7 +139,32 @@ it('opens the findings export on Open when the page shows Reassess and keeps the
   state.ui.findingFilter = { status: 'reassess', workstream: 'Legal', reviewed: 'yes' };
   const filter = findingFilterFromPage(state);
   expect(filter).toEqual({ status: 'open', workstream: 'Legal', reviewedOnly: true });
-  expect(findingExportView(state, deal.id, filter)).toEqual({ workstreams: ['Legal', 'Technical'], total: 1 });
+  expect(findingExportView(state, deal.id, filter)).toEqual({
+    workstreams: ['Legal', 'Technical'], workstream: 'Legal', total: 1,
+  });
   state.ui.findingFilter.reviewed = 'no';
   expect(findingFilterFromPage(state).reviewedOnly).toBe(false);
+});
+
+it('uses canonical firms and workstreams for counts and exports the filtered Q&A IDs', () => {
+  const state = portfolioState();
+  const rows = Object.values(state.questions);
+  const parties = ['Müller', 'MULLER', 'Muller', 'Lender A', 'Lender  A', 'Acme', 'Acme.', '', '  '];
+  const streams = ['Légal', ' legal ', 'LEGAL', 'Real Estate', 'Tax', 'Commercial', 'Phase 2', 'Phase 10', ' '];
+  for (const [index, row] of rows.entries()) {
+    row.askedBy = parties[index % parties.length];
+    row.workstream = streams[index % streams.length];
+  }
+  state.ui.qaFilter = { status: 'all', text: '', workstream: 'légal' };
+  const filter = qaFilterFromPage(state, deal.id);
+  const view = qaExportView(state, deal.id, filter);
+  expect(filter.askedBy).toHaveLength(6);
+  expect(filter.workstream).toBe('Legal');
+  expect(view.firms).toEqual(['', 'Acme', 'Acme.', 'Lender  A', 'Lender A', 'MULLER']);
+  const expected = rows.filter((_, index) => index % streams.length < 3);
+  expect(view.firmCounts.get('MULLER')).toBe(expected.length);
+  expect(view.workstreams.filter((name) => /l[eé]gal/i.test(name))).toEqual(['Legal']);
+  expect(questionRowsFor(state, deal.id, filter)).toEqual(qaPageView(state, deal.id, () => false).list);
+  expect(new Set(questionRowsFor(state, deal.id, filter).map((row) => row.id)))
+    .toEqual(new Set(expected.map((row) => row.id)));
 });

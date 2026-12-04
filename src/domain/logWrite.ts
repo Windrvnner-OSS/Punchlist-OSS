@@ -1,3 +1,4 @@
+import { isNameField, namesMatch } from './names';
 /**
  * What the app writes back into the deal's Q&A log. The log stays the person's own file, in its own
  * format, columns and look, and is kept up to date as an IB Q&A log is: every column it has is filled in
@@ -95,7 +96,7 @@ function hasCellValue(field: string, value: string): boolean {
 function sameCellText(field: string, first: string, second: string): boolean {
   // A stored Response, including a lone control character, is different from an empty cell.
   if (field === 'response' && (first === '' || second === '')) return first === second;
-  return sameText(first, second);
+  return isNameField(field) ? namesMatch(first, second) : sameText(first, second);
 }
 
 // Status and priority can be written in the log's own case.
