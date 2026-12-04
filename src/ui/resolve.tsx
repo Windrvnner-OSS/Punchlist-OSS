@@ -14,11 +14,12 @@ import { titleStyle } from './titleStyle';
 import { qaKept } from '../app/state';
 import { keptFieldKeys, queuePosition } from '../app/conflictView';
 import { inTwoVersions, logVersionQueue, nextLogVersion } from '../app/qaView';
-import { logOf, type VersionPick } from '../app/qaLog';
+import { logOf } from '../app/qaLog';
 import {
   keepResponseVersion, lastQuestionEditor,
-  responseMergeView, selectResponseMerge, watchResponseMerges,
+  responseMergeView,
 } from '../app/drafting';
+import { useResolveMerge } from './resolveMerge';
 import { windowCatalog } from '../app/windowCatalog';
 import { typedResponse } from '../app/fieldDrafts';
 import { cellValue } from '../domain/logWrite';
@@ -103,31 +104,20 @@ function useLastQuestionEditor(store: ReturnType<typeof useStore>, questionId: s
   return editor;
 }
 
-/** Show replies for the question on screen, including those requested before this dialog opened. */
-function useDisplayedMerge(questionId: string) {
-  const [merged, setMerged] = useState({ text: '', busy: false, error: '' });
-  const current = useRef(questionId);
-  current.current = questionId;
-  useEffect(() => watchResponseMerges((id, error) => {
-    if (id !== current.current) return;
-    setMerged((m) => ({
-      text: responseMergeView(id).draft?.text ?? m.text, busy: false,
-      error: error === undefined ? '' : `No merged draft: ${error}`,
-    }));
-  }), []);
-  return [merged, setMerged] as const;
-}
-
 export function ResolveDialog({ dealId, questionId }: { dealId: string; questionId: string }) {
   const store = useStore(); const s = useAppState();
-  const close = () => store.ui({ dialog: null });
   // the ones to step through, as they were when Resolve opened: one resolved keeps its place, so "3 of 112" holds still
   const [queue] = useState(() => logVersionQueue(store.get(), dealId, questionId));
   const at = queuePosition(queue, questionId, 0);
   const q = s.questions[questionId] as Question | undefined; const kept = q ? qaKept(s, q) : {};
   const log = logOf(store, dealId);
-  const [pick, setPick] = useState<VersionPick | null>(null);
-  const [merged, setMerged] = useDisplayedMerge(questionId);
+  const { pick, setPick, merged, setMerged, mergeIt: chooseMerge } = useResolveMerge(store, {
+    dealId, questionId, seen: log?.last?.at ?? null, rev: q?.rev, canMerge: s.can.merge,
+  });
+  const close = () => {
+    setPick(null);
+    store.ui({ dialog: null });
+  };
   const [fields, setFields] = useState<Record<string, 'app' | 'log'>>({});
   const [busy, setBusy] = useState(false);
   const editor = useLastQuestionEditor(store, questionId, q?.rev);
@@ -139,21 +129,19 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
   useEffect(() => { if (seen.current !== log?.last?.at) { seen.current = log?.last?.at; setPick(null); } }, [log?.last?.at]);
   useEffect(() => {
     seen.current = logOf(store, dealId)?.last?.at;
-    const { draft, hasDraft, busy, fields } = responseMergeView(questionId);
     setPick(null);
-    setMerged({ text: hasDraft ? draft!.text : '', busy, error: '' });
-    setFields(fields);
+    setFields(responseMergeView(questionId).fields);
   }, [questionId]);
-  const go = (id: string | undefined) => { if (id) store.ui({ selectedQuestion: id, dialog: { kind: 'resolveQa', dealId, questionId: id } }); };
+  const go = (id: string | undefined) => {
+    if (!id) return;
+    setPick(null);
+    store.ui({ selectedQuestion: id, dialog: { kind: 'resolveQa', dealId, questionId: id } });
+  };
   const { hasResponse: resp, others } = keptFieldKeys(kept);
   const appText = q?.response ?? ''; const logText = kept.response ?? '';
 
   const mergeIt = (again = false) => {
-    if (busy || !q) return;
-    const choice = selectResponseMerge(store, q, logText, again);
-    if (!choice) return;
-    setPick('merged');
-    setMerged((m) => ({ text: choice.busy ? m.text : choice.text, busy: choice.busy, error: '' }));
+    if (!busy && q) void chooseMerge(again);
   };
   const mergeRef = useRef(mergeIt); mergeRef.current = mergeIt;
   const keep = async () => {

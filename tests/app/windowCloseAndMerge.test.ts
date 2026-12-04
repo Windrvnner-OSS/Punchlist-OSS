@@ -50,3 +50,63 @@ test('closes only selected settled questions with one prewrite refresh and Undo'
     }
   }, async (options) => { ({ dealId } = await seedCatalogPortfolio(options)); });
 }, processTimeout);
+
+test('starts one merge for the shown log version and drops a reply from a retired session', async () => {
+  const { CreateQuestion, SetResponse } = await import('../../src/app/commands/questions');
+  const { KeepQaLog, RecordQaLogExport } = await import('../../src/app/commands/qaLogs');
+  const { initializeKeptText } = await import('../../src/app/keptText');
+  const { responseMergeView, watchResponseMerges } = await import('../../src/app/drafting');
+  const { retireWindowCatalog } = await import('../../src/app/windowCatalog');
+  const { suggestMapping } = await import('../../src/domain/importExport');
+  const { gate } = await import('../fixtures/gate');
+  const { deal, make } = await import('./conversationsKit');
+  const reply = gate<ReturnType<typeof mergeReply>>();
+  const merge = vi.fn(() => reply.promise);
+  const { store, local } = make({ ai: { merge } });
+  initializeKeptText(local);
+  try {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What was signed?' }));
+    const [questionId] = Object.keys(store.get().questions);
+    resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: 'App text' }));
+    const columns = ['Number', 'Question', 'Response', 'Submitted by'];
+    resultValue(await store.dispatch(KeepQaLog, { dealId, log: {
+      name: 'QA', file: 'QA.csv', folder: 'X:\\Deals', sheet: 'Log', headerRow: 1,
+      mapping: suggestMapping(columns), headers: columns.map((label, column) => ({ label, column })),
+    } }));
+    const seen = '2026-11-20T11:00:00.000Z';
+    resultValue(await store.dispatch(RecordQaLogExport, {
+      dealId, name: 'QA', last: { archive: 'Archive.csv', at: seen, by: 'Deal team', sent: {},
+        kept: { [questionId]: { response: 'Log text' } } },
+    }));
+    const catalog = windowCatalog(store);
+    const rev = store.get().questions[questionId].rev;
+    expect(store.get().deals[dealId].qaLogs[0]?.last).toMatchObject({
+      at: seen, kept: { [questionId]: { response: 'Log text' } },
+    });
+    const input = { dealId, questionId, rev, seen, again: false };
+    expect(await catalog.dispatch({ name: 'SelectResponseMerge', input: { ...input, rev: rev - 1 } }))
+      .toMatchObject({ ok: false });
+    expect(merge).not.toHaveBeenCalled();
+    const settled = vi.fn();
+    const stop = watchResponseMerges(settled);
+    try {
+      resultValue(await catalog.dispatch({ name: 'SelectResponseMerge', input }));
+      resultValue(await catalog.dispatch({ name: 'SelectResponseMerge', input }));
+      expect(merge).toHaveBeenCalledExactlyOnceWith({
+        dealId, question: 'What was signed?', app: 'App text', log: 'Log text',
+      });
+      retireWindowCatalog(store);
+      reply.resolve(mergeReply());
+      await vi.waitFor(() => expect(responseMergeView(questionId).busy).toBe(false));
+      expect(responseMergeView(questionId).draft).toBeUndefined();
+    } finally {
+      stop();
+    }
+  } finally {
+    reply.resolve(mergeReply());
+    await store.quiesce();
+  }
+});
+
+const mergeReply = () => ok({ text: 'Merged text' });

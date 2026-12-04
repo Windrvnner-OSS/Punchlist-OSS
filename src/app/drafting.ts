@@ -94,7 +94,7 @@ export function watchResponseMerges(listener: (questionId: string, error?: strin
 
 /** Select a kept draft, wait for an in-flight one, or draft from the versions shown. */
 export function selectResponseMerge(
-  store: Store, question: Question, logText: string, again = false,
+  store: Store, question: Question, logText: string, again = false, current?: (state: State) => boolean,
 ): { text: string; busy: boolean } | undefined {
   const { draft, hasDraft, busy } = responseMergeView(question.id);
   const text = draft?.text ?? '';
@@ -104,18 +104,23 @@ export function selectResponseMerge(
   if (!busy) {
     merging.add(question.id);
     const input = { dealId: question.dealId, question: question.text, app: question.response, log: logText };
-    void finishResponseMerge(store, question.id, ai.merge.bind(ai), input, text);
+    void finishResponseMerge(store, question.id, ai.merge.bind(ai), input, text, current);
   }
   return { text, busy: true };
 }
 
 async function finishResponseMerge(
   store: Store, questionId: string, model: MergeModel, input: Parameters<MergeModel>[0], before: string,
+  current?: (state: State) => boolean,
 ) {
   const result = await settled(() => model(input));
   merging.delete(questionId);
-  const drafts = mergeDrafts();
   const state = store.get();
+  if (current && !current(state)) {
+    for (const listener of mergeListeners) listener(questionId);
+    return;
+  }
+  const drafts = mergeDrafts();
   // Keep a reply for its question after stepping away, unless it was resolved or its draft was edited meanwhile.
   if (result.ok && hasLogVersion(state, state.questions[questionId])
       && (drafts.get(questionId)?.text ?? '') === before) {

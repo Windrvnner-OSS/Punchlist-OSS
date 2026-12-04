@@ -25,6 +25,7 @@ import type { ActionOutcome } from './dispatchCatalog';
 import { reassess } from './findings';
 import type { State } from './state';
 import type { ExecuteOptions, Store } from './store';
+import { dispatchWindowMerge, windowMergeRequest } from './windowResponseMerge';
 import { dispatchWindowCloseSettled, windowCloseSettled } from './windowCloseSettled';
 import { dispatchWindowDraftAcceptance, windowAcceptDraft } from './windowDraftAcceptance';
 import { dispatchWindowDraftRequest, windowDraftStart } from './windowQuestionActions';
@@ -101,6 +102,7 @@ export const windowRecordRequest = z.union([
   windowDraftStart,
   windowAcceptDraft,
   windowCloseSettled,
+  windowMergeRequest,
   fieldEntry('EditQuestionField', strictInput(EditQuestionField)),
   fieldEntry('SetResponse', strictInput(SetResponse)),
   entry('SetQuestionStatus', strictInput(SetQuestionStatus)),
@@ -129,6 +131,7 @@ export async function dispatchWindowRecord(
   if (request.name === 'RequestQuestionDraft') return dispatchWindowDraftRequest(store, request.input, live);
   if (request.name === 'AcceptDraft') return dispatchWindowDraftAcceptance(store, request, live);
   if (request.name === 'CloseSettledQuestions') return dispatchWindowCloseSettled(store, request, live);
+  if (request.name === 'SelectResponseMerge') return dispatchWindowMerge(store, request.input, live);
   const quiet = request.name === 'CreateDeal' || request.name === 'DeleteDeal' || 'base' in request;
   const removingMembership = request.name === 'SetDealMember' && !request.input.on;
   const cardFinding = request.name === 'CreateFinding' && isAnswerCard(request.input);
