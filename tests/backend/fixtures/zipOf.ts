@@ -63,3 +63,17 @@ export function deckWithNotes(slides: number, noteEvery: number): Uint8Array {
   }
   return zipOf(parts);
 }
+
+export function deckWithComments(slides: number): Uint8Array {
+  const parts: Record<string, string> = {
+    'ppt/commentAuthors.xml': '<p:cmAuthorLst><p:cmAuthor id="0" name="Review &amp; Co"/></p:cmAuthorLst>',
+  };
+  for (let slide = 1; slide <= slides; slide++) {
+    parts[`ppt/slides/slide${slide}.xml`] = '<a:p><a:t>Presentation</a:t></a:p>';
+    parts[`ppt/slides/_rels/slide${slide}.xml.rels`] =
+      `<Relationship Type="urn:office/comments" Target="../comments/comment${slide}.xml"/>`;
+    parts[`ppt/comments/comment${slide}.xml`] =
+      `<p:cmLst><p:cm authorId="0" dt="2026-01-01T12:00:00Z"><p:text>Deckmarker${slide}</p:text></p:cm></p:cmLst>`;
+  }
+  return zipOf(parts);
+}

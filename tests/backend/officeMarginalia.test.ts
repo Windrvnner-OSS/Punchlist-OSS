@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { DIRECT, officeNotes, officeText } from '../../src/backend/officeText';
+import { deckComments, DIRECT, officeNotes, officeText } from '../../src/backend/officeText';
 import { deckWithNotes, zipOf } from './fixtures/zipOf';
 
 vi.mock('../../src/control', async (original) => {
@@ -97,4 +97,31 @@ it.each(['.ppsx', '.ppsm'])('reads notes directly from a %s show', (extension) =
   const name = `Deck${extension}`;
   expect(DIRECT.test(name)).toBe(true);
   expect(officeText(deckWithNotes(2, 2), name)).toMatchObject({ notes: 1, extra: 'Speakermarker2' });
+});
+
+it('keeps modern replies with their parent and uses the current slide order', () => {
+  const bytes = zipOf({
+    'ppt/presentation.xml': '<p:sldIdLst><p:sldId r:id="rId7" id="999"/><p:sldId id="256" r:id="rId1"/></p:sldIdLst>' +
+      '<p14:sectionLst><p14:section><p14:sldIdLst><p14:sldId id="999"/></p14:sldIdLst></p14:section></p14:sectionLst>',
+    'ppt/_rels/presentation.xml.rels': '<Relationship Id="rId1" Target="slides/slide1.xml"/>' +
+      '<Relationship Id="rId7" Target="slides/slide7.xml"/>',
+    'ppt/slides/slide1.xml': '<a:p><a:t>Body</a:t></a:p>',
+    'ppt/slides/_rels/slide1.xml.rels': '<Relationship Type="urn:office/comments" Target="../comments/comment3.xml"/>',
+    'ppt/commentAuthors.xml': '<p:cmAuthor id="0" name="Legacy"/>',
+    'ppt/comments/comment3.xml': '<p:cm authorId="0" dt="legacy"><p:text>Legacy&#9;text&#10;line</p:text></p:cm>',
+    'ppt/authors.xml': '<p188:author id="{A}" name="Modern &amp; Co"/><p188:author id="{B}" name="Reply author"/>',
+    'ppt/comments/modernComment_4.xml': '<p188:cm authorId="{A}" created="modern">' +
+      '<pc:sldMkLst><pc:sldMk sldId="999"/></pc:sldMkLst><p188:replyLst>' +
+      '<p188:reply authorId="{B}" created="reply"><p188:txBody><a:p><a:t>Reply</a:t></a:p></p188:txBody>' +
+      '</p188:reply></p188:replyLst><p188:txBody><a:p><a:t>First &amp; next</a:t><a:br/>' +
+      '<a:t>line</a:t></a:p></p188:txBody></p188:cm>',
+  });
+  expect(officeText(bytes, 'Deck.pptx')).toMatchObject({
+    text: 'Body\n', comments: 3, extra: 'First & next\nline\nReply\nLegacy\ttext\nline',
+  });
+  expect(deckComments(bytes)).toEqual([
+    { slide: 1, by: 'Modern & Co', at: 'modern', text: 'First & next\nline' },
+    { slide: 1, by: 'Reply author', at: 'reply', text: 'Reply' },
+    { slide: 2, by: 'Legacy', at: 'legacy', text: 'Legacy\ttext\nline' },
+  ]);
 });
