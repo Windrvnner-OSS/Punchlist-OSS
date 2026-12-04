@@ -12,7 +12,7 @@ import { FileDrop, PasteNext, PasteRow } from './fileDrop';
 import { ConflictView } from './conflict';
 import { LIST_ACCEPT } from '../app/listRead';
 import { SERVICE } from '../control';
-import type { ChecklistImportView } from '../app/checklistImportSession';
+import type { ChecklistForm, ChecklistIntent } from '../app/windowChecklistImport';
 import {
   checklistReviewCounts, pairKey, type ListTarget, type Pair, type Review, type Rewording,
 } from '../app/checklistImport';
@@ -31,7 +31,11 @@ export const Head = ({ title, onClose, disabled }: { title: string; onClose: () 
 );
 
 /** Everything the steps show and do, gathered by ImportChecklistDialog on each render. */
-export interface ImportView extends ChecklistImportView {
+type ChecklistView = ChecklistForm['current']['view'];
+
+export interface ImportView extends ChecklistView {
+  version: number;
+  send: (change: ChecklistIntent) => void;
   title: string;
   exit: { restart: boolean; setRestart: (value: boolean) => void; back: () => void; close: () => void };
   change: () => void;
@@ -40,33 +44,33 @@ export interface ImportView extends ChecklistImportView {
 
 /** Step 1: a file, or the list pasted in. */
 export function pickStep(view: ImportView) {
-  const { title, exit, source, work } = view;
+  const { title, exit, source, work, send } = view;
   return (
     <Modal onClose={exit.close} label={title} blur className="sdlg imdlg">
       <Head title={title} onClose={exit.close} />
       <div class="srow"><div class="k">File</div><div>
-        {dropZone(source)}
+        {dropZone(view)}
         {work.error && <p class="emptyline" id="cl-error" role="alert" style="margin-top:10px">{work.error}</p>}
       </div></div>
-      <PasteRow id="cl-paste" value={source.paste} onInput={source.setPaste} />
+      <PasteRow id="cl-paste" value={source.paste} onInput={(text) => send({ kind: 'setPaste', text })} />
       {pickFooter(view)}
     </Modal>
   );
 }
 
-function dropZone(source: ChecklistImportView['source']) {
+function dropZone({ send, version }: ImportView) {
   return <FileDrop id="cl-drop" browseId="cl-browse" fileId="cl-file" accept={LIST_ACCEPT}
-    words="Drop a file here, or" browseTitle={LIST_TIP} onFile={(file) => void source.load(file)} />;
+    words="Drop a file here, or" browseTitle={LIST_TIP} onFile={(file) => send({ kind: 'load', file, version })} />;
 }
 
-function pickFooter({ exit, source, work }: ImportView) {
+function pickFooter({ exit, source, work, send }: ImportView) {
   const typed = source.counts.pasted;
   const typedLines = typed ? plural(typed, 'line') : '';
   const line = work.busy === 'reading' ? 'Reading the file' : typedLines;
   return (
     <div class="xfoot"><span id="cl-line">{line}</span><span class="grow" />
       <button class="btn sm" type="button" onClick={exit.back}>Back</button>
-      <PasteNext id="cl-paste-next" lines={typed} busy={!!work.busy} onNext={source.pasted} />
+      <PasteNext id="cl-paste-next" lines={typed} busy={!!work.busy} onNext={() => send({ kind: 'pasted' })} />
     </div>
   );
 }
@@ -79,7 +83,8 @@ export function chooseStep(view: ImportView, split: NonNullable<ListTarget['spli
       <Head title={title} onClose={exit.close} />
       <ConflictView conflict={split} />
       <div class="xfoot" key="choose"><span class="grow" />
-        <button class="btn sm" type="button" id="cl-choose-back" onClick={view.stopChoosing}>Back</button>
+        <button class="btn sm" type="button" id="cl-choose-back"
+          onClick={() => view.send({ kind: 'stopChoosing' })}>Back</button>
       </div>
     </Modal>
   );
@@ -113,7 +118,7 @@ function wordingRow(view: ImportView, review: Review, count: number) {
         {notDone && <span>{notDone}</span>}
         {notDone && view.can.reword && <button type="button" class="linkb" id="cl-reword-retry"
           title="Ask for them again" disabled={!!view.work.busy}
-          onClick={() => void view.listReview.retryWording()}>Retry</button>}
+          onClick={() => view.send({ kind: 'retryWording', version: view.version })}>Retry</button>}
       </div>
       {count > 0 && <div class="rv-list" id="cl-rewords">
         {review.rewords.map((rewording) => rewordingRow(view, review, rewording))}
@@ -129,7 +134,9 @@ function wordingSelection(view: ImportView, suggestions: number) {
     <label class="xcheck" style="min-height:24px" title="Select or clear all available wording suggestions">
       <input id="cl-reword-all" type="checkbox" aria-label={`${count}, select or clear all`} aria-controls="cl-rewords"
         checked={allChecked} disabled={!eligible.length}
-        onChange={(event) => view.listReview.setAllWording(event.currentTarget.checked)} />
+        onChange={(event) => view.send({
+          kind: 'setAllWording', version: view.version, checked: event.currentTarget.checked,
+        })} />
       <b>{count}</b>
     </label>
   );
@@ -141,7 +148,8 @@ function rewordingRow(view: ImportView, review: Review, rewording: Rewording) {
   return (
     <label class="rv-row" key={at} title={rewording.earlier ? 'Taken when this list was last imported' : undefined}>
       <input type="checkbox" data-reword={at} checked={listReview.useReword.has(at)}
-        disabled={listReview.wording!.locked(at)} onChange={() => listReview.flipReword(at)} />
+        disabled={listReview.wording!.locked(at)}
+        onChange={() => view.send({ kind: 'flipReword', version: view.version, at })} />
       <div>
         <div class="rv-was"><i>Was</i>{review.items[at].text}</div>
         <div class="rv-new"><i>New</i>{rewording.text}</div>
@@ -165,7 +173,7 @@ function duplicatesRow(
         </span>}
         {(sameMissed || notDone) && view.can.sameMeaning && <button type="button" class="linkb" id="cl-retry"
           title="Ask about them again" disabled={!!view.work.busy}
-          onClick={() => void view.listReview.retry()}>Retry</button>}
+          onClick={() => view.send({ kind: 'retry', version: view.version })}>Retry</button>}
       </div>
       {duplicates > 0 && <div class="rv-list" id="cl-pairs">{pairs.map((pair) => pairRow(view, review, pair))}</div>}
     </div></div>
@@ -187,11 +195,11 @@ function pairRow(view: ImportView, review: Review, pair: Pair) {
 }
 
 // the check marks are locked while the list is brought in
-function removeBox({ listReview, work }: ImportView, review: Review, at: number) {
+function removeBox({ listReview, work, send, version }: ImportView, review: Review, at: number) {
   return (
     <label class="rv-row">
       <input type="checkbox" data-remove={at} disabled={work.busy === 'importing'} checked={listReview.remove.has(at)}
-        onChange={() => listReview.flipRemove(at)} />
+        onChange={() => send({ kind: 'flipRemove', version, at })} />
       <div class="rv-new">{review.items[at].text}</div>
     </label>
   );
@@ -216,11 +224,12 @@ function reviewFooter(view: ImportView) {
   return (
     <div class="xfoot" key="review">{statusLine(view, reviewLine(view))}<span class="grow" />
       <button class="btn sm" type="button" disabled={work.busy === 'importing'}
-        onClick={view.listReview.backToList}>Back</button>
+        onClick={() => view.send({ kind: 'backToList' })}>Back</button>
       {split && chooseButton(view)}
       <span class="needs" title={view.whyBringIn}>
         <button key={split ? 'held' : 'go'} class={`btn sm${split ? '' : ' pri'}`} type="button" id="cl-go"
-          disabled={!view.canBringIn} onClick={view.bringItIn}>Import</button>
+          disabled={!view.canBringIn}
+          onClick={() => view.send({ kind: 'bringIn', version: view.version })}>Import</button>
       </span>
     </div>
   );
@@ -234,6 +243,6 @@ export function statusLine({ work }: ImportView, line: string, tip?: string) {
 export function chooseButton(view: ImportView) {
   return (
     <button class="btn sm pri" type="button" id="cl-choose" disabled={!!view.work.busy}
-      onClick={view.chooseHere}>Choose…</button>
+      onClick={() => view.send({ kind: 'chooseHere' })}>Choose…</button>
   );
 }

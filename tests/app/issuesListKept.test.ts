@@ -126,3 +126,30 @@ it('groups a finding\'s points by list in first-seen order, with a heading for e
   expect(groups[2].points.every(({ doc }) => doc === 'doc_c')).toBe(true);
   expect(groups[0].points.slice(0, 3).map(({ n }) => n)).toEqual(['1', '4', '7']);
 });
+
+it('keeps a replacement review and paste when an earlier issues-list write fails', async () => {
+  await keptPort();
+  const app = recoveryApp();
+  try {
+    const dealId = await recoveryDeal(app);
+    const key = importKey.issues(dealId);
+    const list = readList();
+    const kept = new Set([5]);
+    const { input } = reviewIssuesList(app.store.get(), dealId, list, kept);
+    keepImport(key, { list, kept, paste: 'Earlier paste' });
+    const replacement = { ...list, doc: { docId: 'doc_replacement', doc: 'Replacement list.pdf' } };
+    const latest = { list: replacement, kept: new Set([7]), paste: 'Replacement paste' };
+    const restore = failRecoveryWrite(app, (tx) => {
+      if (!tx.writes.some((write) => write.kind === 'finding')) return false;
+      keepImport(key, latest);
+      return true;
+    }, 'The write failed');
+    const refused = await submitIssuesList(app.store, key, { dealId, list, points: input }, () => ({ list, kept }));
+    restore();
+    expect(refused.ok).toBe(false);
+    expect(keptImport(key)).toEqual(latest);
+  } finally {
+    app.store.closing();
+    await app.repo.close();
+  }
+});

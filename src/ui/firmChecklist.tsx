@@ -1,5 +1,5 @@
 /** The firm's checklists and the steps of its import, presented in one mounted dialog. */
-import { useEffect, useLayoutEffect, useReducer, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { versionsWord } from '../app/state';
 import { useAppState, useStore, fmtDateTime } from './hooks';
 import { Modal } from './dialogs';
@@ -7,7 +7,9 @@ import { ConflictView } from './conflict';
 import { LAYER_NAMES, type Layer } from '../domain/checklist';
 import { checklistShelf } from '../app/checklistImport';
 import { plural } from './counts';
-import { ChecklistImportSession } from '../app/checklistImportSession';
+import type { ChecklistIntent } from '../app/windowChecklistImport';
+import { windowCatalog } from '../app/windowCatalog';
+import { useImportForm } from './useImportForm';
 import { useKeptImportsReady, useFreshOnCrash } from './keptImports';
 import { FileDrop } from './fileDrop';
 import { LIST_ACCEPT } from '../app/listRead';
@@ -29,7 +31,8 @@ export function FirmChecklistDialog() {
   const { sections, totals } = checklistShelf(state);
   const clash = choosing ? state.conflicts[choosing] : undefined;
   const close = () => store.ui({ firmChecklist: null });
-  const open = (layer?: Layer, name?: string) => store.ui({ firmChecklist: { step: 'import', layer, name } });
+  const open = (layer?: Layer, name?: string) =>
+    void windowCatalog(store).dispatch({ name: 'SelectChecklistImport', input: { layer, name } });
   const importFile = (file: File) => {
     setDropped(file);
     open();
@@ -117,48 +120,49 @@ interface ImportProps {
 function KeptChecklistImport(props: ImportProps) {
   const ready = useKeptImportsReady();
   const fresh = useFreshOnCrash();
-  return !ready || fresh === 'gone' ? null : <ImportChecklistDialog key={String(fresh)} {...props} fresh={fresh} />;
+  const key = JSON.stringify([props.layer, props.name, fresh]);
+  return !ready || fresh === 'gone' ? null : <ImportChecklistDialog key={key} {...props} fresh={fresh} />;
 }
 
 /** Bringing a list in: a file or a paste, read by the model, reviewed, then brought in. */
 function ImportChecklistDialog(props: ImportProps & { fresh: boolean }) {
   const store = useStore();
-  const [session] = useState(() => new ChecklistImportSession(store, props));
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-  useLayoutEffect(() => {
-    const off = session.subscribe(() => redraw(null));
-    void session.start();
-    return () => {
-      off();
-      session.dispose();
-    };
-  }, [session]);
+  const { dispatch } = windowCatalog(store);
+  const request = (id: string, change: ChecklistIntent) => dispatch({ name: 'ChecklistImport', input: { id, change } });
+  const form = useImportForm(async () => {
+    const { layer, name, fresh } = props;
+    const opened = await dispatch({ name: 'OpenChecklistImport', input: { layer, name, fresh } });
+    if (opened.ok && opened.value.kind === 'checklistImportForm') return opened.value.form;
+  }, (id) => void request(id, { kind: 'unmount' }));
   const { dropped, taken } = props;
   useEffect(() => {
-    if (dropped) {
+    if (form && dropped) {
       taken?.();
-      void session.loadDropped(dropped);
+      void request(form.id, { kind: 'loadDropped', file: dropped });
     }
-  }, [session, dropped]);
+  }, [form, dropped]);
   const [restart, setRestart] = useState(false);
-  const current = session.view;
-  const { target, step, source, listReview } = current;
-  const isSplit = !!target.split;
+  const isSplit = !!form?.current.view.target.split;
   useEffect(() => {
     const unfocused = !document.activeElement || document.activeElement === document.body;
     if (isSplit && unfocused) document.getElementById('cl-choose')?.focus();
   }, [isSplit]);
+  if (!form) return null;
+  const { view: current, version } = form.current;
+  const { target, step, source, listReview } = current;
   const list = target.layer === 'broad' ? 'General' : target.name;
+  const send = (change: ChecklistIntent) => { void request(form.id, change); };
   const view: ImportView = {
-    ...current, title: listReview.review ? `Import a Checklist · ${list}` : 'Import a Checklist',
-    exit: { restart, setRestart, back: session.back, close: session.close },
+    ...current, version, send,
+    title: listReview.review ? `Import a Checklist · ${list}` : 'Import a Checklist',
+    exit: { restart, setRestart, back: () => send({ kind: 'back' }), close: () => send({ kind: 'close' }) },
     change: () => {
       setRestart(false);
-      session.change();
+      send({ kind: 'change' });
     },
     startOver: () => {
       setRestart(false);
-      session.startOver();
+      send({ kind: 'startOver' });
     },
   };
   switch (step) {

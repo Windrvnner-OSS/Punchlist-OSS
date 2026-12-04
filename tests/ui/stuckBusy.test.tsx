@@ -15,7 +15,7 @@ import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { ResolveDialog } from '../../src/ui/resolve';
-import { IssuesListDialog } from '../../src/ui/issuesList';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { ImportDialog } from '../../src/ui/qaImport';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
@@ -231,12 +231,21 @@ const paste = async (host: HTMLElement, text: string) => {
   await click(button(host, '#il-paste-next'));
 };
 
+async function mountIssues(store: ReturnType<typeof make>['store'], dealId: string) {
+  const host = await mount(store, <App store={store} />);
+  await inAct(async () => {
+    const opened = await windowCatalog(store).dispatch({ name: 'OpenIssuesImport', input: { dealId } });
+    expect(opened.ok).toBe(true);
+  });
+  return host;
+}
+
 describe('Issues list', () => {
   it('enables Import again when the read rejects, and the next read works', async () => {
     const { store, dealId } = await bigDeal();
     const attach = store.services.docs.attach;
     const calls = rejectingPort(store.services.docs, 'attach');
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
+    const host = await mountIssues(store, dealId);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control\n2. Data room gaps');
     expect(calls.count).toBe(1);
@@ -254,7 +263,7 @@ describe('Issues list', () => {
     const second = held<never>();
     const reads = [first, second];
     store.services.docs.attach = () => reads.shift()!.promise;
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
+    const host = await mountIssues(store, dealId);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control');
     const input = host.querySelector<HTMLInputElement>('#il-file')!;
@@ -271,17 +280,23 @@ describe('Issues list', () => {
 
   it('enables Import again when the import rejects, and Import works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
+    const host = await mountIssues(store, dealId);
     await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
     await paste(host, '1. Change of control\n2. Data room gaps');
     await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
-    const calls = rejectingPort(store.services.repo, 'transaction');
+    const repo = store.services.repo;
+    const transaction = repo.transaction;
+    const findingsBefore = Object.keys(store.get().findings).length;
+    const calls = rejectingPort(repo, 'transaction');
     await click(button(host, '#il-go'));
     expect(calls.count).toBe(1);
     expect(button(host, '#il-go').disabled).toBe(false);
-    await click(button(host, '#il-go'));
-    expect(calls.count).toBe(2);
-    expect(button(host, '#il-go').disabled).toBe(false);
+    repo.transaction = transaction;
+    await inAct(() => button(host, '#il-go').click());
+    await vi.waitFor(() => {
+      expect(host.querySelector('#il-go'), host.querySelector('#il-line')?.textContent ?? '').toBeNull();
+    });
+    expect(Object.keys(store.get().findings)).toHaveLength(findingsBefore + 2);
   });
 });
 

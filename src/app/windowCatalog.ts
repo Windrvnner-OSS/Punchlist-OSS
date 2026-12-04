@@ -6,6 +6,7 @@ import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQa
 import type { ImportRow } from '../domain/importExport';
 import type { WindowExportRequest } from './windowExport';
 import type { WindowFolderRequest } from './windowFolders';
+import type { WindowImportRequest } from './windowImports';
 import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
@@ -16,7 +17,8 @@ type WindowRequest =
   | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput }
   | { name: 'MakeDealMemo'; input: { dealId: string } }
   | WindowExportRequest
-  | WindowFolderRequest;
+  | WindowFolderRequest
+  | WindowImportRequest;
 
 export type WindowCatalog = {
   dispatch(request: WindowRequest): ReturnType<Session['dispatch']>;

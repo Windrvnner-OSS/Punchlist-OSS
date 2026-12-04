@@ -14,7 +14,8 @@ import { checklistDestination, keepChecklistReviewChoices, whyNoNext } from './c
 import { LIST_CHANGED_SINCE_REVIEW } from './commands/checklist';
 import { dropImport, importKey } from './keptImports';
 import {
-  checklistAsWritten, checklistCellRows, checklistPaste, checklistReadCounts, checklistReading, checklistRequests,
+  checklistAsWritten, checklistCellRows, checklistOmissions, checklistPaste, checklistReadCounts,
+  checklistReading, checklistRequests,
   checklistSourceLines, clearChecklistHeading, loadChecklistSource, rereadChecklistTable,
   tieChecklistLines, type ChecklistText,
 } from './listRead';
@@ -53,7 +54,7 @@ function readPreview(
   const tiedBase = tieChecklistLines(lines, reads);
   const { tied, prepared } = checklistAsWritten({ text, table, lines, reads, bringIn, mapping, byColumns });
   const preview = byColumns ? prepared?.items.slice(0, 5) ?? [] : tied?.items.slice(0, 5) ?? [];
-  return { tiedBase, tied, prepared, preview,
+  return { tiedBase, tied, prepared, preview, omissions: checklistOmissions(tiedBase, table),
     withSection: preview.some((row) => row.section), withSub: preview.some((row) => row.subsection) };
 }
 
@@ -154,8 +155,6 @@ export class ChecklistImportSession {
     return {
       text, table, reads, lines, paste, mapping, byColumns, readFailed, bringIn, counts, ...preview,
       wantedSheet: this.sheetRead?.sheet, importKey: this.key,
-      setPaste: this.setPaste, pasted: this.pasted, load: this.load, reread: this.reread, pickColumn: this.pickColumn,
-      readNow: this.readNow, chooseColumns: this.chooseColumns, flipBringIn: this.flipBringIn,
     };
   }
 
@@ -200,14 +199,10 @@ export class ChecklistImportSession {
     const listReview = {
       review: this.review, counts, askSame, askReword, remove, useReword, wording,
       waiting: waiting && !whyNext && !noColumn,
-      setAskReword: this.setAskReword, setAskSame: this.setAskSame, flipRemove: this.flipRemove,
-      flipReword: this.flipReword, setAllWording: this.setAllWording, next: this.next,
-      retry: this.retry, retryWording: this.retryWording, backToList: this.backToList,
     };
     return {
       source, target, step, listReview, canNext, whyNext, canBringIn, whyBringIn, can: this.store.get().can,
-      work: { busy: this.busy, error: this.error }, setLayer: this.setLayer, setName: this.setName,
-      chooseHere: this.chooseHere, stopChoosing: this.stopChoosing, bringItIn: this.bringIn,
+      work: { busy: this.busy, error: this.error },
     };
   }
 

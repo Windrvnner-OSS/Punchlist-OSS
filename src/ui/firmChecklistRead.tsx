@@ -6,14 +6,13 @@ import { Modal, LeaveFoot } from './dialogs';
 import type { ChecklistMapping } from '../domain/checklistImport';
 import { LAYERS, LAYER_NAMES, type Layer } from '../domain/checklist';
 import { SERVICE } from '../control';
-import type { ChecklistImportView } from '../app/checklistImportSession';
 import { offersSheetPicker } from '../app/listRead';
 import { NOT_DONE } from '../app/checklistOutcome';
 import { plural } from './counts';
 import { Head, chooseButton, statusLine, type ImportView } from './firmChecklistSteps';
-import { HeadingRowField } from './headingRowField';
+import { HeadingRowInput } from './headingRowInput';
 
-type ListSource = ChecklistImportView['source'];
+type ListSource = ImportView['source'];
 type Table = NonNullable<ListSource['table']>;
 
 /** The footer of step 2, before the review: Next asks for the review, and the line says what Next will take. */
@@ -33,7 +32,7 @@ function nextFooter(view: ImportView, line: string, tip?: string) {
       <span class="needs" title={why}>
         <button key={split ? 'held' : 'next'} class={`btn sm${split ? '' : ' pri'}`} type="button" id="cl-next"
           title={why} disabled={!view.canNext}
-          onClick={() => void listReview.next()}>Next</button>
+          onClick={() => view.send({ kind: 'next', version: view.version })}>Next</button>
       </span>
     </div>
   );
@@ -60,7 +59,7 @@ function namePlaceholder(layer: Layer) {
 }
 
 /** Which list: the general one, or a named product, sector or technology list. */
-function listRow({ target, setLayer, setName }: ImportView) {
+function listRow({ target, send }: ImportView) {
   const { layer, name, replaces, named, listNames, hasGeneral } = target;
   const one = LAYER_NAMES[layer].one.toLowerCase();
   const nameNote = !named ? undefined : replaces ? `Replaces the ${replaces.name} list` : `A new ${one} list`;
@@ -70,11 +69,11 @@ function listRow({ target, setLayer, setName }: ImportView) {
       <div class="seg" id="cl-layer" role="group" aria-label="Which list">{LAYERS.map((each) => (
         <button type="button" key={each} data-layer={each} title={each === 'broad' ? generalTip : undefined}
           class={layer === each ? 'on' : ''} aria-pressed={layer === each}
-          onClick={() => setLayer(each)}>{LAYER_NAMES[each].one}</button>))}</div>
+          onClick={() => send({ kind: 'setLayer', layer: each })}>{LAYER_NAMES[each].one}</button>))}</div>
       {layer !== 'broad' && <div class="cl-name">
         <input class="field" id="cl-name" title={nameNote} list="cl-names" aria-label={`Name of the ${one}`}
           placeholder={namePlaceholder(layer)} value={name}
-          onInput={(e) => setName((e.currentTarget as HTMLInputElement).value)} />
+          onInput={(e) => send({ kind: 'setName', text: e.currentTarget.value })} />
         <datalist id="cl-names">{listNames.map((listName) => <option key={listName} value={listName} />)}</datalist>
       </div>}
     </div></div>
@@ -82,7 +81,7 @@ function listRow({ target, setLayer, setName }: ImportView) {
 }
 
 /** What the review will ask for: clearer wording (when the model offers it) and duplicates. */
-function reviewChoices({ can, target, listReview }: ImportView) {
+function reviewChoices({ can, target, listReview, send }: ImportView) {
   const where = target.layer === 'broad' ? '' : ', here and in the general list';
   const sameTip = `Items that ask for the same thing${where}; only what you check is removed`;
   return (
@@ -90,12 +89,12 @@ function reviewChoices({ can, target, listReview }: ImportView) {
       {can.reword && <label class="xcheck"
         title={`${SERVICE} suggests wording for unclear or two-part items; you check the ones to use`}>
         <input type="checkbox" id="cl-askreword" checked={listReview.askReword}
-          onChange={(e) => listReview.setAskReword((e.currentTarget as HTMLInputElement).checked)} />
+          onChange={(e) => send({ kind: 'setAskReword', checked: e.currentTarget.checked })} />
         <span>Suggest clearer wording</span>
       </label>}
       <label class="xcheck" title={sameTip}>
         <input type="checkbox" id="cl-asksame" checked={listReview.askSame}
-          onChange={(e) => listReview.setAskSame((e.currentTarget as HTMLInputElement).checked)} />
+          onChange={(e) => send({ kind: 'setAskSame', checked: e.currentTarget.checked })} />
         <span>Look for duplicates</span>
       </label>
     </div></div>
@@ -149,7 +148,9 @@ export function readStep(view: ImportView) {
       {offersSheetPicker(table) && <div class="srow"><div class="k">Sheet</div><div class="imwhere">
         <select class="field" id="cl-sheet" aria-label="Sheet"
           value={source.wantedSheet ?? table.sheet} disabled={!!work.busy}
-          onChange={(e) => void source.reread({ sheet: (e.currentTarget as HTMLSelectElement).value })}>
+          onChange={(e) => view.send({
+            kind: 'sheet', tableVersion: view.tableVersion, sheet: e.currentTarget.value,
+          })}>
           {sheetOptions(table.sheets)}
         </select>
       </div></div>}
@@ -157,7 +158,7 @@ export function readStep(view: ImportView) {
       <div class="srow top"><div class="k">Preview</div><div>
         {readFailed ? notReadLine(view, readFailed) : readPreview(source, reading)}
       </div></div>
-      {leftOutRow(source)}
+      {leftOutRow(view)}
       {reviewChoices(view)}
       {nextFooter(view, readLine(view, reading), count ? tieOutTip(count) : undefined)}
     </Modal>
@@ -177,13 +178,13 @@ function readLine({ work, source, target }: ImportView, reading: boolean): strin
 }
 
 /** The model could not read the list: Retry asks again, and a table can have its columns chosen by hand instead. */
-function notReadLine({ work, source }: ImportView, readFailed: Exclude<ListSource['readFailed'], ''>) {
+function notReadLine({ work, source, send, version }: ImportView, readFailed: Exclude<ListSource['readFailed'], ''>) {
   return (
     <div class="rv-h" id="cl-notread"><b>Not read</b><span>{NOT_DONE[readFailed]}</span>
       <button type="button" class="linkb" id="cl-read-retry" title="Ask again" disabled={!!work.busy}
-        onClick={() => void source.readNow()}>Retry</button>
+        onClick={() => send({ kind: 'readNow', version })}>Retry</button>
       {source.table && <button type="button" class="linkb" id="cl-bycolumns" title="Choose the item column yourself"
-        disabled={!!work.busy} onClick={source.chooseColumns}>Choose Columns</button>}
+        disabled={!!work.busy} onClick={() => send({ kind: 'chooseColumns', version })}>Choose Columns</button>}
     </div>
   );
 }
@@ -193,16 +194,14 @@ function readPreview({ preview, withSection, withSub }: ListSource, reading: boo
 }
 
 /** Every line the model left out, each with a checkbox to bring it in as an item where it sits. */
-function leftOutRow(source: ListSource) {
-  const leftOut = source.tiedBase?.left ?? [];
-  const shown = source.tiedBase?.leftText ?? [];
-  return leftOut.length > 0 && (
+function leftOutRow({ source, send, version }: ImportView) {
+  return source.omissions.length > 0 && (
     <div class="srow top" id="cl-leftout"><div class="k" title="Lines not read as items">Left out</div><div>
-      <div class="rv-list">{leftOut.map((line, at) => (
+      <div class="rv-list">{source.omissions.map(({ line, position, text }) => (
         <label class="rv-row" key={line} title={`Line ${line}. Check to import it as an item, where it sits`}>
-          <input type="checkbox" data-bringin={line} checked={source.bringIn.has(line)}
-            onChange={() => source.flipBringIn(line)} />
-          <div class="rv-new">{shown[at]}</div>
+          <input type="checkbox" data-bringin={line} checked={source.bringIn.has(position)}
+            onChange={() => send({ kind: 'flipBringIn', version, line })} />
+          <div class="rv-new">{text}</div>
         </label>))}
       </div>
     </div></div>
@@ -218,7 +217,7 @@ export function columnsStep(view: ImportView, table: Table) {
       <Head title={title} onClose={exit.close} />
       {fileRow(view, 'File', rowsSaid(table, source.counts.rows))}
       {listRow(view)}
-      {headingsRow(source, table)}
+      {headingsRow(view, table)}
       <div class="srow top"><div class="k">Columns</div><div class="immap three">
         {COLUMNS.map(([column, label]) => columnPicker(view, table, column, label))}
       </div></div>
@@ -232,18 +231,21 @@ export function columnsStep(view: ImportView, table: Table) {
 }
 
 /** Where the headings are: the sheet, and the row they sit on. */
-function headingsRow(source: ListSource, table: Table) {
+function headingsRow(view: ImportView, table: Table) {
+  const { source, heading, tableVersion, send } = view;
   const sheet = source.wantedSheet ?? table.sheet;
   return (
     <div class="srow"><div class="k">Headings</div><div class="imwhere">
       {offersSheetPicker(table) && <label><span>Sheet</span>
         <select class="field" id="cl-sheet" aria-label="Sheet" value={sheet}
-          onChange={(e) => void source.reread({ sheet: (e.currentTarget as HTMLSelectElement).value })}>
+          onChange={(e) => view.send({
+            kind: 'sheet', tableVersion: view.tableVersion, sheet: e.currentTarget.value,
+          })}>
           {sheetOptions(table.sheets)}
         </select>
       </label>}
-      <HeadingRowField id="cl-header" importKey={source.importKey} table={table} sheet={sheet}
-        read={(headerRow, accept) => source.reread({ sheet, headerRow }, accept)} />
+      {heading && <HeadingRowInput id="cl-header" view={heading}
+        onInput={(text) => send({ kind: 'heading', tableVersion, text })} />}
     </div></div>
   );
 }
@@ -251,11 +253,13 @@ function headingsRow(source: ListSource, table: Table) {
 const COLUMNS = [['item', 'Item'], ['section', 'Section'], ['subsection', 'Subsection']] as const;
 
 function columnPicker(view: ImportView, table: Table, column: keyof ChecklistMapping, label: string) {
-  const { mapping, pickColumn } = view.source;
-  const chosen = (value: string) => pickColumn(column, value === '' ? null : +value);
+  const { mapping } = view.source;
+  const chosen = (value: string) => view.send({
+    kind: 'pickColumn', version: view.version, column, value: value === '' ? null : +value,
+  });
   return (
     <label key={column}><span>{label}</span>
-      <select class="field" aria-label={label} data-clmap={column}
+      <select class="field" aria-label={label} data-clmap={column} disabled={view.work.busy === 'reading'}
         value={mapping[column] == null ? '' : String(mapping[column])}
         onChange={(e) => chosen((e.currentTarget as HTMLSelectElement).value)}>
         {column === 'item' && <option value="">Choose a Column</option>}

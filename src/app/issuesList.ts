@@ -2,12 +2,13 @@ import { WORKSTREAMS, type ListPoint } from '../domain/model';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import type { DocumentRef, IssuePoint } from '../ports';
 import { ImportIssuesList } from './commands/issuesList';
-import { issuesListReviewPlan } from './issuesListJoins';
+import { sameContent } from '../domain/versions';
+import { issuesListDestinations, issuesListReviewPlan } from './issuesListJoins';
 import { dropImport, keepImport, keptImport } from './keptImports';
 import { settled } from './settled';
 import { openImportFile, type ImportSource } from './importFile';
 import { dealFindings, type State } from './state';
-import type { Store } from './store';
+import type { DispatchOptions, Store } from './store';
 
 export const issuesListTitle = (name: string) => name.replace(/\.[A-Za-z0-9]{2,5}$/, '');
 
@@ -100,10 +101,12 @@ export interface IssuesListSubmission {
 }
 
 /** Dispatches the import of a list's reviewed points; the window and the issues list action both import this way. */
-export function importIssuesList(store: Store, { dealId, list, points }: IssuesListSubmission) {
+export function importIssuesList(
+  store: Store, { dealId, list, points }: IssuesListSubmission, admit?: DispatchOptions['admit'],
+) {
   const input = { dealId, doc: list.doc.docId, list: list.doc.doc, points };
   const idempotencyKey = `issues-${dealId}-${list.doc.docId}`;
-  return store.dispatch(ImportIssuesList, input, { idempotencyKey });
+  return store.dispatch(ImportIssuesList, input, { idempotencyKey, admit });
 }
 
 /**
@@ -115,10 +118,21 @@ export async function submitIssuesList(
 ) {
   const paste = keptIssuesPaste(key);
   dropImport(key);
-  const result = await importIssuesList(store, submission);
+  const admit = issuesImportAdmission(store, submission);
+  const result = await importIssuesList(store, submission, admit);
   const keptNow = result.ok ? null : now();
-  if (keptNow) keepImport(key, paste ? { ...keptNow, paste } : keptNow);
+  // #1739: A failed submission cannot restore its review over a replacement kept while the write ran.
+  if (keptNow && !keptImport(key)) keepImport(key, paste ? { ...keptNow, paste } : keptNow);
   return result;
+}
+
+// #1739: A command waiting for its finding targets must still see the same destinations when it can write.
+function issuesImportAdmission(store: Store, { dealId, list, points }: IssuesListSubmission) {
+  const destinations = () => issuesListDestinations(dealFindings(store.get(), dealId), list.doc, points)
+    .map(({ goes }) => typeof goes === 'number' ? goes : goes?.id);
+  const shown = destinations();
+  return () => sameContent(shown, destinations()) ? undefined
+    : fail(rejected('The findings on this list changed. Review the current preview before importing.'));
 }
 
 /** A finding's points by list, as each list's file is its own list: two saved under one name get a heading each. */

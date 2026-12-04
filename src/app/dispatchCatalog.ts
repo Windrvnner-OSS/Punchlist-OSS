@@ -19,6 +19,9 @@ import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
 import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders';
+import { windowImports } from './windowImports';
+import type { ChecklistFormOutcome } from './windowChecklistImport';
+import type { IssuesFormOutcome } from './windowIssuesImport';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -29,7 +32,7 @@ export type ActionOutcome =
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
   | ConfirmationPreview
-  | WindowFolderOutcome;
+  | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
@@ -188,12 +191,13 @@ export function createCatalogSession(
 ) {
   const confirmations = confirmationRegistry(signal);
   const live = () => confirmations.live() && !store.quiescing;
+  const imports = context.kind === 'desktop' && context.window ? windowImports(store) : undefined;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (!live()) return fail(notFound('Catalog session is no longer available'));
     const windowAction = context.kind === 'desktop' && context.window
-      ? dispatchWindowAction(store, request, dispatch, live, confirmations) : undefined;
+      ? imports?.dispatch(request) ?? dispatchWindowAction(store, request, dispatch, live, confirmations) : undefined;
     if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
@@ -202,7 +206,10 @@ export function createCatalogSession(
 
   return {
     describe: () => describeCatalog(context.kind, mode),
-    dispatch, confirm: confirmations.confirm, dispose: confirmations.dispose,
+    dispatch, confirm: confirmations.confirm, dispose: () => {
+      imports?.dispose();
+      confirmations.dispose();
+    },
   };
 }
 
