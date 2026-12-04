@@ -7,7 +7,9 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
+import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealReads';
 import { loadedDeal } from './actions/loadedDeal';
+import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
 import { EditDeal } from './commands/deals';
@@ -17,13 +19,16 @@ import { previewDiscard, undoOperation } from './operationControls';
 import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
+import { dispatchWindowRecord, windowRecordRequest } from './windowRecordRequests';
+import { dispatchWindowStartup, windowStartupRequest } from './windowStartup';
 import type { Store } from './store';
 
-export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
+export type CatalogRequest = { name: string; input: unknown; submissionId?: string; base?: unknown };
 export type ActionOutcome =
-  | { kind: 'command'; opId: string; unchanged?: boolean }
+  | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
+  | { kind: 'questionEditor'; actor: string }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
   | ConfirmationPreview;
@@ -185,13 +190,21 @@ export function createCatalogSession(
 ) {
   const confirmations = confirmationRegistry(signal);
   const live = () => confirmations.live() && !store.quiescing;
+  const cleanup = new Set<() => void>();
+  function dispose() {
+    confirmations.dispose();
+    for (const stop of cleanup) stop();
+    cleanup.clear();
+    signal?.removeEventListener('abort', dispose);
+  }
+  signal?.addEventListener('abort', dispose, { once: true });
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (!live()) return fail(notFound('Catalog session is no longer available'));
-    const windowAction = context.kind === 'desktop' && context.window
-      ? dispatchWindowAction(store, request, dispatch, live) : undefined;
-    if (windowAction) return windowAction;
+    if (context.kind === 'desktop' && context.window) {
+      return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
+    }
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
     return runHostedRequest(store, parsed.value, confirmations, context);
@@ -199,7 +212,7 @@ export function createCatalogSession(
 
   return {
     describe: () => describeCatalog(context.kind, mode),
-    dispatch, confirm: confirmations.confirm, dispose: confirmations.dispose,
+    dispatch, confirm: confirmations.confirm, dispose,
   };
 }
 
@@ -208,14 +221,59 @@ function dispatchInProcess(store: Store, request: CatalogRequest, context: CallC
   return parsed.ok ? executeHostedRequest(store, parsed.value) : parsed;
 }
 
-function dispatchWindowAction(
-  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
-  live: () => boolean,
+type WindowSession = {
+  store: Store;
+  confirmations: ConfirmationRegistry;
+  live: () => boolean;
+  cleanup: Set<() => void>;
+};
+
+function windowRoute<Schema extends z.ZodType>(
+  names: readonly string[], schema: Schema,
+  run: (session: WindowSession, input: z.output<Schema>) => Promise<Result<ActionOutcome>>,
+  invalid = actionParseFailure,
 ) {
+  return {
+    names,
+    dispatch(session: WindowSession, request: CatalogRequest) {
+      const parsed = schema.safeParse(request);
+      return parsed.success ? run(session, parsed.data) : invalid(parsed.error);
+    },
+  };
+}
+
+function entryNames(schema: { options: readonly { shape: { name: { value: string } } }[] }) {
+  return schema.options.map(({ shape }) => shape.name.value);
+}
+
+const windowRoutes = [
+  windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, ({ store, cleanup, live }, input) =>
+    dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live)),
+  windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
+    dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
+  windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
+    dispatchWindowDealOperation(store, input, live)),
+  windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
+    dispatchWindowDealRead(store, input, live)),
+];
+
+async function dispatchWindowAction(
+  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
+  confirmations: ConfirmationRegistry, live: () => boolean, context: CallContext, cleanup: Set<() => void>,
+): Promise<Result<ActionOutcome>> {
+  const route = windowRoutes.find(({ names }) => names.includes(request.name));
+  if (route) return route.dispatch({ store, confirmations, live, cleanup }, request);
+  const envelope = z.strictObject({ name: z.string(), input: z.unknown() }).safeParse(request);
+  if (!envelope.success) return actionParseFailure(envelope.error);
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
   }
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
+  if (!['Retry', 'Undo', 'DiscardOperation'].includes(request.name)) {
+    return fail(notFound('Catalog entry not found', request.name));
+  }
+  const parsed = parseHostedRequest(store, request);
+  return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];

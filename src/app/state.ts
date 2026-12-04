@@ -5,7 +5,7 @@ import { distinguishingWords, type TwinFocus } from './dealLabel';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
-import type { PageView, SyncState, FolderPlace, Seen } from '../ports';
+import type { PageView, SyncState, FolderPlace } from '../ports';
 import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
@@ -68,7 +68,8 @@ export interface Attachment {
   missing?: boolean;
 }
 /** 'failed' can be retried; 'missing' is the backend saying the file is not in the deal's folders */
-export type PageState = 'loading' | 'failed' | { kind: 'missing'; message: string } | PageView;
+export type PageState = 'loading' | { kind: 'missing'; message: string } | { kind: 'failed'; message: string }
+  | PageView;
 
 /** One version of a record in a clash. `data` is null when what was stored could not be read. */
 export interface ConflictVersion {
@@ -99,11 +100,15 @@ export function storedConflict({ id, versions }: Conflict): VersionConflict {
   };
 }
 
+export type ToastAction =
+  | { label: string; opId: string; intentId?: never }
+  | { label: string; intentId: string; opId?: never };
+
 /** `sticky`: it stays until the person closes it, or the next change is made; `stays`: the next change does not take it away either */
 export interface Toast {
   id: number;
   text: string;
-  action?: { label: string; opId?: string; intentId?: string; run?: () => void };
+  action?: ToastAction;
   sticky?: boolean;
   stays?: boolean;
   /** Kept on this PC across restarts until closed. */
@@ -169,7 +174,7 @@ export interface UiState extends HostActivity {
   newDeal: null | { name: string; folders: { path: string; label: string; files: number; size: string }[]; error: string; busy: boolean; forDeal?: DealId; kinds?: DealKinds; counterparty?: string; /** a likely duplicate the form is asking about */ twin?: import('./dupes').TwinFound };
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
-  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; seen?: Seen; reading?: true };
+  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; receipt?: string };
   findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
   /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
   checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';
@@ -181,6 +186,7 @@ export interface UiState extends HostActivity {
 export interface State {
   activity: HostActivity;
   can: Capabilities;
+  dealCapabilities: { checkAll: boolean; checklist: boolean };
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
   net: { down: boolean; model?: boolean };
@@ -241,6 +247,7 @@ const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
 export const initialState = (can = capabilities()): State => ({
   activity: initialHostActivity(),
   can,
+  dealCapabilities: { checkAll: can.checkAll, checklist: can.checklist },
   boot: { stage: 'session' },
   net: { down: false },
   user: null,
