@@ -1,14 +1,36 @@
 import { fail, ok, signedOut, type Result } from '../domain/result';
+import type { SuggestedEntry } from '../domain/suggested';
+import { suggestionPair } from '../domain/suggestionPair';
 import type { ConversationStore } from '../ports';
 import { settled } from './settled';
-import type { Message } from './state';
+import type { Message, State } from './state';
 import type { Store } from './store';
 import { localConversations, merged } from './threads';
+
+type SuggestionWrite = { key: string; entry: SuggestedEntry };
+
+function keptOnPc(result: Result<void>) {
+  return 'keptLocally' in result && result.keptLocally === true;
+}
+
+function withSuggestion(suggested: State['suggested'], { key, entry }: SuggestionWrite): State['suggested'] {
+  const entries = suggested[key] ?? [];
+  const index = entries.findIndex(({ answer, question }) => answer === entry.answer && question === entry.question);
+  const previous = entries[index];
+  const facts = previous ? [entry, previous] : [entry];
+  const folded = suggestionPair(entry, (matches) => facts.find(matches));
+  const next = [...entries];
+  next[index === -1 ? next.length : index] = folded;
+  return { ...suggested, [key]: next };
+}
 
 /** Keeps the Store's conversation restore and save paths together. */
 export class ConversationThreads {
   private readonly port: ConversationStore;
   private restore: Promise<Result<void>> | undefined;
+  private suggestionWork: Promise<unknown> = Promise.resolve();
+  private readonly unsavedSuggestions = new Set<SuggestionWrite>();
+  private readonly unsavedThreads = new Map<string, Message[]>();
 
   constructor(private readonly store: Store) {
     this.port = store.services.conversations ?? localConversations(store.services.local);
@@ -36,20 +58,61 @@ export class ConversationThreads {
    * keep the text in the window with Retry, or in the composer when intake was refused.
    */
   async keep(key: string, messages: Message[], intake = false): Promise<Result<void>> {
+    const person = this.store.get().user?.name;
     const r = await settled(() => this.port.save(key, messages));
+    if (person !== this.store.get().user?.name) return r;
+    if (r.ok || keptOnPc(r)) this.unsavedThreads.delete(key);
+    else if (!intake) this.unsavedThreads.set(key, messages);
+    return this.reportKeep(r, intake);
+  }
+
+  keepSuggested(key: string, entry: SuggestedEntry): Promise<Result<void>> {
+    const person = this.store.get().user?.name;
+    return this.inSuggestionOrder(() => this.saveSuggestion({ key, entry }, person));
+  }
+
+  private async saveSuggestion(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
+    if (person !== this.store.get().user?.name) return fail(signedOut('Sign in to save suggestions'));
+    const result = await settled(() => this.port.saveSuggested(write.key, write.entry));
+    const state = this.store.get();
+    if (person !== state.user?.name) return fail(signedOut('Sign in to save suggestions'));
+    if (result.ok || keptOnPc(result)) this.unsavedSuggestions.delete(write);
+    else this.unsavedSuggestions.add(write);
+    this.store.publishThreads(state.threads, withSuggestion(state.suggested, write));
+    return this.reportKeep(result);
+  }
+
+  clearRetries() {
+    this.unsavedSuggestions.clear();
+    this.unsavedThreads.clear();
+  }
+
+  /** One notice can replace an identical one. Its Retry keeps every exact suggestion still waiting. */
+  private async retryKeeps(person: string | undefined) {
+    for (const [key, messages] of [...this.unsavedThreads]) {
+      if (person !== this.store.get().user?.name) return;
+      await this.keep(key, this.store.get().threads[key] ?? messages);
+    }
+    for (const write of [...this.unsavedSuggestions]) {
+      await this.inSuggestionOrder(async () => {
+        if (this.unsavedSuggestions.has(write)) await this.saveSuggestion(write, person);
+      });
+    }
+  }
+
+  private reportKeep(r: Result<void>, intake = false): Result<void> {
     if (r.ok) {
       this.keepFailed = false;
       return r;
     }
-    const retry = intake ? undefined : {
-      label: 'Retry', run: () => void this.store.track(this.keep(key, this.store.get().threads[key] ?? messages)),
-    };
+    const person = this.store.get().user?.name;
+    const retry = intake ? undefined : { label: 'Retry', run: () => void this.store.track(this.retryKeeps(person)) };
     if (!this.store.services.conversations) {
       this.store.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
       return r;
     }
     // #1739: A bridge refusal can report unreachable before the PC copy has been written.
-    if (!('keptLocally' in r && r.keptLocally === true)) {
+    if (!keptOnPc(r)) {
       const why = r.error.kind === 'failed' && r.error.reason === 'diskFull'
         ? 'the disk is full' : 'this PC’s copy can’t be written';
       const where = intake ? 'The question is still in the composer.' : 'Your message is still here to copy or retry.';
@@ -68,11 +131,25 @@ export class ConversationThreads {
   }
   private keepFailed = false;
 
+  /** A restore or peer read must publish before a queued suggestion write can update the same state. */
+  private inSuggestionOrder<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.suggestionWork.then(work);
+    this.suggestionWork = run.catch(() => undefined);
+    return run;
+  }
+
   /** A pending answer from a session that ended is shown as failed, ready to retry. */
-  async load(resume = false): Promise<Result<void>> {
+  load(resume = false): Promise<Result<void>> {
     const person = this.store.get().user?.name;
-    const result = await settled(() => this.port.load());
+    return this.inSuggestionOrder(() => this.loadThreads(person, resume));
+  }
+
+  private async loadThreads(person: string | undefined, resume: boolean): Promise<Result<void>> {
+    const [result, suggested] = await Promise.all([
+      settled(() => this.port.load()), settled(() => this.port.loadSuggested()),
+    ]);
     if (!result.ok) return result;
+    if (!suggested.ok) return suggested;
     // #1739: A read under the previous identity cannot publish into the active session.
     if (person !== this.store.get().user?.name) return fail(signedOut('Sign in to load conversations'));
     const current = this.store.get().threads;
@@ -85,7 +162,8 @@ export class ConversationThreads {
       threads[key] = combined.list;
       if (combined.unkept) unkept.push(key);
     }
-    this.store.publishThreads(threads);
+    const entries = [...this.unsavedSuggestions].reduce(withSuggestion, suggested.value);
+    this.store.publishThreads(threads, entries);
     for (const key of unkept) this.store.track(this.keep(key, threads[key]));
     return ok(undefined);
   }

@@ -1,16 +1,19 @@
 // @vitest-environment node
 // The suggested open question under a chat answer is the one the model proposed when the answer finished (#1120);
 // code picks the candidates and keeps one question per answer, the newest answer winning.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
 import { answerPickerTags, ask, convKey, suggestions, type Scope } from '../../src/app/conversations';
 import { suggestedInPane, suggestedQuestions } from '../../src/app/suggestedQuestion';
 import type { Message } from '../../src/app/state';
+import { Store } from '../../src/app/store';
+import { localConversations } from '../../src/app/threads';
 import { fail, ok } from '../../src/domain/result';
-import type { AiService } from '../../src/ports';
+import type { AiService, ConversationStore } from '../../src/ports';
 import { val } from '../backend/reviewKit';
+import { gate } from '../fixtures/gate';
 import { deal, make } from './importKit';
 
 type Suggest = NonNullable<AiService['suggestQuestion']>;
@@ -22,8 +25,10 @@ const INSURANCE = 'Provide the insurance certificates for the construction perio
 /** the operating answer shares many words with the operating question */
 const ANSWER = 'The base case operating assumption follows the technical advisor, who sets it at 98% availability.';
 
-async function fixture(suggest: Suggest) {
-  const { store } = make();
+async function fixture(suggest: Suggest, conversations?: (local: Store['services']['local']) => ConversationStore) {
+  const { store: browser } = make();
+  const services = browser.services;
+  const store = conversations ? new Store({ ...services, conversations: conversations(services.local) }) : browser;
   const dealId = await deal(store);
   store.services.ai.answer = async () => ok({ text: ANSWER, sources: [] });
   store.services.ai.suggestQuestion = suggest;
@@ -34,6 +39,98 @@ async function fixture(suggest: Suggest) {
   const answers = () => (store.get().threads[convKey(scope)] ?? []).filter((m) => m.role === 'ai');
   return { store, dealId, scope, byText, answers };
 }
+
+it('restores the exact proposal under its answer in a new Store', async () => {
+  const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)));
+  await ask(env.store, env.scope, 'What does the base case assume?');
+  const [answer] = env.answers();
+  const question = env.byText(OPERATING);
+  const second = new Store(env.store.services);
+  await second.boot();
+  await second.loadDeal(env.dealId);
+  val(await second.conversationsRestored());
+  expect([...suggestions(second.get(), env.scope)]).toEqual([[answer.id, [question.id]]]);
+  expect(val(await localConversations(second.services.local).loadSuggested())).toEqual({
+    [convKey(env.scope)]: [{ answer: answer.id, question: question.id, text: question.text, proposed: true }],
+  });
+});
+
+it.each(['replaced answer', 'changed person'])('discards a late proposal after a %s', async (change) => {
+  const entered = gate<void>();
+  const held = gate<void>();
+  const env = await fixture(async ({ questions }) => {
+    entered.resolve();
+    await held.promise;
+    return ok(named(questions, OPERATING));
+  });
+  const asking = ask(env.store, env.scope, 'What does the base case assume?');
+  try {
+    await entered.promise;
+    const key = convKey(env.scope);
+    const original = env.store.get().threads[key];
+    if (change === 'replaced answer') {
+      env.store.setThread(key, original.map((message) =>
+        message.role === 'ai' ? { ...message, text: 'The base case is still being revised.' } : message));
+    } else {
+      const session = env.store.services.session;
+      const previous = val(await session.load());
+      vi.spyOn(session, 'load').mockResolvedValue(ok({
+        ...previous, user: { ...previous.user, name: 'replacement.account' },
+      }));
+      await env.store['reloadSession']();
+      val(await env.store.conversationsRestored());
+      expect(env.store.get().threads[key]).toEqual(original);
+    }
+  } finally {
+    held.resolve();
+    await asking;
+  }
+  expect(suggestions(env.store.get(), env.scope).size).toBe(0);
+  expect(val(await localConversations(env.store.services.local).loadSuggested())).toEqual({});
+});
+
+it('retries all exact proposals after a local refusal and a reload', async () => {
+  const env = await fixture(async ({ questions }) => ok(questions.map(({ id }) => id)));
+  const local = env.store.services.local;
+  const write = local.write.bind(local);
+  const refusal = vi.spyOn(local, 'write').mockImplementation((key, value) => key === 'threadsSuggested'
+    ? fail({ kind: 'storageFull', message: 'Browser storage is full' }) : write(key, value));
+  await ask(env.store, env.scope, 'What does the base case assume?');
+  const [answer] = env.answers();
+  const key = convKey(env.scope);
+  expect(val(await localConversations(local).loadSuggested())).toEqual({});
+  val(await env.store.loadConversations());
+  expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual(
+    [INSURANCE, OPERATING].map((text) => env.byText(text).id),
+  );
+  const notice = env.store.get().ui.toasts.find(({ text }) => text.startsWith('Conversation not saved'));
+  expect(notice).toMatchObject({ sticky: true, action: { label: 'Retry' } });
+  refusal.mockRestore();
+  notice!.action!.run!();
+  await env.store.quiesce();
+  const expected = [INSURANCE, OPERATING].map((text) => ({
+    answer: answer.id, question: env.byText(text).id, text, proposed: true,
+  }));
+  expect(val(await localConversations(local).loadSuggested())).toEqual({ [key]: expected });
+});
+
+it('publishes a proposal committed on this PC while the shared folder is unavailable', async () => {
+  const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)), (local) => {
+    const port = localConversations(local);
+    return {
+      ...port,
+      async saveSuggested(key, entry) {
+        val(await port.saveSuggested(key, entry));
+        return { ...fail({ kind: 'unreachable', message: 'Folder unavailable' }), keptLocally: true };
+      },
+    };
+  });
+  await ask(env.store, env.scope, 'What does the base case assume?');
+  expect(suggestions(env.store.get(), env.scope).size).toBe(1);
+  expect(env.store.get().ui.toasts).toContainEqual(expect.objectContaining({
+    text: expect.stringContaining('It is kept on this PC'), sticky: true, action: undefined,
+  }));
+});
 
 it('suggests the question the model named, given the open questions by id and text only', async () => {
   const asked: Parameters<Suggest>[0][] = [];
@@ -56,7 +153,7 @@ it('no proposal, a place out of range, or a failed call gives no card, however m
     await ask(env.store, env.scope, 'What does the base case assume?');
     expect(suggestions(env.store.get(), env.scope).size).toBe(0);
     // a failed call is not saved as a verdict of its own
-    expect(env.store.get().ui.proposed).toEqual({});
+    expect(env.store.get().suggested).toEqual({});
   }
 });
 
@@ -72,7 +169,9 @@ it('offers each question under the newest answer that proposed it, and never one
   env.store.ui({ notThese: [] });
   val(await env.store.dispatch(SetResponse, { dealId: env.dealId, questionId: operating.id, response: ANSWER }));
   expect(suggestions(env.store.get(), env.scope).size).toBe(0);
-  expect(env.store.get().ui.proposed[first.id]).toEqual([{ id: operating.id, text: OPERATING }]);
+  expect(env.store.get().suggested[convKey(env.scope)]).toContainEqual({
+    answer: first.id, question: operating.id, text: OPERATING, proposed: true,
+  });
 });
 
 it('a question answered by this conversation is not offered to the model again', async () => {
@@ -115,7 +214,7 @@ it('a question edited to another meaning while the call is pending, or after it,
     expect(env.store.get().questions[q.id].text).toBe(LOCKUP);
     expect(suggestions(env.store.get(), env.scope).size).toBe(0);
     // a stale proposal is dropped when the reply arrives, never kept to be hidden later
-    if (when === 'pending') expect(env.store.get().ui.proposed).toEqual({});
+    if (when === 'pending') expect(env.store.get().suggested).toEqual({});
   }
 });
 
@@ -136,7 +235,7 @@ it('a question closed or deleted while the call is pending, or after it, is not 
     release();
     await asking;
     expect(suggestions(env.store.get(), env.scope).size).toBe(0);
-    expect(env.store.get().ui.proposed).toEqual({});
+    expect(env.store.get().suggested).toEqual({});
   }
 });
 
@@ -184,7 +283,9 @@ it('an id the model names that was not offered is not suggested, though that que
   const [answer] = env.answers();
   expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([env.byText(OPERATING).id]);
   // the id that was not offered is never kept
-  expect(env.store.get().ui.proposed[answer.id].map((p) => p.id)).toEqual([env.byText(OPERATING).id]);
+  expect(env.store.get().suggested[convKey(env.scope)].map((entry) => entry.question)).toEqual([
+    env.byText(OPERATING).id,
+  ]);
 });
 
 it('an id named twice is kept once', async () => {
@@ -194,7 +295,9 @@ it('an id named twice is kept once', async () => {
   });
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
-  expect(env.store.get().ui.proposed[answer.id]).toEqual([{ id: env.byText(OPERATING).id, text: OPERATING }]);
+  expect(env.store.get().suggested[convKey(env.scope)]).toEqual([
+    { answer: answer.id, question: env.byText(OPERATING).id, text: OPERATING, proposed: true },
+  ]);
 });
 
 it('shows existing suggested questions in suggestion order', async () => {

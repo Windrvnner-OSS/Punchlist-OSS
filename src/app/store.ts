@@ -40,6 +40,7 @@ import {
 } from './operationJournal';
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
+import type { SuggestedEntry } from '../domain/suggested';
 import { noteWithCopies, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
 import { bucketOf } from './recordBuckets';
@@ -2092,8 +2093,12 @@ export class Store {
     this.publishThreads({ ...this.state.threads, [key]: messages });
   }
 
-  publishThreads(threads: Record<string, Message[]>) {
-    this.set({ ...this.state, threads });
+  publishThreads(threads: Record<string, Message[]>, suggested = this.state.suggested) {
+    this.set({ ...this.state, threads, suggested });
+  }
+
+  keepSuggested(key: string, entry: SuggestedEntry): Promise<Result<void>> {
+    return this.track(this.conversationThreads.keepSuggested(key, entry));
   }
 
   conversationsRestored(): Promise<Result<void>> {
@@ -2287,8 +2292,11 @@ export class Store {
     const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
     // #1739: Restored history and in-flight answers belong to the account that loaded them.
     const changedPerson = sess.value.user.name !== this.state.user?.name;
-    const threads = changedPerson ? {} : this.state.threads;
-    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, threads });
+    const conversations = changedPerson ? { threads: {}, suggested: {} } : {};
+    if (changedPerson) this.conversationThreads.clearRetries();
+    this.set({
+      ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
+    });
     if (changedPerson) this.conversationThreads.startRestore();
   }
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */

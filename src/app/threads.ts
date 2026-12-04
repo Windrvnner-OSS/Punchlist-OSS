@@ -7,11 +7,17 @@ import { editLocal } from './localSettings';
 import { z } from 'zod';
 import type { Message } from './state';
 import { Source } from '../domain/model';
+import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
 import type { ConversationStore, KeptMessage, LocalStore } from '../ports';
 import { modelThreadSchema } from '../ports/modelThread';
 import { fail, ok } from '../domain/result';
 import { decodeSuggested } from '../domain/suggested';
 import { groupSuggestionPairs, suggestionPair } from '../domain/suggestionPair';
+
+/** Answer text for a response or question, with finding links as words and citation markers removed. */
+export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
+export const answerText = (message: Message) =>
+  withoutMarkers(withoutFindingLinks(message.text), message.sources?.length ?? 0);
 
 /** The exchanges in thread order, including a final question whose answer has yet to appear. */
 export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {

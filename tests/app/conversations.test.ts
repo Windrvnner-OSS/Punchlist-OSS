@@ -18,10 +18,13 @@ import {
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
-import { dealFindings } from '../../src/app/state';
-import type { AiService, DocumentService, LocalStore } from '../../src/ports';
+import { dealFindings, type Message } from '../../src/app/state';
+import type { AiService, DocumentService, Loaded, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
+import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
+import { dealList } from '../backend/dealList';
+import { qid, val } from '../backend/reviewKit';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -236,6 +239,50 @@ describe('conversations', () => {
     const answer = store.get().threads[convKey(scope)][1];
     await store.dispatch(SetResponse, { dealId, questionId: q.id, response: `${answerText(answer)} ` });
     expect([...suggestions(store.get(), scope)]).toEqual([[answer.id, [q.id]]]);
+  });
+  it('restores 2,500 proposal pairs across 100 answers and a 2,400-question deal', async () => {
+    const { store, kv, local } = make();
+    const dealId = await deal(store);
+    const scope = { kind: 'deal', dealId, conv: 'due-diligence' } as const;
+    const key = convKey(scope);
+    const loadedAt = '2026-12-04T11:00:00.000Z';
+    const questions = dealList().items.map((text, index) => ({
+      id: qid(index + 1), dealId, n: index + 1, text, rev: 0, createdAt: loadedAt, updatedAt: loadedAt,
+    }));
+    expect(questions).toHaveLength(2400);
+    const messages = Array.from({ length: 100 }, (_, index): Message[] => {
+      const at = new Date(Date.UTC(2026, 11, 4, 12, index)).toISOString();
+      const topic = questions[index * 24].text;
+      return [
+        { id: `ask-${index}`, role: 'me', state: 'done', at, text: `What support is available? ${topic}` },
+        { id: `answer-${index}`, role: 'ai', state: 'done', at, text: `The deal folder provides support. ${topic}` },
+      ];
+    }).flat();
+    const entries = Array.from({ length: 2500 }, (_, index): SuggestedEntry => {
+      const answerIndex = Math.floor(index / 25);
+      const question = questions[(answerIndex * 24 + index % 25) % questions.length];
+      return { answer: `answer-${answerIndex}`, question: question.id, text: question.text, proposed: true };
+    });
+    val(local.write('threads', { [key]: messages }));
+    val(local.write('threadsSuggested', { [key]: entries }));
+
+    const { store: reopened, repo } = make({ kv, local });
+    const loaded: Loaded[] = questions.map((data) => ({
+      kind: 'question', id: data.id, rev: 0,
+      envelope: { schema: 1, kind: 'question', rev: 0, updatedAt: loadedAt, data },
+    }));
+    const list = repo.list.bind(repo);
+    vi.spyOn(repo, 'list').mockImplementation(async (kind, id) =>
+      kind === 'question' && id === dealId ? ok(loaded) : list(kind, id));
+    await reopened.boot();
+    await reopened.loadDeal(dealId, { gaps: false });
+    val(await reopened.conversationsRestored());
+    const byPair = (first: SuggestedEntry, second: SuggestedEntry) =>
+      first.answer.localeCompare(second.answer) || first.question.localeCompare(second.question);
+    expect([...reopened.get().suggested[key]].sort(byPair)).toEqual(entries.sort(byPair));
+    const shown = suggestions(reopened.get(), scope);
+    expect(shown.size).toBe(100);
+    expect(new Set([...shown.values()].flat())).toEqual(new Set(questions.map(({ id }) => id)));
   });
   it('a person can ask the model whether an answer addresses the suggested question; its verdict is shown and changes nothing', async () => {
     let asked: { question: string; answer: string } | null = null;

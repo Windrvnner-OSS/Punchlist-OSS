@@ -1,4 +1,3 @@
-import { FINDING_LINKS, withoutMarkers } from '../domain/cite';
 import { Ask } from './actions/ask';
 import { checkedOffer } from './answerOffer';
 import { followResearch, setResearchSteps } from './chatResearch';
@@ -8,7 +7,7 @@ import { settled } from './settled';
 import type { Message } from './state';
 import type { Store } from './store';
 import { proposeQuestion } from './suggestedQuestion';
-import { carriedThread } from './threads';
+import { answerText, carriedThread } from './threads';
 
 export async function answer(
   store: Store, scope: Scope, messageId: string, text: string, prior: Message[],
@@ -46,9 +45,10 @@ export async function answer(
 /** Once an answer on a deal's or a finding's conversation finishes, the model proposes an open question (#1120). */
 async function proposeFor(store: Store, scope: Scope, messageId: string) {
   if (scope.kind !== 'deal' && scope.kind !== 'finding') return;
-  const list = store.get().threads[convKey(scope)] ?? [];
-  const answer = list.find((m) => m.id === messageId);
-  if (answer) await proposeQuestion(store, scope.dealId, messageId, answerText(answer), answeredTexts(list));
+  const key = convKey(scope);
+  const list = store.get().threads[key] ?? [];
+  const answer = list.find((message) => message.id === messageId && message.state === 'done');
+  if (answer) await proposeQuestion(store, key, scope.dealId, answer, answeredTexts(list));
 }
 
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
@@ -69,7 +69,3 @@ function answered(store: Store, scope: Scope, pending: Message, replied: Replied
     ...(offer ? { offer } : {}), state: 'done',
   };
 }
-
-/** Answer text for a response or question, with finding links as words and citation markers removed. */
-export const withoutFindingLinks = (text: string) => text.replace(FINDING_LINKS, '$1');
-export const answerText = (m: Message) => withoutMarkers(withoutFindingLinks(m.text), m.sources?.length ?? 0);

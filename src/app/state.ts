@@ -1,5 +1,6 @@
 import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
+import type { SuggestedEntry } from '../domain/suggested';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
@@ -145,9 +146,6 @@ export interface UiState extends HostActivity {
   notThese: string[];
   /** what the model said, when a person asked, about whether an answer addresses the question suggested under it, as `answer message id|question id`; for this session only */
   verdicts: Record<string, 'asking' | 'failed' | { verdict: 'yes' | 'partly' | 'no'; why: string }>;
-  /** the open question the model proposed, once an answer finished, as one it may address: answer message id to
-   * the questions' ids and the text each was proposed for; for this session only (#1120) */
-  proposed: Record<string, { id: string; text: string }[]>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;
@@ -217,6 +215,7 @@ export interface State {
   checklistFailures: Record<string, string>;
   /** local, per user: conversation threads by scope key, and preferences */
   threads: Record<string, Message[]>;
+  suggested: Record<string, SuggestedEntry[]>;
   prefs: Prefs;
   pages: Record<string, PageState>;
   /** ids of the documents loaded in the user's store right now (read-only, from the backend) */
@@ -263,6 +262,7 @@ export const initialState = (can = capabilities()): State => ({
   progress: {},
   ...NO_CHECKLIST_READS,
   threads: {},
+  suggested: {},
   prefs: DEFAULT_PREFS,
   pages: {},
   cached: {},
@@ -279,7 +279,6 @@ export const initialState = (can = capabilities()): State => ({
     side: null,
     notThese: [],
     verdicts: {},
-    proposed: {},
     ...initialHostActivity(),
     queueSearch: '',
     attachments: [],

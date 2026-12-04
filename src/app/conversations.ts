@@ -6,12 +6,13 @@
  */
 import { CheckAnswer } from './actions/checkAnswer';
 import type { Store } from './store';
-import { answer, answeredTexts, answerText, withoutFindingLinks } from './conversationAnswer';
+import { answer, answeredTexts } from './conversationAnswer';
+import { answerText, withoutFindingLinks } from './threads';
 import { conversationIntakePending, queueConversation } from './conversationIntake';
 import { convKey, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
 
 export { stopAnswer } from './chatResearch';
-export { answerText, withoutFindingLinks } from './conversationAnswer';
+export { answerText, withoutFindingLinks } from './threads';
 export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
 export { convKey, dealIdOf, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
 import { settled } from './settled';
@@ -276,8 +277,8 @@ export async function retry(store: Store, scope: Scope, messageId: string) {
 /** The open question each answer may address, on a deal's or a finding's conversation (a question's is its own). */
 export function suggestions(s: State, scope: Scope): Map<string, string[]> {
   if (scope.kind !== 'deal' && scope.kind !== 'finding') return new Map();
-  const list = s.threads[convKey(scope)] ?? [];
-  return suggestedFor(s, scope.dealId, list, answeredTexts(list));
+  const key = convKey(scope);
+  return suggestedFor(s, key, scope.dealId, answeredTexts(s.threads[key] ?? []));
 }
 
 /** A brief paragraph in order: its plain text as strings, and each finding link as its match. */
