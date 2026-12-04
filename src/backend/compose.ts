@@ -20,8 +20,9 @@ import { nodeFolder } from './nodeFolder';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
 import type { ModelService } from './service';
-import { assertControl } from '../control';
+import { assertControl, control } from '../control';
 import type { Converter } from './convert';
+import type { MeaningSearch } from './meaningSearch';
 import { libreOfficeSheets } from './spreadsheets';
 import type { Repository, AiService, DocumentService, Session, ConversationStore, SpreadsheetCodec, QaLogFiles } from '../ports';
 import { nodeQaLogs } from './qaLogs';
@@ -53,6 +54,7 @@ export interface BackendOptions {
   service: ModelService;
   /** turns a page-shaped file into a PDF; without one only PDFs and spreadsheets are indexed */
   convert?: Converter;
+  meaning?: MeaningSearch;
   /** the deal's checklist in its layers, as the firm keeps it */
   checklist?: AiOptions['checklist'];
   clock?: () => string;
@@ -134,10 +136,11 @@ export function composeBackend(o: BackendOptions): Backend {
   const linksNow = (dealId: string) => familyLinksNow(repo, dealId);
   // eslint-disable-next-line prefer-const
   let ai: ReturnType<typeof nodeAi>;
+  const meaning = control.search.meaningSearch ? o.meaning : undefined;
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
-    settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
+    meaning, settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
     onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : track(ai.firstPass(dealId))),
   });
@@ -194,7 +197,11 @@ export function composeBackend(o: BackendOptions): Backend {
       await docs.drainIndexing();
       await idle();
     },
-    async close() { for (const w of owed.values()) clearTimeout(w.timer); conversations.close(); await Promise.all([ai.close(), repo.close()]); },
+    async close() {
+      for (const work of owed.values()) clearTimeout(work.timer);
+      conversations.close();
+      await Promise.all([ai.close(), repo.close(), meaning?.close()]);
+    },
   };
 }
 

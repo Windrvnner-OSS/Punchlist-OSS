@@ -369,15 +369,29 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight. Find (Ctrl or Cmd F, `src/ui/docFind.tsx`) searches every page's text items with `src/app/docFind.ts` and marks the matches the same way.
-- **Indexing asks no model and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
+- **Indexing runs on the PC and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
   The direct Office reader indexes Word comments and PowerPoint comments and speaker notes in OOXML decks, including
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
   and document-text quote checks.
+- **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
+  two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
+  separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
+  individual notes and comments as separate units. Spreadsheets use one unit per worksheet with its name, cell
+  lines in grid order, and separate comment units. CSV cells stream through the same splitter as citation reads.
+  For attachments that need a PDF for viewing, successful direct Office text supplies the meaning index when
+  the direct reader handles the file. An annotation failure leaves meaning coverage pending. Batches are
+  acknowledged before the next batch is sent. An inference failure leaves a missing meaning frame, and the
+  word index and document record still save the successful extraction.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
-- **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
+- **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
+  Changed folders are indexed when their listings settle. Missing word or meaning coverage also returns through
+  the normal indexing pass, including attached files in deals with no linked folders. The requested meaning model
+  replaces the serving model after a complete listing and a complete frame for each document in the reconciled
+  inventory. A successful read without text has a zero-vector frame. Failed extraction or inference leaves the
+  frame missing. The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).

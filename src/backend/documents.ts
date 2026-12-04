@@ -39,12 +39,13 @@ import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import { isSheetName, parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
-import { countInto, mostUsed, topWords } from './words';
-import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
-import { eachCsvCell } from './csvFile';
+import { topWords } from './words';
+import { countPages, countWords, type WordIndex } from './wordIndex';
+import { indexedSheetText } from './indexedSheetText';
 import { deckComments, DIRECT, officeNotes } from './officeText';
-import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
 import { readDirect } from './directRead';
+import { ingestMeaning, windowsFromUnits } from './meaningIngest';
+import type { MeaningSearch } from './meaningSearch';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
@@ -155,6 +156,7 @@ export interface DocumentsOptions {
   onIndexed?: (dealId: string, how?: { forCheck?: boolean }) => void;
   /** this PC's index of every word in each document; without it documents are found by their most-used words only */
   index?: WordIndex;
+  meaning?: MeaningSearch;
   /** Turns a page-shaped file into a PDF. Without one, only PDFs and spreadsheets can be indexed. */
   convert?: Converter;
   /** a folder on this PC for PDFs being converted, and for files while they are being indexed; needed with `convert` */
@@ -724,6 +726,15 @@ export function nodeDocuments(o: DocumentsOptions) {
     const at = placeOf(dealId, place);
     return at !== null && fs.existsSync(at) && hashOf(at) === hash ? at : null;
   }
+  function findMatchingAttachment(dealId: string, places: readonly DocPlace[], hash: string) {
+    for (const place of places) {
+      if (place.folder !== ATTACHED) continue;
+      const at = matchingPlace(dealId, place, hash);
+      if (at) return { place, at };
+    }
+    return undefined;
+  }
+
   /** #1804: A readable app attachment supplies the draft even when its data-room folders are closed. */
   function closedFamilyDrafts(dealId: string, docIds: string[]): Map<string, string> {
     const closed = shut(dealId, docIds);
@@ -732,9 +743,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     for (const id of closed.keys()) {
       const doc = docs.get(id);
       if (!doc) continue;
-      const attached = [doc, ...(doc.copies ?? [])].some((place) =>
-        place.folder === ATTACHED && matchingPlace(dealId, place, doc.hash) !== null);
-      if (attached) closed.delete(id);
+      if (findMatchingAttachment(dealId, [doc, ...(doc.copies ?? [])], doc.hash)) closed.delete(id);
     }
     return closed;
   }
@@ -864,30 +873,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     if (!o.convert?.sheets) throw new Error('no converter');
     return o.convert.sheets(at, asShown);
   }
-  /** one sheet of a spreadsheet: its name, and each of its cells handed over as it is read */
-  interface SheetSource { name: string; each(onCell: (cell: string) => void): Promise<void> }
-  const gridCells = (sheet: Sheet): SheetSource => ({
-    name: sheet.name,
-    each: async (onCell) => {
-      for (const row of sheet.grid) row.forEach(onCell);
-    },
-  });
-  /**
-   * The sheets of a spreadsheet. A .csv is read a piece at a time from its file, never whole (#427): held in memory
-   * whole, a 200 MB one fails and a 600 MB one is beyond what a string can hold. Any other kind comes from the
-   * converter as grids, as before.
-   */
-  async function readSheets(at: string): Promise<SheetSource[]> {
-    if (!/\.csv$/i.test(at)) return (await sheetsOf(at)).map(gridCells);
-    return [{ name: 'Sheet1', each: (onCell) => eachCsvCell(at, onCell) }];
-  }
   /**
    * The words a document read as a PDF uses most, added to this PC's word index; undefined when its text could not be
    * read, which is not the same as having none (#1056).
    */
-  function lookWords(dealId: string, docId: string, look: { texts: string[] | undefined }, extra?: string) {
-    if (look.texts === undefined) return undefined;
-    const searchable = extra ? [...look.texts, extra] : look.texts;
+  function lookWords(dealId: string, docId: string, searchable: string[] | undefined) {
+    if (searchable === undefined) return undefined;
     o.index?.add(dealId, docId, countPages(searchable));
     return topWords(searchable.join('\n'));
   }
@@ -901,7 +892,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const look = await pdfLook(fs.readFileSync(pdf), Infinity);
       const converted = pdf !== file ? info : undefined;
-      return { pages: look.pages, words: lookWords(dealId, doc.docId, look, converted?.commentText), converted };
+      const units = look.texts && converted?.commentText ? [...look.texts, converted.commentText] : look.texts;
+      return { pages: look.pages, words: lookWords(dealId, doc.docId, units), converted, units };
     } finally { if (pdf !== file) discard(doc.docId); }
   }
   const textAt = pageTextReader({
@@ -926,22 +918,9 @@ export function nodeDocuments(o: DocumentsOptions) {
    */
   async function readSheetWords(at: string, dealId: string, docId: string, read: FileRead): Promise<void> {
     try {
-      const tally = new WordTally();
-      const used = new Map<string, number>();
-      const take = (text: string) => {
-        tally.add(text);
-        countInto(used, text);
-      };
-      const sheets = await readSheets(at);
-      // a name nobody gave a sheet says nothing
-      for (const sheet of sheets) if (!/^Sheet\d+$/.test(sheet.name)) take(sheet.name);
-      for (const sheet of sheets) await sheet.each(take);        // numbers and dates are content too (#1023)
-      const comments = COMMENT_WORKBOOK.test(at) ? sheetComments(fs.readFileSync(at)) : [];
-      for (const comment of comments) take(comment.text);
-      // sheet names come first, so they make its title
-      o.index?.add(dealId, docId, tally.words());
-      read.words = mostUsed(used);
-      if (comments.length) read.comments = comments.length;
+      const found = await indexedSheetText(at, dealId, docId, () => sheetsOf(at), o.index, o.meaning);
+      read.words = found.words;
+      if (found.comments) read.comments = found.comments;
     } catch {
       read.words = undefined;
       read.textUnread = true;
@@ -1055,7 +1034,38 @@ export function nodeDocuments(o: DocumentsOptions) {
     r.pages = read.pages;
     r.words = read.words;
     r.textUnread = read.words === undefined;
+    return read.units;
   }
+  async function ingestUnits(dealId: string, docId: string, units?: readonly string[]): Promise<void> {
+    if (o.meaning && units) await ingestMeaning(o.meaning, dealId, docId, windowsFromUnits(units));
+  }
+
+  async function readOffice(
+    dealId: string, docId: string, name: string, src: string, read: FileRead,
+  ): Promise<boolean> {
+    let extracted: readonly string[] | undefined;
+    const handled = readDirect(o.index, dealId, docId, name, src, read, (units) => {
+      extracted = units;
+    });
+    await ingestUnits(dealId, docId, extracted);
+    return handled;
+  }
+
+  // Attachment pages are still required for viewing. Direct Office text wins when that reader handles the file (#1823).
+  async function readAttachmentPages(dealId: string, docId: string, name: string, at: string, read: FileRead) {
+    const units = await readPages(dealId, docId, name, at, undefined, read);
+    if (DIRECT.test(name) && await readOffice(dealId, docId, name, at, read)) return;
+    await ingestUnits(dealId, docId, units);
+  }
+
+  async function needsMeaning(dealId: string, docId: string): Promise<boolean> {
+    try {
+      return await o.meaning?.needs(dealId, docId) ?? false;
+    } catch {
+      return false; // A worker that cannot answer can be retried on the next scheduled look.
+    }
+  }
+
   /**
    * Read a file's pages and words on this PC, as far as its record (`had`) lacks them or this PC's own index lacks the
    * document. `failed`: known from this session not to turn into pages. Shared by the folders' run and the files
@@ -1073,12 +1083,18 @@ export function nodeDocuments(o: DocumentsOptions) {
     // Word and PowerPoint: the text is read from the file, and it is converted only when first sent or opened. One that
     // cannot be read so (damaged, or locked with a password) goes to the converter, which says whether it makes pages.
     const direct = DIRECT.test(name);
-    const unread = r.words === undefined || unindexed;
-    const readDirectly = direct && unread && readDirect(o.index, dealId, docId, name, src, r);
+    const unread = r.words === undefined || unindexed || (o.meaning && await needsMeaning(dealId, docId));
+    const readDirectly = direct && unread && await readOffice(dealId, docId, name, src, r);
     if (paged(name) && (direct ? unread && !readDirectly : r.pages === undefined || unread)) {
       r.stuck = failed;   // known not to turn into pages: it was not brought across, and is counted and named as before
       if (!r.stuck) {
-        try { await readPages(dealId, docId, name, src, had?.via, r); } catch { r.stuck = true; r.unpageable = true; }
+        try {
+          const units = await readPages(dealId, docId, name, src, had?.via, r);
+          await ingestUnits(dealId, docId, units);
+        } catch {
+          r.stuck = true;
+          r.unpageable = true;
+        }
       }
     } else if (!paged(name) && unread) {
       // a failed read leaves no words, whatever the record held: it is named, not counted as no text (#1023)
@@ -1102,18 +1118,24 @@ export function nodeDocuments(o: DocumentsOptions) {
     let namedCount = 0;                                   // every name added to `names`, for the timing
     for (const d of all(dealId).values()) {
       const places = [d, ...(d.copies ?? [])];
-      const place = places.find((p) => p.folder === ATTACHED);
-      if (!place) continue;
-      // a place leading out of the folder is not read (#1156)
-      const at = insideRoot(attachments, place.rel);
-      // an attached file that is not there (not yet synced here, or taken away) is named; one a folder holds is kept
-      if ((at === null || !fs.existsSync(at)) && places.every((p) => p.folder === ATTACHED)) {
-        names.push(place.name);
-        namedCount++;
+      const attached = places.filter((place) => place.folder === ATTACHED);
+      const first = attached[0];
+      if (!first) continue;
+      const missingMeaning = o.meaning && await needsMeaning(dealId, d.docId);
+      // Attachment records name immutable contents. Retry from any synced copy with those bytes (#1823).
+      const source = missingMeaning
+        ? findMatchingAttachment(dealId, attached, d.hash)
+        : { place: first, at: insideRoot(attachments, first.rel) };
+      if (!source?.at || !fs.existsSync(source.at)) {
+        if (attached.length === places.length) {
+          names.push(first.name);
+          namedCount++;
+        }
         continue;
       }
+      const { place, at } = source;
       const unindexed = !!o.index && !o.index.has(dealId, d.docId);
-      if ((d.words !== undefined && !unindexed) || at === null || !fs.existsSync(at)) continue;
+      if (d.words !== undefined && !unindexed && !missingMeaning) continue;
       const read = await readFile(dealId, d.docId, place.name, at, d, false);
       if (read.textUnread) {
         names.push(place.name);
@@ -1181,7 +1203,11 @@ export function nodeDocuments(o: DocumentsOptions) {
       // its details could not be read: it is named, not read
       if (f.unreadable) return { hash: null, local: null, size: 0 };
       const hash = had && had.size === f.size && had.mtimeMs === f.mtimeMs ? had.hash : null;
-      if (hash && !need(name, known(dealId, docIdFor(hash)))) return { hash, local: null, size: f.size };
+      // Recheck the bytes when a missing meaning frame needs a fresh extraction (#1823).
+      if (hash && !need(name, known(dealId, docIdFor(hash)))
+        && !(o.meaning && await needsMeaning(dealId, docIdFor(hash)))) {
+        return { hash, local: null, size: f.size };
+      }
       const no = unpagedHere.get(f.abs); if (hash && no && no.size === f.size && no.mtimeMs === f.mtimeMs) return { hash, local: null, size: f.size, failed: true };
       if (!dir) {                                                            // no working folder on this PC: the file is read where it is
         let st: fs.Stats; try { st = fs.statSync(f.abs); } catch { return { hash: null, local: null, size: f.size }; }
@@ -1223,7 +1249,7 @@ export function nodeDocuments(o: DocumentsOptions) {
           else {
             const docId = docIdFor(hash); const had = known(dealId, docId); here.add(docId); foundAt.set(placeKey(folder.path, f.rel), new Set([docId]));                  // the file is there, whether or not it can be turned into pages today
             // a file shown as pages is never indexed without them: it must convert, and the PDF must open
-            // nothing is uploaded and no model is asked here: the file is counted, and its words are, on this PC
+            // Nothing is uploaded. The file and its extracted words are counted on this PC.
             let asPages = true; const t0 = Date.now();
             const fileRead = await readFile(dealId, docId, name, src, had, !!failed);
             const { pages, words, stuck, unpageable, textUnread } = fileRead;
@@ -1239,6 +1265,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             // listed without words; its folder keeps no listing, so it is read again (#1056, #1023)
             // an empty file is named as empty and has nothing more to read until it changes, which shows in the listing
             if (textUnread && f.size > 0) noteUnread(skipped.unread, unreadAt, folder.path, f.rel);
+            if (o.meaning && bytesRead !== f.size) unreadAt.add(placeKey(folder.path, f.rel));
             workMs += Date.now() - t0;
             if (asPages) {
               const line = { docId, hash, name, folder: folder.path, rel: f.rel, size: bytesRead };
@@ -1323,6 +1350,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     for (const f of job.folders) (stoppedAt[dealId] ??= {})[f.path] = { ...f, finished: true };       // kept, so that the deal can be told about every folder whichever run indexed it, also after a restart
     saveStopped();
     savePrints(dealId, found, unreadAt);
+    if (o.meaning) await settleMeaningRun(dealId, job);
     // how the time went, for this PC: on the result, and as one line in a file here that holds the latest run only (it is written over, so it never grows)
     job.timing = timingOf(list.length, brought, unread - attachedUnread, { bytes, started, readMs, workMs, atOnce });
     noteTiming(dealId, job.timing);
@@ -1391,6 +1419,82 @@ export function nodeDocuments(o: DocumentsOptions) {
    * an older version, or none) an unchanged folder is read again, which writes it (#1023).
    */
   const indexBuilt = (dealId: string) => !o.index || o.index.built(dealId);
+  const attaching = new Map<string, number>();
+
+  function meaningInventory(dealId: string): DocRecord[] {
+    return [...records(dealId).values()].filter(onDeal(dealId));
+  }
+
+  async function foldersMissingMeaning(dealId: string): Promise<Set<string>> {
+    const missing = new Set<string>();
+    if (!o.meaning) return missing;
+    for (const doc of meaningInventory(dealId)) {
+      if (!await needsMeaning(dealId, doc.docId)) continue;
+      for (const place of [doc, ...(doc.copies ?? [])]) missing.add(place.folder);
+    }
+    return missing;
+  }
+
+  type MeaningListing = Map<string, Set<string>>;
+
+  async function checkMeaningListing(dealId: string, folders: readonly string[]): Promise<MeaningListing> {
+    const listed: MeaningListing = new Map();
+    for (const folder of folders) {
+      const expected = printed[dealId]?.[folder];
+      if (!expected) continue;
+      const failed: { dir: string; code: string }[] = [];
+      const files = await walk(localOf(dealId, folder), failed);
+      if (!failed.length && files.length && listingPrint(files) === expected) {
+        listed.set(folder, new Set(files.map((file) => file.rel)));
+      }
+    }
+    return listed;
+  }
+
+  function hasListedPlace(doc: DocRecord, listed: MeaningListing): boolean {
+    return [doc, ...(doc.copies ?? [])].some((place) => {
+      if (place.folder !== ATTACHED) return listed.get(place.folder)?.has(place.rel);
+      const at = insideRoot(attachments, place.rel);
+      return at !== null && fs.existsSync(at);
+    });
+  }
+
+  async function publishMeaning(dealId: string, folders: Set<string>, listed: MeaningListing): Promise<void> {
+    if (!o.meaning || attaching.has(dealId)) return;
+    const current = o.foldersNow?.(dealId);
+    const sameFolders = !current || (current.length === folders.size && current.every((folder) => folders.has(folder)));
+    try {
+      const inventory = meaningInventory(dealId);
+      await o.meaning.cover(dealId, {
+        docIds: inventory.map((doc) => doc.docId),
+        completeListing: sameFolders && listed.size === folders.size
+          && inventory.every((doc) => hasListedPlace(doc, listed)),
+      });
+    } catch {
+      // Keep the published index and retry coverage on the next ordinary look.
+    }
+  }
+
+  async function settleMeaningRun(dealId: string, job: Job): Promise<void> {
+    try {
+      const folders = new Set(await o.folders(dealId));
+      const listed = await checkMeaningListing(dealId, [...folders]);
+      if (!next.has(dealId) && jobs.get(dealId) === job) await publishMeaning(dealId, folders, listed);
+    } catch {
+      // Leave inventory pending if the deal's folders cannot be checked.
+    } finally {
+      await endMeaningPass();
+    }
+  }
+
+  async function endMeaningPass(): Promise<void> {
+    try {
+      await o.meaning?.endIngestion();
+    } catch {
+      // A local index failure does not interrupt word indexing.
+    }
+  }
+
   /**
    * Has anything changed in the folders this PC has indexed for a deal since a run last read them? Each folder is
    * listed (names, sizes and dates; nothing is opened) and the listing compared with the last run's. A folder that changed,
@@ -1399,9 +1503,14 @@ export function nodeDocuments(o: DocumentsOptions) {
    * 'unknown' for a deal this PC was never asked to index (indexing it is a person's to start); 'running' when a run is under way.
    */
   async function lookAgain(dealId: string, quietUntil?: number): Promise<Result<'same' | 'running' | 'unknown'>> {
-    const kept = stoppedAt[dealId]; if (!kept || !Object.keys(kept).length) return ok('unknown');
+    const kept = stoppedAt[dealId] ?? {};
+    if (!o.meaning && !Object.keys(kept).length) return ok('unknown');
     if (busy(dealId)) return ok('running');
-    const on = new Set(await o.folders(dealId)); const again: DealFolder[] = [];
+    const on = new Set(await o.folders(dealId));
+    const missing = await foldersMissingMeaning(dealId);
+    const again: DealFolder[] = [];
+    const meaningListing: MeaningListing = new Map();
+    if (!Object.keys(kept).length && (on.size || !meaningInventory(dealId).length)) return ok('unknown');
     for (const [p, f] of Object.entries(kept)) {
       if (!on.has(p)) continue;                                            // taken off the deal: never read again
       const at = localOf(dealId, p); if (!isDir(at)) continue;
@@ -1416,7 +1525,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       const opened = openedHere(dealId, p, at, mine); const vouched = had?.opened ?? [];
       const unchanged = printed[dealId]?.[p] === listingPrint(files)
         && sameList([...mine].sort(), [...(had?.shut ?? [])].sort()) && sameList(opened, [...vouched].sort());
-      if (f.finished && indexBuilt(dealId) && unchanged) {
+      if (f.finished && indexBuilt(dealId) && unchanged && !missing.has(p)) {
+        if (o.meaning && !closed.length) meaningListing.set(p, new Set(files.map((file) => file.rel)));
         noteUnchangedRead(dealId, p, mine, opened);
         continue;
       }
@@ -1425,7 +1535,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       const fail2: { dir: string; code: string }[] = []; const twice = await walk(at, fail2); if (fail2.length > shutIn(at, fail2).length || listingPrint(twice) !== listingPrint(files)) continue;
       const { finished: _f, ...folder } = f; again.push(folder);
     }
-    if (!again.length) return ok(busy(dealId) ? 'running' : 'same');
+    if (!again.length && !missing.has(ATTACHED)) {
+      if (o.meaning && !busy(dealId)) await publishMeaning(dealId, on, meaningListing);
+      return ok(busy(dealId) ? 'running' : 'same');
+    }
     if (busy(dealId)) return ok('running');                                // a person started a run during the wait: it reads these folders too
     const r = await service.index(dealId, again); if (!r.ok) return r;
     const j = jobs.get(dealId); if (j && !j.done) { j.again = true; if (quietUntil !== undefined) j.quietUntil = quietUntil; }   // the run just started (nothing awaits between the check above and its start)
@@ -1471,6 +1584,43 @@ export function nodeDocuments(o: DocumentsOptions) {
     const found = new Set((await wanted(dealId, docIds)).map((w) => w.docId));
     return docIds.filter((id) => !found.has(id));
   }
+  const attach = safe(async (dealId: string, file: { name: string; bytes: Uint8Array }) => {
+    const hash = hashBytes(file.bytes);
+    const docId = docIdFor(hash);
+    // a copy this PC can still find is reused; one it only remembers (deleted or moved since) is saved again (#34)
+    let sent = await wanted(dealId, [docId]);
+    if (!sent.length) {
+      // each copy of the app writes under its own name, so two PCs never write the same file; the file is named by its
+      // document's id. The original name is kept in the record.
+      const rel = `${dealId}/${o.installId}/${docId}${shortExt(file.name)}`;
+      const at = path.join(attachments, rel);
+      fs.mkdirSync(path.dirname(at), { recursive: true });
+      fs.writeFileSync(at, file.bytes);
+      const read: FileRead = { stuck: false, unpageable: false, textUnread: false };
+      if (paged(file.name)) {
+        try {
+          await readAttachmentPages(dealId, docId, file.name, at, read);
+        } catch (error) {
+          return notAttached(at, file.name, error);
+        }
+      } else await readSheetWords(at, dealId, docId, read);
+      const properties = await fileProperties(file.name, () => file.bytes);
+      say(dealId, {
+        docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length,
+        ...fileReadingFields({ ...read, properties }),
+      });
+    }
+    const unloaded = `${file.name} could not be loaded`;
+    try {
+      if (!sent.length) sent = await wanted(dealId, [docId]);
+      if (!sent.length) return fail({ kind: 'failed', message: unloaded }); // nothing to send (#34)
+      await o.keeper.ensure(sent);
+    } catch (error) {
+      return fail({ kind: 'failed', message: (error as Error).message || unloaded });
+    }
+    return ok({ doc: known(dealId, docId)?.name ?? file.name, docId });
+  });
+
   const service: DocumentService = {
     scanFolder: safe(async (p) => {
       if (!isDir(p)) return fail({ kind: 'notFound', message: `${p} could not be opened` });
@@ -1489,7 +1639,12 @@ export function nodeDocuments(o: DocumentsOptions) {
       const start = (list: DealFolder[]) => {
         const job: Job = { folders: list.map((f) => ({ ...f, indexed: 0, reviewed: 0 })), log: [`Indexing ${list.length} folder${list.length === 1 ? '' : 's'}`], done: false, run: Promise.resolve() };
         brokeWhy.delete(dealId);
-        jobs.set(dealId, job); job.run = run(dealId, job).catch((e) => { if (jobs.get(dealId) === job) jobs.delete(dealId); if (e instanceof Broken) brokeWhy.set(dealId, e.message); });      // stopped part-way: nothing is running, and what is kept says where it stopped
+        jobs.set(dealId, job);
+        job.run = run(dealId, job).catch(async (error) => {
+          if (o.meaning && !job.done) await endMeaningPass();
+          if (jobs.get(dealId) === job) jobs.delete(dealId);
+          if (error instanceof Broken) brokeWhy.set(dealId, error.message);
+        });
       };
       const cur = jobs.get(dealId);
       if (!cur || cur.done) { start(folders); return ok(undefined); }
@@ -1564,38 +1719,18 @@ export function nodeDocuments(o: DocumentsOptions) {
       return ok({ kind: 'pdf', url: urlFor(tokenFor(shown.value)), page: pageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
-    attach: safe(async (dealId, file) => {
-      const hash = hashBytes(file.bytes); const docId = docIdFor(hash);
-      // a copy this PC can still find is reused; one it only remembers (deleted or moved since) is saved again (#34)
-      let sent = await wanted(dealId, [docId]);
-      if (!sent.length) {
-        // each copy of the app writes under its own name, so two PCs never write the same file; the file is named by its
-        // document's id, since a name of any length would not fit beside it (the name it was attached under is in its record)
-        const rel = `${dealId}/${o.installId}/${docId}${shortExt(file.name)}`; const at = path.join(attachments, rel);
-        fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, file.bytes);
-        const read: FileRead = { stuck: false, unpageable: false, textUnread: false };
-        if (paged(file.name)) {
-          try {
-            await readPages(dealId, docId, file.name, at, undefined, read);
-            if (DIRECT.test(file.name)) readDirect(o.index, dealId, docId, file.name, at, read);
-          } catch (error) {
-            return notAttached(at, file.name, error);
-          }
-        } else await readSheetWords(at, dealId, docId, read);
-        const properties = await fileProperties(file.name, () => file.bytes);
-        say(dealId, {
-          docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length,
-          ...fileReadingFields({ ...read, properties }),
-        });
-      }
-      const unloaded = `${file.name} could not be loaded`;
+    attach: async (dealId, file) => {
+      if (!o.meaning) return attach(dealId, file);
+      attaching.set(dealId, (attaching.get(dealId) ?? 0) + 1);
       try {
-        if (!sent.length) sent = await wanted(dealId, [docId]);
-        if (!sent.length) return fail({ kind: 'failed', message: unloaded });             // nothing to send (#34)
-        await o.keeper.ensure(sent);
-      } catch (e) { return fail({ kind: 'failed', message: (e as Error).message || unloaded }); }
-      return ok({ doc: known(dealId, docId)?.name ?? file.name, docId });
-    }),
+        return await attach(dealId, file);
+      } finally {
+        const remaining = (attaching.get(dealId) ?? 1) - 1;
+        if (remaining) attaching.set(dealId, remaining);
+        else attaching.delete(dealId);
+        await endMeaningPass();
+      }
+    },
     carryAttached: safe(async (fromDealId, toDealId) => ok(await carryAttached(fromDealId, toDealId))),
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),

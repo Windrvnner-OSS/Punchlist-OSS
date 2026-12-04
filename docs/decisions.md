@@ -349,12 +349,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Punchlist reads linked data-room files in place. An empty folder is never taken as a deal folder. Each PC finds a deal's folders by itself where it can; otherwise it asks once, with **Locate…**.
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
-- Indexing (building each PC's word index of the data room) asks no model and uploads nothing, and it resumes by itself once the data room is available again.
+- Indexing builds each PC's word index and, when enabled, its local meaning index from the same extraction.
+  It calls no shared model service, uploads nothing, and resumes when the data room is available again (#1823).
+- Meaning indexing uses three-line windows with a two-line step within each native extraction unit, including
+  the final nonblank window (#1823).
 - A spreadsheet is read for its words whatever its size, after every other file; a .csv is read a piece at a time.
   One that cannot be read is named in the indexing log on every run and never recorded as having no text; it is read
   again by every later run and every 5-minute check of the folders (#427).
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
+- Scheduled indexing retries missing meaning frames even when listings are unchanged, including attached files.
+  The serving model stays active until a complete listing and complete frames cover the reconciled inventory (#1823).
 - A deal whose word index file of the current version is missing has its folders read again at the next check, once
   (#1023).
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without
