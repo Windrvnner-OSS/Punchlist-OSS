@@ -6,8 +6,9 @@ import { CreateQuestion, DeleteQuestion, SetResponse } from '../../src/app/comma
 import {
   answerQuestionChoices, answerText, answerWasUsed, composerScope, composerText, convKey, findingFromAnswer,
   pastConversationList, questionFromAnswer, responseToReplace, scopeHash, scopeValid,
-  sendTyped, setComposerText, useAnswer, type Scope,
+  setComposerText, useAnswer, type Scope,
 } from '../../src/app/conversations';
+import { sendTyped } from '../../src/app/windowComposerSend';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
 import { runSlashCommand, slashCommands } from '../../src/app/slashCommands';
 import { setLogQuestion, showsLogQuestion } from '../../src/app/refusedCommands';

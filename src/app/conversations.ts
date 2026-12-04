@@ -24,7 +24,6 @@ import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
 import { sentChips } from './attachments';
 export { composerScope, composerText, initializeComposerDrafts, newConv, setComposerText } from './composerDrafts';
-export { sendTyped } from './windowComposerSend';
 export { askVerdict } from './conversationVerdict';
 
 /** The scope a stored conversation is about, from its key; null for a key this version does not know. */

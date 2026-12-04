@@ -12,8 +12,9 @@ import { FindingOpening } from './findings';
 import { SidePane } from './sidePane';
 import {
   composerScope, composerText, convKey, dealIdOf, suggestions, conversationDocs, findDoc, filesDealOf, scopeValid,
-  sendTyped, setComposerText, type Scope,
+  setComposerText, type Scope,
 } from '../app/conversations';
+import { sendTyped } from '../app/windowComposerSend';
 import { displayPairs } from '../app/threads';
 import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
 import { composerChips } from '../app/attachments';
