@@ -9,6 +9,7 @@ import type { ComposerSubmission } from './windowComposerSend';
 import type { ConversationFiles } from './windowConversationAttachments';
 import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
 import type { WindowDiligenceRequest } from './windowDiligenceIntents';
+import type { DraftCheckpoint, WindowDraftRequest } from './windowDraftCheckpoints';
 import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
@@ -19,6 +20,7 @@ type WindowRequest =
   | WindowConversationRequest
   | WindowDiligenceRequest
   | WindowUnresolvedRequest
+  | WindowDraftRequest
   | { name: 'SubmitConversation'; input: ComposerSubmission }
   | { name: 'AttachConversationFiles'; input: ConversationFiles }
   | { name: 'CheckAnswer'; input: { dealId: string; question: string; answer: string } }
@@ -68,4 +70,9 @@ export async function submitWindowQaImport(
     return { ok: false, error: { kind: 'rejected', message }, restore: form };
   }
   return ok(undefined);
+}
+
+/** Stage the local draft in the owning session before returning to the editor. */
+export function checkpointWindowDraft(store: Store, input: DraftCheckpoint) {
+  return windowCatalog(store).dispatch({ name: 'CheckpointDraft', input });
 }

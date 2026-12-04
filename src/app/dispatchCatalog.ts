@@ -20,6 +20,7 @@ import {
 import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
+import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
 import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
 import type { Store } from './store';
@@ -225,7 +226,8 @@ function dispatchWindowAction(
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
   if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
   if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
-  return dispatchWindowDiligence(store, request, live) ?? dispatchWindowConversation(store, request, live);
+  return dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
+    ?? dispatchWindowConversation(store, request, live);
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
