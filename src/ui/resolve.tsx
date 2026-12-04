@@ -5,7 +5,6 @@
  * them from one place. Cells other than the response (Status, Priority) are shown as fields in each version; picking a
  * version picks its fields too, and a merged response says per field which side it keeps.
  */
-import { windowCatalog } from '../app/windowCatalog';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, fmtDateTime } from './hooks';
 import { Modal } from './dialogs';
@@ -17,9 +16,10 @@ import { keptFieldKeys, queuePosition } from '../app/conflictView';
 import { inTwoVersions, logVersionQueue, nextLogVersion } from '../app/qaView';
 import { logOf, type VersionPick } from '../app/qaLog';
 import {
-  editResponseMerge, keepResponseVersion,
-  responseMergeView, selectResponseMerge, setResponseMergeSide, watchResponseMerges,
+  keepResponseVersion, lastQuestionEditor,
+  responseMergeView, selectResponseMerge, watchResponseMerges,
 } from '../app/drafting';
+import { windowCatalog } from '../app/windowCatalog';
 import { typedResponse } from '../app/fieldDrafts';
 import { cellValue } from '../domain/logWrite';
 import { IMPORT_FIELDS, TEXT_MAX } from '../domain/importExport';
@@ -257,7 +257,9 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
               onInput={(e) => {
                 const text = e.currentTarget.value;
                 setMerged({ ...merged, text });
-                editResponseMerge(q.id, text);
+                void windowCatalog(store).dispatch({
+                  name: 'CheckpointMerge', input: { kind: 'text', dealId, questionId: q.id, text },
+                });
               }} />}
           </div>}
           </div>
@@ -265,7 +267,12 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
             <span class="seg">{(['app', 'log'] as const).map((w) => <button type="button" key={w}
               class={side(k) === w ? 'on' : ''} aria-pressed={side(k) === w}
               title={w === 'app' ? 'As in the app' : 'As in the Q&A log'}
-              onClick={() => setFields(setResponseMergeSide(q.id, fields, k, w))}>
+              onClick={() => {
+                void windowCatalog(store).dispatch({
+                  name: 'CheckpointMerge', input: { kind: 'side', dealId, questionId: q.id, field: k, side: w },
+                });
+                setFields(responseMergeView(q.id).fields);
+              }}>
               {(w === 'app' ? cellValue(q, k) : kept[k]) || '—'}</button>)}</span></div>)}</div>}
         </> : <p class="emptyline" id="rsv-done" title={typedResponse(q) ? HANDED_TIP : undefined}>Resolved</p>}
       </div>

@@ -1,4 +1,5 @@
 import { KEPT_TEXT_KEY, type LocalStore } from '../ports';
+import { fail, failedWith, ok, type Result } from '../domain/result';
 import { editLocal } from './localSettings';
 import { checklistDrafts } from './checklistDrafts';
 
@@ -68,22 +69,39 @@ function mergeDrafts(value: unknown) {
 /** The shell flushes on page hide and after capturing the last text. */
 export function saveKeptDrafts() { flushKeptDrafts(); }
 
+function cancelDraftTimer() {
+  if (timer === null) return;
+  clearTimeout(timer);
+  timer = null;
+}
+
+let lastFlush: Result<void> = ok(undefined);
+const refused = (result: Result<void>) => {
+  lastFlush = result;
+  return false;
+};
+
 export function flushKeptDrafts(): boolean {
-  if (timer) {
-    clearTimeout(timer);
-    timer = null;
-  }
+  cancelDraftTimer();
+  lastFlush = ok(undefined);
   if (!dirty) return true;
-  if (!local) return false;
+  if (!local) return refused(fail({ kind: 'failed', message: 'Draft storage is unavailable.' }));
   try {
     const saved = editLocal(local, KEPT_TEXT_KEY, mergeDrafts);
-    if (!saved.ok) return false;
+    if (!saved.ok) return refused(saved);
     for (const [name, map] of maps) baselines.set(name, new Map(map));
     dirty = false;
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    return refused(failedWith('Could not save drafts', error));
   }
+}
+
+/** An explicit checkpoint reports a refusal and leaves the keeper scheduled to try again. */
+export function flushKeptDraftsResult(): Result<void> {
+  if (flushKeptDrafts()) return ok(undefined);
+  soon();
+  return lastFlush;
 }
 let timer: ReturnType<typeof setTimeout> | null = null;
 let dirty = false;

@@ -1,13 +1,14 @@
 import { cleanName, EditDeal } from './commands/deals';
 import { fieldSaveOutcome, type FieldSaveOutcome } from './fieldSave';
-import { hasTexts, keptDrafts } from './keptText';
+import { nameCheckpoints } from './draftCheckpointKeepers';
+import { checkpointWindowDraft } from './windowCatalog';
 import type { Store } from './store';
 
 type RenameInput = { render(): void; close(): void; focus(): void };
 type NameDraft = { text: string; base: string };
 
 /** A deal name being typed, by deal, kept on this PC until it is saved or let go: `base` is the name typed over. */
-const keptNames = keptDrafts('deal-name', hasTexts('text', 'base'));
+const keptNames = nameCheckpoints();
 
 /** Saves the deal name on Enter or blur, its typing kept like an edit field's. Escape restores the entry draft. */
 export class DealRename {
@@ -37,8 +38,7 @@ export class DealRename {
   }
 
   private keep(draft: NameDraft | undefined) {
-    if (draft) keptNames.set(this.id, draft);
-    else keptNames.delete(this.id);
+    void checkpointWindowDraft(this.store, { kind: 'rename', dealId: this.id, draft: draft ?? null });
   }
 
   private close(draft: NameDraft | undefined) {
@@ -56,6 +56,7 @@ export class DealRename {
     if (!name || name === deal.name) return this.takeTheirs();
     if (event === 'mine') this.over = { base: deal.name };
     const sent = { ...this.over, text: this.text };
+    this.keep(sent);
     this.saving = true;
     const result = await this.store.dispatch(EditDeal, { dealId: this.id, name }, { quiet: true, over: sent.base });
     this.saving = false;

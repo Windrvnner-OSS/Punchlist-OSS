@@ -53,18 +53,13 @@ describe('temporary operation ownership (#1739)', () => {
     const paths = baseline.flatMap(allowedPaths).map(entryKey).sort();
     // Refresh the decoded snapshot as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(1804);
-    expect(digest).toBe('980b459bf98fbb123065ba7695bae2ed842b022fab136fcf81e1da4a695aeccd');
+    expect(paths).toHaveLength(1558);
+    expect(digest).toBe('739339248a8d58d415cd4640c956f2abb2d35645c01db951444d388e0a1a6437');
   });
 
   it.each([
-    ['addUnresolved.tsx', 'remaining', drafts],
-    ['conversation.tsx', 'sendTyped', drafts],
-    ['conversationParts.tsx', 'retry', drafts],
-    ['composerParts.tsx', 'attachFiles', drafts],
     ['composerParts.tsx', 'Store.setPrefs', []],
     ['qa.tsx', 'keepOpenQuestion', drafts],
-    ['qa.tsx', 'draftAll', drafts],
     ['qa.tsx', 'markQaLogSeen', files],
     ['qa.tsx', 'UndoLastImport', files],
     ['qa.tsx', 'Store.setPrefs', [drafts, files]],
@@ -109,6 +104,52 @@ describe('operation allowances ignore line text', () => {
   it('allows a later group to drop a path of a chain that an earlier group also holds', () => {
     const prior = [group('first', 'old text', 2), group('second', 'old text', 2)];
     expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 1)], prior)).toEqual([]);
+  });
+
+  // #1739: Only the route to a call changes; the group keeps one allowance for the line and the call.
+  const routed = (name: string, route: string, source = 'old text'): AllowanceGroup => ({
+    group: name, symbols: ['start', route, 'call'], files: { 'src/ui/screen.tsx': [{
+      source, column: 3, chains: [[1, 0, route === 'start' ? 2 : 1, 2]],
+    }] },
+  });
+
+  it('covers a new route to the same call on the same line by the route it replaces', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const current = [{ ...routed('first', 'new route'), symbols: ['start', 'new route', 'call'] }];
+    expect(checkHistory(current, prior)).toEqual([]);
+  });
+
+  it('refuses a new route when the line or the call differs from the removed one', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const otherLine = [{ ...routed('first', 'new route', 'other text'), symbols: ['start', 'new route', 'call'] }];
+    const otherCall = [{ ...routed('first', 'new route'), symbols: ['start', 'new route', 'other call'] }];
+    expect(checkHistory(otherLine, prior)).toHaveLength(1);
+    expect(checkHistory(otherCall, prior)).toHaveLength(1);
+  });
+
+  it('refuses a new route on a line other than the one whose chain was removed', () => {
+    const entries = (...sources: string[]) => sources.map((source) => ({ source, column: 3, chains: [[1, 0, 1, 2]] }));
+    const withRoute = (route: string, ...sources: string[]): AllowanceGroup => ({
+      group: 'first', symbols: ['start', route, 'call'], files: { 'src/ui/screen.tsx': entries(...sources) },
+    });
+    const prior = [withRoute('old route', 'line ten', 'line twenty')];
+    const moved = [{
+      group: 'first', symbols: ['start', 'old route', 'new route', 'call'],
+      files: { 'src/ui/screen.tsx': [
+        { source: 'line twenty', column: 3, chains: [[1, 0, 1, 3]] },
+        { source: 'line twenty', column: 3, chains: [[1, 0, 2, 3]] },
+      ] },
+    }];
+    expect(checkHistory(moved, prior)).toHaveLength(1);
+  });
+
+  it('covers only as many new routes as routes were removed', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const current = [{
+      group: 'first', symbols: ['start', 'new route', 'second route', 'call'],
+      files: { 'src/ui/screen.tsx': [{ source: 'old text', column: 3, chains: [[1, 0, 1, 3], [1, 0, 2, 3]] }] },
+    }];
+    expect(checkHistory(current, prior)).toHaveLength(1);
   });
 
   it('refuses a group that gains a path of a chain it already holds', () => {

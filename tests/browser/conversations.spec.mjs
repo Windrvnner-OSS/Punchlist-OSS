@@ -16,7 +16,12 @@ const answered = (page) => page.waitForSelector('.msgs .ai:not(.pending):not(.fa
 // 1 deal ask → conversation; a finding named in the answer opens beside it, and from there its page; reload keeps place
 { const { ctx, page } = await fresh();
   const id = await indexedDeal(page);
-  await page.fill('#hask', 'What are the three biggest issues?'); await page.press('#hask', 'Enter');
+  await page.fill('#hask', 'What are the three biggest issues?');
+  await page.evaluate(() => {
+    const form = document.querySelector('#hask').form;
+    form.requestSubmit();
+    form.requestSubmit();
+  });
   await page.waitForSelector('.msgs .me'); const pending = await page.evaluate(() => !!document.querySelector('.msgs .ai.pending')); await answered(page);
   const hash1 = await page.evaluate(() => location.hash);
   const conversation = `deal:${id}:${hash1.split('-').at(-1)}`;
@@ -196,7 +201,14 @@ const answered = (page) => page.waitForSelector('.msgs .ai:not(.pending):not(.fa
   say('research-chip-opens-page', openedCitation, JSON.stringify({ name, place, shown }));
   // attachments: chip is per deal, retry names the deal; across deals Attach is there too
   await page.goto(URL + '#chat-' + id); await page.waitForSelector('#p-attach');
-  await page.setInputFiles('#pcomposer input[type=file]', { name: 'side-letter.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') }); await page.waitForSelector('.chip.att:not(.pending)');
+  await page.dispatchEvent('#pcomposer', 'drop', {
+    dataTransfer: await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['x'], 'side-letter.pdf', { type: 'application/pdf' }));
+      return transfer;
+    }),
+  });
+  await page.waitForSelector('.chip.att:not(.pending)');
   await page.goto(URL + '#chat'); await page.waitForSelector('#pask'); const chipsAll = await page.evaluate(() => document.querySelectorAll('.chip.att').length); const attachAll = await page.$('#p-attach');
   await page.goto(URL + '#chat-' + id); await page.waitForSelector('.askbox .chip.att'); await page.fill('#pask', 'with the side letter'); await page.press('#pask', 'Enter'); await page.waitForFunction(() => !document.querySelector('.askbox .chip.att'));
   // a deal's file stays with its deal; across deals Attach is there too

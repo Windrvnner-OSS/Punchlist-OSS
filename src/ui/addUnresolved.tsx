@@ -12,12 +12,13 @@ import { Icon } from './icons';
 import { Modal } from './dialogs';
 import type { Unresolved } from '../app/state';
 import {
-  chooseUnresolvedDraft, chooseUnresolvedLink, clearUnresolvedChoices, keepUnresolvedChoices,
-  pruneUnresolvedChoices, unresolvedChoices,
+  chooseUnresolvedDraft, chooseUnresolvedLink,
+  pruneUnresolvedChoices, serializeUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
+import { windowCatalog } from '../app/windowCatalog';
 import {
-  changedSinceShown, isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved,
-  submitUnresolved, type UnresolvedPreview,
+  changedSinceShown, isUnreadChecklist, narrowUnresolved, selectUnresolved,
+  type UnresolvedPreview,
 } from '../app/addUnresolved';
 
 const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
@@ -31,20 +32,28 @@ type UnresolvedRowsProps = {
 };
 const label = (point: Unresolved) => `${point.kind === 'finding' ? 'Finding' : 'Gap'} · ${point.what}`;
 
+/** Keep showing the saved choice until the window catalog accepts the requested change. */
+function requestedCheck(input: HTMLInputElement, kept: boolean) {
+  const requested = input.checked;
+  input.checked = kept;
+  return requested;
+}
+
 function UnresolvedRows({ preview, draftPoints, linkedPoints, checkPoint, checkLink }: UnresolvedRowsProps) {
   return <>
     {preview.points.length > 0 && <div
       class="lgrp">New Questions <span>{preview.points.length.toLocaleString('en-US')}</span></div>}
     {preview.points.map((point) => <label class="lrow" key={point.key}>
       <input type="checkbox" checked={draftPoints.has(point.key)}
-        onChange={(event) => checkPoint(point.key, event.currentTarget.checked)} />
+        onChange={(event) => checkPoint(point.key, requestedCheck(event.currentTarget, draftPoints.has(point.key)))} />
       <span class="lq">{point.text}<span class="lfor" title={label(point)}>{label(point)}</span></span>
     </label>)}
     {preview.links.length > 0 && <><div
       class="lgrp">Already Asked? <span>{preview.links.length.toLocaleString('en-US')}</span></div>
       {preview.links.map((link) => <label class="lrow" key={link.q.id}>
         <input type="checkbox" checked={linkedPoints.has(link.point.key)}
-          onChange={(event) => checkLink(link, event.currentTarget.checked)} />
+          onChange={(event) => checkLink(link, requestedCheck(event.currentTarget, linkedPoints.has(link.point.key)))}
+        />
         <span class="lq"><b>Q{link.q.n}</b>{link.q.text}
           <span class="lfor" title={`Link to ${label(link.point)}`}>Link to {label(link.point)}</span>
         </span>
@@ -67,9 +76,11 @@ function useRetryOut(store: ReturnType<typeof useStore>, dealId: string, retry: 
   const retryOut = async () => {
     if (!ready || redo || busy || !store.get().can.phrase) return;
     setRedo(true);
-    const update = await retryUnresolved(store, dealId, ready.out).finally(() => setRedo(false));
+    const update = await windowCatalog(store).dispatch({
+      name: 'RetryUnresolved', input: { dealId, out: ready.out },
+    }).finally(() => setRedo(false));
     setOutWhy(update.ok ? '' : update.error.message);
-    if (update.ok) setReady(update.value);
+    if (update.ok && update.value.kind === 'unresolvedRetried') setReady(update.value.update);
   };
   return { redo, outWhy, retryOut };
 }
@@ -98,12 +109,14 @@ function usePreparedUnresolved(
     setError('');
     setUnread(undefined);
     setReady(null);
-    const { linked } = unresolvedChoices(store, dealId);
-    void prepareUnresolved(store, dealId, { count: setCount, signal: wait.signal }, linked).then((result) => {
-      if (!result || wait.signal.aborted) return;
+    void windowCatalog(store).dispatch({
+      name: 'PrepareUnresolved', input: { dealId, progress: { count: setCount, signal: wait.signal } },
+    }).then((result) => {
+      if (wait.signal.aborted) return;
       if (result.ok) {
-        setReady(result.value);
-        onReady(result.value);
+        if (result.value.kind !== 'unresolvedPrepared') return;
+        setReady(result.value.preview);
+        onReady(result.value.preview);
       } else {
         setError(result.error.message);
         if (isUnreadChecklist(result.error)) setUnread(result.error.message);
@@ -116,16 +129,21 @@ function usePreparedUnresolved(
 
 /** What is unchecked and what is linked, kept per deal so a stray click outside loses none of it. */
 function useUnresolvedChoices(store: ReturnType<typeof useStore>, dealId: string) {
-  const [choices, setChoices] = useState(() => unresolvedChoices(store, dealId));
+  const [choices, setChoices] = useState(() => unresolvedChoices(dealId));
+  const keep = async (next: typeof choices) => {
+    const result = await windowCatalog(store).dispatch({
+      name: 'KeepUnresolvedChoices', input: { dealId, ...serializeUnresolvedChoices(next) },
+    });
+    if (result.ok) setChoices(next);
+  };
   const syncChoices = (preview: UnresolvedPreview) => {
-    const current = unresolvedChoices(store, dealId);
-    setChoices(keepUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
+    void keep(pruneUnresolvedChoices(preview, unresolvedChoices(dealId)));
   };
   const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
-    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
+    void keep(chooseUnresolvedLink(choices, link, on));
   };
   const checkPoint = (key: string, on: boolean) => {
-    setChoices(keepUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
+    void keep(chooseUnresolvedDraft(choices, key, on));
   };
   return { choices, syncChoices, checkLink, checkPoint };
 }
@@ -145,9 +163,16 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     if (busy || !ready || (!kept.length && !links.length)) return;
     setBusy(true);
     setError('');
-    const result = await submitUnresolved(store, dealId, selected).finally(() => setBusy(false));
+    const outcome = await windowCatalog(store).dispatch({
+      name: 'SubmitUnresolvedReview', input: { dealId, points: kept, links },
+    }).finally(() => setBusy(false));
+    if (!outcome.ok) {
+      setError(outcome.error.message);
+      return;
+    }
+    if (outcome.value.kind !== 'unresolvedApplied') return;
+    const { result } = outcome.value;
     if (result.kind === 'added') {
-      clearUnresolvedChoices(store, dealId);
       store.ui({ dialog: null });
     } else if (result.kind === 'changed') {
       setReady((current) => narrowUnresolved(current, result));

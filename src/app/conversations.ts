@@ -18,23 +18,16 @@ export { submitConversation, type ConversationSubmission, type ConversationRecei
 export { convKey, dealIdOf, filesDealOf, scopeHash, scopeOfKey, scopeValid, type Scope } from './conversationScope';
 import { readPage } from './actions/readCitedPage';
 import type { DocRef } from './conversationDocs';
-import { dealQuestions, type State, type Message } from './state';
+import { dealQuestions, type Attachment, type State, type Message } from './state';
 import { docKey, type Question, type Source } from '../domain/model';
-import { CreateQuestion, UseAsResponse } from './commands/questions';
+import { UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
 import { verdictKey } from './suggestedQuestion';
 import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
-import { chipsSendable, dealCopied, filesSendable } from './attachments';
-import { isText, keptDrafts, moveKey } from './keptText';
-import {
-  boxWithRefused, initializeRefusedCommands, interruptedNow, keptForRetry, setLogQuestion, showsLogQuestion,
-  takeFromBox,
-} from './refusedCommands';
-
-/** A new conversation's id. */
-export const newConv = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+import { sentChips } from './attachments';
+export { composerScope, composerText, initializeComposerDrafts, newConv, setComposerText } from './composerDrafts';
 
 export function scopeOfRoute(r: State['ui']['route']): Scope | null {
   if (r.name === 'chat') return r.dealId ? (r.conv ? { kind: 'deal', dealId: r.dealId, conv: r.conv } : { kind: 'deal', dealId: r.dealId }) : r.conv ? { kind: 'all', conv: r.conv } : { kind: 'all' };
@@ -98,172 +91,14 @@ export function pastConversationList(store: Store, { dealId, allDeals, search }:
 }
 
 
-let drafts: { text: Map<string, string>; next: Map<string, string> } | undefined;
-const composerDrafts = () => drafts ??= {
-  text: keptDrafts('composer', isText),
-  next: keptDrafts('next-conversation', isText),
-};
-
-/** Load both maps before recovery can move saved drafts and their conversation slots to a copy. */
-export function initializeComposerDrafts() {
-  composerDrafts();
-  initializeRefusedCommands();
-}
-
-/** The ask box's next conversation is kept with its draft. Within a conversation, keep using that scope. */
-export function composerScope(given: Scope, launching: boolean): { scope: Scope; launchSlot?: string } {
-  if (!launching) return { scope: given };
-  const launchSlot = given.kind === 'all' ? 'all' : `deal:${given.dealId}`;
-  const { next } = composerDrafts();
-  const conv = next.get(launchSlot) ?? newConv();
-  if (!next.has(launchSlot)) next.set(launchSlot, conv);
-  const scope: Scope = given.kind === 'all' ? { kind: 'all', conv } : { kind: 'deal', dealId: given.dealId, conv };
-  return { scope, launchSlot };
-}
-
-const composerVersions = new WeakMap<Map<string, string>, Map<string, object>>();
-
-export const composerText = (key: string) => composerDrafts().text.get(key) ?? '';
-export function setComposerText(key: string, text: string) {
-  const kept = composerDrafts().text;
-  const versions = composerVersions.get(kept) ?? new Map<string, object>();
-  composerVersions.set(kept, versions);
-  versions.set(key, {});
-  if (text) kept.set(key, text);
-  else kept.delete(key);
-}
-
-type SendView = {
-  launchSlot?: string;
-  navigate(hash: string): void;
-  sending?(): void;
-  textChanged?(): void;
-  refused?(): void;
-};
-
-/**
- * The box and its saved draft are already clear, so a restart after the save cannot bring the question back. A refusal
- * (storage full, a copied install, ...) has been told by the store, except input rejected before planning, said here.
- * The question then goes back at the head of its box, ahead of anything typed since, so it can be sent again,
- * unless the store kept it as interrupted work to retry (#955).
- */
-async function logTypedQuestion(store: Store, dealId: string, question: string, key: string, view: SendView) {
-  // The text going back in the box is the way to try again: a Retry as well could log it twice.
-  const before = interruptedNow(store);
-  const result = await store.dispatch(CreateQuestion, { dealId, text: question }, {
-    idempotencyKey: 'ask-addq-' + dealId, noRetry: true,
-  });
-  if (result.ok) return;
-  if (result.error.kind === 'invalid') store.toast(result.error.message, 'warn');
-  if (keptForRetry(store, before, dealId, question)) return;
-  setComposerText(key, boxWithRefused(key, question, composerText(key)));
-  view.textChanged?.();
-  view.refused?.();
-}
-
-/**
- * Send the latest draft after file checks. A **Log Question** box logs its question; everything else is asked of the
- * model. Typed words are never taken as a command (#1054).
- */
-export async function sendTyped(store: Store, scope: Scope, view: SendView) {
-  const key = convKey(scope);
-  const person = store.get().user?.name;
-  if (!composerText(key).trim() || store.readOnly() || scopeValid(store.get(), scope) !== true) return;
-  if (!(await chipsSendable(store, key))) return;
-  const state = store.get();
-  // #1739: Attachment checks belong to the signed-in account that started the send.
-  if (state.user?.name !== person) return;
-  const filesDeal = filesDealOf(state, scope);
-  // A recovered copy now has the draft and files (#117). Do not clear or send them from the old scope.
-  if (store.readOnly() || scopeValid(state, scope) !== true || (filesDeal && dealCopied(store, filesDeal))) return;
-  const dealId = scope.kind === 'deal' ? scope.dealId : undefined;
-  if (dealId && showsLogQuestion(key, composerText(key))) {
-    await sendLogQuestion(store, dealId, key, view);
-    return;
-  }
-  await sendComposerConversation(store, scope, key, view);
-}
-
-/**
- * A refused question put back at the head of the box is logged alone, and what was typed after it stays (#955);
- * otherwise the whole box is the question, and the chip comes off with it.
- */
-async function sendLogQuestion(store: Store, dealId: string, key: string, view: SendView) {
-  const { send: question, rest, held } = takeFromBox(key, composerText(key).trim());
-  if (!question) return;
-  if (!held) setLogQuestion(key, false);
-  setComposerText(key, rest);
-  view.textChanged?.();
-  view.sending?.();
-  await logTypedQuestion(store, dealId, question, key, view);
-}
-
-function sentChips(store: Store, key: string) {
-  return store.get().ui.attachments.filter((chip) =>
-    chip.conv === key && chip.state === 'done' && chip.doc && chip.docId);
-}
-
-async function sendComposerConversation(store: Store, scope: Scope, key: string, view: SendView) {
-  if (conversationIntakePending(store, key)) return;
-  const text = composerDrafts().text;
-  const version = composerVersions.get(text)?.get(key);
-  const chips = sentChips(store, key);
-  const launch = view.launchSlot && composerDrafts().next.get(view.launchSlot);
-  const result = await queueConversation(store, {
-    scope, text: composerText(key), attachments: chips.map((chip) => ({ doc: chip.doc!, docId: chip.docId! })),
-  }, true);
-  if (!result.ok) {
-    view.refused?.();
-    return;
-  }
-  // #1739: A recovered copy can take ownership while the original question is being kept.
-  if (moveKey(key) !== key) return;
-  // #1739: A restored draft may receive its first edited version while the save is pending.
-  if (composerVersions.get(text)?.get(key) === version) setComposerText(key, '');
-  store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => !chips.includes(chip)) }));
-  view.textChanged?.();
-  view.sending?.();
-  if (view.launchSlot && composerDrafts().next.get(view.launchSlot) === launch) {
-    composerDrafts().next.delete(view.launchSlot);
-    view.navigate(scopeHash(scope));
-  }
-}
-
 export async function ask(store: Store, scope: Scope, text: string) {
   const chips = sentChips(store, convKey(scope));
-  const attachments = chips.map((chip) => ({ doc: chip.doc!, docId: chip.docId! }));
+  const attachments = chips.map(({ doc, docId }) => ({ doc, docId }));
+  const sent = new Set<Attachment>(chips);
   const result = await queueConversation(store, { scope, text, attachments }, true);
   if (!result.ok) return;
-  store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => !chips.includes(chip)) }));
+  store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => !sent.has(chip)) }));
   await result.value.done;
-}
-
-/** A reply that failed, with the conversation as it is now; null when it no longer is (retried meanwhile, or gone). */
-function failedReply(store: Store, key: string, messageId: string) {
-  const list = store.get().threads[key] ?? [];
-  const i = list.findIndex((m) => m.id === messageId);
-  return i >= 1 && list[i].role === 'ai' && list[i].state === 'failed' ? { list, i } : null;
-}
-
-export async function retry(store: Store, scope: Scope, messageId: string) {
-  const ro = store.readOnly();
-  if (ro) {
-    store.toast(ro, 'warn');
-    return;
-  }
-  const key = convKey(scope);
-  const before = failedReply(store, key, messageId);
-  if (!before) return;
-  // the files that went with the question go again, or nothing is asked (#671)
-  const files = before.list[before.i - 1].attached ?? [];
-  const filesDeal = filesDealOf(store.get(), scope);
-  if (filesDeal && files.length && !(await filesSendable(store, filesDeal, files))) return;
-  const now = failedReply(store, key, messageId);
-  if (!now) return;
-  const { list, i } = now;
-  store.setThread(key, list.map((m) => (m.id === messageId ? { ...m, state: 'pending' as const } : m)));
-  const question = list[i - 1];
-  await store.track(answer(store, scope, messageId, question.text, list.slice(0, i - 1), question.attached ?? []));
 }
 
 /** A brief paragraph in order: its plain text as strings, and each finding link as its match. */

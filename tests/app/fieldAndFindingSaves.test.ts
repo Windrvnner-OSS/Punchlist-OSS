@@ -23,7 +23,9 @@ afterEach(() => vi.useRealTimers());
 
 async function startDrafts() {
   const kept = await import('../../src/app/keptText');
-  kept.initializeKeptText(new MemoryLocal());
+  const local = new MemoryLocal();
+  kept.initializeKeptText(local);
+  return local;
 }
 
 async function field(restored?: string) {
@@ -214,7 +216,8 @@ it('settles two quick writes without overwriting either newer typing or the rest
 
 it('transfers typing during Create and bases the next finding edit on the command’s stored title', async () => {
   vi.useRealTimers();
-  await startDrafts();
+  const local = await startDrafts();
+  const { readKeptDraft } = await import('../../src/app/keptText');
   const { editDrafts, newFindingDrafts, saveFindingEdit, saveNewFinding } =
     await import('../../src/app/findingDrafts');
   const { store } = make();
@@ -235,6 +238,9 @@ it('transfers typing during Create and bases the next finding edit on the comman
   if (!edit) throw new Error('Expected the typing to be kept on the new finding');
   expect(edit).toMatchObject({ ...typed, base: { title: made.title, workstream: 'Legal', body: [sent.body] } });
 
+  expect(readKeptDraft(local.read(KEPT_TEXT_KEY), 'finding-edit', made.id)).toEqual(edit);
+  expect(readKeptDraft(local.read(KEPT_TEXT_KEY), 'new-finding', dealId)).toBeUndefined();
+
   const peerTitle = 'Lender consent remains outstanding';
   const change = await store.dispatch(EditFinding, {
     dealId, findingId: made.id, title: peerTitle, workstream: 'Legal', body: made.body,
@@ -245,6 +251,7 @@ it('transfers typing during Create and bases the next finding edit on the comman
     title: peerTitle, body: [sent.body, 'Counsel expects to deliver it on Friday.'],
   });
   expect(editDrafts.has(made.id)).toBe(false);
+  expect(readKeptDraft(local.read(KEPT_TEXT_KEY), 'finding-edit', made.id)).toBeUndefined();
 });
 
 it('follows a single in-flight form save across reopening and preserves the Cancel choice', async () => {

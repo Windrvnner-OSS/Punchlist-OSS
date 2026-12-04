@@ -2,25 +2,41 @@ import type { Services } from '../ports';
 
 type OptionalServices = Pick<Services, 'ai' | 'qaLogs' | 'signin' | 'place'>;
 
-/** Port availability as state. Read it on demand so the demo can install stand-in services after boot. */
-export function capabilities(services?: OptionalServices) {
-  return {
-    get checklist() { return !!services?.ai.checklist; },
-    get phrase() { return !!services?.ai.phrase; },
-    get checkAll() { return !!services?.ai.checkAll; },
-    get memo() { return !!services?.ai.memo; },
-    get issuesList() { return !!services?.ai.issuesList; },
-    get addresses() { return !!services?.ai.addresses; },
-    get merge() { return !!services?.ai.merge; },
-    get layout() { return !!services?.ai.layout; },
-    get research() { return !!services?.ai.research; },
-    get stop() { return !!services?.ai.stop; },
-    get reword() { return !!services?.ai.reword; },
-    get sameMeaning() { return !!services?.ai.sameMeaning; },
-    get qaLogs() { return !!services?.qaLogs; },
-    get signin() { return !!services?.signin; },
-    get place() { return !!services?.place; },
-  };
+export interface Capabilities {
+  readonly checklist: boolean;
+  readonly phrase: boolean;
+  readonly checkAll: boolean;
+  readonly memo: boolean;
+  readonly issuesList: boolean;
+  readonly addresses: boolean;
+  readonly merge: boolean;
+  readonly layout: boolean;
+  readonly research: boolean;
+  readonly stop: boolean;
+  readonly reword: boolean;
+  readonly sameMeaning: boolean;
+  readonly qaLogs: boolean;
+  readonly signin: boolean;
+  readonly place: boolean;
 }
 
-export type Capabilities = ReturnType<typeof capabilities>;
+/** Take a snapshot of the available ports and model methods. */
+export function capabilities(services?: OptionalServices): Capabilities {
+  return {
+    checklist: !!services?.ai.checklist,
+    phrase: !!services?.ai.phrase,
+    checkAll: !!services?.ai.checkAll,
+    memo: !!services?.ai.memo,
+    issuesList: !!services?.ai.issuesList,
+    addresses: !!services?.ai.addresses,
+    merge: !!services?.ai.merge,
+    layout: !!services?.ai.layout,
+    research: !!services?.ai.research,
+    stop: !!services?.ai.stop,
+    reword: !!services?.ai.reword,
+    sameMeaning: !!services?.ai.sameMeaning,
+    qaLogs: !!services?.qaLogs,
+    signin: !!services?.signin,
+    place: !!services?.place,
+  };
+}
