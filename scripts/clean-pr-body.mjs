@@ -18,21 +18,30 @@ function collapseAttributionComments(body) {
 
 const LINK_NAMES = new Set(AI_ATTRIBUTION_PATTERNS.filter(({ isLink }) => isLink).map(({ name }) => name));
 
+// The sites a chat link can point to, then the rest of the address up to a space, bracket or closing punctuation.
+const CHAT_SITES = '(?:claude\\.ai|chatgpt\\.com|chat\\.openai\\.com|gemini\\.google\\.com)';
+const ADDRESS_END = '(?=[.,;:!]*(?:[\\s)\\]>"\'<]|$))';
+const LINK_SPAN = `(?:https?://)?(?:www\\.)?${CHAT_SITES}/[^\\s)\\]>"'<]*?${ADDRESS_END}`;
+const MARKDOWN_LINK = /\[([^\]]*)\]\(\s*<?(?:https?:\/\/)?[^\s)>]*>?(?:\s[^)]*)?\)/g;
+
 function isAttributionLink(address) {
   return aiAttributionIn(address).length > 0;
 }
 
 /**
- * A line that holds only chat links keeps its prose: a markdown link keeps its text and a bare link goes.
- * Returns null when the line holds any other attribution (header, trailer, comment), so the caller drops it whole.
+ * A line that holds only chat links keeps its prose: a markdown link keeps its label and a bare link span goes, with
+ * one space beside it. Returns null when the line holds any other attribution (header, trailer, comment) or nothing
+ * but the link, so the caller drops it whole.
  */
 function removeLinksFromLine(line) {
   if (!aiAttributionIn(line).every((name) => LINK_NAMES.has(name))) return null;
-  const withText = line.replace(/\[([^\]]*)\]\(([^)\s]*)\)/g, (link, text, address) =>
-    isAttributionLink(address) ? text : link);
-  const words = withText.split(/(\s+)/).filter((word) => !isAttributionLink(word));
-  const result = words.join('').replace(/ {2,}/g, ' ').trimEnd();
-  // A line that held nothing but the link is dropped whole, with its newline.
+  const withLabels = line.replace(MARKDOWN_LINK, (link, label) => (isAttributionLink(link) ? label : link));
+  const result = withLabels
+    .replace(new RegExp(`( ?)(${LINK_SPAN})( ?)`, 'gi'), (span, before, link, after) => {
+      if (!isAttributionLink(link)) return span;
+      return before && after ? ' ' : '';
+    })
+    .trimEnd();
   return !result.trim() || aiAttributionIn(result).length ? null : result;
 }
 
