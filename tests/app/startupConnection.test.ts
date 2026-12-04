@@ -42,28 +42,52 @@ afterEach(() => {
 });
 
 describe('desktop startup', () => {
-  it('shows first sign-in before the folder and reaches normal startup after both are ready', async () => {
+  it('shows first sign-in before folder setup and releases a ready repository once', async () => {
     const signin = signInPort();
     const place = folderPort();
-    const onSignedIn = vi.fn();
-    const services = { signin, place };
-    expect((await startupConnection(services, false, onSignedIn)).stage).toBe('signin');
+    const advance = vi.fn();
+    const startup = await startupConnection({ signin, place }, true, advance);
+    expect(startup.stage).toBe('signin');
+    if (startup.stage !== 'signin') throw new Error('Expected Sign In');
+    const stop = startup.form.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(startup.form.get().status).toEqual(signedOut);
     expect(place.get).not.toHaveBeenCalled();
+    expect(advance).not.toHaveBeenCalled();
 
-    signin.status.mockResolvedValue(ok(signedIn));
-    expect((await startupConnection(services, false, onSignedIn)).stage).toBe('connect');
-    expect((await startupConnection(services, true, onSignedIn)).stage).toBe('ready');
+    signin.status.mockResolvedValue(ok({ ...signedOut, firstSetup: false }));
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(advance).toHaveBeenCalledExactlyOnceWith({ stage: 'ready' });
+    stop();
   });
 
-  it('keeps the normal startup route for a later sign-out or an unreachable sign-in status', async () => {
+  it('opens Connect without a repository when optional sign-in is absent', async () => {
+    expect((await startupConnection({ place: folderPort() }, false, vi.fn())).stage).toBe('connect');
+    expect((await startupConnection({}, true, vi.fn())).stage).toBe('ready');
+  });
+
+  it.each(['rejects', 'stalls'])('keeps Sign In polling when initial status %s', async (failure) => {
     const signin = signInPort();
     const place = folderPort();
-    const onSignedIn = vi.fn();
-    signin.status.mockResolvedValueOnce(ok({ ...signedOut, firstSetup: false }));
-    expect((await startupConnection({ signin, place }, true, onSignedIn)).stage).toBe('ready');
-    signin.status.mockRejectedValueOnce(new Error('The application bridge is unavailable'));
-    expect((await startupConnection({ signin, place }, false, onSignedIn)).stage).toBe('connect');
-    expect((await startupConnection({}, false, onSignedIn)).stage).toBe('ready');
+    const first = pendingSignInStatus();
+    const advance = vi.fn();
+    if (failure === 'rejects') signin.status.mockRejectedValueOnce(new Error('Bridge unavailable'));
+    else signin.status.mockReturnValueOnce(first.promise);
+    let stage: Awaited<ReturnType<typeof startupConnection>> | undefined;
+    void Promise.resolve(startupConnection({ signin, place }, false, advance)).then((value) => { stage = value; });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(stage?.stage).toBe('signin');
+    if (stage?.stage !== 'signin') throw new Error('Expected Sign In');
+    const stop = stage.form.start();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(stage.form.get().status).toEqual(signedOut);
+    expect(place.get).not.toHaveBeenCalled();
+    signin.status.mockResolvedValue(ok(signedIn));
+    await vi.advanceTimersByTimeAsync(2000);
+    first.resolve(ok(signedOut));
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(advance).toHaveBeenCalledExactlyOnceWith({ stage: 'connect', form: expect.any(SharedFolderConnection) });
+    stop();
   });
 });
 

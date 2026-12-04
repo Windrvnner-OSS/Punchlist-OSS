@@ -5,9 +5,8 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
-import {
-  checkBeforeFolder, checkFolderControlHandoff, checkOperationControls, useFolder,
-} from './operationControlWindow.mjs';
+import { checkFolderControlHandoff, checkOperationControls, useFolder } from './operationControlWindow.mjs';
+import { checkDescribeFailure, checkFirstFolder } from './setupWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -132,24 +131,10 @@ async function openQuestionResponse(page, dealId) {
   return questionId;
 }
 
-// 0 the first start asks for the shared folder and saves nothing before; the OneDrive one is offered
-let app = await launch(); let page = await app.firstWindow();
-{
-  await page.waitForSelector('#connect #cf-use'); await shown(app);
-  const offered = await page.textContent('#cf-path');
-  for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await page.waitForTimeout(600);
-    await page.screenshot({ path: path.join(shots, `desktop-connect-${theme}-${w}x${h}.png`) });
-  }
-  say('first-start-asks-for-folder', offered === shared && !fs.existsSync(shared), String(offered));
-  await checkBeforeFolder(page, say);
-  await page.click('#cf-use');
-  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 20000 });
-  const saved = JSON.parse(fs.readFileSync(path.join(home, 'local', 'settings.json'), 'utf8')).sharedFolder;
-  say('folder-connected', saved === shared && fs.existsSync(shared), saved);
-  await app.close();
-}
+let app = await launch();
+let page = await app.firstWindow();
+await checkFirstFolder({ app, page, home, shared, shots, shown, say });
+await checkDescribeFailure(await started(), say);
 
 // 1 the window opens on the real backend, with the PC's user and nothing of Node in reach
 ({ app, page } = await started());
@@ -456,7 +441,9 @@ await app.close();
   const page = await app.firstWindow(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.waitForSelector('#signin #si-key'); await shown(app);
   const heading = await page.textContent('#signin h1');
-  say('first-start-signs-in-before-the-folder', !(await page.$('#connect')) && heading === 'Sign In to Intelligence');
+  const noStore = await page.evaluate(() => !window.store);
+  say('first-start-signs-in-before-the-folder', noStore && !(await page.$('#connect'))
+    && heading === 'Sign In to Intelligence');
   say('no-sign-in-window-pops-up', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1);
   const snap = async (name) => { for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
     await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);

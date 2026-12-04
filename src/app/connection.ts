@@ -94,11 +94,16 @@ export function canUseSignInKey({ key, busy }: Pick<SignInForm, 'key' | 'busy'>)
 export class SignInConnection {
   private form = formState<SignInForm>({ status: null, mode: 'idle', key: '', busy: false, error: null });
   private lastStatusRequest = 0;
+  private ssoRequest = 0;
   private ignoreStatusThrough = 0;
   private timer?: ReturnType<typeof setInterval>;
   private active = false;
 
-  constructor(private signin: AiSignIn, private onSignedIn?: () => void) {}
+  constructor(
+    private signin: AiSignIn,
+    private onSignedIn?: () => void,
+    private startup = false,
+  ) {}
 
   get = () => this.form.get();
   subscribe = (listener: () => void) => this.form.subscribe(listener);
@@ -111,6 +116,7 @@ export class SignInConnection {
     void this.readStatus();
     return () => {
       this.active = false;
+      this.ssoRequest++;
       this.ignoreStatusThrough = this.lastStatusRequest;
       clearInterval(this.timer);
     };
@@ -127,13 +133,15 @@ export class SignInConnection {
     }
     return status.then((result) => {
       if (!this.active || request <= this.ignoreStatusThrough || !result.ok) return;
-      // Once signed in, ignore all outstanding replies from this round of polling.
-      this.ignoreStatusThrough = result.value.signedIn ? this.lastStatusRequest : request;
-      const wasSignedIn = this.get().status?.signedIn;
+      const complete = result.value.signedIn || (this.startup && !result.value.firstSetup);
+      // Once setup can advance, ignore all outstanding replies from this round of polling.
+      this.ignoreStatusThrough = complete ? this.lastStatusRequest : request;
+      const previous = this.get().status;
       this.form.update({ status: result.value });
-      if (result.value.signedIn) {
+      if (complete) {
+        this.ssoRequest++;
         clearInterval(this.timer);
-        if (!wasSignedIn) this.onSignedIn?.();
+        if (!previous?.signedIn) this.onSignedIn?.();
       }
     }, () => undefined);
   }
@@ -144,8 +152,10 @@ export class SignInConnection {
   cancel = () => this.form.update({ mode: 'idle', error: null });
 
   signIn = async () => {
+    const request = ++this.ssoRequest;
     this.form.update({ error: null });
     const result = await settled(() => this.signin.signIn());
+    if (request !== this.ssoRequest) return;
     if (!result.ok) {
       this.form.update({ error: { message: result.error.message, away: false } });
     } else if (!this.onSignedIn) {
@@ -163,6 +173,7 @@ export class SignInConnection {
       this.form.update({ busy: false, error: { message, away: kind === 'unreachable' } });
       return;
     }
+    this.ssoRequest++;
     this.form.update({ key: '', busy: false, ...(this.onSignedIn ? {} : { mode: 'idle' }) });
     // Reads started before the key was accepted can still report the old credential status.
     this.ignoreStatusThrough = this.lastStatusRequest;
@@ -253,22 +264,25 @@ export class SharedFolderConnection {
   }
 }
 
-type StartupConnection =
-  | { stage: 'signin'; form: SignInConnection }
+type ConnectedStartup =
   | { stage: 'connect'; form: SharedFolderConnection }
   | { stage: 'ready' };
 
-/** A PC's first sign-in precedes folder setup. Once both are ready, the shell can construct the normal Store. */
-export async function startupConnection(
-  services: { signin?: AiSignIn; place?: SharedPlace },
+export type StartupConnection = { stage: 'signin'; form: SignInConnection } | ConnectedStartup;
+
+export interface InstallServices {
+  signin?: AiSignIn;
+  place?: SharedPlace;
+}
+
+/** The Sign In controller owns the first read and its existing poll, including while status is unknown. */
+export function startupConnection(
+  { signin, place }: InstallServices,
   hasRepository: boolean,
-  onSignedIn: () => void,
-): Promise<StartupConnection> {
-  const { signin, place } = services;
-  const status = signin ? await settled(() => signin.status()) : null;
-  if (signin && status?.ok && status.value.firstSetup && !status.value.signedIn) {
-    return { stage: 'signin', form: new SignInConnection(signin, onSignedIn) };
-  }
-  if (place && !hasRepository) return { stage: 'connect', form: new SharedFolderConnection(place, true) };
-  return { stage: 'ready' };
+  advance: (startup: ConnectedStartup) => void,
+): StartupConnection {
+  const connected = (): ConnectedStartup =>
+    place && !hasRepository ? { stage: 'connect', form: new SharedFolderConnection(place, true) } : { stage: 'ready' };
+  if (!signin) return connected();
+  return { stage: 'signin', form: new SignInConnection(signin, () => advance(connected()), true) };
 }

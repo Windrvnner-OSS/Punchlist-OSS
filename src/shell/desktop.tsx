@@ -4,7 +4,9 @@
  */
 import type { Result } from '../domain/result';
 import { Store } from '../app/store';
-import { startupConnection } from '../app/connection';
+import type { StartupConnection } from '../app/connection';
+import { startInstall } from '../app/installCatalog';
+import { resultValue } from '../domain/result';
 import { systemClock, ulidIds } from '../adapters/mocks';
 import { bridgedKeptImports } from './keptImportsBridge';
 import { connectWindowLocal } from './windowLocal';
@@ -44,11 +46,10 @@ async function startApp() {
   await run(store, { ...imports, read: async () => parts }, true);
 }
 
-const startup = await startupConnection(services, !!available.repo, () => location.reload());
-if (startup.stage === 'signin') {
-  page(<SignInPage form={startup.form} />);
-} else if (startup.stage === 'connect') {
-  page(<ConnectPage form={startup.form} />);
-} else {
-  await startApp();
+function showStartup(startup: StartupConnection) {
+  if (startup.stage === 'signin') page(<SignInPage form={startup.form} />);
+  else if (startup.stage === 'connect') page(<ConnectPage form={startup.form} />);
+  else void startApp();
 }
+
+showStartup(resultValue(await startInstall(services, !!available.repo, showStartup)));
