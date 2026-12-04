@@ -128,10 +128,8 @@ type Prepared = ReturnType<typeof prepareMembership>;
 export async function dispatchWindowRecord(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, live: () => boolean,
 ): Promise<Result<ActionOutcome>> {
-  if (request.name === 'RequestQuestionDraft') return dispatchWindowDraftRequest(store, request.input, live);
-  if (request.name === 'AcceptDraft') return dispatchWindowDraftAcceptance(store, request, live);
-  if (request.name === 'CloseSettledQuestions') return dispatchWindowCloseSettled(store, request, live);
-  if (request.name === 'SelectResponseMerge') return dispatchWindowMerge(store, request.input, live);
+  const diligence = dispatchDiligenceRecord(store, request, live);
+  if (diligence) return diligence;
   const quiet = request.name === 'CreateDeal' || request.name === 'DeleteDeal' || 'base' in request;
   const removingMembership = request.name === 'SetDealMember' && !request.input.on;
   const cardFinding = request.name === 'CreateFinding' && isAnswerCard(request.input);
@@ -196,6 +194,13 @@ async function editDeal(store: Store, request: EditRequest, confirmations: Confi
       return fail(notFound('That folder is no longer on this deal', input.folder.path));
     }
   });
+}
+
+function dispatchDiligenceRecord(store: Store, request: ParsedRequest, live: () => boolean) {
+  if (request.name === 'RequestQuestionDraft') return dispatchWindowDraftRequest(store, request.input, live);
+  if (request.name === 'AcceptDraft') return dispatchWindowDraftAcceptance(store, request, live);
+  if (request.name === 'CloseSettledQuestions') return dispatchWindowCloseSettled(store, request, live);
+  if (request.name === 'SelectResponseMerge') return dispatchWindowMerge(store, request.input, live);
 }
 
 type DealRecord = Extract<ParsedRequest, { input: { dealId: string } }>;
@@ -328,17 +333,20 @@ function toggleItems(store: Store, input: z.output<typeof itemToggle>, live: () 
 type CheckOwnership = (state: State) => Result<never> | undefined;
 
 async function dispatchOwned<I extends { dealId: string }, Raw>(
-  store: Store, command: Command<I, Raw>, input: I, options: GuardedOptions & Pick<ExecuteOptions, 'admit'>, live: () => boolean,
+  store: Store, command: Command<I, Raw>, input: I,
+  options: GuardedOptions & Pick<ExecuteOptions, 'admit'>, live: () => boolean,
   load = true, owned?: CheckOwnership,
 ): Promise<Result<ActionOutcome>> {
-  const prepare = dealPreparation(store, input.dealId, live);
+  const admit = recordAdmission(store, live);
+  const prepare = dealPreparation(store, input.dealId, admit);
   const guarded = owned ? {
     ...command,
     plan(state: State, input: I, context: Parameters<Command<I, Raw>['plan']>[2]) {
       return owned(state) ?? command.plan(state, input, context);
     },
   } : command;
-  const result = await store.dispatchParsed(guarded, input, options, () =>
+  const admitted = { ...options, admit: () => admit() ?? options.admit?.() };
+  const result = await store.dispatchParsed(guarded, input, admitted, () =>
     prepare(() => owned?.(store.get()) ?? ok(undefined), load));
   return commandResult(result);
 }
@@ -347,13 +355,16 @@ function commandResult(result: Result<{ opId: string; unchanged?: boolean }>): R
   return result.ok ? ok({ kind: 'command', ...result.value }) : result;
 }
 
-function dealPreparation(store: Store, dealId: string, live: () => boolean) {
+function recordAdmission(store: Store, live: () => boolean): NonNullable<ExecuteOptions['admit']> {
   const actor = store.get().user?.name;
-  const checkCurrent = (): Result<void> => {
+  return () => {
     if (!live()) return fail(notFound('Catalog session is no longer available'));
     if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-    return ok(undefined);
   };
+}
+
+function dealPreparation(store: Store, dealId: string, admit: NonNullable<ExecuteOptions['admit']>) {
+  const checkCurrent = (): Result<void> => admit() ?? ok(undefined);
   return async <T>(run: (check: () => Result<void>) => Result<T> | Promise<Result<T>>, load = true) => {
     if (load && dealId !== '' && store.get().dealLoad[dealId] !== 'loaded') {
       const loaded = await loadedDeal(store, dealId);
@@ -367,7 +378,7 @@ function dealPreparation(store: Store, dealId: string, live: () => boolean) {
 function withPreparedDeal<T>(
   store: Store, dealId: string, live: () => boolean, run: () => Result<T> | Promise<Result<T>>,
 ) {
-  return dealPreparation(store, dealId, live)(run);
+  return dealPreparation(store, dealId, recordAdmission(store, live))(run);
 }
 
 async function dispatchQuestion(
@@ -377,8 +388,9 @@ async function dispatchQuestion(
   const idempotencyKey = askOrigin
     ? askOrigin.kind === 'finding' ? `f-q-${askOrigin.findingId}` : `ck-q-${askOrigin.itemId}`
     : card ? `card-q-${dealId}` : 'qa-add';
-  const prepare = dealPreparation(store, dealId, live);
-  const result = await store.dispatchParsed(CreateQuestion, input, { idempotencyKey }, () => prepare(async (check) => {
+  const admit = recordAdmission(store, live);
+  const prepare = dealPreparation(store, dealId, admit);
+  const beforePlanning = () => prepare(async (check) => {
     await CreateQuestion.prepare?.(store, input, { retained: false });
     const current = check();
     if (!current.ok) return current;
@@ -387,6 +399,7 @@ async function dispatchQuestion(
       if (!linked.ok) return linked;
     }
     return ok(undefined);
-  }));
+  });
+  const result = await store.dispatchParsed(CreateQuestion, input, { idempotencyKey, admit }, beforePlanning);
   return commandResult(result);
 }

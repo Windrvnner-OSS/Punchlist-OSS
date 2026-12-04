@@ -107,7 +107,9 @@ export async function attachFiles(store: Store, target: AttachmentTarget, files:
 
 /** The person adds an attached file to a finding's sources. */
 export const addToSources = (store: Store, dealId: string, findingId: string, file: { doc: string; docId: string }) =>
-  commitFinding(store, { name: 'AttachDocumentToFinding', input: { dealId, findingId, doc: file.doc, docId: file.docId } });
+  commitFinding(store, {
+    name: 'AttachDocumentToFinding', input: { dealId, findingId, doc: file.doc, docId: file.docId },
+  });
 export const removeAttachment = (store: Store, id: string) => store.ui((ui) => ({ attachments: ui.attachments.filter((a) => a.id !== id) }));
 
 type KeptAttachment = Required<Pick<Attachment, 'id' | 'name' | 'dealId' | 'conv' | 'doc' | 'docId'>> & {

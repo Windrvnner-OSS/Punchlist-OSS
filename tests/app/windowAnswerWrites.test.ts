@@ -1,13 +1,15 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { addToSources } from '../../src/app/attachments';
-import { CreateFinding } from '../../src/app/commands/findings';
+import { AttachDocumentToFinding, CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
 import type { Message } from '../../src/app/state';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { resultValue } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
+import { beforeCommit } from '../desktop/dispatchCatalogFixture';
+import { gate } from '../fixtures/gate';
 
 test('refuses stale replacement and an answer from another conversation', async () => {
   const { store, repo } = make();
@@ -72,6 +74,38 @@ test('attaches the selected source once to the owning finding', async () => {
     expect((await store.undo(result.opId)).ok).toBe(true);
     expect(store.get().findings[findingId].sources).toEqual([]);
   } finally {
+    await store.quiesce();
+  }
+});
+
+test('refuses a source write queued when the window retires', async () => {
+  const { store, repo } = make();
+  const held = gate<void>();
+  const release = gate<void>();
+  try {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Finding', workstream: 'Legal' }));
+    const [findingId] = Object.keys(store.get().findings);
+    beforeCommit(repo, 'EditFinding', async () => {
+      held.resolve();
+      await release.promise;
+    });
+    const editing = store.dispatch(EditFinding, { dealId, findingId, title: 'Edited', workstream: 'Legal', body: [] });
+    await held.promise;
+    const targets = vi.spyOn(AttachDocumentToFinding, 'targets');
+    const attaching = addToSources(store, dealId, findingId, { doc: 'Attachment.pdf', docId: 'attached-file' });
+    try {
+      await vi.waitFor(() => expect(targets).toHaveBeenCalled());
+      retireWindowCatalog(store);
+      release.resolve();
+      resultValue(await editing);
+      expect(await attaching).toMatchObject({ ok: false });
+      expect(store.get().findings[findingId].sources).toEqual([]);
+    } finally {
+      targets.mockRestore();
+    }
+  } finally {
+    release.resolve();
     await store.quiesce();
   }
 });
