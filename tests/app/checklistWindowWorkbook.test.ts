@@ -78,4 +78,3 @@ it('reviews and maps a real kept workbook through physical omitted and final row
     rmSync(profile, { recursive: true, force: true });
   }
 }, 30_000);
-

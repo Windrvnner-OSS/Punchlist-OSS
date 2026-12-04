@@ -80,4 +80,3 @@ export async function writeSource(
   writeFileSync(file, source);
   return Buffer.from(source);
 }
-

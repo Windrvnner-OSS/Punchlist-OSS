@@ -9,10 +9,11 @@ import type { QaChoices } from '../../src/app/qaImport';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { readImportFile, type ImportTable } from '../../src/app/transfer';
 import { findingsSheet, prepareImport, questionsSheet, type ImportRow } from '../../src/domain/importExport';
+import { pickedImports } from '../../src/desktop/importSelection';
 import { resultValue } from '../../src/domain/result';
 import { processTimeout } from '../desktop/hostLifecycleHarness';
 import {
-  HEADINGS, QUESTIONS, SHEET, workbookPortfolio, writeSource, type WorkbookFixture,
+  QUESTIONS, SHEET, workbookPortfolio, writeSource, type WorkbookFixture,
 } from './fileWorkflowWorkbookFixture';
 
 it('exports a portfolio workbook with ordered questions through the final physical row', async () => {
@@ -56,21 +57,18 @@ it('exports the selected findings in workbook order with their headings and sour
 
 it('keeps exact workbook choices and refuses stale or repeated submission without writes', async () => {
   await workbookPortfolio(async (fixture) => {
-    const { store, dealId, file, dispatch, before, snapshot } = fixture;
+    const { store, file, before, snapshot } = fixture;
     const finalText = 'Does the final agreement need a new consent?';
     const source = await writeSource(fixture, (rows) => {
       rows[rows.length - 1][3] = 'Pending lender review';
       rows.push([QUESTIONS + 1, finalText, '', 'Open', 'Final line']);
     });
-    // #1739: Set up prepared rows without granting the window catalog authority over an arbitrary native path.
     const table = resultValue(await readImportFile(store, file, { sheet: SHEET, headerRow: 2 }));
     const { rows, unread } = prepareImport(table.rows, table.mapping, table.lines);
     expect(table.lastRow).toBe(QUESTIONS + 3);
     expect(rows).toHaveLength(QUESTIONS + 1);
     expect(rows.at(-1)).toMatchObject({ line: QUESTIONS + 3, text: finalText });
     expect(unread).toEqual([`Row ${QUESTIONS + 2} Status: Pending lender review`]);
-    const preview = resultValue(await dispatch({ name: 'PreviewQaImport', input: { dealId, mode: 'merge', rows } }));
-    expect(preview).toMatchObject({ kind: 'action', data: { created: 1 } });
     expect(readFileSync(file)).toEqual(source);
     expect(await snapshot()).toEqual(before);
     await checkRetainedImport(fixture, table, rows, finalText);
@@ -82,27 +80,51 @@ it('submits the current workbook form once and refuses an older mapping', async 
   await workbookPortfolio(async (fixture) => {
     const { store, dealId, dispatch, snapshot, before } = fixture;
     const added = 'Does the final agreement need a new consent?';
-    const bytes = await writeSource(fixture, (rows) => rows.push([QUESTIONS + 1, added, '']));
+    const bytes = await writeSource(fixture, (rows) => {
+      rows[rows.length - 1][3] = 'Pending lender review';
+      rows.push([QUESTIONS + 1, added, '']);
+    });
     expect((await dispatch({ name: 'SelectQaImport', input: { dealId } })).ok).toBe(true);
     const opened = resultValue(await dispatch({ name: 'OpenQaImport', input: { dealId, fresh: true } }));
     if (opened.kind !== 'qaImportForm') throw new Error('Expected a Q&A import form');
     const { form } = opened;
     await checkOutsideRefusal(store, dealId, form.id);
     const send = (change: unknown) => dispatch({ name: 'QaImportForm', input: { id: form.id, change } });
-    const file = new File([Uint8Array.from(bytes)], 'Portfolio Q&A.xlsx');
-    expect((await send({ kind: 'load', file, version: form.current.version })).ok).toBe(true);
+    const selection = pickedImports();
+    const file = new File([], 'Portfolio Q&A.xlsx');
+    store.services.fs.pathFor = (picked) => picked === file ? fixture.file : '';
+    store.services.fs.readPath = selection.read;
+    const load = () => send({ kind: 'load', file, version: form.current.version });
+    await load();
+    expect(form.current.view.table).toBeNull();
+    selection.add(fixture.file);
+    expect((await load()).ok).toBe(true);
+    expect((await selection.read(fixture.file)).ok).toBe(false);
     expect((await send({ kind: 'sheet', sheet: SHEET, version: form.current.version })).ok).toBe(true);
-    expect((await send({ kind: 'heading', text: '2', version: form.current.version })).ok).toBe(true);
-    expect(form.current.view.plan.total).toBe(QUESTIONS + 1);
+    expect((await send({ kind: 'heading', text: '2', source: form.current.view.headingSource })).ok).toBe(true);
+    expect(form.current.view.plan).toMatchObject({
+      total: QUESTIONS + 1, unread: `Row ${QUESTIONS + 2} Status: Pending lender review`,
+      preview: { created: 1 },
+    });
+    await checkPreparedRouteRefusal(fixture);
     const stale = { kind: 'submit', version: form.current.version };
     const pick = (field: string, value: number | null) =>
       send({ kind: 'column', field, value, version: form.current.version });
     expect((await pick('response', null)).ok).toBe(true);
     expect((await send(stale)).ok).toBe(false);
     expect(await snapshot()).toEqual(before);
-    const submit = { kind: 'submit', version: form.current.version };
-    expect((await send(submit)).ok).toBe(true);
-    expect((await send(submit)).ok).toBe(false);
+    resultValue(await send({ kind: 'unmount' }));
+    const reopened = resultValue(await dispatch({ name: 'OpenQaImport', input: { dealId, fresh: false } }));
+    if (reopened.kind !== 'qaImportForm') throw new Error('Expected the retained Q&A import form');
+    expect(reopened.form.current.view).toMatchObject({
+      table: { sheet: SHEET }, heading: { text: '2' }, mapping: { response: null },
+      plan: { unread: `Row ${QUESTIONS + 2} Status: Pending lender review` },
+    });
+    const submit = { name: 'QaImportForm', input: {
+      id: reopened.form.id, change: { kind: 'submit', version: reopened.form.current.version },
+    } };
+    expect((await dispatch(submit)).ok).toBe(true);
+    expect((await dispatch(submit)).ok).toBe(false);
     const after = await snapshot();
     expect(after).toHaveLength(QUESTIONS + 1);
     expect(dealQuestions(store.get(), dealId).at(-1)?.text).toBe(added);
@@ -110,6 +132,11 @@ it('submits the current workbook form once and refuses an older mapping', async 
     expect(readFileSync(fixture.file)).toEqual(bytes);
   });
 }, processTimeout);
+
+async function checkPreparedRouteRefusal({ dealId, dispatch }: WorkbookFixture) {
+  await expect(dispatch({ name: 'PreviewQaImport', input: { dealId, mode: 'merge', rows: [] } }))
+    .resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
+}
 
 async function checkOutsideRefusal(store: WorkbookFixture['store'], dealId: string, id: string) {
   const outside = createCatalogSession(store, { kind: 'outside' });

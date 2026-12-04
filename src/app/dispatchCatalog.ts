@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
+import { fail, invalid, notFound, ok, rejected, type Failure, type Result } from '../domain/result';
 import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
 import {
   prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
@@ -7,6 +7,8 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
+import { ExportQuestions, runExportQuestions } from './actions/exportQuestions';
+import { ExportFindings, runExportFindings } from './actions/exportFindings';
 import { dispatchWindowMemo } from './actions/dealMemo';
 import { loadedDeal } from './actions/loadedDeal';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
@@ -230,16 +232,28 @@ function dispatchWindowAction(
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
   // #1739: These file actions use the local picker and are reachable only from the window session.
   if (request.name === 'ExportQuestions' || request.name === 'ExportFindings') {
-    return dispatchInProcess(store, request, { kind: 'desktop' });
+    return runWindowExport(store, request, live);
   }
-  // #1739: The window can preview prepared rows. Native paths require the selected-file form.
-  if (request.name === 'PreviewQaImport' && request.input && typeof request.input === 'object'
-    && 'rows' in request.input && !('path' in request.input)) {
-    return dispatchInProcess(store, request, { kind: 'desktop' });
-  }
-  if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input);
+  if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input, live);
   return dispatchWindowQaLog(store, request, { live, confirmations })
     ?? dispatchWindowFolders(store, request, { live, confirmations });
+}
+
+const exporting = new WeakSet<Store>();
+
+async function runWindowExport(store: Store, request: CatalogRequest, live: () => boolean) {
+  const parsed = parseCatalogRequest(store, request, { mode: 'inProcess', context: { kind: 'desktop' } });
+  if (!parsed.ok) return parsed;
+  if (exporting.has(store)) return fail(rejected('An export is already running'));
+  exporting.add(store);
+  try {
+    const result = request.name === 'ExportQuestions'
+      ? await runExportQuestions(store, ExportQuestions.input.parse(parsed.value.input), live)
+      : await runExportFindings(store, ExportFindings.input.parse(parsed.value.input), live);
+    return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
+  } finally {
+    exporting.delete(store);
+  }
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
