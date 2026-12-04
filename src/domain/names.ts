@@ -25,8 +25,9 @@ const ACCENT = /([\p{Script=Latin}\p{Script=Greek}])[\u0300-\u0362]+/gu;
 
 /**
  * The party's part of a derived question id (#262): edge spaces off, accents on Latin and Greek letters removed,
- * lowercase. It joins no two names that `namesMatch` keeps apart (a Cyrillic "Й" stays apart from "И"), so two
- * parties never share an id. A spelling the rule joins by other means (ß and ss, ø and o, kana) gets its own id.
+ * lowercase, ß written ss (so "Straße" and "STRASSE" are one). It joins no two names that `namesMatch` keeps
+ * apart (a Cyrillic "Й" stays apart from "И", a dotless "ı" from "i"), so two parties never share an id.
+ * A spelling the rule joins by other means (ø and o, kana) gets its own id.
  */
 export const partyIdPart = (name: string): string =>
-  name.trim().normalize('NFD').replace(ACCENT, '$1').toLowerCase();
+  name.trim().normalize('NFD').replace(ACCENT, '$1').toLowerCase().replaceAll('ß', 'ss');

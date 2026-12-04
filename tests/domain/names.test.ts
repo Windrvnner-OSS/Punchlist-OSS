@@ -35,5 +35,7 @@ it('builds an id part that never joins two names the rule keeps apart', () => {
     });
   expect(clash).toEqual([]);
   expect(names.partyIdPart(' Müller CAPITAL ')).toBe('muller capital');
+  expect(names.partyIdPart('STRASSE Capital')).toBe(names.partyIdPart('Straße Capital'));
+  expect(names.partyIdPart('ISTANBUL')).not.toBe(names.partyIdPart('ıstanbul'));
   expect(names.partyIdPart('Йота')).not.toBe(names.partyIdPart('Иота'));
 });
