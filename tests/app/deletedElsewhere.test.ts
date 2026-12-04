@@ -3,18 +3,9 @@
 // delete stands, and the other PC keeps everything it had as "<name> (recovered)", with a notice that stays until it is
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
-import { describe, it, expect, vi } from 'vitest';
-import { LogRepository, DEAL_GONE, DEAL_DELETED, type Folder } from '../../src/backend/logRepository';
-import { conversationLog } from '../../src/backend/conversationLog';
-import { Store } from '../../src/app/store';
-import type { Message } from '../../src/app/state';
-import { convKey } from '../../src/app/conversationScope';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
-import { AddDealItems } from '../../src/app/commands/checklist';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { describe, it, expect } from 'vitest';
+import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
+import { DeleteDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
   EditQuestionField,
@@ -22,147 +13,14 @@ import {
   DeleteQuestion,
   RestoreQuestion,
 } from '../../src/app/commands/questions';
-import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
+import { EditFinding } from '../../src/app/commands/findings';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
 import { DEAL_NAME_MAX, EditDeal } from '../../src/app/commands/deals';
-import type { Source } from '../../src/domain/model';
-import { fail } from '../../src/domain/result';
-import type { SuggestedEntry } from '../../src/domain/suggested';
-import { val } from '../backend/reviewKit';
-
-class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
-/** OneDrive between the PCs given: each file goes to the others, the longer copy winning (files only grow) */
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-let idn = 0;
-function pc(label: string, user: string, startMin = 0, disk?: { shared: Mem; local: Mem; id: string; win?: MemoryLocal }) {
-  const shared = disk?.shared ?? new Mem(), local = disk?.local ?? new Mem(), win = disk?.win ?? new MemoryLocal(); let tick = 0;
-  const now = () => new Date(Date.UTC(2026, 10, 17, 9, startMin, 0, 0) + (tick++) * 1000).toISOString();
-  const id = disk?.id ?? label.replace(/\W/g, '').toLowerCase();
-  const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => id });
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec,
-    session: {
-      load: async () => ({ ok: true as const, value: {
-        user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-      } }),
-    },
-    local: win,
-    conversations: conversationLog({ shared, local, installId: id, user: () => user, clock: now }),
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, win, store, label, id, user };
-}
-type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
-/** wait until `ok` holds (the copy is made in the background, after the sync state is read) */
-async function until(ok: () => boolean, what: string) { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); expect(ok(), what).toBe(true); }
-const run = async (p: PC, cmd: any, input: any) => { const r = await p.store.dispatch(cmd, input, { quiet: true }); expect(r.ok, JSON.stringify(!r.ok && r.error)).toBe(true); await p.store.settled((r as any).value.opId); return r as any; };
-const PARTIES = ['Lender A', 'Lender B', 'Bidder 1', 'Bidder 2'];
-const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control clauses', 'pending litigation', 'pension deficit', 'capex plan', 'working capital peg', 'key employee retention'];
-const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`, askedBy: PARTIES[i % PARTIES.length],
-  received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: i % 5 === 0 ? `See data room folder 3.${i}` : '', respondedBy: i % 5 === 0 ? 'Target' : '', responded: '', status: '' as const }));
-const EPC: Source = { doc: 'EPC contract.pdf', loc: 'p. 80', docId: 'doc_epc' };
-const ITEMS = ['Interconnection agreement signed', 'Land lease term covers the asset life', 'EPC liability cap at least 20% of contract price', 'O&M contract in place', 'Insurance program reviewed by advisor'];
-
-/** Two PCs with one deal of `questions` imported questions, `findings` findings and the checklist items, synced. B is the PC that goes offline. */
-async function world(o: { questions?: number; findings?: number } = {}) {
-  const A = pc('PC A', 'adoe'), B = pc('PC B', 'bdoe', 7); await A.store.boot(); await B.store.boot();
-  const r = await run(A, CreateDeal, { name: 'Proseware', folders: [{ path: 'X:\\Deals\\Proseware\\VDR', label: 'Data room', files: 412, size: '1.2 GB' }] });
-  const dealId = A.store.get().ops[r.value.opId].targets[0] ?? Object.values(A.store.get().deals)[0].id;
-  await A.store.loadDeal(dealId, { gaps: false });
-  await run(A, AddDealItems, { dealId, items: ITEMS.map((text) => ({ text, from: [{ layer: 'broad', value: '' }] })) });
-  if (o.questions) await run(A, ImportQuestions, { dealId, mode: 'append', rows: rows(o.questions) });
-  for (let i = 0; i < (o.findings ?? 0); i++) await run(A, CreateFinding, { dealId, title: `${TOPICS[i % TOPICS.length]} ${i + 1}`, workstream: 'Legal', body: [`The ${TOPICS[i % TOPICS.length]} needs a closer look. [1]`], sources: [EPC], origin: 'chat' });
-  await syncAll(A, B); await A.store.loadDeal(dealId, { gaps: false }); await B.store.loadDeal(dealId, { gaps: false });
-  return { A, B, dealId };
-}
-const copyOf = (p: PC) => Object.values(p.store.get().deals).find((d) => d.name.endsWith('(recovered)'));
-
-function exchanges(at: string): Message[] {
-  return Array.from({ length: 100 }, (_, index): Message[] => {
-    const askedAt = new Date(Date.parse(at) + index * 2).toISOString();
-    const answeredAt = new Date(Date.parse(askedAt) + 1).toISOString();
-    return [
-      { id: `prompt-${index}`, role: 'me', state: 'done', text: 'What did the counterparty provide?', at: askedAt },
-      { id: `answer-${index}`, role: 'ai', state: 'done', text: 'The signed agreement.', at: answeredAt },
-    ];
-  }).flat();
-}
-
-async function retryRecoveryRead(pc: PC) {
-  const warning = 'Couldn’t keep your changes to Project Proseware yet · trying again';
-  expect(pc.store.get().ui.toasts.some(({ text }) => text === warning)).toBe(true);
-  expect(copyOf(pc)).toBeUndefined();
-  const now = vi.spyOn(pc.store, 'now').mockReturnValue(pc.store.now() + 30_000);
-  try {
-    await pc.store.refreshSync();
-  } finally {
-    now.mockRestore();
-  }
-}
+import { world, pc, run, syncAll, until, copyOf, carry, settle, TOPICS, ITEMS } from './deletedElsewhereKit';
 
 describe('a deal deleted on one PC while another has changes to it that have not arrived', () => {
-  it.each([
-    { caseName: 'at deal scale', questionCount: 2025, dismissalCount: 2500, refuseRead: false },
-    { caseName: 'after a refused history read', questionCount: 5, dismissalCount: 1, refuseRead: true },
-  ])('copies all kept suggestions to recovered question IDs $caseName', async ({
-    questionCount, dismissalCount, refuseRead,
-  }) => {
-    const { A, B, dealId } = await world({ questions: questionCount });
-    const questions = dealQuestions(B.store.get(), dealId);
-    const thread = exchanges('2026-11-17T10:00:00.000Z');
-    const scope = { kind: 'deal', dealId, conv: 'cdiligence' } as const;
-    const key = convKey(scope);
-    const copiedKey = convKey({ ...scope, dealId: recoveredId(dealId, B.id) });
-    const port = B.store.services.conversations!;
-    val(await port.save(key, thread));
-    if (!refuseRead) val(await port.save(copiedKey, thread));
-    const dismissals = Array.from({ length: dismissalCount }, (_, index): SuggestedEntry => ({
-      answer: `answer-${Math.floor(index / 25)}`,
-      question: questions[index % questions.length].id,
-      putAway: true,
-    }));
-    for (const entry of dismissals) val(await port.saveSuggested(key, entry));
-    const { answer, question } = dismissals[0];
-    const proposal = { answer, question, text: questions[0].text, proposed: true, order: 0 } as const;
-    const verdict = { verdict: 'partly', why: 'The agreement is signed but the schedule is missing.' } as const;
-    val(await port.saveSuggested(key, proposal));
-    val(await port.saveSuggested(key, { answer, question, text: proposal.text, verdict }));
-    await run(B, CreateQuestion, { dealId, text: 'Work saved before the other PC sees it' });
-    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
-    const refusal = fail({ kind: 'unreachable', message: 'Read refused' });
-    if (refuseRead) vi.spyOn(port, 'loadSuggested').mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
-    await syncAll(A, B);
-    if (refuseRead) await retryRecoveryRead(B);
-    const notice = 'adoe deleted Project Proseware · a copy is kept here';
-    await until(() => B.store.get().ui.toasts.some(({ text }) => text === notice), 'B finished keeping the copy');
-
-    const copyId = copyOf(B)!.id;
-    await B.store.loadDeal(copyId, { gaps: false });
-    const byNumber = new Map(dealQuestions(B.store.get(), copyId).map((question) => [question.n, question.id]));
-    const ids = new Map(questions.map((question) => [question.id, byNumber.get(question.n)]));
-    expect(ids.size).toBe(questionCount);
-    const reader = conversationLog({ shared: B.shared, local: new Mem(), installId: 'reader', user: () => B.user });
-    expect(val(await reader.load())[copiedKey]).toEqual(thread);
-    const saved = val(await reader.loadSuggested());
-    const pairs = (entries: SuggestedEntry[]) => entries.map(({ answer, question }) => `${answer}:${question}`).sort();
-    expect(pairs(saved[copiedKey])).toEqual(pairs(dismissals.map((entry) => ({
-      ...entry, question: ids.get(entry.question)!,
-    }))));
-    expect(saved[copiedKey].every((entry) => entry.putAway)).toBe(true);
-    expect(saved[copiedKey]).toContainEqual({ ...proposal, question: ids.get(question), putAway: true, verdict });
-    expect(saved[key]).toContainEqual({ ...proposal, putAway: true, verdict });
-  }, 120000);
-
   it('the other PC keeps everything it had as "<name> (recovered)", says who deleted the original, and the delete stands everywhere else', async () => {
     const { A, B, dealId } = await world({ questions: 30, findings: 6 });
     // B works offline: 50 new questions and a response; none of it reaches A

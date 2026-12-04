@@ -1,0 +1,90 @@
+// @vitest-environment node
+// A recovered deal copy carries the kept suggestions (proposals, put-aways, verdicts) to its copied questions.
+import { describe, it, expect, vi } from 'vitest';
+import { conversationLog } from '../../src/backend/conversationLog';
+import type { Message } from '../../src/app/state';
+import { convKey } from '../../src/app/conversationScope';
+import { DeleteDeal } from '../../src/app/commands/deals';
+import { CreateQuestion } from '../../src/app/commands/questions';
+import { dealQuestions } from '../../src/app/state';
+import { recoveredId } from '../../src/domain/recovered';
+import { fail } from '../../src/domain/result';
+import type { SuggestedEntry } from '../../src/domain/suggested';
+import { val } from '../backend/reviewKit';
+import { world, run, syncAll, until, copyOf, Mem, type PC } from './deletedElsewhereKit';
+
+function exchanges(at: string): Message[] {
+  return Array.from({ length: 100 }, (_, index): Message[] => {
+    const askedAt = new Date(Date.parse(at) + index * 2).toISOString();
+    const answeredAt = new Date(Date.parse(askedAt) + 1).toISOString();
+    return [
+      { id: `prompt-${index}`, role: 'me', state: 'done', text: 'What did the counterparty provide?', at: askedAt },
+      { id: `answer-${index}`, role: 'ai', state: 'done', text: 'The signed agreement.', at: answeredAt },
+    ];
+  }).flat();
+}
+
+async function retryRecoveryRead(pc: PC) {
+  const warning = 'Couldn’t keep your changes to Project Proseware yet · trying again';
+  expect(pc.store.get().ui.toasts.some(({ text }) => text === warning)).toBe(true);
+  expect(copyOf(pc)).toBeUndefined();
+  const now = vi.spyOn(pc.store, 'now').mockReturnValue(pc.store.now() + 30_000);
+  try {
+    await pc.store.refreshSync();
+  } finally {
+    now.mockRestore();
+  }
+}
+describe('a deal deleted on one PC while another has changes to it that have not arrived', () => {
+  it.each([
+    { caseName: 'at deal scale', questionCount: 2025, dismissalCount: 2500, refuseRead: false },
+    { caseName: 'after a refused history read', questionCount: 5, dismissalCount: 1, refuseRead: true },
+  ])('copies all kept suggestions to recovered question IDs $caseName', async ({
+    questionCount, dismissalCount, refuseRead,
+  }) => {
+    const { A, B, dealId } = await world({ questions: questionCount });
+    const questions = dealQuestions(B.store.get(), dealId);
+    const thread = exchanges('2026-11-17T10:00:00.000Z');
+    const scope = { kind: 'deal', dealId, conv: 'cdiligence' } as const;
+    const key = convKey(scope);
+    const copiedKey = convKey({ ...scope, dealId: recoveredId(dealId, B.id) });
+    const port = B.store.services.conversations!;
+    val(await port.save(key, thread));
+    if (!refuseRead) val(await port.save(copiedKey, thread));
+    const dismissals = Array.from({ length: dismissalCount }, (_, index): SuggestedEntry => ({
+      answer: `answer-${Math.floor(index / 25)}`,
+      question: questions[index % questions.length].id,
+      putAway: true,
+    }));
+    for (const entry of dismissals) val(await port.saveSuggested(key, entry));
+    const { answer, question } = dismissals[0];
+    const proposal = { answer, question, text: questions[0].text, proposed: true, order: 0 } as const;
+    const verdict = { verdict: 'partly', why: 'The agreement is signed but the schedule is missing.' } as const;
+    val(await port.saveSuggested(key, proposal));
+    val(await port.saveSuggested(key, { answer, question, text: proposal.text, verdict }));
+    await run(B, CreateQuestion, { dealId, text: 'Work saved before the other PC sees it' });
+    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware' });
+    const refusal = fail({ kind: 'unreachable', message: 'Read refused' });
+    if (refuseRead) vi.spyOn(port, 'loadSuggested').mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+    await syncAll(A, B);
+    if (refuseRead) await retryRecoveryRead(B);
+    const notice = 'adoe deleted Project Proseware · a copy is kept here';
+    await until(() => B.store.get().ui.toasts.some(({ text }) => text === notice), 'B finished keeping the copy');
+
+    const copyId = copyOf(B)!.id;
+    await B.store.loadDeal(copyId, { gaps: false });
+    const byNumber = new Map(dealQuestions(B.store.get(), copyId).map((question) => [question.n, question.id]));
+    const ids = new Map(questions.map((question) => [question.id, byNumber.get(question.n)]));
+    expect(ids.size).toBe(questionCount);
+    const reader = conversationLog({ shared: B.shared, local: new Mem(), installId: 'reader', user: () => B.user });
+    expect(val(await reader.load())[copiedKey]).toEqual(thread);
+    const saved = val(await reader.loadSuggested());
+    const pairs = (entries: SuggestedEntry[]) => entries.map(({ answer, question }) => `${answer}:${question}`).sort();
+    expect(pairs(saved[copiedKey])).toEqual(pairs(dismissals.map((entry) => ({
+      ...entry, question: ids.get(entry.question)!,
+    }))));
+    expect(saved[copiedKey].every((entry) => entry.putAway)).toBe(true);
+    expect(saved[copiedKey]).toContainEqual({ ...proposal, question: ids.get(question), putAway: true, verdict });
+    expect(saved[key]).toContainEqual({ ...proposal, putAway: true, verdict });
+  }, 120000);
+});
