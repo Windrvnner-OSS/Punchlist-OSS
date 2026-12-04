@@ -5,9 +5,10 @@ import { render } from 'preact';
 import { expect, it, vi } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { openDeleteDeal } from '../../src/app/dealSetup';
+import { openNewDeal, patchDealForm } from '../../src/app/dealFolders';
 import type { Store } from '../../src/app/store';
 import { fail, resultValue } from '../../src/domain/result';
-import { DeleteDealDialog } from '../../src/ui/dialogs';
+import { DeleteDealDialog, NewDealDialog } from '../../src/ui/dialogs';
 import { StoreContext } from '../../src/ui/hooks';
 import { pc } from '../app/pcs';
 
@@ -74,5 +75,45 @@ it.each(['#dd-next', '#dd-go'])('keeps the delete dialog usable after a failed c
     await act(() => render(null, host));
     host.remove();
     vi.unstubAllGlobals();
+  }
+});
+
+it('returns a refused Create Anyway to the populated New Deal form with the error', async () => {
+  const { store, repo } = pc('Twin dialog', 'reviewer');
+  await store.boot();
+  resultValue(await store.dispatch(CreateDeal, { name: 'Lucerne', counterparty: 'Woodgrove', folders: [] }));
+  const host = document.body.appendChild(document.createElement('div'));
+  const click = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!.click();
+  try {
+    vi.stubGlobal('ResizeObserver', class {
+      observe() {}
+      disconnect() {}
+    });
+    openNewDeal(store);
+    patchDealForm(store, { name: 'Lucerne', counterparty: 'Woodgrove' });
+    await act(() => render(<StoreContext.Provider value={store}><NewDealDialog /></StoreContext.Provider>, host));
+    const previewed = untilUpdate(store, () => !store.get().ui.newDeal?.busy);
+    await act(async () => {
+      click('#nd-create');
+      await previewed;
+    });
+    const message = 'The shared folder cannot be written to';
+    const write = vi.spyOn(repo, 'transaction').mockResolvedValueOnce(fail({ kind: 'unreachable', message }));
+    const finished = untilUpdate(store, () => !store.get().ui.newDeal?.busy);
+    await act(async () => {
+      click('#tw-anyway');
+      await finished;
+    });
+    write.mockRestore();
+    expect(document.querySelector<HTMLInputElement>('#nd-name')?.value).toBe('Lucerne');
+    expect(document.querySelector<HTMLInputElement>('#nd-cp')?.value).toBe('Woodgrove');
+    expect(document.querySelector('#nd-err')?.textContent).toBe(message);
+    expect(Object.keys(store.get().deals)).toHaveLength(1);
+  } finally {
+    await act(() => render(null, host));
+    host.remove();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    await store.quiesce();
   }
 });

@@ -497,3 +497,63 @@ test.each(['cancel', 'approve'] as const)('a %s answer leaves a canceled or stal
     expect(await repo.list('op')).toEqual(journal);
   });
 });
+
+test.each(['journal', 'records', 'changed records'] as const)(
+  'an approved question deletion handles a refused write to %s',
+  async (phase) => verifyQuestionDeleteRetry(phase),
+);
+
+async function verifyQuestionDeleteRetry(phase: 'journal' | 'records' | 'changed records') {
+  await usingWindow(async ({ store, repo }, session) => {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the deadline' }));
+    const questionId = Object.keys(store.get().questions)[0];
+    const shown = await preview(session, { name: 'DeleteQuestion', input: { dealId, questionId } });
+    const transaction = repo.transaction.bind(repo);
+    const write = vi.spyOn(repo, 'transaction');
+    if (phase !== 'journal') write.mockImplementationOnce(transaction);
+    write.mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'The shared folder cannot be written to' }));
+    try {
+      expect(await session.confirm(shown.receipt, { kind: 'approve' })).toMatchObject({ ok: false });
+    } finally {
+      write.mockRestore();
+    }
+    expect(store.get().questions[questionId]).toBeDefined();
+    const notice = store.get().ui.toasts.find(({ text }) => text === 'Couldn’t save ·');
+    expect(notice).toMatchObject({ action: { label: 'Retry', intentId: expect.any(String) } });
+    if (phase !== 'journal') {
+      const opId = Object.values(store.get().ops).find(({ command }) => command === 'DeleteQuestion')?.id;
+      expect(await session.dispatch({ name: 'Retry', input: { opId } })).toMatchObject({
+        ok: false, error: { message: 'This action needs a new confirmation' },
+      });
+    }
+    if (phase === 'changed records') {
+      resultValue(await session.dispatch({
+        name: 'EditQuestionField', input: { dealId, questionId, field: 'text', value: 'A revised question' },
+        base: 'Confirm the deadline',
+      }));
+    }
+    const retried = await session.dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
+    expect(retried.ok).toBe(phase !== 'changed records');
+    const expectedText = phase === 'changed records' ? 'A revised question' : undefined;
+    expect(store.get().questions[questionId]?.text).toBe(expectedText);
+  });
+}
+
+test('a changed issues list asks for review again when the window approval is stale', async () => {
+  await usingWindow(async ({ store }, session) => {
+    const dealId = await deal(store);
+    const doc = 'approval-list';
+    resultValue(await store.dispatch(ImportIssuesList, {
+      dealId, doc, list: 'Issues.pdf',
+      points: [{ n: '1', title: 'Deadline', text: 'Check the deadline', workstream: 'Legal' }],
+    }));
+    const finding = Object.values(store.get().findings)[0];
+    const shown = await preview(session, { name: 'RemoveIssuesList', input: { dealId, doc } });
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the deadline' }));
+    expect(await session.confirm(shown.receipt, { kind: 'approve' })).toMatchObject({
+      ok: false, error: { message: 'This issues list changed. Review it again before removing it.' },
+    });
+    expect(store.get().findings[finding.id]).toEqual(finding);
+  });
+});
