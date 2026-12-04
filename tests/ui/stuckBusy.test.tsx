@@ -180,6 +180,7 @@ describe('Close settled questions', () => {
     plan.settledPreview = () => ({ close, out: [], pickedIds: questions.map((q) => q.id) });
     const calls = { count: 0 };
     plan.submitWindowCloseSettled = reject(calls, 'submitWindowCloseSettled');
+    store.ui({ dialog: { kind: 'closeSettled', dealId } });
     const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
     await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
     await click(button(host, '#cs-go'));

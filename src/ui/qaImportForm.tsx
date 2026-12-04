@@ -54,11 +54,13 @@ export function QaImportForm({ qa, send, restart, setRestart }: {
       )}
       {mode === 'merge' && !!plan.preview?.changes.length && <ChangesRow changes={plan.preview.changes} />}
       {mode === 'merge' && !!plan.preview?.suggestions.length && (
-        <SuggestionsRow accept={accept} suggestions={plan.preview.suggestions} label="Could Match" id="im-suggest"
+        <SuggestionsRow disabled={importing} accept={accept} suggestions={plan.preview.suggestions}
+          label="Could Match" id="im-suggest"
           heads={['Row', 'In the file', 'Could be']} button="Accept" />
       )}
       {mode === 'append' && !!plan.preview?.duplicates.length && (
-        <SuggestionsRow accept={accept} suggestions={plan.preview.duplicates} label="Already There" id="im-duplicates"
+        <SuggestionsRow disabled={importing} accept={accept} suggestions={plan.preview.duplicates}
+          label="Already There" id="im-duplicates"
           heads={['Row', 'In the file', 'Same as']} button="Add Anyway" />
       )}
       {restart
@@ -245,13 +247,14 @@ function AnsweredRow({ answered, importing, onPick }: {
  * as a question (nothing is applied until the person accepts it; a row left alone is added as a new question). In an
  * append, rows that repeat a question are left out until the person adds them (#1676).
  */
-function SuggestionsRow({ accept, suggestions, label, id, heads, button }: {
+function SuggestionsRow({ accept, suggestions, label, id, heads, button, disabled }: {
   accept: (suggestion: Suggestion) => void;
   suggestions: Suggestion[];
   label: string;
   id: string;
   heads: [string, string, string];
   button: string;
+  disabled: boolean;
 }) {
   return (
     <div class="srow top"><div class="k">{label}</div><div class="imprev imsug" id={id}><table>
@@ -261,7 +264,8 @@ function SuggestionsRow({ accept, suggestions, label, id, heads, button }: {
           <td>{s.line}</td>
           <td title={s.text}>{s.text}</td>
           <td title={s.questionText}>Q{s.n}: {s.questionText}</td>
-          <td><button class="btn sm" type="button" data-accept={s.line} onClick={() => accept(s)}>{button}</button></td>
+          <td><button class="btn sm" type="button" data-accept={s.line} disabled={disabled}
+            onClick={() => accept(s)}>{button}</button></td>
         </tr>)}
       </tbody>
     </table></div></div>

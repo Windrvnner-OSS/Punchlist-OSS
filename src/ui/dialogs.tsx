@@ -187,15 +187,17 @@ export function NewDealDialog() {
       <div class="shead"><h2 id="nd-title">{heading.title}</h2><button
         type="button" class="x" id="nd-x" aria-label="Close" title="Close (Esc)" onClick={dismiss}><Icon name="close"
         size={15} /></button></div>
-      {!existing && <NewDealFields nd={nd} set={set} />}
-      {/* Folders: the deal's folders, those waiting under To Add, then the drop area */}
-      {existing
-        ? <FoldersBody deal={existing} locked={locked} ask={askRemove} waiting={nd.folders}
-          onDrop={onDrop} pastePath={pastePath} paste={paste} />
-        : <NewDealFolderBox folders={nd.folders} onDrop={onDrop} browse={browse}
-          pastePath={pastePath} paste={paste} dispatch={dispatch} />}
-      <input ref={fileRef} type="file" id="nd-file" hidden {...folderInput}
-        onChange={onFiles} />
+      <fieldset disabled={nd.busy} inert={nd.busy} style={{ display: 'contents' }}>
+        {!existing && <NewDealFields nd={nd} set={set} />}
+        {/* Folders: the deal's folders, those waiting under To Add, then the drop area */}
+        {existing
+          ? <FoldersBody deal={existing} locked={locked} ask={askRemove} waiting={nd.folders}
+            onDrop={onDrop} pastePath={pastePath} paste={paste} />
+          : <NewDealFolderBox folders={nd.folders} onDrop={onDrop} browse={browse}
+            pastePath={pastePath} paste={paste} dispatch={dispatch} />}
+        <input ref={fileRef} type="file" id="nd-file" hidden {...folderInput}
+          onChange={onFiles} />
+      </fieldset>
       {/* what went wrong is said beside the buttons, which stay in view however long the list is */}
       {existing
         ? <FoldersActs error={nd.error} waiting={nd.folders.length > 0} busy={busy} browse={browse} add={create} />

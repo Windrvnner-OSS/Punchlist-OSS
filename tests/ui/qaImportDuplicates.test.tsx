@@ -10,7 +10,7 @@ import { keepImport, importKey, keptImportsReady } from '../../src/app/keptImpor
 import { readImportBytes } from '../../src/app/transfer';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions } from '../../src/app/state';
-import { recoveryApp, recoveryDeal } from '../app/recoveryKit';
+import { holdRecoveryWrite, recoveryApp, recoveryDeal } from '../app/recoveryKit';
 
 const EXISTING = 2000;
 const REPEATED = 50;
@@ -83,6 +83,19 @@ describe('an Append as New import of a file whose first rows are questions the d
     expect(get('#im-line').textContent).toContain(`${NEW + 1} new`);
     await clickAndWaitForImportIdle(screen, '#im-go');
     expect(dealQuestions(app.store.get(), dealId)).toHaveLength(EXISTING + NEW + 1);
+  });
+
+  it('locks the displayed duplicate choices while the import writes', async () => {
+    const { app, dealId, get } = await dialog();
+    const write = holdRecoveryWrite(app, (tx) => tx.writes.some(({ kind }) => kind === 'question'));
+    await act(() => get<HTMLButtonElement>('#im-go').click());
+    await write.entered;
+    try {
+      expect(get<HTMLButtonElement>('#im-duplicates [data-accept]').disabled).toBe(true);
+    } finally {
+      await act(() => write.release());
+    }
+    await vi.waitFor(() => expect(dealQuestions(app.store.get(), dealId)).toHaveLength(EXISTING + NEW));
   });
 
   it('shows no such list in a merge, which matches those rows to their questions', async () => {

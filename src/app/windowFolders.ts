@@ -96,7 +96,7 @@ async function runFolderRequest(
       return backFromTwin(store, session, request.input.receipt);
   }
   const form = openForm(store, 'draft' in request.input ? request.input.draft : undefined);
-  if (!form) return closed();
+  if (!form || form.busy) return closed();
   const existing = form.forDeal ? store.get().deals[form.forDeal] : undefined;
   if (form.forDeal && !existing) return closed();
   switch (request.name) {
@@ -128,7 +128,10 @@ type TakeRequest = Extract<WindowFolderRequest, {
 
 async function takeFolders(store: Store, request: TakeRequest, live: Session['live']) {
   const { draft } = request.input;
-  const active = () => live() && !!openForm(store, draft);
+  const active = () => {
+    const form = openForm(store, draft);
+    return live() && !!form && !form.busy;
+  };
   const read = (path: string) => scanFolder(store, draft, path, live);
   switch (request.name) {
     case 'PickDealFolders': {
