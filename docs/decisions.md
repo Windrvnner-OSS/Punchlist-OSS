@@ -106,7 +106,14 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
+- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with
+  the same number, exact text and matching sender (Submitted by, under the name rule below), else the one with the
+  exact text and matching sender; a row or question naming no sender matches any sender, the same sender first; a row
+  that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a
+  question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080).
+  This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with
+  the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches
+  a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
 - When an "Append as New" import contains a row that is a real duplicate of an existing question (the same question text and submitter, with no fuzzy matching), the row is raised to the person instead of being added silently: it is left out and listed with the question it repeats, and added only when the person chooses **Add Anyway** (#1676). The preview and `ApplyQaImport` list those rows too; a caller adds one by passing an `accepted` entry for its line and text.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
@@ -472,7 +479,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
-- A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).
+- Party names (Submitted by, Responded by) and workstreams match ignoring capitals and accents (#262).
+  Inner spaces count. Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.
