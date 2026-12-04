@@ -4,7 +4,7 @@ name: Pull request body attribution
 # attribution. It never edits the pull request, so it cannot replace a person's text. The base commit's script runs,
 # never the pull request's, and the token can only read.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
