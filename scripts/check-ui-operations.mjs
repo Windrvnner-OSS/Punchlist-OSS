@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { committedJson, decisionEntries } from './allowance.mjs';
+import { allowedPaths, checkHistory, key } from './ui-operation-allowance.mjs';
 import { displaySymbols, scanOperationSymbols } from './ui-operation-symbols.mjs';
 
 const baselineFile = 'scripts/ui-operations-baseline.json';
@@ -12,16 +13,6 @@ const groups = [
 ];
 
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const key = ({ file, source, column, chain, occurrence }) =>
-  JSON.stringify([file, source, column, chain, occurrence]);
-
-function allowedPaths({ files, symbols }) {
-  return Object.entries(files).flatMap(([file, paths]) => paths.flatMap(({ source, column, chains }) =>
-    chains.map(([occurrence, ...ids]) => ({
-      file, source, column, occurrence, chain: ids.map((id) => symbols[id]).join(' -> '),
-    }))));
-}
-
 function checkGroups(baseline) {
   const names = baseline.map(({ group }) => group);
   if (new Set(names).size !== names.length || names.some((name) => !groups.includes(name))) {
@@ -29,16 +20,6 @@ function checkGroups(baseline) {
   }
   const paths = baseline.flatMap(allowedPaths);
   if (new Set(paths.map(key)).size !== paths.length) throw new Error('Duplicate temporary operation path');
-}
-
-function checkHistory(baseline) {
-  const prior = committedJson(baselineFile);
-  if (!prior) return [];
-  const groupKey = (group, entry) => JSON.stringify([group, key(entry)]);
-  const allowed = new Set(prior.flatMap((group) => allowedPaths(group).map((entry) => groupKey(group.group, entry))));
-  return baseline.flatMap((group) => allowedPaths(group)
-    .filter((entry) => !allowed.has(groupKey(group.group, entry)))
-    .map((entry) => `Temporary operation is above main's allowance: ${entry.file} ${entry.chain}`));
 }
 
 function checkDecisions() {
@@ -79,7 +60,8 @@ if (process.argv.includes('--list')) {
 } else {
   const baseline = readJson(baselineFile);
   checkGroups(baseline);
-  const problems = [...checkDecisions(), ...checkHistory(baseline), ...compare(hits, baseline)];
+  const history = checkHistory(baseline, committedJson(baselineFile));
+  const problems = [...checkDecisions(), ...history, ...compare(hits, baseline)];
   if (problems.length) {
     console.error(problems.join('\n'));
     process.exitCode = 1;

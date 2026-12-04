@@ -83,8 +83,8 @@ The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols 
 composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
 `scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
 The check follows approved display methods and class constructors to detect operations reached through them.
-Temporary notice paths identify each callback registration, so removing one migration's callback leaves the others in
-their own groups.
+Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
+including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
 It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
