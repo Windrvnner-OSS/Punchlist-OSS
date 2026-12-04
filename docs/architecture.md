@@ -235,7 +235,8 @@ for one peer and folder runtime. A valid answer consumes its receipt. Detach or 
 open receipts. The Store reserves the affected targets at execution and checks the approved records and write set
 in its queue. Repository preconditions check read and write revisions at commit.
 `PreviewQaImport` pages the outcomes, field changes, or suggestions. Hosted path previews put the prepared input
-on its outcome row. `ApplyQaImport` returns counts and the first
+on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
+`readPath`) and returns counts and the first
 page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
 peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to

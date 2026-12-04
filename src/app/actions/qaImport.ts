@@ -27,9 +27,13 @@ const previewList = z.enum(['rows', 'changes', 'suggestions']).optional()
 const previewPaging = { list: previewList, page: pageField };
 const PathInput = ImportInput.omit({ rows: true }).extend({ ...QaPath, ...previewPaging }).strict();
 const PreviewInput = z.union([PathInput, ImportInput.extend(previewPaging).strict()]);
-const ApplyInput = ImportInput.extend({ path: ImportPath.optional() });
+const ApplyRows = ImportInput.extend({ path: ImportPath.optional() });
+/** A dropped file: the app reads its rows itself, as the preview does, so a caller never re-sends them. */
+const ApplyPath = ImportInput.omit({ rows: true }).extend(QaPath).strict();
+const ApplyInput = z.union([ApplyRows, ApplyPath]);
 
-type Input = z.infer<typeof ApplyInput>;
+type Input = z.infer<typeof ApplyRows>;
+type ApplyRequest = z.infer<typeof ApplyInput>;
 type PathRead = Extract<Awaited<ReturnType<typeof readQaPath>>, { ok: true }>['value'];
 type QaPreview = ImportPreview & Partial<PathRead>;
 
@@ -40,6 +44,17 @@ async function importable(store: Store, input: Input) {
   const taken = input.path === undefined ? null : qaPathRefusal(store, input.dealId, input.path);
   if (taken) return fail(rejected(taken));
   return input.rows.length ? loaded : fail(rejected(NOTHING_TO_IMPORT));
+}
+
+/** The rows an apply imports: the ones sent, or the ones read from the dropped file. */
+async function withRows(store: Store, input: ApplyRequest): Promise<Result<Input>> {
+  if ('rows' in input) return ok(input);
+  const loaded = await loadedDeal(store, input.dealId);
+  if (!loaded.ok) return loaded;
+  const read = await readQaPath(store, input.dealId, input);
+  if (!read.ok) return read;
+  const { dealId, answerResponded, accepted, path } = input;
+  return ok({ dealId, answerResponded, accepted, path, rows: read.value.preparedRows });
 }
 
 /** What the import would do to the deal, from its records after they are loaded. */
@@ -94,7 +109,10 @@ export const ApplyQaImport = defineAction({
   // #1773: CLI and MCP requests use the hosted approval before dispatching the command.
   confirms: true,
   input: ApplyInput,
-  async run(store, input) {
+  async run(store, request) {
+    const given = await withRows(store, request);
+    if (!given.ok) return given;
+    const input = given.value;
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
     const done = await store.dispatch(ImportQuestions, commandInput(input));
@@ -142,7 +160,10 @@ function observeImport(
   });
 }
 
-export async function prepareHostedQaImport(store: Store, input: Input, submissionId?: string) {
+export async function prepareHostedQaImport(store: Store, request: ApplyRequest, submissionId?: string) {
+  const given = await withRows(store, request);
+  if (!given.ok) return given;
+  const input = given.value;
   const ready = await importable(store, input);
   if (!ready.ok) return ready;
   const { dealId } = input;
