@@ -4,6 +4,7 @@
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
+import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
 import type { Result } from '../domain/result';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
 import type { SheetReadOptions } from '../domain/sheets';
@@ -368,6 +369,8 @@ export interface DocumentService {
    * no first pass of its own (the check reads the new documents).
    */
   freshen?(dealId: string, opts?: { quietUntil?: number }): Promise<Result<'same' | 'running' | 'unknown'>>;
+  /** Display data from the indexed revision of a spreadsheet, optionally limited to a requested rectangle. */
+  readSheet(dealId: string, ref: DocumentRef, options: SheetPreviewOptions): Promise<Result<SheetReadResult>>;
   /**
    * One page of one document, for reading mode. The document is addressed by id. It may no longer be in the store: the backend fetches it from the data
    * room again, by its recorded location or else by content hash. `notFound` means no such file exists.

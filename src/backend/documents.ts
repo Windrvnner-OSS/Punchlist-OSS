@@ -33,6 +33,7 @@ import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
+import { readLocatedSheet } from './sheetRead';
 import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
@@ -1270,6 +1271,14 @@ export function nodeDocuments(o: DocumentsOptions) {
       const quiet = typeof opts?.quietUntil === 'number' ? opts.quietUntil : undefined;
       const was = looking.get(dealId); if (was) return was;
       const p = lookAgain(dealId, quiet).finally(() => looking.delete(dealId)); looking.set(dealId, p); return p;
+    }),
+    readSheet: safe(async (dealId, ref, options) => {
+      const record = records(dealId).get(ref.docId);
+      const file = record ? await locate(dealId, record) : null;
+      if (!record || !file) {
+        return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
+      }
+      return readLocatedSheet(file, record, options, hashBytes, o.convert);
     }),
     page: safe(async (dealId, ref: DocumentRef, loc): Promise<Result<PageView>> => {
       const d = records(dealId).get(ref.docId);

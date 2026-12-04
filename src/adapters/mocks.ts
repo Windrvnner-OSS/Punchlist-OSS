@@ -8,7 +8,7 @@ import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
-import { failedWith, ok, fail, resultValue, settled, signedOut, type Result } from '../domain/result';
+import { failedWith, ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
@@ -176,6 +176,7 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       keep(dealId, done ? null : cur.folders);
       return { folders: cur.folders, log: cur.log, done };
     }),
+    readSheet: async () => unavailable('Spreadsheet source reads are unavailable in the mock service.'),
     page: async (dealId, ref, loc) => {
       const doc = ref.doc; const id = ref.docId;
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
