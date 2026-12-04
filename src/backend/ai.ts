@@ -88,7 +88,9 @@ import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type Repor
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
+import { changeLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
+import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
 import {
@@ -125,7 +127,7 @@ import {
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
-  spreadsheetLayoutPrompt, suggestPrompt, trackedChangesPrompt, withoutMarks, type Redo, type RiskDefinitions,
+  spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
 } from './fencedPrompts';
 
 /** One thing the first pass checks. `id` is the checklist's own and must stay the same from run to run. */
@@ -166,8 +168,9 @@ export interface AiDocs {
    * Without it no quote is confirmed.
    */
   pageText?(dealId: string, docId: string, loc: string): Promise<string | null>;
-  /** a Word file's tracked changes, read from the file; without it the model is told only how many there are */
+  /** A Word file's tracked changes and comments, read from the file. */
   changes?(dealId: string, docId: string): Promise<Result<ChangeList>>;
+  notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 /** What one kind of call cost in a run: how many calls, how many documents they were given, and the characters sent and received (the documents' own text is not counted: the model service reads those itself). */
 export interface UsageLine { kind: string; model: string; calls: number; docs: number; sent: number; received: number }
@@ -1527,20 +1530,6 @@ export function nodeAi(o: AiOptions) {
     return withClean(dealId, recordsFor(dealId, [...must, ...found], room));
   }
   /**
-   * A Word file's tracked changes as prompt lines: each changed passage as it was and as it reads now, with who changed
-   * what and when. Every passage is listed, or after refusals as too long the first of them that `share` leaves, and
-   * the rest are counted (#1381). The passages listed are added to `share.listed`.
-   */
-  async function changesOf(dealId: string, id: string, docId: string, share: ChangeShare): Promise<string[]> {
-    if (!o.docs.changes) return [];
-    const r = await settled(() => o.docs.changes!(dealId, docId));
-    if (!r.ok || !r.value.passages.length) return [];
-    const passages = r.value.passages;
-    const listed = Math.floor(passages.length / 2 ** share.halvings);
-    share.listed += listed;
-    return [trackedChangesPrompt(id, passages, listed, r.value.complete)];
-  }
-  /**
    * What the model is told of a blackline: the clean draft is the truth for the deal's terms,
    * and a change it reports from the blackline is its reading of the markup, cited to the blackline's page. With
    * pipeline A the markup's strike-through and colors may not reach it, so deleted words can read as kept ones.
@@ -1595,7 +1584,14 @@ export function nodeAi(o: AiOptions) {
         if (rec.tracked) {
           lines.push(`  ${idOf(s)} has ${rec.tracked} tracked changes. Its pages show them as markup, `
             + 'so its wording is proposed, not agreed.');
-          lines.push(...await changesOf(dealId, idOf(s), rec.docId, share));
+        }
+        if (rec.tracked || rec.comments) {
+          const read = o.docs.changes && (() => o.docs.changes!(dealId, rec.docId));
+          lines.push(...await changeLines(idOf(s), rec.comments ?? 0, share, read));
+        }
+        if (rec.notes) {
+          const read = o.docs.notes && (() => o.docs.notes!(dealId, rec.docId));
+          lines.push(...await notesLines(idOf(s), rec.notes, share, read));
         }
         const k = kindsOf(dealId);
         const against = k.against.get(rec.docId) ?? 'own';
