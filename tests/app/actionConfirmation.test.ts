@@ -24,7 +24,7 @@ const shared = [
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
-  'RankDocuments',
+  'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet',
 ];

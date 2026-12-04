@@ -11,14 +11,11 @@ import type { StoreLifetime } from './storeLifetime';
 /** Start-up retries at the pace of the offline check. */
 export const BOOT_RETRY_MS = 10_000;
 
-type BootRecords = Pick<State, 'deals' | 'questions' | 'findings' | 'tombstones' |
-  'items' | 'firmList' | 'members' | 'conflicts'>;
-
 interface BootHost {
   services: Services;
   get(): State;
   set(state: State): void;
-  take(kind: 'deal' | 'firmList' | 'member', loaded: Loaded, into: BootRecords): void;
+  take(kind: 'deal' | 'firmList' | 'member', loaded: Loaded, into: State): void;
   readPrefs(): State['prefs'];
   readNotThese(): State['ui']['notThese'];
   watchLocal(): void;
@@ -127,9 +124,9 @@ export class StoreBoot {
     if (!deals.ok) return this.stopBoot(deals.error);
     if (!members.ok) return this.stopBoot(members.error);
     if (!lists.ok) return this.stopBoot(lists.error);
-    const { questions, findings, tombstones, items, conflicts } = this.state;
     const into = {
-      questions, findings, tombstones, items, conflicts: { ...conflicts },
+      ...this.state,
+      conflicts: { ...this.state.conflicts },
       deals: {} as Record<string, Deal>,
       firmList: {} as Record<string, ListRecord>,
       members: {} as Record<string, Member>,

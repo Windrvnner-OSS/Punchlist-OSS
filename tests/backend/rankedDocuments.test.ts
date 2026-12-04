@@ -29,7 +29,7 @@ it('ranks indexed page matches and expands short names on the first read', async
   expect(wanted).not.toHaveBeenCalled();
 });
 
-it('orders positive hits by score and path with the existing draft and blackline rules', async () => {
+it('orders positive hits by score and path, keeping a family together, with the blackline rules', async () => {
   const { ai, add } = rankingKit();
   add(doc('tie-z', 'Zulu.pdf'), ['covenant']);
   add(doc('tie-a', 'Alfa.pdf'), ['covenant']);
@@ -42,7 +42,7 @@ it('orders positive hits by score and path with the existing draft and blackline
   add(doc('secondary-b', 'Covenant lease blackline.pdf'), ['covenant']);
   add(doc('secondary-a', 'Covenant guarantee blackline.pdf'), ['covenant']);
 
-  const expected = ['secondary-a', 'secondary-b', 'strong', 'tie-a', 'april', 'march', 'tie-z', 'secondary-c'];
+  const expected = ['secondary-a', 'secondary-b', 'strong', 'tie-a', 'march', 'april', 'tie-z', 'secondary-c'];
   const rows = resultValue(await ai.rankDocuments!(DEAL, 'covenant'));
   expect(rows.map(({ docId, rank }) => [docId, rank])).toEqual(expected.map((id, index) => [id, index + 1]));
 });

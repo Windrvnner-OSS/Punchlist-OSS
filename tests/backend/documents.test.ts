@@ -338,10 +338,13 @@ describe('documents on real folders', () => {
     expect(p.log).toEqual(['Indexed 5 files']); expect(a.done).toEqual(['d1']);
     const recs = a.docs.records('d1'); const by = (n: string) => a.docs.records('d1').find((r) => r.name === n)!;
     expect(recs.map((r) => r.name).sort()).toEqual(['Credit Agreement.pdf', 'Energy Yield Report.pdf', 'Model v12.xlsx', 'Notes.docx', 'Shareholders Agreement.pdf']);
+    const { birthtimeMs, mtimeMs } = fs.statSync(path.join(vdr, '01 Legal/Credit Agreement.pdf'));
     expect(by('Credit Agreement.pdf')).toEqual({
       docId: idOf(FA), hash: hashBytes(FA), name: 'Credit Agreement.pdf', folder: vdr,
       rel: '01 Legal/Credit Agreement.pdf', size: FA.length, pages: 3,
-      words: ['agreement', 'credit', '1', '2', '3'], seen: expect.any(String),
+      words: ['agreement', 'credit', '1', '2', '3'],
+      times: { office: { ...(birthtimeMs ? { created: birthtimeMs } : {}), modified: mtimeMs } },
+      properties: expect.objectContaining({ PDFFormatVersion: '1.4' }),
     });
     expect([by('Energy Yield Report.pdf').pages, by('Notes.docx').pages, by('Model v12.xlsx').pages]).toEqual([2, undefined, undefined]);   // a spreadsheet has cells, not pages; a Word file has none until it is first converted
     expect(by('Notes.docx').words).toEqual(['note', 'three', 'two']);
@@ -1188,11 +1191,23 @@ fs.appendFileSync(${JSON.stringify(seen)}, src + '\\t' + fs.readFileSync(src).le
     expect(libreOfficeConverter().id).toBe('libreoffice');
   });
 
-  it("says a document's drafts, newest first, each with the date and folder it was read from", async () => {
+  it("says every draft's date and folder without choosing a current draft", async () => {
     const root = tmp(); const vdr = path.join(root, 'vdr'); const old = pdf('old draft'), mid = pdf('middle draft'), now = pdf('newest draft');
     put(vdr, 'Drafts/2026-03-01/SPA.pdf', old); put(vdr, 'Drafts/03-20-2026/SPA.pdf', mid); put(vdr, 'Drafts/2026-04-15/SPA.pdf', now); put(vdr, 'Other.pdf', FA);
     const a = pc(root, 'office'); await indexAll(a, vdr);
-    expect(val(await a.docs.drafts('d1', idOf(old)))).toEqual([{ doc: 'SPA.pdf', docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15' }, { doc: 'SPA.pdf', docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026' }, { doc: 'SPA.pdf', docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01' }]);
+    const drafts = val(await a.docs.drafts('d1', idOf(old)));
+    expect(drafts).toHaveLength(3);
+    expect(drafts).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        docId: idOf(old), date: '2026-03-01', folder: 'vdr/Drafts/2026-03-01', current: false,
+      }),
+      expect.objectContaining({
+        docId: idOf(mid), date: '2026-03-20', folder: 'vdr/Drafts/03-20-2026', current: false,
+      }),
+      expect.objectContaining({
+        docId: idOf(now), date: '2026-04-15', folder: 'vdr/Drafts/2026-04-15', current: false,
+      }),
+    ]));
     expect(val(await a.docs.drafts('d1', idOf(FA)))).toEqual([]);
   });
   it('opens monthly reporting periods without a draft family in reading mode (#432)', async () => {

@@ -45,7 +45,7 @@ it('finds with the deal\'s own ranking, each hit with its deal', () => {
   expect(found).toEqual([{ dealId: 'd1', rec: records[0] }]);
 });
 
-it('only groups drafts from the same attachment directory and shows the newest displayed path', () => {
+it('only groups drafts from the same attachment directory and preserves the displayed paths', () => {
   const drafts = [
     { ...rec(1, 'd1/office/file1.docx'), folder: ATTACHED, name: 'SPA v1.docx' },
     { ...rec(2, 'd1/office/file2.docx'), folder: ATTACHED, name: 'SPA v2.docx' },
@@ -55,6 +55,7 @@ it('only groups drafts from the same attachment directory and shows the newest d
     dealId: 'd1', records: drafts, shut: new Map(), clean: new Map(), rank: () => [],
     where: (record) => shownPath(record, 'Attachments'),
   });
-  expect(tree.docs[0].family).toMatchObject({ drafts: 2, newestPath: 'Attachments/SPA v2.docx' });
+  expect(tree.docs[0].family).toMatchObject({ drafts: 2, chosen: false });
+  expect(tree.docs[1].path).toBe('Attachments/SPA v2.docx');
   expect(tree.docs[2].family).toBeUndefined();
 });

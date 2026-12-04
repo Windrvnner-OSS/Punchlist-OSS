@@ -24,7 +24,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
     'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
     'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-    'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
+    'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
   ]),
   ...policyEntries({ disposition: 'private' }, ['RestoreList', 'UndoChecklistImport']),
 
@@ -78,7 +78,10 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
-    'ListDocuments', 'GetDocument', 'RankDocuments',
+    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
+  ]),
+  ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
+    'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
   ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals']),
 ];

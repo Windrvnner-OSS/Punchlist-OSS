@@ -57,7 +57,10 @@ import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import { addToTally } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
+import type { LinkRead } from './familyLinks';
+import { familyBlock, visibleFamily } from './familyClues';
 import type { DocRecord, Review } from './documents';
+import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { createHash } from 'node:crypto';
@@ -82,7 +85,7 @@ import { SENTENCE_CITATIONS } from './agentPrompts';
 import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
-import { families, type Draft } from './families';
+import { families, type Family } from './families';
 import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { shortNamesIn } from './shortNames';
@@ -123,7 +126,7 @@ import {
 import { retrier, type RetryOptions } from './retry';
 import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
-  addressesPrompt, answerHistory, checkPrompt, documentImpactPrompt, fencedArrivals, findingAbout,
+  addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
   jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
@@ -145,6 +148,7 @@ export interface Checklist { broad: ChecklistItem[]; product: ChecklistItem[]; s
 
 /** what the runners need of the document service */
 export interface AiDocs {
+  goneRecords?(dealId: string): DocRecord[];
   records(dealId: string): DocRecord[];
   /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
   attachedRoom(dealId: string): string;
@@ -182,6 +186,7 @@ export interface AiOptions {
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
     Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
+  linksNow?: (dealId: string) => LinkRead[] | null;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** tell the window about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
@@ -603,7 +608,9 @@ function inWorkers(most: number, parts: number, work: () => Promise<void>) {
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
   + '"keywords": the terms someone would search for to find it. Include the other '
   + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
-  + 'these words.';
+  + 'these words.\n'
+  + '"version" and "date": the version and date written inside the document, each as an object with numeric '
+  + '"page" and exact "quote", or null if absent. Use the document itself and leave the words as written.';
 
 /** the longest text the model is asked to write, as a person reads it */
 const modelTextCells = () => MODEL_TEXT_MAX.toLocaleString('en-US');
@@ -1174,11 +1181,14 @@ export function nodeAi(o: AiOptions) {
 
   // ── what a document is: asked only of documents that are read ───────────────────────────────────────────────────────
   // 'licence' is the UK spelling on purpose: other parties name documents that way, and search must find them
+  type DescriptionReply = { summary?: unknown; keywords?: unknown; version?: unknown; date?: unknown };
+
   /** a description as a reply gave it, or null when it has no summary */
-  function reviewOf(reply: { summary?: unknown; keywords?: unknown } | null | undefined): Review | null {
+  function reviewOf(reply: DescriptionReply | null | undefined): Review | null {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
-    return { summary: reply.summary, keywords: strings(keywords) };
+    const stated = statedOf(reply);
+    return { summary: reply.summary, keywords: strings(keywords), ...(stated ? { stated } : {}) };
   }
   /**
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
@@ -1186,9 +1196,9 @@ export function nodeAi(o: AiOptions) {
    */
   async function review(doc: DocRecord, fileId: string): Promise<Review | null> {
     const prompt = `Describe the document ${doc.name}.\n${describeFields()}\n`
-      + 'Reply as JSON: {"summary": "…", "keywords": ["…"]}';
+      + `Reply as JSON: {${DESCRIPTION_SHAPE}}`;
     const input = { kind: 'describe', model: (await models()).fast, system: JSON_ONLY, files: [fileId], prompt };
-    return reviewOf(await askJson<{ summary?: unknown; keywords?: unknown }>(input, ['summary', 'keywords']));
+    return reviewOf(await askJson<DescriptionReply>(input, ['summary', 'keywords']));
   }
   const asked = new Set<string>();                                               // documents queued or being described now
   const failed = new Map<string, { tries: number; at: string }>();               // failures seen by this run of the app, for when there is nowhere shared to count them
@@ -1281,10 +1291,22 @@ export function nodeAi(o: AiOptions) {
     if (!all.length) return;
     let shut = new Map<string, string>();
     try { shut = o.docs.shut?.(dealId, all.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    const { docs, earlier } = reportCandidates(all, { where: roomPath, shut, blacklines: cleanOf(dealId) });
+    const { docs, earlier, familyOf } = reportCandidates(
+      all, { where: roomPath, shut, blacklines: cleanOf(dealId) }, linkReads(dealId) ?? [],
+    );
+    const records = new Map(all.map((record) => [record.docId, record]));
     const m = await models();
     await sweepReports({
-      dealId, docs, earlier, where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
+      dealId, docs, earlier,
+      family: (id) => {
+        const family = familyOf.get(id);
+        return family ? {
+          text: familyBlock(family, records, (docId) => docId, o.docs.attachedRoom(dealId)),
+          selected: family.chosen ? family.selectedDocId : null,
+          handles: family.drafts.map((draft) => draft.docId),
+        } : undefined;
+      },
+      where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
       workstreams: WORKSTREAMS, workstreamOf,
       lines: async () => (await lines(dealId)).flatMap((l) => (l.report ? [l.report] : [])),
       say: async (report) => { await say(dealId, { report }); },
@@ -1336,22 +1358,11 @@ export function nodeAi(o: AiOptions) {
     for (const [id, n] of told) by.set(id, (by.get(id) ?? 0) + (n * 4) / 10);
     return by;
   };
-  /**
-   * Drafts of one document (families.ts): the newest is read first, and the earlier drafts come straight after it, newest
-   * first, never hidden. An earlier draft whose newest is not in the list keeps its own place.
-   */
-  function draftsInOrder(all: DocRecord[], order: DocRecord[]): DocRecord[] {
-    const fams = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })));
-    if (!fams.length) return order;
-    const byId = new Map(order.map((r) => [r.docId, r]));
-    const after = new Map<string, DocRecord[]>();
-    const moved = new Set<string>();
-    for (const f of fams) {
-      const [newest, ...rest] = f.drafts;
-      if (!byId.has(newest.docId)) continue;
-      const kept = rest.map((d) => byId.get(d.docId)).filter((r): r is DocRecord => !!r); after.set(newest.docId, kept); for (const r of kept) moved.add(r.docId);
-    }
-    return order.flatMap((r) => (moved.has(r.docId) ? [] : [r, ...(after.get(r.docId) ?? [])]));
+  const linkReads = (dealId: string): LinkRead[] | null => o.linksNow ? o.linksNow(dealId) : [];
+
+  function draftsInOrder(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
+    const found = families(all.map((rec) => ({ docId: rec.docId, path: roomPath(rec) })), linkReads(dealId) ?? []);
+    return keepFamiliesTogether(found, order);
   }
   /** each blackline of a deal, by id, with its clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
   const cleanOf = (dealId: string) => kindsOf(dealId).pairs;
@@ -1365,19 +1376,24 @@ export function nodeAi(o: AiOptions) {
     pairs: Map<string, string | null | false>;
     against: Map<string, Against>;
     secondary: Set<string>;
+    candidates: Map<string, Family[]>;
   }
   let kinds = new Map<string, Kinds>();
   function kindsOf(dealId: string, recs = o.docs.records(dealId)) {
-    const key = recs.map((r) => {
-      const copies = (r.copies ?? []).map((c) => `${c.folder}/${c.rel}`).join('|');
-      return `${r.docId}|${r.folder}|${r.rel}|${r.name}|${r.seen ?? ''}|${copies}`;
-    }).join('\n');
-    const had = kinds.get(dealId); if (had?.key === key) return had;
-    const pairs = cleanDrafts(recs); const against = againstOf(recs, pairs);
-    // never a main source: a blackline not shown to be against this deal's own earlier draft
-    const secondary = new Set([...against].filter(([, a]) => a !== 'own').map(([id]) => id));
-    const k = { key, pairs, against, secondary };
-    kinds.set(dealId, k);
+    const links = linkReads(dealId);
+    const documents = recs.map((r) => {
+      const copies = (r.copies ?? []).map((c) => [c.folder, c.rel]);
+      return [r.docId, r.folder, r.rel, r.name, copies];
+    });
+    const key = JSON.stringify([documents, links?.map(({ link, inConflict }) => [link.id, link.rev, inConflict])]);
+    const had = kinds.get(dealId);
+    if (links !== null && had?.key === key) return had;
+    const candidates = new Map<string, Family[]>();
+    const pairs = cleanDrafts(recs, links ?? [], candidates);
+    const against = againstOf(recs, pairs, links ?? []);
+    const secondary = new Set([...against].filter(([, relation]) => relation !== 'own').map(([id]) => id));
+    const k = { key, pairs, against, secondary, candidates };
+    if (links !== null) kinds.set(dealId, k);
     if (kinds.size > 50) kinds = new Map([...kinds].slice(-25));
     return k;
   }
@@ -1429,7 +1445,7 @@ export function nodeAi(o: AiOptions) {
     const path = whereIn(dealId);
     const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).filter((x) => !hits || x.n > 0)
       .sort(byScoreAndPath).map((x) => x.r);
-    return draftsInOrder(all, aside(dealId, order, all));
+    return draftsInOrder(dealId, all, aside(dealId, order, all));
   }
   /**
    * Sources that are never a main one take at most `SECONDARY_AHEAD` places among this deal's own documents: the rest
@@ -1473,7 +1489,7 @@ export function nodeAi(o: AiOptions) {
   }
   /**
    * The documents in a folder a person named, in the order to read them for something, across the deals asked
-   * about, ranked by word score and then by path, with each document's earlier drafts straight after it (#286). A
+   * about, ranked by word score and then by path, with a family kept together at its strongest hit (#1802). A
    * blackline whose clean draft is unclear is left out, as everywhere else. `near` are the data room's folders a level
    * or two down, when the name matches none, so that the model can name one that is there.
    */
@@ -1495,7 +1511,7 @@ export function nodeAi(o: AiOptions) {
       const s = scores(dealId, recs, q);
       const path = whereIn(dealId);
       const scored = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).sort(byScoreAndPath);
-      const order = draftsInOrder(all, scored.map((x) => x.r));
+      const order = draftsInOrder(dealId, all, scored.map((x) => x.r));
       per.push(order.map((rec) => ({ dealId, rec })));                                         // the ranking is the order (#286)
     }
     // across deals, in turn: each deal's first, then each deal's second, and so on
@@ -1561,7 +1577,7 @@ export function nodeAi(o: AiOptions) {
    * pipeline A the markup's strike-through and colors may not reach it, so deleted words can read as kept ones.
    */
   function blacklineLine(s: Sent, attached: Sent[], cleanId: string | null | false, against: Against,
-    idOf: (x: Sent) => string, retryPath: (doc: DealDoc) => string): string {
+    idOf: (x: Sent) => string, retryPath: (doc: DealDoc) => string, hasCandidates: boolean): string {
     const id = idOf(s);
     const clean = cleanId ? attached.find((x) => x.rec.docId === cleanId) : undefined;
     const rec = cleanId && !clean ? o.docs.records(s.dealId).find((r) => r.docId === cleanId) : undefined;
@@ -1572,7 +1588,8 @@ export function nodeAi(o: AiOptions) {
         ? `its clean draft is ${retryPath({ dealId: s.dealId, rec })}, which is not given here. `
           + 'The terms are what that clean draft says'
       : cleanId === false
-        ? 'no clean draft of it was found by name. '
+        ? (hasCandidates ? 'its name fits several drafts, listed below with their clues. '
+          : 'no clean draft of it was found by name. ')
           + 'What it shows is not confirmed as the deal\'s terms: say so wherever you rely on it'
         : 'which clean draft it goes with is not clear. The terms are what a clean draft says';
     const sees = (o.blackline ?? control.blackline.pipeline) === 'A' ? ' Its strike-through and colors may not come through to you, so deleted words can read as if they were kept: be careful which wording is the new one.' : ' Struck-through words are deleted and colored words are inserted.';
@@ -1590,8 +1607,9 @@ export function nodeAi(o: AiOptions) {
   async function send(
     sent: Sent[], spansDeals: boolean, share: ChangeShare,
     retryPath: (doc: DealDoc) => string,
-  ): Promise<{ files: string[]; listing: string; got: Sent[] }> {
+  ): Promise<{ files: string[]; listing: string; got: Sent[]; listedHandles: string[] }> {
     const files: string[] = []; const lines: string[] = []; const got: Sent[] = [];
+    const listedHandles = new Set<string>();
     const idOf = (s: Sent) => docHandle(s, spansDeals);
     // the passages this request lists are counted afresh (#1381)
     share.listed = 0;
@@ -1600,10 +1618,14 @@ export function nodeAi(o: AiOptions) {
       const mine = sent.filter((s) => s.dealId === dealId); const ids = await o.keeper.ensure(await o.docs.wanted(dealId, mine.map((s) => s.rec.docId)));
       describeSoon(dealId, mine.map((s) => s.rec.docId));                          // a document that is read is worth describing: once, and not waited for
       const attached = mine.filter((s) => ids[s.rec.docId]);
+      const records = new Map(o.docs.records(dealId).map((rec) => [rec.docId, rec]));
+      const kinds = kindsOf(dealId, [...records.values()]);
+      const shownFamilies = new Set<Family>();
+      const hidden = kinds.candidates.size ? shutOf(dealId) : new Map<string, string>();
       for (const s of attached) {
         files.push(ids[s.rec.docId]);
         got.push(s);
-        const rec = o.docs.records(dealId).find((r) => r.docId === s.rec.docId) ?? s.rec;          // a Word file's pages are counted when it is first sent, just now
+        const rec = records.get(s.rec.docId) ?? s.rec;
         lines.push(`${idOf(s)}: ${path(rec)}${rec.pages ? ` (${rec.pages} pages)` : ''}`);
         // a draft's pages show its tracked changes as markup: say so, and send the changes themselves, read from the
         // file, which are fact
@@ -1612,14 +1634,26 @@ export function nodeAi(o: AiOptions) {
             + 'so its wording is proposed, not agreed.');
           lines.push(...await changesOf(dealId, idOf(s), rec.docId, share));
         }
-        const k = kindsOf(dealId);
-        const against = k.against.get(rec.docId) ?? 'own';
-        if (k.pairs.has(rec.docId)) {
-          lines.push(blacklineLine(s, attached, k.pairs.get(rec.docId) ?? null, against, idOf, retryPath));
+        const against = kinds.against.get(rec.docId) ?? 'own';
+        if (kinds.pairs.has(rec.docId)) {
+          const candidates = kinds.candidates.get(rec.docId) ?? [];
+          const visible = candidates.filter((family) => family.drafts.some(({ docId }) => !hidden.has(docId)));
+          lines.push(blacklineLine(s, attached, kinds.pairs.get(rec.docId) ?? null, against,
+            idOf, retryPath, visible.length > 0));
+          for (const family of visible) shownFamilies.add(family);
         }
       }
+      for (const family of shownFamilies) {
+        const candidates = visibleFamily(family, hidden);
+        const handle = (docId: string) => {
+          const id = docHandle({ dealId, rec: { docId } }, spansDeals);
+          if (records.has(docId)) listedHandles.add(id);
+          return id;
+        };
+        lines.push(asData(familyBlock(candidates, records, handle, o.docs.attachedRoom(dealId))));
+      }
     }
-    return { files, listing: lines.join('\n'), got };
+    return { files, listing: lines.join('\n'), got, listedHandles: [...listedHandles] };
   }
   const sendForDeals = createListedSend({ records: (dealId) => o.docs.records(dealId), where, send, docHandle });
 
@@ -1732,8 +1766,13 @@ export function nodeAi(o: AiOptions) {
     return result.ok ? result.value.map((row) => row.envelope.data as T) : null;
   };
   /** the documents of a deal in a folder this person may not open, each with that folder; none when that cannot be known */
-  function shutOf(dealId: string): Map<string, string> {
-    try { return o.docs.shut?.(dealId, o.docs.records(dealId).map((r) => r.docId)) ?? new Map(); } catch { return new Map(); }
+  function shutOf(dealId: string, gone: DocRecord[] = []): Map<string, string> {
+    try {
+      const ids = [...o.docs.records(dealId), ...gone].map(({ docId }) => docId);
+      return o.docs.shut?.(dealId, ids) ?? new Map();
+    } catch {
+      return new Map();
+    }
   }
   /** what the chat agent is made of: the main session's turns, with search (the helper below reads on the fast model) and read */
   const agentKit: AgentKit = {
@@ -1763,13 +1802,19 @@ export function nodeAi(o: AiOptions) {
       ...(o.service.remove ? { drop: (fileId: string) => o.service.remove!(fileId) } : {}),
     } : {}),
     ranking: searchRanking,
-    tree: (dealId) => treeKit({
-      dealId, records: o.docs.records(dealId), shut: shutOf(dealId), clean: cleanOf(dealId), where: whereIn(dealId),
-      rank: (not, query) => {
-        shortNamesFor(dealId);
-        return ranked(dealId, query, not, true);
-      },
-    }),
+    tree: (dealId) => {
+      const gone = o.docs.goneRecords?.(dealId) ?? [];
+      return treeKit({
+        dealId, records: o.docs.records(dealId), gone, shut: shutOf(dealId, gone),
+        clean: cleanOf(dealId), where: whereIn(dealId),
+        attachedRoom: o.docs.attachedRoom(dealId),
+        describe: (ids) => describeSoon(dealId, ids), links: linkReads(dealId) ?? [],
+        rank: (not, query) => {
+          shortNamesFor(dealId);
+          return ranked(dealId, query, not, true);
+        },
+      });
+    },
     readPage: (deals, model, ask, docs) =>
       readSearchPage({ left: o.searchCalls ?? control.limits.searchCalls }, deals, model, ask, docs),
     findings: async (d) => (await live<{ title?: string; body?: string[]; status?: string }>('finding', d))?.map((f) => ({ title: String(f.title ?? ''), body: strings(f.body), status: String(f.status ?? 'open') })) ?? null,
@@ -4304,8 +4349,8 @@ export function nodeAi(o: AiOptions) {
     return part.map((r) => now.get(r.docId) ?? r);
   }
   /**
-   * The arrivals whose description this question may ask for: undescribed and not resting, not an earlier draft or a
-   * blackline (as for reports; those are described when read), and not held by another PC. Their claims are taken.
+   * The arrivals whose description this question may ask for: readable, undescribed, and neither resting nor
+   * held by another PC. Blacklines are described when read. Each arrival's claim is taken.
    */
   async function describable(dealId: string, part: DocRecord[]): Promise<DocRecord[]> {
     if (!o.docs.describe) return [];
@@ -4314,7 +4359,9 @@ export function nodeAi(o: AiOptions) {
     if (!due.length) return [];
     let shut = new Map<string, string>();
     try { shut = o.docs.shut?.(dealId, due.map((r) => r.docId)) ?? shut; } catch { /* none known */ }
-    const candidates = reportCandidates(o.docs.records(dealId), { where: roomPath, shut, blacklines: cleanOf(dealId) });
+    const candidates = reportCandidates(
+      o.docs.records(dealId), { where: roomPath, shut, blacklines: cleanOf(dealId) }, linkReads(dealId) ?? [],
+    );
     const readable = new Set(candidates.docs.map((r) => r.docId));
     const wanted = due.filter((r) => readable.has(r.docId)).slice(0, width);
     // held before the claim is awaited, so that a read of the same document meanwhile does not describe it too
@@ -5400,6 +5447,6 @@ export function nodeAi(o: AiOptions) {
     /** every call made since the app started, by what it was for and which model took it */
     usage: (): UsageLine[] => [...total.values()].map((l) => ({ ...l })),
     /** resolves when the documents of a deal that were waiting to be described have been */
-    described,
+    described, describeSoon,
   };
 }
