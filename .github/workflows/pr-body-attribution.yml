@@ -1,14 +1,15 @@
 name: Pull request body attribution
 
+# Reads the title and description as they are now and fails, naming each line to delete, when one carries AI or chat
+# attribution. It never edits the pull request, so it cannot replace a person's text. The base commit's script runs,
+# never the pull request's, and the token can only read.
 on:
-  # The bot's PATCH emits an edited event. An edited run that sees the clean body has nothing to patch.
-  # GitHub suppresses workflow runs for edits made with the built-in token.
   pull_request_target:
     types: [opened, edited, reopened, synchronize, ready_for_review]
 
 permissions:
   contents: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   pr-body-attribution:
@@ -22,6 +23,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node scripts/clean-pr-body.mjs
+      - run: node scripts/check-pr-body.mjs
         env:
           GH_TOKEN: ${{ github.token }}
