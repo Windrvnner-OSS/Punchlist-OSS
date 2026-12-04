@@ -1,15 +1,16 @@
-import { dispatchCatalog } from './dispatchCatalog';
+import { fail, ok, rejected, type Result } from '../domain/result';
 import type { Store } from './store';
-import type { FindingExportFilter, QaExportFilter } from './transfer';
-import { fail, notFound } from '../domain/result';
+import type { FindingExportFilter, QaExportFilter, SheetExport } from './transfer';
+import { windowCatalog } from './windowCatalog';
 
-type WindowExportRequest =
+export type WindowExportRequest =
   | { name: 'ExportQuestions'; input: QaExportFilter & { dealId: string } }
   | { name: 'ExportFindings'; input: FindingExportFilter & { dealId: string } };
 
-/** #1739: File exports use the local catalog policy and the registered action schemas. */
-export async function dispatchWindowExport(store: Store, request: WindowExportRequest) {
-  // #1739: The local adapter must refuse new work once its Store is shutting down.
-  if (store.quiescing) return fail(notFound('Catalog session is no longer available'));
-  return dispatchCatalog(store, request, { kind: 'desktop' });
+/** #1739: Both registered window export actions return a SheetExport through the catalog's action envelope. */
+export async function dispatchWindowExport(store: Store, request: WindowExportRequest): Promise<Result<SheetExport>> {
+  const result = await windowCatalog(store).dispatch(request);
+  if (!result.ok) return result;
+  if (result.value.kind !== 'action') return fail(rejected('The export did not return a file result'));
+  return ok(result.value.data as SheetExport);
 }

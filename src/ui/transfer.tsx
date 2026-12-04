@@ -8,12 +8,12 @@ import { Modal, DialogHead } from './dialogs';
 import { plural } from './counts';
 import { checkedOf, chosenOf } from './fieldValue';
 import {
-  exportQuestions, exportFindings, toggledFirm, qaExportView, qaFilterFromPage, findingExportView,
+  toggledFirm, qaExportView, qaFilterFromPage, findingExportView,
   findingFilterFromPage,
-  type QaExportFilter, type FindingExportFilter, type SheetExport,
+  type QaExportFilter, type FindingExportFilter,
 } from '../app/transfer';
+import { dispatchWindowExport, type WindowExportRequest } from '../app/windowExport';
 import type { Store } from '../app/store';
-import type { Result } from '../domain/result';
 
 type QaStatus = QaExportFilter['status'];
 type FindingStatus = FindingExportFilter['status'];
@@ -35,8 +35,9 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
   const state = useAppState();
   const [filter, setFilter] = useState<QaExportFilter>(() => qaFilterFromPage(state, dealId));
   const change = (part: Partial<QaExportFilter>) => setFilter({ ...filter, ...part });
-  const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');
-  const { firms, allFirms, firmCounts, firmsTotal, total, workstreams } = qaExportView(state, dealId, filter);
+  const exporting = useExport(store, { name: 'ExportQuestions', input: { dealId, ...filter } }, 'question');
+  const { firms, allFirms, selectedFirms, selectAllFirms, firmCounts, firmsTotal, total, workstreams } =
+    qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
     change({ askedBy: toggledFirm(filter.askedBy, firm, on) });
   };
@@ -48,11 +49,12 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
       </div>
       <div class="srow top"><div class="k">Submitted By</div><div class="xlist" id="x-by">
         <label class="xall">
-          <input type="checkbox" checked={allFirms} onChange={(e) => change({ askedBy: checkedOf(e) ? firms : [] })} />
+          <input type="checkbox" checked={allFirms}
+            onChange={(e) => change({ askedBy: selectAllFirms(checkedOf(e)) })} />
           <span>All firms</span><span class="c">{firmsTotal}</span>
         </label>
         {firms.map((firm) => <label key={firm}>
-          <input type="checkbox" checked={filter.askedBy.includes(firm)}
+          <input type="checkbox" checked={selectedFirms.has(firm)}
             onChange={(e) => pickFirm(firm, checkedOf(e))} />
           <span>{firm.trim() ? firm : 'Not recorded'}</span><span class="c">{firmCounts.get(firm)}</span>
         </label>)}
@@ -72,7 +74,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
   const state = useAppState();
   const [filter, setFilter] = useState<FindingExportFilter>(() => findingFilterFromPage(state));
   const change = (part: Partial<FindingExportFilter>) => setFilter({ ...filter, ...part });
-  const exporting = useExport(store, () => exportFindings(store, dealId, filter), 'finding');
+  const exporting = useExport(store, { name: 'ExportFindings', input: { dealId, ...filter } }, 'finding');
   const { total, workstreams } = findingExportView(state, dealId, filter);
   return (
     <Modal onClose={exporting.close} label="Export findings" blur className="sdlg xdlg">
@@ -100,7 +102,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
  * save, and shows the failure in its footer (with Retry) when the file could not be built. It can't close while it
  * runs.
  */
-function useExport(store: Store, write: () => Promise<Result<SheetExport>>, word: string) {
+function useExport(store: Store, request: WindowExportRequest, word: string) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => {
@@ -110,7 +112,7 @@ function useExport(store: Store, write: () => Promise<Result<SheetExport>>, word
     if (busy) return;
     setBusy(true);
     setError('');
-    const written = await write().finally(() => setBusy(false));
+    const written = await dispatchWindowExport(store, request).finally(() => setBusy(false));
     if (!written.ok) {
       setError(`Couldn’t build the export: ${written.error.message}`);
       return;

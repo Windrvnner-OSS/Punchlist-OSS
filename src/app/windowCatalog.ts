@@ -4,6 +4,7 @@ import { importKey } from './keptImports';
 import { fail, ok } from '../domain/result';
 import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
 import type { ImportRow } from '../domain/importExport';
+import type { WindowExportRequest } from './windowExport';
 import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
@@ -11,7 +12,9 @@ type WindowRequest =
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
-  | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput };
+  | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput }
+  | { name: 'MakeDealMemo'; input: { dealId: string } }
+  | WindowExportRequest;
 
 export type WindowCatalog = {
   dispatch(request: WindowRequest): ReturnType<Session['dispatch']>;

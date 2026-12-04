@@ -211,16 +211,18 @@ The hosted catalog uses the same discovery, dispatch, and confirmation methods o
 enabled public socket (#1739). Correlated replies carry the command's Store operation ID or the action's data.
 The public socket exposes the hosted catalog only. Inherited IPC also offers the separate private bridge.
 Hosted input schemas accept a deal ID or name and omit fields supplied by confirmation or internal follow-ups.
-File selection and native exports stay on their existing desktop paths. The window and hosted peers each have a catalog
-session and share the dispatcher for Retry, Undo and Discard by operation ID. Retry reads the original journal
+The window session admits Q&A and findings exports and memo generation through the local catalog.
+These actions use the existing file pickers and save workers. The window and hosted peers each have a catalog session
+and share the dispatcher for Retry, Undo and Discard by operation ID. Retry reads the original journal
 entry and bases again before writing. Hosted Undo also checks the original operation's journal revision in the inverse
 transaction. Retry for an interrupted Q&A import restores the saved worksheet and choices. The window sends
 a separate Import request to replay its unfinished steps.
 
 Operation failure notices carry an opaque local intent ID for Reload, Retry or Retry Now. The owning Store checks retained input
 and record bases before replaying a write, including the original journal revision for hosted Undo. The window
-dismisses kept notices through the catalog session. During a folder change, the old window’s backend calls stay
-bound to the folder it opened until the replacement window loads.
+dismisses kept notices through the catalog session. A memo's Retry and Save As intents hold the pending attempt,
+and its Open intent holds the picked-file ID after a successful write. During a folder change, the old window’s
+backend calls stay bound to the folder it opened until the replacement window loads.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.

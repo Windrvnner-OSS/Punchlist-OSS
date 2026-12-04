@@ -9,6 +9,8 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { makeMemo, openMemo, runMemo, saveMemo } from '../../src/app/memo';
+import { noticeActions } from '../../src/app/undoNotice';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { ok, fail, resultValue } from '../../src/domain/result';
 import type { FileSystem, SpreadsheetCodec, AiService } from '../../src/ports';
 
@@ -74,9 +76,45 @@ async function dealWith(store: Store) {
   await store.dispatch(CreateQuestion, { dealId, text: 'Which yield?', workstream: 'Technical' }, { quiet: true });
   return dealId;
 }
+async function actOnMemoNotice(store: Store) {
+  const toast = store.get().ui.toasts.at(-1)!;
+  expect(toast.action).toEqual({ label: expect.any(String), intentId: expect.any(String) });
+  await noticeActions(store, windowCatalog(store)).run(toast);
+}
+
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
 describe('the deal memo, made from the app', () => {
+  it('opens only the written picked file through a live window notice', async () => {
+    const { store, log } = make({ pick: 'pdf', document: twoKinds });
+    const dealId = await dealWith(store);
+    const catalog = windowCatalog(store);
+    const request = { name: 'MakeDealMemo', input: { dealId } } as const;
+    await expect(catalog.dispatch(request)).resolves.toMatchObject({ ok: true });
+    const action = store.get().ui.toasts.at(-1)?.action;
+    expect(action).toEqual({ label: 'Open', intentId: expect.any(String) });
+    const open = { name: 'RunNotice', input: { intentId: action?.intentId } } as const;
+    await expect(catalog.dispatch(open)).resolves.toMatchObject({ ok: true });
+    await expect(catalog.dispatch(open)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    expect(log).toEqual(['dialog', 'model', 'write p1', 'open p1']);
+  });
+
+  it.each(['refused', 'failed'])('shows the %s native Open outcome from the written-file notice', async (kind) => {
+    const message = kind === 'refused' ? 'That file can no longer be opened' : 'No viewer available';
+    const openPicked = async () => {
+      if (kind === 'failed') throw new Error(message);
+      return fail({ kind: 'rejected', message });
+    };
+    const { store, log } = make({ pick: 'docx', document: twoKinds, openPicked });
+    const dealId = await dealWith(store);
+    await windowCatalog(store).dispatch({ name: 'MakeDealMemo', input: { dealId } });
+    expect(store.get().ui.toasts.at(-1)?.action?.label).toBe('Open');
+    await actOnMemoNotice(store);
+    expect(store.get().ui.toasts.at(-1)).toMatchObject({ text: message, glyph: 'warn' });
+    expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Open')).toBe(false);
+    expect(log).toEqual(['dialog', 'model', 'write p1', 'open p1']);
+  });
+
   it('returns a typed cancellation without generating or opening a memo', async () => {
     const { store, log } = make({ pick: null, document: twoKinds });
     const dealId = await dealWith(store);
@@ -171,7 +209,8 @@ describe('the deal memo, made from the app', () => {
     void runMemo(store, dealId);                                                     // a second press while it is made does nothing
     await run; expect(store.get().ui.memoBusy).toEqual([]);
     const toast = store.get().ui.toasts.at(-1)!; expect(toast.text).toBe('Couldn’t make the deal memo: Intelligence could not be reached'); expect(toast.action?.label).toBe('Retry');
-    failNext = false; (toast.action as { run: () => void }).run(); await new Promise((r) => setTimeout(r, 20));
+    failNext = false;
+    await actOnMemoNotice(store);
     expect(saved.length).toBe(1); expect(store.get().ui.toasts.at(-1)!.text).toBe('Deal memo saved');
   });
 
@@ -179,7 +218,7 @@ describe('the deal memo, made from the app', () => {
     const { store, log } = make({ pick: 'docx', document: twoKinds }); const dealId = await dealWith(store);
     await runMemo(store, dealId);
     const toast = store.get().ui.toasts.at(-1)!; expect(toast.text).toBe('Deal memo saved'); expect(toast.action?.label).toBe('Open');
-    (toast.action as { run: () => void }).run(); await new Promise((r) => setTimeout(r, 0));
+    await actOnMemoNotice(store);
     expect(log).toEqual(['dialog', 'model', 'write p1', 'open p1']);
   });
 
@@ -200,13 +239,13 @@ describe('the deal memo, made from the app', () => {
     expect(notice()?.action?.label).toBe('Retry');
     expect(saved).toEqual([]);
 
-    notice()?.action?.run?.();
-    await vi.waitFor(() => expect(notice()?.text).toBe(otherMessage));
+    await actOnMemoNotice(store);
+    expect(notice()?.text).toBe(otherMessage);
     expect(notice()?.action?.label).toBe('Retry');
-    notice()?.action?.run?.();
-    await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
+    await actOnMemoNotice(store);
+    expect(notice()?.text).toBe('Deal memo saved');
     expect(notice()?.action?.label).toBe('Open');
-    notice()?.action?.run?.();
+    await actOnMemoNotice(store);
 
     const bytes = new Uint8Array([pick === 'pdf' ? 2 : 1]);
     expect(writePicked.mock.calls).toEqual([['p1', bytes], ['p1', bytes], ['p1', bytes]]);
@@ -226,9 +265,9 @@ describe('the deal memo, made from the app', () => {
     expect(notice()?.text).toBe('Couldn’t make the deal memo: Couldn’t convert the document');
     expect(log).toEqual(['dialog', 'model']);
     expect(notice()?.action?.label).toBe('Retry');
-    notice()?.action?.run?.();
+    await actOnMemoNotice(store);
 
-    await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
+    expect(notice()?.text).toBe('Deal memo saved');
     expect(document).toHaveBeenCalledTimes(2);
     expect(log).toEqual(['dialog', 'model', 'dialog', 'model', 'write p1']);
   });
@@ -263,13 +302,17 @@ describe('the deal memo, made from the app', () => {
     } finally {
       vi.useRealTimers();
     }
-    notice()?.action?.run?.();
-    await vi.waitFor(() => {
+    const signedOut = vi.spyOn(store, 'readOnly').mockReturnValue('Sign in to make changes');
+    try {
+      await actOnMemoNotice(store);
+      expect(writePicked).toHaveBeenCalledTimes(3);
       expect(notice()?.id).not.toBe(firstNotice);
       expect(notice()?.action?.label).toBe('Retry');
-    });
-    notice()?.action?.run?.();
-    await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
+    } finally {
+      signedOut.mockRestore();
+    }
+    await actOnMemoNotice(store);
+    expect(notice()?.text).toBe('Deal memo saved');
 
     const first = new Uint8Array([1]);
     const second = new Uint8Array([3]);
@@ -294,18 +337,16 @@ describe('the deal memo, made from the app', () => {
     const dealId = await dealWith(store);
     await runMemo(store, dealId);
     const notice = () => store.get().ui.toasts.at(-1);
-    notice()?.action?.run?.();
-    await vi.waitFor(() => expect(notice()?.action?.label).toBe('Save As…'));
+    await actOnMemoNotice(store);
+    expect(notice()?.action?.label).toBe('Save As…');
     const changedNotice = notice()?.id;
-    notice()?.action?.run?.();
-    await vi.waitFor(() => {
-      expect(notice()?.id).not.toBe(changedNotice);
-      expect(notice()?.action?.label).toBe('Save As…');
-    });
-    notice()?.action?.run?.();
-    await vi.waitFor(() => expect(notice()?.text).toBe('Deal memo saved'));
+    await actOnMemoNotice(store);
+    expect(notice()?.id).not.toBe(changedNotice);
+    expect(notice()?.action?.label).toBe('Save As…');
+    await actOnMemoNotice(store);
+    expect(notice()?.text).toBe('Deal memo saved');
     expect(notice()?.action?.label).toBe('Open');
-    notice()?.action?.run?.();
+    await actOnMemoNotice(store);
 
     const pdf = new Uint8Array([2]);
     expect(writePicked.mock.calls).toEqual([['old', pdf], ['old', pdf], ['new', pdf]]);

@@ -116,15 +116,14 @@ function savedMemo(store: Store, file: SavedFile, memo?: MemoWrite): SavedMemo {
   return { status: 'saved', file, ...(open ? { open } : {}) };
 }
 
-function memoSaved(store: Store, file?: string) {
-  const { openPicked } = store.services.fs;
-  const open = file && openPicked ? {
-    label: 'Open',
-    run: () => void openPicked(file).then((result) => {
-      if (!result.ok) store.toast(result.error.message, 'warn');
-    }),
-  } : undefined;
-  store.toast('Deal memo saved', 'done', open);
+// #1739: saveMemo exposes the picked-file ID after the write succeeds.
+function memoSaved(store: Store, { open }: SavedMemo) {
+  const action = open ? store.createNoticeIntent('Open', async () => {
+    const result = await openMemo(store, open);
+    if (!result.ok) store.toast(result.error.message, 'warn');
+    return ok({ kind: 'action', data: null });
+  }) : undefined;
+  store.toast('Deal memo saved', 'done', action);
 }
 
 const pendingMemos = new WeakMap<Store, PendingMemo[]>();
@@ -172,13 +171,18 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
     const result = await next.retry();
     if (result.status === 'pending') queue[0] = result;
     else {
-      memoSaved(store, result.open?.pickedFileId);
+      memoSaved(store, result);
       queue.shift();
     }
     showPendingMemo(store, queue);
   };
   const label = next.error.kind === 'conflict' ? 'Save As…' : 'Retry';
-  const action = { label, run: () => void retry() };
+  // #1739: A pending write already has the converted bytes and only needs the local file service.
+  const requiresSignIn = false;
+  const action = store.createNoticeIntent(label, async () => {
+    await retry();
+    return ok({ kind: 'action', data: null });
+  }, requiresSignIn);
   const notice = store.toast(next.error.message, 'warn', action, 'stays');
   const stopWatching = store.subscribe(() => {
     if (store.get().ui.toasts.some((toast) => toast.id === notice)) return;
@@ -235,19 +239,18 @@ export async function saveMemo(
 /** Show progress from the save dialog through the first write, one memo at a time per deal. */
 export async function runMemo(store: Store, dealId: string): Promise<void> {
   if (pressed.has(dealId)) return;
-  const attempt: { memo?: MemoWrite } = {};
   const working = () => store.activity((ui) => ({ memoBusy: [...ui.memoBusy, dealId] }));
-  const result = await memoOnce(store, dealId, working, (memo) => { attempt.memo = memo; });
+  const result = await saveMemo(store, dealId, working);
   store.activity((ui) => ({ memoBusy: ui.memoBusy.filter((id) => id !== dealId) }));
   if (result.ok) {
-    if (result.value !== 'canceled') memoSaved(store, attempt.memo?.id);
+    if (result.value.status === 'saved') memoSaved(store, result.value);
+    if (result.value.status === 'pending') memoNotSaved(store, result.value);
     return;
   }
-  if (attempt.memo) {
-    memoNotSaved(store, pendingMemo(store, attempt.memo, result.error));
-    return;
-  }
-  const retry = { label: 'Retry', run: () => void runMemo(store, dealId) };
+  const retry = store.createNoticeIntent('Retry', async () => {
+    await runMemo(store, dealId);
+    return ok({ kind: 'action', data: null });
+  });
   const why = result.error.kind === 'unreachable' ? `${SERVICE} could not be reached` : result.error.message;
   store.toast(`Couldn’t make the deal memo: ${why}`, 'warn', retry);
 }

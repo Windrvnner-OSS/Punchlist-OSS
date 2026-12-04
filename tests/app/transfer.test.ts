@@ -15,7 +15,7 @@ import { dealQuestions, dealFindings } from '../../src/app/state';
 import {
   qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport, type QaExportFilter,
 } from '../../src/app/transfer';
-import { dispatchWindowExport } from '../../src/app/windowExport';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { readListFile } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
@@ -225,15 +225,15 @@ describe('export and import through the ports', () => {
       input: { dealId, status: 'open', workstream: 'Technical', reviewedOnly: false },
     } as const;
     setSave(ok('canceled'));
-    await expect(dispatchWindowExport(store, request)).resolves.toMatchObject({
+    await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({
       ok: true, value: { kind: 'action', data: { status: 'canceled', rows: 1, cellsCut: 1 } },
     });
     setSave(fail({ kind: 'failed', message: 'disk' }));
-    await expect(dispatchWindowExport(store, request)).resolves.toEqual(fail({ kind: 'failed', message: 'disk' }));
+    await expect(windowCatalog(store).dispatch(request)).resolves.toEqual(fail({ kind: 'failed', message: 'disk' }));
     expect(saved).toHaveLength(0);
     expect(store.get().ui.toasts.some(({ text }) => text.includes('32,767'))).toBe(false);
     setSave(ok('saved'));
-    await expect(dispatchWindowExport(store, request)).resolves.toMatchObject({
+    await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({
       ok: true, value: { kind: 'action', data: { status: 'saved', rows: 1, cellsCut: 1 } },
     });
     expect(saved).toHaveLength(1);

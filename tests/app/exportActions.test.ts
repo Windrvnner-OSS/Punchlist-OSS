@@ -2,7 +2,7 @@
 // Export findings and export the Q&A list are actions: they return how the export ended as data (#1628).
 import { describe, expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { dispatchWindowExport } from '../../src/app/windowExport';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { CATALOG } from '../../src/app/catalog';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
@@ -71,7 +71,7 @@ describe('the export actions', () => {
     expect(outside.describe().map(({ name }) => name)).not.toContain(request.name);
     await expect(outside.dispatch(request)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
     expect(saved).toHaveLength(0);
-    const outcome = resultValue(await dispatchWindowExport(cold, request));
+    const outcome = resultValue(await windowCatalog(cold).dispatch(request));
     expect(outcome).toMatchObject({ kind: 'action', data: { status: 'saved', rows: QUESTIONS + LENDER_QUESTIONS } });
     const table = resultValue(await csvCodec.read(saved[0].bytes, saved[0].name));
     const [headings, ...rows] = questionsSheet(dealQuestions(store.get(), dealId));
@@ -84,7 +84,7 @@ describe('the export actions', () => {
     const { store, dealId, saved } = await exportDeal();
     await store.quiesce();
     const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
-    await expect(dispatchWindowExport(store, request)).resolves.toMatchObject({
+    await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({
       ok: false, error: { kind: 'notFound' },
     });
     expect(saved).toHaveLength(0);

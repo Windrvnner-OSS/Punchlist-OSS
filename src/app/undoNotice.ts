@@ -80,7 +80,7 @@ export type NoticeWork = (
   retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
 ) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
 
-type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork };
+type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork; requiresSignIn: boolean };
 
 // #1739: An opaque intent is usable only while its notice and actor still belong to the window.
 export class NoticeIntents {
@@ -88,9 +88,9 @@ export class NoticeIntents {
 
   constructor(private readonly store: Store) {}
 
-  create(label: string, run: NoticeWork) {
+  create(label: string, run: NoticeWork, requiresSignIn = label === 'Retry') {
     const intentId = globalThis.crypto.randomUUID();
-    this.intents.set(intentId, { actor: this.store.get().user?.name, run, running: false });
+    this.intents.set(intentId, { actor: this.store.get().user?.name, run, running: false, requiresSignIn });
     return { label, intentId };
   }
 
@@ -109,7 +109,7 @@ export class NoticeIntents {
       return fail(notFound('The notice action is no longer available'));
     }
     if (intent.running) return commandBusy();
-    if (notice.action?.label === 'Retry' && keepUntilSignedIn(this.store, notice.text, notice.glyph, notice.action)) {
+    if (intent.requiresSignIn && keepUntilSignedIn(this.store, notice.text, notice.glyph, notice.action)) {
       return fail(signedOut(this.store.readOnly()!));
     }
     intent.running = true;

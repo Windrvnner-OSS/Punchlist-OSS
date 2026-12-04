@@ -28,12 +28,22 @@ function qaRowShown(row: Question, filter: QaExportFilter): boolean {
     && (!filter.workstream || qaWorkstream(row) === filter.workstream);
 }
 
+// #1739: The controls and exported rows use the same submitting firm comparison.
+function sameExportFirm(left: string, right: string) {
+  return left === right;
+}
+
+function includesExportFirm(askedBy: string[], firm: string) {
+  return askedBy.some((name) => sameExportFirm(name, firm));
+}
+
 /** The export's asked-by list after one firm is turned on (added at the end) or off (every copy removed) (#1406). */
 export const toggledFirm = (askedBy: string[], firm: string, on: boolean) =>
-  on ? [...askedBy, firm] : askedBy.filter((name) => name !== firm);
+  on ? [...askedBy, firm] : askedBy.filter((name) => !sameExportFirm(name, firm));
 
 export const questionRowsFor = (state: State, dealId: string, filter: QaExportFilter): Question[] =>
-  dealQuestions(state, dealId).filter((row) => qaRowShown(row, filter) && filter.askedBy.includes(row.askedBy));
+  dealQuestions(state, dealId).filter((row) =>
+    qaRowShown(row, filter) && includesExportFirm(filter.askedBy, row.askedBy));
 
 /** The export opens on the page's status and workstream with every submitting firm selected. */
 export function qaFilterFromPage(state: State, dealId: string): QaExportFilter {
@@ -52,11 +62,16 @@ export function qaExportView(state: State, dealId: string, filter: QaExportFilte
     const shown = Number(qaRowShown(row, filter));
     firmCounts.set(row.askedBy, (firmCounts.get(row.askedBy) ?? 0) + shown);
     firmsTotal += shown;
-    if (filter.askedBy.includes(row.askedBy)) total += shown;
+    if (includesExportFirm(filter.askedBy, row.askedBy)) total += shown;
   }
   const firms = [...firmCounts.keys()].sort();
-  const allFirms = firms.every((firm) => filter.askedBy.includes(firm));
-  return { firms, allFirms, firmCounts, firmsTotal, total, workstreams: qaWorkstreamChoices(rows) };
+  const selectedFirms = new Set(firms.filter((firm) => includesExportFirm(filter.askedBy, firm)));
+  const allFirms = selectedFirms.size === firms.length;
+  const selectAllFirms = (on: boolean) => on ? firms : [];
+  return {
+    firms, allFirms, selectedFirms, selectAllFirms, firmCounts, firmsTotal, total,
+    workstreams: qaWorkstreamChoices(rows),
+  };
 }
 
 /** The workstream is compared as the Findings list heads it (trimmed, "No workstream" for none), so an export opened from a filtered list holds what the list shows. */

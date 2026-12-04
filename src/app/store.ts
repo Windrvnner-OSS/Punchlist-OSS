@@ -1394,6 +1394,7 @@ export class Store {
   }
 
   private readonly noticeIntents = new NoticeIntents(this);
+  createNoticeIntent: NoticeIntents['create'] = (...args) => this.noticeIntents.create(...args);
   runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
   private readonly onFailure = operationFailureNotices(this, {
     intents: this.noticeIntents, locks: this.rerun,

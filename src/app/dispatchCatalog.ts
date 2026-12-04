@@ -7,6 +7,7 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
+import { dispatchWindowMemo } from './actions/dealMemo';
 import { loadedDeal } from './actions/loadedDeal';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
@@ -216,6 +217,11 @@ function dispatchWindowAction(
     return dispatchNotice(store, request, dispatch, live);
   }
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
+  // #1739: These file actions use the local picker and are reachable only from the window session.
+  if (request.name === 'ExportQuestions' || request.name === 'ExportFindings') {
+    return dispatchInProcess(store, request, { kind: 'desktop' });
+  }
+  if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input);
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
