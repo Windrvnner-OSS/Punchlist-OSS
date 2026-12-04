@@ -144,6 +144,19 @@ describe('blacklines', () => {
     expect(cleanDrafts(docs, [linked('l1', false), linked('l2', false)], candidates).get('b')).toBe(false);
     expect(candidates.get('b')?.[0].drafts.map(({ docId }) => docId).sort()).toEqual(['l1', 'l2']);
   });
+  it('keeps a weak-word document ordinary when it is not beside the family, though a current draft is chosen', () => {
+    const dealId = 'd_00000000000000000000000000';
+    const at = '2026-01-01T00:00:00.000Z';
+    const chosen: LinkRead = {
+      inConflict: false,
+      link: { id: familyLinkId(dealId, 'l2'), rev: 1, createdAt: at, updatedAt: at, dealId, docId: 'l2',
+        mode: 'auto', family: null, current: true },
+    };
+    const docs = [
+      doc('study', 'Studies/Lease comparison.pdf'), doc('l1', 'Legal/Lease v1.pdf'), doc('l2', 'Legal/Lease v2.pdf'),
+    ];
+    expect(cleanDrafts(docs, [chosen]).has('study')).toBe(false);
+  });
   it('stands alone when its name finds no clean draft', () => {
     const m = cleanDrafts([
       doc('a1', 'Legal/Side letter blackline.pdf'), doc('x', 'Legal/Lease.pdf'),
