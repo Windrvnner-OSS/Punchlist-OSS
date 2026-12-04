@@ -39,6 +39,7 @@ const sharedNames = [
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
+  'RankDocuments',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved',
 ];
 
@@ -406,6 +407,34 @@ async function unchangedAndUndo(
   const repo = host.active()!.backend.repo;
   expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject({ text: 'Original' });
 }
+
+test('ranks documents on a cold deal through the outside catalog', async () => {
+  let seeded!: Awaited<ReturnType<typeof seedWithDocument>>;
+  await withCatalogHost(async (host) => {
+    const { dealId, ref } = seeded;
+    const { backend, store } = host.active()!;
+    const snapshot = async () => ({
+      journal: resultValue(await backend.repo.list('op')),
+      audit: resultValue(await backend.repo.audit(dealId)),
+    });
+    expect(store.get().dealLoad[dealId]).toBeUndefined();
+    const before = await snapshot();
+    const request = { name: 'RankDocuments', input: { deal: 'Journal fixture', query: 'credit' } };
+    expect(await host.accept(({ store }) => dispatchCatalog(store, request, outside))).toEqual(ok({
+      kind: 'action',
+      data: {
+        items: [{ docId: ref.docId, name: 'Credit.pdf', folder: 'Attachments', rank: 1 }],
+        page: 1,
+        pages: 1,
+        total: 1,
+      },
+    }));
+    expect(store.get().dealLoad[dealId]).toBe('loaded');
+    expect(await snapshot()).toEqual(before);
+  }, async (options) => {
+    seeded = await seedWithDocument(options);
+  });
+}, processTimeout);
 
 test.each([
   { name: 'RequestQuestionDraft', context: outside },

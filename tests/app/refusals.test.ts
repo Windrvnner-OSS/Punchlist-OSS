@@ -35,6 +35,7 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
+import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
@@ -62,6 +63,7 @@ const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
 /** a document service that cannot list the data room */
 const NO_LIST = { list: undefined };
+const NO_RANK = { rankDocuments: undefined };
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
@@ -151,6 +153,9 @@ const rows = (): Row[] => {
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
     noReadDeal(ListDocuments),
+    noReadDeal(RankDocuments, { query: 'q' }),
+    onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await RankDocuments.run(made.store, { deal: dealId, query: 'q' })), NO_RANK),
     noReadDeal(GetDocument, { document: 'd' }),
     onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),

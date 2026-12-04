@@ -101,10 +101,17 @@ describe('desktop bridge', () => {
   it('passes every model call the backend has to the window: one left off the list hides its feature in the desktop app', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });
     const window = bridged(api, await api.describe()).ai as unknown as Record<string, unknown>; const backend = b.ai as unknown as Record<string, unknown>;
-    // the port's methods are the stand-in's: each one the backend has must reach the window
-    const port = Object.keys(mockAi()).filter((m) => typeof backend[m] === 'function');
-    expect(port).toEqual(expect.arrayContaining(['sameMeaning', 'reword', 'issuesList']));
+    // Include the optional read that the browser stand-in does not offer.
+    const port = [...Object.keys(mockAi()), 'rankDocuments'].filter((method) => typeof backend[method] === 'function');
+    expect(port).toEqual(expect.arrayContaining(['sameMeaning', 'reword', 'issuesList', 'rankDocuments']));
     expect(port.filter((m) => typeof window[m] !== 'function')).toEqual([]);
+  });
+
+  it('reads an empty deal through the ranked documents bridge', async () => {
+    const backend = backendAt(tmp());
+    const { api } = channel({ repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session });
+    const services = bridged(api, await api.describe());
+    expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual(ok([]));
   });
 
   it('passes changes from the backend to the window', async () => {
