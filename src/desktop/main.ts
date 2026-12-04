@@ -110,7 +110,7 @@ function installBridgeHandlers() {
     if (ownsFolder(id)) selectedImports.add(file);
   }));
   ipcMain.handle('punchlist:describe', guarded(ownWindow, (_event, id: string) => {
-    if (!ownsFolder(id)) throw new Error('The window no longer owns the shared folder.');
+    if (!ownsFolder(id)) throw new Error('The window no longer owns the Punchlist folder.');
     return bridge.describe();
   }));
   ipcMain.handle('punchlist:call', guarded(ownWindow,
