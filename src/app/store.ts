@@ -1414,6 +1414,10 @@ export class Store {
 
   private readonly noticeIntents = new NoticeIntents(this);
 
+  createNoticeIntent(label: string, run: NoticeWork) {
+    return this.noticeIntents.create(label, run);
+  }
+
   runNotice(intentId: string, retry: Parameters<NoticeWork>[0], live: () => boolean) {
     return this.noticeIntents.run(intentId, retry, live);
   }

@@ -4,14 +4,12 @@ import { useAppState, useStore, useDismiss } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { DocName } from './docName';
-import { attachFiles, removeAttachment, addToSources, MAX_ATTACHED } from '../app/attachments';
+import { removeAttachment, addToSources, MAX_ATTACHED } from '../app/attachments';
 import { canAddToSources } from '../app/citations';
 import type { Scope } from '../app/conversations';
 import type { Attachment } from '../app/state';
 import { canChooseModel } from '../app/dealUi';
-
-/** Where the files attached in a conversation go: a deal (and finding), or the person's own files. */
-export type AttachTarget = { dealId: string; findingId?: string; conv: string };
+import { windowCatalog } from '../app/windowCatalog';
 
 /** Send; off, with why in its tip, while read-only. */
 export function SendButton({ readOnly }: { readOnly: string | null }) {
@@ -50,10 +48,10 @@ export function Chip({ chip, scope }: { chip: Attachment; scope: Scope }) {
 /**
  * Attach, with how many files go with the next message, out of the most it can take; at that many, Attach is off
  */
-export function AttachButton({ target, count, readOnly }: {
-  target: AttachTarget; count: number; readOnly: string | null;
+export function AttachButton({ scope, count, readOnly }: {
+  scope: Scope; count: number; readOnly: string | null;
 }) {
-  const store = useStore();
+  const catalog = windowCatalog(useStore());
   const file = useRef<HTMLInputElement>(null);
   const full = count >= MAX_ATTACHED;
   const tip = readOnly ?? (full ? `${MAX_ATTACHED} files is the most for one message` : 'Attach');
@@ -63,7 +61,7 @@ export function AttachButton({ target, count, readOnly }: {
   const chosen = (input: HTMLInputElement) => {
     const files = [...(input.files ?? [])];
     input.value = '';
-    if (files.length) void attachFiles(store, target, files);
+    if (files.length) void catalog.dispatch({ name: 'AttachConversationFiles', input: { scope, files } });
   };
   return (
     <>
