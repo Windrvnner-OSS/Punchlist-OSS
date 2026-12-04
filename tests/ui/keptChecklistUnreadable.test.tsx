@@ -23,6 +23,8 @@ it('opens past an unreadable draft and leaves it as kept', async () => {
     await act(() => render(
       <StoreContext.Provider value={app.store}><FirmChecklistDialog /></StoreContext.Provider>, screen,
     ));
+    // #1739: The dialog mounts its catalog form asynchronously.
+    await vi.waitFor(() => expect(paste()).not.toBeNull());
     expect(paste().value).toBe('');
     expect(keptImport(first)).toEqual(damaged);
   } finally {

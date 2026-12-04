@@ -371,7 +371,10 @@ export const UndoLastImport = define({
   description: 'Take back a deal\'s last import, leaving alone any question changed since',
   // #1739: The window supplies the import identity from the confirmation receipt.
   confirms: true,
-  input: z.object({ dealId: DealId, importId: z.string().optional() }),
+  input: z.object({
+    dealId: DealId,
+    importId: z.string().optional().describe('The import the caller reviewed, refused if it is no longer the last'),
+  }),
   targets: (s, i) => lastImport(s, i.dealId)?.targets ?? [],
   plan(state, input, ctx) {
     const w = undoLastImportPlan(state, input.dealId);
