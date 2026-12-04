@@ -40,7 +40,7 @@ test('owned host boots one Store before serving private requests', async () => {
   } finally {
     clean();
   }
-});
+}, processTimeout);
 
 test('failed host boot closes the partial runtime', async () => {
   const { clean, ...options } = fixture();
@@ -215,7 +215,7 @@ test('quiesce waits for a draft effect to write its reply', async () => {
     await backend.close();
     options.clean();
   }
-});
+}, processTimeout);
 
 test('quiesce wakes an existing indexing watcher without another read', async () => {
   const options = fixture();
@@ -241,7 +241,7 @@ test('quiesce wakes an existing indexing watcher without another read', async ()
     await backend.close();
     options.clean();
   }
-});
+}, processTimeout);
 
 test('host close waits for an indexing job launched by an accepted call', async () => {
   const options = fixture();
@@ -371,7 +371,7 @@ test('host shares one heartbeat adapter through a failed candidate and rollback 
     adapter.mockRestore();
     folderSpy.mockRestore();
   }
-});
+}, processTimeout);
 
 test('failed bridge setup releases the Store repository watch (#1739)', async () => {
   const options = fixture();

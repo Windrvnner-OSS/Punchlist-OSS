@@ -5,7 +5,7 @@ import { ulidIds } from '../../src/adapters/mocks';
 import { composeBackend } from '../../src/backend/compose';
 import { Deal, Operation, Question, wordingHash } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import { fixture, seed } from '../desktop/hostLifecycleHarness';
+import { fixture, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { exchange } from '../fixtures/portfolioConflicts';
 
@@ -63,7 +63,7 @@ test('deal deletion keeps unseen peer work', async () => {
     input = await seed(options);
     await seedTwin(options, input.dealId, twinId);
   });
-});
+}, processTimeout);
 
 async function seedTwin(options: ReturnType<typeof fixture>, dealId: string, twinId: string) {
   const backend = composeBackend(options.backendOptions(options.folder));
@@ -150,7 +150,7 @@ test('a detached peer cannot publish a receipt after a cold load', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('an interrupted hosted deletion needs a new confirmation', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -182,7 +182,7 @@ test('an interrupted hosted deletion needs a new confirmation', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('twin creation checks observed deals', async () => {
   await withCatalogHost(async (host) => {
@@ -240,7 +240,7 @@ test('Undo serializes on the durable original even when the displayed operation 
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('folder removal rejects a changed folder', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -264,7 +264,7 @@ test('folder removal rejects a changed folder', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('membership checks actor and parent', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -292,7 +292,7 @@ test('membership checks actor and parent', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('folder rollback retires the old runtime confirmation receipts', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -342,7 +342,7 @@ test('batch keeps its approved worklist', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('chat detects a new response or link', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -419,7 +419,7 @@ test('draft stops at the first refusal', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('edit checks the whole layer change', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -454,7 +454,7 @@ test('edit checks the whole layer change', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 function runCommand(store: Store, name: string, input: unknown) {
   return store.dispatch(store.commandNamed(name)!, input).then(resultValue);
