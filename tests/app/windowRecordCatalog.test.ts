@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import type { Repository } from '../../src/ports';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -555,5 +556,32 @@ test('a changed issues list asks for review again when the window approval is st
       ok: false, error: { message: 'This issues list changed. Review it again before removing it.' },
     });
     expect(store.get().findings[finding.id]).toEqual(finding);
+  });
+});
+
+test('rename retains the displayed name base on Enter and Keep Mine', async () => {
+  await usingWindow(async ({ store }) => {
+    const { initializeKeptText } = await import('../../src/app/keptText');
+    initializeKeptText(store.services.local);
+    const dealId = await deal(store);
+    const base = store.get().deals[dealId].name;
+    const input = { render: vi.fn(), close: vi.fn(), focus: vi.fn() };
+    const { DealRename } = await import('../../src/app/dealRename');
+    const rename = new DealRename(store, dealId, input);
+    const dispatch = vi.spyOn(windowCatalog(store), 'dispatch');
+    rename.open();
+    rename.typed('Mine');
+    await store.dispatch(EditDeal, { dealId, name: 'Peer' });
+    await rename.submit('enter');
+    expect(dispatch).toHaveBeenCalledWith({ name: 'EditDeal', input: { dealId, name: 'Mine' }, base });
+    expect(rename.changedElsewhere).toBe(true);
+    expect(rename.text).toBe('Mine');
+    expect(input.close).not.toHaveBeenCalled();
+    const fresh = store.get().deals[dealId].name;
+    await rename.submit('mine');
+    expect(dispatch).toHaveBeenCalledWith({
+      name: 'EditDeal', input: { dealId, name: 'Mine' }, base: fresh,
+    });
+    expect(input.close).toHaveBeenCalledTimes(1);
   });
 });
