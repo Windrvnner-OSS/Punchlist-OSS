@@ -78,9 +78,12 @@ function QuestionCheck({ q, answer, close }: { q: Question; answer: Message; clo
     if (response === null) void use();
     else setReplace(response);
   };
-  const notThis = () => {
-    void windowCatalog(store).dispatch({ name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id } });
-    close();
+  const notThis = async () => {
+    const side = store.get().ui.side;
+    const result = await windowCatalog(store).dispatch({
+      name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id },
+    });
+    if (result.ok && store.get().ui.side === side) close();
   };
   // read from the question itself, so an Undo puts the check back
   if (answerWasUsed(q, answer)) return (

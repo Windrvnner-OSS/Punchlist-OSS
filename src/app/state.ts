@@ -142,8 +142,6 @@ export interface UiState extends HostActivity {
   /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
    * question is opened from a suggestion under an answer, the message `answer` in this conversation */
   side: null | { kind: 'finding'; id: FindingId } | { kind: 'question'; id: QuestionId; answer: string };
-  /** suggested open questions a person said "not this one" to, as `answer message id|question id`; kept on this PC (Store.putAway) */
-  notThese: string[];
   /** what the model said, when a person asked, about whether an answer addresses the question suggested under it, as `answer message id|question id`; for this session only */
   verdicts: Record<string, 'asking' | 'failed' | { verdict: 'yes' | 'partly' | 'no'; why: string }>;
   queueSearch: string;
@@ -277,7 +275,6 @@ export const initialState = (can = capabilities()): State => ({
     docAside: null,
     docOpens: 0,
     side: null,
-    notThese: [],
     verdicts: {},
     ...initialHostActivity(),
     queueSearch: '',

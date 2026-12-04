@@ -10,8 +10,11 @@ import { suggestedInPane, suggestedQuestions } from '../../src/app/suggestedQues
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
+import { windowCatalog } from '../../src/app/windowCatalog';
+import { conversationLog } from '../../src/backend/conversationLog';
 import { fail, ok } from '../../src/domain/result';
 import type { AiService, ConversationStore } from '../../src/ports';
+import { Mem } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { gate } from '../fixtures/gate';
 import { deal, make } from './importKit';
@@ -51,8 +54,32 @@ it('restores the exact proposal under its answer in a new Store', async () => {
   val(await second.conversationsRestored());
   expect([...suggestions(second.get(), env.scope)]).toEqual([[answer.id, [question.id]]]);
   expect(val(await localConversations(second.services.local).loadSuggested())).toEqual({
-    [convKey(env.scope)]: [{ answer: answer.id, question: question.id, text: question.text, proposed: true }],
+    [convKey(env.scope)]: [{ answer: answer.id, question: question.id, text: question.text, proposed: true, order: 0 }],
   });
+});
+
+it.each(['browser reload', 'two-PC fold'])('keeps the model’s proposal order after a %s', async (mode) => {
+  const shared = new Mem();
+  const pc = (installId: string) => conversationLog({
+    shared, local: new Mem(), installId, user: () => 'reader',
+  });
+  const onDesktop = mode === 'two-PC fold';
+  const model: Suggest = async ({ questions }) => ok(questions.map(({ id }) => id).sort().reverse());
+  const env = await fixture(model, onDesktop ? () => pc('office') : undefined);
+  await ask(env.store, env.scope, 'What does the base case assume?');
+  const [answer] = env.answers();
+  const expected = [env.byText(OPERATING).id, env.byText(INSURANCE).id];
+  const home = onDesktop ? pc('home') : undefined;
+  if (home) {
+    val(await home.saveSuggested(convKey(env.scope), {
+      answer: answer.id, question: expected[0], text: OPERATING, verdict: { verdict: 'yes', why: 'Confirmed.' },
+    }));
+  }
+  const second = new Store({ ...env.store.services, conversations: home });
+  await second.boot();
+  await second.loadDeal(env.dealId);
+  val(await second.conversationsRestored());
+  expect(suggestions(second.get(), env.scope).get(answer.id)).toEqual(expected);
 });
 
 it.each(['replaced answer', 'changed person'])('discards a late proposal after a %s', async (change) => {
@@ -108,8 +135,8 @@ it('retries all exact proposals after a local refusal and a reload', async () =>
   refusal.mockRestore();
   notice!.action!.run!();
   await env.store.quiesce();
-  const expected = [INSURANCE, OPERATING].map((text) => ({
-    answer: answer.id, question: env.byText(text).id, text, proposed: true,
+  const expected = [INSURANCE, OPERATING].map((text, order) => ({
+    answer: answer.id, question: env.byText(text).id, text, proposed: true, order,
   }));
   expect(val(await localConversations(local).loadSuggested())).toEqual({ [key]: expected });
 });
@@ -164,13 +191,14 @@ it('offers each question under the newest answer that proposed it, and never one
   const [first, second] = env.answers();
   const operating = env.byText(OPERATING);
   expect([...suggestions(env.store.get(), env.scope)]).toEqual([[second.id, [operating.id]]]);
-  env.store.ui({ notThese: [`${second.id}|${operating.id}`] });
+  val(await windowCatalog(env.store).dispatch({
+    name: 'DismissSuggestion', input: { answerId: second.id, questionId: operating.id },
+  }));
   expect(suggestions(env.store.get(), env.scope).size).toBe(0);
-  env.store.ui({ notThese: [] });
   val(await env.store.dispatch(SetResponse, { dealId: env.dealId, questionId: operating.id, response: ANSWER }));
   expect(suggestions(env.store.get(), env.scope).size).toBe(0);
   expect(env.store.get().suggested[convKey(env.scope)]).toContainEqual({
-    answer: first.id, question: operating.id, text: OPERATING, proposed: true,
+    answer: first.id, question: operating.id, text: OPERATING, proposed: true, order: 0,
   });
 });
 
@@ -252,7 +280,9 @@ it('edited back to the same text, the proposal holds again; a dismissal stays by
   val(await edit(OPERATING));
   expect(suggestions(env.store.get(), env.scope).get(answer.id)).toEqual([q.id]);
   // put away, then reworded and put back: it was put away for this answer and question, so it stays away
-  env.store.putAway(answer.id, q.id);
+  val(await windowCatalog(env.store).dispatch({
+    name: 'DismissSuggestion', input: { answerId: answer.id, questionId: q.id },
+  }));
   val(await edit('Which lock-up ratio was agreed?'));
   val(await edit(OPERATING));
   expect(suggestions(env.store.get(), env.scope).size).toBe(0);
@@ -296,7 +326,7 @@ it('an id named twice is kept once', async () => {
   await ask(env.store, env.scope, 'What does the base case assume?');
   const [answer] = env.answers();
   expect(env.store.get().suggested[convKey(env.scope)]).toEqual([
-    { answer: answer.id, question: env.byText(OPERATING).id, text: OPERATING, proposed: true },
+    { answer: answer.id, question: env.byText(OPERATING).id, text: OPERATING, proposed: true, order: 0 },
   ]);
 });
 

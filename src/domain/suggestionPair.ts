@@ -24,6 +24,7 @@ export function suggestionPair({ answer, question }: SuggestedEntry, newest: New
     answer, question,
     ...(text !== undefined ? { text } : {}),
     ...(proposal ? { proposed: true } : {}),
+    ...(proposal?.order !== undefined ? { order: proposal.order } : {}),
     ...(dismissal ? { putAway: true } : {}),
     ...(verdict?.verdict ? { verdict: verdict.verdict } : {}),
   };

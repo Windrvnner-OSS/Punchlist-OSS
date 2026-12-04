@@ -235,11 +235,12 @@ function SuggestedQuestion({ question, dealId, answer, verdict, askUse }: {
   const check = () => {
     if (verdict !== 'asking') void askVerdict(store, dealId, question.id, answer);
   };
-  const putAway = () => {
-    void windowCatalog(store).dispatch({
+  const dismiss = async () => {
+    const side = store.get().ui.side;
+    const result = await windowCatalog(store).dispatch({
       name: 'DismissSuggestion', input: { answerId: answer.id, questionId: question.id },
     });
-    if (beside) store.ui({ side: null });
+    if (result.ok && beside && store.get().ui.side === side) store.ui({ side: null });
   };
   const checkBeside = () => store.ui({ side: { kind: 'question', id: question.id, answer: answer.id } });
   return (
@@ -258,7 +259,7 @@ function SuggestedQuestion({ question, dealId, answer, verdict, askUse }: {
           {checkLabel(verdict)}
         </button>}
         <button type="button" class="btn sm" onClick={() => askUse(question.id)}>Use as Response</button>
-        <button type="button" class="ib sm" aria-label="Not this one" title="Not this one" onClick={putAway}>
+        <button type="button" class="ib sm" aria-label="Not this one" title="Not this one" onClick={dismiss}>
           <Icon name="close" size={14} />
         </button>
       </div>

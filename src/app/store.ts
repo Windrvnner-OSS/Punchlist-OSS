@@ -50,7 +50,7 @@ import {
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
-  aliveFrom, dismissedFrom, editLocal, localChangeNotice, prefsFrom, savePreferenceChange,
+  aliveFrom, editLocal, prefsFrom, savePreferenceChange,
   removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
@@ -1685,7 +1685,7 @@ export class Store {
     const model = preferredModel(prefs, models, sessionDefaultModel);
     this.set({
       ...this.state, user, models, model, sessionDefaultModel, prefs,
-      ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' },
+      boot: { stage: 'deals' },
     });
     this.watchConversations();
     return true;
@@ -2078,7 +2078,6 @@ export class Store {
   /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
   private readonly conversationThreads: ConversationThreads;
   private readPrefs() { return prefsFrom(this.services.local.read('prefs')); }
-  private readNotThese() { return dismissedFrom(this.services.local.read('notThese')); }
   /**
    * Conversations and preferences belong to the person, not to one window. A window changes one conversation, or one
    * preference, on top of what is stored, so a second window's conversations and choices are kept; each window follows
@@ -2125,30 +2124,13 @@ export class Store {
     return ok(undefined);
   }
 
-  putAway(answerId: string, questionId: string): Result<void> {
-    const save = () => this.saveDismissal(answerId, questionId);
-    const result = save();
-    if (!result.ok) localChangeNotice(this, 'The suggested question couldn’t be dismissed.', result.error, save);
-    return result;
-  }
-
-  private saveDismissal(answerId: string, questionId: string): Result<void> {
-    const key = `${answerId}|${questionId}`;
-    const saved = editLocal(this.services.local, 'notThese', (value) => {
-      const kept = dismissedFrom(value).filter((entry) => entry !== key);
-      return [...kept, key].slice(-control.limits.putAwayKept);
-    });
-    if (!saved.ok) return saved;
-    this.set({ ...this.state, ui: { ...this.state.ui, notThese: saved.value } });
-    return ok(undefined);
-  }
-  /** Another window changed preferences or the suggestions put away. (Its conversations arrive through `conversations.watch`.) */
+  /** Another window changed preferences. Its conversations arrive through `conversations.watch`. */
   private localChanged(key: string) {
     if (key === 'prefs') {
       const prefs = this.readPrefs();
       const model = prefs.model && this.state.models.some((m) => m.id === prefs.model) ? prefs.model : this.state.model;
       this.set({ ...this.state, prefs, model });
-    } else if (key === 'notThese') this.set({ ...this.state, ui: { ...this.state.ui, notThese: this.readNotThese() } });
+    }
   }
   private cachedSeq = 0;
   private cachedTimer: (() => void) | null = null;

@@ -186,43 +186,55 @@ for (const [w, h, scheme] of [[1280, 736, 'light'], [1024, 640, 'dark']]) {
     && pane.btns === 'Use as Response|Not This One' && pane.response === '', JSON.stringify(pane));
   say(`question-pane-layout-${w}-${scheme}`, at.rail && at.composer && !at.bar && !at.out && !at.under && at.actsRow, JSON.stringify(at));
   // "Not this one" from the pane at one size, from the card (which closes the pane too) at the other
-  const beforeDismiss = await page.evaluate(() => {
-    const local = store.services.local;
-    const write = local.write.bind(local);
-    local.write = (key, value) => {
-      if (key !== 'notThese') return write(key, value);
-      local.write = write;
-      return { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
-    };
+  const beforeDismiss = await page.evaluate((refuse) => {
+    if (refuse) {
+      const local = store.services.local;
+      const write = local.write.bind(local);
+      local.write = (key, value) => {
+        if (key !== 'threadsSuggested') return write(key, value);
+        local.write = write;
+        return { ok: false, error: { kind: 'storageFull', message: 'The disk is full' } };
+      };
+    }
     return Object.keys(store.get().ops).length;
-  });
+  }, scheme === 'dark');
   await page.click(scheme === 'light' ? '#side-not' : '.msgs .suggest button[aria-label="Not this one"]');
-  await page.waitForFunction(() => !document.querySelector('#sidepane'));
-  const keptForRetry = await page.evaluate(() => {
-    const toast = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
-    return !!toast?.action?.intentId && store.get().ui.notThese.length === 0 && !!document.querySelector('.suggest');
-  });
-  say(`dismissal-refusal-keeps-the-card-and-private-retry-${w}-${scheme}`, keptForRetry);
-  await page.click('.toast:has-text("couldn’t be dismissed") .tundo');
+  if (scheme === 'dark') {
+    await page.waitForFunction(() => {
+      const toast = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
+      return toast?.text.startsWith('Conversation not saved');
+    });
+    const keptForRetry = await page.evaluate(() =>
+      !!document.querySelector('#sidepane') && !document.querySelector('.msgs .suggest'));
+    say(`dismissal-refusal-keeps-the-pane-open-for-retry-${w}-${scheme}`, keptForRetry);
+    await page.click('.toast:has-text("Conversation not saved") .tundo');
+    await page.evaluate(() => store.loadConversations());
+  } else {
+    await page.waitForSelector('#sidepane', { state: 'detached' });
+  }
   await page.waitForFunction(() => !document.querySelector('.msgs .suggest'));
   say(`dismissal-writes-no-deal-operation-${w}-${scheme}`,
     (await page.evaluate(() => Object.keys(store.get().ops).length)) === beforeDismiss);
   const after = await page.evaluate((qid) => ({ cards: document.querySelectorAll('.msgs .suggest').length, response: store.get().questions[qid].response, status: store.get().questions[qid].status }), q.id);
   say(`not-this-one-${w}-${scheme}`, after.cards === 0 && after.response === '' && after.status === 'open', JSON.stringify(after));
-  // remembered on this PC: after a reload the card stays away
+  // The kept conversation still hides the dismissed card after a reload.
   const { thread, answer } = await page.evaluate(() => {
     const [thread, messages] = Object.entries(store.get().threads)[0];
     return { thread, answer: messages[3].id };
   });
   await waitForLocalSetting(page, 'threads', [thread, 3, 'state'], 'done');
-  await waitForLocalSetting(page, 'notThese', [0], `${answer}|${q.id}`);
   await page.reload();
   await page.waitForFunction((qid) => {
     return document.querySelectorAll('.msgs .ai:not(.pending)').length === 2 && store.get().questions[qid];
   }, q.id);
-  await page.waitForTimeout(300);
-  const reloaded = await page.evaluate(() => ({ cards: document.querySelectorAll('.msgs .suggest').length, kept: JSON.parse(localStorage.getItem('dil/1/local/notThese') || 'null')?.data, answer: Object.values(store.get().threads)[0]?.[3]?.id }));
-  say(`not-this-one-after-reload-${w}-${scheme}`, reloaded.cards === 0 && reloaded.kept?.length === 1 && reloaded.kept[0] === `${reloaded.answer}|${q.id}`, JSON.stringify(reloaded));
+  const reloaded = await page.evaluate(async ([key, answerId, questionId]) => {
+    await store.conversationsRestored();
+    const kept = store.get().suggested[key]?.find(({ answer, question }) =>
+      answer === answerId && question === questionId);
+    return { cards: document.querySelectorAll('.msgs .suggest').length, kept };
+  }, [thread, answer, q.id]);
+  say(`not-this-one-after-reload-${w}-${scheme}`, reloaded.cards === 0 && reloaded.kept?.putAway === true,
+    JSON.stringify(reloaded));
   say(`no-page-errors-suggest-${w}-${scheme}`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }

@@ -68,7 +68,20 @@ export class ConversationThreads {
 
   keepSuggested(key: string, entry: SuggestedEntry): Promise<Result<void>> {
     const person = this.store.get().user?.name;
-    return this.inSuggestionOrder(() => this.saveSuggestion({ key, entry }, person));
+    return this.inSuggestionOrder(() => this.keepSuggestionWrite({ key, entry }, person));
+  }
+
+  /** A repeated dismissal is complete once kept. A refusal still has the exact write to retry. */
+  private async keepSuggestionWrite(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
+    const { key, entry } = write;
+    const state = this.store.get();
+    const sameDismissal = (fact: SuggestedEntry) =>
+      fact.putAway && fact.answer === entry.answer && fact.question === entry.question;
+    if (entry.putAway && person === state.user?.name && state.suggested[key]?.some(sameDismissal)) {
+      const pending = [...this.unsavedSuggestions].find((write) => write.key === key && sameDismissal(write.entry));
+      return pending ? this.saveSuggestion(pending, person) : ok(undefined);
+    }
+    return this.saveSuggestion(write, person);
   }
 
   private async saveSuggestion(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {

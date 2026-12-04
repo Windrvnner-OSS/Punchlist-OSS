@@ -1,11 +1,4 @@
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
-const putAway = vi.hoisted(() => ({ kept: 2000 }));
-vi.mock('../../src/control', async (original) => {
-  const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get putAwayKept() { return putAway.kept; } };
-  return { ...actual, control: { ...actual.control, limits } };
-});
-import { control } from '../../src/control';
 import { disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockFirstPass, mockAttachedId } from '../../src/adapters/mocks';
@@ -19,7 +12,7 @@ import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachmen
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings, type Message } from '../../src/app/state';
-import type { AiService, DocumentService, Loaded, LocalStore } from '../../src/ports';
+import type { AiService, DocumentService, Loaded } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
@@ -218,9 +211,6 @@ describe('conversations', () => {
     const [, first, , second] = store.get().threads[convKey(scope)];
     expect([...suggestions(store.get(), scope)]).toEqual([[second.id, [q.id]]]);   // not under the first answer as well
     expect(suggestions(store.get(), { kind: 'question', dealId, questionId: q.id }).size).toBe(0);
-    store.ui({ notThese: [`${second.id}|${q.id}`] });
-    expect(suggestions(store.get(), scope).size).toBe(0);                          // "not this one" does not move it to the first answer
-    store.ui({ notThese: [] });
     expect(store.get().questions[q.id].response).toBe('');                         // suggesting changes nothing
     await useAnswer(store, dealId, q.id, second);
     expect(store.get().questions[q.id]).toMatchObject({ response: answerText(second), status: 'open' });
@@ -322,53 +312,7 @@ describe('conversations', () => {
     expect(asked).toEqual(['Which of these would hold up financial close?', second]);
     expect(list[3]).toMatchObject({ role: 'ai', state: 'done', text: `Answered: ${second}` });
   });
-  it('"Not this one" is remembered on this PC across a reload, by answer and question, ' +
-    'and changes no record', async () => {
-    const local = new MemoryLocal(); const kv = disk();
-    const { store, repo } = make({ kv, local, ai: proposing(OPERATING) });
-    const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
-    await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the operating assumption in the base case, and whether the technical advisor and the information memorandum agree.' });
-    const q = Object.values(store.get().questions)[0]; const scope: Scope = { kind: 'deal', dealId };
-    await ask(store, scope, 'Which of these would hold up financial close?'); const answer = store.get().threads[convKey(scope)][1];
-    expect([...suggestions(store.get(), scope)]).toEqual([[answer.id, [q.id]]]);
-    store.putAway(answer.id, q.id); store.putAway(answer.id, q.id);              // pressed twice, kept once
-    expect(local.read('notThese')).toEqual([`${answer.id}|${q.id}`]); expect(suggestions(store.get(), scope).size).toBe(0);
-    const { store: again } = make({ kv, local }); await again.boot(); await again.loadDeal(dealId);      // the app opened again on this PC
-    expect(again.get().ui.notThese).toEqual([`${answer.id}|${q.id}`]); expect(suggestions(again.get(), scope).size).toBe(0);
-    expect(again.get().questions[q.id]).toMatchObject({ response: '', status: 'open' });
-    const { store: elsewhere } = make({ kv: { ...disk(), shared: kv.shared } }); await elsewhere.boot(); expect(elsewhere.get().ui.notThese).toEqual([]);   // another PC has its own
-  });
-  it('another window of the same person follows what is put away, and adds to it rather than writing over it', async () => {
-    // a local store two windows share, telling each of the other's writes, as the browser's storage event does
-    const shared = new MemoryLocal(); const heard: ((key: string) => void)[] = [];
-    const local: LocalStore = { read: (k) => shared.read(k), write: (k, v) => { const r = shared.write(k, v); for (const f of heard) f(k); return r; }, watch: (f) => { heard.push(f); return () => {}; } };
-    const { store: a } = make({ local }); await a.boot();
-    const { store: b } = make({ local }); await b.boot();
-    a.putAway('m1', 'q1'); expect(b.get().ui.notThese).toEqual(['m1|q1']);
-    b.putAway('m2', 'q2'); expect(a.get().ui.notThese).toEqual(['m1|q1', 'm2|q2']); expect(shared.read('notThese')).toEqual(['m1|q1', 'm2|q2']);
-  });
-  it.each([150, 2000, 5000])('remembers %i put-away suggestions, as limits.putAwayKept says', async (most) => {
-    putAway.kept = most;
-    const local = new MemoryLocal(); local.write('notThese', Array.from({ length: most }, (_, i) => `m${i}|q`));
-    const { store } = make({ local }); await store.boot(); store.putAway('new', 'q');
-    const kept = local.read('notThese') as string[];
-    expect(kept).toHaveLength(most); expect(kept[0]).toBe('m1|q'); expect(kept.at(-1)).toBe('new|q');
-    putAway.kept = 2000;
-  });
-  it('what is put away is kept within a limit, the oldest let go first, and a damaged copy reads as nothing put away', async () => {
-    const local = new MemoryLocal();
-    local.write(
-      'notThese',
-      Array.from({ length: control.limits.putAwayKept }, (_, i) => `m${i}|q`),
-    );
-    const { store } = make({ local }); await store.boot(); store.putAway('new', 'q');
-    const kept = local.read('notThese') as string[];
-    expect(kept).toHaveLength(control.limits.putAwayKept);
-    expect(kept[0]).toBe('m1|q');
-    expect(kept.at(-1)).toBe('new|q');
-    const bad = new MemoryLocal(); bad.write('notThese', { not: 'a list' }); const { store: s2 } = make({ local: bad }); await s2.boot(); expect(s2.get().ui.notThese).toEqual([]);
-  });
+
 });
 
 describe('attachments', () => {

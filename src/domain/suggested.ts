@@ -5,6 +5,7 @@ const suggested = z.object({
   question: z.string(),
   text: z.string().optional(),
   proposed: z.literal(true).optional(),
+  order: z.int().nonnegative().optional(),
   putAway: z.literal(true).optional(),
   verdict: z.object({ verdict: z.enum(['yes', 'partly', 'no']), why: z.string() }).optional(),
 });
@@ -15,7 +16,8 @@ export type SuggestedEntry = z.infer<typeof suggested>;
 export function decodeSuggested(raw: unknown): SuggestedEntry | null {
   const parsed = suggested.safeParse(raw);
   if (!parsed.success) return null;
-  const { proposed, putAway, verdict, text } = parsed.data;
+  const { proposed, putAway, verdict, text, order } = parsed.data;
   const facts = Number(!!proposed) + Number(!!putAway) + Number(!!verdict);
+  if (order !== undefined && !proposed) return null;
   return facts === 1 && (text !== undefined || putAway) ? parsed.data : null;
 }

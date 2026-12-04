@@ -26,13 +26,13 @@ export async function proposeQuestion(
   const answer = answerText(message);
   const r = await settled(() => ai.suggestQuestion!({ dealId, answer, questions }));
   if (!r.ok) return;
-  for (const id of new Set(r.value)) {
+  for (const [order, id] of [...new Set(r.value)].entries()) {
     const current = store.get();
     // A retry can replace the text under the same message id.
     if (current.user?.name !== person || !stillAnswered(current, key, message.id, answer)) return;
     const asked = offered.get(id);
     if (asked && stillAsks(current, asked)) {
-      await store.keepSuggested(key, { answer: message.id, question: id, text: asked.text, proposed: true });
+      await store.keepSuggested(key, { answer: message.id, question: id, text: asked.text, proposed: true, order });
     }
   }
 }
@@ -57,8 +57,8 @@ function openToSuggest(s: State, dealId: string, answered: ReadonlySet<string>) 
 }
 
 /**
- * The open questions each answer may address, for the cards under it: answer message id to question ids. Each question
- * is under one answer only, the newest that may address it. A question whose
+ * The open questions each answer may address, for the cards under it: answer message id to question ids in the order
+ * the model named them. Each question is under the newest answer that may address it. A question whose
  * response is already an answer of this conversation is not suggested again. One a person said "not this one" to is
  * not shown, nor offered under an earlier answer instead.
  */
@@ -68,7 +68,6 @@ export function suggestedFor(s: State, key: string, dealId: string, answered: Re
   const open = new Set(openToSuggest(s, dealId, answered).map((q) => q.id));
   const proposals = proposalsByAnswer(s.suggested[key] ?? []);
   const offered = new Set<string>();
-  const putAway = new Set(s.ui.notThese);
   for (let i = list.length - 1; i >= 0; i--) {
     const m = list[i];
     if (m.role !== 'ai' || m.state !== 'done') continue;
@@ -78,7 +77,7 @@ export function suggestedFor(s: State, key: string, dealId: string, answered: Re
       if (text === undefined || !open.has(question) || offered.has(question)) continue;
       if (!stillAsks(s, { id: question, text })) continue;
       offered.add(question);
-      if (!proposal.putAway && !putAway.has(`${m.id}|${question}`)) shown.push(question);
+      if (!proposal.putAway) shown.push(question);
     }
     if (shown.length) out.set(m.id, shown);
   }
@@ -92,6 +91,9 @@ function proposalsByAnswer(entries: SuggestedEntry[]) {
     const forAnswer = proposals.get(entry.answer);
     if (forAnswer) forAnswer.push(entry);
     else proposals.set(entry.answer, [entry]);
+  }
+  for (const forAnswer of proposals.values()) {
+    forAnswer.sort((left, right) => (left.order ?? Number.MAX_SAFE_INTEGER) - (right.order ?? Number.MAX_SAFE_INTEGER));
   }
   return proposals;
 }

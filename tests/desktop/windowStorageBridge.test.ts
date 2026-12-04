@@ -55,7 +55,7 @@ async function storeFor(api: BridgeApi) {
   return store;
 }
 
-it('refreshes a stale change without losing another client’s preference or dismissed suggestion', async () => {
+it('refreshes a stale change without losing another client’s preference', async () => {
   const disk = windowStorage(folder);
   const delayed: (() => void)[] = [];
   const first = await storeFor(client(disk));
@@ -65,14 +65,10 @@ it('refreshes a stale change without losing another client’s preference or dis
   first.setPrefs({ theme: 'dark' });
   first.setPrefs({ theme: 'light' });
   second.setPrefs({ landing: 'qa' });
-  first.putAway('m_first', 'q_first');
-  second.putAway('m_second', 'q_second');
   for (const event of delayed) event();
 
   expect(first.get().prefs).toMatchObject({ theme: 'light', landing: 'qa' });
   expect(second.get().prefs).toMatchObject({ theme: 'light', landing: 'qa' });
-  expect(disk.local.read('notThese')).toEqual(['m_first|q_first', 'm_second|q_second']);
-  expect(second.get().ui.notThese).toEqual(['m_first|q_first', 'm_second|q_second']);
 });
 
 it('keeps open questions for different deals even when one client’s watch is delayed', async () => {
@@ -86,19 +82,16 @@ it('keeps open questions for different deals even when one client’s watch is d
   expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { second: 'q_second' } });
 });
 
-it('shows the committed preference and dismissed choices when the disk refuses a write', async () => {
+it('shows the committed preference when the disk refuses a write', async () => {
   const disk = windowStorage({
     ...folder,
     write() { throw Object.assign(new Error('No space'), { code: 'ENOSPC' }); },
   });
   const store = await storeFor(client(disk));
   store.setPrefs({ theme: 'dark' });
-  store.putAway('message', 'question');
   expect(store.get().prefs.theme).toBe('system');
-  expect(store.get().ui.notThese).toEqual([]);
   expect(store.get().ui.toasts).toEqual(expect.arrayContaining([
     expect.objectContaining({ text: expect.stringMatching(/preferences/i) }),
-    expect.objectContaining({ text: expect.stringContaining('question') }),
   ]));
 });
 
