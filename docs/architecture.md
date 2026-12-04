@@ -242,7 +242,8 @@ window’s backend calls stay bound to the folder it opened until the replacemen
 The desktop shell starts setup through the install scope before it creates a Store. The setup handlers share
 catalog validation with the active window's Settings. Both sign-in forms request SSO through `StartSso`.
 When sign-in is available, its poll starts first. A usable status shows the Sign In form or advances to Connect or
-the app. Setup is available with outside access off. Sign-in results carry status and safe error text. Credentials stay with the sign-in port.
+the app. Setup is available with outside access off. Sign-in results carry status and safe error text.
+Credentials stay with the sign-in port.
 
 The window initializes retained fields and imports through its catalog before mounting draft-aware views.
 Boot, retry, focus, visibility changes, and pagehide use the window session. A cached pagehide checkpoints drafts
