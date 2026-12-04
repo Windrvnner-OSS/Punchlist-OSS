@@ -314,13 +314,15 @@ function footLine(qa: ReadQa, plan: ImportPlan) {
 }
 
 /** "Import 2,000 questions · 1,950 new · 50 existing will change", then what was left out or not read */
-function importSummary(plan: ImportPlan) {
+export function importSummary(plan: ImportPlan) {
   const { preview, total } = plan;
   return [
     `Import ${plural(total, 'question')}`,
     preview ? `${num(preview.created)} new` : '',
     preview ? `${num(preview.updated)} existing will change` : '',
     preview?.restored ? `${num(preview.restored)} deleted brought back` : '',
+    // #1739: Rows whose question is in two versions are left as they are until a person chooses one
+    preview?.waiting ? `${num(preview.waiting)} waiting on a conflict` : '',
     ...leftOutNotes(plan.leftOut),
   ].filter(Boolean);
 }
