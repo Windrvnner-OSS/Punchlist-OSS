@@ -8,7 +8,7 @@
 import { fail, notFound, signedOut, type Failure, type Result } from '../domain/result';
 import type { Plan } from './command';
 import type { Store } from './store';
-import { windowCatalog, type WindowCatalog } from './windowCatalog';
+import type { WindowCatalog } from './windowCatalog';
 import type { State } from './state';
 import { showReopenedQaImport } from './qaImport';
 import type { ActionOutcome } from './dispatchCatalog';
@@ -172,7 +172,7 @@ export function noticeActions(store: Store, catalog: WindowCatalog) {
 
 /** A notice's Undo, pressed or reached with Ctrl Z. */
 export async function undoFromNotice(
-  store: Store, notice: UndoNotice, catalog: WindowCatalog = windowCatalog(store),
+  store: Store, notice: UndoNotice, catalog: WindowCatalog,
 ): Promise<void> {
   // #1739: Hide the notice before the panel that Undo changes takes focus.
   void catalog.dispatch({ name: 'DismissNotice', input: { noticeId: notice.id } });
