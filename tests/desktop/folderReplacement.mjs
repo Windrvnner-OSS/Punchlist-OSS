@@ -15,11 +15,11 @@ export async function pickReplacement(app, page, folder) {
   await page.waitForSelector('#s-shared-use');
 }
 
-async function controlCheckpoints(app) {
-  await app.evaluate(({ BrowserWindow, ipcMain }) => {
+export async function controlCheckpoints(app, holdReload = true) {
+  await app.evaluate(({ BrowserWindow, ipcMain }, holdReload) => {
     const contents = BrowserWindow.getAllWindows()[0].webContents;
     const reload = contents.reload;
-    contents.reload = () => { globalThis.checkpointReloaded = true; };
+    if (holdReload) contents.reload = () => { globalThis.checkpointReloaded = true; };
     const channel = 'punchlist:persist';
     const handler = ipcMain.listeners(channel)[0];
     globalThis.checkpointRefusals = [];
@@ -41,10 +41,10 @@ async function controlCheckpoints(app) {
         handler(event, service, method, args, token);
       }
     });
-  });
+  }, holdReload);
 }
 
-async function refuseCheckpoints(app, refusals) {
+export async function refuseCheckpoints(app, refusals) {
   await app.evaluate((_electron, kinds) => {
     globalThis.checkpointRefusals = kinds;
     globalThis.checkpointAttempts = [];
@@ -64,14 +64,14 @@ async function waitForCheckpointOutcome(app, page) {
   }
 }
 
-async function openImport(page, dealId) {
+export async function openImport(page, dealId) {
   await page.evaluate((id) => { location.hash = '#qa-' + id; }, dealId);
   await page.click('#qa-cols');
   await page.click('#qa-import');
   await page.waitForSelector('.imdlg');
 }
 
-async function closeImport(page) {
+export async function closeImport(page) {
   await page.keyboard.press('Escape');
   await page.waitForSelector('.imdlg', { state: 'detached' });
 }
@@ -260,7 +260,7 @@ async function checkReplacementRetry(app, page, fixture, say) {
 }
 
 async function holdNativeReply(app) {
-  await app.evaluate(({ BrowserWindow, ipcMain }) => {
+  await app.evaluate(({ BrowserWindow, ipcMain }, holdReload) => {
     const channel = 'punchlist:call';
     const original = ipcMain._invokeHandlers.get(channel);
     const contents = BrowserWindow.getAllWindows()[0].webContents;

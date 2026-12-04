@@ -8,6 +8,7 @@ import { insideGate } from '../../scripts/gate-dir.mjs';
 import { checkFolderControlHandoff, checkOperationControls, useFolder } from './operationControlWindow.mjs';
 import { checkDescribeFailure, checkFirstFolder } from './setupWindow.mjs';
 import { checkSettingsReplacement } from './folderReplacement.mjs';
+import { checkWindowClose } from './closeWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -361,6 +362,10 @@ if (!await checkSettingsReplacement(app, page, { root, home, shared, dealId }, s
   say('single-instance', second === true && stillOne === 1, JSON.stringify({ second, stillOne }));
 }
 await app.close();
+
+const closeCsv = path.join(root, 'Close test.csv');
+fs.writeFileSync(closeCsv, 'Number,Question,Submitted by,Other contact\n1,What consents are outstanding?,Counsel,Analyst');
+await checkWindowClose(started, { dealId, csv: closeCsv }, say);
 
 // 6 a connected folder that has gone (OneDrive unlinked) brings back the connect page, saying which folder, and nothing is written
 {

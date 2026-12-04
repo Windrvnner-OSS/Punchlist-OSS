@@ -331,6 +331,27 @@ try {
       back.text === typed && back.mark && !page.errors.length,
       JSON.stringify({ back, errors: page.errors }),
     );
+    const latest = '  Latest response before exit.\nKeep the exact spacing.  ';
+    const checkpoints = await page.evaluate(({ questionId, latest }) => {
+      const capturedAtClose = [];
+      const closing = store.closing.bind(store);
+      store.closing = () => {
+        const kept = JSON.parse(localStorage.getItem('dil/1/kept-drafts') ?? '{}');
+        capturedAtClose.push(kept['edit-field']?.find(([key]) => key === questionId + ':response')?.[1]?.text);
+        closing();
+      };
+      const field = document.querySelector('.qpanel [aria-label="Response"]');
+      field.focus();
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      Reflect.deleteProperty(document, 'visibilityState');
+      field.value = latest;
+      field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+      return capturedAtClose;
+    }, { questionId: q1, latest });
+    say('hidden preserves the session and pagehide captures mounted text before closing',
+      checkpoints.length === 1 && checkpoints[0] === latest, JSON.stringify(checkpoints));
     await ctx.close();
   }
 

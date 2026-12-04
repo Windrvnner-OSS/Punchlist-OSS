@@ -80,8 +80,35 @@ try {
       r.outside && r.escCloses && r.afterEsc && r.afterX && /2,000 rows/.test(before.file),
       JSON.stringify({ r, before }),
     );
-    // A reload after the changed column is written keeps that change too
+    // The automatic write refuses once. Cached pagehide must retry it during the event.
+    await page.evaluate(() => {
+      const transaction = IDBDatabase.prototype.transaction;
+      window.importCheckpointAttempts = 0;
+      window.restoreImportTransaction = () => { IDBDatabase.prototype.transaction = transaction; };
+      IDBDatabase.prototype.transaction = function (...args) {
+        if (this.name === 'dil-kept-imports' && args[1] === 'readwrite' && ++window.importCheckpointAttempts === 1) {
+          throw new DOMException('Test write refusal', 'QuotaExceededError');
+        }
+        return transaction.apply(this, args);
+      };
+    });
     await page.selectOption('[data-immap="priority"]', '1');
+    await page.waitForFunction(() => window.importCheckpointAttempts > 0);
+    const startedAtHide = await page.evaluate(() => {
+      try {
+        const before = window.importCheckpointAttempts;
+        window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+        return before === 1 && window.importCheckpointAttempts === 2;
+      } finally {
+        window.restoreImportTransaction();
+      }
+    });
+    say('cached pagehide starts the import checkpoint in the event', startedAtHide);
+    // Keep the remaining regression checks useful when the checkpoint assertion fails.
+    if (!startedAtHide) {
+      await page.selectOption('[data-immap="priority"]', '');
+      await page.selectOption('[data-immap="priority"]', '1');
+    }
     const changed = await state();
     await waitForKeptImport(page, `qa:${id}`, { choices: { 'mapping.priority': 1 } });
     await page.reload();

@@ -45,6 +45,24 @@ try {
   await page.waitForFunction((id) =>
     window.store.get().dealLoad[id] === 'loaded' && window.unattended.refreshed.includes(id), dealId);
   assert.deepEqual(await page.evaluate(() => window.unattended.refreshed), [dealId]);
+  const focuses = await page.evaluate(() => {
+    let refreshes = 0;
+    let closes = 0;
+    store.refreshSync = async () => { refreshes++; };
+    store.closing = () => { closes++; };
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+    window.dispatchEvent(new Event('focus'));
+    const cached = { refreshes, closes };
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+    window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false }));
+    window.dispatchEvent(new Event('focus'));
+    return { cached, retired: { refreshes, closes } };
+  });
+  assert.deepEqual(focuses, {
+    cached: { refreshes: 2, closes: 0 },
+    retired: { refreshes: 2, closes: 1 },
+  }, 'cached pagehide preserves focus admission and repeated exit retires it once');
   console.log('PASS local startup discovers deals, and opening one loads records and refreshes documents');
   console.log('1/1 passed');
 } finally {
