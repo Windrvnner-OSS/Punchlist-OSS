@@ -29,3 +29,25 @@ describe('a picked list name, which a capsule may cut, is shown whole in the too
     expect((await button('', 'Picking a list swaps its items in')).title).toBe('Picking a list swaps its items in');
   });
 });
+
+it('selects the matching spelling and lets a different inner space be picked', async () => {
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const picked: string[] = [];
+  const names = [{ name: 'Wind Power', n: 3 }, { name: 'Wind  Power', n: 1 }];
+  try {
+    await act(() => render(
+      <PickList id="pk-spacing" className="pickbtn" label="Technology" names={names} cur="Wínd Power"
+        onPick={(value) => picked.push(value)} />,
+      host,
+    ));
+    await act(() => host.querySelector('button')?.click());
+    expect(host.querySelector('[data-pick="Wind Power"]')?.classList.contains('on')).toBe(true);
+    expect(host.querySelector('[data-pick="Wind  Power"]')?.classList.contains('on')).toBe(false);
+    await act(() => host.querySelector<HTMLButtonElement>('[data-pick="Wind  Power"]')?.click());
+    expect(picked).toEqual(['Wind  Power']);
+  } finally {
+    await act(() => render(null, host));
+    host.remove();
+  }
+});

@@ -1,26 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { responseMergeView, watchResponseMerges } from '../app/drafting';
+import { useMemo, useRef, useState } from 'preact/hooks';
+import { responseMergeView } from '../app/drafting';
 import { logOf, type VersionPick } from '../app/qaLog';
 import { logVersionQueue } from '../app/qaView';
-import {
-  editResolveMerge, keptMergeSelection, mergeReply, showRequestedMerge,
-  type resolveKeepRequest,
-} from '../app/resolveSelection';
+import { editResolveMerge, type resolveKeepRequest } from '../app/resolveSelection';
 import { resolveReviewSelection } from '../app/resolveReviewSelection';
 import { openResolve } from '../app/resolveWorkflow';
 import { windowCatalog } from '../app/windowCatalog';
 import { useAppState, useStore } from './hooks';
-
-function useMergeDisplay(questionId: string) {
-  const [value, setValue] = useState(() => keptMergeSelection(questionId));
-  useEffect(() => {
-    setValue(keptMergeSelection(questionId));
-    return watchResponseMerges((id, error) => {
-      if (id === questionId) setValue((before) => mergeReply(id, before, error));
-    });
-  }, [questionId]);
-  return [value, setValue] as const;
-}
+import { useResolveMerge } from './resolveMerge';
 
 export function useResolveView(dealId: string, questionId: string) {
   const store = useStore();
@@ -32,28 +19,26 @@ export function useResolveView(dealId: string, questionId: string) {
   const choices = useMemo(() => resolveReviewSelection(dealId, questionId, queue),
     [dealId, questionId, queue]);
   const [, redraw] = useState(0);
-  const [merged, setDisplay] = useMergeDisplay(questionId);
   const keptMerge = responseMergeView(questionId);
   const saving = useRef(false);
   const [busy, setBusy] = useState(false);
   const pick = choices.pick(review);
-  const setPick = (side: VersionPick) => {
-    if (saving.current) return;
-    choices.choose(review, side);
-    redraw((count) => count + 1);
+  const { merged, setMerged, setPick, mergeIt } = useResolveMerge(store, {
+    dealId, questionId, seen: review?.seen ?? null, rev: view.q?.rev,
+  }, (side) => {
+    if (side && !saving.current) {
+      choices.choose(review, side);
+      redraw((count) => count + 1);
+    }
+  });
+  const choose = (side: VersionPick) => {
+    if (!saving.current) setPick(side);
   };
-  const merge = async (again = false) => {
-    if (!review || saving.current) return;
-    const result = await windowCatalog(store).dispatch({
-      name: 'SelectResolveMerge', input: { dealId, ...review, again },
-    });
-    if (!result.ok || result.value.kind !== 'resolveMerge' || !result.value.choice) return;
-    const selected = result.value.choice;
-    setPick('merged');
-    setDisplay((before) => showRequestedMerge(before, selected));
+  const merge = (again = false) => {
+    if (review && !saving.current) void mergeIt(again);
   };
   const edit = (text: string) => {
-    if (!saving.current) setDisplay(editResolveMerge(questionId, merged, text));
+    if (!saving.current) setMerged(editResolveMerge(questionId, merged, text));
   };
   const setSide = (key: string, side: 'app' | 'log') => {
     if (saving.current) return;
@@ -65,7 +50,7 @@ export function useResolveView(dealId: string, questionId: string) {
   const keep = useKeepReviewedVersion(store, () => choices.request(review), saving, setBusy);
   return {
     ...view, store, log, queue, close, go, keptMerge, merge, busy, keep, canKeep: !!choices.request(review) && !busy,
-    selection: { pick, setPick, merged, edit, side: choices.side, setSide, busy },
+    selection: { pick, setPick: choose, merged, edit, side: choices.side, setSide, busy },
   };
 }
 

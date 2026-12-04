@@ -27,7 +27,7 @@ describe('conversations in the synced folder', () => {
   it('a conversation started at the office carries on at home, and the office sees what was added', async () => {
     const shared = new Mem();
     const office = conversationLog({ shared, local: new Mem(), installId: 'office', user: () => 'adoe', clock });
-    const home = conversationLog({ shared, local: new Mem(), installId: 'home', user: () => 'adoe', clock });
+    const home = conversationLog({ shared, local: new Mem(), installId: 'home', user: () => 'ADÓE', clock });
     const at = clock();
     expect((await office.save('deal:d1:c1', [msg('m1', 'me', 'What are the three biggest issues?', at), msg('m2', 'ai', 'The lock-up ratio.', at)])).ok).toBe(true);
     const there = await home.load(); expect(there.ok && there.value['deal:d1:c1'].map((m) => m.text)).toEqual(['What are the three biggest issues?', 'The lock-up ratio.']);

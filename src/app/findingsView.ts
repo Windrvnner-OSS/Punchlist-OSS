@@ -1,7 +1,8 @@
+import { selectedWorkstream } from '../domain/order';
 import type { Finding } from '../domain/model';
 import { conflictVersionCount, findingCounts } from './dealCounts';
 import { removableIssuesLists, visibleDeletedNotes } from './deletedView';
-import { findingListed, findingWorkstreams, listedFindings, workstreamHead, type State } from './state';
+import { findingListed, groupedFindings, type State } from './state';
 
 type FindingStatus = State['ui']['findingFilter']['status'];
 
@@ -12,15 +13,15 @@ function statusShown(status: FindingStatus, counts: ReturnType<typeof findingCou
   return status;
 }
 
-function visibleRows(findings: Finding[], state: Pick<State, 'conflicts'>) {
+function visibleRows(findings: Finding[], state: Pick<State, 'conflicts'>, head: (finding: Finding) => string) {
   const groups = new Map<string, number>();
   for (const finding of findings) {
-    const name = workstreamHead(finding);
+    const name = head(finding);
     groups.set(name, (groups.get(name) ?? 0) + 1);
   }
   return findings.map((finding, index) => {
-    const name = workstreamHead(finding);
-    const startsGroup = index === 0 || workstreamHead(findings[index - 1]) !== name;
+    const name = head(finding);
+    const startsGroup = index === 0 || head(findings[index - 1]) !== name;
     return {
       finding,
       heading: startsGroup ? { name, count: groups.get(name)! } : undefined,
@@ -30,11 +31,13 @@ function visibleRows(findings: Finding[], state: Pick<State, 'conflicts'>) {
 }
 
 export function findingsView(state: State, dealId: string) {
-  const all = listedFindings(state, dealId);
+  const { findings: all, head } = groupedFindings(state, dealId);
   const counts = findingCounts(state, dealId);
   const many = counts.total > 8;
   const status = statusShown(state.ui.findingFilter.status, counts, many);
-  const filter = { ...state.ui.findingFilter, status };
+  const workstreams = [...new Set(all.map(head))];
+  const workstream = selectedWorkstream(workstreams, state.ui.findingFilter.workstream);
+  const filter = { ...state.ui.findingFilter, status, workstream };
   const statusOptions: FindingStatus[] = ['open'];
   if (counts.reassess) statusOptions.push('reassess');
   if (counts.closed || many) statusOptions.push('closed');
@@ -46,8 +49,8 @@ export function findingsView(state: State, dealId: string) {
     hasExtraFilters: Boolean(filter.workstream || filter.reviewed),
     statusOptions,
     showStatus: many || counts.closed > 0 || counts.reassess > 0 || status !== 'open',
-    workstreams: findingWorkstreams(all),
-    rows: visibleRows(all.filter((finding) => findingListed(state, finding, filter)), state),
+    workstreams,
+    rows: visibleRows(all.filter((finding) => findingListed(state, finding, filter)), state, head),
     restorable: visibleDeletedNotes(state, dealId, 'finding').length > 0
       || removableIssuesLists(state, dealId).length > 0,
   };

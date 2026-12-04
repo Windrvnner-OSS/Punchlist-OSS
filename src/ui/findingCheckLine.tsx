@@ -17,7 +17,7 @@ import { hideTip, showTip } from './tip';
 export function CheckLine({ deal: d }: { deal: Deal }) {
   const store = useStore(); const s = useAppState(); const c = s.checks[d.id]; const ro = useContext(ReadOnlyContext);
   useEffect(() => {
-    if (!s.dealCapabilities.checkAll) return;
+    if (!s.can.checkAll) return;
     const dealId = d.id;
     return watchCheck({
       get: () => store.get(),
@@ -26,7 +26,7 @@ export function CheckLine({ deal: d }: { deal: Deal }) {
         await windowCatalog(store).dispatch({ name: 'PollDealCheck', input: { dealId } });
       },
     }, dealId);
-  }, [store, d.id, s.dealCapabilities.checkAll]);
+  }, [store, d.id, s.can.checkAll]);
   const on = (iso: string) => fmtDate(localYmd(iso));
   const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`;
   const items = c?.left?.items ? count(c.left.items, 'checklist item', 'checklist items') : '';
@@ -57,7 +57,7 @@ export function CheckLine({ deal: d }: { deal: Deal }) {
       document.getElementById('deal-more')?.focus();
     }
   }, [!!said]);
-  if (!s.dealCapabilities.checkAll || !said) return null;
+  if (!s.can.checkAll || !said) return null;
   const { warn, deep, rest } = line!;
   return <div class="ovcheck" id="ov-check" onFocusIn={() => { had.current = true; }} onFocusOut={(event) => {
     if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) had.current = false;

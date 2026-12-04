@@ -142,13 +142,13 @@ test('signed-out Resume starts the committed folders through the window session'
 test('availability projection changes only when supported deal operations change', async () => {
   const { store } = make();
   try {
-    const before = store.get().dealCapabilities;
-    expect(before).toEqual({ checklist: true, checkAll: true });
+    const before = store.get().can;
+    expect(before).toMatchObject({ checklist: true, checkAll: true });
     const replacement = vi.fn(store.services.ai.checkAll!);
     store.services.ai.checkAll = replacement;
-    expect(store.get().dealCapabilities).toBe(before);
+    expect(store.get().can).toBe(before);
     store.services.ai.checkAll = undefined;
-    expect(store.get().dealCapabilities).toEqual({ checklist: true, checkAll: false });
+    expect(store.get().can).toEqual({ ...before, checkAll: false });
   } finally {
     await store.quiesce();
   }

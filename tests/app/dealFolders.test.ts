@@ -4,7 +4,7 @@ import { windowCatalog } from '../../src/app/windowCatalog';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import {
-  AddFolders, CreateDeal, DeleteDeal, matchesDealName, RecordIndexingProgress, RemoveFolder,
+  AddFolders, CreateDeal, DeleteDeal, RecordIndexingProgress, RemoveFolder,
 } from '../../src/app/commands/deals';
 import {
   addDealFolders, chosenDealFolder, droppedFolderPaths, pickDealFolders,
@@ -222,12 +222,10 @@ describe('deal checks with the repository and document service', () => {
     expect(store.get().ui.deleteDeal).toEqual(current);
   });
 
-  it('captures what the PC saw when deletion opened and shares its name match with the command', async () => {
+  it('captures what the PC saw when deletion opened and preserves the typed name', async () => {
     const { store, repo } = await fixture();
     const { deal } = await createDealFromForm(store, form);
-    const match = '  Project   Lucérne  ';
-    expect(matchesDealName(match, deal!.name)).toBe(true);
-    expect(matchesDealName('project lucérne', deal!.name)).toBe(false);
+    const match = deal!.name;
     const seen = vi.spyOn(repo, 'seen');
     const opening = openDeleteDeal(store, deal!.id);
     expect(store.get().ui.deleteDeal).toMatchObject({ dealId: deal!.id, typed: '' });
@@ -322,4 +320,60 @@ it('refuses a draft belonging to another window before scanning (#1739)', async 
   const result = await windowCatalog(store).dispatch({ name: 'ScanDealFolder', input: { draft, path: debt.path } });
   expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
   expect(scan).not.toHaveBeenCalled();
+});
+
+const nameMismatch = { ok: false, error: { kind: 'rejected', message: 'Type the deal name exactly to delete it' } };
+const changedNames = [
+  ['double space', 'Project  Lucérne'],
+  ['non-breaking space', 'Project\u00a0Lucérne'],
+  ['different capitals', 'project Lucérne'],
+  ['missing accent', 'Project Lucerne'],
+  ['leading space', ' Project Lucérne'],
+  ['trailing space', 'Project Lucérne '],
+];
+
+it.each(changedNames)('DeleteDeal rejects %s and accepts the exact name', async (_change, typedName) => {
+  const { store } = await fixture();
+  const { deal } = await createDealFromForm(store, form);
+  const dealId = deal!.id;
+  expect(await store.dispatch(DeleteDeal, { dealId, typedName }, { quiet: true })).toMatchObject(nameMismatch);
+  expect(await store.dispatch(DeleteDeal, { dealId, typedName: deal!.name })).toMatchObject({ ok: true });
+  expect(store.get().deals[dealId]).toBeUndefined();
+});
+
+it.each(changedNames)('typeName rejects %s and accepts the exact name', async (_change, name) => {
+  const { store } = await fixture();
+  const { deal } = await createDealFromForm(store, form);
+  await openDeleteDeal(store, deal!.id);
+  const receipt = store.get().ui.deleteDeal!.receipt!;
+  const catalog = windowCatalog(store);
+  expect(await catalog.confirm(receipt, { kind: 'typeName', name })).toMatchObject(nameMismatch);
+  expect(await catalog.confirm(receipt, { kind: 'typeName', name: deal!.name })).toMatchObject({
+    ok: true, value: { kind: 'confirmation', stage: 'deleteFinal' },
+  });
+  expect(store.get().deals[deal!.id]).toBeDefined();
+});
+
+it('requires exact delete confirmation across 120 deal names', async () => {
+  const { store } = await fixture();
+  const projects = ['Atlas', 'Lucérne', ...PORTFOLIO_ASSETS.slice(0, 10)];
+  const areas = ['North', 'South', 'East', 'West', 'Central', 'Coastal', 'Valley', 'Harbor', 'Ridge', 'Meadow'];
+  for (const project of projects) {
+    for (const area of areas) {
+      const name = `Project ${project} ${area}`;
+      const { deal } = await createDealFromForm(store, { ...form, name });
+      await openDeleteDeal(store, deal!.id);
+      const receipt = store.get().ui.deleteDeal!.receipt!;
+      const catalog = windowCatalog(store);
+      const altered = `Project  ${project} ${area}`;
+      expect(await catalog.confirm(receipt, { kind: 'typeName', name: altered }), name).toMatchObject(nameMismatch);
+      expect(await catalog.confirm(receipt, { kind: 'typeName', name }), name).toMatchObject({
+        ok: true, value: { kind: 'confirmation', stage: 'deleteFinal' },
+      });
+      expect(await store.dispatch(DeleteDeal, { dealId: deal!.id, typedName: altered }), name)
+        .toMatchObject(nameMismatch);
+      expect(await store.dispatch(DeleteDeal, { dealId: deal!.id, typedName: name }), name)
+        .toMatchObject({ ok: true });
+    }
+  }
 });

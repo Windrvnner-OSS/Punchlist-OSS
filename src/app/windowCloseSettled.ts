@@ -1,10 +1,12 @@
 import { z } from 'zod';
 import { DealId, QuestionId } from '../domain/model';
+import { samePerson } from '../domain/names';
 import { fail, notFound, ok } from '../domain/result';
 import { commandBusy } from './actionKeys';
 import { clearSettledPicks } from './closeSettledPicks';
 import { commandParseFailure } from './command';
-import { CloseSettledQuestions, isCloseRefusal } from './commands/closeSettled';
+import { writeSettledQuestions } from './commands/closeSettled';
+import { windowWriteAdmission } from './windowWriteAdmission';
 import type { CatalogRequest } from './dispatchCatalog';
 import type { Store } from './store';
 
@@ -30,11 +32,8 @@ const unavailable = () => fail(notFound('The Close Settled review is no longer a
 function runClose(
   store: Store, dealId: string, questionIds: string[], key: string, current: () => boolean,
 ) {
-  return store.dispatch(CloseSettledQuestions, { dealId, questionIds }, {
-    idempotencyKey: 'close-settled-' + key,
-    quietRefusal: isCloseRefusal,
-    admit: () => current() ? undefined : unavailable(),
-  });
+  const admit = windowWriteAdmission(store, current);
+  return writeSettledQuestions(store, { dealId, questionIds }, 'close-settled-' + key, admit);
 }
 
 type Review = { receipt: string; dealId: string; current: () => boolean; submitting: boolean };
@@ -42,14 +41,13 @@ type Review = { receipt: string; dealId: string; current: () => boolean; submitt
 function beginReview(store: Store, dealId: string, live: () => boolean): Review | undefined {
   const { user, ui: { dialog } } = store.get();
   if (dialog?.kind !== 'closeSettled' || dialog.dealId !== dealId || !live()) return;
-  const current = () => live() && store.get().user?.name === user?.name && store.get().ui.dialog === dialog;
+  const current = () => live() && samePerson(store.get().user?.name, user?.name)
+    && store.get().ui.dialog === dialog;
   return { dealId, receipt: crypto.randomUUID(), current, submitting: false };
 }
 
 async function closeOne(store: Store, dealId: string, questionId: string, live: () => boolean) {
-  const actor = store.get().user?.name;
-  const result = await runClose(store, dealId, [questionId], questionId,
-    () => live() && store.get().user?.name === actor);
+  const result = await runClose(store, dealId, [questionId], questionId, live);
   return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
 }
 

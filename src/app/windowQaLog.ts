@@ -4,7 +4,7 @@ import { actionParseFailure } from './action';
 import type { ConfirmationRegistry } from './actionConfirmation';
 import { loadedDeal } from './actions/loadedDeal';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
-import { keepReviewedVersion, requestReviewedMerge } from './resolveWorkflow';
+import { keepReviewedVersion } from './resolveWorkflow';
 import { chooseLogFolder, markQaLogSeen, updateQaLog } from './qaLog';
 import { announceQaLogUpdate, logUpdateResult } from './qaLogNotice';
 import type { Store } from './store';
@@ -18,10 +18,6 @@ const requestSchema = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('PreviewUndoLastImport'), input: deal }),
   z.strictObject({ name: z.literal('MarkQaLogSeen'), input: z.strictObject({ questionId: z.string().min(1) }) }),
   z.strictObject({
-    name: z.literal('SelectResolveMerge'),
-    input: deal.extend({ questionId: z.string().min(1), seen: z.string().min(1), again: z.boolean() }),
-  }),
-  z.strictObject({
     name: z.literal('KeepQaLogVersion'),
     input: deal.extend({
       questionId: z.string().min(1),
@@ -34,7 +30,6 @@ const requestSchema = z.discriminatedUnion('name', [
   }),
 ]);
 
-export type ResolveMergeOutcome = { kind: 'resolveMerge'; choice?: { text: string; busy: boolean } };
 export type WindowQaLogRequest = z.infer<typeof requestSchema>;
 type Session = { live: () => boolean; confirmations: ConfirmationRegistry };
 const names = new Set<string>(requestSchema.options.map((option) => option.shape.name.value));
@@ -71,8 +66,6 @@ async function runWindowQaLog(store: Store, request: WindowQaLogRequest, session
       });
       return logUpdateResult(outcome);
     }
-    case 'SelectResolveMerge':
-      return requestReviewedMerge(store, request.input);
     case 'KeepQaLogVersion':
       return keepReviewedVersion(store, request.input, session.live);
     case 'PreviewUndoLastImport':

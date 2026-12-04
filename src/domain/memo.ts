@@ -9,7 +9,7 @@
  * the documents; smaller risks stay a line or two each.
  */
 import type { Deal, Finding, Question, Source } from './model';
-import { byName, NO_WORKSTREAM } from './order';
+import { byName, byWorkstream, workstreamGrouper } from './order';
 import { splitCited } from './cite';
 
 export type Rating = 'High' | 'Medium' | 'Low';
@@ -178,15 +178,54 @@ function footnoteNumbering() {
   return { refs, refOf };
 }
 
+/** Count each risk under its most severe finding's workstream, breaking ties by age. */
+function riskGlance(
+  groups: Grouped[], byId: Map<string, Finding>, ratings: MemoInput['ratings'],
+  questions: Question[], head: (name: string) => string,
+): Memo['glance'] {
+  type Row = Memo['glance'][number];
+  const rows = new Map<string, Row>();
+  const rowFor = (workstream: string) => {
+    const name = head(workstream);
+    const row = rows.get(name) ?? { workstream: name, High: 0, Medium: 0, Low: 0, open: 0 };
+    rows.set(name, row);
+    return row;
+  };
+  const bySeverity = (a: Finding, b: Finding) => severity(ratings[a.id]) - severity(ratings[b.id]) || byAge(a, b);
+  for (const group of groups) {
+    const home = group.findings.map((id) => byId.get(id)!).sort(bySeverity)[0];
+    const row = rowFor(home.workstream);
+    if (group.rating) row[group.rating]++;
+  }
+  for (const question of questions) rowFor(question.workstream).open++;
+  // Weighted risk leads, then open questions on a tie, then A to Z with the blank group last.
+  const glance = [...rows.values()].sort((a, b) => weight(b) - weight(a) || b.High - a.High
+    || b.Medium - a.Medium || b.open - a.open || byWorkstream(a.workstream, b.workstream));
+  // Combine the lowest-ranked rows so the table fits on the first page.
+  if (glance.length > GLANCE_ROWS) {
+    const rest = glance.splice(GLANCE_ROWS - 1);
+    const other = { workstream: `Other workstreams (${rest.length})`, High: 0, Medium: 0, Low: 0, open: 0 };
+    for (const row of rest) {
+      other.High += row.High;
+      other.Medium += row.Medium;
+      other.Low += row.Low;
+      other.open += row.open;
+    }
+    glance.push(other);
+  }
+  return glance;
+}
+
 export function memoContent(i: MemoInput): Memo {
   const open = i.findings.filter((f) => f.status === 'open');
   const rated = (r: Rating) => open.filter((f) => i.ratings[f.id] === r);
   const { refs, refOf } = footnoteNumbering();
   const cited = (text: string, sources: Source[]) => splitCited(text, sources.length).map((p) => ({ text: p.text, refs: p.refs.map((r) => refOf(sources[r - 1])) }));
   const byId = new Map(open.map((f) => [f.id, f]));
-  const head = (w: string) => (w.trim() ? w : NO_WORKSTREAM);
+  const openQs = i.questions.filter((q) => q.status === 'open');
+  const head = workstreamGrouper([...open, ...openQs].map((record) => record.workstream));
   const workstreams = (g: Grouped) => (
-    [...new Set(g.findings.map((id) => head(byId.get(id)!.workstream)))].sort(byName).join(', ')
+    [...new Set(g.findings.map((id) => head(byId.get(id)!.workstream)))].sort(byWorkstream).join(', ')
   );
   // a finding's own words: its first paragraph, as written
   const own = (f: Finding) => cited(f.body.find((p) => p.trim()) ?? '', f.sources);
@@ -201,27 +240,7 @@ export function memoContent(i: MemoInput): Memo {
   });
   // a smaller risk of several findings reads each one's opening in turn, held to the same length
   const minor: MemoMinor[] = rest.map((g) => ({ rating: g.rating, title: g.title, workstream: workstreams(g), detail: opening(g.findings.flatMap((id, j) => { const ps = own(byId.get(id)!); return j && ps.length ? [{ text: ' ', refs: [] }, ...ps] : ps; })) }));
-  const openQs = i.questions.filter((q) => q.status === 'open');
-  // one row per workstream, never merged with a workstream actually named "Other", ranked by its weighted risk
-  // count: a High counts 9, a
-  // Medium 3, a Low 1 (RISK_WEIGHT). Equal weights go to more High, then more Medium, then more open questions, then A to
-  // Z, "No workstream" ranked the same way and after the others only on a full tie
-  // It counts risks, not findings, as the counts above it do: a risk of several findings is
-  // counted once, under the workstream of its most severe finding (the oldest of those on a tie), so the rows add up to
-  // the number of risks.
-  const home = (g: Grouped) => head(g.findings.map((id) => byId.get(id)!).sort((a, b) => severity(i.ratings[a.id]) - severity(i.ratings[b.id]) || byAge(a, b))[0].workstream);
-  const risksIn = [...key, ...rest].map((g) => ({ rating: g.rating, workstream: home(g) }));
-  const ws = [...new Set([...risksIn.map((r) => r.workstream), ...openQs.map((q) => head(q.workstream))])];
-  const glance = ws.map((w) => {
-    const rs = risksIn.filter((r) => r.workstream === w);
-    return { workstream: w, High: rs.filter((r) => r.rating === 'High').length, Medium: rs.filter((r) => r.rating === 'Medium').length, Low: rs.filter((r) => r.rating === 'Low').length, open: openQs.filter((q) => head(q.workstream) === w).length };
-  }).sort((a, b) => weight(b) - weight(a) || b.High - a.High || b.Medium - a.Medium || b.open - a.open || Number(a.workstream === NO_WORKSTREAM) - Number(b.workstream === NO_WORKSTREAM) || byName(a.workstream, b.workstream));
-  // the first page is the summary and nothing else: past GLANCE_ROWS rows, the
-  // lowest-ranked are added up in one "Other workstreams" row, so the table and the longest summary still fit on it
-  if (glance.length > GLANCE_ROWS) {
-    const rest = glance.splice(GLANCE_ROWS - 1);
-    glance.push(rest.reduce((t, g) => ({ ...t, High: t.High + g.High, Medium: t.Medium + g.Medium, Low: t.Low + g.Low, open: t.open + g.open }), { workstream: `Other workstreams (${rest.length})`, High: 0, Medium: 0, Low: 0, open: 0 }));
-  }
+  const glance = riskGlance([...key, ...rest], byId, i.ratings, openQs, head);
 
   const items = i.checklist ?? [];
   const oldestQ = openQs.filter((q) => q.received).sort((a, b) => (a.received < b.received ? -1 : 1))[0];

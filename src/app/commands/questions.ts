@@ -311,20 +311,22 @@ export const RestoreQuestion = define({
   },
 });
 
+export const useAsResponseInput = z.object({
+  dealId: DealId,
+  questionId: QuestionId,
+  sources: z.array(Source).default([]).describe('The documents the answer cites'),
+  text: z.string().refine((v) => v.trim() !== '', 'Nothing written')   // kept as given, edge spaces included
+    .describe('The answer\'s text'),
+  over: z.string().optional().describe('The response the person agreed to replace; refused if it has changed since'),
+});
+
 /** An answer from a conversation becomes the question's response. Status stays as it is: a person sets that. */
 export const UseAsResponse = define({
   name: 'UseAsResponse',
   description: 'Use an answer from a conversation as a question\'s response',
   // The window asks first when the question already has a response to replace: the Replace prompt (src/ui/answer.tsx)
   confirms: true,
-  input: z.object({
-    dealId: DealId,
-    questionId: QuestionId,
-    sources: z.array(Source).default([]).describe('The documents the answer cites'),
-    text: z.string().refine((v) => v.trim() !== '', 'Nothing written')   // kept as given, edge spaces included
-      .describe('The answer\'s text'),
-    over: z.string().optional().describe('The response the person agreed to replace; refused if it has changed since'),
-  }),
+  input: useAsResponseInput,
   targets: (s, i) => { const q = s.questions[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },
   plan(state, input, ctx) {
     const q = state.questions[input.questionId];

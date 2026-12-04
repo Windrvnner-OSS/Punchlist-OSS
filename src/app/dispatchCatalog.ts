@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { dispatchPreferences } from './windowPreferences';
 import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
@@ -32,7 +33,7 @@ import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders
 import { windowCloseSettled, type CloseSettledReview } from './windowCloseSettled';
 import { windowImports } from './windowImports';
 import { createWindowQaPanelQuestion, type QaPanelOutcome } from './windowQaPanel';
-import { dispatchWindowQaLog, type ResolveMergeOutcome } from './windowQaLog';
+import { dispatchWindowQaLog } from './windowQaLog';
 import type { ChecklistFormOutcome } from './windowChecklistImport';
 import type { IssuesFormOutcome } from './windowIssuesImport';
 import type { QaImportFormOutcome } from './windowQaImport';
@@ -57,9 +58,10 @@ export type ActionOutcome =
   | { kind: 'questionEditor'; actor: string }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | ComposerSent
-  | WindowUnresolvedOutcome
+  | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
+  | import('./windowResponseMerge').WindowMergeOutcome
   | QaImportReopened
-  | ConfirmationPreview | CloseSettledReview | ResolveMergeOutcome | QaPanelOutcome
+  | ConfirmationPreview | CloseSettledReview | QaPanelOutcome
   | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome | QaImportFormOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -435,7 +437,7 @@ async function guardHostedRequest(
     if (!ready.ok) return ready;
   }
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-  if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+  if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const refused = store.commandAdmission(entry.name);
   if (refused) return refused;
   if (entry.name === 'DraftAll') return previewDraftBatch(store, (input as { dealId: string }).dealId, confirmations);
@@ -444,7 +446,7 @@ async function guardHostedRequest(
   const prepared = await handler(store, input, submissionId);
   if (!prepared.ok) return prepared;
   if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-  if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+  if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
   const { confirms, affected, impact, run } = prepared.value;
   if (!confirms) return run();
   // #1773: Changing accepted matches prepares a fresh receipt for this deal.

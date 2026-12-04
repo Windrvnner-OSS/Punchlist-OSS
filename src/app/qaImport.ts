@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { DealId, type Operation } from '../domain/model';
+import { nameCanon, samePerson } from '../domain/names';
 import { fail, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import {
@@ -39,6 +40,7 @@ interface Submission {
   table: Omit<ImportTable, 'bytes'>;
   choices: QaChoices;
   rows: ImportRow[];
+  skippedRows?: Prepared['skippedRows'];
   done?: boolean;
 }
 
@@ -74,12 +76,12 @@ function isKeptChoices(choices: QaChoices | undefined) {
     && !!choices.mapping && typeof choices.mapping === 'object' && 'text' in choices.mapping;
 }
 
-/** How many parties the Submitted by column names, in any case or spacing. */
+/** How many parties the Submitted by column names, under the name matching rule. */
 function qaImportPartyCount(table: ImportTable | null, mapping: Mapping | null) {
   const column = mapping?.askedBy;
   if (!table || column == null) return 0;
-  const names = table.rows.map((row) => String(row[column] ?? '').trim().toLowerCase());
-  return new Set(names.filter(Boolean)).size;
+  const names = table.rows.map((row) => String(row[column] ?? ''));
+  return new Set(names.map(nameCanon(names)).filter(Boolean)).size;
 }
 
 /**
@@ -156,9 +158,16 @@ export interface QaPreviewRow {
   dates: Pick<ImportRow, 'received' | 'responded'>;
 }
 
+function prepareQaTable(table: ImportTable, mapping: Mapping): Prepared {
+  return prepareImport(table.rows, mapping, table.lines, {
+    headings: table.columns,
+    columnPositions: table.cols,
+  });
+}
+
 /** Use the import's contextual date readings wherever the preview shows a prepared row. */
 export function prepareQaImport(table: ImportTable, mapping: Mapping) {
-  const prepared = prepareImport(table.rows, mapping, table.lines);
+  const prepared = prepareQaTable(table, mapping);
   return { prepared, previewRows: previewQaRows(table, mapping, prepared) };
 }
 
@@ -196,8 +205,7 @@ type SubmissionGuard = { key?: string; actor: string | undefined; live(): boolea
 
 function retainedSubmissionRefusal(store: Store, key: string, guard?: SubmissionGuard) {
   if (!guard) return;
-  const changed = guard.key !== undefined && savedSubmission(key)?.key !== guard.key;
-  if (!guard.live() || store.get().user?.name !== guard.actor || changed) {
+  if (!guard.live() || !samePerson(store.get().user?.name, guard.actor) || savedSubmission(key)?.key !== guard.key) {
     return missingQaImport();
   }
   return store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
@@ -298,11 +306,11 @@ export async function submitRetainedQaImport(
   if (!live() || !saved || saved.key !== input.submission || !current) return missingQaImport();
   const refused = store.commandAdmission(ImportQuestions.name, dialogReportsFailure);
   if (refused) return refused;
-  if (store.get().user?.name !== actor) return missingQaImport();
+  if (!samePerson(store.get().user?.name, actor)) return missingQaImport();
   const selected = retainedForm(current, saved, input);
   if (!selected) return missingQaImport();
   const { table, choices } = selected;
-  const prepared = prepareImport(table.rows, choices.mapping, table.lines);
+  const prepared = prepareQaTable(table, choices.mapping);
   return submitQaImport(store, input.dealId, selected, prepared.rows, {
     key: saved.key, actor, live,
   });
@@ -396,7 +404,11 @@ async function chooseSubmission(
 ) {
   const { bytes, ...table } = current.table;
   const key = 'qa-import:' + store.services.ids.next('op');
-  const next: Submission = { key, table, rows, choices: current.choices };
+  const { skippedRows } = prepareQaTable(current.table, current.choices.mapping);
+  const next: Submission = {
+    key, table, rows, choices: current.choices,
+    ...(skippedRows.length ? { skippedRows } : {}),
+  };
   if (!saved) return ok(next);
   const snapshot = ({ choices, table }: Submission) => [
     comparableChoices(choices), table.name, table.sheet, table.headerRow, table.rows, table.lines,
@@ -422,6 +434,7 @@ async function importFreshRows(store: Store, dealId: string, submission: Submiss
   if (taken) return fail({ kind: 'rejected', message: taken });
   return store.dispatch(ImportQuestions, {
     dealId, rows, answerResponded: choices.answered, accepted: choices.accepted ?? [],
+    skippedRows: submission.skippedRows,
   }, { ...dialogReportsFailure, idempotencyKey: submission.key, admit });
 }
 

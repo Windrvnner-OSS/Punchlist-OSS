@@ -11,7 +11,7 @@ async function fixture() {
   resultValue(await store.dispatch(CreateDeal, { name: 'Lucerne', folders: [] }));
   const [deal] = Object.values(store.get().deals);
   await openDeleteDeal(store, deal.id);
-  const typed = '  Project   Lucerne  ';
+  const typed = deal.name;
   store.ui((ui) => ({ deleteDeal: { ...ui.deleteDeal!, typed } }));
   return { store, repo, deal, typed };
 }

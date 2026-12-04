@@ -48,14 +48,27 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
 - The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…**, **Export…**, and **Deleted…**; its filter menu holds Workstream and Reviewed. The list doesn't mark who raised a finding. It is grouped by workstream (A to Z, with "No workstream" last), and open findings marked "May be out of date" come first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
-- "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization, followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go, and matching a name (a duplicate, the name typed to delete a deal) ignores how many spaces lie between words. Deals may share a name; they are told apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
+- "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
+  followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
+  typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
+- Looking up a deal by a typed name, including a typed chat reference, ignores how many spaces lie between words.
+- The chat's deal pointer (#1054) and renames compare the exact deal name.
+- Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
+- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
+- Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
+  when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
+- Labels tell twins apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the
+  confirmations and notices that name a deal, as "Project Kestrel (Wingtip)" (#27).
 - Search and the sidebar keep the distinguishing words in shortened counterparty labels (#492).
   An ellipsis marks a shortened suffix after those words (#791).
   Search keeps the meaningful name after “Project” and the full question number or page range (#495).
 - Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - The New Deal form has Name and Counterparty; Structure, Sector, and Technology pick lists; and Folders. × closes it, and there is no Cancel. **Create** stays unavailable until there is a name.
-- Before a new deal is made, a duplicate check asks "Is this Project X?" when the folders' files, or the name and counterparty, match a team deal; nothing is refused.
+- A new deal gets the "Is this Project X?" warning when its folders hold a team deal's data room or when its name
+  and non-blank counterparty both match that deal. Both fields use the app's name rule (#262): the en-US base collator
+  compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  **Create Anyway** proceeds with the new deal.
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
 - Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
 - Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
@@ -105,9 +118,25 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Undo Last Import…** in the Q&A page's ⋯ menu takes back this PC's last import after a confirmation, with no Undo after it, and leaves alone questions changed since the import.
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
+- Q&A import keeps non-blank Number, Priority, Status, Received, and Responded cells verbatim. It keeps a sender cell
+  when it names no one and differs from the question's sender (#1779).
+- The CLI preview lists changes to retained cells apart from its field changes. It quotes headings and values if the
+  plain summaries match (#1779).
+- Export and Update Q&A Log use the question's own fields (#1779).
+- A later import replaces a retained mapped cell with its new text and leaves it alone when blank or unmapped.
+  It clears a retained sender cell when the incoming value names someone or matches the stored sender (#1779).
+- Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
+  replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
+- An import operation keeps rows skipped for having no question text, with their line numbers and non-blank cells.
+  An import that records no operation keeps skipped rows only in its unread entries. A heading-less cell keeps an empty
+  heading on the operation and uses its one-based column position in the unread entries (#1779).
+- Number, Priority, Status, Received, Responded, and Response origin cells that repeat the question's export values
+  never count as changes on their own. Replacing a different retained value with an export value counts as a change.
+  The import keeps them when it creates, restores, or otherwise changes the question (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and sender, then by
-  exact text and sender. A blank sender matches any sender, the same sender first. A matched deleted question
+- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and matching sender, then
+  by exact text and matching sender (Submitted by, under the name rule below). A blank sender matches any sender, the
+  same sender first. A matched deleted question
   is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
   (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
@@ -122,12 +151,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   skipped, dates not read and values not known. Applying returns one confirmation and runs only when approved;
   canceling, or a confirmation that is out of date, writes nothing. Undo Last Import and Close Settled Questions work the
   same way (#1771, #1772, #1773, #1774, #1775).
-- The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
+- The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party in
+  lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make a duplicate and two
+  parties that do not match never share an ID (#262).
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
 - Excel's cell limit (32,767 characters) is the most any one text can hold. At the limit a text box's outline turns red, typing stops, and its tooltip says why; text a model writes is asked to stay within 90% of that limit (`limits.textShare`), and text that runs longer is sent back for a shorter version, never cut.
-- No person in the app is named in a prompt, export, spreadsheet, or the memo. An accepted AI draft exports as "AI draft, accepted on" a date, and findings export the date reviewed but not the reviewer. Who responded from outside the firm is kept.
+- No person in the app is named in a prompt, export, spreadsheet, or the memo.
+  An accepted AI draft exports as "AI draft, accepted on" a UTC date. Findings export Raised and Reviewed on as UTC
+  dates and omit the reviewer. Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
@@ -135,7 +168,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), `limits.logRetries` times (default 40, 20 minutes); the notice names who has it open only when the lock file does.
-- An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
+- An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
+  rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
+  Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
+  Matching a row to a question only picks its row and never changes text. Where both changed, two versions are kept.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
 
@@ -486,9 +522,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Use test fixtures and stand-ins for routine verification.
 - `npm run check:all` first proves LibreOffice converts a two-sheet workbook and then requires it: its LibreOffice
   tests fail rather than skip. A plain test run still skips them without LibreOffice (#85).
-- The required GitHub checks (`check`, `desktop`, `desktop-windows`, and `browser (1)` to `browser (4)`) passing on a
-  pull request's latest commit, with its adversarial review, gate its merge; a local `npm run check:all` is optional
-  (#710, #718).
+- The required GitHub checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) passing
+  on a pull request's latest commit, with its adversarial review, gate its merge; a local `npm run check:all` is
+  optional (#710, #718).
 - Built work is shown with a short screen recording and single, distinctly named screenshots.
 - Before building the installer, set the organization name, model provider, and other shared settings in
   `src/control.ts`. Each person signs in after installation.
@@ -498,12 +534,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. This covers what a file holds; the rules that find a deal by name
-  (the "Project " prefix, matching names ignoring how many spaces lie between words) are deliberate and act on names,
-  never on file content.
+  it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
+  typed name apply to deal names only.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
-- A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).
+- Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
+  collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
+  A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
+  collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
+  workstream pick lists in the editors show each group once and keep the stored value (#262).
+- Firm checklist list names, the person signed in, and a deal's product, sector and technology values match using the
+  same name rule; a member's record ID and a list's record ID use its ID part (#262).
+- Deciding whether a person changed a value compares it character for character, so a change of capitals or
+  accents is saved.
+- Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.

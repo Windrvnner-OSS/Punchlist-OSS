@@ -97,7 +97,7 @@ it('rejects a merge for a review that has already been resolved before calling t
   expect(qaKept(store.get(), q())).toEqual({});
   const catalog = createCatalogSession(store, { kind: 'desktop', window: true });
   const result = await catalog.dispatch({
-    name: 'SelectResolveMerge', input: { dealId, questionId, seen, again: false },
+    name: 'SelectResponseMerge', input: { dealId, questionId, seen, rev: q().rev, again: false },
   });
   expect({ ok: result.ok, calls: model.mock.calls.length }).toEqual({ ok: false, calls: 0 });
 });

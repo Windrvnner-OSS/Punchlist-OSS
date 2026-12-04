@@ -37,6 +37,7 @@
  *
  * Nothing here asks the person a question part-way: every call and every run ends with a result or a failure.
  */
+import { namesMatch } from '../domain/names';
 import { personWrote } from '../domain/pastedQuestions';
 import { withoutDraftCredits } from './draftReply';
 import { MODEL_TEXT_MAX, overTarget } from '../domain/importExport';
@@ -415,7 +416,10 @@ const deeper = (f: FullCheck | undefined) => (f?.mode === 'quick' && f.sample &&
 /** `where` are the places an "ok" rests on (none when the fast model was only asked whether an item still stands). On a weak reply, `why` is what the model is told and `reason` what a person is told if the item ends up not settled. */
 /** A workstream the model proposes is taken only from the firm's list, in its spelling; anything else is left blank for
  * a person to fill. */
-export const workstreamOf = (w: unknown) => (typeof w === 'string' ? WORKSTREAMS.find((x) => x.toLowerCase() === w.trim().toLowerCase()) ?? '' : '');
+export function workstreamOf(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return WORKSTREAMS.find((workstream) => namesMatch(workstream, value)) ?? '';
+}
 const JSON_ONLY = 'Reply with one JSON object and nothing else.';
 /** the id a reply names among the ids shown, or null for "none" (the reply was checked by `namesOneShown`) */
 const namedId = (text: string, shown: readonly string[]) =>
@@ -3170,7 +3174,6 @@ export function nodeAi(o: AiOptions) {
       // a point the list numbers nothing is known by its place
       const points = read.map((p, k) => ({ ...p, n: p.n.trim() ? p.n : String(k + 1) }));
       const fs = i.findings.map((f) => `${f.title.replace(/\s+/g, ' ')}${f.text ? `: ${clean(withoutMarks(f.text))}` : ''}`);
-      const ws = new Map(i.workstreams.map((w) => [w.toLowerCase(), w]));
       const sorted = new Map<number, { title: string; workstream: string; same?: { finding: string } | { point: number } }>();
       // A part's call holds its own points, every point before them (an earlier point it may repeat) and the findings, so
       // it grows with the list and the deal. It is sized to the input limit, in steps taken only when the fuller
@@ -3236,7 +3239,8 @@ export function nodeAi(o: AiOptions) {
         if (reply && Array.isArray(reply.points)) for (const r of reply.points as Sorted[]) {
           const k = (int(r?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const workstream = ws.get(clean(r?.workstream).toLowerCase()) ?? '';
+          const proposedWorkstream = clean(r?.workstream);
+          const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;

@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
 import { Tombstone, type Deal, type Question, type RecordKind } from '../domain/model';
@@ -10,7 +11,7 @@ import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
-import { CreateDeal, DeleteDeal, EditDeal, matchesDealName, RemoveFolder } from './commands/deals';
+import { CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
@@ -19,8 +20,11 @@ import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
 import { likelyTwin } from './dupes';
+import { typedDeleteNameMatches } from './dealDeleteName';
 import { requireDeleteObservation } from './dealSetup';
-import { draftReplacesResponse, saveThenAcceptDraft } from './drafting';
+import { draftReplacesResponse } from './drafting';
+import { acknowledgedDraftBase, checkDraftBase, shownDraftBase } from './draftAcceptanceBase';
+import { saveThenAcceptDraft } from './draftWriteSequence';
 import { hasDraftEdit } from './draftEditPresence';
 import { bucketOf } from './recordBuckets';
 import { noteWithCopies } from './storeRecords';
@@ -303,8 +307,8 @@ export function previewDraftBatch(store: Store, dealId: string, confirmations: C
   return confirmations.publish('approve', affected, async () => {
     const refused = store.commandAdmission('DraftAll');
     if (refused) return refused;
-    if (store.get().user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-    const held = (row: Question) => approved.get(row.id) !== row.rev || store.get().user?.name !== actor;
+    if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+    const held = (row: Question) => approved.get(row.id) !== row.rev || !samePerson(store.get().user?.name, actor);
     const result = await runDraftAll(store, dealId, held, false, worklist);
     return result.ok ? ok({ kind: 'action', data: result.value }) : result;
   });
@@ -321,7 +325,7 @@ export async function previewDealDeletion(
   if (!confirmations.live()) return fail(notFound('Confirmation is no longer available'));
   const refused = store.commandAdmission(DeleteDeal.name);
   if (refused) return refused;
-  if (store.get().deals[dealId]?.rev !== deal.rev || store.get().user?.name !== actor) {
+  if (store.get().deals[dealId]?.rev !== deal.rev || !samePerson(store.get().user?.name, actor)) {
     return fail({ kind: 'conflict', message: 'The deal changed while it was being read' });
   }
   const repo = store.services.repo;
@@ -353,7 +357,7 @@ export async function previewDealDeletion(
       if (!work.ok) return work;
       return confirmations.live() ? run() : fail(notFound('Confirmation is no longer available'));
     }, impact);
-  }, impact, (answer) => answer.kind === 'typeName' && matchesDealName(answer.name, deal.name)
+  }, impact, (answer) => answer.kind === 'typeName' && typedDeleteNameMatches(answer.name, deal.name)
     ? ok(undefined)
     : fail(rejected('Type the deal name exactly to delete it')));
 }
@@ -388,7 +392,8 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
   if (question.response === savedText) {
     return replacement ? ok({ ...first.value, impact: { response: question.response, typed } }) : first;
   }
-  const findingRev = question.linkedFinding ? store.get().findings[question.linkedFinding]?.rev : undefined;
+  const base = shownDraftBase(store.get(), question);
+  if (!base) return fail(rejected('There is no draft to take'));
   const saving = prepare(SetResponse, { ...target, response: savedText });
   if (!saving.ok) return saving;
   return ok({
@@ -399,17 +404,13 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
       save: saving.value.run,
       accept(saved) {
         const state = store.get();
-        const current = state.questions[questionId];
-        const op = saved?.kind === 'command' ? state.ops[saved.opId] : undefined;
-        const expected = op?.resultRevs?.[questionId];
+        const opId = saved?.kind === 'command' ? saved.opId : undefined;
+        const expected = acknowledgedDraftBase(state, questionId, base, opId, savedText);
         // #1739: A peer write after saving typed text must not become the acceptance's base.
-        const linked = question.linkedFinding;
-        const sameFinding = !linked || state.findings[linked]?.rev === (op?.resultRevs?.[linked] ?? findingRev);
-        if (!current || current.rev !== expected || current.response !== savedText
-          || !sameConfirmationValue(current.draft, question.draft) || state.user?.name !== actor || !sameFinding) {
+        if (!expected || checkDraftBase(state, questionId, expected, actor)) {
           return Promise.resolve(fail(changedElsewhere('conflict')));
         }
-        const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: current.response });
+        const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: expected.response });
         return acceptance.ok ? acceptance.value.run() : Promise.resolve(acceptance);
       },
     }),

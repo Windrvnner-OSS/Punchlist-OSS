@@ -1,8 +1,6 @@
-import { qaLogVersion } from './qaLogVersion';
-import { fail, ok, rejected } from '../domain/result';
-import { keepResponseVersion, selectResponseMerge } from './drafting';
-import { logOf } from './qaLog';
-import { qaKept } from './state';
+import { ok } from '../domain/result';
+import { samePerson } from '../domain/names';
+import { keepResponseVersion } from './drafting';
 import { inTwoVersions, logVersionQueue, nextLogVersion } from './qaView';
 import type { Store } from './store';
 import type { WindowQaLogRequest } from './windowQaLog';
@@ -26,7 +24,7 @@ export async function keepReviewedVersion(store: Store, input: KeepInput, live: 
   const question = state.questions[questionId];
   const queue = input.queue?.filter((id) => state.questions[id]?.dealId === dealId)
     ?? logVersionQueue(state, dealId, questionId);
-  const current = () => live() && store.get().user?.name === actor;
+  const current = () => live() && samePerson(store.get().user?.name, actor);
   const result = await keepResponseVersion(store, dealId, questionId, pick, { merged, fields, seen }, current);
   if (!result.ok) {
     if (current()) store.toast(result.error.message, 'warn');
@@ -43,20 +41,4 @@ export async function keepReviewedVersion(store: Store, input: KeepInput, live: 
     else store.ui({ dialog: null });
   }
   return ok({ kind: 'command' as const, ...result.value, nextQuestionId });
-}
-
-export function requestReviewedMerge(
-  store: Store, { dealId, questionId, seen, again }: {
-    dealId: string; questionId: string; seen: string; again: boolean;
-  },
-) {
-  const state = store.get();
-  const question = state.questions[questionId];
-  if (!question || question.dealId !== dealId || qaLogVersion(logOf(store, dealId)?.last) !== seen) {
-    return fail(rejected('The Q&A log was updated since. Look at the versions again'));
-  }
-  const fields = qaKept(state, question);
-  if (!Object.keys(fields).length) return fail(rejected(`Q${question.n} is no longer in two versions`));
-  const choice = selectResponseMerge(store, question, fields.response ?? '', again);
-  return ok({ kind: 'resolveMerge' as const, choice });
 }

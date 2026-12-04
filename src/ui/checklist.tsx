@@ -19,7 +19,7 @@ import { findingHref } from './findings';
 import { focusSearchResult, navigate } from './nav';
 import { ReadOnlyContext } from './editField';
 import { MoreMenu, MenuItem, ChoiceCheck } from './moreMenu';
-import { CreateQuestion } from '../app/commands/questions';
+import { logLinkedQuestion } from '../app/windowLinkedQuestion';
 import { findingHistory } from '../app/findings';
 import { localYmd, type Finding } from '../domain/model';
 import { askedAbout, askedAtGap, checklistAsk } from '../app/asking';
@@ -212,7 +212,7 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
         <CkHead filters={filters} on={on} offOpen={offOpen} seg={Array.isArray(rows) && counts.all > 0}
           acts={counts.all > 0} more={counts.all > counts.off ? <CkMore dealId={d.id} /> : null} />
         {rows === 'failed' ? <ChecklistUnread dealId={d.id} />
-          : rows === undefined && s.dealCapabilities.checklist ? <div class="ph"><i /><i /><i /><i /></div>
+          : rows === undefined && s.can.checklist ? <div class="ph"><i /><i /><i /><i /></div>
           // with nothing checked yet, the same lines as Overview and Findings: add folders, or how indexing stands
           : !counts.all ? (!d.folders.length ? <NoRoom deal={d} />
             : d.stage === 'indexing' && s.ui.indexStalled.includes(d.id) ? null
@@ -439,9 +439,9 @@ function Detail({ r, dealId, off, locked, onClose }: { r: ChecklistRow; dealId: 
   const log = async () => {
     if (busy || !text.trim() || logWhy) return;
     const trimmed = text.trim();
-    await draft.log(trimmed, () => store.dispatch(CreateQuestion, {
+    await draft.log(trimmed, () => logLinkedQuestion(store, {
       dealId, text: trimmed, askOrigin: { kind: 'checklist', itemId: r.id, findingId: target.links.linkedFinding },
-    }, { idempotencyKey: 'ck-q-' + r.id }));
+    }));
   };
   // the card being typed in keeps one place in the pane, on or off, so turning the item off never takes it away or moves the focus
   // shown whenever a question is being typed, whatever happens to the item or its finding meanwhile; Escape sets it

@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { initialState, listedFindings, findingListed, workstreamHead, type State } from '../../src/app/state';
 import '../ui/keptTextSession';
-import { responseQuestions } from '../../src/app/findingsView';
+import { findingsView, responseQuestions } from '../../src/app/findingsView';
 import { markText } from '../../src/ui/findings';
 import { findingRowsFor } from '../../src/app/transfer';
 import type { Finding } from '../../src/domain/model';
@@ -105,4 +105,27 @@ it('previews the first three surviving question numbers in recorded order', () =
   expect(responseQuestions(finding, questions)).toEqual({ shown: ['Q5', 'Q7', 'Q9'], more: 1 });
   expect(responseQuestions(finding, { d: { n: 7 } })).toEqual({ shown: ['Q7'], more: 0 });
   expect(responseQuestions(finding)).toEqual({ shown: [], more: 0 });
+});
+
+it('groups 2,100 findings and exports the IDs selected by an older spelling', () => {
+  const variants = Array.from({ length: 128 }, (_, index) => {
+    const spelling = ['Legal', 'Légal', 'Lègal', 'Lêgal'][index % 4];
+    return [...spelling].map((letter, bit) => index & (4 << bit)
+      ? letter.toUpperCase() : letter.toLowerCase()).join('');
+  });
+  expect(new Set(variants).size).toBe(128);
+  const streams = ['LEGAL', ' legal ', ...variants, 'Phase 2', 'Phase 10', 'Real Estate', 'Tax', '', '  '];
+  const rows = Array.from({ length: 2_100 }, (_, index) => f(index + 10, {
+    workstream: streams[index % streams.length],
+  }));
+  const s = state(rows);
+  s.ui.findingFilter = FF({ workstream: 'Légal' });
+  const view = findingsView(s, D);
+  const expected = rows.filter((_, index) => index % streams.length < streams.length - 6);
+  expect(view.filter.workstream).toBe('Legal');
+  expect(view.workstreams).toEqual(['Legal', 'Phase 2', 'Phase 10', 'Real estate', 'Tax', 'No workstream']);
+  expect(view.rows.flatMap((row) => row.heading ?? [])).toEqual([{ name: 'Legal', count: expected.length }]);
+  const exported = findingRowsFor(s, D, { status: 'all', workstream: 'Légal', reviewedOnly: false });
+  expect(new Set(exported.map((row) => row.id))).toEqual(new Set(view.rows.map((row) => row.finding.id)));
+  expect(new Set(exported.map((row) => row.id))).toEqual(new Set(expected.map((row) => row.id)));
 });

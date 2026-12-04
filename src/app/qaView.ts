@@ -1,6 +1,6 @@
-import type { Store } from './store';
 import type { Question, QuestionStatus } from '../domain/model';
-import { workstreamChoices } from '../domain/order';
+import { selectedWorkstream } from '../domain/order';
+import { workstreamPickList } from './workstreamPick';
 import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
 import { qaPanelView } from './qaPanelWorkflow';
@@ -34,6 +34,8 @@ function statusChoices(state: State, rows: Question[], active: QaFilter['status'
 export function qaPageView(state: State, dealId: string, hasHeldResponse: (question: Question) => boolean) {
   const rows = dealQuestions(state, dealId);
   const { qaFilter, selectedQuestion } = state.ui;
+  const workstreams = qaWorkstreamChoices(rows);
+  const workstream = selectedWorkstream(workstreams, qaFilter.workstream);
   const selected = rows.find((question) => question.id === selectedQuestion);
   const outsideFilter = selected && !qaListed(state, selected, qaFilter) ? selected.id : undefined;
   const list = rows.filter((question) => question.id === outsideFilter || qaListed(state, question, qaFilter));
@@ -48,7 +50,8 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
     oneStatus: list.length > 0
       && list.every((question) => question.status === list[0].status && !qaVersions(state, question)),
     statuses: statusChoices(state, rows, qaFilter.status),
-    workstreams: qaWorkstreamChoices(rows),
+    workstreams,
+    filter: { ...qaFilter, workstream },
     draftable: rows.filter((question) => eligibleForDraft(question) && !hasHeldResponse(question)).length,
     showResolve: qaFilter.status === 'versions' && rows.some((question) => hasLogVersion(state, question)),
   };
@@ -70,7 +73,7 @@ export function qaRowDraft(question: Question, responseHidden: boolean) {
 
 /** Editing a question can keep a workstream named in the imported log. */
 export function qaEditorWorkstreams(state: State, dealId: string): string[] {
-  return workstreamChoices(dealQuestions(state, dealId).map((question) => question.workstream));
+  return workstreamPickList(dealQuestions(state, dealId).map((question) => question.workstream));
 }
 
 /** Only unresolved differences with the log belong to Resolve, in question number order. */
@@ -141,16 +144,6 @@ export function openQuestionFor(state: State, dealId: string) {
   if (state.ui.selectedQuestion) return null;
   const saved = state.prefs.qaOpen[dealId];
   return saved && state.questions[saved]?.dealId === dealId ? saved : null;
-}
-
-export function keepOpenQuestion(store: Store, dealId: string, questionId: string | null) {
-  if ((store.get().prefs.qaOpen[dealId] ?? null) === questionId) return;
-  store.setPrefs(({ qaOpen }) => {
-    const next = { ...qaOpen };
-    if (questionId) next[dealId] = questionId;
-    else delete next[dealId];
-    return { qaOpen: next };
-  });
 }
 
 /** Where each field the Q&A log holds shows in a row: its column's class. A field with no column marks the question. */

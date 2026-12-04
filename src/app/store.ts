@@ -9,6 +9,7 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { samePerson } from '../domain/names';
 import { DocumentRead, withoutDocumentReads } from './documentReads';
 import { AuditHistory } from './auditHistory';
 import {
@@ -63,6 +64,7 @@ import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } 
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreBoot } from './storeBoot';
 import { StoreLifetime } from './storeLifetime';
+import { registerEditorPresentationTime } from './editorPresentationTime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
@@ -285,6 +287,7 @@ export class Store {
     });
     this.time = options.time ?? realTime;
     this.lifetime = new StoreLifetime(this.time);
+    registerEditorPresentationTime(this, this.lifetime);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     this.startup = new StoreBoot({
@@ -308,7 +311,7 @@ export class Store {
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = observeServices(watchModel(services.ai, (model) => {
       if (!!this.state.net.model !== model) this.set({ ...this.state, net: { ...this.state.net, model } });
-    }, (dealCapabilities) => this.set({ ...this.state, dealCapabilities })), () => this.refreshCapabilities());
+    }), () => this.refreshCapabilities());
     this.services = observeServices(services, () => this.refreshCapabilities());
     this.peerReloads = new PeerReloads({
       getState: () => this.state,
@@ -2170,11 +2173,10 @@ export class Store {
   private async reloadSession() {
     const sess = await settleResult(() => this.services.session.load());
     if (!sess.ok || !sess.value.models.length) return;
-    const prefs = this.state.prefs;
     const sessionDefaultModel = sess.value.defaultModel;
-    const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+    const model = preferredModel(this.state.prefs, sess.value.models, sessionDefaultModel);
     // #1739: Restored history and in-flight answers belong to the account that loaded them.
-    const changedPerson = sess.value.user.name !== this.state.user?.name;
+    const changedPerson = !samePerson(sess.value.user.name, this.state.user?.name);
     const conversations = changedPerson ? { threads: {}, suggested: {} } : {};
     if (changedPerson) this.conversationThreads.clearRetries();
     this.set({

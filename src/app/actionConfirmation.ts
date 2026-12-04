@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
@@ -225,7 +226,7 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
     plan(current, canonical, actual) {
       const refused = store.commandAdmission(command.name, { quiet: true });
       if (refused) return refused;
-      if (current.user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
+      if (!samePerson(current.user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
       const latest = observe(current);
       if (!latest.ok || !sameConfirmationValue(latest.value, observed)) {
         return observedConflict(

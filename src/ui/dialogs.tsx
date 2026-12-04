@@ -11,12 +11,12 @@ import { updateDealDialog } from '../app/dealDialogAdmission';
 import { folderPathInput } from '../app/folderPathInput';
 import { useNewDealDraft } from './useNewDealDraft';
 import { PickList } from './pickList';
-import { FOLDER_LABEL_MAX, dealNameRoom, matchesDealName } from '../app/commands/deals';
+import { FOLDER_LABEL_MAX, dealNameRoom } from '../app/commands/deals';
 import { dealFormNeedsName, folderName, type DealForm } from '../app/dealFolders';
-import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
+import { typedDeleteNameMatches } from '../app/dealDeleteName';
+import { checkpointWindowDraft, windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { folderRequestTookPath } from '../app/windowFolders';
 import { confirmDeleteDeal, createdDealFor, headerOnlyDeal } from '../app/dealSetup';
-import { checkpointWindowDraft } from '../app/windowCatalog';
 import { useWindowApproval } from './windowApproval';
 import { checklistListCounts } from '../app/dealCounts';
 import { TwinConfirm } from './twin';
@@ -422,7 +422,7 @@ export function DeleteDealDialog() {
   };
   if (!dd || !d) return null;
   const label = dealLabel(s, d);
-  const named = !!dd.receipt && !dd.busy && matchesDealName(dd.typed, d.name);
+  const named = !!dd.receipt && !dd.busy && typedDeleteNameMatches(dd.typed, d.name);
   const next = async () => {
     if (!named || !dd.receipt) return;
     await confirmDeleteDeal(store, dd.receipt, { kind: 'typeName', name: dd.typed });

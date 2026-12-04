@@ -4,6 +4,8 @@
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
+import { derivedId } from '../../src/domain/derivedId';
+import { key } from '../../src/domain/checklist';
 import { mockAi, mockDocuments } from '../../src/adapters/mocks';
 import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -74,6 +76,49 @@ describe('the same list imported on two PCs before they sync', () => {
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(2000); expect(clashes(p)).toBe(0); expect(new Set(qs(p, dealId).map((q) => q.n)).size).toBe(2000); }
   }, 120_000);
+
+  it('coalesces independent imports with 150 variants in each name field', async () => {
+    const { A, B, dealId } = await twoPCs();
+    const file = rows(2000).map((row, index) => {
+      // Both files contain a spelling that stands for each party variant.
+      if (index >= 450 && index < 600) return { ...row, askedBy: `MULLER ${index - 450}` };
+      if (index >= 450) return row;
+      return {
+        ...row,
+        askedBy: `Muller ${index}`,
+        workstream: `Legal ${index}`,
+        respondedBy: index >= 300 ? `ヒカリ Capital ${index}` : `Target ${index}`,
+        // Isolate the responder field from the author on response provenance.
+        response: index >= 300 ? '' : row.response,
+      };
+    });
+    const variants = file.map((row, index) => {
+      if (index < 150) return { ...row, askedBy: row.askedBy.replace('Muller', 'MÜLLER') };
+      if (index < 300) return { ...row, workstream: row.workstream.replace('Legal', 'LÉGAL') };
+      if (index < 450) return { ...row, respondedBy: row.respondedBy.replace('ヒカリ', 'ひかり') };
+      return row;
+    });
+    await run(A, ImportQuestions, { dealId, rows: file });
+    await run(B, ImportQuestions, { dealId, rows: variants });
+    await syncAll(A, B);
+    for (const peer of [A, B]) {
+      expect([qs(peer, dealId).length, clashes(peer)]).toEqual([2000, 0]);
+    }
+  }, 120_000);
+
+  it('keeps distinct import IDs for inner spaces and a final period', async () => {
+    const { A, B, dealId } = await twoPCs();
+    const file = rows(2);
+    const original = [{ ...file[0], askedBy: 'Lender  A' }, { ...file[1], askedBy: 'Acme.' }];
+    const variants = [{ ...file[0], askedBy: 'Lender A' }, { ...file[1], askedBy: 'Acme' }];
+    await run(A, ImportQuestions, { dealId, rows: original });
+    await run(B, ImportQuestions, { dealId, rows: variants });
+    await syncAll(A, B);
+    for (const peer of [A, B]) {
+      expect(qs(peer, dealId).map((row) => row.askedBy).sort()).toEqual(['Acme', 'Acme.', 'Lender  A', 'Lender A']);
+      expect(clashes(peer)).toBe(0);
+    }
+  });
 
   it('an edit and a renumbering made on one PC after its import stand, with no second version, when the other PC imports the same list', async () => {
     const { A, B, dealId } = await twoPCs();
@@ -200,7 +245,11 @@ describe('the same list imported on two PCs before they sync', () => {
 
   it('the same list saved with other capitals and final periods makes no choices', async () => {
     const { A, B, dealId } = await twoPCs(); const file = rows(500);
-    const resaved = file.map((r, i) => ({ ...r, text: i % 2 ? r.text.toUpperCase() : r.text.replace(/\.$/, ''), askedBy: i % 3 ? r.askedBy : r.askedBy.toLowerCase() }));
+    const resaved = file.map((row, index) => ({
+      ...row,
+      text: index % 2 ? row.text.toUpperCase() : row.text.replace(/\.$/, ''),
+      askedBy: index < PARTIES.length || index % 3 ? row.askedBy : row.askedBy.toLowerCase(),
+    }));
     await run(A, ImportQuestions, { dealId, rows: file }); await run(B, ImportQuestions, { dealId, rows: resaved });
     await syncAll(A, B);
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(500); expect(clashes(p)).toBe(0); }
@@ -267,4 +316,54 @@ describe('the same list imported on two PCs before they sync', () => {
     await run(A, RestoreQuestion, { dealId, questionId: q4.id }); await syncAll(A, B);
     for (const p of [A, B]) expect(p.store.get().questions[q4.id].response).toBe('Typed on B');
   }, 60_000);
+});
+
+it('builds an ID from the party in lowercase, accents removed, whatever spelling each PC’s file has', async () => {
+  const { A, B, dealId } = await twoPCs();
+  const spelled = (parties: string[]) => rows(40).map((row, index) => ({ ...row, askedBy: parties[index % 4] }));
+  await run(A, ImportQuestions, { dealId, rows: spelled(['Müller Capital', 'Lender A', 'ACME', 'Zoë']) });
+  await run(B, ImportQuestions, { dealId, rows: spelled(['MULLER CAPITAL', 'lender a', 'Acme', 'ZOE']) });
+  await syncAll(A, B);
+  const id = (row: { n: number; text: string }, party: string) =>
+    derivedId('q', [dealId, String(row.n), party, key(row.text)]);
+  const first = rows(40)[0];
+  expect(qs(A, dealId)).toHaveLength(40);
+  expect(qs(B, dealId)).toHaveLength(40);
+  expect(qs(A, dealId).map((row) => row.id)).toContain(id(first, 'muller capital'));
+  expect([clashes(A), clashes(B)]).toEqual([0, 0]);
+});
+
+it('never gives two different parties one ID on two PCs (other letters, spaces, a final period)', async () => {
+  const { A, B, dealId } = await twoPCs();
+  const [row] = rows(1);
+  const sets: [string, string][] = [
+    ['Йота Банк', 'Иота Банк'],
+    ['Lender  A', 'Lender A'],
+    ['Lender B.', 'Lender B'],
+  ];
+  for (const [first, second] of sets) {
+    await run(A, ImportQuestions, { dealId, rows: [{ ...row, askedBy: first }] });
+    await run(B, ImportQuestions, { dealId, rows: [{ ...row, askedBy: second }] });
+  }
+  await syncAll(A, B);
+  expect(qs(A, dealId)).toHaveLength(sets.length * 2);
+  expect([clashes(A), clashes(B)]).toEqual([0, 0]);
+});
+
+it('keeps different workstreams on the same imported ID in two versions', async () => {
+  const { A, B, dealId } = await twoPCs();
+  const [row] = rows(1);
+  await run(A, ImportQuestions, { dealId, rows: [{ ...row, workstream: 'Real Estate' }] });
+  await run(B, ImportQuestions, { dealId, rows: [{ ...row, workstream: 'Real  Estate' }] });
+  await syncAll(A, B);
+  expect([clashes(A), clashes(B)]).toEqual([1, 1]);
+});
+
+it('coalesces the name on a response imported on two PCs', async () => {
+  const { A, B, dealId } = await twoPCs();
+  const [row] = rows(1);
+  await run(A, ImportQuestions, { dealId, rows: [{ ...row, respondedBy: 'Spónsor' }] });
+  await run(B, ImportQuestions, { dealId, rows: [{ ...row, respondedBy: 'SPONSOR' }] });
+  await syncAll(A, B);
+  expect([clashes(A), clashes(B)]).toEqual([0, 0]);
 });

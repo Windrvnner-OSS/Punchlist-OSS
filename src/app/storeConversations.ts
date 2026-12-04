@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { noticeEffect } from './noticeIntents';
 import { fail, ok, signedOut, type Result } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
@@ -94,7 +95,7 @@ export class ConversationThreads {
     const r = Array.isArray(content)
       ? await this.saveThread(key, content, intake, person)
       : await this.saveSuggestion(content, person);
-    if (person !== this.store.get().user?.name) return r;
+    if (!samePerson(person, this.store.get().user?.name)) return r;
     if (r.ok) {
       this.keepFailed = false;
       return r;
@@ -126,7 +127,7 @@ export class ConversationThreads {
 
   private async saveThread(key: string, messages: Message[], intake: boolean, person: string | undefined) {
     const result = await settled(() => this.port.save(key, messages));
-    if (person !== this.store.get().user?.name) return result;
+    if (!samePerson(person, this.store.get().user?.name)) return result;
     if (result.ok || keptOnPc(result)) this.unsavedThreads.delete(key);
     else if (!intake) this.unsavedThreads.set(key, messages);
     return result;
@@ -154,7 +155,7 @@ export class ConversationThreads {
     return this.inSuggestionOrder(async () => {
       const entries = this.store.get().suggested[original] ?? [];
       for (const entry of entries) {
-        if (person !== this.store.get().user?.name) return;
+        if (!samePerson(person, this.store.get().user?.name)) return;
         for (const fact of copiedSuggestionFacts(entry, ids)) {
           await this.keepCopiedSuggestion(key, fact, person);
         }
@@ -164,7 +165,7 @@ export class ConversationThreads {
 
   /** A thread and its suggestion facts can be saved in different attempts. */
   private async keepCopiedSuggestion(key: string, entry: SuggestedEntry, person: string | undefined) {
-    if (person !== this.store.get().user?.name) return;
+    if (!samePerson(person, this.store.get().user?.name)) return;
     const saved = this.store.get().suggested[key]?.find((fact) => sameSuggestionPair(fact, entry));
     if (sameSuggestionFact(saved, entry)) {
       const pending = [...this.unsavedSuggestions].find((write) =>
@@ -178,7 +179,7 @@ export class ConversationThreads {
   private async keepSuggestionWrite(write: SuggestionWrite, person: string | undefined): Promise<Result<void>> {
     const { key, entry } = write;
     const state = this.store.get();
-    if (person !== state.user?.name) return fail(signedOut('Sign in to save suggestions'));
+    if (!samePerson(person, state.user?.name)) return fail(signedOut('Sign in to save suggestions'));
     const sameDismissal = (fact: SuggestedEntry) => fact.putAway && sameSuggestionPair(fact, entry);
     if (entry.putAway && state.suggested[key]?.some(sameDismissal)) {
       const pending = [...this.unsavedSuggestions].find((write) => write.key === key && sameDismissal(write.entry));
@@ -192,7 +193,7 @@ export class ConversationThreads {
     const result: Awaited<ReturnType<ConversationStore['saveSuggested']>> = await settled(() =>
       mode ? this.port.saveSuggested(key, entry, mode) : this.port.saveSuggested(key, entry));
     const state = this.store.get();
-    if (person !== state.user?.name) return fail(signedOut('Sign in to save suggestions'));
+    if (!samePerson(person, state.user?.name)) return fail(signedOut('Sign in to save suggestions'));
     if (result.ok || keptOnPc(result)) {
       this.retireSupersededVerdicts(write);
       this.unsavedSuggestions.delete(write);
@@ -237,12 +238,12 @@ export class ConversationThreads {
   /** One notice can replace an identical one. Its Retry keeps every exact suggestion still waiting. */
   private async retryKeeps(person: string | undefined) {
     for (const [key, messages] of [...this.unsavedThreads]) {
-      if (person !== this.store.get().user?.name) return;
+      if (!samePerson(person, this.store.get().user?.name)) return;
       await this.keep(key, this.store.get().threads[key] ?? messages);
     }
     for (const write of [...this.unsavedSuggestions]) {
       await this.inSuggestionOrder(async () => {
-        if (person === this.store.get().user?.name && this.unsavedSuggestions.has(write)) {
+        if (samePerson(person, this.store.get().user?.name) && this.unsavedSuggestions.has(write)) {
           await this.keep(write.key, write);
         }
       });
@@ -280,7 +281,7 @@ export class ConversationThreads {
     ]);
     if (!result.ok) return result;
     // #1739: A read under the previous identity cannot publish into the active session.
-    if (person !== this.store.get().user?.name) return fail(signedOut('Sign in to load conversations'));
+    if (!samePerson(person, this.store.get().user?.name)) return fail(signedOut('Sign in to load conversations'));
     const current = this.store.get().threads;
     const threads: Record<string, Message[]> = {};
     const unkept: string[] = [];
@@ -306,7 +307,7 @@ export class ConversationThreads {
     const suggested = await settled(() => this.port.loadSuggested());
     if (!suggested.ok) return suggested;
     const state = this.store.get();
-    if (person !== state.user?.name) return fail(signedOut('Sign in to load conversations'));
+    if (!samePerson(person, state.user?.name)) return fail(signedOut('Sign in to load conversations'));
     this.store.publishThreads(state.threads, this.mergeUnsavedSuggestions(suggested.value));
     return ok(undefined);
   }

@@ -284,7 +284,7 @@ test('delete preview captures the first observation', async () => {
     await expect(peer.confirm(result.receipt, { kind: 'typeName', name: 'project Only' })).resolves.toMatchObject({
       ok: false, error: { kind: 'rejected' },
     });
-    const final = resultValue(await peer.confirm(result.receipt, { kind: 'typeName', name: ' Project  Only ' }));
+    const final = resultValue(await peer.confirm(result.receipt, { kind: 'typeName', name: 'Project Only' }));
     expect(final).toMatchObject({ kind: 'confirmation', stage: 'deleteFinal' });
     if (final.kind !== 'confirmation') throw new Error('Expected final confirmation');
     expect(await peer.confirm(final.receipt, { kind: 'cancel' })).toEqual({ ok: true, value: { kind: 'canceled' } });

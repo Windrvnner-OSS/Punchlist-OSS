@@ -49,7 +49,7 @@ npm run installer       # build the Windows installer into out/installer (on Win
 | `npm run lint` | Runs Biome (lint only, no formatter). |
 | `npm run check` | Runs the static checks and the unit tests. |
 | `npm run check:static` | Runs the type and lint checks, then the source checks described below. |
-| `npm run check:all` | Runs `check`, the build, browser suites, and desktop smoke and sign-in checks. CI on GitHub runs the same steps as parallel jobs on every pull request and push to `main`, and the desktop checks on Windows as well; their required checks gate merging, so a local run is optional. |
+| `npm run check:all` | Runs `check`, the build, browser suites, and desktop smoke and sign-in checks. CI on GitHub runs the same steps as parallel jobs on every pull request and push to `main`, and the desktop checks on Windows as well (that job does not gate merging); the required checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) gate merging, so a local run is optional. |
 | `npm run screens` | Takes screenshots of every main screen into `out/` (add `-- 1440x900 --pdfs <folder>` for options). Needs `npm run serve`. |
 | `npm run package` | Optional local release ZIP containing the app, source, and `docs/`, written to `out/punchlist-<version>.zip`. |
 
@@ -87,15 +87,14 @@ A UI `import()` or `require()` call must name its module with a plain string, `r
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
 The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
-composition into app workers. It reports the file, location and resolved symbol chain. The remaining groups in
-`scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
+composition into app workers. It reports the file, location and resolved symbol chain. The first group in
+`scripts/ui-operations-baseline.json` is empty: the window reaches no app worker, port or Store method except through
+the validated catalog, and a test pins the list empty.
 The check follows approved display methods and class constructors to detect operations reached through them.
 The scanner recognizes the validated synchronous close entry by its declaration. It recognizes install dispatch,
 startup and mount at their shell composition sites. In the browser demo it also recognizes the named test
 globals, index fixture and peer controls. The scanner still follows operations reached through screen props,
 casts, aliases, wrappers, and form or lifecycle callbacks.
-Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
-including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
 A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
 editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
 It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
@@ -107,10 +106,7 @@ and toast intents. The portfolio and host confirmation suites exercise the ownin
 
 Use `node scripts/check-ui-operations.mjs --list` to inspect what the full tree still reaches.
 
-The merge sequence retires the record, lifecycle, draft, and file-workflow groups in order. The last
-file-workflow paths read the memo, issues-list, rewording, same-meaning, and Q&A log capabilities. The conversation and draft migration projects window capabilities through `state.can` (#1810).
-Run the scanner on the combined tree. Remove the remaining allowances when their paths disappear, then make the script test require an
-empty baseline and run `npm run check:ops` against the combined result (#1739).
+The conversation and draft migration projects window capabilities through `state.can` (#1810).
 
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.

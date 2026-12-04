@@ -35,31 +35,38 @@ async function fixture(kept?: string) {
     const { initializeKeptText, saveKeptDrafts } = await import('../../src/app/keptText');
     initializeKeptText(local);
     const { DealRename } = await import('../../src/app/dealRename');
+    const { windowCatalog } = await import('../../src/app/windowCatalog');
+    const catalog = windowCatalog(app.store);
     const header = () => new DealRename(app.store, id, { render() {}, close() {}, focus() {} });
-    return { header, saveKeptDrafts };
+    return { header, saveKeptDrafts, catalog };
   }
-  const { header, saveKeptDrafts } = await start();
+  const { header, saveKeptDrafts, catalog } = await start();
   const field = header();
   field.open();
-  return { field, header, saveKeptDrafts, start, local, id, deal: () => app.store.get().deals[id] };
+  return { field, header, saveKeptDrafts, start, local, id, catalog, deal: () => app.store.get().deals[id] };
 }
 
 it('keeps typing through a pause and sends only the edge-trimmed command on Enter', async () => {
-  const { field, deal } = await fixture();
-  const dispatch = vi.spyOn(app.store, 'dispatch');
+  const { field, deal, catalog } = await fixture();
+  const dispatch = vi.spyOn(catalog, 'dispatch');
+  const renameRequests = () => dispatch.mock.calls.map(([request]) => request)
+    .filter(({ name }) => name === 'EditDeal');
+  const command = vi.spyOn(app.store, 'dispatchParsed');
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     field.typed(raw);
     await vi.advanceTimersByTimeAsync(2_000);
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(renameRequests()).toHaveLength(0);
     expect(field.kept?.text).toBe(raw);
   } finally {
     vi.useRealTimers();
   }
   await Promise.all([field.submit('enter'), field.submit('blur')]);
-  expect(dispatch).toHaveBeenCalledTimes(1);
-  expect(dispatch.mock.calls[0]?.[1]).toEqual({ dealId: deal().id, name: 'Café  Cafe\u0301 Solar' });
-  expect(dispatch.mock.calls[0]?.[2]).toEqual({ quiet: true, over: original });
+  expect(renameRequests()).toHaveLength(1);
+  expect(renameRequests()[0]).toEqual({
+    name: 'EditDeal', input: { dealId: deal().id, name: 'Café  Cafe\u0301 Solar' }, base: original,
+  });
+  expect(command.mock.calls[0]?.[2]).toEqual({ quiet: true, over: original, admit: expect.any(Function) });
 });
 
 it.each(['enter', 'blur'] as const)('saves a restored untouched rename on %s', async (event) => {
@@ -74,7 +81,7 @@ it.each(['enter', 'blur'] as const)('saves a restored untouched rename on %s', a
 
 it('drops fresh typing on Escape and closes a same-name save without a command', async () => {
   const { field, deal } = await fixture();
-  const dispatch = vi.spyOn(app.store, 'dispatch');
+  const dispatch = vi.spyOn(app.store, 'dispatchParsed');
   field.typed(raw);
   field.escape();
   expect(field.kept).toBeUndefined();
@@ -222,13 +229,19 @@ it('keeps a name typed while its save is in flight, in the same box and after th
 });
 
 it('asks for a choice when a rename meets any conflict, not only a changed name', async () => {
-  const { field } = await fixture();
+  const { field, catalog } = await fixture();
   const conflict = { kind: 'conflict', message: 'This record has two versions. Choose one.' } as const;
-  vi.spyOn(app.store, 'dispatch').mockResolvedValue({ ok: false, error: conflict } as never);
+  const dispatch = catalog.dispatch;
+  const mock = vi.spyOn(catalog, 'dispatch').mockImplementation((request) =>
+    request.name === 'EditDeal' ? Promise.resolve({ ok: false, error: conflict }) : dispatch(request));
   field.typed(raw);
-  await field.submit('enter');
-  expect(field.changedElsewhere).toBe(true);
-  expect(field.kept?.text).toBe(raw);
+  try {
+    await field.submit('enter');
+    expect(field.changedElsewhere).toBe(true);
+    expect(field.kept?.text).toBe(raw);
+  } finally {
+    mock.mockRestore();
+  }
 });
 
 it('still says why a rename failed after Escape closed the box during its save', async () => {

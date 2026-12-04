@@ -18,9 +18,10 @@ import { PageTop } from './deal';
 import { sharedNumbers, nextQuestionNumber, showsResponder, type State }
   from '../app/state';
 import {
-  keepOpenQuestion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
   positiveRowHeights, qaPageView, qaRowMark, visibleQaRows, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
+import { shownWorkstream } from '../app/workstreamPick';
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
 import { ConflictView } from './conflict';
@@ -30,7 +31,7 @@ import { QuestionLoadFailure, QuestionRenumber, QuestionResponseField, useQuesti
   from './questionRecordActions';
 import { createdRecord } from '../app/createdRecord';
 import {
-  canRequestDraft, draftReplacesResponse, requestDraft, typingIn, useQuestionDraft,
+  canRequestDraft, draftReplacesResponse, requestDraft, shownDraftBase, typingIn, useQuestionDraft,
 } from '../app/drafting';
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
@@ -63,8 +64,8 @@ export function QaPage({ dealId }: { dealId: string }) {
   }, [dealId]);
   if (!d) return null;
   const load = s.dealLoad[dealId];
-  const F = s.ui.qaFilter;
   const view = qaPageView(s, dealId, typedResponse);
+  const F = view.filter;
   const { list, outsideFilter, selected: sel } = view;
   const hide = view.oneStatus ? { ...s.prefs.hideCols, status: true } : s.prefs.hideCols;
   // The table is always the full table: an open question goes across the top of the page instead (design G)
@@ -83,7 +84,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   }, [ready, load, dealId]);
   useLayoutEffect(() => {                                  // with the frame that shows it, so leaving the page straight after closing cannot lose the change
     if (!ready) return;
-    keepOpenQuestion(store, dealId, sel?.id ?? null);
+    void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { dealId, questionId: sel?.id ?? null } });
   }, [ready, sel?.id, dealId]);
   useMarkSelectedLogSeen(store, sel?.id);
   const header = useQaHeaderScroll();
@@ -308,7 +309,7 @@ function QaTools({ dealId, view, ro, onAdd }: {
   dealId: string; view: ReturnType<typeof qaPageView>; ro: string | null | undefined; onAdd: () => void;
 }) {
   const store = useStore();
-  const F = useAppState().ui.qaFilter;
+  const F = view.filter;
   const n = (x: number) => x.toLocaleString('en-US');
   const tools = useRef<HTMLDivElement>(null); const [lvl, setLvl] = useState(0); const [width, setWidth] = useState(0);
   useEffect(() => { const el = tools.current; if (!el) return; const ro = new ResizeObserver(() => setWidth(Math.round(el.getBoundingClientRect().width))); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -336,7 +337,7 @@ function QaTools({ dealId, view, ro, onAdd }: {
           </button>;
         })}
       </div>
-      <WorkstreamFilter names={view.workstreams} />
+      <WorkstreamFilter names={view.workstreams} filter={F} />
       {lvl < 5 ? field() : <span class="findwrap">
         <button type="button" class={`btn sm ico ${find || F.text ? 'on' : ''}`} id="qa-find" aria-label="Filter" title={F.text ? `Filter: ${F.text}` : 'Filter'} aria-haspopup="menu" aria-expanded={find} onClick={() => setFind(!find)}><Icon name="search" size={16} /></button>
         {find && <div class="colmenu glass findmenu" data-menu>{field('qa-findtext')}</div>}
@@ -356,8 +357,8 @@ function QaTools({ dealId, view, ro, onAdd }: {
  * The workstream filter: the filter button Findings has, opening a menu of the workstreams, in
  * place of a dropdown. With one chosen, the button shows its name in the "on" look, cut short with its tooltip if long.
  */
-function WorkstreamFilter({ names }: { names: string[] }) {
-  const store = useStore(); const F = useAppState().ui.qaFilter;
+function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State['ui']['qaFilter'] }) {
+  const store = useStore();
   const [open, setOpen] = useState(false); useDismiss(open, () => setOpen(false), '.trk-tools .wsfilter');
   const tip = F.workstream ? `Workstream: ${F.workstream}` : 'Workstream';
   const pick = (workstream: string) => { setOpen(false); store.ui({ qaFilter: { ...F, workstream } }); };
@@ -649,7 +650,8 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
           {/* the details: each still a choice, shown as plain values with an icon for what they are */}
           <div class="qprops">
             {/* the deal's own workstreams (an imported log keeps the other side's) after the app's, as the table's filter lists them */}
-            <Pick name="q-ws" label="Workstream" wrap="qpick" cls="qp" chev title="Workstream" value={q.workstream}
+            <Pick name="q-ws" label="Workstream" wrap="qpick" cls="qp" chev title="Workstream"
+              value={shownWorkstream(qaEditorWorkstreams(s, q.dealId), q.workstream)}
               ro={ro} onPick={(value) => void field('workstream')(value)} options={[
                 ...qaEditorWorkstreams(s, q.dealId).map((name) => ({ v: name, text: name })),
                 { v: '', text: 'No workstream' },
@@ -748,14 +750,14 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   const ro = useContext(ReadOnlyContext);
   // what the box held, and what it was typed over, when the person was asked: the confirm replaces that and nothing else, so a
   // coworker's change that syncs in while it waits is never written over. A change to the question takes the ask back.
-  const [ask, setAsk] = useState<null | { typed: string; over: string; rev: number }>(null);
-  useEffect(() => { if (ask && ask.rev !== q.rev) setAsk(null); }, [q.rev]);
+  const [ask, setAsk] = useState<{ typed: string; over: string; base: ReturnType<typeof shownDraftBase> } | null>(null);
+  useEffect(() => { if (ask && ask.base?.rev !== q.rev) setAsk(null); }, [q.rev]);
   const d = q.draft!;
   const redraft = () => requestDraft(store, q);
   const discard = () => void windowCatalog(store).dispatch({
     name: 'DiscardDraft', input: { dealId: q.dealId, questionId: q.id },
   });
-  const use = async (asked: null | { typed: string; over: string }) => {
+  const use = async (asked: typeof ask) => {
     setAsk(null);
     const result = await useQuestionDraft(store, q, asked ? { ...asked, elsewhere } : undefined);
     if (result.kind === 'responseChanged') {
@@ -780,7 +782,7 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
       onBlur={() => setAsk(null)} onKeyDown={(e) => { if (e.key === 'Escape')
       { e.preventDefault(); e.stopPropagation(); setAsk(null); } }}
       onClick={() => void use(ask)}>Replace Your Text · Confirm</button></span>
-    : b('Use as Response', () => setAsk({ typed, over, rev: q.rev }), true);
+    : b('Use as Response', () => setAsk({ typed, over, base: shownDraftBase(store.get(), q) }), true);
   return <span class="racts">{take}{b('Discard', discard)}</span>;
 }
 

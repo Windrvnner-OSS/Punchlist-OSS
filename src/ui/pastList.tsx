@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, useDismiss, LOCALE } from './hooks';
 import { Icon } from './icons';
 import { focusOnceInPlace } from './focus';
-import { pastConversationList, scopeHash, type PastConversation } from '../app/conversations';
+import { conversationDisplayTime, pastConversationList, scopeHash, type PastConversation } from '../app/conversations';
 import { lastWholeRowIndex } from '../app/pastRows';
 
 const DAY_HEADING = { today: 'Today', week: 'Earlier this week', older: 'Older' } as const;
@@ -67,12 +67,14 @@ export function PastList({ close, within, opener, dealId, current, below }: {
   close: () => void; within: string; opener: string; dealId?: string; current?: string; below: boolean;
 }) {
   const store = useStore();
-  useAppState();
+  const state = useAppState();
   useDismiss(true, close, within, opener);
   const [search, setSearch] = useState('');
   const [allDeals, setAllDeals] = useState(!dealId);
   const [chosen, setChosen] = useState(0);
-  const { rows, words, now, hasConversations } = pastConversationList(store, { dealId, allDeals, search });
+  const { rows, words, now, hasConversations } = pastConversationList(
+    state, { dealId, allDeals, search }, conversationDisplayTime(store.now()),
+  );
   const popup = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {

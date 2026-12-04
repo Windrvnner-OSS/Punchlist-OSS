@@ -1,4 +1,5 @@
 import { windowCatalog } from '../../src/app/windowCatalog';
+import { applyShownAnswer, shownAnswer } from '../../src/app/shownAnswer';
 import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { disk } from '../adapters/memRepo';
@@ -8,7 +9,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import {
-  ask, convKey, conversationDocs, docIndex, useAnswer, answerText, askVerdict, type Scope,
+  ask, convKey, conversationDocs, docIndex, answerText, askVerdict, type Scope,
 } from '../../src/app/conversations';
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
@@ -219,7 +220,7 @@ describe('conversations', () => {
     const questionKey = convKey({ kind: 'question', dealId, questionId: q.id });
     expect(suggestedCards(store.get(), questionKey).cards.size).toBe(0);
     expect(store.get().questions[q.id].response).toBe('');                         // suggesting changes nothing
-    await useAnswer(store, dealId, q.id, second);
+    await applyShownAnswer(store, shownAnswer(q, convKey(scope), second));
     expect(store.get().questions[q.id]).toMatchObject({ response: answerText(second), status: 'open' });
     expect(suggestedCards(store.get(), key).cards.size).toBe(0);
     expect(first.text).toMatch(/\{[^|}]+\|f_/);                                   // the first answer names findings: links leave as words

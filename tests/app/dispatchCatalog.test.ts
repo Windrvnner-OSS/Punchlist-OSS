@@ -399,7 +399,7 @@ test('equivalent draft acceptances contend and a different base follows target o
     resultValue(await call(store, 'RequestQuestionDraft', input));
     resultValue(await store.dispatch(SetResponse, { ...input, response: 'Original response' }));
     armed = true;
-    const question = { id: input.questionId, dealId: input.dealId };
+    const question = store.get().questions[input.questionId];
     const first = useQuestionDraft(store, question, {
       typed: 'Original response', over: 'Original response', elsewhere: false,
     });
@@ -485,7 +485,9 @@ test('an occupied import key leaves the other submission identity available', as
   }, (options) => seedHeaders(options, ['Project Import'], 1), repo.services);
 }, processTimeout);
 
-test.each(['PrepareUnresolved', 'RetryUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview'])(
+test.each([
+  'PrepareUnresolved', 'RetryUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview', 'SelectResponseMerge',
+])(
   '%s is private to the window and validates its input',
   async (name) => {
     const { store } = make();

@@ -1,6 +1,6 @@
 import { qaLogVersion } from './qaLogVersion';
 import { keptFieldKeys, queuePosition } from './conflictView';
-import { editResponseMerge, responseMergeView } from './drafting';
+import { editResponseMerge, type responseMergeView } from './drafting';
 import { type VersionPick } from './qaLog';
 import { inTwoVersions } from './qaView';
 import { qaKept, type State } from './state';
@@ -47,22 +47,6 @@ export function chooseShownVersion(review: ReviewedVersion | undefined, pick: Ve
 export function shownVersionPick(review: ReviewedVersion | undefined, choice: Choice | undefined) {
   return review && review.questionId === choice?.review.questionId && review.seen === choice.review.seen
     ? choice.pick : null;
-}
-
-export function keptMergeSelection(questionId: string) {
-  const { draft, busy } = responseMergeView(questionId);
-  return { text: draft?.text ?? '', busy, error: '' };
-}
-
-export function mergeReply(questionId: string, before: DisplayedMerge, error?: string): DisplayedMerge {
-  return {
-    text: responseMergeView(questionId).draft?.text ?? before.text, busy: false,
-    error: error === undefined ? '' : `No merged draft: ${error}`,
-  };
-}
-
-export function showRequestedMerge(merged: DisplayedMerge, choice: Pick<DisplayedMerge, 'text' | 'busy'>) {
-  return { text: choice.busy ? merged.text : choice.text, busy: choice.busy, error: '' };
 }
 
 export function editResolveMerge(questionId: string, merged: DisplayedMerge, text: string): DisplayedMerge {

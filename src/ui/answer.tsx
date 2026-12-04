@@ -1,3 +1,4 @@
+import { applyShownAnswer, shownAnswer, type AnswerWrite } from '../app/shownAnswer';
 // An answer in a conversation, the actions under it, the suggested question under it, and using it as a question's
 // response.
 import { windowCatalog } from '../app/windowCatalog';
@@ -13,8 +14,7 @@ import { ResearchView } from './research';
 import { closeOnEscape, focusOnce, focusOnceInPlace } from './focus';
 import {
   answerPickerTags, answerQuestionChoices, answerText, askVerdict, convKey, dealIdOf, questionFromAnswer,
-  responseToReplace,
-  useAnswer, withoutFindingLinks, type Scope,
+  withoutFindingLinks, type Scope,
 } from '../app/conversations';
 import type { SuggestionCard } from '../app/suggestedQuestion';
 import { restsOnAllSources } from '../domain/cite';
@@ -43,20 +43,21 @@ type UseOptions = {
  * Replace prompt, for the question in `replace`); filling an empty one is not.
  */
 function useUseAsResponse({ store, scope, answer, from, closeUseCard, closeList }: UseOptions) {
-  const [replace, setReplace] = useState<{ questionId: string; response: string } | null>(null);
-  const useOn = (questionId: string, over: string | null = null) =>
-    useAnswer(store, dealIdOf(scope) as string, questionId, answer, over);
+  const [replace, setReplace] = useState<AnswerWrite | null>(null);
+  const useOn = (request: AnswerWrite) => applyShownAnswer(store, request);
   // Picked from the list, the list gives way to the Replace prompt, and the focus goes back to the button that opened
   // the list.
   const askUse = (questionId: string, picked = false) => {
-    const response = responseToReplace(store.get().questions[questionId]);
-    if (response === null) {
-      void useOn(questionId).then(closeUseCard);
+    const question = store.get().questions[questionId];
+    if (!question) return;
+    const request = shownAnswer(question, convKey(scope), answer);
+    if (!request.input.over) {
+      void useOn(request).then(closeUseCard);
       return;
     }
     if (picked) closeList();
     else from.current = document.activeElement as HTMLElement | null;
-    setReplace({ questionId, response });
+    setReplace(request);
   };
   return { replace, setReplace, useOn, askUse };
 }
@@ -111,12 +112,12 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: 
   };
   const replaceIt = () => {
     if (!use.replace) return;
-    const { questionId, response } = use.replace;
+    const request = use.replace;
     closeReplace();
-    void use.useOn(questionId, response).then(closeUseCard);
+    void use.useOn(request).then(closeUseCard);
   };
   const openFromAnswer = (src: Source) => onOpen(src, asked);
-  const replacing = use.replace ? state.questions[use.replace.questionId] : undefined;
+  const replacing = use.replace ? state.questions[use.replace.input.questionId] : undefined;
   const conversation = convKey(scope);
   return (
     <div class="ai">

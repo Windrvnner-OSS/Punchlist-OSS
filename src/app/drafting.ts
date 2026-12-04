@@ -5,11 +5,8 @@
  */
 import type { Store } from './store';
 import { settled } from './settled';
-import { AcceptDraft, canRequestDraft } from './commands/drafts';
+import { canRequestDraft } from './commands/drafts';
 import { eligibleForDraft, runDraftAll, stopDraftAll, typingIn } from './actions/draftAll';
-import { requestDraft, requestQuestionDraft } from './actions/requestQuestionDraft';
-import { SetResponse } from './commands/questions';
-import { isChangedElsewhere } from './changedElsewhere';
 import { qaKept, type State } from './state';
 import { chooseVersion, type VersionPick } from './qaLog';
 import { hasTexts, keptDrafts } from './keptText';
@@ -19,63 +16,17 @@ import {
 } from './mergeSideDrafts';
 import type { handFieldText } from './fieldDrafts';
 import type { Question } from '../domain/model';
-import { fail, rejected, type Result } from '../domain/result';
+import { fail, rejected } from '../domain/result';
 import type { Services } from '../ports';
 
 export { canRequestDraft };
 
 export { eligibleForDraft, stopDraftAll, typingIn };
-export { requestDraft, requestQuestionDraft };
+export { shownDraftBase, type DraftAcceptanceBase } from './draftAcceptanceBase';
+export { useQuestionDraft, requestDraft } from './windowDraftRequests';
 
 export function draftReplacesResponse(question: Pick<Question, 'response'>, typed: string): boolean {
   return !!typed.trim() || !!question.response.trim();
-}
-
-type DraftReplacement = { typed: string; over: string; elsewhere: boolean };
-type DraftAcceptance =
-  | { kind: 'accepted'; opId: string }
-  | { kind: 'reported' }
-  | { kind: 'responseChanged' }
-  | { kind: 'textNotSaved' }
-  | { kind: 'refused'; message: string };
-
-/** Save confirmed text before replacing it so Undo restores it. Each write checks the response it was based on. */
-export async function useQuestionDraft(
-  store: Store, question: Pick<Question, 'dealId' | 'id'>, replacement?: DraftReplacement,
-): Promise<DraftAcceptance> {
-  const target = { dealId: question.dealId, questionId: question.id };
-  if (!replacement) {
-    const result = await store.dispatch(AcceptDraft, target);
-    return result.ok ? { kind: 'accepted', opId: result.value.opId } : { kind: 'reported' };
-  }
-  if (replacement.elsewhere) return { kind: 'responseChanged' };
-
-  const current = store.get().questions[question.id];
-  const result = await saveThenAcceptDraft({
-    save: current && replacement.typed !== current.response
-      ? () => store.dispatch(SetResponse, { ...target, response: replacement.typed }, {
-        quiet: true, over: replacement.over,
-      })
-      : undefined,
-    accept: () => store.dispatch(AcceptDraft, { ...target, replace: true, over: replacement.typed }, {
-      quiet: true,
-    }),
-  }, (saved) => ({ ...saved, saveFailed: true }));
-  if ('saveFailed' in result) return { kind: isChangedElsewhere(result.error) ? 'responseChanged' : 'textNotSaved' };
-  if (result.ok) return { kind: 'accepted', opId: result.value.opId };
-  if (isChangedElsewhere(result.error)) return { kind: 'responseChanged' };
-  return { kind: 'refused', message: result.error.message };
-}
-
-// #1739: The acceptance uses only editor text that the first write successfully saved.
-export async function saveThenAcceptDraft<S, A, F = Extract<Result<never>, { ok: false }>>(
-  steps: { save?: () => Promise<Result<S>>; accept(saved: S | undefined): Promise<Result<A>> },
-  saveFailure?: (failure: Extract<Result<never>, { ok: false }>) => F,
-): Promise<Result<A> | F> {
-  if (!steps.save) return steps.accept(undefined);
-  const saved = await steps.save();
-  if (!saved.ok) return saveFailure ? saveFailure(saved) : saved;
-  return steps.accept(saved.value);
 }
 
 /** Draft all in the window: the batch runs as the action does, then one toast says how the questions ended. */
@@ -141,7 +92,7 @@ export function watchResponseMerges(listener: (questionId: string, error?: strin
 
 /** Select a kept draft, wait for an in-flight one, or draft from the versions shown. */
 export function selectResponseMerge(
-  store: Store, question: Question, logText: string, again = false,
+  store: Store, question: Question, logText: string, again = false, current?: (state: State) => boolean,
 ): { text: string; busy: boolean } | undefined {
   const { draft, hasDraft, busy } = responseMergeView(question.id);
   const text = draft?.text ?? '';
@@ -151,18 +102,23 @@ export function selectResponseMerge(
   if (!busy) {
     merging.add(question.id);
     const input = { dealId: question.dealId, question: question.text, app: question.response, log: logText };
-    void finishResponseMerge(store, question.id, ai.merge.bind(ai), input, text);
+    void finishResponseMerge(store, question.id, ai.merge.bind(ai), input, text, current);
   }
   return { text, busy: true };
 }
 
 async function finishResponseMerge(
   store: Store, questionId: string, model: MergeModel, input: Parameters<MergeModel>[0], before: string,
+  current?: (state: State) => boolean,
 ) {
   const result = await settled(() => model(input));
   merging.delete(questionId);
-  const drafts = mergeDrafts();
   const state = store.get();
+  if (current && !current(state)) {
+    for (const listener of mergeListeners) listener(questionId);
+    return;
+  }
+  const drafts = mergeDrafts();
   // Keep a reply for its question after stepping away, unless it was resolved or its draft was edited meanwhile.
   if (result.ok && hasLogVersion(state, state.questions[questionId])
       && (drafts.get(questionId)?.text ?? '') === before) {

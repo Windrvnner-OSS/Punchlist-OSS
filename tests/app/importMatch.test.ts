@@ -81,12 +81,14 @@ describe('a merge matches the sender too', () => {
     const bySender = dealQuestions(store.get(), dealId).map((q) => `${q.askedBy}|${q.response}`);
     expect(bySender).toEqual(['Lender A|Reply', 'Lender B|Reply']);
   });
-  it('the same sender, exactly as written, is the same question; a different capital is not', async () => {
+  it('the same sender matches across capitals and accents', async () => {
     const { store } = make(); const dealId = await deal(store);
     await importCsv(store, dealId, 'No.,Question,Submitted by\n1,Same words,Lender A\n');
     await importCsv(store, dealId, csv('Lender A'));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(1);
-    await importCsv(store, dealId, csv('lender a'));
+    await importCsv(store, dealId, csv('lénder a'));
+    expect(dealQuestions(store.get(), dealId)).toHaveLength(1);
+    await importCsv(store, dealId, csv('\u0301'));
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2);
   });
   it('a row naming no sender matches any sender; the same sender is taken first', async () => {
@@ -95,6 +97,21 @@ describe('a merge matches the sender too', () => {
     await importCsv(store, dealId, 'No.,Question,Response\n1,Same words,Reply\n');
     expect(dealQuestions(store.get(), dealId).map((q) => q.response)).toEqual(['Reply']);
   });
+});
+
+it('matches 150 sender spelling variants in a 2,000-question merge', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const heading = 'No.,Question,Submitted by,Response\n';
+  const original = Array.from({ length: 2000 }, (_, index) =>
+    `${index + 1},Confirm the terms for entity ${index + 1}.,Muller ${index + 1},`);
+  const variants = original.slice(0, 150).map((line) => line.replace('Muller', 'MÜLLER') + 'Confirmed');
+  await importCsv(store, dealId, heading + original.join('\n'));
+  const before = dealQuestions(store.get(), dealId).map((row) => row.id);
+  await importCsv(store, dealId, heading + variants.join('\n'));
+  const after = dealQuestions(store.get(), dealId);
+  expect(after.map((row) => row.id)).toEqual(before);
+  expect(after.filter((row) => row.response === 'Confirmed')).toHaveLength(150);
 });
 
 describe('a row that matches a deleted question', () => {
@@ -109,6 +126,7 @@ describe('a row that matches a deleted question', () => {
     expect(previewImport(store, dealId, rows)).toEqual({
       ok: true, value: {
         created: 0, updated: 0, restored: 1, changes: [], suggestions: [],
+        cellChanges: [{ n: 2, field: 'Other log cells', from: '', to: 'number: 7' }],
         rows: [{
           line: 2, outcome: 'restored', n: 2, changes: [{ n: 2, field: 'Response', from: '', to: 'Fabrikam' }],
         }],
@@ -213,4 +231,31 @@ describe('a merge keeps the sender, responder and workstream cells as the file g
     const after = dealQuestions(store.get(), dealId);
     expect(after.map((q) => q.id)).toEqual([first!.id]);
   });
+});
+
+it('keeps equivalent names out of the merge preview and writes a real edit exactly', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const header = 'No.,Question,Submitted by,Responded by,Workstream\n';
+  expect((await importCsv(store, dealId, header + '1,What is due?,Müller,Spónsor,Légal\n')).ok).toBe(true);
+  const rows = rowsFrom(header + '1,What is due?,MULLER,SPONSOR,LEGAL\n');
+  const preview = previewImport(store, dealId, rows);
+  expect(preview.ok && preview.value.changes).toEqual([]);
+  expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  expect(dealQuestions(store.get(), dealId)[0]).toMatchObject({
+    askedBy: 'Müller', respondedBy: 'Spónsor', workstream: 'Légal',
+  });
+  expect((await importCsv(store, dealId, header + '1,What is due?,Muller, Sponsor. , Tax \n')).ok).toBe(true);
+  expect(dealQuestions(store.get(), dealId)[0]).toMatchObject({
+    askedBy: 'Müller', respondedBy: ' Sponsor. ', workstream: ' Tax ',
+  });
+});
+
+it('uses the control collator for imported senders', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const header = 'No.,Question,Submitted by\n';
+  await importCsv(store, dealId, header + '1,What is due?,ヒカリ Capital\n');
+  await importCsv(store, dealId, header + '1,What is due?,ひかり Capital\n');
+  expect(dealQuestions(store.get(), dealId).map((row) => row.askedBy)).toEqual(['ヒカリ Capital']);
 });

@@ -25,7 +25,7 @@ src/
   ui/        Preact components
   shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
   desktop/   the Electron main process and preload script
-  control.ts the control file: every value a deployment may change, importing nothing
+  control.ts the control file: every value a deployment may change, importing only domain/names.ts
 ```
 
 The design uses no event sourcing, no CQRS, and no message bus. A command is a file with a schema and a `plan` function, a port is an interface with a handful of methods, and the Store is a single object.
@@ -35,7 +35,7 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 - The records are deals, questions, findings, members, tombstones (a deleted record, kept so that it can be restored), operations (entries in the undo journal), each deal's checklist items, and the lists in the master checklist. Each record also has an append-only history. Their shapes are defined by the zod schemas in `src/domain/model.ts` and `src/domain/checklist.ts`.
 - IDs are opaque ULIDs with a prefix for the kind of record (`d_`, `q_`, `f_`, `op_`). When two PCs can each create the same record from the same source, the record takes an ID derived from that source, so both PCs create the same record:
   - A checklist item's ID (`i_`) is derived from the deal and the item's wording.
-  - Each list in the master checklist has an ID (`l_`) derived from its layer and name.
+  - Each list in the master checklist has an ID (`l_`) derived from its layer and the name rule's ID part.
   - An imported question's or issues-list finding's ID is derived by `derivedId` (`src/domain/derivedId.ts`).
 
   A derived ID is fixed when the record is created: edits and renumbering never change it. A question's number is display data only.
@@ -129,6 +129,12 @@ updates to the next animation frame (#359).
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
+
+Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
+existing spelling per matching group.
+Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
+sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
+stored spelling.
 
 ## The control file
 
@@ -226,8 +232,11 @@ fields supplied by confirmation or follow-ups. Window
 and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
 Hosted Undo checks the original journal revision in the inverse transaction.
 
-The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Text saves
-carry their displayed base. The owning Store prepares confirmation receipts and rechecks observed records before commit.
+The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
+and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
+Accepting a draft carries the shown question and linked finding revisions and draft. Closing settled questions
+rechecks the selection after refreshing the checklist, and generating a response merge checks the shown log and
+question revision. The owning Store prepares confirmation receipts and rechecks observed records before commit.
 The route observer sends `LoadDeal` to load records and check folders. Retirement releases retained draft subscriptions.
 Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
 checks retained input and record bases. Backend calls stay bound to the original folder until reload.
@@ -280,12 +289,14 @@ after the save succeeds.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
-An exact deal ID can select any loaded header. A name searches the person's deal list using the existing Project prefix
-and whitespace matching rules, and an ambiguous refusal lists every matching ID and original stored name. Direct read
-actions continue to match stored names exactly. Reference lookup uses deal headers. A command that needs deal records
-loads them after validation and rechecks sign-in before planning. Deal edits that can change checklist items use
-that preparation, while a rename uses the header. Read actions load through their existing workflows. Commands return
-their Store operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
+"Project " prefix rule, and ignores how many spaces lie between words. If several deals match, the refusal lists
+each ID and stored name.
+Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
+Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
+before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
+the exact name in the header. Read actions load through their existing workflows. Commands return their Store
+operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
 the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
@@ -296,7 +307,8 @@ page for approval, binding the matching and numbering records. A new confirmatio
 peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
-Deal deletion captures the repository observation before asking for the exact name and a final approval.
+Deal deletion captures the repository observation before asking for the name typed exactly, character for character,
+and a final approval.
 New work on that deal from the current install invalidates the approval, including work saved while the final
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
 keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
@@ -522,7 +534,11 @@ report is claimed while it is read, and the claim is renewed for as long as the 
 
 A deal's checklist is made up of its own item records, linked to the findings and questions that bear on them (#2). The code is in `src/domain/checklist.ts`, `src/app/commands/checklist.ts`, `src/app/checklistImport.ts`, and `src/app/state.ts`. What is not built yet is described in [linking-design.md](linking-design.md).
 
-- **The master checklist's lists** are one record per list (kind `firmList`, with an `l_` ID derived from its layer and its name's key), so two different lists brought in at the same time never clash. The content of a version is its items, in order. The name as typed, the file, and who brought the list in are bookkeeping fields. While a list is in two versions, deals get only the items that every version holds (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
+- **The master checklist's lists** are one record per list (kind `firmList`). A new list's `l_` ID is derived
+  from its layer and the name rule's ID part. An import that matches an existing list by name keeps that list's ID.
+  The content of a version is its items, in order. The name as typed, the file, and who brought the list in are
+  bookkeeping fields. While a list is in two versions, deals get only the items that every version holds
+  (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
 - **A bring-in** (bringing in a list from the master checklist) adds the new items to every deal that uses the list and is not marked Closed. "Undo all" first restores the list. If that is refused (because the list has changed since, or another PC brought in the same items), it undoes nothing else. Otherwise, it then undoes each deal's additions, leaving turned on any item that another of the deal's lists holds (`undoBringIn`).
   The checklist import retains the reviewed destination items and General wording. `BringInList` checks the destination
   revision at planning and writing, and uses a read-only General revision check for removals based on that list.

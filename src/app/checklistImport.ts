@@ -11,7 +11,7 @@ import {
   type ListReviewRevisions,
 } from './commands/checklist';
 import {
-  firmOf, itemId, itemsFor, key, LAYERS, listId, type FirmLayerList, type ListItem,
+  firmOf, itemId, itemsFor, key, LAYERS, type FirmLayerList, type ListItem,
 } from '../domain/checklist';
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import type { AiService } from '../ports';
@@ -457,7 +457,7 @@ export function checklistShelf(state: State) {
   const { lists } = firmOf(state.firmList);
   const sections = LAYERS.map((layer) => {
     const rows = lists.filter((list) => list.layer === layer).map((list) => {
-      const clash = state.conflicts[listId(list.layer, list.name)];
+      const clash = state.conflicts[list.id];
       return { list, items: list.items.length, clash, versions: clash?.versions.length ?? 0 };
     });
     return { layer, rows, count: rows.length };

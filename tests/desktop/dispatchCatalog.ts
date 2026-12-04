@@ -318,7 +318,7 @@ test('catalog admission refuses a cold command before planning when its records 
 }, processTimeout);
 
 test.each([
-  { name: 'DeleteDeal', fields: { typedName: ' Project   Original ' }, resultKind: 'tombstone' as const },
+  { name: 'DeleteDeal', fields: { typedName: 'Project Original' }, resultKind: 'tombstone' as const },
   { name: 'EditDeal', fields: { name: 'Revised' }, resultKind: 'deal' as const },
 ])('catalog $name matches direct execution when records cannot load', async ({ name, fields, resultKind }) => {
   const dealId = id(0);

@@ -2,7 +2,6 @@
 import { expect, it } from 'vitest';
 import { convKey, pastConversationList, type Scope } from '../../src/app/conversations';
 import { initialState, type Message } from '../../src/app/state';
-import type { Store } from '../../src/app/store';
 import { displayPairs } from '../../src/app/threads';
 import { derivedId } from '../../src/domain/derivedId';
 import { Deal, Question } from '../../src/domain/model';
@@ -30,9 +29,26 @@ it('includes the deal and topic only where each past-conversation tag needs it',
   for (const scope of scopes) {
     state.threads[convKey(scope)] = [{ id: scope.kind, text: scope.kind, at, role: 'me', state: 'done' }];
   }
-  const store = { get: () => state, services: { clock: { now: () => at } } } as Store;
-  const parts = (allDeals: boolean) => pastConversationList(store, { dealId, allDeals, search: '' })
+  const parts = (allDeals: boolean) => pastConversationList(state, { dealId, allDeals, search: '' }, new Date(at))
     .rows.map((row) => row.aboutParts);
   expect(parts(true)).toEqual([['Project Southridge', 'Q42'], ['Project Southridge'], []]);
   expect(parts(false)).toEqual([['Q42'], []]);
+});
+
+it('groups newest-first matches across local day, week and year boundaries', () => {
+  const state = initialState();
+  const now = new Date(2026, 0, 3, 8);
+  const dates = [new Date(2025, 11, 27), new Date(2025, 11, 31), new Date(2026, 0, 3), new Date(2026, 0, 1)];
+  for (const [index, date] of dates.entries()) {
+    const id = 'c000' + index;
+    state.threads[convKey({ kind: 'all', conv: id })] = [{
+      id, role: 'me', text: index === 3 ? 'Lease' : 'License', state: 'done', at: date.toISOString(),
+    }];
+  }
+  const rows = pastConversationList(state, { allDeals: true, search: 'Lic' }, now).rows;
+  expect(rows.map(({ conversation, group, startsGroup }) => [conversation.scope, group, startsGroup])).toEqual([
+    [{ kind: 'all', conv: 'c0002' }, 'today', true],
+    [{ kind: 'all', conv: 'c0001' }, 'week', true],
+    [{ kind: 'all', conv: 'c0000' }, 'older', true],
+  ]);
 });

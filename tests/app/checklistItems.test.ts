@@ -227,7 +227,7 @@ describe('the firm’s checklist and each deal’s items', () => {
     await bringIn(A.store, list('product', 'Warehouse facility', ['Borrowing base is defined', 'Insurance is in place']));
     const id = await deal(A, 'Proseware');
     expect(itemsOf(A, id).map((i) => i.text)).toEqual(['Insurance is in place']);
-    const e = await A.store.dispatch(EditDeal, { dealId: id, product: 'warehouse  facility' }); expect(e.ok).toBe(true);
+    const e = await A.store.dispatch(EditDeal, { dealId: id, product: 'wárehouse facility' }); expect(e.ok).toBe(true);
     expect(itemsOf(A, id).map((i) => [i.text, i.off])).toEqual([['Borrowing base is defined', false], ['Insurance is in place', false]]);
     expect((await A.store.dispatch(Undo, { opId: (e as any).value.opId })).ok).toBe(true);
     expect(A.store.get().deals[id].product).toBe('');

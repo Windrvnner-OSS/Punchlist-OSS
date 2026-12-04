@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { fail, ok, rejected, signedOut, type Result } from '../domain/result';
 import { unsendableOf } from './attachments';
 import { answer } from './conversationAnswer';
@@ -87,7 +88,7 @@ async function keepConversation(
   const current = (store.get().threads[key] ?? []).filter((message) => !own.has(message.id));
   const receipt = { key, messageId: pending.id };
   const kept = () => ok({ receipt, done: Promise.resolve() });
-  const ownsRuntime = () => live() && store.get().user?.name === person;
+  const ownsRuntime = () => live() && samePerson(store.get().user?.name, person);
   const canAsk = () => ownsRuntime() && !signInRefusal(store, person) && scopeValid(store.get(), scope) === true;
   // #1739: The saved turn belongs to its original runtime, even if it has already retired.
   if (!ownsRuntime()) return kept();
@@ -123,7 +124,7 @@ export const conversationIntakePending = (store: Store, key: string) => !!intake
 
 function signInRefusal(store: Store, person: string | undefined) {
   const text = store.readOnly();
-  if (text || person === undefined || store.get().user?.name !== person) {
+  if (text || person === undefined || !samePerson(store.get().user?.name, person)) {
     return signedOut(text ?? 'Sign in to send a question');
   }
 }

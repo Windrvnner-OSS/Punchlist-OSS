@@ -10,12 +10,12 @@ import { clickAndWaitForImportIdle, SelectedQaImport } from './qaImportTestActio
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { ResolveDialog } from '../../src/ui/resolve';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';

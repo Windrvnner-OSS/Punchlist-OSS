@@ -1,8 +1,11 @@
+import { namesMatch } from '../domain/names';
+import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
 import type { SuggestedEntry } from '../domain/suggested';
 import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
+import { dealTwinGroups, dealTwins } from './dealNameKeys';
 import type { FamilyLink } from '../domain/familyLink';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
@@ -12,7 +15,8 @@ import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
 import { matchesQaLogPick } from './qaLogVersion';
-import { byName, NO_WORKSTREAM, workstreamChoices } from '../domain/order';
+// the one A to Z order every list a person picks from uses
+import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
@@ -192,7 +196,6 @@ export interface State {
   activity: HostActivity;
   /** Availability projected by the host. */
   can: Capabilities;
-  dealCapabilities: { checkAll: boolean; checklist: boolean };
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
   net: { down: boolean; model?: boolean };
@@ -256,7 +259,6 @@ const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
 export const initialState = (can = capabilities()): State => ({
   activity: initialHostActivity(),
   can,
-  dealCapabilities: { checkAll: can.checkAll, checklist: can.checklist },
   boot: { stage: 'session' },
   net: { down: false },
   user: null,
@@ -369,17 +371,17 @@ export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): strin
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
 export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
-  (r.workstream.trim() ? r.workstream : NO_WORKSTREAM);
+  workstreamLabel(r.workstream);
 /** The Q&A workstream filter's choices: the workstreams A to Z, then "No workstream" once, last. */
 export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
-  [...workstreamChoices(rows.map((r) => r.workstream)).filter((w) => w !== NO_WORKSTREAM), NO_WORKSTREAM];
+  groupedWorkstreams([...WORKSTREAMS, ...rows.map(qaWorkstream), NO_WORKSTREAM]);
 /** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
 export function qaListed(s: Pick<State, 'conflicts' | 'deals' | 'prefs'>, r: Question, F: State['ui']['qaFilter']): boolean {
   const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0 : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
   const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
-  return st && (!F.workstream || qaWorkstream(r) === F.workstream) && words;
+  return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */
 function statusesOf(s: Pick<State, 'conflicts' | 'deals'>, r: Question): string[] {
@@ -412,19 +414,28 @@ export const askAcross = (names: string[]) => (names.length === 1 ? 'Ask across 
 export { NO_WORKSTREAM };
 // the name with spaces at its ends taken off, so " Legal" and "Legal" are one group; the workstream filter compares it too, so the
 // two always agree, and "No workstream" can be chosen there. A workstream actually named "No workstream" joins the empty ones.
-export const workstreamHead = (f: Pick<Finding, 'workstream'>) => f.workstream.trim() || NO_WORKSTREAM;
-/** The workstreams a list of findings is headed by, as the Findings filter and the export offer them: A to Z, then "No workstream" when any has none. */
-export const findingWorkstreams = (fs: Pick<Finding, 'workstream'>[]) => [...new Set(fs.map(workstreamHead))].sort((a, b) => Number(a === NO_WORKSTREAM) - Number(b === NO_WORKSTREAM) || byName(a, b));
-/** Where a workstream's group comes: A to Z whatever the names are, with "No workstream" last. */
-const groupRank = (w: string): [number, string] => [w === NO_WORKSTREAM ? 1 : 0, w];
+export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabel(f.workstream);
+/** The headings offered by the Findings and export filters. */
+export const findingWorkstreams = (findings: Pick<Finding, 'workstream'>[]) =>
+  groupedWorkstreams(findings.map(workstreamHead));
+
 /**
  * A deal's findings in the order the Findings list shows them: grouped by workstream, and in each group those
  * marked for an update first, then as they stand. The list and the queue beside an open finding both use this, so
  * "10 of 12" in the queue is the tenth row of the list.
  */
-export const listedFindings = (s: State, dealId: string): Finding[] =>
-  dealFindings(s, dealId).map((f, i) => ({ f, i, g: groupRank(workstreamHead(f)) }))
-    .sort((a, b) => a.g[0] - b.g[0] || byName(a.g[1], b.g[1]) || Number(b.f.updated && b.f.status === 'open') - Number(a.f.updated && a.f.status === 'open') || a.i - b.i).map((x) => x.f);
+export function groupedFindings(s: State, dealId: string) {
+  const findings = dealFindings(s, dealId);
+  const label = workstreamGrouper(findings.map(workstreamHead));
+  const head = (finding: Finding) => label(workstreamHead(finding));
+  const rank = (finding: Finding) => Number(finding.updated && finding.status === 'open');
+  const sorted = findings.map((finding) => ({ finding, group: head(finding) }))
+    .sort((a, b) => byWorkstream(a.group, b.group) || rank(b.finding) - rank(a.finding))
+    .map(({ finding }) => finding);
+  return { findings: sorted, head };
+}
+
+export const listedFindings = (s: State, dealId: string): Finding[] => groupedFindings(s, dealId).findings;
 /**
  * How a checklist item stands (linking design, sections 10 and 12). The backend says what the check came to; for an
  * item whose check raised a finding, the finding as it stands now decides: open, or in two versions, keeps the item
@@ -557,60 +568,22 @@ export function offFindingCount(s: Pick<State, 'items' | 'findings'>, dealId: st
 /** Whether the Findings filter shows this finding. A finding with two versions needs a decision, so no filter hides it. */
 export const findingListed = (s: Pick<State, 'conflicts'>, f: Finding, FF: State['ui']['findingFilter']): boolean =>
   !!s.conflicts[f.id] || (findingStatusListed(f, FF.status)
-    && (!FF.workstream || workstreamHead(f) === FF.workstream)
+    && (!FF.workstream || namesMatch(workstreamHead(f), FF.workstream))
     && (!FF.reviewed || (FF.reviewed === 'yes') === !!f.reviewed));
 /** Whether the Findings status filter shows this finding: "to update" is an open finding the documents changed. */
 const findingStatusListed = (f: Finding, status: State['ui']['findingFilter']['status']) => (
   status === 'all' || (status === 'reassess' ? f.status === 'open' && !!f.updated : f.status === status)
 );
 
-/**
- * What tells a deal from another of the same name: its counterparty and the day it was created, as "Northwind LP · Nov
- * 15, 2026". Empty when no other deal has its name.
- */
-/** The form of a deal's name that dealTwin compares: two deals whose keys match share a name. */
-export const dealNameKey = (n: string) => n.trim().toLocaleLowerCase('en-US');
-/**
- * What tells each deal of one name from the others (`group`: every deal with that name), worked out for the whole group at
- * once: `full` is its counterparty and the day it was made; `short`, where room is short (the sidebar), only what this deal
- * has and its twins do not: its counterparty, else the day it was made, else both.
- */
-export function dealTwins(group: Deal[]): Map<string, { full: string; short: string }> {
-  const out = new Map<string, { full: string; short: string }>(); if (group.length < 2) { for (const d of group) out.set(d.id, { full: '', short: '' }); return out; }
-  const day = (x: Deal) => { const made = new Date(x.createdAt); return isNaN(+made) ? '' : made.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };
-  const rows = group.map((d) => ({ d, cp: d.counterparty.trim(), day: day(d) }));
-  const count = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
-  const cps = new Map<string, number>(), days = new Map<string, number>(); for (const r of rows) { if (r.cp) count(cps, dealNameKey(r.cp)); if (r.day) count(days, r.day); }
-  for (const { d, cp, day: dd } of rows) {
-    const full = [cp, dd].filter(Boolean).join(' · ');
-    out.set(d.id, { full, short: cp && cps.get(dealNameKey(cp)) === 1 ? cp : dd && days.get(dd) === 1 ? dd : full });
-  }
-  return out;
-}
-
 /** Group names once for a screen that may need labels for many deals. */
 export function dealTwinLabels(deals: Iterable<Deal>) {
-  const named = new Map<string, Deal[]>();
-  for (const deal of deals) {
-    const key = dealNameKey(deal.name);
-    const matches = named.get(key) ?? [];
-    matches.push(deal);
-    named.set(key, matches);
-  }
-  const labels = new Map<string, ReturnType<typeof dealTwins>>();
+  const groupFor = dealTwinGroups(deals);
   function labelFor(deal: Deal, short: 'focus'): TwinFocus | undefined;
   function labelFor(deal: Deal, short?: boolean): string;
   function labelFor(deal: Deal, short: boolean | 'focus' = false): string | TwinFocus | undefined {
-    const key = dealNameKey(deal.name);
-    const matches = named.get(key);
-    if (!matches || matches.length < 2) return short === 'focus' ? undefined : '';
-    let group = labels.get(key);
-    if (!group) {
-      group = dealTwins(matches);
-      labels.set(key, group);
-    }
-    const label = group.get(deal.id);
-    if (!label) return short === 'focus' ? undefined : '';
+    const group = groupFor(deal.name);
+    const label = group?.get(deal.id);
+    if (!group || !label) return short === 'focus' ? undefined : '';
     if (short === 'focus') return distinguishingWords(label.short, [...group.values()].map((twin) => twin.short));
     return short ? label.short : label.full;
   }
@@ -618,8 +591,9 @@ export function dealTwinLabels(deals: Iterable<Deal>) {
 }
 
 export function dealTwin(s: Pick<State, 'deals'>, d: Deal, short = false): string {
-  const k = dealNameKey(d.name); const group = [d, ...Object.values(s.deals).filter((x) => x.id !== d.id && dealNameKey(x.name) === k)];
-  const t = dealTwins(group).get(d.id); return (short ? t?.short : t?.full) ?? '';
+  const matches = Object.values(s.deals).filter((other) => other.id !== d.id && namesMatch(other.name, d.name));
+  const label = dealTwins([d, ...matches]).get(d.id);
+  return (short ? label?.short : label?.full) ?? '';
 }
 
 /**

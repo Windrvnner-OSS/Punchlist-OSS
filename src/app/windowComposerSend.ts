@@ -1,3 +1,4 @@
+import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, ok, rejected, type Result } from '../domain/result';
 import { actionParseFailure } from './action';
@@ -35,7 +36,7 @@ export async function dispatchComposerSend(
   const current = () => {
     const state = store.get();
     const destination = filesDealOf(state, scope);
-    return live() && !!actor && state.user?.name === actor && !store.readOnly()
+    return live() && !!actor && samePerson(state.user?.name, actor) && !store.readOnly()
       && scopeValid(state, scope) === true && !(destination && dealCopied(store, destination));
   };
   if (!current()) return noChange();
@@ -75,7 +76,7 @@ async function sendComposer(
   const result = await submitConversation(store, input, { checked: true, live });
   if (!result.ok) return result;
   // #1739: A recovered copy or replacement account may now own the composer.
-  if (moveKey(key) !== key || store.get().user?.name !== actor || !live()) return noChange();
+  if (moveKey(key) !== key || !samePerson(store.get().user?.name, actor) || !live()) return noChange();
   if (composerVersion(key) === version) setComposerText(key, '');
   const sent = new Set(chips.map(({ id }) => id));
   store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => chip.conv !== key || !sent.has(chip.id)) }));

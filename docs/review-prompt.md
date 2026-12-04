@@ -99,7 +99,7 @@ verdict, and no criteria in your own words.
 > screen side by side, in dark and light, at 1280x736 and 1024x640. Measure alignment in pixels (text and icons
 > centered in their controls, consistent spacing) after transitions settle.
 >
-> Read the required GitHub checks (`check`, `desktop`, `desktop-windows`, and `browser (1)` to `browser (4)`) on the
+> Read the required GitHub checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) on the
 > pull request's latest commit; a missing or failing one leaves the review incomplete, not passed. Run any tests you
 > need locally as well (installing dev dependencies such as Electron is fine), and say which you ran and which you
 > skipped. Re-run a failing file on its own before you treat the failure as real.

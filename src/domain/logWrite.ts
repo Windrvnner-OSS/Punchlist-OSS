@@ -1,3 +1,4 @@
+import { isNameField, namesMatch } from './names';
 /**
  * What the app writes back into the deal's Q&A log. The log stays the person's own file, in its own
  * format, columns and look, and is kept up to date as an IB Q&A log is: every column it has is filled in
@@ -7,7 +8,7 @@
  */
 import type { Question } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
-import { prepareImport, IMPORT_FIELDS, sameText, type Mapping, type ImportField } from './importExport';
+import { prepareImport, IMPORT_FIELDS, sameText, STATUS_LABEL, type Mapping, type ImportField } from './importExport';
 import { matchQuestions } from './qaMatch';
 import { numberParts } from './questionNumber';
 
@@ -15,7 +16,6 @@ import { numberParts } from './questionNumber';
 export const FIELDS: ImportField[] = [
   'n', 'text', 'askedBy', 'received', 'workstream', 'priority', 'status', 'response', 'respondedBy', 'responded',
 ];
-const STATUS_LABEL: Record<Question['status'], string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 /** a date field's step says so, so a workbook gets a real date in the column's own format */
 const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { date: true as const } : {});
 /** a question's value for a field, as the app writes it */
@@ -96,7 +96,7 @@ function hasCellValue(field: string, value: string): boolean {
 function sameCellText(field: string, first: string, second: string): boolean {
   // A stored Response, including a lone control character, is different from an empty cell.
   if (field === 'response' && (first === '' || second === '')) return first === second;
-  return sameText(first, second);
+  return isNameField(field) ? namesMatch(first, second) : sameText(first, second);
 }
 
 // Status and priority can be written in the log's own case.

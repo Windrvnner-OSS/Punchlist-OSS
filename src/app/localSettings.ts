@@ -77,8 +77,8 @@ export function localChangeNotice(store: Store, message: string, error: Failure,
   store.toast(`${message} ${error.message}`, 'warn', retry, 'stays');
 }
 
-export function savePreferenceChange(store: Store, change: PrefsChange) {
-  const save = () => store.savePrefs(change);
+export function savePreferenceChange(store: Store, change: PrefsChange, current = () => true) {
+  const save = () => current() ? store.savePrefs(change) : ok(undefined);
   const result = save();
   if (!result.ok) localChangeNotice(store, 'Preferences couldn’t be saved.', result.error, save);
   return result;
