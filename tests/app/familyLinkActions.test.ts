@@ -252,8 +252,17 @@ it('LinkDocuments links only the listed members when starting from an automatic 
   const { store, dealId } = await setup(auto('draft_1', true));
   resultValue(await run(store, 'LinkDocuments', dealId, 'draft_1', 'draft_0'));
   expectLink(store, dealId, linked('draft_0', 'draft_0'));
-  expectLink(store, dealId, linked('draft_1', 'draft_0'));
+  expectLink(store, dealId, linked('draft_1', 'draft_0', true));
   expect(store.get().familyLinks[familyLinkId(dealId, 'draft_2')]).toBeUndefined();
+});
+
+it('LinkDocuments keeps the chosen current draft of an automatic family when its drafts are linked', async () => {
+  const { store, dealId } = await setup();
+  resultValue(await run(store, 'SetCurrentDraft', dealId, 'draft_1'));
+  resultValue(await run(store, 'LinkDocuments', dealId, 'draft_0', 'draft_1', 'draft_2'));
+  expectLink(store, dealId, linked('draft_1', 'draft_0', true));
+  expectLink(store, dealId, linked('draft_0', 'draft_0'));
+  expectLink(store, dealId, linked('draft_2', 'draft_0'));
 });
 
 it('LinkDocuments refuses documents from two automatic families and names both', async () => {

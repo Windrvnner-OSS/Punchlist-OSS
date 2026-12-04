@@ -99,9 +99,14 @@ function linkDocuments({ docs, links, memberships }: FamilySelection): Result<Fa
   if (collision) return fail(rejected(`The draft family ${collision} still uses this link. Unlink its drafts first`));
   return ok(docs.map((docId) => {
     const earlier = links.get(docId);
-    const current = earlier?.mode === 'linked' && earlier.family === joined && earlier.current;
-    return linked(docId, family, current);
+    return linked(docId, family, keepsCurrent(earlier, joined));
   }));
+}
+
+/** #1803: A document keeps its chosen current flag when its family only becomes explicit, or stays the same family. */
+function keepsCurrent(earlier: FamilyLinkFields | undefined, joined: string | null | undefined): boolean {
+  if (!earlier?.current) return false;
+  return joined ? earlier.mode === 'linked' && earlier.family === joined : earlier.mode === 'auto';
 }
 
 /** #1803: A family retains its key after the document that supplied it is unlinked. */
