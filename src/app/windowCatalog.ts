@@ -1,7 +1,7 @@
 import { sameConfirmationTarget, type ConfirmationAnswer, type ConfirmationPreview } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import { importKey } from './keptImports';
-import { fail, ok } from '../domain/result';
+import { fail, ok, type Failure } from '../domain/result';
 import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
 import type { ImportRow } from '../domain/importExport';
 import type { WindowDealRead } from './actions/windowDealReads';
@@ -50,6 +50,16 @@ export async function approveWindowReceipt(
   if (sameConfirmationTarget(retry.previous, refreshed.value)) return { result, preview: refreshed.value };
   await catalog.confirm(refreshed.value.receipt, { kind: 'cancel' });
   return { result };
+}
+
+// A failed write can already have a notice with Retry. Keep that notice in front of the window.
+export function windowApprovalFailure(store: Store) {
+  const previous = store.get().ui.toasts.at(-1)?.id ?? 0;
+  return (error: Failure) => {
+    const reported = store.get().ui.toasts.some(({ id, text, more }) =>
+      id > previous && (text === error.message || more === error.message));
+    if (!reported) store.toast(error.message, 'warn');
+  };
 }
 
 export function retireWindowCatalog(store: Store, preserved = false) {

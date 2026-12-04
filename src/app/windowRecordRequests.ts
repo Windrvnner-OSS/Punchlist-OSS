@@ -118,7 +118,7 @@ export async function dispatchWindowRecord(
   }
   if (request.name === 'SetDealMember') {
     const { dealId, on } = request.input;
-    const options = { idempotencyKey: `${on ? 'add' : 'unlist'}-${dealId}` };
+    const options = { idempotencyKey: `${on ? 'add' : 'unlist'}-${dealId}`, retryApproved: !on };
     return finish(prepareMembership(store, request.input, undefined, options), confirmations, live);
   }
   if (request.name === 'DeleteDeal') {
@@ -178,7 +178,7 @@ async function previewRecordChange(
   store: Store, request: DealRecord, live: () => boolean,
 ): Promise<Prepared | undefined> {
   const { name, input } = request;
-  if (name === 'RemoveFolder') return prepareFolderRemoval(store, input);
+  if (name === 'RemoveFolder') return prepareFolderRemoval(store, input, undefined, { retryApproved: true });
   if (name !== 'DeleteQuestion' && name !== 'DeleteFinding'
     && name !== 'RemoveIssuesList' && name !== 'ResolveConflict') {
     return;
@@ -186,9 +186,13 @@ async function previewRecordChange(
   return withPreparedDeal(store, input.dealId, live, () => {
     switch (name) {
       case 'DeleteQuestion':
-        return prepareQuestionDelete(store, input, undefined, { idempotencyKey: `qdel-${input.questionId}` });
+        return prepareQuestionDelete(store, input, undefined, {
+          idempotencyKey: `qdel-${input.questionId}`, retryApproved: true,
+        });
       case 'DeleteFinding':
-        return prepareFindingDelete(store, input, undefined, { idempotencyKey: `fdel-${input.findingId}` });
+        return prepareFindingDelete(store, input, undefined, {
+          idempotencyKey: `fdel-${input.findingId}`, retryApproved: true,
+        });
       case 'RemoveIssuesList':
         return prepareListRemoval(store, input, undefined, true);
       case 'ResolveConflict':

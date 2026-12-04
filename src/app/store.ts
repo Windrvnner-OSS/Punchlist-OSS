@@ -94,6 +94,8 @@ export type DispatchOptions = {
   quietRefusal?: (error: Failure) => boolean;
   /** The caller keeps the input and offers its own retry. */
   noRetry?: boolean;
+  /** An in-memory notice may retry the original guarded command while its approved bases still match. */
+  retryApproved?: boolean;
   /** The field's value before this edit; later changes are refused. */
   over?: string;
   /** Keep a reply pending until it can be written. */

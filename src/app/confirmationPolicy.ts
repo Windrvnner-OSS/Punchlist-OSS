@@ -14,7 +14,7 @@ import { CreateDeal, DeleteDeal, EditDeal, matchesDealName, RemoveFolder } from 
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
-import { removable, removalImpact, RemoveIssuesList } from './commands/issuesList';
+import { ISSUES_LIST_CHANGED, removable, removalImpact, RemoveIssuesList } from './commands/issuesList';
 import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
@@ -122,10 +122,10 @@ function editObservation(state: State, deal: Deal, input: z.output<typeof EditDe
 }
 
 export function prepareFolderRemoval(
-  store: Store, input: z.output<typeof RemoveFolder.input>, submissionId?: string,
+  store: Store, input: z.output<typeof RemoveFolder.input>, submissionId?: string, options?: GuardedOptions,
 ) {
   return prepareGuardedCommand(store, {
-    command: RemoveFolder, input, submissionId,
+    command: RemoveFolder, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const folder = deal.folders.find(({ path }) => path === input.path);
       if (!folder) return fail(notFound('That folder is no longer on this deal'));
@@ -200,12 +200,13 @@ export function prepareChatResponse(
 }
 
 export function prepareListRemoval(
-  store: Store, input: z.output<typeof RemoveIssuesList.input>, submissionId?: string, includeJoined = false,
+  store: Store, input: z.output<typeof RemoveIssuesList.input>, submissionId?: string, fromWindow = false,
 ) {
   const parts = removable(store.get(), input.dealId, input.doc);
   const approvedImpact = removalImpact(input.dealId, input.doc, parts);
   return prepareGuardedCommand(store, {
     command: RemoveIssuesList, input: { ...input, approvedImpact }, submissionId, hostedRequest: input,
+    ...(fromWindow ? { staleMessage: ISSUES_LIST_CHANGED, options: { retryApproved: true } } : {}),
     observe: (state) => withDeal(state, input.dealId, (deal) => {
       const parts = removable(state, deal.id, input.doc);
       const observed = dealObservation(state, deal);
@@ -219,7 +220,7 @@ export function prepareListRemoval(
         impact: {
           fingerprint: removalImpact(deal.id, input.doc, parts),
           kept: parts.kept, removed: parts.made.length, marks: parts.raised,
-          ...(includeJoined ? { joined: parts.joined.length } : {}),
+          ...(fromWindow ? { joined: parts.joined.length } : {}),
         },
       });
     }),

@@ -145,7 +145,7 @@ function useDealFormReceipts(
   };
   const createAnyway = async () => {
     set({ busy: true });
-    const result = await approval.approve();
+    const result = await approval.approve(undefined, (error) => set({ error: error.message }));
     set({ busy: false });
     if (result?.ok && result.value.kind === 'command') created(result.value.opId);
   };
