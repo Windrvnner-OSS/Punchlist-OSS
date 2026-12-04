@@ -1,10 +1,10 @@
 import { key } from './checklist';
-import { responseOrigin, type ImportRow } from './importExport';
+import { responseOrigin, STATUS_LABEL, type ImportRow } from './importExport';
 import type { Question } from './model';
 
 export const namesSomeone = (value: string): boolean => key(value) !== '';
 
-/** Keep the file number, unread mapped cells, and unmapped columns (#1779). */
+/** Keep the file number, mapped cells, and unmapped columns (#1779). */
 export function withImportedCells(question: Question, row: ImportRow): Question {
   const cells: Record<string, string> = {};
   const number = row.cells?.number;
@@ -14,7 +14,6 @@ export function withImportedCells(question: Question, row: ImportRow): Question 
     cells.number = question.importedCells.number;
   }
   for (const field of ['priority', 'status', 'received', 'responded'] as const) {
-    if (row[field]) continue;
     const raw = row.cells?.[field];
     const value = raw?.trim() ? raw : question.importedCells?.[field];
     if (value !== undefined) cells[field] = value;
@@ -38,13 +37,19 @@ function withImportedColumns(question: Question, row: ImportRow): Question {
 
 function withoutRepeatedCells(question: Question) {
   const { updatedAt, importedCells, importedColumns, ...fields } = question;
-  const { number, ...otherCells } = importedCells ?? {};
-  const cells = number === String(question.n) ? otherCells : importedCells;
+  const repeated: Record<string, string> = {
+    number: String(question.n),
+    priority: question.priority,
+    status: STATUS_LABEL[question.status],
+    received: question.received,
+    responded: question.responded,
+  };
+  const cells = Object.entries(importedCells ?? {}).filter(([key, value]) => value !== repeated[key]);
   const origin = responseOrigin(question);
   const columns = importedColumns?.filter(({ heading, value }) => heading !== 'Response origin' || value !== origin);
   return {
     ...fields,
-    ...(cells && Object.keys(cells).length ? { importedCells: cells } : {}),
+    ...(cells.length ? { importedCells: Object.fromEntries(cells) } : {}),
     ...(columns?.length ? { importedColumns: columns } : {}),
   };
 }

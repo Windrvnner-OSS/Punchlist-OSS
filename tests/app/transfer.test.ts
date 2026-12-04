@@ -77,7 +77,8 @@ describe('export and import through the ports', () => {
     expect(p.rows).toEqual([{
       n: 1, text: 'What is the DSCR covenant?\nAnd the lock-up?', askedBy: 'Lender A', received: '2026-11-01',
       workstream: '', priority: 'High', response: '1.20x & 1.10x <lock-up>', respondedBy: '', responded: '',
-      status: 'answered', line: 2, cells: { number: '1' },
+      status: 'answered', line: 2,
+      cells: { number: '1', priority: 'High', status: 'Answered', received: '2026-11-01' },
     }]);
     const again = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: p.rows });
     expect(again.ok).toBe(true);

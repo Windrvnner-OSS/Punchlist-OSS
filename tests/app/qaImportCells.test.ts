@@ -261,7 +261,7 @@ it('stores a repeated number when a question changes or is created by import', a
   ]);
   expect(await apply(store, dealId, rows)).toBe(2);
   expect(Object.values(store.get().questions)).toEqual(expect.arrayContaining([
-    expect.objectContaining({ n: 1, priority: 'Low', importedCells: { number: '1' } }),
+    expect.objectContaining({ n: 1, priority: 'Low', importedCells: { number: '1', priority: 'Low' } }),
     expect.objectContaining({ n: 2, importedCells: { number: '2' } }),
   ]));
 });
@@ -286,3 +286,29 @@ it('keeps the stored Response origin when an otherwise identical import omits it
   expect(await apply(store, dealId, await csvRows(store, [headings, row]))).toBe(0);
   expect(store.get().questions[question.id]).toEqual(before);
 });
+
+
+it('preserves readable lender text across a 1,000-row import into a 2,000-question deal', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const headings = ['Number', 'Question', 'Priority', 'Status', 'Received', 'Responded'];
+  const seed = Array.from({ length: 2000 }, (_, index) => [String(index + 1), textFor(index + 1)]);
+  expect(await apply(store, dealId, await csvRows(store, [headings, ...seed]))).toBe(2000);
+  const lenderRows = seed.slice(0, 1000).map(([n, question]) =>
+    [n, question, 'high', 'Outstanding', 'Nov 2, 2026', 'Nov 3, 2026']);
+  const rows = await csvRows(store, [headings, ...lenderRows]);
+  expect(await apply(store, dealId, rows)).toBe(1000);
+  const first = Object.values(store.get().questions).find((q) => q.n === 1);
+  expect(first).toMatchObject({
+    priority: 'High', status: 'open', received: '2026-11-02', responded: '2026-11-03',
+    importedCells: {
+      number: '1', priority: 'high', status: 'Outstanding', received: 'Nov 2, 2026', responded: 'Nov 3, 2026',
+    },
+  });
+  expect(await apply(store, dealId, rows)).toBe(0);
+  const canonical = ['1', textFor(1), 'High', 'Open', '2026-11-02', '2026-11-03'];
+  expect(await apply(store, dealId, await csvRows(store, [headings, canonical]))).toBe(1);
+  expect(store.get().questions[first!.id].importedCells).toEqual({
+    number: '1', priority: 'High', status: 'Open', received: '2026-11-02', responded: '2026-11-03',
+  });
+}, 120_000);

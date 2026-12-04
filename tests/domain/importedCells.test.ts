@@ -50,19 +50,22 @@ it('keeps unread cells in field order and preserves them when the row is blank',
   expect(withImportedCells(kept, { ...blank, askedBy: '   ', cells: spaces })).toEqual(kept);
 });
 
-it('keeps the file number even when it matches the question number', () => {
+it('replaces retained cells with the latest readable raw cells', () => {
   const kept = { ...question, importedCells: cells };
   const parsed: ImportRow = {
     ...blank,
-    cells: { number: '12' },
+    cells: { number: '12', priority: 'high', status: 'Answered', received: 'Nov 2, 2026' },
     priority: 'High',
     status: 'answered',
     received: '2026-11-02',
     responded: '2026-11-03',
     askedBy: 'Firm',
   };
-  const cleared = withImportedCells(kept, parsed);
-  expect(cleared).toEqual({ ...question, importedCells: { number: '12' } });
+  const updated = withImportedCells(kept, parsed);
+  expect(updated).toEqual({
+    ...question,
+    importedCells: { number: '12', priority: 'high', status: 'Answered', received: 'Nov 2, 2026', responded: 'soon' },
+  });
   expect(kept.importedCells).toEqual(cells);
 });
 

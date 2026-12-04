@@ -102,7 +102,20 @@ export interface ImportRow {
   cells?: Record<string, string>;
   columns?: Question['importedColumns'];
 }
-export interface Prepared { rows: ImportRow[]; skipped: number; badDates: number; unknownValues: number; /** each date or value counted above, where it is: "Row 14 Received: 31/31/2026" */ unread: string[] }
+export interface SkippedRow {
+  line: number;
+  cells: NonNullable<ImportRow['columns']>;
+}
+
+export interface Prepared {
+  rows: ImportRow[];
+  skipped: number;
+  skippedRows: SkippedRow[];
+  badDates: number;
+  unknownValues: number;
+  /** Each unread cell or skipped row, with its source line. */
+  unread: string[];
+}
 
 const PRIORITY = new Map<string, ImportRow['priority']>([
   ['high', 'High'], ['medium', 'Medium'], ['low', 'Low'],
@@ -134,18 +147,20 @@ function readColumns(
     : []);
 }
 
-/** List the original cells of a row that has no question (#1779). */
+/** Keep the original cells of a row that has no question (#1779). */
 function noteSkippedRow(prepared: Prepared, source: string[], line: number, options: PrepareOptions): void {
-  if (!options.headings) return;
+  const raw = readColumns(source, options.headings ?? []);
+  prepared.skippedRows.push({ line, cells: raw });
+  if (!raw.length) return;
   const labels = source.map((_, index) => {
     const heading = options.headings?.[index];
     return heading || String((options.columnPositions?.[index] ?? index) + 1);
   });
-  const cells = readColumns(source, labels).map(({ heading, value }) => `${heading}: ${value}`);
-  if (cells.length) prepared.unread.push(`Row ${line} (no question) ${cells.join('; ')}`);
+  const display = readColumns(source, labels).map(({ heading, value }) => `${heading}: ${value}`);
+  prepared.unread.push(`Row ${line} (no question) ${display.join('; ')}`);
 }
 
-/** Keep the original number, unread mapped cells, and unmapped cells in the import record (#1779). */
+/** Keep the original number, mapped cells, and unmapped cells in the import record (#1779). */
 function keepRawCells(
   prepared: Prepared, table: string[][], get: (row: string[], key: ImportField) => string,
   mapping: Mapping, options: PrepareOptions, lines?: number[],
@@ -164,7 +179,7 @@ function keepRawCells(
     if (number.trim()) cells.number = number;
     for (const field of ['priority', 'status', 'received', 'responded'] as const) {
       const raw = get(source, field);
-      if (!row[field] && raw.trim()) cells[field] = raw;
+      if (raw.trim()) cells[field] = raw;
     }
     if (Object.keys(cells).length) row.cells = cells;
     if (headings) {
@@ -196,7 +211,7 @@ export function prepareImport(
   const read = (r: string[], k: ImportField) => (
     get(r, k).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
   );
-  const out: Prepared = { rows: [], skipped: 0, badDates: 0, unknownValues: 0, unread: [] };
+  const out: Prepared = { rows: [], skipped: 0, skippedRows: [], badDates: 0, unknownValues: 0, unread: [] };
   const nameOf = (k: ImportField) => IMPORT_FIELDS.find(([f]) => f === k)?.[1] ?? k;
   type DateCell = { raw: string; readings: string[]; done: (d: string) => void; bad: () => void };
   const cells: Record<'received' | 'responded', DateCell[]> = { received: [], responded: [] };
@@ -277,8 +292,8 @@ export const sameText = (a: string, b: string) => {
 /** Two texts with the same words, differing at most in their spaces and line breaks. */
 export const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
 
-const longDate = (iso: string) => (iso ? localYmd(iso) : ''); // the local calendar date, written YYYY-MM-DD so it round-trips and sorts in a spreadsheet
-const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
+const longDate = (iso: string) => iso.slice(0, 10); // UTC calendar date, written YYYY-MM-DD
+export const STATUS_LABEL: Record<QuestionStatus, string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 
 export function responseOrigin(question: Question): string {
   const provenance = question.provenance;

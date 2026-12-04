@@ -3,7 +3,7 @@ import { ImportRowSchema } from '../../src/app/commands/importQuestions';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { readCsv } from '../../src/domain/sheets';
 
-it('keeps verbatim number and unread cells from the CSV through row validation', () => {
+it('keeps verbatim number and mapped cells from the CSV through row validation', () => {
   const csv = 'Number,Question,Priority,Status,Received,Date\n'
     + 'Q12,First, Urgent ,Pending,31/31/2026,02/03/2026\n'
     + '012,Second,   ,\u0001Pending,,\n'
@@ -17,7 +17,7 @@ it('keeps verbatim number and unread cells from the CSV through row validation',
   const expected = [
     { number: 'Q12', priority: ' Urgent ', status: 'Pending', received: '31/31/2026', responded: '02/03/2026' },
     { number: '012', status: '\u0001Pending' },
-    { number: '12' },
+    { number: '12', priority: 'High', status: 'Open' },
     undefined,
     { priority: 'constructor', status: '__proto__' },
   ];
