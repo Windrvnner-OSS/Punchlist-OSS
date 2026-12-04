@@ -1,3 +1,4 @@
+import { control } from '../control';
 import { nameCanon, namesMatch } from '../domain/names';
 import { workstreamLabel } from '../domain/order';
 /**
@@ -309,6 +310,20 @@ function standInOffer(message: string): { text?: string; sources?: []; offer?: u
 }
 
 export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => ({
+  async rankDocuments(dealId, query) {
+    const listed = await mockDocuments(opts).list!(dealId);
+    if (!listed.ok) return listed;
+    const enabled = control.search.meaningSearch;
+    const word = query.trim().toLowerCase();
+    const rows = listed.value.filter(({ name, folder }) => word &&
+      (enabled || `${folder}/${name}`.toLowerCase().includes(word)));
+    const items = rows.map((row, index) => ({ ...row, rank: index + 1 }));
+    const total = items.length;
+    const meaningIndex = enabled
+      ? { serving: total ? control.search.meaningModel : null, indexed: total, total, unembedded: 0 }
+      : null;
+    return ok({ items, meaningIndex });
+  },
   dealBrief: (dealId) => gate(opts, 'dealBrief', async () => {
     const fs = (await storedFindings(repo, dealId)).filter((f) => f.status === 'open');
     if (!fs.length) return { paragraphs: [] };

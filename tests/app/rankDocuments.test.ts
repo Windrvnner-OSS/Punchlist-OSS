@@ -1,18 +1,20 @@
 import { expect, it, vi } from 'vitest';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { control } from '../../src/control';
 import { fail, ok } from '../../src/domain/result';
 import { emptyDeal, failDealLoads, make, refusal, twoDealsOfOneName } from './dealKit';
 
+const meaningIndex = { serving: 'small' as const, indexed: 101, total: 1101, unembedded: 1001 };
 const row = { docId: 'credit', name: 'Credit.pdf', folder: 'Attachments', rank: 1 };
 
 it('looks up a deal by id or exact name and sends the original query', async () => {
   const made = make();
   const dealId = await emptyDeal(made);
   const name = made.store.get().deals[dealId].name;
-  const rank = vi.fn().mockResolvedValue(ok([row]));
+  const rank = vi.fn().mockResolvedValue(ok({ items: [row], meaningIndex: null }));
   made.store.services.ai.rankDocuments = rank;
-  const expected = ok({ items: [row], page: 1, pages: 1, total: 1 });
+  const expected = ok({ items: [row], page: 1, pages: 1, total: 1, meaningIndex: null });
   expect(await RankDocuments.run(made.store, { deal: dealId, query: ' PPA  ' })).toEqual(expected);
   expect(await RankDocuments.run(made.store, { deal: name, query: ' PPA  ' })).toEqual(expected);
   expect(rank.mock.calls).toEqual([[dealId, ' PPA  '], [dealId, ' PPA  ']]);
@@ -48,9 +50,10 @@ it('preserves unsupported and failed reads', async () => {
   made.store.services.ai.rankDocuments = undefined;
   expect(refusal(await read())).toEqual({ kind: 'rejected', message: 'The backend does not offer this' });
 
-  const failed = fail({ kind: 'unreachable', message: 'Index unavailable' });
+  const failed = fail({ kind: 'failed', message: 'Index unavailable', meaningIndex });
   made.store.services.ai.rankDocuments = async () => failed;
-  expect(await read()).toEqual(failed);
+  const catalog = createCatalogSession(made.store, { kind: 'outside' });
+  expect(await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } })).toEqual(failed);
   made.store.services.ai.rankDocuments = async () => {
     throw new Error('Ranking interrupted');
   };
@@ -59,8 +62,8 @@ it('preserves unsupported and failed reads', async () => {
     message: expect.stringContaining('Ranking interrupted'),
   });
 
-  made.store.services.ai.rankDocuments = async () => ok([]);
-  expect(await read('?!')).toEqual(ok({ items: [], page: 1, pages: 0, total: 0 }));
+  made.store.services.ai.rankDocuments = async () => ok({ items: [], meaningIndex: null });
+  expect(await read('?!')).toEqual(ok({ items: [], page: 1, pages: 0, total: 0, meaningIndex: null }));
 });
 
 it('pages all 1,101 ranked documents with global positions', async () => {
@@ -74,17 +77,44 @@ it('pages all 1,101 ranked documents with global positions', async () => {
   }));
   const query = 'credit';
   made.store.services.ai.rankDocuments = async (dealId, words) =>
-    ok(dealId === deal && words === query ? rows : []);
+    ok({ items: dealId === deal && words === query ? rows : [], meaningIndex });
   const size = control.limits.searchPage;
   const pages = Math.ceil(total / size);
-  const read = (page?: number) => RankDocuments.run(made.store, { deal, query, page });
-  expect(await read()).toEqual(ok({ items: rows.slice(0, size), page: 1, pages, total }));
-  const collected: typeof rows = [];
+  const catalog = createCatalogSession(made.store, { kind: 'outside' });
+  expect(catalog.describe().find(({ name }) => name === 'RankDocuments')?.description).toContain('meaning');
+  const read = (page?: number) => catalog.dispatch({ name: 'RankDocuments', input: { deal, query, page } });
+  const data = (items: typeof rows, page: number) =>
+    ok({ kind: 'action', data: { items, page, pages, total, meaningIndex } });
+  expect(await read()).toEqual(data(rows.slice(0, size), 1));
   for (let page = 1; page <= pages; page++) {
     const result = await read(page);
-    expect(result).toEqual(ok({ items: rows.slice((page - 1) * size, page * size), page, pages, total }));
-    if (result.ok) collected.push(...result.value.items);
+    expect(result).toEqual(data(rows.slice((page - 1) * size, page * size), page));
   }
-  expect(collected).toEqual(rows);
-  expect(await read(pages + 1)).toEqual(ok({ items: [], page: pages + 1, pages, total }));
+  expect(await read(pages + 1)).toEqual(data([], pages + 1));
+});
+
+it('dispatches the browser stand-in through the catalog', async () => {
+  const made = make();
+  const deal = await emptyDeal(made);
+  const catalog = createCatalogSession(made.store, { kind: 'outside' });
+  await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
+  const result = await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } });
+  expect(result).toMatchObject({
+    ok: true, value: { data: {
+      items: [{ name: 'Credit.pdf', rank: 1 }],
+      meaningIndex: { serving: 'medium', indexed: 1, total: 1, unembedded: 0 },
+    } },
+  });
+});
+
+
+it('keeps a blank query empty in the browser stand-in', async () => {
+  const made = make();
+  const deal = await emptyDeal(made);
+  await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
+  const result = await RankDocuments.run(made.store, { deal, query: '  ' });
+  expect(result).toEqual(ok({
+    items: [], page: 1, pages: 0, total: 0,
+    meaningIndex: { serving: null, indexed: 0, total: 0, unembedded: 0 },
+  }));
 });

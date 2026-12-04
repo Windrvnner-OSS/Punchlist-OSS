@@ -1,3 +1,5 @@
+import type { MeaningIndexStatus } from './meaningSearch';
+
 /**
  * The cause of a failure where the kind alone does not tell it and the words must not be read for it:
  * `diskFull` (no room to write), `changedElsewhere` (a field no longer holds the value its text was typed over),
@@ -53,7 +55,8 @@ export type Failure =
   }
   | { kind: 'storageFull'; message: string }
   | { kind: 'unreachable'; message: string }
-  | { kind: 'failed'; message: string; reason?: Reason }; // service failed for this one call
+  // The service failed for this call. Meaning ranks can report the coverage they reached.
+  | { kind: 'failed'; message: string; reason?: Reason; meaningIndex?: MeaningIndexStatus };
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: Failure };
 
