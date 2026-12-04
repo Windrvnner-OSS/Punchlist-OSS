@@ -211,11 +211,12 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const { A, B, dealId } = await world({ questions: 2000, findings: 120 });
     const qs = dealQuestions(B.store.get(), dealId);
     // the person on A opens the first pop-up: what A has taken in now is what they had in front of them
-    A.store.ui({ deleteDeal: { dealId, typed: '', error: '', seen: (await A.repo.seen() as any).value } });
+    const snapshot = await A.repo.seen();
+    if (!snapshot.ok) throw new Error(snapshot.error.message);
     await run(B, SetResponse, { dealId, questionId: qs[10].id, response: 'Arrived by the background look' });
     carry(A.shared, B.shared); await A.repo.sync(); await settle();               // A's look at the folder takes it in, and its window shows it
     expect(A.store.get().questions[qs[10].id].response).toBe('Arrived by the background look');
-    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: A.store.get().ui.deleteDeal!.seen });
+    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: snapshot.value });
     await syncAll(A, B); await until(() => !!copyOf(B), 'B has the copy');
     const copy = copyOf(B)!; await B.store.loadDeal(copy.id, { gaps: false });
     const cq = dealQuestions(B.store.get(), copy.id); expect(cq).toHaveLength(2000);

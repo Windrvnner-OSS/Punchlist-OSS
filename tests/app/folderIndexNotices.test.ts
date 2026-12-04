@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { runNoticeAction } from './runNoticeAction';
 import { expect, it, vi } from 'vitest';
 import { CreateDeal, RemoveFolder } from '../../src/app/commands/deals';
 import { addDealFolders, restoreDealFolder } from '../../src/app/dealFolders';
@@ -47,7 +48,7 @@ it('puts Retry Now ahead of the New Deal success notice even when indexing refus
   expect(store.get().ui.toasts.map(({ text }) => text)).toEqual([
     `Project ${name} created`, 'Couldn’t start indexing',
   ]);
-  expect(store.get().ui.toasts.at(-1)?.action).toMatchObject({ label: 'Retry Now', run: expect.any(Function) });
+  expect(store.get().ui.toasts.at(-1)?.action).toMatchObject({ label: 'Retry Now', intentId: expect.any(String) });
 });
 
 it('puts Retry Now ahead of the Add Folders success notice', async () => {
@@ -61,7 +62,7 @@ it('puts Retry Now ahead of the Add Folders success notice', async () => {
   expect(store.get().ui.toasts.map(({ text }) => text)).toEqual(['1 folder added', 'Couldn’t start indexing']);
   const retry = store.get().ui.toasts.at(-1)?.action;
   expect(retry?.label).toBe('Retry Now');
-  retry?.run?.();
+  await runNoticeAction(store, retry);
   expect(index).toHaveBeenCalledTimes(2);
 });
 

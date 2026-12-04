@@ -8,8 +8,6 @@ import { retireWindowCatalog, windowCatalog } from '../app/windowCatalog';
 import type { Store } from '../app/store';
 import type { Schedule } from '../app/storeSeams';
 import { CONNECTED } from '../app/connection';
-import { startUnattended } from '../app/unattended';
-import { followDealRoute } from './dealRoute';
 import { guardWindowClose, startKeptText } from './keptText';
 import { initializeKeptImports } from '../app/keptImports';
 import type { KeptImports } from '../ports';
@@ -36,7 +34,8 @@ export async function run(store: Store, imports: KeptImports, desktop = false) {
       store.toast('Your changes couldn’t be saved on this PC. Try closing again.', 'warn', undefined, 'stays');
     });
   }
-  startKeepingDrafts(store);
+  const drafts = await startKeepingDrafts(store);
+  if (!drafts.ok) store.toast(drafts.error.message, 'warn');
   // Appearance: the person's choice, or Windows' when they chose to match it. The themes themselves are the tokens in styles.css.
   const sysLight = matchMedia('(prefers-color-scheme: light)');
   // written only when it changes: it runs on every change to the store, and writing even the same value restyles the
@@ -55,9 +54,10 @@ export async function run(store: Store, imports: KeptImports, desktop = false) {
   store.onNavigate((hash) => { location.hash = hash; });
   store.onConnected(() => window.dispatchEvent(new Event(CONNECTED)));
   store.watchSignIn();     // read-only while nobody is signed in to Intelligence (desktop)
-  render(<App store={store} catalog={windowCatalog(store)} />, document.getElementById('root')!);
+  const catalog = windowCatalog(store);
+  render(<App store={store} catalog={catalog} />, document.getElementById('root')!);
   installPopups();         // menus and popovers in the top layer, in popup glass over their backdrop (popups.ts)
-  startUnattended(store);
-  followDealRoute(store);
+  const unattended = await catalog.dispatch({ name: 'StartWindowUnattended', input: {} });
+  if (!unattended.ok) store.toast(unattended.error.message, 'warn');
   void store.boot();
 }

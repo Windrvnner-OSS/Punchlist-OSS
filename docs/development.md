@@ -95,7 +95,11 @@ including the shell composition, typed notice actions and indexing Resume in 4d-
 A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
 editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
 It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
-and the merge base caps each group's paths.
+and the merge base caps each group's paths. A group deleted by its own migration may hand each exact baseline entry
+once to a group that followed it in the merge base, with the same file, symbol chain, source text, column and occurrence
+in the prior baseline, current baseline and current source.
+The focused window catalog suites in `tests/app` cover record requests, deal operations, document reads, startup,
+and toast intents. The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.

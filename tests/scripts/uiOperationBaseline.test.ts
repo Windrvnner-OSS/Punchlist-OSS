@@ -8,7 +8,6 @@ import {
 } from '../../scripts/ui-operation-allowance.mjs';
 
 const baseline: AllowanceGroup[] = JSON.parse(readFileSync('scripts/ui-operations-baseline.json', 'utf8'));
-const records = 'Raw record commands, deal load/check/index and on-demand reads';
 const lifecycle = 'Install, preferences and window lifecycle';
 const drafts = 'Conversations, diligence and durable drafts';
 const files = 'File workflows, imports, logs and exports outside the migrated recovery path';
@@ -20,7 +19,7 @@ function owners(file: string, symbol: string) {
 }
 
 describe('temporary operation ownership (#1739)', () => {
-  const migrations = [records, lifecycle, drafts, files];
+  const migrations = [lifecycle, drafts, files];
 
   it.each(migrations)('can delete only the entry for %s at its merge turn', (group) => {
     const turn = migrations.indexOf(group);
@@ -40,34 +39,29 @@ describe('temporary operation ownership (#1739)', () => {
   it('rejects a path moved to a later group even when the path itself is unchanged', () => {
     const [owner, later] = baseline;
     const transferred = { ...owner, group: later.group };
-    expect(checkHistory([transferred], baseline)).toHaveLength(allowedPaths(owner).length);
+    expect(checkHistory([transferred, owner], baseline)).toHaveLength(allowedPaths(owner).length);
+  });
+
+  it('lets a deleted group hand its paths to a later group without widening the union', () => {
+    const [retired, later] = baseline;
+    const handedOver = { ...retired, group: later.group };
+    expect(checkHistory([handedOver], baseline)).toEqual([]);
+  });
+
+  it('assigns the shell startup paths that reach window lifecycle to the lifecycle migration', () => {
+    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([lifecycle]);
+    expect(owners('src/shell/main.tsx', 'run')).toEqual([lifecycle]);
   });
 
   it('preserves every operation path from before the 4d-1 regrouping', () => {
     const paths = baseline.flatMap((entry) => allowedPaths(entry)).map(entryKey).sort();
     // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(2647);
-    expect(digest).toBe('af61c8eff4b587a98ff08a242bcf0d260468effda113d8620bdd20a516c3488c');
+    expect(paths).toHaveLength(2129);
+    expect(digest).toBe('1fb2a348375423133e58b00a4cc9cc1a6e8ea3c8227c69d62b1d21d869026ee0');
   });
 
   it.each([
-    ['src/ui/app.tsx', 'Toast.action.run', records],
-    ['src/ui/deal.tsx', 'resumeIndexing', records],
-    ['src/shell/common.tsx', 'startKeepingDrafts', records],
-    ['src/shell/common.tsx', 'followDealRoute', records],
-    ['src/shell/common.tsx', 'startUnattended', records],
-    ['src/shell/desktop.tsx', 'run', records],
-    ['src/shell/desktop.tsx', 'startApp', records],
-    ['src/shell/main.tsx', 'run', records],
-  ])('assigns all paths through %s %s to its first migration', (file, symbol, group) => {
-    expect(owners(file, symbol)).toEqual([group]);
-  });
-
-  it.each([
-    ['checklist.tsx', 'Store.loadAudit', records],
-    ['findings.tsx', 'SetFindingStatus', records],
-    ['docPanel.tsx', 'loadPage', records],
     ['addUnresolved.tsx', 'remaining', drafts],
     ['conversation.tsx', 'sendTyped', drafts],
     ['conversationParts.tsx', 'retry', drafts],
@@ -126,7 +120,54 @@ describe('operation allowances ignore line text', () => {
     expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 2)], prior)).toHaveLength(1);
   });
 
-  it('still refuses a path moved to a later group', () => {
-    expect(checkHistory([group('second')], [group('first')])).toHaveLength(1);
+  it('refuses a path added to a later group while the earlier group still exists', () => {
+    expect(checkHistory([group('first'), group('second')], [group('first')])).toHaveLength(1);
+  });
+
+  const empty = (name: string): AllowanceGroup => ({ ...group(name), files: {} });
+
+  it('lets a deleted group hand an exact entry to an existing later group once', () => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([group('second')], prior)).toEqual([]);
+    expect(checkHistory([group('second', 'old text', 2)], prior)).toHaveLength(1);
+  });
+
+  it('refuses new source text that reaches the same chain after the owning group is deleted', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second', 'new text')];
+    expect(compareHits([hit(4, 1)], current)).toEqual([]);
+    expect(checkHistory(current, prior)).toHaveLength(1);
+  });
+
+  it('refuses a replacement UI line even when the receiving group keeps the old baseline text', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second')];
+    const original = { ...hit(4, 1, 'old text'), column: 3 };
+    const replacement = { ...original, source: 'new text' };
+    expect(checkHistory(current, prior, [original])).toEqual([]);
+    expect(compareHits([replacement], current)).toEqual([]);
+    expect(checkHistory(current, prior, [replacement])).toHaveLength(1);
+  });
+
+  it('allows only one of two later groups competing for the same deleted entry', () => {
+    const prior = [group('first'), empty('second'), empty('third')];
+    expect(checkHistory([group('second'), group('third')], prior)).toHaveLength(1);
+  });
+
+  it.each([
+    ['file', { files: { 'src/ui/other.tsx': [entry('old text', 3, 1)] } }],
+    ['chain', { symbols: ['other chain'] }],
+    ['column', { files: { 'src/ui/screen.tsx': [entry('old text', 4, 1)] } }],
+  ])('refuses a handover with a different %s', (_field, change) => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([{ ...group('second'), ...change }], prior)).toHaveLength(1);
+  });
+
+  it('refuses a rename into a brand-new group', () => {
+    expect(checkHistory([group('renamed')], [group('first')])).toHaveLength(1);
+  });
+
+  it('refuses a handover to an earlier group in the prior baseline', () => {
+    expect(checkHistory([group('first')], [empty('first'), group('second')])).toHaveLength(1);
   });
 });

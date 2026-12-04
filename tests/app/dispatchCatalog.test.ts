@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { CHECK_RUNNING } from '../../src/app/actions/checkEverything';
+import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding, Reassess } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -205,7 +206,7 @@ test.each(['CreateQuestion', 'ImportQuestions'])('%s reserves a submission throu
   });
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const submit = (deal: string, submissionId?: string) => host.accept(async ({ store }) => {
+    const submit = (deal: string, submissionId?: string) => host.accept<ActionOutcome>(async ({ store }) => {
       if (name === 'CreateQuestion') return call(store, name, { dealId: deal, text: 'Repeated terms' }, submissionId);
       const dealId = deal === 'Submission deal' ? id(0) : deal;
       // #1773: ImportQuestions stays private and retains its submission reservation on the Store path.

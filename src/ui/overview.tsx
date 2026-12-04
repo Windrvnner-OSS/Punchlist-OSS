@@ -1,3 +1,4 @@
+import { commitWindowField, dealLayerFields, windowCatalog } from '../app/windowCatalog';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore } from './hooks';
 import type { Layer } from '../domain/checklist';
@@ -13,11 +14,10 @@ import { openLocate } from '../app/relink';
 import { PageTop, Stalled, NoRoom, INDEXING_LINE, INDEXING_TIP, useDealLock } from './deal';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
-import { EditDeal } from '../app/commands/deals';
-import { CheckLine } from './findings';
+import { CheckLine } from './findingCheckLine';
 import { PickList, type PickName } from './pickList';
 import { AskFirst } from './dialogs';
-import { previewSwap } from '../app/checklistImport';
+import { useWindowApproval } from './windowApproval';
 import { num } from './counts';
 import { shownParts, shownSubParts } from '../app/overviewParts';
 
@@ -29,7 +29,9 @@ import { shownParts, shownSubParts } from '../app/overviewParts';
 export function OverviewPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const d = s.deals[dealId];
-  useEffect(() => { void store.loadDeal(dealId); void store.refreshChecklist(dealId); }, [dealId]);   // the checklist's rows say what each gap needs
+  useEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'checklist' } });
+  }, [dealId]);
   if (!d) return null;
   const { waiting, noRoom, showIndexing, gaps } = overviewStatus(s, d);
   return (
@@ -66,7 +68,11 @@ function Details({ deal: d }: { deal: Deal }) {
   const field = (label: string, k: 'product' | 'sector' | 'technology') => {
     const names = checklistListCounts(s, k);
     return (<div><div class="k" id={`ovf-${k}-l`}>{label}</div>{names.length ? <PickField deal={d} field={k} label={label} names={names} />
-      : <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder="Not set" className="edit inl" cap={{}} value={d[k]} rev={d.rev} commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, [k]: v }, { quiet: true, over })} />}</div>);
+      : <EditField keep={`${d.id}:${k}`} read={readDeal(d.id, k)} label={label} placeholder="Not set"
+        className="edit inl" cap={{}} value={d[k]} rev={d.rev}
+        commit={(value, base) => commitWindowField(store, {
+          name: 'EditDeal', input: { dealId: d.id, ...dealLayerFields(k, value) }, base,
+        })} />}</div>);
   };
   return <section class="ovfacts" id="ov-details" aria-label="Deal details"><ReadOnlyContext.Provider value={locked}>{field('Structure', 'product')}{field('Sector', 'sector')}{field('Technology', 'technology')}</ReadOnlyContext.Provider></section>;
 }
@@ -78,14 +84,24 @@ function Details({ deal: d }: { deal: Deal }) {
  */
 function PickField({ deal: d, field, label, names }: { deal: Deal; field: Layer & ('product' | 'sector' | 'technology'); label: string; names: PickName[] }) {
   const store = useStore(); const locked = useContext(ReadOnlyContext);
-  const [ask, setAsk] = useState<{ to: string; off: number; on: number } | null>(null);
-  const swap = (v: string) => void store.dispatch(EditDeal, { dealId: d.id, [field]: v, swap: true });
-  const pick = (v: string) => { const n = previewSwap(store, d.id, field, v); if (n && n.off > 0) setAsk({ to: v, ...n }); else swap(v); };
+  const approval = useWindowApproval(store, d.id);
+  const [to, setTo] = useState('');
+  const pick = async (value: string) => {
+    setTo(value);
+    await approval.ask({ name: 'EditDeal', input: { dealId: d.id, ...dealLayerFields(field, value), swap: true } });
+  };
+  const impact = approval.preview?.checklistSwap;
   const items = (n: number) => `${n.toLocaleString('en-US')} checklist ${n === 1 ? 'item goes' : 'items go'}`;
+  const comingOn = impact?.on
+    ? ` and ${impact.on.toLocaleString('en-US')} ${impact.on === 1 ? 'comes' : 'come'} on`
+    : '';
   return <>
-    <PickList id={`pick-${field}`} className="pickbtn" chev label={label} names={names} cur={d[field]} end={field === 'technology'} disabled={!!locked} title={locked ?? 'Picking a list swaps its items in'} onPick={pick} />
-    {ask && <AskFirst ask={ask.to ? `Switch ${label} to ${ask.to}?` : `Clear ${label}?`} text={`${items(ask.off)} off${ask.on ? ` and ${ask.on.toLocaleString('en-US')} ${ask.on === 1 ? 'comes' : 'come'} on` : ''}.`} go={ask.to ? 'Switch' : 'Clear'}
-      onKeep={() => setAsk(null)} onGo={() => { const to = ask.to; setAsk(null); swap(to); }} />}
+    <PickList id={`pick-${field}`} className="pickbtn" chev label={label} names={names} cur={d[field]}
+      end={field === 'technology'} disabled={!!locked} title={locked ?? 'Picking a list swaps its items in'}
+      onPick={(value) => void pick(value)} />
+    {impact && <AskFirst ask={to ? `Switch ${label} to ${to}?` : `Clear ${label}?`}
+      text={`${items(impact.off)} off${comingOn}.`}
+      go={to ? 'Switch' : 'Clear'} onKeep={approval.cancel} onGo={() => void approval.approve()} />}
   </>;
 }
 

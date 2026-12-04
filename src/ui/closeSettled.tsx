@@ -3,6 +3,7 @@
  * never closes a question by itself: the Q&A page offers one line, which opens a preview, and a question whose item is
  * settled offers Close this question in its panel. Both are one change with Undo.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
@@ -36,7 +37,14 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
   // unchecked questions are kept per deal, so a stray click outside loses none of them (lost work first)
   const [off, setOffNow] = useState<Set<string>>(unchecked.get(dealId) ?? new Set()); const setOff = (o: Set<string>) => { setOffNow(o); unchecked.set(dealId, o); };
   const [tries, setTries] = useState(0);
-  useEffect(() => { let live = true; setFresh(false); void store.refreshChecklist(dealId).finally(() => { if (live) setFresh(true); }); return () => { live = false; }; }, [dealId, tries]);
+  useEffect(() => {
+    let live = true;
+    setFresh(false);
+    void windowCatalog(store).dispatch({ name: 'RefreshChecklist', input: { dealId } }).finally(() => {
+      if (live) setFresh(true);
+    });
+    return () => { live = false; };
+  }, [dealId, tries]);
   // a checklist that could not be read says so, with Retry, rather than an empty list that says nothing is settled
   const failed = fresh && !settledChecklistAvailable(s, dealId);
   const { close, out, pickedIds } = useMemo(() => settledPreview(s, dealId, offered, off),
