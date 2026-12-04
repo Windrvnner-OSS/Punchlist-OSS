@@ -336,3 +336,27 @@ it('rechecks window ownership after publishing the saved pending turn', async ()
   await windowCatalog(store).dispatch({ name: 'SubmitConversation', input: { scope } });
   expect(answer).not.toHaveBeenCalled();
 });
+
+it('applies a finished answer when the pending message has been recreated with the same ID', async () => {
+  const started = gate<void>();
+  const release = gate<void>();
+  const { store } = make({ ai: { answer: async () => {
+    started.resolve();
+    await release.promise;
+    return ok({ text: 'Finished answer', sources: [] });
+  } } });
+  await store.boot();
+  const scope: Scope = { kind: 'all', conv: 'recreated' };
+  const key = convKey(scope);
+  const running = ask(store, scope, 'Please check the terms');
+  await started.promise;
+  const [question, reply] = store.get().threads[key];
+  store.setThread(key, [question, { ...reply }]);
+
+  release.resolve();
+  await running;
+
+  expect(store.get().threads[key]).toEqual([
+    question, { ...reply, state: 'done', text: 'Finished answer', sources: [] },
+  ]);
+});

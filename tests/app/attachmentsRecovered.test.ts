@@ -366,3 +366,21 @@ it.each(['sign-out', 'replacement'] as const)('does not publish a late upload af
   expect(store.get().ui.attachments).toEqual([]);
   expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Retry')).toBe(false);
 });
+
+it('does not publish a late upload after its conversation scope is deleted', async () => {
+  const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
+  const attach = vi.fn<DocumentService['attach']>().mockReturnValue(finish.promise);
+  const { store } = make({ docs: { attach } });
+  const dealId = await deal(store);
+  const scope = { kind: 'deal', dealId } as const;
+  const adding = windowCatalog(store).dispatch({
+    name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) },
+  });
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
+  const { deals, ...state } = store.get();
+  expect(deals[dealId]).toBeDefined();
+  store['set']({ ...state, deals: {} });
+  finish.resolve(ok({ doc: 'Facility 1.pdf', docId: 'facility' }));
+  await adding;
+  expect(store.get().ui.attachments).toEqual([]);
+});

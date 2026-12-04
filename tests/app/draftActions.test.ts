@@ -453,3 +453,16 @@ describe('local catalog diligence controls', () => {
     }
   });
 });
+
+it('honors Stop in the same turn as Draft All confirmation', async () => {
+  const draft = vi.fn(standIn);
+  const store = make(draft);
+  const dealId = await largeDeal(store, 1);
+  const window = windowCatalog(store);
+  store.ui({ route: { name: 'qa', dealId }, confirmDraftAll: true });
+  const run = window.dispatch({ name: 'ConfirmDraftAll', input: { dealId } });
+  const stopped = window.dispatch({ name: 'StopDraftAll', input: { dealId } });
+  await run;
+  expect(await stopped).toMatchObject({ ok: true });
+  expect(draft).not.toHaveBeenCalled();
+});
