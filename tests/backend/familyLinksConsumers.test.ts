@@ -96,6 +96,22 @@ it(ambiguousBlacklineTest, async () => {
   expect(read.prompt).toContain(left.rel);
 });
 
+it('accepts an ambiguous blackline candidate handle as a follow-up read', async () => {
+  const left = shown(8, 'Drafts/2026-02-01', first.name);
+  const right = shown(9, 'Drafts/2026-03-01', first.name);
+  const answer = { text: 'OK', sources: [] };
+  const fixture = chat(() => answer, { d1: [comparison, left, right, ...baseRoom()] }, {
+    linksNow: backgroundLinks,
+    turn: (call) => isFirstTurn(call) ? { tool: 'read', docs: [right.docId] } : answer,
+  });
+  val(await fixture.ai.answer(ask('Read the blackline and its draft', {
+    attachments: [{ doc: comparison.name, docId: comparison.docId }],
+  })));
+  expect(fixture.turns[0].prompt).toContain(`  ${right.docId}: `);
+  expect(sentNames(fixture.turns[1])).toContain(right.name);
+  expect(fixture.turns[1].prompt).toContain(`You asked to read ${right.docId}`);
+});
+
 it('reads every draft of a report family and passes the other drafts’ earlier results', async () => {
   const name = 'Independent Engineer Report.pdf';
   const drafts = [1, 2, 3].map((month) => shown(9 + month, `Reports/2026-0${month}-01`, name));

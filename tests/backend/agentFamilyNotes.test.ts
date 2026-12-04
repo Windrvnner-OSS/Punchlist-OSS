@@ -137,3 +137,152 @@ it('lists every draft of a family once with all its clues, main clues and suppor
   expect(prompt).not.toContain(closed.name);
   expect(prompt).not.toContain(closed.docId);
 });
+
+it('shows the family note on an opened document line, for each of two deals', async () => {
+  const otherFirst = { ...first, rel: 'Archive/2026-01-01/Facility Agreement.pdf' };
+  const otherDrafts = [
+    otherFirst,
+    doc(6, name, { rel: `Archive/2026-02-01/${name}` }),
+    doc(7, name, { rel: `Archive/2026-03-01/${name}` }),
+  ];
+  const recs = { [DEAL]: [first, second, ...room], [OTHER]: otherDrafts };
+  const fixture = chatRoom(recs, read(`vdr/${first.rel}`, `vdr/${otherFirst.rel}`));
+  const prompt = await chatPrompt(fixture, [DEAL, OTHER]);
+  expect(prompt).toMatch(familyLine(`${DEAL}/${first.docId}`, 2));
+  expect(prompt).toMatch(familyLine(`${OTHER}/${first.docId}`, 3));
+  expect(headings(prompt)).toHaveLength(2);
+  expect(prompt).toContain(`  ${OTHER}/${otherDrafts[2].docId}: `);
+});
+
+it('shows the family block on a search result', async () => {
+  const live = [first, annotated, third, ...room];
+  const fixture = checkRoom(live, find('Facility Agreement'));
+  const checked = await checkPrompt(fixture);
+  expect(headings(checked)).toHaveLength(1);
+  expect(checked).toMatch(draftLine(third));
+  const chat = chatRoom({ [DEAL]: live }, searchFor('Facility Agreement'), [], [first, annotated]);
+  const prompt = await chatPrompt(chat);
+  expect(headings(prompt)).toHaveLength(1);
+  expect(prompt).toMatch(draftLine(third));
+  expect(prompt).toMatch(new RegExp(`^${second.docId} p\\. 2[^\\n]*\\[one of 3 drafts`, 'm'));
+});
+
+it('answers a read of a non-chosen draft with the note and the full document', async () => {
+  const live = [first, annotated, ...room];
+  const message = `Note: a person chose ${second.docId} as the current draft.`;
+  const fixture = checkRoom(live, read(`vdr/${first.rel}`), chosenLinks);
+  const checked = await checkPrompt(fixture);
+  expect(checked).toContain(`${message}\nYou asked to read ${first.docId}`);
+  expect(checked).toMatch(fencedPattern(`[\\s\\S]*${escaped(versionQuote)}[\\s\\S]*`));
+  expect(fixture.agentCalls[1].files.map(({ text }) => text)).toEqual([`Full document: ${first.rel}`]);
+
+  const chat = chatRoom({ [DEAL]: live }, read(`vdr/${first.rel}`), chosenLinks);
+  const prompt = await chatPrompt(chat);
+  expect(prompt).toContain(`${message}\nYou asked to read ${first.docId}`);
+  expect(prompt).toMatch(fencedPattern(`[\\s\\S]*${escaped(versionQuote)}[\\s\\S]*`));
+  expect(chat.turns[1].files.map(({ text }) => text)).toEqual([`Full document: ${first.rel}`]);
+});
+
+it('includes fenced family clues with a chat folder excerpt', async () => {
+  const fixture = chatRoom({ [DEAL]: [first, annotated, ...room] },
+    { tool: 'folder', folder: 'vdr/Finance/2026-01-01' }, [], [first]);
+  const prompt = await chatPrompt(fixture);
+  expect(prompt).toMatch(familyLine(first.docId, 2));
+  expect(prompt).toMatch(fencedPattern(`[\\s\\S]*${escaped(versionQuote)}[\\s\\S]*`));
+  expect(headings(prompt)).toHaveLength(1);
+});
+
+it('points a chat folder excerpt to a direct read when its family clues exceed the room', async () => {
+  const family = room.slice(0, 20);
+  const [firstDraft, ...siblings] = family.map((draft) => ({
+    ...draft,
+    properties: { Description: 'Negotiated collateral description. '.repeat(100) },
+  }));
+  const cited = { ...firstDraft, rel: `Portfolio/Opened/${firstDraft.name}` };
+  const recs = { [DEAL]: [cited, ...siblings, ...room.slice(20)] };
+  const links = family.map(({ docId }) => link(docId, cited.docId));
+  const fixture = chatRoom(recs, { tool: 'folder', folder: 'vdr/Portfolio/Opened' }, links, [cited], 4_000);
+  const prompt = await chatPrompt(fixture);
+  expect(prompt).toContain(`${cited.docId}: vdr/${cited.rel}`);
+  expect(prompt).toContain('Family clues are available by reading this draft.');
+  expect(prompt).not.toContain('their clues are listed once under');
+  expect(headings(prompt)).toHaveLength(0);
+});
+
+it('adds no note for a document in no family', async () => {
+  const fixture = chatRoom({ [DEAL]: [independent, first, second, ...room] }, read('vdr/Project Boundary.pdf'));
+  const prompt = await chatPrompt(fixture);
+  expect(prompt).toContain(`You asked to read ${independent.docId}`);
+  expect(prompt).not.toContain('a person chose');
+  expect(prompt).not.toContain('drafts of this document');
+});
+
+it('names the chosen current of a linked family', async () => {
+  const renegotiated = { ...second, name: 'Renegotiated Loan.pdf', rel: 'Finance/Renegotiated Loan.pdf' };
+  const prompt = await checkPrompt(checkRoom([first, renegotiated, ...room], open('vdr/Finance'), chosenLinks));
+  expect(headings(prompt).map((match) => match[1])).toEqual(['Renegotiated Loan.pdf']);
+  expect(prompt).toMatch(draftLine(renegotiated, true));
+  expect(prompt).not.toMatch(draftLine(first, true));
+});
+
+it('says a link needs review', async () => {
+  const links = [link(first.docId, first.docId, true), link(second.docId, first.docId, true)];
+  const prompt = await checkPrompt(checkRoom([first, second, ...room], find('Facility Agreement'), links));
+  expect(prompt).toMatch(/2026-01-01\/Facility Agreement\.pdf.*\(link needs review\)/);
+  expect(prompt).toMatch(/2026-02-01\/Facility Agreement\.pdf.*\(link needs review\)/);
+  expect(prompt).not.toContain('(current chosen)');
+
+  const conflictLinks = [link(first.docId, first.docId, false, true)];
+  const conflict = await chatPrompt(chatRoom({ [DEAL]: [first, ...room] }, read(`vdr/${first.rel}`), conflictLinks));
+  expect(conflict).toMatch(new RegExp(`^${first.docId}: .*\\(link needs review\\)`, 'm'));
+});
+
+it('says a draft is no longer in the room, linked or not', async () => {
+  const renamed = { ...annotated, name: 'Old Credit Terms.pdf', rel: 'Finance/Old Credit Terms.pdf' };
+  const prompt = await checkPrompt(checkRoom([first, third, ...room], find('Facility Agreement'), [
+    link(first.docId, first.docId), link(second.docId, first.docId),
+  ], [renamed]));
+  expect(prompt).toContain('Old Credit Terms.pdf was in this family and is no longer in the room');
+  expect(prompt).toContain(versionQuote);
+  expect(prompt).toContain('Property Title: Credit and Guaranty Agreement');
+  const automatic = await checkPrompt(checkRoom([first, third, ...room], find('Facility Agreement'), [], [annotated]));
+  expect(automatic).toContain('Facility Agreement.pdf was in this family and is no longer in the room');
+  expect(automatic).toMatch(draftLine(second));
+});
+
+const returns = 'says the chosen current is missing, marks no draft as chosen, '
+  + 'and marks it again when the file returns';
+it(returns, async () => {
+  const live = [first, third, ...room];
+  const gone = [annotated];
+  const fixture = checkRoom(live, find('Facility Agreement'), chosenLinks, gone);
+  const missing = await checkPrompt(fixture);
+  expect(missing).toContain(
+    'the current draft Facility Agreement.pdf is no longer in the room; '
+      + 'work out the most recent of the drafts that remain',
+  );
+  expect(missing).not.toContain('(current chosen)');
+  expect(missing).toContain(dateQuote);
+  gone.pop();
+  live.push(annotated);
+  const back = await checkPrompt(fixture);
+  expect(back).toMatch(draftLine(annotated, true));
+  expect(back).not.toContain('is no longer in the room');
+});
+
+it('lists a draft with no inside-the-document clue without it', async () => {
+  const prompt = await checkPrompt(checkRoom([first, second, ...room], find('Facility Agreement')));
+  expect(headings(prompt)).toHaveLength(1);
+  expect(prompt).toMatch(draftLine(first));
+  expect(prompt).toMatch(draftLine(second));
+  expect(prompt).not.toMatch(/Stated (version|date)/);
+});
+
+it('lists 120 families of up to 20 drafts in a 2,000-document room', async () => {
+  const prompt = await checkPrompt(checkRoom(room, open('vdr/Portfolio')));
+  expect(headings(prompt)).toHaveLength(120);
+  const blocks = prompt.split(/^Draft family: /m).slice(1);
+  const sizes = blocks.map((block) => [...block.matchAll(/^  doc_[0-9a-f]{24}: /gm)].length);
+  expect(sizes.filter((size) => size === 20)).toHaveLength(1);
+  expect(sizes.filter((size) => size === 2)).toHaveLength(119);
+});
