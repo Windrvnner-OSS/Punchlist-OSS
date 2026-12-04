@@ -38,8 +38,8 @@ const swapped = vi.hoisted(() => {
 const { plan } = swapped;
 vi.mock('../../src/app/addUnresolved', async (original) =>
   swapped.wrap(await original(), ['prepareUnresolved', 'retryUnresolved', 'submitUnresolved']));
-vi.mock('../../src/app/commands/closeSettled', async (original) =>
-  swapped.wrap(await original(), ['closeSettledQuestions']));
+vi.mock('../../src/app/windowCloseSettledView', async (original) =>
+  swapped.wrap(await original(), ['submitWindowCloseSettled']));
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
 vi.mock('../../src/app/drafting', async (original) => swapped.wrap(await original(), ['keepResponseVersion']));
@@ -53,7 +53,7 @@ vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await origina
 
 const screens: HTMLDivElement[] = [];
 // Four tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
-// ignored here, not asserted: 'Close settled' (closeSettledQuestions), 'Resolve two versions' (keepResponseVersion)
+// ignored here, not asserted: 'Close settled' (submitWindowCloseSettled), 'Resolve two versions' (keepResponseVersion)
 // and 'Keep a version of a clash' (store.dispatch) all end in Store.dispatch, which turns a throw into a failed result
 // (store.ts:381 and :396), and 'Start-up failure' (retryBoot) ends in Store.boot, which catches its own failures
 // (store.ts:1530). Every rejection a port can produce is tested at the port, with its text shown.
@@ -179,7 +179,7 @@ describe('Close settled questions', () => {
     plan.settledChecklistAvailable = () => true;
     plan.settledPreview = () => ({ close, out: [], pickedIds: questions.map((q) => q.id) });
     const calls = { count: 0 };
-    plan.closeSettledQuestions = reject(calls, 'closeSettledQuestions');
+    plan.submitWindowCloseSettled = reject(calls, 'submitWindowCloseSettled');
     const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
     await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
     await click(button(host, '#cs-go'));

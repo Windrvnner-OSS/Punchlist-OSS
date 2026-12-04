@@ -21,6 +21,7 @@ import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
 import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders';
+import { windowCloseSettled, type CloseSettledReview } from './windowCloseSettled';
 import { windowImports } from './windowImports';
 import { dispatchWindowQaLog } from './windowQaLog';
 import type { ChecklistFormOutcome } from './windowChecklistImport';
@@ -35,7 +36,7 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
-  | ConfirmationPreview
+  | ConfirmationPreview | CloseSettledReview
   | WindowFolderOutcome | ChecklistFormOutcome | IssuesFormOutcome | QaImportFormOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -195,13 +196,15 @@ export function createCatalogSession(
 ) {
   const confirmations = confirmationRegistry(signal);
   const live = () => confirmations.live() && !store.quiescing;
-  const imports = context.kind === 'desktop' && context.window ? windowImports(store) : undefined;
+  const window = context.kind === 'desktop' && context.window;
+  const imports = window ? windowImports(store) : undefined;
+  const closeSettled = window ? windowCloseSettled(store, live) : undefined;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (!live()) return fail(notFound('Catalog session is no longer available'));
-    const windowAction = context.kind === 'desktop' && context.window
-      ? imports?.dispatch(request) ?? dispatchWindowAction(store, request, dispatch, live, confirmations) : undefined;
+    const windowAction = window ? closeSettled?.(request) ?? imports?.dispatch(request)
+      ?? dispatchWindowAction(store, request, dispatch, live, confirmations) : undefined;
     if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;

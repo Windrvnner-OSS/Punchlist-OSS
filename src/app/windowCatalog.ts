@@ -1,6 +1,7 @@
 import type { ConfirmationAnswer } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import type { RetainedQaImportInput } from './qaImport';
+import type { WindowCloseSettledRequest } from './windowCloseSettled';
 import type { WindowExportRequest } from './windowExport';
 import type { WindowQaLogRequest } from './windowQaLog';
 import type { WindowFolderRequest } from './windowFolders';
@@ -14,6 +15,7 @@ type WindowRequest =
   | { name: 'DismissNotice'; input: { noticeId: number } }
   | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput }
   | { name: 'MakeDealMemo'; input: { dealId: string } }
+  | WindowCloseSettledRequest
   | WindowExportRequest
   | WindowQaLogRequest
   | WindowFolderRequest

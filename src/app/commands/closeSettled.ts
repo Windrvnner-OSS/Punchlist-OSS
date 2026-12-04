@@ -8,7 +8,6 @@ import type { Store } from '../store';
 import { SetQuestionsStatus } from './questions';
 
 type CloseBlocked = { kind: 'checklist-unavailable'; message: string } | { kind: 'changed'; count: number };
-type CloseOutcome = CloseBlocked | { kind: 'closed' } | { kind: 'failed'; message: string };
 type CloseRefusal = Extract<Failure, { kind: 'rejected' }> & { closeBlocked: CloseBlocked };
 
 function closeBlocked(state: State, dealId: string, questionIds: readonly string[]): CloseBlocked | null {
@@ -30,7 +29,7 @@ function refusal(closeBlocked: CloseBlocked) {
   return fail(error);
 }
 
-const isCloseRefusal = (error: Failure): error is CloseRefusal =>
+export const isCloseRefusal = (error: Failure): error is CloseRefusal =>
   error.kind === 'rejected' && 'closeBlocked' in error;
 
 const refresh = (store: Pick<Store, 'refreshChecklist'>, { dealId }: { dealId: string }) =>
@@ -54,15 +53,3 @@ export const CloseSettledQuestions = define({
     return SetQuestionsStatus.plan(state, { dealId, set }, ctx);
   },
 });
-
-/** Let each control show its own wording for a checklist refusal. */
-export async function closeSettledQuestions(
-  store: Store, dealId: string, questionIds: string[], idempotencyKey: string,
-): Promise<CloseOutcome> {
-  const result = await store.dispatch(CloseSettledQuestions, { dealId, questionIds }, {
-    idempotencyKey, quietRefusal: isCloseRefusal,
-  });
-  if (result.ok) return { kind: 'closed' };
-  if (isCloseRefusal(result.error)) return result.error.closeBlocked;
-  return { kind: 'failed', message: result.error.message };
-}

@@ -3,18 +3,18 @@
  * never closes a question by itself: the Q&A page offers one line, which opens a preview, and a question whose item is
  * settled offers Close this question in its panel. Both are one change with Undo.
  */
-import { useEffect, useMemo, useState } from 'preact/hooks';
+import { useMemo, useState } from 'preact/hooks';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
-import { closeSettledQuestions } from '../app/commands/closeSettled';
+import { CloseSettledFooter, CloseSettledList, useCloseSettledReview } from './closeSettledParts';
+import {
+  clearSettledPicks, setSettledPick, submitWindowCloseSettled, uncheckedSettledPicks,
+} from '../app/windowCloseSettledView';
 import { settledChecklistAvailable, settledPreview, settledQuestionCount, settledQuestionIds, unreadChecklist }
   from '../app/settledView';
 import type { Settled } from '../app/state';
 import type { Question } from '../domain/model';
-
-const unchecked = new Map<string, Set<string>>();
-const plural = (n: number) => `${n.toLocaleString('en-US')} question${n === 1 ? '' : 's'}`;
 
 /** The line above the Q&A table, while any question not closed has its item settled. */
 export function SettledLine({ dealId }: { dealId: string }) {
@@ -31,12 +31,11 @@ export function SettledLine({ dealId }: { dealId: string }) {
  */
 export function CloseSettledDialog({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
-  const [fresh, setFresh] = useState(false); const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [offered] = useState(() => settledQuestionIds(store.get(), dealId));
-  // unchecked questions are kept per deal, so a stray click outside loses none of them (lost work first)
-  const [off, setOffNow] = useState<Set<string>>(unchecked.get(dealId) ?? new Set()); const setOff = (o: Set<string>) => { setOffNow(o); unchecked.set(dealId, o); };
-  const [tries, setTries] = useState(0);
-  useEffect(() => { let live = true; setFresh(false); void store.refreshChecklist(dealId).finally(() => { if (live) setFresh(true); }); return () => { live = false; }; }, [dealId, tries]);
+  const [off, setOff] = useState(() => uncheckedSettledPicks(store, dealId));
+  const { receipt, retry } = useCloseSettledReview(store, dealId);
+  const fresh = !!receipt;
   // a checklist that could not be read says so, with Retry, rather than an empty list that says nothing is settled
   const failed = fresh && !settledChecklistAvailable(s, dealId);
   const { close, out, pickedIds } = useMemo(() => settledPreview(s, dealId, offered, off),
@@ -46,16 +45,17 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
   // the checklist is read again just before writing (section 13): if any checked question is no longer settled, nothing is
   // closed; the list now shows it under Left out, and the footer says so, for the person to look and press again
   const run = async () => {
-    if (busy || !pickedIds.length) return;
+    if (busy || !receipt) return;
     setBusy(true);
     setMoved(0);
     setFailed('');
-    const outcome = await closeSettledQuestions(store, dealId, pickedIds, 'close-settled-' + dealId)
-      .finally(() => setBusy(false));
+    const outcome = await submitWindowCloseSettled(store, {
+      name: 'SubmitCloseSettled', input: { receipt, questionIds: pickedIds },
+    }).finally(() => setBusy(false));
     if (outcome.kind === 'changed') setMoved(outcome.count);
     if (outcome.kind === 'failed') setFailed(outcome.message);
     if (outcome.kind === 'closed') {
-      unchecked.delete(dealId);
+      clearSettledPicks(store, dealId);
       store.ui({ dialog: null });
     }
   };
@@ -63,25 +63,11 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
     <Modal onClose={shut} label="Close settled questions" blur className={`sdlg xdlg lnkdlg ${!failed && (!fresh || close.length + out.length > 8) ? 'tall' : ''}`}>
       <div class="shead"><h2>Close Settled Questions</h2><button type="button" class="x" aria-label="Close"
         disabled={busy} onClick={shut}><Icon name="close" size={15} /></button></div>
-      <div class="llist" id="cs-list">
-        {failed ? <p class="loadfail" id="cs-failed">{unreadChecklist(s, dealId)}{' '}
-          <button type="button" class="tundo" id="cs-retry" onClick={() => setTries(tries + 1)}>Retry</button></p>
-          : !fresh ? <><div class="lgrp">To Close</div>{Array.from({ length: 6 }, (_, i) => <div class="phrow"
-            key={i}><span class="bx" /><span><i /><i /></span></div>)}</>
-          : <>
-            {close.length > 0 && <div class="lgrp">To Close <span>{close.length.toLocaleString('en-US')}</span></div>}
-            {close.map((x) => <label class="lrow" key={x.q.id}><input type="checkbox" checked={!off.has(x.q.id)} onChange={(e) => { const n = new Set(off); if ((e.currentTarget as HTMLInputElement).checked) n.delete(x.q.id); else n.add(x.q.id); setOff(n); }} /><span class="lq"><b>Q{x.q.n}</b>{x.q.text}<span class="lfor" title={`${x.item} · ${x.where}`}>{x.item} · {x.where}</span></span></label>)}
-            {out.length > 0 && <div class="lgrp">Left Out <span>{out.length.toLocaleString('en-US')}</span></div>}
-            {out.map((x) => <div class="lout" key={x.q.id}><b>Q{x.q.n}</b>{x.why}</div>)}
-            {!close.length && !out.length && <p class="emptyline">No question is settled on the checklist now.</p>}
-          </>}
-      </div>
-      {!failed && <div class="xfoot"><span id="cs-count" class={moved || wrote ? 'err' : ''}
-        role={moved || wrote ? 'alert' : undefined}>{wrote || (moved
-        ? `${plural(moved)} changed since, so nothing was closed` : fresh ? plural(pickedIds.length)
-        : '')}</span><span class="grow" /><button class="btn sm pri" type="button" id="cs-go"
-        disabled={!fresh || !pickedIds.length || busy} onClick={() => void run()}>{pickedIds.length
-        ? `Close ${plural(pickedIds.length)}` : 'Close Questions'}</button></div>}
+      <CloseSettledList close={close} out={out} off={off} fresh={fresh}
+        failure={failed ? unreadChecklist(s, dealId) : undefined} onRetry={retry}
+        onPick={(id, checked) => setOff(setSettledPick(store, dealId, id, checked))} />
+      {!failed && <CloseSettledFooter count={pickedIds.length} moved={moved} error={wrote} fresh={fresh}
+        busy={busy} onClose={() => void run()} />}
     </Modal>
   );
 }
@@ -99,7 +85,9 @@ export function CloseThisQuestion({ q, ro, settled }: { q: Question; ro: string 
   const tip = ro ?? `Close this question · ${item}: ${evidence}`;
   // the checklist is read again first: an item another PC has since found a gap or flagged is not closed, and the button goes
   const close = async () => {
-    const outcome = await closeSettledQuestions(store, q.dealId, [q.id], 'close-settled-' + q.id);
+    const outcome = await submitWindowCloseSettled(store, {
+      name: 'CloseThisQuestion', input: { dealId: q.dealId, questionId: q.id },
+    });
     if (outcome.kind === 'checklist-unavailable') {
       store.toast(outcome.message, 'warn');
     }
