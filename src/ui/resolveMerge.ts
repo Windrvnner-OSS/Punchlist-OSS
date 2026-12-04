@@ -60,5 +60,9 @@ export function useResolveMerge(store: Store, { dealId, questionId, seen, rev, c
     }
     if (selection === intent.current) select('merged');
   };
-  return { pick, setPick, merged, setMerged, mergeIt };
+  const editMerged = (next: typeof merged) => {
+    intent.current++;
+    setMerged(next);
+  };
+  return { pick, setPick, merged, setMerged: editMerged, mergeIt };
 }
