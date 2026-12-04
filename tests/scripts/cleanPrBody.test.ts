@@ -157,3 +157,7 @@ fi
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('keeps prose that merely starts with the same words as the header', () => {
+  expect(stripAttribution(`${request} default, the app opens\nnext`)).toBe(`${request} default, the app opens\nnext`);
+});

@@ -25,7 +25,7 @@ export const AI_ATTRIBUTION_PATTERNS = [
     pattern: '(chatgpt\\.com|chat\\.openai\\.com)/(share|c)/|gemini\\.google\\.com/(share|app)/',
   },
   { name: 'a hidden attribution comment', pattern: HIDDEN_ATTRIBUTION_MARKER },
-  { name: 'a "requested by" header', pattern: '^[ >_*<]*(<sub>[ >_*<]*)?Requested by\\b' },
+  { name: 'a "requested by" header', pattern: '^[ >_*<]*(<sub>[ >_*<]*)?Requested by( +\\*\\*|\\*\\*)' },
   {
     name: 'an AI co-author trailer',
     pattern:

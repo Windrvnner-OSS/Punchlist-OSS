@@ -14,9 +14,9 @@ const tool = 'Claude';
 const agent = ['Cod', 'ex'].join('');
 const request = 'Requested ' + 'by';
 const refused = [
-  `*${request} S*`,
+  `*${request} **S***`,
   `**${request}** S`,
-  `<sub>${request} S</sub>`,
+  `<sub>${request} **S**</sub>`,
   `https://${site}/code/session_1`,
   `see ${site}/chat/abc`,
   `https://www.${site}/x`,
@@ -72,6 +72,8 @@ const refused = [
 ];
 const allowed = [
   `sub>${request} is ordinary text`,
+  `${request} default, the app opens`,
+  `${request} someone on the team`,
   'See https://platform.claude.com/docs/en/api/overview',
   `https://${site}.example.com/page`,
   `Docs live on ${site} pages`,
