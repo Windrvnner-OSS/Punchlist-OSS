@@ -7,15 +7,10 @@ import { answer } from './conversationAnswer';
 import { liveConversationRun } from './conversationRuns';
 import { convKey, filesDealOf, scopeValid, type Scope } from './conversationScope';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
+import { scopeInput } from './windowConversationScope';
 import type { Store } from './store';
 
 const id = z.string().min(1);
-const scopeInput = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('all'), conv: id.optional() }),
-  z.strictObject({ kind: z.literal('deal'), dealId: id, conv: id.optional() }),
-  z.strictObject({ kind: z.literal('finding'), dealId: id, findingId: id }),
-  z.strictObject({ kind: z.literal('question'), dealId: id, questionId: id }),
-]);
 const conversationInput = z.strictObject({ scope: scopeInput, messageId: id });
 
 export type WindowConversationRequest = {

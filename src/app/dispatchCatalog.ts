@@ -17,6 +17,8 @@ import { previewDiscard, undoOperation } from './operationControls';
 import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
+import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
+import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
 import type { Store } from './store';
 
@@ -26,6 +28,7 @@ export type ActionOutcome =
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
+  | ComposerSent
   | QaImportReopened
   | ConfirmationPreview;
 
@@ -217,6 +220,8 @@ function dispatchWindowAction(
     return dispatchNotice(store, request, dispatch, live);
   }
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
+  if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
+  if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
   return dispatchWindowConversation(store, request, live);
 }
 
