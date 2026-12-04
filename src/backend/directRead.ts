@@ -7,6 +7,8 @@ import { countWords, type WordIndex } from './wordIndex';
 /** the parts of a file read that reading a Word or PowerPoint file straight from the file fills in */
 export interface DirectRead {
   tracked?: number;
+  comments?: number;
+  notes?: number;
   pages?: number;
   words?: string[];
   textUnread: boolean;
@@ -22,9 +24,13 @@ export function readDirect(
 ): boolean {
   try {
     const text = officeText(fs.readFileSync(src), name);
-    fileRead.words = topWords(text.text);
+    const searchable = text.extra ? `${text.text}\n${text.extra}` : text.text;
+    fileRead.words = topWords(searchable);
+    // Counts from the package remain available even when an older record already has PDF pages (#1780, #1781).
+    if (text.comments) fileRead.comments = text.comments;
+    if (text.notes) fileRead.notes = text.notes;
     if (text.tracked && fileRead.pages === undefined) fileRead.tracked = text.tracked;
-    index?.add(dealId, docId, countWords(text.text, text.first));
+    index?.add(dealId, docId, countWords(searchable, text.first));
     return true;
   } catch (error) {
     if (!(error instanceof UnzipTooLarge)) return false;   // to the converter
