@@ -121,8 +121,8 @@ describe('the same list imported on two PCs before they sync', () => {
     for (const p of [A, B]) { expect(qs(p, dealId)).toHaveLength(303); expect(clashes(p)).toBe(0); expect(qs(p, dealId).filter((q) => q.text === dup.text)).toHaveLength(2); }
   }, 60_000);
 
-  // #1770: A new question takes the next free number, so two PCs holding different logs number the same file differently.
-  it('a file imported where the two PCs assign it different numbers is one set of questions, each in one version', async () => {
+  // #1770: A new question takes the next free number, so two PCs holding different logs number one file differently.
+  it('a file numbered differently on the two PCs is one set of questions, each in one version', async () => {
     const { A, B, dealId } = await twoPCs();
     const earlier = rows(150).map((row) => ({ ...row, text: `Earlier log: ${row.text}` }));
     await run(A, ImportQuestions, { dealId, rows: earlier });
