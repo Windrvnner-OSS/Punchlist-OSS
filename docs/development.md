@@ -49,7 +49,7 @@ npm run installer       # build the Windows installer into out/installer (on Win
 | `npm run lint` | Runs Biome (lint only, no formatter). |
 | `npm run check` | Runs the static checks and the unit tests. |
 | `npm run check:static` | Runs the type and lint checks, then the source checks described below. |
-| `npm run check:all` | Runs `check`, the build, browser suites, and desktop smoke and sign-in checks. CI on GitHub runs the same steps as parallel jobs on every pull request and push to `main`, and the desktop checks on Windows as well; their required checks gate merging, so a local run is optional. |
+| `npm run check:all` | Runs `check`, the build, browser suites, and desktop smoke and sign-in checks. CI on GitHub runs the same steps as parallel jobs on every pull request and push to `main`, and the desktop checks on Windows as well (that job does not gate merging); the required checks (`check`, `desktop`, `browser (1)` to `browser (4)`, and `pr-body-attribution`) gate merging, so a local run is optional. |
 | `npm run screens` | Takes screenshots of every main screen into `out/` (add `-- 1440x900 --pdfs <folder>` for options). Needs `npm run serve`. |
 | `npm run package` | Optional local release ZIP containing the app, source, and `docs/`, written to `out/punchlist-<version>.zip`. |
 
