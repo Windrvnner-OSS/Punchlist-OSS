@@ -53,7 +53,7 @@ export function modelService(o: ModelOptions = {}): { service: ModelService } {
       service: northService({
         address: o.address || c.north.address, fetch: o.fetch, token: o.token,
         models: { fast: m.northFast, standard: m.northStandard, thorough: m.northThorough },
-        hostedTools: c.north.hostedTools, timeoutMs: c.timings.modelCall,
+        hostedTools: c.north.hostedTools, convert: o.convert, timeoutMs: c.timings.modelCall,
       }),
     };
   }

@@ -23,7 +23,15 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-export interface StandInFile { id: string; filename: string; bytes: Uint8Array; created_at: number; looks: number; failed?: string }
+export interface StandInFile {
+  id: string;
+  filename: string;
+  type: string;
+  bytes: Uint8Array;
+  created_at: number;
+  looks: number;
+  failed?: string;
+}
 export interface ChatBody { model?: string; messages?: { role: string; content: unknown; tool_call_id?: string }[]; file_ids?: string[]; conversation?: { id: string }; stream?: unknown; agent?: unknown; tools?: unknown }
 /** the next call to `path` (a prefix, like "/v1/chat") fails: an HTTP error in North's shape, or a dropped connection */
 export interface Fault { path: string; status?: number; type?: string; code?: string; retryAfter?: number; drop?: boolean; message?: string }
@@ -225,6 +233,7 @@ async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   const file: StandInFile = {
     id: `file_${++s.counts.files}`,
     filename: f.name,
+    type: f.type,
     bytes: new Uint8Array(await f.arrayBuffer()),
     created_at: Math.floor(Date.now() / 1000),
     looks: 0,

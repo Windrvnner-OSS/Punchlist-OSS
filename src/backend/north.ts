@@ -30,6 +30,8 @@ import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
 import { doubled } from './retry';
+import type { Converter } from './convert';
+import { isStorableWorkbook, storable } from './claude';
 
 export interface NorthOptions {
   /** the North instance, like https://north.example.com (control: north.address) */
@@ -39,6 +41,8 @@ export interface NorthOptions {
   models: { fast: string; standard: string; thorough: string };
   /** North's own tools sent with the chat agent's function tools, so North still reads the files (control: north.hostedTools) */
   hostedTools?: string[];
+  /** LibreOffice, for reading a spreadsheet as text */
+  convert?: Converter;
   /** for tests: stands in for the network */
   fetch?: typeof fetch;
   /** for tests: how the connector waits between tries */
@@ -62,6 +66,14 @@ const unreachable = (why: string) => Object.assign(new Error(`${SERVICE} could n
 
 /** a file name North accepts: Latin letters, digits and plain punctuation; accents dropped, anything else an underscore */
 export const latinName = (name: string) => name.replace(/[\\/]/g, '_').normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9 ._()&,+'-]/g, '_');
+
+/** Send the workbook grid and its cell comments together as text (#1797). */
+async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert?: Converter) {
+  const { bytes, type } = await storable(file, convert);
+  const name = type === 'text/plain' ? `${file.name}.txt` : file.name;
+  const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], type === 'text/plain' ? { type } : undefined);
+  return { name, blob };
+}
 
 /** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
 function requestInit(o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit): RequestInit {
@@ -170,7 +182,10 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
     },
     async upload(file) {
       const form = new FormData();
-      form.append('file', new Blob([file.bytes as Uint8Array<ArrayBuffer>]), latinName(file.name));
+      const { name, blob } = isStorableWorkbook(file.name)
+        ? await workbookUpload(file, o.convert)
+        : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
+      form.append('file', blob, latinName(name));
       let f = await call<{ id: string; status: string; status_details?: string | null }>('POST', '/v1/files', form, false);
       const until = Date.now() + processWait(o);
       while (f.status !== 'processed') {

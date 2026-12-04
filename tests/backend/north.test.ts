@@ -9,6 +9,9 @@ import { northStandIn, jwt, type ChatBody } from './northStandIn';
 import { nodeAi } from '../../src/backend/ai';
 import { memRepo } from '../adapters/memRepo';
 import { Mem } from './reviewKit';
+import type { Converter } from '../../src/backend/convert';
+import { modelService } from '../../src/desktop/model';
+import { commentWorkbook } from './fixtures/commentWorkbook';
 
 const TIERS = { fast: 'model-fast', standard: 'model-standard', thorough: 'model-thorough' };
 const text = (s: string) => new TextEncoder().encode(s);
@@ -247,9 +250,44 @@ describe('failures', () => {
 });
 
 describe('the file store', () => {
+  const convert: Converter = Object.assign(async () => '', {
+    id: 'stand-in',
+    sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
+  });
+
+  it('uploads the spreadsheet grid and comments as a text file through the desktop model', async () => {
+    const { north, holder } = await setUp();
+    const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });
+    const id = await service.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) });
+    const uploaded = north.files.get(id);
+    expect(uploaded).toMatchObject({ filename: 'Model.xlsx.txt', type: 'text/plain' });
+    const [grid, comments] = new TextDecoder().decode(uploaded?.bytes).split('\n\nComments\n');
+    expect(grid).toBe('Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5');
+    expect(comments).toContain('Debt & Cash!A1 by Reviewer & Co: Legacy1');
+    expect(comments).toContain('Threadmarker1');
+    expect(comments).toContain('Threadmarker2');
+  });
+
+  it('refuses a spreadsheet upload without a converter', async () => {
+    const { north, svc } = await setUp();
+    const uploaded = svc.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 0) });
+    await expect(uploaded).rejects.toThrow('Model.xlsx is a spreadsheet, and there is no converter to read it with');
+    expect(north.seen).toHaveLength(0);
+  });
+
+  it('refuses a spreadsheet upload when the comments cannot be read', async () => {
+    const { north, holder } = await setUp();
+    const { service } = modelService({ service: 'north', address: north.address, token: holder, convert });
+    await expect(service.upload({ name: 'Model.xlsx', bytes: text('Broken zip') })).rejects.toThrow(/zip/);
+    expect(north.seen).toHaveLength(0);
+  });
+
   it('upload waits until North has processed the file, so it can be read at once', async () => {
     const { north, svc } = await setUp({ processAfter: 3 });
-    const id = await svc.upload({ name: 'doc_000000000000000000000002__Model.xlsx', bytes: text('PK') });
+    const name = 'doc_000000000000000000000002__Model.pdf';
+    const bytes = new Uint8Array([...text('%PDF-1.7'), 0xff, 0x00]);
+    const id = await svc.upload({ name, bytes });
+    expect(north.files.get(id)).toMatchObject({ filename: name, bytes });
     expect(north.seen.filter((s) => s.path === `/v1/files/${id}`)).toHaveLength(3);
     await expect(svc.complete({ model: 'fast', prompt: 'q', files: [id] })).resolves.toBe('ok');
   });

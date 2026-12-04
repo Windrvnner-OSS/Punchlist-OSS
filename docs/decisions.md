@@ -312,7 +312,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deal's folders are checked for changes every 5 minutes.
 - LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
-  are indexed for search and sent with the document. Connectors that upload raw spreadsheets keep that upload (#1782).
+  are indexed for search and sent with the document (#1782).
+- North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
 - For tracked changes and blacklines, a Word file's own tracked changes are fact, and the clean draft is the source of
   truth for the deal's terms. A blackline is the model's reading and never settles an item or closes a finding by itself.
   A control-file switch selects pipeline A (the default) or pipeline B.

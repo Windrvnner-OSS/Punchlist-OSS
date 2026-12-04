@@ -334,9 +334,8 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
   and document-text quote checks.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
-  threaded comments with their replies. Connectors that convert spreadsheets to text append the comments after the
-  grid, labeled by sheet and cell.
-  Raw spreadsheet uploads use the original file. Cited cells use grid values.
+  threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
+  grid, labeled by sheet and cell. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.

@@ -25,7 +25,8 @@ import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
 export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-opus-5-5': 'Claude Opus 5.5' };
-const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods)$/i;
+/** Workbook names that storable reads as a grid. CSV is already text. */
+export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(name);
 
 export interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
@@ -142,7 +143,7 @@ async function sheetText(convert: Converter, file: { name: string; bytes: Uint8A
 /** what goes into the store for a file: a PDF as it is, a spreadsheet as text, any other text as it is */
 export async function storable(file: { name: string; bytes: Uint8Array }, convert?: Converter): Promise<{ bytes: Uint8Array; type: string }> {
   if (file.bytes[0] === 0x25 && file.bytes[1] === 0x50 && file.bytes[2] === 0x44 && file.bytes[3] === 0x46) return { bytes: file.bytes, type: 'application/pdf' };   // %PDF
-  if (SHEET.test(file.name)) {
+  if (isStorableWorkbook(file.name)) {
     if (!convert) throw new Error(`${file.name} is a spreadsheet, and there is no converter to read it with`);
     return { bytes: new TextEncoder().encode(await sheetText(convert, file)), type: 'text/plain' };
   }
