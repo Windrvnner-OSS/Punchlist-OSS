@@ -197,14 +197,14 @@ export function createCatalogSession(
 ) {
   const confirmations = confirmationRegistry(signal);
   const live = () => confirmations.live() && !store.quiescing;
-  const window = context.kind === 'desktop' && context.window;
-  const imports = window ? windowImports(store) : undefined;
-  const closeSettled = window ? windowCloseSettled(store, live) : undefined;
+  const inWindow = context.kind === 'desktop' && context.window;
+  const imports = inWindow ? windowImports(store) : undefined;
+  const closeSettled = inWindow ? windowCloseSettled(store, live) : undefined;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (!live()) return fail(notFound('Catalog session is no longer available'));
-    const windowAction = window ? closeSettled?.(request) ?? imports?.dispatch(request)
+    const windowAction = inWindow ? closeSettled?.(request) ?? imports?.dispatch(request)
       ?? dispatchWindowAction(store, request, dispatch, live, confirmations) : undefined;
     if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);
