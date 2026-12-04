@@ -35,7 +35,7 @@ export const BRIDGED = {
   session: ['load'],
   local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],
-  conversations: ['load', 'save'],
+  conversations: ['load', 'save', 'saveSuggested', 'loadSuggested'],
   fs: ['pickFolders', 'readPath', 'save', 'pickSave', 'writePicked', 'openPicked'],
   place: ['get', 'pick', 'use'],
   signin: ['status', 'signIn', 'paste'],

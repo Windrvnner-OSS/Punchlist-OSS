@@ -3,6 +3,7 @@ import { Item, ListRecord } from '../domain/checklist';
 import {
   AuditEntry, CLASH_KINDS, Deal, Finding, Folder, Member, Operation, Question, Source, Tombstone,
 } from '../domain/model';
+import { SuggestedEntry } from '../domain/suggested';
 import { capabilities } from '../app/capabilities';
 import type { ViewBuckets, ViewStatus } from '../app/hostView';
 
@@ -72,7 +73,8 @@ export const bucketSchema: Record<keyof ViewBuckets, z.ZodType> = {
   tombstones: Tombstone, items: Item, firmList: ListRecord, members: Member, ops: operation,
   audit: z.array(AuditEntry), gaps: z.array(z.object({ title: text })), checks: check,
   progress, checklists: z.union([z.array(checklist), z.literal('failed')]), checklistFailures: text,
-  threads: z.array(message), conflicts: conflict, indexing: z.object({ folders: z.array(Folder), log: names }),
+  threads: z.array(message), suggested: z.array(SuggestedEntry.strict()),
+  conflicts: conflict, indexing: z.object({ folders: z.array(Folder), log: names }),
   indexWaiting: z.enum(['away', 'retry']), indexWhy: text, researching: research,
 };
 export const statusSchema: Record<keyof ViewStatus, z.ZodType> = {

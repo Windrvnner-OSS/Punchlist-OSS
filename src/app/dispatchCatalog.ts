@@ -1,4 +1,5 @@
 import { dispatchPreferences } from './windowPreferences';
+import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
@@ -215,8 +216,16 @@ export function createCatalogSession(
     signal?.removeEventListener('abort', dispose);
   }
   signal?.addEventListener('abort', dispose, { once: true });
+  // #1739: The owning Store drains an admitted answer even after its window closes.
+  function drainedProposal(request: CatalogRequest) {
+    if (isWindow && mode === 'hosted' && request.name === 'KeepSuggestionProposal') {
+      const envelope = windowActionEnvelope.safeParse(request);
+      if (!envelope.success) return actionParseFailure(envelope.error);
+      return keepSuggestionProposal('window', store, request.input);
+    }
+  }
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
-    const exit = localExit(request);
+    const exit = drainedProposal(request) ?? localExit(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
@@ -268,24 +277,33 @@ function entryNames(schema: { options: readonly { shape: { name: { value: string
   return schema.options.map(({ shape }) => shape.name.value);
 }
 
-const windowRoutes = [
-  windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, (session, input) => {
-    const { store, cleanup, live, dispatch } = session;
-    return dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live, dispatch);
-  }),
-  windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
-    dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
-  windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
-    dispatchWindowDealOperation(store, input, live)),
-  windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
-    dispatchWindowDealRead(store, input, live)),
-];
+/**
+ * Built on first use, not at load: the schemas it names come from modules that reach this one through the window
+ * catalog, so building it at load depends on the order those modules are first imported.
+ */
+let builtWindowRoutes: ReturnType<typeof buildWindowRoutes> | undefined;
+const windowRoutes = () => (builtWindowRoutes ??= buildWindowRoutes());
+
+function buildWindowRoutes() {
+  return [
+    windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, (session, input) => {
+      const { store, cleanup, live, dispatch } = session;
+      return dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live, dispatch);
+    }),
+    windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
+      dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
+    windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
+      dispatchWindowDealOperation(store, input, live)),
+    windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
+      dispatchWindowDealRead(store, input, live)),
+  ];
+}
 
 async function dispatchWindowAction(
   store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
   confirmations: ConfirmationRegistry, live: () => boolean, context: CallContext, cleanup: Set<() => void>,
 ): Promise<Result<ActionOutcome>> {
-  const route = windowRoutes.find(({ names }) => names.includes(request.name));
+  const route = windowRoutes().find(({ names }) => names.includes(request.name));
   if (route) return route.dispatch({ store, confirmations, live, cleanup, dispatch }, request);
   const envelope = windowActionEnvelope.safeParse(request);
   if (!envelope.success) return actionParseFailure(envelope.error);
@@ -299,7 +317,7 @@ async function dispatchWindowAction(
     return dispatchNotice(store, request, dispatch, live);
   }
   if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
-  if (!['Retry', 'Undo', 'DiscardOperation'].includes(request.name)) {
+  if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);

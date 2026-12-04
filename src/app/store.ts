@@ -43,6 +43,7 @@ import {
 } from './operationJournal';
 import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
+import type { SuggestedEntry } from '../domain/suggested';
 import { noteWithCopies, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
 import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
@@ -52,7 +53,7 @@ import {
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
-  aliveFrom, dismissedFrom, editLocal, localChangeNotice, prefsFrom, savePreferenceChange,
+  aliveFrom, editLocal, prefsFrom, savePreferenceChange,
   removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
@@ -71,7 +72,6 @@ import {
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
-import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
@@ -292,7 +292,6 @@ export class Store {
       set: (state) => this.set(state),
       take: (kind, loaded, into) => this.take(kind, loaded, into),
       readPrefs: () => this.readPrefs(),
-      readNotThese: () => this.readNotThese(),
       watchLocal: () => this.lifetime.own(services.local.watch?.((key) => this.localChanged(key))),
       watchConversations: () => this.watchConversations(),
       parseOperation: (loaded) => this.parse('op', loaded) as Operation | null,
@@ -2002,7 +2001,6 @@ export class Store {
   /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
   private readonly conversationThreads: ConversationThreads;
   private readPrefs() { return prefsFrom(this.services.local.read('prefs')); }
-  private readNotThese() { return dismissedFrom(this.services.local.read('notThese')); }
   /**
    * Conversations and preferences belong to the person, not to one window. A window changes one conversation, or one
    * preference, on top of what is stored, so a second window's conversations and choices are kept; each window follows
@@ -2017,8 +2015,12 @@ export class Store {
     this.publishThreads({ ...this.state.threads, [key]: messages });
   }
 
-  publishThreads(threads: Record<string, Message[]>) {
-    this.set({ ...this.state, threads });
+  publishThreads(threads: Record<string, Message[]>, suggested = this.state.suggested) {
+    this.set({ ...this.state, threads, suggested });
+  }
+
+  keepSuggested(key: string, entry: SuggestedEntry): Promise<Result<void>> {
+    return this.track(this.conversationThreads.keepSuggested(key, entry));
   }
 
   conversationsRestored(): Promise<Result<void>> {
@@ -2045,30 +2047,13 @@ export class Store {
     return ok(undefined);
   }
 
-  putAway(answerId: string, questionId: string): Result<void> {
-    const save = () => this.saveDismissal(answerId, questionId);
-    const result = save();
-    if (!result.ok) localChangeNotice(this, 'The suggested question couldn’t be dismissed.', result.error, save);
-    return result;
-  }
-
-  private saveDismissal(answerId: string, questionId: string): Result<void> {
-    const key = `${answerId}|${questionId}`;
-    const saved = editLocal(this.services.local, 'notThese', (value) => {
-      const kept = dismissedFrom(value).filter((entry) => entry !== key);
-      return [...kept, key].slice(-control.limits.putAwayKept);
-    });
-    if (!saved.ok) return saved;
-    this.set({ ...this.state, ui: { ...this.state.ui, notThese: saved.value } });
-    return ok(undefined);
-  }
-  /** Another window changed preferences or the suggestions put away. (Its conversations arrive through `conversations.watch`.) */
+  /** Another window changed preferences. Its conversations arrive through `conversations.watch`. */
   private localChanged(key: string) {
     if (key === 'prefs') {
       const prefs = this.readPrefs();
       const model = prefs.model && this.state.models.some((m) => m.id === prefs.model) ? prefs.model : this.state.model;
       this.set({ ...this.state, prefs, model });
-    } else if (key === 'notThese') this.set({ ...this.state, ui: { ...this.state.ui, notThese: this.readNotThese() } });
+    }
   }
   private cachedSeq = 0;
   private cachedTimer: (() => void) | null = null;
@@ -2136,12 +2121,7 @@ export class Store {
     }
     const open = this.state.prefs.qaOpen[dealId];
     if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
-    await this.loadConversations();
-    for (const [key, messages] of Object.entries(this.state.threads)) {
-      const scope = scopeOfKey(key); if (!scope || scope.kind === 'all' || scope.dealId !== dealId) continue;
-      const moved = key.split(':').map((part) => ids[part] ?? part).join(':');
-      if (moved !== key && !this.state.threads[moved]?.length) this.setThread(moved, messages);
-    }
+    await this.conversationThreads.copyThreads(dealId, ids);
   }
   /** Progress of indexing that is under way. It is shown from here and saved to the deal only when indexing finishes. */
   setIndexing(dealId: string, value: { folders: Folder[]; log: string[] } | undefined) {
@@ -2186,8 +2166,12 @@ export class Store {
     const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
     // #1739: Restored history and in-flight answers belong to the account that loaded them.
     const changedPerson = sess.value.user.name !== this.state.user?.name;
-    const threads = changedPerson ? {} : this.state.threads;
-    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, threads });
+    const conversations = changedPerson ? { threads: {}, suggested: {} } : {};
+    if (changedPerson) this.conversationThreads.clearRetries();
+    this.set({
+      ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
+      ui: changedPerson ? { ...this.state.ui, verdicts: {} } : this.state.ui,
+    });
     if (changedPerson) this.conversationThreads.startRestore();
   }
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */

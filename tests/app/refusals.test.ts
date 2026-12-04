@@ -5,6 +5,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/app/action';
 import { ACTIONS } from '../../src/app/actions/all';
+import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
+import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
+import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
@@ -102,6 +105,15 @@ const noDeal = (action: Action<any, any, any>, input: object): Row => ({
     await made.store.boot();
     return refusal(await action.run(made.store, input));
   },
+});
+
+const badConversation = { conversation: 'nope' };
+const badSuggestion = { ...badConversation, answerId: 'answer', questionId: 'question' };
+const invalidConversation = (action: Action<any, any, any>, input: object): Row => ({
+  action,
+  refusal: 'an invalid conversation key',
+  expected: MISSING,
+  run: async () => refusal(await action.run(make().store, input)),
 });
 
 /** The rows of the document and indexing actions: a cited page, indexing, new documents, search (#1629). */
@@ -217,6 +229,9 @@ const rows = (): Row[] => {
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
+    invalidConversation(CheckSuggestion, badSuggestion),
+    invalidConversation(DismissSuggestion, badSuggestion),
+    invalidConversation(ReadSuggestions, badConversation),
     noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(PreviewCloseSettledQuestions, gone),

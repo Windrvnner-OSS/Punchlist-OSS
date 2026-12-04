@@ -208,10 +208,7 @@ it('merges strict independent preference patches across a stale window revision'
   });
 });
 
-it.each([
-  ['PatchPreferences', { theme: 'light' }, 'prefs'],
-  ['DismissSuggestion', { answerId: 'a', questionId: 'q' }, 'notThese'],
-] as const)('retries %s locally while signed out and consumes the intent once', async (name, input, key) => {
+it('retries PatchPreferences locally while signed out and consumes the intent once', async () => {
   const persisted = windowLocal(memFolder(), vi.fn());
   const store = await localWindow(persisted);
   const other = await localWindow(persisted);
@@ -223,8 +220,9 @@ it.each([
   let refuse = true;
   vi.spyOn(store.services.local, 'update').mockImplementation((key, edit) =>
     refuse ? fail({ kind: 'storageFull', message: 'Disk full' }) : update(key, edit));
-  expect(await catalog.dispatch({ name, input })).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
-  expect(persisted.read(key)).toBeNull();
+  const patch = () => catalog.dispatch({ name: 'PatchPreferences', input: { theme: 'light' } });
+  expect(await patch()).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  expect(persisted.read('prefs')).toBeNull();
   const intentId = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry')?.action?.intentId;
   expect(intentId).toBeTruthy();
   const retry = () => catalog.dispatch({ name: 'RunNotice', input: { intentId } });
@@ -235,10 +233,9 @@ it.each([
   expect(await retry()).toMatchObject({ ok: false, error: { reason: 'busy' } });
   expect(await pending).toMatchObject({ ok: true });
   expect(await retry()).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  expect(persisted.read('prefs')).toMatchObject({ landing: 'qa', ...(key === 'prefs' ? input : {}) });
-  if (key === 'notThese') expect(persisted.read(key)).toEqual(['a|q']);
+  expect(persisted.read('prefs')).toMatchObject({ landing: 'qa', theme: 'light' });
   refuse = true;
-  expect(await catalog.dispatch({ name, input })).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+  expect(await patch()).toMatchObject({ ok: false, error: { kind: 'storageFull' } });
   const unusedId = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry')?.action?.intentId;
   expect(unusedId).toBeTruthy();
   expect(unusedId).not.toBe(intentId);

@@ -1,6 +1,8 @@
 /** Every action in the catalog. */
 import { Ask } from './ask';
 import { CheckAnswer } from './checkAnswer';
+import { CheckSuggestion } from './checkSuggestion';
+import { DismissSuggestion } from './dismissSuggestion';
 import { CheckEverything } from './checkEverything';
 import { ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport } from './checklistImport';
 import { ReadChecklistImport } from './checklistRead';
@@ -30,17 +32,18 @@ import { GetQuestion, ListQuestions } from './readQuestions';
 import { ReadCitedPage } from './readCitedPage';
 import { ReadDocumentFile } from './readDocumentFile';
 import { ReadSheet } from './readSheet';
+import { ReadSuggestions } from './readSuggestions';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
+  CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet,
-  ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
+  ReadCitedPage, ReadSuggestions, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,

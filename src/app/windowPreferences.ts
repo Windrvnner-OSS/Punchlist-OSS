@@ -32,20 +32,12 @@ const preferenceActions = {
     const result = savePreferenceChange(store, (current) => applyPatch(current, patch));
     return result.ok ? ok(null) : result;
   }),
-  DismissSuggestion: scopedEntry(['window'], z.strictObject({
-    answerId: z.string(), questionId: z.string(),
-  }), async (store: Store, { answerId, questionId }) => {
-    const result = store.putAway(answerId, questionId);
-    return result.ok ? ok(null) : result;
-  }),
 };
 
-export type PreferenceRequest =
-  | { name: 'PatchPreferences'; input: PreferencePatch }
-  | { name: 'DismissSuggestion'; input: { answerId: string; questionId: string } };
+export type PreferenceRequest = { name: 'PatchPreferences'; input: PreferencePatch };
 
 export function dispatchPreferences(store: Store, request: CatalogRequest) {
-  if (request.name === 'PatchPreferences' || request.name === 'DismissSuggestion') {
-    return preferenceActions[request.name]('window', store, request.input);
+  if (request.name === 'PatchPreferences') {
+    return preferenceActions.PatchPreferences('window', store, request.input);
   }
 }

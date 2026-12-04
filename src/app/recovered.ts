@@ -51,24 +51,35 @@ export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['un
     mine.add(deal.dealId);
     when.set(deal.dealId, store.now());
     try {
-      const result = await recover(deal.dealId, { name: recoveredName(deal.name), person: state.user.name });
-      updateRecoveryNotice(store, deal, result.ok);
-      if (!result.ok) {
-        store.after(AGAIN_MS, () => store.refreshSync(), true);
-        continue;
-      }
-      await store.tookCopy(deal.dealId, result.value.dealId, result.value.ids);
-      const copy = store.get().deals[result.value.dealId];
-      // #1739: Register the kept notice separately from its window presentation.
-      store.keepNotice({ text: recoveredNotice(deal, store.get().user?.name), glyph: 'warn' });
-      if (copy?.folders.length) store.track(startIndexing(store, copy.id, copy.folders));
+      await keepUnseenDeal(store, deal, recover, state.user.name);
     } finally {
       mine.delete(deal.dealId);
     }
   }
 }
 
-function updateRecoveryNotice(store: Store, deal: NonNullable<SyncState['unseen']>[number], recovered: boolean) {
+type UnseenDeal = NonNullable<SyncState['unseen']>[number];
+type Recover = NonNullable<Store['services']['repo']['recover']>;
+
+async function keepUnseenDeal(store: Store, deal: UnseenDeal, recover: Recover, person: string) {
+  // A recovered deal leaves the sync list, so retry a refused history read before making the copy.
+  const conversations = await store.loadConversations();
+  const result = conversations.ok
+    ? await recover(deal.dealId, { name: recoveredName(deal.name), person })
+    : conversations;
+  updateRecoveryNotice(store, deal, result.ok);
+  if (!result.ok) {
+    store.after(AGAIN_MS, () => store.refreshSync(), true);
+    return;
+  }
+  await store.tookCopy(deal.dealId, result.value.dealId, result.value.ids);
+  const copy = store.get().deals[result.value.dealId];
+  // #1739: Register the kept notice separately from its window presentation.
+  store.keepNotice({ text: recoveredNotice(deal, store.get().user?.name), glyph: 'warn' });
+  if (copy?.folders.length) store.track(startIndexing(store, copy.id, copy.folders));
+}
+
+function updateRecoveryNotice(store: Store, deal: UnseenDeal, recovered: boolean) {
   const notices = failedNotices.get(store) ?? new Map<string, number>();
   failedNotices.set(store, notices);
   const previous = notices.get(deal.dealId);

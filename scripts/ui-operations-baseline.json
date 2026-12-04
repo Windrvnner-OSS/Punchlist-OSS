@@ -314,29 +314,11 @@
           ]
         },
         {
-          "source": "if (verdict !== 'asking') void askVerdict(store, dealId, question.id, answer);",
-          "column": 36,
-          "chains": [
-            [1, 58, 0],
-            [1, 58, 99],
-            [1, 58, 113]
-          ]
-        },
-        {
           "source": "{state.can.addresses && <button type=\"button\" class=\"btn sm ask\"",
           "column": 10,
           "chains": [
             [1, 31, 99],
             [1, 31, 113]
-          ]
-        },
-        {
-          "source": "aria-disabled={verdict === 'asking' ? true : undefined} onClick={check}>",
-          "column": 76,
-          "chains": [
-            [1, 128, 58, 0],
-            [1, 128, 58, 99],
-            [1, 128, 58, 113]
           ]
         }
       ],

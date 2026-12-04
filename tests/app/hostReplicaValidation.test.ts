@@ -193,3 +193,25 @@ it('accepts a delete-versus-edit conflict whose deleted version has no raw value
   expect('raw' in wire.versions[0]).toBe(false);
   expect(bucketSchema.conflicts.safeParse(wire).success).toBe(true);
 });
+
+it('carries kept suggestion entries in the snapshot and in subsequent bucket changes', () => {
+  const { store } = make();
+  const key = 'deal:d_01HXXXXXXXXXXXXXXXXV000000';
+  const proposal = { answer: 'answer', question: 'question', text: 'Who signed?', proposed: true, order: 0 } as const;
+  store.publishThreads({ [key]: [] }, { [key]: [proposal] });
+  const publisher = createHostChanges(store, 'host');
+  const replica = createHostReplica(publisher.snapshot());
+  try {
+    expect.soft(validViewSnapshot(publisher.snapshot())).toBe(true);
+    expect.soft(composeState(replica, initialState()).suggested[key]).toEqual([proposal]);
+    const statuses: string[] = [];
+    publisher.attachView((change) => statuses.push(applyViewChange(replica, change)));
+    const dismissed = { ...proposal, putAway: true } as const;
+    store.publishThreads(store.get().threads, { [key]: [dismissed] });
+    expect.soft(statuses).toEqual(['applied']);
+    expect.soft(composeState(replica, initialState()).suggested[key]).toEqual([dismissed]);
+  } finally {
+    publisher.dispose();
+    store.dispose();
+  }
+});

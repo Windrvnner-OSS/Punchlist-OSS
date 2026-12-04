@@ -38,11 +38,6 @@ export function prefsFrom(value: unknown) {
   return parsed.success ? parsed.data : DEFAULT_PREFS;
 }
 
-export function dismissedFrom(value: unknown): string[] {
-  const parsed = z.array(z.string()).safeParse(value);
-  return parsed.success ? parsed.data : [];
-}
-
 export const aliveFrom = (value: unknown): Record<string, unknown> =>
   value && typeof value === 'object' ? value as Record<string, unknown> : {};
 

@@ -17,7 +17,6 @@ interface BootHost {
   set(state: State): void;
   take(kind: 'deal' | 'firmList' | 'member', loaded: Loaded, into: State): void;
   readPrefs(): State['prefs'];
-  readNotThese(): State['ui']['notThese'];
   watchLocal(): void;
   watchConversations(): void;
   parseOperation(loaded: Loaded): Operation | null;
@@ -109,7 +108,7 @@ export class StoreBoot {
     const model = preferredModel(prefs, models, sessionDefaultModel);
     this.host.set({
       ...this.state, user, models, model, sessionDefaultModel, prefs,
-      ui: { ...this.state.ui, notThese: this.host.readNotThese() }, boot: { stage: 'deals' },
+      boot: { stage: 'deals' },
     });
     this.host.watchConversations();
     return true;
