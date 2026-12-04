@@ -83,6 +83,10 @@ The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols 
 composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
 `scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
 The check follows approved display methods and class constructors to detect operations reached through them.
+The scanner recognizes the validated synchronous close entry by its declaration. It recognizes install dispatch,
+startup and mount at their shell composition sites. In the browser demo it also recognizes the named test
+globals, index fixture and peer controls. The scanner still follows operations reached through screen props,
+casts, aliases, wrappers, and form or lifecycle callbacks.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
 It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
@@ -331,6 +335,11 @@ Run `npx vitest run tests/app/actionConfirmation.test.ts tests/desktop/hostConfi
 catalog policy, receipts, operation controls, and both transports. The connector suite builds its own enabled
 and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
 passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
+
+Run `npx vitest run tests/scripts/uiOperationSymbols.test.ts` to verify catalog and shell recognition.
+Run `npm run desktop:test` for the built-window setup, Settings, folder replacement, and close cases.
+`npm run desktop:signin` exercises the provider sign-in window. Both desktop jobs run these checks and
+`tests/desktop/windowClose.test.ts`. Use Xvfb for the desktop runners on Linux without a display.
 
 Run
 `npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`

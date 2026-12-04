@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { getLibFiles, ts } from '@ts-morph/common';
+import { trustedShellReference } from './ui-operation-shell.mjs';
 
 const screen = /^src\/(?:ui\/|shell\/(?:bridge|common|desktop|main)\.)/;
 const member = (node) => node.name && (ts.isClassLike(node.parent) || ts.isInterfaceDeclaration(node.parent));
@@ -171,6 +172,7 @@ export const displaySymbols = new Map([
   ['src/app/store.ts#Store.toast', 1384],
   ['src/app/windowCatalog.ts#windowCatalog', 1619],
   ['src/app/dispatchCatalog.ts#dispatch', 1619],
+  ['src/app/windowLifecycle.ts#dispatchWindowClose', 1619],
   ['src/app/actionConfirmation.ts#confirm', 1619],
 ]);
 
@@ -321,6 +323,7 @@ function visitScreen(root, source, resolve, forbidden) {
     const problem = forbidden(node);
     const chains = problem ? [problem] : resolve(node);
     for (const chain of chains) {
+      if (trustedShellReference(file, node, chain)) continue;
       const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
       const location = lines[line].trim();
       const key = JSON.stringify([location, character, chain]);

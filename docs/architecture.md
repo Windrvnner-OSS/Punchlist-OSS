@@ -222,6 +222,22 @@ and record bases before replaying a write, including the original journal revisi
 dismisses kept notices through the catalog session. During a folder change, the old window’s backend calls stay
 bound to the folder it opened until the replacement window loads.
 
+The desktop shell starts setup through the install scope before it creates a Store. The setup handlers share
+catalog validation with the active window's Settings. When sign-in is available, Sign In starts first and its
+existing poll waits for a successful status read before advancing to Connect or the app. Setup is available
+with outside access off. Sign-in results carry status and safe error text. Credentials stay with the sign-in port.
+
+The window initializes retained fields and imports through its catalog before mounting draft-aware views.
+Boot, retry, focus, visibility changes, and pagehide use the window session. A cached pagehide checkpoints drafts
+and keeps the session. At desktop close, the synchronous close entry validates the request and requires both
+the field and import writes to acknowledge before unload. A refusal keeps the window and its heartbeat active.
+A folder replacement checkpoints both stores before calling the native keeper. Admission is held during the switch,
+restored on refusal, and retired permanently when the replacement commits.
+
+Theme, landing page, model, rail groups, and column visibility use strict preference patches. Each patch applies
+to the latest local preferences and projects after acknowledgment. Preference and suggestion dismissal retries
+replay their local intent. A retained-read Reload returns an outcome that the shell uses to reload the window.
+
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
 An exact deal ID can select any loaded header. A name searches the person's deal list using the existing Project prefix

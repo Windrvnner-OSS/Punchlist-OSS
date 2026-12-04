@@ -7,10 +7,13 @@ import { scanOperationSymbols } from '../../scripts/ui-operation-symbols.mjs';
 
 const fixture = {
     'src/app/store.ts': `export class Store {
+      constructor() {}
       retryOp(id: string): void;
       retryOp(id: string) { void id; }
       now() { this.retryOp('operation'); return 'today'; }
       get() { return { name: 'Deal' }; }
+      onNavigate(_callback: (hash: string) => void) {}
+      onConnected(_callback: () => void) {}
       toast(_text: string, _glyph: string, _action: import('./state').Toast['action']) {}
       onFailure(id: string) {
         const run = () => this.retryOp(id);
@@ -76,6 +79,90 @@ const fixture = {
         return read(store, 'retryOp');
       }
     `,
+    'src/app/windowLifecycle.ts': `import type { Store } from './store';
+      export function dispatchWindowClose(store: Store, _request: unknown) { store.retryOp('close'); }
+      export function flushWindowClose(store: Store) { store.retryOp('close'); }`,
+    'src/app/dispatchCatalog.ts': `import type { Store } from './store';
+      export function dispatch(store: Store, _request: unknown) { store.retryOp('boot'); }`,
+    'src/app/windowRuntime.ts': `import type { Store } from './store';
+      export function prepareWindowRuntime(store: Store, _options: object) { store.retryOp('runtime'); }`,
+    'src/shell/common.tsx': `import type { Store } from '../app/store';
+      import { prepareWindowRuntime } from '../app/windowRuntime';
+      export async function run(store: Store) {
+        prepareWindowRuntime(store, {});
+        store.onNavigate((hash) => { location.hash = hash; });
+        store.onConnected(() => window.dispatchEvent(new Event('punchlist-connected')));
+        await import('../ui/app');
+      }
+      export function leak(store: Store) { return () => prepareWindowRuntime(store, {}); }
+      export async function project(store: Store) { store.onConnected(() => store.retryOp('raw')); }
+      export function other(store: Store) {
+        function run() { prepareWindowRuntime(store, {}); }
+        window.addEventListener('focus', run);
+      }`,
+    'src/ui/app.ts': 'export const App = {};',
+    'src/adapters/mocks.ts': `import type { Store } from '../app/store';
+      export function mockFirstPass(store: Store) { store.retryOp('fixture'); }`,
+    'src/adapters/otherPC.ts': `import type { Store } from '../app/store';
+      export class OtherPC {
+        edit(store: Store) { store.retryOp('peer'); }
+      }`,
+    'src/shell/main.tsx': `import type { Store } from '../app/store';
+      import { mockFirstPass } from '../adapters/mocks';
+      import { run } from './common.tsx';
+      import { OtherPC } from '../adapters/otherPC';
+      declare const store: Store;
+      void run(store);
+      window.addEventListener('focus', () => run(store));
+      declare const peer: OtherPC;
+      declare const mockOpts: { onIndexed(): void };
+      mockOpts.onIndexed = () => mockFirstPass(store);
+      (window as any).__peer = {
+        edit() { peer.edit(store); store.retryOp('raw'); },
+      };
+      (window as any).other = { edit() { peer.edit(store); } };
+      window.addEventListener('focus', () => mockFirstPass(store));
+      mockOpts.onIndexed = { arbitrary: () => mockFirstPass(store) };
+      (window as any).__peer = { arbitrary: () => peer.edit(store), remove() { peer.edit(store); } };
+      (window as any).store = store;
+      window.addEventListener('click', () => (window as any).store);`,
+    'src/app/installCatalog.ts': `import type { Store } from './store';
+      export function startInstall(store: Store, _ready: () => void) { store.retryOp('install'); }`,
+    'src/shell/desktop.tsx': `import { Store } from '../app/store';
+      import { startInstall } from '../app/installCatalog';
+      import { run } from './common.tsx';
+      declare const stage: string;
+      async function startApp() {
+        const store = new Store();
+        (window as unknown as { store: Store }).store = store;
+        await run(store);
+      }
+      function showStartup() {
+        if (stage === 'signin') return;
+        else void startApp();
+      }
+      startInstall(new Store(), showStartup);
+      showStartup();
+      window.addEventListener('focus', showStartup);`,
+    'src/app/fixtures.ts': `import type { Store } from './store';
+      import { prepareWindowRuntime } from './windowRuntime';
+      export function wrapRuntime(store: Store) { prepareWindowRuntime(store, {}); }`,
+    'src/ui/install.ts': `import type { Store } from '../app/store';
+      import { startInstall } from '../app/installCatalog';
+      export function mount(store: Store) { return { onSubmit: () => startInstall(store, () => {}) }; }`,
+    'src/ui/lifecycle.ts': `import type { Store } from '../app/store';
+      import { dispatch } from '../app/dispatchCatalog';
+      import { dispatchWindowClose, flushWindowClose } from '../app/windowLifecycle';
+      import { prepareWindowRuntime as setup } from '../app/windowRuntime';
+      import { wrapRuntime } from '../app/fixtures';
+      export async function admitted(store: Store) { await dispatch(store, { name: 'BootWindow', input: {} }); }
+      export function close(store: Store) { dispatchWindowClose(store, { name: 'FlushWindowClose', input: {} }); }
+      export function throughAlias(store: Store) { setup(store, {}); }
+      export function throughWrapper(store: Store) { wrapRuntime(store); }
+      export function throughProp({ runtime }: { runtime: typeof setup }, store: Store) { runtime(store, {}); }
+      export function throughCast(store: Store) { (setup as any)(store, {}); }
+      export function form(store: Store) { return { onSubmit: () => setup(store, {}) }; }
+      export function lifecycle(store: Store) { window.addEventListener('pagehide', () => flushWindowClose(store)); }`,
     'src/shell/common.ts': `import type { Store } from '../app/store';
       declare function mount(props: { run(id: string): void }): void;
       export function run(store: Store) { mount({ run: store.retryOp.bind(store) }); }
@@ -141,5 +228,75 @@ it('tracks separately the raw notice registrations made by the same worker', () 
     expect(paths.some(({ chain }) => chain.includes("#around: toast('Could not open')"))).toBe(true);
     expect(paths.some(({ chain }) => chain.includes("#around: toast('Could not save')"))).toBe(true);
     expect(paths.some(({ chain }) => chain.endsWith('Toast.action.run'))).toBe(false);
+  });
+});
+
+it('accepts the exact async and synchronous catalog entry points', () => {
+  withFixture((hits) => {
+    expect(hits.filter(({ file, line }) => file === 'src/ui/lifecycle.ts' && [6, 7].includes(line))).toEqual([]);
+  });
+});
+
+it('accepts runtime binding only at the direct shell composition call', () => {
+  withFixture((hits) => {
+    const shell = hits.filter(({ file }) => file === 'src/shell/common.tsx');
+    expect(shell).toEqual([
+      expect.objectContaining({ line: 9, chain: expect.stringContaining('prepareWindowRuntime') }),
+      expect.objectContaining({ line: 10, chain: 'src/app/store.ts#Store.onConnected' }),
+      expect.objectContaining({ line: 10, chain: 'src/app/store.ts#Store.retryOp' }),
+      expect.objectContaining({ line: 12, chain: expect.stringContaining('prepareWindowRuntime') }),
+      expect.objectContaining({ line: 13, chain: expect.stringContaining('prepareWindowRuntime') }),
+    ]);
+  });
+});
+
+it('blocks raw setup and close work through props, casts, aliases, wrappers and callbacks', () => {
+  withFixture((hits) => {
+    const lines = hits.filter(({ file, line }) => file === 'src/ui/lifecycle.ts' && line >= 8)
+      .map(({ line }) => line);
+    expect([...new Set(lines)]).toEqual([8, 9, 10, 11, 12, 13]);
+  });
+});
+
+it('accepts initial browser mount but follows a mount wrapper used as an event callback', () => {
+  withFixture((hits) => {
+    const mounts = hits.filter(({ file, chain }) =>
+      file === 'src/shell/main.tsx' && chain.startsWith('src/shell/common.tsx#run -> '));
+    expect([...new Set(mounts.map(({ line }) => line))]).toEqual([7]);
+  });
+});
+
+it('accepts desktop Store composition and startup handoff at their installation sites', () => {
+  withFixture((hits) => {
+    const shell = hits.filter(({ file }) => file === 'src/shell/desktop.tsx');
+    expect([...new Set(shell.map(({ line }) => line))]).toEqual([14, 16]);
+  });
+});
+
+it('keeps pre-Store install composition out of screen callbacks', () => {
+  withFixture((hits) => {
+    expect(hits).toContainEqual(expect.objectContaining({
+      file: 'src/ui/install.ts', line: 3, chain: expect.stringContaining('startInstall'),
+    }));
+  });
+});
+
+it('recognizes only browser fixture seeding, named test globals and peer controls', () => {
+  withFixture((hits) => {
+    const browser = hits.filter(({ file, line }) => file === 'src/shell/main.tsx' && line >= 10 && line <= 15);
+    expect(browser.map(({ line, chain }) => [line, chain])).toEqual([
+      [12, 'src/app/store.ts#Store.retryOp'],
+      [14, 'unresolved capability access'],
+      [14, 'unchecked cast'],
+      [14, 'src/adapters/otherPC.ts#OtherPC.edit -> src/app/store.ts#Store.retryOp'],
+      [15, 'src/adapters/mocks.ts#mockFirstPass -> src/app/store.ts#Store.retryOp'],
+    ]);
+  });
+});
+
+it('blocks extra fixture callbacks, mismatched peer methods and reads of the published Store', () => {
+  withFixture((hits) => {
+    const browser = hits.filter(({ file, line }) => file === 'src/shell/main.tsx' && line >= 16);
+    expect(browser.map(({ line }) => line)).toEqual([16, 17, 17, 19, 19]);
   });
 });
