@@ -3,29 +3,21 @@ import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/
 import { actionParseFailure } from './action';
 import { stopDraftAll } from './actions/draftAll';
 import { draftAll } from './drafting';
-import { keepUnresolvedChoices, unresolvedChoicesInput } from './addUnresolvedChoices';
+import { dispatchWindowUnresolved } from './windowUnresolvedChoices';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
 import type { Store } from './store';
 
 const dealInput = z.strictObject({ dealId: z.string().min(1) });
-const choicesInput = unresolvedChoicesInput.extend(dealInput.shape);
 
 export type WindowDiligenceRequest =
-  | { name: 'ConfirmDraftAll' | 'StopDraftAll'; input: z.input<typeof dealInput> }
-  | { name: 'KeepUnresolvedChoices'; input: z.input<typeof choicesInput> };
+  { name: 'ConfirmDraftAll' | 'StopDraftAll'; input: z.input<typeof dealInput> };
 
 const done = (data: unknown): Result<ActionOutcome> => ok({ kind: 'action', data });
 
 export function dispatchWindowDiligence(store: Store, request: CatalogRequest, live: () => boolean) {
-  if (request.name === 'KeepUnresolvedChoices') {
-    const input = choicesInput.safeParse(request.input);
-    if (!input.success) return actionParseFailure(input.error);
-    const { dealId, off, linked } = input.data;
-    if (!store.get().deals[dealId]) return fail(notFound('Deal not found', dealId));
-    keepUnresolvedChoices(dealId, { off: new Set(off), linked: new Map(linked) });
-    return done(null);
+  if (request.name !== 'ConfirmDraftAll' && request.name !== 'StopDraftAll') {
+    return dispatchWindowUnresolved(store, request);
   }
-  if (request.name !== 'ConfirmDraftAll' && request.name !== 'StopDraftAll') return undefined;
   const input = dealInput.safeParse(request.input);
   if (!input.success) return actionParseFailure(input.error);
   const { dealId } = input.data;

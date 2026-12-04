@@ -13,11 +13,11 @@ import { Modal } from './dialogs';
 import type { Unresolved } from '../app/state';
 import {
   chooseUnresolvedDraft, chooseUnresolvedLink,
-  pruneUnresolvedChoices, unresolvedChoices,
+  pruneUnresolvedChoices, serializeUnresolvedChoices, unresolvedChoices,
 } from '../app/addUnresolvedChoices';
-import { keepWindowUnresolvedChoices, submitWindowUnresolved } from '../app/windowUnresolvedChoices';
+import { windowCatalog } from '../app/windowCatalog';
 import {
-  changedSinceShown, isUnreadChecklist, narrowUnresolved, prepareUnresolved, retryUnresolved, selectUnresolved,
+  changedSinceShown, isUnreadChecklist, narrowUnresolved, selectUnresolved,
   type UnresolvedPreview,
 } from '../app/addUnresolved';
 
@@ -68,9 +68,11 @@ function useRetryOut(store: ReturnType<typeof useStore>, dealId: string, retry: 
   const retryOut = async () => {
     if (!ready || redo || busy || !store.get().can.phrase) return;
     setRedo(true);
-    const update = await retryUnresolved(store, dealId, ready.out).finally(() => setRedo(false));
+    const update = await windowCatalog(store).dispatch({
+      name: 'RetryUnresolved', input: { dealId, out: ready.out },
+    }).finally(() => setRedo(false));
     setOutWhy(update.ok ? '' : update.error.message);
-    if (update.ok) setReady(update.value);
+    if (update.ok && update.value.kind === 'unresolvedRetried') setReady(update.value.update);
   };
   return { redo, outWhy, retryOut };
 }
@@ -99,12 +101,14 @@ function usePreparedUnresolved(
     setError('');
     setUnread(undefined);
     setReady(null);
-    const { linked } = unresolvedChoices(dealId);
-    void prepareUnresolved(store, dealId, { count: setCount, signal: wait.signal }, linked).then((result) => {
-      if (!result || wait.signal.aborted) return;
+    void windowCatalog(store).dispatch({
+      name: 'PrepareUnresolved', input: { dealId, progress: { count: setCount, signal: wait.signal } },
+    }).then((result) => {
+      if (wait.signal.aborted) return;
       if (result.ok) {
-        setReady(result.value);
-        onReady(result.value);
+        if (result.value.kind !== 'unresolvedPrepared') return;
+        setReady(result.value.preview);
+        onReady(result.value.preview);
       } else {
         setError(result.error.message);
         if (isUnreadChecklist(result.error)) setUnread(result.error.message);
@@ -118,15 +122,20 @@ function usePreparedUnresolved(
 /** What is unchecked and what is linked, kept per deal so a stray click outside loses none of it. */
 function useUnresolvedChoices(store: ReturnType<typeof useStore>, dealId: string) {
   const [choices, setChoices] = useState(() => unresolvedChoices(dealId));
+  const keep = (next: typeof choices) => {
+    void windowCatalog(store).dispatch({
+      name: 'KeepUnresolvedChoices', input: { dealId, ...serializeUnresolvedChoices(next) },
+    });
+    setChoices(next);
+  };
   const syncChoices = (preview: UnresolvedPreview) => {
-    const current = unresolvedChoices(dealId);
-    setChoices(keepWindowUnresolvedChoices(store, dealId, pruneUnresolvedChoices(preview, current)));
+    keep(pruneUnresolvedChoices(preview, unresolvedChoices(dealId)));
   };
   const checkLink = (link: UnresolvedPreview['links'][number], on: boolean) => {
-    setChoices(keepWindowUnresolvedChoices(store, dealId, chooseUnresolvedLink(choices, link, on)));
+    keep(chooseUnresolvedLink(choices, link, on));
   };
   const checkPoint = (key: string, on: boolean) => {
-    setChoices(keepWindowUnresolvedChoices(store, dealId, chooseUnresolvedDraft(choices, key, on)));
+    keep(chooseUnresolvedDraft(choices, key, on));
   };
   return { choices, syncChoices, checkLink, checkPoint };
 }
@@ -146,7 +155,15 @@ export function AddUnresolvedDialog({ dealId }: { dealId: string }) {
     if (busy || !ready || (!kept.length && !links.length)) return;
     setBusy(true);
     setError('');
-    const result = await submitWindowUnresolved(store, dealId, selected).finally(() => setBusy(false));
+    const outcome = await windowCatalog(store).dispatch({
+      name: 'SubmitUnresolvedReview', input: { dealId, points: kept, links },
+    }).finally(() => setBusy(false));
+    if (!outcome.ok) {
+      setError(outcome.error.message);
+      return;
+    }
+    if (outcome.value.kind !== 'unresolvedApplied') return;
+    const { result } = outcome.value;
     if (result.kind === 'added') {
       store.ui({ dialog: null });
     } else if (result.kind === 'changed') {

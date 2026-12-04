@@ -7,6 +7,7 @@ import type { ImportRow } from '../domain/importExport';
 import type { WindowConversationRequest } from './windowConversationIntents';
 import type { ComposerSubmission } from './windowComposerSend';
 import type { ConversationFiles } from './windowConversationAttachments';
+import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
 import type { WindowDiligenceRequest } from './windowDiligenceIntents';
 import type { Store } from './store';
 
@@ -17,6 +18,7 @@ type WindowRequest =
   | { name: 'DismissNotice'; input: { noticeId: number } }
   | WindowConversationRequest
   | WindowDiligenceRequest
+  | WindowUnresolvedRequest
   | { name: 'SubmitConversation'; input: ComposerSubmission }
   | { name: 'AttachConversationFiles'; input: ConversationFiles }
   | { name: 'CheckAnswer'; input: { dealId: string; question: string; answer: string } }

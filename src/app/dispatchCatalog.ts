@@ -21,6 +21,7 @@ import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
+import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -30,6 +31,7 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | ComposerSent
+  | WindowUnresolvedOutcome
   | QaImportReopened
   | ConfirmationPreview;
 
