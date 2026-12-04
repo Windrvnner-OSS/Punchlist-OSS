@@ -128,6 +128,20 @@ describe('blacklines', () => {
     expect(cleanDrafts(docs).get('b3')).toBeNull();
     expect(cleanDrafts(docs, [chosen('l2')]).get('b3')).toBeNull();
   });
+  it('still matches a blackline by the drafts base name after its versioned drafts are linked', () => {
+    const dealId = 'd_00000000000000000000000000';
+    const at = '2026-01-01T00:00:00.000Z';
+    const linked = (docId: string, current: boolean): LinkRead => ({
+      inConflict: false,
+      link: { id: familyLinkId(dealId, docId), rev: 1, createdAt: at, updatedAt: at, dealId, docId,
+        mode: 'linked', family: 'l1', current },
+    });
+    const docs = [doc('b', 'Legal/Lease redline.pdf'), doc('l1', 'Legal/Lease v1.pdf'), doc('l2', 'Legal/Lease v2.pdf')];
+    expect(cleanDrafts(docs, [linked('l1', false), linked('l2', true)]).get('b')).toBe('l2');
+    const candidates: BlacklineCandidates = new Map();
+    expect(cleanDrafts(docs, [linked('l1', false), linked('l2', false)], candidates).get('b')).toBe(false);
+    expect(candidates.get('b')?.[0].drafts.map(({ docId }) => docId).sort()).toEqual(['l1', 'l2']);
+  });
   it('stands alone when its name finds no clean draft', () => {
     const m = cleanDrafts([
       doc('a1', 'Legal/Side letter blackline.pdf'), doc('x', 'Legal/Lease.pdf'),

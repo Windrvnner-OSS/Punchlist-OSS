@@ -6,7 +6,7 @@
  * Its clean draft is an exact match or a person’s choice in a matching family.
  * If more than one file would do, the clean draft is unclear. With no match, the blackline stands alone.
  */
-import { families, familyDraft, versionOf, type Family } from './families';
+import { automaticFamilies, families, familyDraft, versionOf, type Family } from './families';
 import type { LinkRead } from './familyLinks';
 import { roomPath } from './roomPath';
 import { indexWords } from './words';
@@ -66,10 +66,17 @@ function byName(docs: BlacklineDoc[]): Map<string, BlacklineDoc[]> {
   return names;
 }
 
-function byFamilyName(groups: Family[]): Map<string, Set<Family>> {
+/**
+ * A family answers to its own name, its drafts' names, and the name each draft's automatic family had, so that linking
+ * versioned drafts keeps the base name a blackline is matched by (#1802).
+ */
+function byFamilyName(groups: Family[], automaticName: Map<string, string>): Map<string, Set<Family>> {
   const names = new Map<string, Set<Family>>();
   for (const family of groups) {
-    const paths = [family.name, ...family.drafts.map(({ name }) => name)];
+    const paths = [family.name, ...family.drafts.flatMap(({ name, docId }) => {
+      const automatic = automaticName.get(docId);
+      return automatic ? [name, automatic] : [name];
+    })];
     for (const path of paths) {
       const key = base(path);
       const same = names.get(key) ?? new Set();
@@ -134,7 +141,10 @@ export function cleanDrafts(
   if (!lines.length) return pairs;
   const clean = docs.filter((doc) => !isBlackline(doc));
   const names = byName(clean);
-  const groups = byFamilyName(families(clean.map((doc) => ({ docId: doc.docId, path: roomPath(doc) })), links));
+  const drafts = clean.map((doc) => ({ docId: doc.docId, path: roomPath(doc) }));
+  const automaticName = new Map(automaticFamilies(drafts).flatMap((family) =>
+    family.drafts.map(({ docId }) => [docId, family.name] as const)));
+  const groups = byFamilyName(families(drafts, links), automaticName);
   const dirs = new Map<BlacklineDoc, string>();
   const dir = (doc: BlacklineDoc) => {
     if (!dirs.has(doc)) dirs.set(doc, roomPath(doc).split('/').slice(0, -1).join('/'));
