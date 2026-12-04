@@ -245,9 +245,13 @@ describe('conversations', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the operating assumption in the base case, and whether the technical advisor and the information memorandum agree.' });
     const q = Object.values(store.get().questions)[0]; const scope: Scope = { kind: 'deal', dealId };
     await ask(store, scope, 'Which of these would hold up financial close?'); const answer = store.get().threads[convKey(scope)][1];
+    const dispatch = vi.spyOn(windowCatalog(store), 'dispatch');
     const p = askVerdict(store, dealId, q.id, answer); const key = `${answer.id}|${q.id}`;
     expect(store.get().ui.verdicts[key]).toBe('asking'); await p;
     expect(store.get().ui.verdicts[key]).toEqual({ verdict: 'partly', why: 'It gives the figure, not its source.' });
+    expect(dispatch).toHaveBeenCalledExactlyOnceWith({
+      name: 'CheckAnswer', input: { dealId, question: q.text, answer: answerText(answer) },
+    });
     expect(asked).toEqual({ dealId, question: q.text, answer: answerText(answer) });
     expect(store.get().questions[q.id]).toMatchObject({ response: '', status: 'open' });
     const failing = make({ ai: { addresses: async () => fail({ kind: 'failed' as const, message: 'no' }) } }); const d2 = await deal(failing.store, 'Margie');
@@ -370,7 +374,7 @@ describe('attachments', () => {
     const toast = store.get().ui.toasts.find((t) => /Couldn’t attach/.test(t.text))!;
     expect(toast.text).toMatch(/Project Datum/);
     store.ui({ route: { name: 'home' } });                // the person navigates away
-    toast.action!.run!(); await sleep(20);
+    await windowCatalog(store).dispatch({ name: 'RunNotice', input: { intentId: toast.action?.intentId } });
     expect(calls).toEqual([a, a]);
     expect(store.get().ui.attachments[0].dealId).toBe(a);
   });

@@ -1,9 +1,11 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { attachFiles, followCopies } from '../../src/app/attachments';
+import { followCopies } from '../../src/app/attachments';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import { convKey, type Scope } from '../../src/app/conversations';
+import { noticeActions } from '../../src/app/undoNotice';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { fail } from '../../src/domain/result';
 import { okd, syncAll, twoPcs } from './pcs';
 
@@ -35,8 +37,8 @@ it.each(cases)('retries a $kind attachment that fails $timing recovery in its co
       }
       return originalAttach(destination, file);
     };
-    const findingId = scope.kind === 'finding' ? scope.findingId : undefined;
-    await attachFiles(B.store, { dealId, conv: convKey(scope), findingId }, [selected]);
+    const catalog = windowCatalog(B.store);
+    const uploading = catalog.dispatch({ name: 'AttachConversationFiles', input: { scope, files: [selected] } });
     const retry = () => B.store.get().ui.toasts.find((toast) =>
       toast.text.includes(name) && toast.action?.label === 'Retry');
     if (timing === 'before') await expect.poll(retry).toBeDefined();
@@ -58,9 +60,8 @@ it.each(cases)('retries a $kind attachment that fails $timing recovery in its co
     B.store.ui({ route: { name: 'home' } });
     releaseFailure();
     await expect.poll(retry).toBeDefined();
-    const notice = retry()!;
-    notice.action!.run!();
-    B.store.dismissToast(notice.id);
+    await uploading;
+    await noticeActions(B.store, catalog).run(retry()!);
     await expect.poll(() => B.store.get().ui.attachments[0]?.state).toBe('done');
     const expectedFile = { name, words: await selected.text() };
     expect(calls).toEqual([{ destination: dealId, ...expectedFile }, { destination: copyId, ...expectedFile }]);

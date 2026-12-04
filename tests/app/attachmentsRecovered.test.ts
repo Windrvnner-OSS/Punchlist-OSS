@@ -13,6 +13,10 @@ import { dealQuestions } from '../../src/app/state';
 import { MemoryLocal } from '../../src/adapters/local';
 import type { AiService, DocumentService } from '../../src/ports';
 import { fail, ok } from '../../src/domain/result';
+import { make, deal } from './conversationsKit';
+import { gate } from '../fixtures/gate';
+import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 
 const ROWS = Array.from({ length: 2000 }, (_, i) => ({
   n: i + 1, text: `Please provide the lender consent for facility ${i + 1}.`, askedBy: 'Lender A', received: '',
@@ -312,4 +316,53 @@ describe('a carry that finds nothing synced yet (#744)', () => {
       await B.repo.close();
     }
   });
+});
+
+it('admits only scoped attachments, respects the existing limit, and keeps the retry intent', async () => {
+  const attach = vi.fn<DocumentService['attach']>()
+    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'First refusal' }))
+    .mockImplementation(async (_dealId, { name }) => ok({ doc: name, docId: name }));
+  const { store } = make({ docs: { attach } });
+  const dealId = await deal(store);
+  const scope = { kind: 'deal', dealId } as const;
+  const session = createCatalogSession(store, { kind: 'desktop', window: true });
+  const files = pdfs('Facility', MAX_ATTACHED + 1);
+  expect(await session.dispatch({
+    name: 'AttachConversationFiles', input: { scope, files, dealId: 'another-deal' },
+  })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  expect(await session.dispatch({
+    name: 'AttachConversationFiles', input: { scope: { kind: 'deal', dealId: 'constructor' }, files },
+  })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(attach).not.toHaveBeenCalled();
+  const request = { name: 'AttachConversationFiles', input: { scope, files } } as const;
+  expect(await session.dispatch(request)).toMatchObject({ ok: true });
+  expect(attach.mock.calls.map(([target, file]) => [target, file.name]))
+    .toEqual(files.slice(0, MAX_ATTACHED).map(({ name }) => [dealId, name]));
+  expect(store.get().ui.toasts.some(({ text }) => text.startsWith('1 not attached'))).toBe(true);
+  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
+  expect(notice?.action?.intentId).toBeDefined();
+  const retry = () => session.dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
+  attach.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Second refusal' }));
+  expect(await retry()).toMatchObject({ ok: false });
+  expect(await retry()).toMatchObject({ ok: true });
+  expect(store.get().ui.attachments.map(({ name }) => name).sort())
+    .toEqual(files.slice(0, MAX_ATTACHED).map(({ name }) => name).sort());
+});
+
+it.each(['sign-out', 'replacement'] as const)('does not publish a late upload after %s', async (change) => {
+  const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
+  const attach = vi.fn<DocumentService['attach']>().mockReturnValue(finish.promise);
+  const { store } = make({ docs: { attach } });
+  const dealId = await deal(store);
+  const scope = { kind: 'deal', dealId } as const;
+  const adding = windowCatalog(store).dispatch({
+    name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) },
+  });
+  await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
+  if (change === 'replacement') retireWindowCatalog(store);
+  else vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
+  finish.resolve(ok({ doc: 'Facility 1.pdf', docId: 'facility' }));
+  await adding;
+  expect(store.get().ui.attachments).toEqual([]);
+  expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Retry')).toBe(false);
 });
