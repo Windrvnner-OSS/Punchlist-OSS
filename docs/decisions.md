@@ -51,7 +51,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
-  Deal lookup ignores how many spaces lie between words. Deals may share a name; they are told
+  Deal lookup ignores how many spaces lie between words. Deals share a name under the app's name rule (#262):
+  capitals and accents are ignored, and inner spaces count. The same rule compares counterparties. Twins are told
   apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the confirmations and notices
   that name a deal, as "Project Kestrel (Wingtip)" (#27).
 - Deleting a deal asks for its name typed exactly: every character, capitals, accents and spaces.

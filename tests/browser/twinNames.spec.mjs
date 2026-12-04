@@ -25,7 +25,8 @@ async function open(width = 1280, height = 736, scheme = 'dark') {
   const ids = await page.evaluate(async ([long, longParty, spacedName]) => {
     const make = [
       ['Kestrel', 'Adatum Renewable'], ['Kestrel', 'Wingtip'], [long, longParty], [long, 'Oak'], ['Coho', ''],
-      [spacedName, ''],
+      [spacedName, ''], ['Lucérne Capital', 'Wíngtip'], ['LUCERNE CAPITAL', 'WINGTIP'],
+      ['Lucerne  Capital', 'Oak Capital'],
     ];
     for (const [name, counterparty] of make) {
       await store.dispatch(store.commandNamed('CreateDeal'), { name, folders: [], counterparty }, { quiet: true });
@@ -164,8 +165,19 @@ async function checkExactName(page, dealId) {
   say('Delete Deal enables Delete for Good after the exact name', await page.locator('#dd-go').isEnabled());
 }
 
+async function checkSidebarTwins(page, ids) {
+  const rows = [ids['Wíngtip'], ids.WINGTIP, ids['Oak Capital']].map((id) =>
+    page.locator(`.rail .drow:has(a[href$="${id}"])`));
+  await Promise.all(rows.map((row) => row.waitFor()));
+  const shown = await Promise.all(rows.map((row) => row.locator('.dtw').allTextContents()));
+  say('Sidebar twins include the day for equivalent counterparties on the same day and keep inner spaces significant',
+    shown[0].length === 1 && /\d{4}/.test(shown[0][0])
+    && /\d{4}/.test(shown[1][0] ?? '') && shown[2].length === 0, JSON.stringify(shown));
+}
+
 async function checkWording() {
   const { ctx, page, ids } = await open();
+  await checkSidebarTwins(page, ids);
   const removed = await removeFromMine(page, ids.Wingtip, 'twin');
   say('#27 Remove from My Deals names the twin, and its Undo brings it back',
     removed.asked === 'Remove Project Kestrel (Wingtip) from your deals?'
