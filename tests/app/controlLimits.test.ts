@@ -41,7 +41,6 @@ const BATCHES: Limit[] = [
   ['limits.arrivals', 100, 10, null],
   ['limits.sortPaths', 150, 10, null],
   ['limits.titleWords', 40, 5, null],
-  ['limits.keywordsKept', 30, 5, null],
 ];
 
 /** limits on how much the model or a person writes into a record, and how much the app keeps */

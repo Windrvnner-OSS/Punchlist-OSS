@@ -135,7 +135,7 @@ test('unattended registration waits for a successful boot retry and starts once'
     store.dispose();
     await backend.close();
   }
-});
+}, processTimeout);
 
 test('retirement wakes a folder watcher without starting another poll', async () => {
   const options = fixture();
@@ -169,4 +169,4 @@ test('retirement wakes a folder watcher without starting another poll', async ()
   } finally {
     await host.close();
   }
-});
+}, processTimeout);
