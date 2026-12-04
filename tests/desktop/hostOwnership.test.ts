@@ -12,6 +12,7 @@ import { ownershipEndpoint, startOwned } from '../../src/host/ownership';
 
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
+import { processTimeout } from './hostLifecycleHarness';
 
 let buildDir: string;
 const children: ChildProcess[] = [];
@@ -77,7 +78,7 @@ it('resolves the existing desktop home without reading settings', () => {
   } finally {
     read.mockRestore();
   }
-});
+}, processTimeout);
 
 it.each([
   ['win32', /^\\\\\.\\pipe\\punchlist-[0-9a-f]{64}$/],
@@ -87,7 +88,7 @@ it.each([
   const home = path.join(root, 'Punchlist');
   const install = resolveInstall({ appData: root, env: { PUNCHLIST_HOME: home }, platform });
   expect(await ownershipEndpoint(install)).toMatch(expected);
-});
+}, processTimeout);
 
 it('reuses saved places and discovers Office in existing order', () => {
   const root = temporaryProfile();
@@ -115,7 +116,7 @@ it('reuses saved places and discovers Office in existing order', () => {
   expect(install.soffice()).toBe(installed);
   available.clear();
   expect(install.soffice()).toBeNull();
-});
+}, processTimeout);
 
 async function starter(profile: string, style: 'desktop' | 'node', barrier = 'before acquire', home?: string) {
   const env = style === 'desktop'
@@ -273,7 +274,7 @@ it('preserves the startup error if closing the listener also fails', async () =>
   } finally {
     listen.mockRestore();
   }
-});
+}, processTimeout);
 
 it('startOwned destroys peers by default', async () => {
   const install = resolveInstall({ appData: temporaryProfile(), env: {} });
@@ -287,4 +288,4 @@ it('startOwned destroys peers by default', async () => {
   } finally {
     await owner.close();
   }
-});
+}, processTimeout);

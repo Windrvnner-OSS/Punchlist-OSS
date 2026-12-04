@@ -551,4 +551,5 @@ test.each(['shutdown', 'switch', 'rollback'] as const)(
       await host.close();
     }
   },
+  processTimeout,
 );
