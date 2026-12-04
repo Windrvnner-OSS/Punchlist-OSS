@@ -12,6 +12,19 @@ export async function watchGlyphs(page, selector) {
       performance.mark(`view:dom:${text}`);
     };
     new MutationObserver(observe).observe(document.body, { subtree: true, childList: true, characterData: true });
+    // Diagnostic: renderer main-thread stalls, as marks in the same trace clock.
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        performance.mark(`view:long:${Math.round(entry.duration)}:${Math.random().toString(36).slice(2, 6)}`, { startTime: entry.startTime });
+      }
+    }).observe({ entryTypes: ['longtask'] });
+    let lastFrame = performance.now();
+    const tick = (now) => {
+      if (now - lastFrame > 60) performance.mark(`view:gap:${Math.round(now - lastFrame)}:${Math.random().toString(36).slice(2, 6)}`);
+      lastFrame = now;
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
   }, selector);
 }
 
@@ -109,11 +122,10 @@ export async function identifyGlyphs(page, screenshots, { clip, references, trac
     const frames = [];
     for (const { at, data } of screenshots) {
       const pixels = await decode(data, false);
-      const best = templates.reduce((best, template) => {
-        const score = distance(pixels, template.pixels);
-        return score < best.score ? { value: template.value, score } : best;
-      }, { value: null, score: Infinity });
-      frames.push({ at, value: best.value, score: Math.round(best.score) });
+      const ranked = templates.map((template) => ({ value: template.value, score: distance(pixels, template.pixels) }))
+        .sort((a, b) => a.score - b.score);
+      const best = ranked[0];
+      frames.push({ at, value: best.value, score: Math.round(best.score), second: ranked[1]?.value, secondScore: Math.round(ranked[1]?.score ?? 0) });
     }
     return frames;
   }, { screenshots, clip, references, traced });

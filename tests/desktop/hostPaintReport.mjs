@@ -22,7 +22,8 @@ export function summarize({ mode, focused, cold, paced, burst, frames, marks, in
     const next = marks[`view:publish:${paced[index + 1] ?? burst[0]}`];
     const displayed = frames.find((frame) => frame.value === value && frame.at >= dom && frame.at < next);
     const near = frames.filter(({ at }) => at >= dom - 100 && at < next + 600);
-    const evidence = JSON.stringify({ publish, received, dom, next, total: frames.length, near });
+    const stalls = Object.entries(marks).filter(([name, at]) => /^view:(long|gap):/.test(name) && at >= dom - 300 && at < next + 600);
+    const evidence = JSON.stringify({ publish, received, dom, next, total: frames.length, near, stalls });
     assert.ok(Number.isFinite(publish) && publish <= received && received <= dom && displayed,
       `Missing evidence for ${mode}/${focused}/${value}: ${evidence}`);
 

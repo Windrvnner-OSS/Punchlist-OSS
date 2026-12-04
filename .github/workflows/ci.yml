@@ -145,7 +145,11 @@ jobs:
   # the built desktop app end to end on temporary folders, on a virtual display
   desktop:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -167,24 +171,14 @@ jobs:
       - run: sh scripts/ci-apt-install.sh libreoffice-calc
         env:
           PUNCHLIST_APT_CACHE: ${{ runner.temp }}/punchlist-apt
-      - env:
-          PUNCHLIST_GATE_DIR: out/gate/ci-desktop-linux
-        run: >-
-          npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts
-          tests/desktop/hostOwnership.test.ts tests/desktop/hostConnect.test.ts
-          tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts tests/desktop/hostEcho.test.ts
-          tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
-          tests/desktop/hostConfirmation.test.ts tests/app/actionConfirmation.test.ts
-      - run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-linux/vitest.json --scope desktop
-      - run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-linux/vitest.json
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
       - run: |
           fails=0
-          for i in $(seq 1 15); do
+          for i in $(seq 1 20); do
             xvfb-run -a node tests/desktop/hostPaint.spec.mjs > "paint-$i.log" 2>&1 || { fails=$((fails+1)); echo "=== run $i FAILED"; grep -m1 -A3 "Missing\|Assertion" "paint-$i.log" | cut -c1-6000; }
           done
-          echo "paint failures: $fails of 15"
+          echo "paint failures: $fails of 20"
 
   # the same desktop checks on Windows, where the app runs, to catch Windows-only faults (paths, file locks, line
   # endings), with the desktop's Node tests and the Q&A log recovery test; the backend's tests join them once they

@@ -147,6 +147,7 @@ async function measure(stage, mode, focused) {
     }
     const { marks, screenshots, intervals } = trace;
     const frames = await identifyGlyphs(page, screenshots, references);
+    if (process.env.PAINT_DUMP) fs.writeFileSync(`${process.env.PAINT_DUMP}-${mode}-${focused}.json`, JSON.stringify({ frames, marks, paced, burst }));
     const payloads = await page.evaluate(() => window.paint.payloads());
     const result = summarize({ mode, focused, cold, paced, burst, frames, marks, intervals, payloads });
     if (field) await conflicts(page, field, second);
