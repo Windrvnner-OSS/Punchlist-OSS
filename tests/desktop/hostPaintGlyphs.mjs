@@ -113,7 +113,7 @@ export async function identifyGlyphs(page, screenshots, { clip, references, trac
         const score = distance(pixels, template.pixels);
         return score < best.score ? { value: template.value, score } : best;
       }, { value: null, score: Infinity });
-      if (best.value !== null) frames.push({ at, value: best.value });
+      frames.push({ at, value: best.value, score: Math.round(best.score) });
     }
     return frames;
   }, { screenshots, clip, references, traced });

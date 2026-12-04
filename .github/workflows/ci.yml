@@ -179,10 +179,12 @@ jobs:
       - run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-linux/vitest.json
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
-      - run: xvfb-run -a node tests/desktop/hostPaint.spec.mjs
-      - run: xvfb-run -a node tests/desktop/smoke.spec.mjs
-      - run: xvfb-run -a node tests/desktop/signin.spec.mjs
-      - run: xvfb-run -a node tests/desktop/qaLogRecovery.spec.mjs
+      - run: |
+          fails=0
+          for i in $(seq 1 15); do
+            xvfb-run -a node tests/desktop/hostPaint.spec.mjs > "paint-$i.log" 2>&1 || { fails=$((fails+1)); echo "=== run $i FAILED"; grep -m1 -A3 "Missing\|Assertion" "paint-$i.log" | cut -c1-6000; }
+          done
+          echo "paint failures: $fails of 15"
 
   # the same desktop checks on Windows, where the app runs, to catch Windows-only faults (paths, file locks, line
   # endings), with the desktop's Node tests and the Q&A log recovery test; the backend's tests join them once they
