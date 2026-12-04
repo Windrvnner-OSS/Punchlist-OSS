@@ -54,6 +54,28 @@ it('validates cell citations independently of the rectangle', () => {
   }
 });
 
+it.each([
+  { row: 2, style: 1 },
+  { row: 3, style: 3 },
+])('resolves default style $style for missing cells on row $row', ({ row, style }) => {
+  const styled: WorkbookSheet = {
+    ...workbook,
+    layout: {
+      ...workbook.layout,
+      styles: [{}, {}, {}, {}],
+      rowStyles: [{ first: 2, last: 2, style: 1 }],
+      columnStyles: [{ first: 3, last: 3, style: 3 }],
+      merges: [{ rows: { first: row, last: row }, columns: { first: 3, last: 4 } }],
+    },
+  };
+  const result = resultValue(selectSheetRectangle(styled, {
+    loc: `C${row}`, columns: { first: 4, last: 4 },
+  }));
+  const blank = { row, column: 3, style, text: '', type: 'blank' };
+  expect(result.cited).toEqual(blank);
+  expect(result.mergeAnchors).toEqual([blank]);
+});
+
 it('preserves CSV display text', () => {
   const workbook = readCsvSheet(new TextEncoder().encode('\uFEFF0012," two\r\nlines "\r\n'));
   expect(workbook.layout).not.toHaveProperty('defaultRowHeight');

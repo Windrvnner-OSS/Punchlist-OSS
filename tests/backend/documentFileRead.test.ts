@@ -6,7 +6,7 @@ import { control } from '../../src/control';
 import { libreOfficeConverter, pdfLook, type Converter } from '../../src/backend/convert';
 import { hashBytes } from '../../src/backend/documents';
 import { resultValue } from '../../src/domain/result';
-import { idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
+import { folder, idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { hasImpress, hasOffice, soffice } from './officePrerequisites';
 
 function source(root: string, name: string, bytes: Uint8Array) {
@@ -37,6 +37,29 @@ it('returns the original PDF and validates the cited page', async () => {
     .toMatchObject({ error: { kind: 'notFound' } });
   expect(await docs.readDocumentFile('d1', { doc: sheet.name, docId: sheet.docId }))
     .toMatchObject({ error: { kind: 'invalid' } });
+});
+
+it('refuses an indexed PDF replaced with different bytes of the same size and mtime', async () => {
+  const root = tmp();
+  const bytes = pdf('Original');
+  const original = source(root, 'Original.pdf', bytes);
+  const file = path.join(original.folder, original.name);
+  const time = new Date('2026-12-04T00:00:00.000Z');
+  fs.utimesSync(file, time, time);
+  const { docs } = pc(root, 'office');
+  resultValue(await docs.index('d1', [folder(original.folder)]));
+  await docs.settled('d1');
+  const ref = { doc: original.name, docId: original.docId };
+  expect(resultValue(await docs.readDocumentFile('d1', ref)).path).toBe(file);
+
+  const replacement = pdf('Replaced');
+  expect(replacement.length).toBe(bytes.length);
+  expect(hashBytes(replacement)).not.toBe(original.hash);
+  fs.writeFileSync(file, replacement);
+  fs.utimesSync(file, time, time);
+  expect(await docs.readDocumentFile('d1', ref)).toEqual({
+    ok: false, error: { kind: 'conflict', message: 'Original.pdf changed since it was indexed.' },
+  });
 });
 
 it('locates a moved original without updating shared document records', async () => {

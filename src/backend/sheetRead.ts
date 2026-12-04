@@ -6,7 +6,6 @@ import { cellPlace, parseCsv } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import type { SheetCell, SheetPreviewOptions, SheetRange, SheetReadResult, SheetRectangle } from '../ports/sheetRead';
 import { shortExt, type Converter } from './convert';
-import type { DocRecord } from './documents';
 import { sameSheetName, sheetNames } from './xlsxParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet, type WorkbookSheet } from './xlsxPreview';
 import { readZip } from './zipParts';
@@ -66,10 +65,18 @@ function validRange(range: SheetRange, extent: number): boolean {
     && range.first >= 1 && range.first <= range.last && range.last <= extent;
 }
 
+function defaultStyleAt(layout: WorkbookSheet['layout'], row: number, column: number): number {
+  return layout.rowStyles.find((track) => contains(track, row))?.style
+    ?? layout.columnStyles.find((track) => contains(track, column))?.style
+    ?? 0;
+}
+
 function cellAt(layout: WorkbookSheet['layout'], row: number, column: number, found?: SheetCell): SheetCell {
   const hidden = layout.hiddenRows.some((range) => contains(range, row))
     || layout.hiddenColumns.some((range) => contains(range, column));
-  const cell: SheetCell = found ?? { row, column, type: 'blank', text: '', style: 0 };
+  const cell: SheetCell = found ?? {
+    row, column, type: 'blank', text: '', style: defaultStyleAt(layout, row, column),
+  };
   return hidden ? { ...cell, hidden: true } : cell;
 }
 
@@ -174,16 +181,4 @@ async function openWorkbook(
   } finally {
     await fs.rm(directory, { recursive: true, force: true });
   }
-}
-
-export async function readLocatedSheet(
-  file: string, record: DocRecord, options: SheetPreviewOptions, hashBytes: (bytes: Uint8Array) => string,
-  converter?: Converter,
-): Promise<Result<SheetReadResult>> {
-  const bytes = await fs.readFile(file);
-  if (hashBytes(bytes) !== record.hash) {
-    return fail({ kind: 'conflict', message: `${record.name} changed since it was indexed.` });
-  }
-  const data = await openSheet(bytes, record.name, options, converter);
-  return data.ok ? selectSheetRectangle(data.value, options) : data;
 }

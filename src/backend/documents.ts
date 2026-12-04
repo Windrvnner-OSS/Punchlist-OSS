@@ -33,7 +33,7 @@ import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
-import { readLocatedSheet } from './sheetRead';
+import { openSheet, selectSheetRectangle } from './sheetRead';
 import { documentFileView, retainDocumentPdf } from './documentFile';
 import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
@@ -230,6 +230,15 @@ const shutIn = (dir: string, failed: { dir: string; code: string }[]) => {
 /** One short fingerprint of a folder's listing: every file's place, size and date. The same fingerprint means the same files, unchanged. */
 export const listingPrint = (files: { rel: string; size: number; mtimeMs: number }[]) => createHash('sha256').update(files.map((f) => `${f.rel}\u0000${f.size}\u0000${f.mtimeMs}`).join('\n')).digest('hex').slice(0, 32);
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+async function readIndexedBytes(file: string, record: DocRecord): Promise<Result<Buffer>> {
+  const bytes = await fs.promises.readFile(file);
+  if (hashBytes(bytes) !== record.hash) {
+    return fail({ kind: 'conflict', message: `${record.name} changed since it was indexed.` });
+  }
+  return ok(bytes);
+}
+
 export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
@@ -1317,7 +1326,10 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (!record || !file) {
         return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
       }
-      return readLocatedSheet(file, record, options, hashBytes, o.convert);
+      const bytes = await readIndexedBytes(file, record);
+      if (!bytes.ok) return bytes;
+      const data = await openSheet(bytes.value, record.name, options, o.convert);
+      return data.ok ? selectSheetRectangle(data.value, options) : data;
     }),
     readDocumentFile: safe(async (dealId, ref, page = 1) => {
       const record = records(dealId).get(ref.docId);
@@ -1329,6 +1341,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (!Number.isInteger(page) || page < 1) {
         return fail({ kind: 'invalid', message: 'The PDF page must be a positive integer' });
       }
+      const bytes = await readIndexedBytes(file, record);
+      if (!bytes.ok) return bytes;
       const differs = record.via !== undefined && !!o.convert && o.convert.id !== record.via;
       const shown = await pdfFor(ref.doc, differs, () => pdfOf(dealId, record, file, true));
       return shown.ok ? documentFileView(shown.value, page) : shown;

@@ -31,8 +31,9 @@ The result includes sheet names, selected sheet, row and column counts, requeste
 optional file defaults, sparse non-default sizes, merges, hidden tracks and sheet-wide sparse row and column
 default styles. Counts cover the used and formatted extent. Preserve leading blanks, styled blanks and
 absolute coordinates. Each row or column default is an inclusive `{first, last, style}` track indexing
-the returned style table, including tracks with no stored cells. For omitted coordinates, use the row
-default, then the column default, then style 0. Stored cells already carry their resolved style.
+the returned style table, including tracks with no stored cells. Returned cells already carry their
+resolved style. For a synthesized citation cell or merge anchor, the style comes from the row default,
+then the column default, then style 0.
 
 Include an intersecting merge's anchor separately if it lies outside the rectangle. Each supplied range
 uses one-based inclusive positive integers. Return a typed `invalid` refusal for reversed ranges or bounds
