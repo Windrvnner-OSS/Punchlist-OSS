@@ -46,7 +46,8 @@ import { DIRECT } from './officeText';
 import { readDirect } from './directRead';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
-import { draftClues } from './familyClues';
+import { familyDraftRefs, familyListing } from './familyClues';
+import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
 import { roomCache, roomPath, shownFolder, shownPath, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
@@ -71,7 +72,7 @@ import { fileProperties, supportsFileProperties, type FileProperties } from './f
  * document is gone once no PC sees it anywhere; it is back as soon as any PC sees it again.
  */
 /** One place a document's file sits: the folder as the deal lists it, the path inside it, and the file's name there. */
-type FileTimes = { created?: number; modified?: number };
+export type FileTimes = { created?: number; modified?: number };
 export interface DocPlace {
   folder: string;
   rel: string;
@@ -103,7 +104,7 @@ export interface Review {
   keywords: string[];
   stated?: { version?: Stated; date?: Stated };
 }
-interface DocLine extends Partial<Pick<DocRecord,
+export interface DocLine extends Partial<Pick<DocRecord,
   'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked'
   | 'words' | 'summary' | 'keywords' | 'stated'
 >>, FileTimes {
@@ -126,15 +127,6 @@ interface DocLine extends Partial<Pick<DocRecord,
   opened?: string[];
   /** an absent place seen only by idle PCs is cleared when another read a day later still finds it absent */
   missed?: { folder: string; rel: string };
-}
-
-/** #1799: The first description keeps both the summary and the words read from the document with it. */
-function takeDescription(record: DocRecord, line: DocLine): void {
-  if (line.summary === undefined || record.summary !== undefined) return;
-  record.summary = line.summary;
-  record.keywords = line.keywords ?? [];
-  if (line.stated) record.stated = line.stated;
-  delete record.undescribed;
 }
 
 /** How a candidate folder on this PC compares with a folder the deal already has: of `checked` recorded documents, `matched` are there. */
@@ -211,12 +203,6 @@ export interface Listed {
   unreadable?: string;
 }
 
-function timesOf(file: Pick<Listed, 'birthtimeMs' | 'mtimeMs'>): FileTimes {
-  return {
-    ...(file.birthtimeMs ? { created: file.birthtimeMs } : {}),
-    ...(file.mtimeMs ? { modified: file.mtimeMs } : {}),
-  };
-}
 /**
  * Every file under a folder, in a fixed order; housekeeping files (SKIP) are left out. Read without holding up
  * everything else this process does: the look at an indexed deal's folders runs on a timer, on a data room of thousands
@@ -535,20 +521,6 @@ export function nodeDocuments(o: DocumentsOptions) {
   const wordsChanged = (saved: string[] | undefined, now: string[] | undefined) =>
     now !== undefined && (saved === undefined || (now.length > 0 && !sameList(saved, now)));
   const seers = (sg: { places: Places } | undefined) => { const by = new Set<string>(); for (const p of sg?.places.values() ?? []) for (const pc of p.by) by.add(pc); return by; };
-  /** #1800: A place keeps each PC's times as that PC last described them. */
-  function takeTimes(place: DocPlace, line: DocLine): void {
-    if (place.folder === ATTACHED) return;
-    const { created, modified } = line;
-    if (!created && !modified && !place.times?.[line.pc]) return;
-    const times = { ...(created ? { created } : {}), ...(modified ? { modified } : {}) };
-    place.times = { ...place.times, [line.pc]: times };
-  }
-
-  function copyPlace(place: DocPlace): DocPlace {
-    const { folder, rel, name, times } = place;
-    return { folder, rel, name, ...(times ? { times } : {}) };
-  }
-
   function apply(docs: Map<string, DocRecord>, sight: Sight, l: DocLine) {
     const d = docs.get(l.docId) ?? ({ docId: l.docId, hash: '', name: '', folder: '', rel: '', size: 0 } as DocRecord);
     const sg = sight.get(l.docId) ?? { places: new Map(), left: false }; sight.set(l.docId, sg);
@@ -1591,37 +1563,15 @@ export function nodeDocuments(o: DocumentsOptions) {
     families: safe(async (dealId) => {
       const { families, problems, byId } = familyRecords(dealId);
       const closed = closedFamilyDrafts(dealId, families.flatMap(({ drafts }) => drafts.map(({ docId }) => docId)));
-      const room = roomOf(dealId);
-      const keptPlace = keptPlaceOf(dealId);
-      return ok({
-        families: families.map<DraftFamily>(({ name, linked, drafts }) => ({
-          name, mode: linked ? 'linked' : 'auto',
-          drafts: drafts.map((draft) => {
-            const record = byId.get(draft.docId)!;
-            return {
-              docId: draft.docId, path: shownPath(keptPlace(record) ?? record, room),
-              current: draft.current, gone: draft.gone,
-              clues: draftClues(draft, closed.has(draft.docId) ? undefined : record, room),
-            };
-          }),
-        })),
-        problems,
-      });
+      const view = { closed, room: roomOf(dealId), placeOf: keptPlaceOf(dealId) };
+      return ok({ families: familyListing(families, byId, view), problems });
     }),
     drafts: safe(async (dealId, docId) => {
       const { families, byId } = familyRecords(dealId);
       const family = families.find((entry) => entry.drafts.some((draft) => draft.docId === docId));
       if (!family) return ok([]);
       const closed = closedFamilyDrafts(dealId, family.drafts.map(({ docId }) => docId));
-      const room = roomOf(dealId);
-      return ok(family.drafts.map((draft) => {
-        const record = byId.get(draft.docId)!;
-        return {
-          doc: record.name, docId: draft.docId, date: draft.date, folder: shownFolder(record, room),
-          current: draft.current, gone: draft.gone,
-          clues: draftClues(draft, closed.has(draft.docId) ? undefined : record, room),
-        };
-      }));
+      return ok(familyDraftRefs(family, byId, { closed, room: roomOf(dealId) }));
     }),
     /**
      * Is the data room in these folders one a deal already has? Each of `dealIds` whose every data-room document

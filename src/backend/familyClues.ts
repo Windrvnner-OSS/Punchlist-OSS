@@ -1,4 +1,5 @@
-import type { DocRecord } from './documents';
+import type { DocPlace, DocRecord } from './documents';
+import type { DraftFamily, DraftRef } from '../ports';
 import type { Family, FamilyDraft } from './families';
 import { shownFolder, shownPath } from './roomPath';
 
@@ -70,4 +71,37 @@ export function familyBlock(
     }
   }
   return heading.join('\n');
+}
+
+/** The family listing the catalog returns: each draft with its path as the deal shows it, flags and clues (#1804). */
+export function familyListing(
+  families: readonly Family[], byId: ReadonlyMap<string, DocRecord>,
+  view: { closed: ReadonlyMap<string, string>; room: string; placeOf: (record: DocRecord) => DocPlace | undefined },
+): DraftFamily[] {
+  return families.map(({ name, linked, drafts }) => ({
+    name, mode: linked ? 'linked' : 'auto',
+    drafts: drafts.map((draft) => {
+      const record = byId.get(draft.docId)!;
+      return {
+        docId: draft.docId, path: shownPath(view.placeOf(record) ?? record, view.room),
+        current: draft.current, gone: draft.gone,
+        clues: draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room),
+      };
+    }),
+  }));
+}
+
+/** The drafts of one family as reading mode lists them (#1802). */
+export function familyDraftRefs(
+  family: Family, byId: ReadonlyMap<string, DocRecord>,
+  view: { closed: ReadonlyMap<string, string>; room: string },
+): DraftRef[] {
+  return family.drafts.map((draft) => {
+    const record = byId.get(draft.docId)!;
+    return {
+      doc: record.name, docId: draft.docId, date: draft.date, folder: shownFolder(record, view.room),
+      current: draft.current, gone: draft.gone,
+      clues: draftClues(draft, view.closed.has(draft.docId) ? undefined : record, view.room),
+    };
+  });
 }
