@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import type { Repository } from '../../src/ports';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -16,7 +15,8 @@ import { entryId as versionEntryId } from '../../src/app/commands/keptVersions';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout } from '../desktop/hostLifecycleHarness';
-import { deal, make } from './conversationsKit';
+import { deal } from './conversationsKit';
+import { usingWindow } from './windowRecordCatalogFixture';
 
 test.each([
   { name: 'CreateDeal', input: { name: 'Forge', folders: [], indexHere: true } },
@@ -201,17 +201,6 @@ async function preview(session: Session, request: Request) {
   const result = resultValue(await session.dispatch(request));
   if (result.kind !== 'confirmation') throw new Error(`Expected ${request.name} confirmation`);
   return result;
-}
-
-async function usingWindow(run: (world: ReturnType<typeof make>, session: Session) => Promise<void>) {
-  const world = make();
-  const session = createCatalogSession(world.store, { kind: 'desktop', window: true });
-  try {
-    await run(world, session);
-  } finally {
-    session.dispose();
-    await world.store.quiesce();
-  }
 }
 
 test('RemoveFolder leaves the original folder in Removed after approval', async () => {
@@ -556,59 +545,5 @@ test('a changed issues list asks for review again when the window approval is st
       ok: false, error: { message: 'This issues list changed. Review it again before removing it.' },
     });
     expect(store.get().findings[finding.id]).toEqual(finding);
-  });
-});
-
-test('rename retains the displayed name base on Enter and Keep Mine', async () => {
-  await usingWindow(async ({ store }) => {
-    const { initializeKeptText } = await import('../../src/app/keptText');
-    initializeKeptText(store.services.local);
-    const dealId = await deal(store);
-    const base = store.get().deals[dealId].name;
-    const input = { render: vi.fn(), close: vi.fn(), focus: vi.fn() };
-    const { DealRename } = await import('../../src/app/dealRename');
-    const rename = new DealRename(store, dealId, input);
-    const dispatch = vi.spyOn(windowCatalog(store), 'dispatch');
-    rename.open();
-    rename.typed('Mine');
-    await store.dispatch(EditDeal, { dealId, name: 'Peer' });
-    await rename.submit('enter');
-    expect(dispatch).toHaveBeenCalledWith({ name: 'EditDeal', input: { dealId, name: 'Mine' }, base });
-    expect(rename.changedElsewhere).toBe(true);
-    expect(rename.text).toBe('Mine');
-    expect(input.close).not.toHaveBeenCalled();
-    const fresh = store.get().deals[dealId].name;
-    await rename.submit('mine');
-    expect(dispatch).toHaveBeenCalledWith({
-      name: 'EditDeal', input: { dealId, name: 'Mine' }, base: fresh,
-    });
-    expect(input.close).toHaveBeenCalledTimes(1);
-  });
-});
-
-test('linked Ask logs exactly once through the record catalog', async () => {
-  await usingWindow(async ({ store }) => {
-    const { logLinkedQuestion } = await import('../../src/app/windowLinkedQuestion');
-    const dealId = await deal(store);
-    const other = await deal(store, 'Other');
-    resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Original', workstream: 'Legal' }));
-    const [findingId] = Object.keys(store.get().findings);
-    await store.dispatch(AddDealItems, {
-      dealId, items: [{ text: 'Read the signed agreement', from: [{ layer: 'broad', value: '' }] }],
-    });
-    const [itemId] = Object.keys(store.get().items);
-    const finding = { kind: 'finding', findingId, itemId: null } as const;
-    const checklist = { kind: 'checklist', itemId, findingId } as const;
-    const input = { dealId, text: 'What changed?', askOrigin: finding };
-    const outcomes = await Promise.all([logLinkedQuestion(store, input), logLinkedQuestion(store, input)]);
-    expect(outcomes.some((outcome) => outcome.ok)).toBe(true);
-    expect(await logLinkedQuestion(store, { ...input, dealId: other })).toMatchObject({ ok: false });
-    expect(await logLinkedQuestion(store, { ...input, askOrigin: { ...finding, itemId } }))
-      .toMatchObject({ ok: false });
-    resultValue(await logLinkedQuestion(store, { ...input, askOrigin: checklist }));
-    expect(Object.values(store.get().questions)).toMatchObject([
-      { dealId, linkedFinding: findingId, workstream: 'Legal' },
-      { dealId, linkedItem: { id: itemId }, linkedFinding: findingId, workstream: 'Legal' },
-    ]);
   });
 });
