@@ -211,6 +211,34 @@ it('reviews the captured file text after the file changes', async () => {
   ]);
 });
 
+it('returns unread cells when a Q&A file contains only skipped rows', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Notes.csv', 'Number,Question,Note\n1,,Retention detail\n');
+  const reviewed = value(await PreviewQaImport.run(store, { dealId, path: file, list: 'unread' }));
+  expect(reviewed).toMatchObject({
+    created: 0,
+    updated: 0,
+    items: ['Row 2 (no question) Number: 1; Note: Retention detail'],
+  });
+  expect(dealQuestions(store.get(), dealId)).toEqual([]);
+});
+
+it('carries skipped rows from a Q&A path through apply and omits an unchanged CLI operation', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Notes.csv', 'Number,Question,Note\n1,Confirm maturities,\n2,,Retention detail\n');
+  const skippedRows = [{ line: 3, cells: [{ heading: 'Number', value: '2' }, {
+    heading: 'Note', value: 'Retention detail',
+  }] }];
+  const input = ApplyQaImport.input.parse({ dealId, path: file });
+  const first = value(await ApplyQaImport.run(store, input));
+  expect(store.get().ops[first.opId!].input).toEqual({ dealId, skippedRows });
+  expect(value(await ApplyQaImport.run(store, input)).opId).toBeUndefined();
+});
+
 it('shows the rows, dates and values the file could not give in the approval of a dropped path', async () => {
   const made = importApp();
   const { store } = made;
@@ -235,6 +263,8 @@ it('shows the rows, dates and values the file could not give in the approval of 
     name: 'PreviewQaImport', input: { dealId, path: file, list: 'unread' },
   }));
   if (named.kind !== 'action') throw new Error('Expected the unread values');
-  expect(named.data).toMatchObject({ list: 'unread', items: ['Row 4 Received: 31/31/2026', 'Row 5 Priority: Urgent'] });
+  expect(named.data).toMatchObject({ list: 'unread', items: [
+    'Row 3 (no question) No.: 2; Submitted by: Counsel', 'Row 4 Received: 31/31/2026', 'Row 5 Priority: Urgent',
+  ] });
   peer.dispose();
 });

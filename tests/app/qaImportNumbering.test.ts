@@ -69,7 +69,7 @@ it('reads an older interrupted import that still carries mode in the journal', a
   const id = store.services.ids.next('op');
   const operation = Operation.parse({
     id, dealId, command: 'ImportQuestions', targets: [], state: 'interrupted', startedAt: store.services.clock.now(),
-    input: { dealId, mode: 'merge', rows },
+    input: { dealId, rows },
   });
   resultValue(await repo.transaction({ writes: [{ kind: 'op', id, data: operation, expectedRev: null }] }));
   resultValue(await store.retryOp(id));

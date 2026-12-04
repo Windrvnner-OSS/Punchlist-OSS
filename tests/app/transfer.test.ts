@@ -77,24 +77,39 @@ describe('export and import through the ports', () => {
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
     expect(back.ok).toBe(true); if (!back.ok) return;
     const p = prepareImport(back.value.rows, back.value.mapping);
-    expect(p.rows).toEqual([{ n: 1, text: 'What is the DSCR covenant?\nAnd the lock-up?', askedBy: 'Lender A', received: '2026-11-01', workstream: '', priority: 'High', response: '1.20x & 1.10x <lock-up>', respondedBy: '', responded: '', status: 'answered', line: 2 }]);
+    expect(p.rows).toEqual([{
+      n: 1, text: 'What is the DSCR covenant?\nAnd the lock-up?', askedBy: 'Lender A', received: '2026-11-01',
+      workstream: '', priority: 'High', response: '1.20x & 1.10x <lock-up>', respondedBy: '', responded: '',
+      status: 'answered', line: 2,
+      cells: { number: '1', priority: 'High', status: 'Answered', received: '2026-11-01' },
+    }]);
     const again = await store.dispatch(ImportQuestions, { dealId, rows: p.rows });
     expect(again.ok).toBe(true);
     expect(JSON.stringify(store.get().questions)).toBe(before);                 // a round trip is a no-op
   });
 
-  it('an AI draft taken as a response, with a line break added at its end, comes back from its own export unchanged, origin and sources kept', async () => {
+  it('an AI draft taken as a response, with a line break added at its end, '
+    + 'comes back from its own export unchanged, origin and sources kept', async () => {
     const { store, saved } = make(); await store.boot();
-    await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-    await store.dispatch(CreateQuestion, { dealId, text: '  What is the lock-up?' }); const [q1] = dealQuestions(store.get(), dealId);
+    await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
+    const dealId = Object.keys(store.get().deals)[0];
+    await store.loadDeal(dealId);
+    await store.dispatch(CreateQuestion, { dealId, text: '  What is the lock-up?' });
+    const [q1] = dealQuestions(store.get(), dealId);
     await store.dispatch(RequestDraft, { dealId, questionId: q1.id });
-    for (let i = 0; i < 100 && store.get().questions[q1.id].draft?.status !== 'found'; i++) await new Promise((r) => setTimeout(r, 10));
+    for (let i = 0; i < 100 && store.get().questions[q1.id].draft?.status !== 'found'; i++) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
     expect((await store.dispatch(AcceptDraft, { dealId, questionId: q1.id })).ok).toBe(true);
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: 'The lock-up is 1.10x.\n' });
-    const before = store.get().questions[q1.id]; expect(before.provenance).toMatchObject({ origin: 'ai', sources: [{ doc: 'Credit agreement.pdf' }, { doc: 'Model.xlsx' }] });
+    const before = store.get().questions[q1.id];
+    expect(before.provenance).toMatchObject({
+      origin: 'ai', sources: [{ doc: 'Credit agreement.pdf' }, { doc: 'Model.xlsx' }],
+    });
     await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: [before.askedBy] });
-    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
-    const p = prepareImport(back.value.rows, back.value.mapping);
+    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
+    if (!back.ok) throw new Error(back.error.message);
+    const p = prepareImport(back.value.rows, back.value.mapping, undefined, { headings: back.value.columns });
     expect(previewImport(store, dealId, p.rows)).toEqual(NOTHING_TO_CHANGE);
     expect((await store.dispatch(ImportQuestions, { dealId, rows: p.rows })).ok).toBe(true);
     expect(store.get().questions[q1.id]).toEqual(before);
@@ -205,7 +220,8 @@ describe('export and import through the ports', () => {
     expect(kept.provenance).toMatchObject({ origin: 'ai' });
   });
 
-  it('nothing longer than one Excel cell is ever saved, so the Q&A log exports whole and comes back unchanged', async () => {
+  it('nothing longer than one Excel cell is ever saved, so the Q&A log '
+    + 'exports whole and comes back unchanged', async () => {
     const { store, saved } = make(); await store.boot();
     await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
     await store.dispatch(CreateQuestion, { dealId, text: 'Long one' }); const [q1] = dealQuestions(store.get(), dealId);

@@ -54,7 +54,9 @@ async function withRows(store: Store, input: ApplyRequest): Promise<Result<{ inp
   const read = await readQaPath(store, input.dealId, input);
   if (!read.ok) return read;
   const { dealId, answerResponded, accepted, path } = input;
-  return ok({ input: { dealId, answerResponded, accepted, path, rows: read.value.preparedRows }, read: read.value });
+  const { preparedRows: rows, skippedRows } = read.value;
+  const kept = skippedRows.length ? { skippedRows } : {};
+  return ok({ input: { dealId, answerResponded, accepted, path, rows, ...kept }, read: read.value });
 }
 
 /** What the import would do to the deal, from its records after they are loaded. */
@@ -70,7 +72,7 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
   const read = await readQaPath(store, dealId, input);
   if (!read.ok) return read;
   const { preparedRows: rows } = read.value;
-  if (!rows.length) return fail(rejected(NOTHING_TO_IMPORT));
+  if (!rows.length && !read.value.unread.length) return fail(rejected(NOTHING_TO_IMPORT));
   const preview = previewImport(store, dealId, rows, answerResponded, accepted);
   return preview.ok ? ok({ ...preview.value, ...read.value }) : preview;
 }
@@ -78,11 +80,14 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
 function pagedPreview(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
-  const { rows, changes, suggestions, created, updated, restored, ...file } = preview;
+  const { rows, changes, suggestions, created, updated, restored, skippedRows: _kept, ...rest } = preview;
+  const { cellChanges = [], ...file } = rest;
   const { preparedRows, skipped, badDates, unknownValues, unread = [] } = file;
   // #1772: A hosted path page carries only the input rows belonging to its displayed outcomes.
   const outcomes = hosted && preparedRows ? rows.map((row, index) => ({ ...row, input: preparedRows[index] })) : rows;
-  const fieldsChanged = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
+  const fieldChanges = hosted && list === 'changes' ? importFieldChanges(rows, true) : changes;
+  // #1779: the retained log cells a question's update replaces are listed with its field changes
+  const fieldsChanged = [...fieldChanges, ...cellChanges].sort((first, second) => first.n - second.n);
   // #1772: The dates and values a dropped file could not give are read a page at a time, as the window shows them.
   const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread };
   const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues } : file;

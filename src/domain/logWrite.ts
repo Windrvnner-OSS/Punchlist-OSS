@@ -8,7 +8,7 @@ import { isNameField, namesMatch } from './names';
  */
 import type { Question } from './model';
 import type { ReadTable, SheetEdit } from './sheets';
-import { prepareImport, IMPORT_FIELDS, sameText, type Mapping, type ImportField } from './importExport';
+import { prepareImport, IMPORT_FIELDS, sameText, STATUS_LABEL, type Mapping, type ImportField } from './importExport';
 import { matchQuestions } from './qaMatch';
 import { numberParts } from './questionNumber';
 
@@ -16,7 +16,6 @@ import { numberParts } from './questionNumber';
 export const FIELDS: ImportField[] = [
   'n', 'text', 'askedBy', 'received', 'workstream', 'priority', 'status', 'response', 'respondedBy', 'responded',
 ];
-const STATUS_LABEL: Record<Question['status'], string> = { open: 'Open', answered: 'Answered', closed: 'Closed' };
 /** a date field's step says so, so a workbook gets a real date in the column's own format */
 const dated = (k: ImportField) => (k === 'received' || k === 'responded' ? { date: true as const } : {});
 /** a question's value for a field, as the app writes it */
