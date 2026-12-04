@@ -11,7 +11,9 @@
  */
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft } from '../command';
-import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
+import {
+  Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, ImportedColumn, isRealDate,
+} from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
 import { existingDuplicates, lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
@@ -29,7 +31,9 @@ import type { State } from '../state';
 const Ymd = z.string().refine((v) => v === '' || isRealDate(v));
 export const ImportRowSchema = z.object({
   cells: z.record(z.string(), z.string()).optional()
-    .describe('Cells of the row that its other fields do not hold, as the file wrote them, by field'),
+    .describe('The file number and unread mapped Q&A log cells as written, by field'),
+  columns: z.array(ImportedColumn).optional()
+    .describe('Non-blank cells of unmapped columns in file order, with verbatim headings and values'),
   line: z.number().int().positive().optional().describe('The row\'s line in the file'),
   n: z.number().int().positive().nullable().describe('The question number the row carries, or null when it has none'),
   text: z.string().min(1).describe('The question as written in the row'),

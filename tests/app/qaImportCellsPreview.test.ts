@@ -24,7 +24,43 @@ it('the preview lists the cells an import would keep, for every question it upda
 
   const kept = preview.value.changes.filter((change) => change.field === 'Other log cells');
   expect(kept).toHaveLength(120);
-  const first = { n: 1, field: 'Other log cells', from: '', to: 'number: Q1 · priority: Urgent · status: Pending' };
+  const first = {
+    n: 1, field: 'Other log cells', from: 'number: 1', to: 'number: Q1 · priority: Urgent · status: Pending',
+  };
   expect(kept[0]).toEqual(first);
   expect(preview.value.updated).toBe(120);
+});
+
+it('shows replacement columns alongside retained mapped cells in the preview', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const [row] = sheet(headers, [['1', question(1), 'Urgent', '', 'Lender']]);
+  const columns = [{ heading: 'Date sent', value: '2026-12-01' }, { heading: 'Note', value: 'Previous' }];
+  const seeded = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: [{ ...row, columns }] });
+  expect(seeded.ok).toBe(true);
+  const next = { ...row, columns: [{ heading: 'Note', value: 'Updated' }] };
+  const preview = previewImport(store, dealId, 'merge', [next]);
+  expect(preview.ok && preview.value.changes).toContainEqual({
+    n: 1,
+    field: 'Other log cells',
+    from: 'number: 1 · priority: Urgent · Date sent: 2026-12-01 · Note: Previous',
+    to: 'number: 1 · priority: Urgent · Note: Updated',
+  });
+});
+
+it('shows a replacement when a value contains the preview separator and a heading', async () => {
+  const { store } = make();
+  const dealId = await deal(store);
+  const [row] = sheet(headers, [['1', question(1), '', '', 'Lender']]);
+  const columns = [{ heading: 'Note', value: 'Alpha' }, { heading: 'Team', value: 'Credit' }];
+  const seeded = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: [{ ...row, columns }] });
+  expect(seeded.ok).toBe(true);
+  const next = { ...row, columns: [{ heading: 'Note', value: 'Alpha · Team: Credit' }] };
+  const preview = previewImport(store, dealId, 'merge', [next]);
+  expect(preview.ok && preview.value.changes).toContainEqual({
+    n: 1,
+    field: 'Other log cells',
+    from: '"number": "1" · "Note": "Alpha" · "Team": "Credit"',
+    to: '"number": "1" · "Note": "Alpha · Team: Credit"',
+  });
 });

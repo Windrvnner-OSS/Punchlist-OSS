@@ -7,7 +7,7 @@
 import type { Store } from './store';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
-import { describeCells } from '../domain/importedCells';
+import { describeCellChange } from '../domain/importedCells';
 import { IMPORT_FIELDS } from '../domain/importExport';
 import {
   type State, dealQuestions, dealFindings, findingWorkstreams,
@@ -251,9 +251,8 @@ export function previewImport(
       const from = String(was[k] ?? ''), to = String(next[k] ?? '');
       if (from !== to) changes.push({ n: next.n, field: label, from, to, ...(sameWords(from, to) ? { spacing: true as const } : {}) });
     }
-    const cellsFrom = describeCells(was.importedCells);
-    const cellsTo = describeCells(next.importedCells);
-    if (cellsFrom !== cellsTo) changes.push({ n: next.n, field: 'Other log cells', from: cellsFrom, to: cellsTo });
+    const cells = describeCellChange(was, next);
+    if (cells) changes.push({ n: next.n, field: 'Other log cells', ...cells });
   }
   changes.sort((a, b) => a.n - b.n);
   const suggestions = mode === 'merge' ? suggestionsFor(s, dealId, rows, accepted) : [];

@@ -63,7 +63,8 @@ describe('commands keep content as given', () => {
     const rows = rowsFrom('Number,Question,Response\n1,One,"Yes. "\n');
     const preview = previewImport(store, dealId, 'merge', rows);
     const change = { field: 'Response', from: 'Yes.', to: 'Yes. ' };
-    expect(preview).toMatchObject({ ok: true, value: { updated: 1, changes: [change] } });
+    const number = { field: 'Other log cells', from: '', to: 'number: 1' };
+    expect(preview).toMatchObject({ ok: true, value: { updated: 1, changes: [change, number] } });
     await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
     expect(store.get().questions[questionId].response).toBe('Yes. ');
     expect(previewImport(store, dealId, 'merge', rows)).toMatchObject({ ok: true, value: { updated: 0, changes: [] } });

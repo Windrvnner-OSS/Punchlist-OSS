@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -15,6 +15,7 @@ import { dealQuestions, dealFindings } from '../../src/app/state';
 import {
   qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport, type QaExportFilter,
 } from '../../src/app/transfer';
+import { prepareQaImport } from '../../src/app/qaImport';
 import { readListFile } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
@@ -48,12 +49,13 @@ function make(kv = disk()) {
 }
 const fileOf = (name: string, bytes: Uint8Array) => ({ name, size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
 
-const NOTHING_TO_CHANGE = {
-  ok: true, value: { created: 0, updated: 0, restored: 0, changes: [], suggestions: [], duplicates: [] },
+const NUMBER_RETAINED = { n: 1, field: 'Other log cells', from: '', to: 'number: 1' };
+const ONLY_NUMBER_RETAINED = {
+  ok: true, value: { created: 0, updated: 1, restored: 0, changes: [NUMBER_RETAINED], suggestions: [], duplicates: [] },
 };
 
 describe('export and import through the ports', () => {
-  it('exports the chosen questions, names the file safely, and the file imports back unchanged', async () => {
+  it('exports the chosen questions, names the file safely, and retains the exported number once', async () => {
     const { store, saved } = make(); await store.boot();
     await store.dispatch(CreateDeal, { name: 'Datum / "Q4"', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
     await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR covenant?\nAnd the lock-up?' });
@@ -79,26 +81,47 @@ describe('export and import through the ports', () => {
       workstream: '', priority: 'High', response: '1.20x & 1.10x <lock-up>', respondedBy: '', responded: '',
       status: 'answered', line: 2, cells: { number: '1' },
     }]);
-    const again = await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: p.rows });
-    expect(again.ok).toBe(true);
-    expect(JSON.stringify(store.get().questions)).toBe(before);                 // a round trip is a no-op
+    const input = { dealId, mode: 'merge' as const, rows: p.rows };
+    expect((await store.dispatch(ImportQuestions, input)).ok).toBe(true);
+    const retained = store.get().questions;
+    expect(retained[q1.id].importedCells).toEqual({ number: '1' });
+    const again = await store.dispatch(ImportQuestions, input);
+    expect(again.ok && again.value.unchanged).toBe(true);
+    expect(store.get().questions).toEqual(retained);
   });
 
-  it('an AI draft taken as a response, with a line break added at its end, comes back from its own export unchanged, origin and sources kept', async () => {
-    const { store, saved } = make(); await store.boot();
-    await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-    await store.dispatch(CreateQuestion, { dealId, text: '  What is the lock-up?' }); const [q1] = dealQuestions(store.get(), dealId);
-    await store.dispatch(RequestDraft, { dealId, questionId: q1.id });
-    for (let i = 0; i < 100 && store.get().questions[q1.id].draft?.status !== 'found'; i++) await new Promise((r) => setTimeout(r, 10));
-    expect((await store.dispatch(AcceptDraft, { dealId, questionId: q1.id })).ok).toBe(true);
-    await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: 'The lock-up is 1.10x.\n' });
-    const before = store.get().questions[q1.id]; expect(before.provenance).toMatchObject({ origin: 'ai', sources: [{ doc: 'Credit agreement.pdf' }, { doc: 'Model.xlsx' }] });
+  it('retains Response origin once when an accepted AI draft comes back from its own export', async () => {
+    const { store, saved } = make();
+    await store.boot();
+    await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
+    const dealId = Object.keys(store.get().deals)[0];
+    await store.loadDeal(dealId);
+    await store.dispatch(CreateQuestion, { dealId, text: '  What is the lock-up?' });
+    const [question] = dealQuestions(store.get(), dealId);
+    await store.dispatch(RequestDraft, { dealId, questionId: question.id });
+    await vi.waitFor(() => expect(store.get().questions[question.id].draft?.status).toBe('found'));
+    expect((await store.dispatch(AcceptDraft, { dealId, questionId: question.id })).ok).toBe(true);
+    await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'The lock-up is 1.10x.\n' });
+    const before = store.get().questions[question.id];
+    expect(before.provenance).toMatchObject({
+      origin: 'ai',
+      sources: [{ doc: 'Credit agreement.pdf' }, { doc: 'Model.xlsx' }],
+    });
     await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: [before.askedBy] });
-    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
-    const p = prepareImport(back.value.rows, back.value.mapping);
-    expect(previewImport(store, dealId, 'merge', p.rows)).toEqual(NOTHING_TO_CHANGE);
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: p.rows })).ok).toBe(true);
-    expect(store.get().questions[q1.id]).toEqual(before);
+    const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
+    if (!back.ok) throw new Error(back.error.message);
+    const { rows } = prepareQaImport(back.value, back.value.mapping).prepared;
+    const input = { dealId, mode: 'merge' as const, rows };
+    expect((await store.dispatch(ImportQuestions, input)).ok).toBe(true);
+    const kept = store.get().questions[question.id];
+    expect(kept).toMatchObject({
+      response: before.response,
+      provenance: before.provenance,
+      importedColumns: [{ heading: 'Response origin', value: 'AI draft, accepted on 2026-11-09' }],
+    });
+    const repeated = await store.dispatch(ImportQuestions, input);
+    expect(repeated.ok && repeated.value.unchanged).toBe(true);
+    expect(store.get().questions[question.id]).toEqual(kept);
   });
 
   it('a response changed in the file only in its spaces is shown as such, and is the file’s own', async () => {
@@ -111,7 +134,11 @@ describe('export and import through the ports', () => {
     const was = store.get().questions[q1.id];
     const t = readCsv(new TextEncoder().encode('Number,Question,Response\n1,What is the lock-up?,"The lock-up  is 1.10x.\n"\n2,New,\n')); if (!t.ok) throw new Error('csv');
     const rows = prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows;
-    expect(previewImport(store, dealId, 'merge', rows)).toMatchObject({ ok: true, value: { changes: [{ n: 1, field: 'Response', from: 'The lock-up is 1.10x.', to: 'The lock-up  is 1.10x.\n', spacing: true }] } });
+    const response = { n: 1, field: 'Response', from: 'The lock-up is 1.10x.', to: 'The lock-up  is 1.10x.\n',
+      spacing: true };
+    expect(previewImport(store, dealId, 'merge', rows)).toMatchObject({
+      ok: true, value: { changes: [response, NUMBER_RETAINED] },
+    });
     await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
     const kept = { response: 'The lock-up  is 1.10x.\n', provenance: { origin: 'ai', sources: was.provenance!.sources } };
     expect(store.get().questions[q1.id]).toMatchObject(kept);
@@ -130,16 +157,19 @@ describe('export and import through the ports', () => {
       await store.dispatch(EditQuestionField, { dealId, questionId: q1.id, field, value });
     }
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '  Yes, as written.\n' });
-    const before = JSON.stringify(store.get().questions);
+    const before = store.get().questions[q1.id];
     await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: ['Lender A '] });
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0]).toMatchObject({
       askedBy: 'Lender A ', respondedBy: ' Sponsor', workstream: 'Legal', response: '  Yes, as written.\n',
     });
-    expect(previewImport(store, dealId, 'merge', p.rows)).toEqual(NOTHING_TO_CHANGE);
+    expect(previewImport(store, dealId, 'merge', p.rows)).toEqual(ONLY_NUMBER_RETAINED);
     await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: p.rows });
-    expect(JSON.stringify(store.get().questions)).toBe(before);                 // the round trip changes nothing
+    const { rev, updatedAt, importedCells, ...fieldsAfter } = store.get().questions[q1.id];
+    const { rev: beforeRev, updatedAt: beforeUpdate, ...fieldsBefore } = before;
+    expect(fieldsAfter).toEqual(fieldsBefore);
+    expect(importedCells).toEqual({ number: '1' });
     // a file that has the name with and without a space after it gives one submitter
     const t = readCsv(new TextEncoder().encode('Question,Submitted by,Workstream\nTwo,"Lender A ", Tax\nThree,Lender A,Tax\n')); if (!t.ok) throw new Error('csv');
     await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows });
@@ -187,7 +217,7 @@ describe('export and import through the ports', () => {
     expect(kept.provenance).toMatchObject({ origin: 'ai' });
   });
 
-  it('nothing longer than one Excel cell is ever saved, so the Q&A log exports whole and comes back unchanged', async () => {
+  it('nothing longer than one Excel cell is ever saved, so the Q&A log exports the whole response', async () => {
     const { store, saved } = make(); await store.boot();
     await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
     await store.dispatch(CreateQuestion, { dealId, text: 'Long one' }); const [q1] = dealQuestions(store.get(), dealId);
@@ -205,7 +235,7 @@ describe('export and import through the ports', () => {
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0].response.endsWith('[cut: longer than Excel allows in one cell]')).toBe(false);
     // its line breaks are stored as CR LF in the app and come back as LF: that is no change to the response
-    expect(previewImport(store, dealId, 'merge', p.rows)).toEqual(NOTHING_TO_CHANGE);
+    expect(previewImport(store, dealId, 'merge', p.rows)).toEqual(ONLY_NUMBER_RETAINED);
   });
 
   it('reports a canceled save, an empty selection and a failed save without claiming an export', async () => {

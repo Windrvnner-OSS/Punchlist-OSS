@@ -47,7 +47,7 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
   const read = await readQaPath(store, dealId, input);
   if (!read.ok) return read;
   const { rows } = read.value;
-  if (!rows.length) return fail(rejected(NOTHING_TO_IMPORT));
+  if (!rows.length && !read.value.unread.length) return fail(rejected(NOTHING_TO_IMPORT));
   const preview = previewImport(store, dealId, mode, rows, answerResponded, accepted);
   return preview.ok ? ok({ ...preview.value, ...read.value }) : preview;
 }

@@ -105,12 +105,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - **Undo Last Import…** in the Q&A page's ⋯ menu takes back this PC's last import after a confirmation, with no Undo after it, and leaves alone questions changed since the import.
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
-- Q&A import keeps a number cell verbatim if its text differs from the question's number. It also keeps unread
-  priority, status and dates, and sender text that names no one, verbatim on the question. The preview lists what
-  an import changes in them on each existing question (#1779).
+- Q&A import keeps every non-blank Number cell and unread priority, status, and dates verbatim. It keeps a sender cell
+  when it names no one and differs from the question's sender (#1779).
+- The preview lists changes to retained cells. It quotes headings and values if the plain summaries match (#1779).
 - Export and Update Q&A Log use the question's own fields (#1779).
-- A later import replaces a retained cell with its new text, clears it when the incoming value is represented by
-  the question's fields, and leaves it alone when the cell is blank or unmapped (#1779).
+- A later import replaces a retained mapped cell with its new text and leaves it alone when blank or unmapped.
+  It clears retained cells other than Number when the question's fields represent the incoming value (#1779).
+- Q&A import keeps non-blank unmapped cells with their headings verbatim, in file order. A row with such cells
+  replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
+- A row skipped for having no question text lists its non-blank cells in the import's unread entries.
+  A cell with no heading uses its one-based position in the source file (#1779).
+- Re-importing a Q&A export retains its non-blank Response origin cell on the first import and is stable after (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
 - Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.

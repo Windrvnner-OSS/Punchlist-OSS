@@ -161,3 +161,18 @@ it('reviews the captured file text after the file changes', async () => {
     { text: 'Exhibit\tRent roll', section: 'Lease documents' },
   ]);
 });
+
+it('returns unread cells when a Q&A file contains only skipped rows', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Notes.csv', 'Number,Question,Note\n1,,Retention detail\n');
+  const reviewed = value(await PreviewQaImport.run(store, { dealId, mode: 'merge', path: file }));
+  expect(reviewed).toMatchObject({
+    created: 0,
+    updated: 0,
+    rows: [],
+    unread: ['Row 2 (no question) Number: 1 · Note: Retention detail'],
+  });
+  expect(dealQuestions(store.get(), dealId)).toEqual([]);
+});
