@@ -326,7 +326,8 @@ it('marks an older-only finding when the chosen current is read first', async ()
   }]);
 });
 
-it.each([{ copy: false }, { copy: true }])('keeps membership and the current choice behind a closed folder (copy: $copy)',
+const closedDraftTest = 'keeps membership and the current choice behind a closed folder (copy: $copy)';
+it.each([{ copy: false }, { copy: true }])(closedDraftTest,
   async ({ copy }) => {
     const open = { ...first, summary: 'Initial agreement', stated: { version: { page: 1, quote: 'First draft' } } };
     const closed = {
