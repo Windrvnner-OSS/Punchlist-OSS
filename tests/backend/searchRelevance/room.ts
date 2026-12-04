@@ -17,6 +17,8 @@ const QUESTION_COUNT = 400 * CLASSES.length;
 const WORDS_PER_CONCEPT = 4;
 const BACKGROUND_WORDS = 3000;
 const LONG_DOCUMENTS = 50;
+/** pages elsewhere that carry one word of a question in another sense; more than a results page, a chosen test scale */
+export const RIVAL_PAGES = 20;
 
 function libraryPairs(): { short: string; long: string }[] {
   return control.lists.synonyms.flatMap(([short, long]) => {
@@ -95,7 +97,7 @@ function append({ doc, pageIndex }: PageSlot, sentence: string): void {
 
 function addRivals(rand: () => number, pool: PageSlot[], target: RoomDoc, terms: string[]): void {
   const used = new Set([target.id]);
-  while (used.size < 4) {
+  while (used.size < RIVAL_PAGES + 1) {
     const slot = pool[Math.floor(rand() * pool.length)];
     if (used.has(slot.doc.id)) continue;
     const term = terms[Math.floor(rand() * terms.length)];

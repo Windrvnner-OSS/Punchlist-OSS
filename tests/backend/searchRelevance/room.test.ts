@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { beforeAll, expect, it } from 'vitest';
 import { indexWords } from '../../../src/backend/words';
 import { control } from '../../../src/control';
-import { buildSearchRoom, type LabelledQuestion } from './room';
+import { buildSearchRoom, type LabelledQuestion, RIVAL_PAGES } from './room';
 
 type SearchRoom = ReturnType<typeof buildSearchRoom>;
 let room: SearchRoom;
@@ -99,7 +99,7 @@ it('uses distinct indexed concept words across questions', () => {
   expect(new Set(words).size).toBe(words.length);
 });
 
-it('puts one unrelated query term on three pages in distinct rival documents', () => {
+it('puts one unrelated query term on the rival pages in distinct rival documents', () => {
   expect(room.questions).toHaveLength(2000);
   const rivalDocs = new Map<string, string[]>();
   for (const { id, pages } of room.docs) {
@@ -117,8 +117,8 @@ it('puts one unrelated query term on three pages in distinct rival documents', (
     const terms = text.split(' ');
     const rivalTerms = cls === 'library' ? terms.slice(1) : cls === 'identifier' ? [`${text}x`] : terms;
     const docs = rivalTerms.flatMap((term) => rivalDocs.get(term) ?? []);
-    expect(new Set(docs).size).toBe(3);
-    expect(docs).toHaveLength(3);
+    expect(new Set(docs).size).toBe(RIVAL_PAGES);
+    expect(docs).toHaveLength(RIVAL_PAGES);
     expect(docs).not.toContain(docId);
   }
 });
