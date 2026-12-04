@@ -160,6 +160,16 @@ function noteSkippedRow(prepared: Prepared, source: string[], line: number, opti
   prepared.unread.push(`Row ${line} (no question) ${display.join('; ')}`);
 }
 
+/** The row's Number, Priority, Status, Received and Responded cells as written, when not blank (#1779). */
+function rawCellsOf(source: string[], get: (row: string[], key: ImportField) => string): Record<string, string> {
+  const cells: Record<string, string> = {};
+  for (const field of ['n', 'priority', 'status', 'received', 'responded'] as const) {
+    const raw = get(source, field);
+    if (raw.trim()) cells[field === 'n' ? 'number' : field] = raw;
+  }
+  return cells;
+}
+
 /** Keep the original number, mapped cells, and unmapped cells in the import record (#1779). */
 function keepRawCells(
   prepared: Prepared, table: string[][], get: (row: string[], key: ImportField) => string,
@@ -174,13 +184,7 @@ function keepRawCells(
       continue;
     }
     const row = prepared.rows[index++];
-    const cells: Record<string, string> = {};
-    const number = get(source, 'n');
-    if (number.trim()) cells.number = number;
-    for (const field of ['priority', 'status', 'received', 'responded'] as const) {
-      const raw = get(source, field);
-      if (raw.trim()) cells[field] = raw;
-    }
+    const cells = rawCellsOf(source, get);
     if (Object.keys(cells).length) row.cells = cells;
     if (headings) {
       const columns = readColumns(source, headings, mapped);
