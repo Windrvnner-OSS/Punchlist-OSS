@@ -32,7 +32,7 @@ async function holdSubmittedBySave(page, field, beforeWrite) {
     const question = store.get().questions[store.get().ui.selectedQuestion];
     const repo = store.services.repo;
     const transaction = repo.transaction.bind(repo);
-    const dispatch = store.dispatch.bind(store);
+    const dispatch = store.dispatchParsed.bind(store);
     const run = { held: false };
     const gate = new Promise((resolve) => { run.release = resolve; });
     window.__queuedQuestionPick = run;
@@ -48,12 +48,12 @@ async function holdSubmittedBySave(page, field, beforeWrite) {
       }
       return transaction(tx);
     };
-    store.dispatch = (command, input, options) => {
-      const promise = dispatch(command, input, options);
+    store.dispatchParsed = (command, input, ...options) => {
+      const promise = dispatch(command, input, ...options);
       if (input?.questionId === question.id) {
         if (input.field === 'askedBy') run.first = promise;
         if (input.field === field) {
-          store.dispatch = dispatch;
+          store.dispatchParsed = dispatch;
           run.picked = promise;
         }
       }

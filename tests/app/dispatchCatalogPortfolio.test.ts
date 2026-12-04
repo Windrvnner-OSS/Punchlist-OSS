@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
@@ -92,3 +92,47 @@ test.each(['window', 'outside'] as const)(
     }, async (options) => { input = await seedCatalogPortfolio(options); });
   }, processTimeout,
 );
+
+test('a window cold search and full open share the portfolio record reads', async () => {
+  let input!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const { dealId } = input;
+    const repo = backend.repo;
+    const before = resultValue(await repo.list('question', dealId));
+    const list = repo.list.bind(repo);
+    const responses = vi.spyOn(store.services.ai, 'responses').mockResolvedValue(ok({ heard: [], marked: [] }));
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    let reads = 0;
+    const loading = vi.spyOn(repo, 'list').mockImplementation(async (kind, owner) => {
+      if (kind === 'question' && owner === dealId) {
+        reads++;
+        entered.resolve();
+        await release.promise;
+      }
+      return list(kind, owner);
+    });
+    const session = createCatalogSession(store, { kind: 'desktop', window: true });
+    try {
+      expect(store.get().dealLoad[dealId]).toBeUndefined();
+      const search = session.dispatch({ name: 'LoadDealsForSearch', input: {} });
+      await Promise.race([search, entered.promise]);
+      expect(responses).not.toHaveBeenCalled();
+      const open = session.dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
+      release.resolve();
+      expect(await Promise.all([search, open])).toMatchObject([{ ok: true }, { ok: true }]);
+      expect(reads).toBe(1);
+      expect(responses).toHaveBeenCalledExactlyOnceWith(dealId);
+      const { questions, conflicts } = store.get();
+      expect(Object.keys(conflicts)).toHaveLength(101);
+      expect(Object.keys(questions).sort()).toEqual(before.map(({ id }) => id).sort());
+      expect(resultValue(await repo.list('question', dealId))).toEqual(before);
+    } finally {
+      release.resolve();
+      loading.mockRestore();
+      responses.mockRestore();
+      session.dispose();
+    }
+  }, async (options) => { input = await seedCatalogPortfolio(options); });
+}, processTimeout);

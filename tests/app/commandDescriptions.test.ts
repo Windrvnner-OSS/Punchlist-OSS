@@ -120,13 +120,13 @@ const ask = (file: string, shape: string, guards: string, count = 1): Ask =>
 
 /** Where the window asks first about a command: the command, and the confirm shape that guards it. */
 const ASKS_OF_COMMANDS: [string, Ask][] = [
-  ['DeleteQuestion', ask('qa.tsx', '<AskFirst', 'Delete on a question')],
+  ['DeleteQuestion', ask('questionRecordActions.tsx', '<AskFirst', 'Delete on a question')],
   ['DeleteFinding', ask('findings.tsx', '<AskFirst', 'Delete on a finding')],
   ['RemoveFolder', ask('dialogs.tsx', '<AskFirst', 'Remove a folder')],
   ['RemoveIssuesList', ask('deleted.tsx', '<AskFirst', 'Remove an issues list')],
   ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
   ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
-  ['CreateDeal', ask('dialogs.tsx', '<TwinConfirm', 'Create a deal that has a twin')],
+  ['CreateDeal', ask('dialogs.tsx', '<TwinConfirm', 'Create a deal that has a twin, with or without folders', 2)],
   ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
   ['UndoLastImport', ask('app.tsx', '<UndoImportDialog', 'Undo the last import')],
   ['UseAsResponse', ask('answer.tsx', '<ReplacePrompt', 'Replace the response')],
@@ -186,8 +186,8 @@ describe('commands the window asks first about', () => {
 
   it('notice a confirm added to a file that already has one', () => {
     const sources = uiSources();
-    sources['src/ui/qa.tsx'] += '\n{asking && <AskFirst ask="Delete?" />}';
+    sources['src/ui/questionRecordActions.tsx'] += '\n{asking && <AskFirst ask="Delete?" />}';
     expect(confirmsIn(sources)).not.toEqual(accountedLines());
-    expect(confirmsIn(sources)).toContain('src/ui/qa.tsx <AskFirst: 2');
+    expect(confirmsIn(sources)).toContain('src/ui/questionRecordActions.tsx <AskFirst: 2');
   });
 });

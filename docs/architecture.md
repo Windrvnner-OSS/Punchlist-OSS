@@ -217,10 +217,15 @@ entry and bases again before writing. Hosted Undo also checks the original opera
 transaction. Retry for an interrupted Q&A import restores the saved worksheet and choices. The window sends
 a separate Import request to replay its unfinished steps.
 
-Operation failure notices carry an opaque local intent ID for Reload, Retry or Retry Now. The owning Store checks retained input
-and record bases before replaying a write, including the original journal revision for hosted Undo. The window
-dismisses kept notices through the catalog session. During a folder change, the old window’s backend calls stay
-bound to the folder it opened until the replacement window loads.
+The window uses strict catalog requests for record changes, deal loads and checks, document reads, and indexing
+Resume. Text saves carry their displayed base. The catalog prepares confirmation receipts on the owning Store
+and checks the observed records again before committing. Retained draft subscriptions and unattended deal work
+start through the same session, and session retirement releases those subscriptions.
+
+A toast action carries an operation ID for Undo or an opaque local intent ID. The registered worker specifies
+whether the intent requires Intelligence sign-in. The owning Store checks retained input and record bases before
+replaying a write, including the original journal revision for hosted Undo. During a folder change, the old
+window’s backend calls stay bound to the folder it opened until the replacement window loads.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.

@@ -121,3 +121,27 @@ test('portfolio DraftAll shows the complete eligible worklist', async () => {
     expect(resultValue(await repo.list('question', dealId))).toEqual(before);
   });
 }, processTimeout);
+
+test('a canceled window receipt leaves portfolio heads, journal, and audit intact', async () => {
+  await onPortfolio(async ({ store, backend }, { dealId }) => {
+    const repo = backend.repo;
+    const before = resultValue(await repo.list('question', dealId));
+    const chosen = before.find(({ conflict }) => conflict)!;
+    const journal = resultValue(await repo.list('op'));
+    const audit = resultValue(await repo.audit(chosen.id));
+    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    try {
+      const request = { dealId, recordId: chosen.id, keep: chosen.conflict![0].id };
+      const shown = await preview(window, 'ResolveConflict', request);
+      await expect(window.confirm(shown.receipt, { kind: 'cancel' })).resolves.toEqual({
+        ok: true, value: { kind: 'canceled' },
+      });
+      expect(await window.confirm(shown.receipt, { kind: 'approve' })).toMatchObject({ ok: false });
+      expect(resultValue(await repo.list('question', dealId))).toEqual(before);
+      expect(resultValue(await repo.list('op'))).toEqual(journal);
+      expect(resultValue(await repo.audit(chosen.id))).toEqual(audit);
+    } finally {
+      window.dispose();
+    }
+  });
+}, processTimeout);

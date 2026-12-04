@@ -7,7 +7,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Finding, Operation, Question, Tombstone } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import type { Repository, Transaction } from '../../src/ports';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
 type Session = ReturnType<typeof createCatalogSession>;
@@ -16,18 +16,6 @@ async function receipt(peer: Session, name: string, input: object) {
   const preview = resultValue(await peer.dispatch({ name, input }));
   if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
   return preview.receipt;
-}
-
-function beforeCommit(repo: Repository, command: string, inject: (write: Repository['transaction']) => Promise<void>) {
-  const transact = repo.transaction.bind(repo);
-  return vi.spyOn(repo, 'transaction').mockImplementation(async (tx: Transaction) => {
-    const settling = tx.writes.some(({ kind, data }) => {
-      const operation = data as Operation | undefined;
-      return kind === 'op' && operation?.command === command && operation.state === 'succeeded';
-    });
-    if (settling) await inject(transact);
-    return transact(tx);
-  });
 }
 
 test.each([
@@ -84,7 +72,7 @@ test.each([
   },
 );
 
-test('conflict selection rejects a new head', async () => {
+test.each([false, true])('conflict selection rejects a new head (window: %s)', async (window) => {
   let seeded!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
@@ -92,9 +80,14 @@ test('conflict selection rejects a new head', async () => {
     await store.loadDeal(dealId);
     const conflict = Object.values(store.get().conflicts).find(({ kind }) => kind === 'question')!;
     const { id } = conflict;
-    const client = createCatalogSession(store, { kind: 'desktop' });
+    const client = createCatalogSession(store, window ? { kind: 'desktop', window: true } : { kind: 'desktop' });
     const approval = await receipt(client, 'ResolveConflict', { dealId, recordId: id, keep: conflict.versions[0].id });
     const repo = backend.repo;
+    const before = resultValue(await repo.list('question', dealId));
+    const journalBefore = resultValue(await repo.list('op'));
+    const auditBefore = resultValue(await repo.audit(id));
+    expect(before).toHaveLength(2376);
+    expect(before.filter(({ conflict }) => conflict)).toHaveLength(101);
     const race = beforeCommit(repo, 'ResolveConflict', async (write) => {
       const row = resultValue(await repo.get('question', id))!;
       const current = Question.parse(row.envelope.data);
@@ -113,8 +106,19 @@ test('conflict selection rejects a new head', async () => {
       const heads = resultValue(await repo.get('question', id))?.conflict;
       expect(heads).toHaveLength(3);
       expect(heads?.map(({ data }) => Question.parse(data).text)).toContain('A third version arrived');
+      expect(heads?.map(({ id }) => id)).toEqual(expect.arrayContaining(conflict.versions.map(({ id }) => id)));
+      const after = resultValue(await repo.list('question', dealId));
+      expect(after.filter((row) => row.id !== id)).toEqual(before.filter((row) => row.id !== id));
+      expect(resultValue(await repo.audit(id))).toEqual(auditBefore);
+      const journalAfter = resultValue(await repo.list('op'));
+      const newEntries = journalAfter.filter((row) => !journalBefore.some((old) => old.id === row.id));
+      expect(newEntries).toHaveLength(1);
+      expect(newEntries[0].envelope.data).toMatchObject({
+        command: 'ResolveConflict', state: 'failed', input: { keep: conflict.versions[0].id },
+      });
     } finally {
       race.mockRestore();
+      client.dispose();
     }
   }, async (options) => {
     seeded = await seedCatalogPortfolio(options);

@@ -85,7 +85,9 @@ composition into app workers. It reports the file, location and resolved symbol 
 The check follows approved display methods and class constructors to detect operations reached through them.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
-It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
+It rejects unmatched paths and stale entries, and the merge base caps each group's paths. The focused window
+catalog suites in `tests/app` cover record requests, deal operations, document reads, startup, and toast intents.
+The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
