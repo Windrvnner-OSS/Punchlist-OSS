@@ -49,7 +49,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 
 ## Code
 
-- **The frontend is a pane of glass.** `src/ui` only shows state, sends commands, and calls `src/app` functions. It
+- **The command line is the app. The window is a pane of glass.**
+  `src/ui` only shows state, sends commands, and calls `src/app` functions. It
   makes no AI or model calls and holds no business rules, data transforms, retries, or persistence (no `localStorage`
   or IndexedDB), and it doesn't decide which items a list shows, how they are grouped, or what is counted. Those live
   in `src/app` (commands, selectors in `src/app/state.ts`, and workflow functions) or `src/backend`, reaching storage
@@ -60,16 +61,20 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   API, and network calls, and on timers, list work, loops, length limits, dates, and patterns in screens. Each one is
   listed line by line in `scripts/pane-of-glass-baseline.json` with an open issue or a verified decision
   (`scripts/check-pane-of-glass.mjs`). Review still covers what the check cannot see (docs/development.md).
-- **Readable code.** Every change must be easy for a person to review on GitHub. New or changed code that breaks the rules below is a review blocker, just like lost work or a crash. Code that a pull request did not touch never is.
+- **Readable code.** Every change must be easy for a person to review on GitHub. New or changed code that breaks the
+  rules below is a review blocker, just like lost work or a crash.
   - Put one statement on each line, and keep lines to 120 characters at most, comments included.
   - Keep new functions to about 60 lines and files to about 500. Don't grow a function that is already past that limit; add a named helper instead.
   - Names say what a thing is. Use single-letter names only in short lambdas and loop counters.
   - Put a new special case in its own named helper, with a comment that names its decision or issue, rather than adding another branch to a long function.
   - Copy nothing (share the code instead), and leave no dead code (remove it). Comment anything that isn't self-explanatory.
-  - Lines that a change touches follow these rules. Untouched code is left alone, and the formatter stays off. Older code is brought up to these rules in separate, behavior-neutral cleanup pull requests.
+  - Lines that a change touches follow these rules. The formatter stays off.
   - `npm run check` lists changed lines over 120 characters, too-complex functions the branch changed anywhere, new
     functions over 60 lines, and files over 500 lines the branch made longer, compared with the branch's merge base
     with `main` (`scripts/check-readability.mjs`). It does not fail on them.
+- **Fix small problems right away.** Fix them wherever they are found, in the current or a small follow-up pull
+  request. Never dismiss them as pre-existing or out of scope. File an issue only for a problem too large to fix
+  now, and check for duplicates first.
 - **Code before a model.** Use a model only when the task needs language understanding: reading free text, judging
   meaning, drafting. Parsing, matching, numbering, dates and periods (a question number "Q1" versus a quarter "Q1
   2026"), sorting, counting, and formatting are done in code, with tests at deal scale. Never ask a model to decide
@@ -81,16 +86,21 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - **Keep it simple.** Use the plain approach and the tools already in the app. LibreOffice ships with the app, and spreadsheets go through it. Take dependencies only from npm or GitHub.
 - **Do the simplest thing that meets the ask.** Treat the file as the source of truth, as its own
   application shows it: never change, repair, normalize, or reinterpret content handed to the app, and never guess.
-  Use plain code before a model call. Build nothing beyond what an issue or a decision in docs/decisions.md asks
-  for: no speculative edge cases, options, or fallbacks. Example: matching imported rows to existing questions is a
-  lookup on number plus text, then on text alone; every row left over is unmatched.
-  Each score, threshold, fallback, or text normalization needs the decision that asks for it, and `npm run check`
-  lists the added lines that name a guess (`scripts/check-readability.mjs`). It does not fail on them.
-- **Requirements trace to a recorded decision.** Build only what traces to a decision in docs/decisions.md. An issue
-  or acceptance criterion is not a requirement on its own, whoever wrote it: a guess, or machinery beyond the simplest
-  version of the stated need, is built only when a recorded decision asks for it. The app has a narrow scope: build
-  only for the inputs it actually receives: Excel Q&A logs, checklists in the formats listed in docs/decisions.md,
-  and documents in the deal folder.
+  Use plain code before a model call. Skip speculative edge cases, options, and fallbacks. Match imported Q&A rows
+  by sender and exact question text, preferring the same number when available. A missing sender matches any sender,
+  with the same sender preferred. Leave the rest unmatched. The preview may suggest a close match, which applies
+  only after a person accepts it (#1080).
+  Each score, threshold, fallback, or text normalization needs a stated requirement or recorded decision.
+  `npm run check` lists the added lines that name a guess (`scripts/check-readability.mjs`). It does not fail on them.
+- **Requirements trace to the person's stated requirements or a recorded decision.** Build only what traces to
+  what the person asked for or to a decision in docs/decisions.md. An issue or acceptance criterion is not a
+  requirement on its own, whoever wrote it: a guess, or machinery beyond the simplest version of the stated need, is
+  built only when a stated requirement or a recorded decision asks for it. Build only for the inputs the app
+  receives: Excel Q&A logs, checklists in the formats listed in docs/decisions.md, and documents in the deal folder.
+- **Start without existing data.** Add no compatibility, backfill, or migration code for pre-release data.
+  Keep the schema version gate (docs/decisions.md).
+- **Retry failed AI calls automatically.** A failed call (error, empty answer, cut off, refused, outage) is retried
+  a couple of times before anything shows.
 - **Send deal PDFs whole for AI analysis.** Send the original file so the model can read the pages directly.
   See docs/decisions.md for the planned handling of PDFs that the model service refuses as too large (#119) and the
   current checklist import behavior.
@@ -155,17 +165,25 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - Lost work comes first. Anything that can lose what a person typed or chose is fixed before anything else. So is
   anything the app silently drops, skips, caps, truncates, alters, or marks unreadable in what it reads, and any
   failed read saved as "no text".
+- Use all the data. Keep and use every available signal. Never silently discard evidence. When evidence disagrees,
+  the document wins.
+- Keep friction to a minimum. Use one confirmation for big actions and resolve cases from the available evidence
+  when it is sufficient, without sending them back for input.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
   reviews. Big actions, including deletes, ask first in the app's own confirmation dialog and keep their **Undo**.
   Deleting a deal asks twice and has no **Undo**.
 - Screens carry no explainer or helper text; explanations go in tooltips. Use en-US throughout.
 - The look follows Perplexity, Harvey, and Apple, in glass: no generic AI look and no thin full-height lines down a left edge. Match the existing screens and never regress them.
-- Mock up any UI first, in dark and light, at 1280x736 and 1024x640, and check it both by script and by eye.
+- Research prior art and follow patterns from proven products.
+- Add no new screens while the UI is being rebuilt. Mock up UI work first, in dark and light, at 1280x736 and
+  1024x640, and check it both by script and by eye.
 
 ## How decisions are made
 
-- Read the README and `docs/decisions.md` before changing anything. Check `docs/decisions.md`, `docs/architecture.md`, and the code before proposing anything, and say what already exists. Follow a settled decision and say where it was decided. Still ask first about a major design decision, even when it looks settled.
+- Read the README and `docs/decisions.md` before changing anything. Check `docs/decisions.md`, `docs/architecture.md`,
+  and the code before proposing anything, and say what already exists. Follow settled decisions without reopening
+  them and cite where they are recorded. Ask only when a genuine choice about scope, taste, or trade-offs remains.
 - Nothing is reported, merged, or called done unless it is verified in the code and, where it runs, by running it.
   A finding that is unverified or inferred is verified, or fixed, before it is reported.
 - Check claims before making them. File a bug only once it is reproduced on the current build. Close a UI bug whose element no longer exists as not planned, with the label `no longer applies`.
@@ -173,6 +191,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 ## Documentation and decisions
 
 - All documentation is Markdown in this repo, never in hosted document tools, web pages, or spreadsheets. Docs describe the app as it is now; how it got there lives in issues, pull requests, and git history.
-- A decision goes in `docs/decisions.md` as one or two present-tense lines with its issue or pull request, for example: "A finding's stripe is red while it is open and gray once closed." Reasoning goes in the issue or pull request, not in the decision.
+- Record only what is decided in `docs/decisions.md`. Use one or two present-tense lines and cite the issue or pull
+  request, for example: "A finding's stripe is red while it is open and gray once closed." Put the reasoning in the
+  issue or pull request, not in the decision.
 - Issues, comments, pull requests, and docs never attribute a decision or ask to anyone and never date a decision.
 - A changed decision replaces its line in place, here and in the other docs. Old plans are not kept.
