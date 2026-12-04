@@ -501,7 +501,14 @@ export interface DraftFamily {
   mode: 'auto' | 'linked';
   drafts: { docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[] }[];
 }
-export interface FamilyLinkProblem { docId: string; reason: 'conflict' | 'severalCurrent' }
+export interface FamilyLinkVersion { id: string; by: string; from: string; at: string; here?: boolean; deleted?: boolean }
+/** A `conflict` also carries the record id and versions that `ResolveConflict` takes (#1804). */
+export interface FamilyLinkProblem {
+  docId: string;
+  reason: 'conflict' | 'severalCurrent';
+  recordId?: string;
+  versions?: FamilyLinkVersion[];
+}
 export interface DocPlaceRef { folder: string; name: string }
 export interface DraftRef {
   doc: string;

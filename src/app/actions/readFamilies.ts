@@ -1,8 +1,23 @@
 import { z } from 'zod';
+import { familyLinkId } from '../../domain/familyLink';
 import { fail, ok, rejected } from '../../domain/result';
+import type { FamilyLinkProblem } from '../../ports';
+import type { Store } from '../store';
 import { defineAction } from '../action';
 import { settled } from '../settled';
 import { dealField, pageField, paged, readDeal } from './reads';
+
+/** #1804: A link in two versions names its record and versions, so the person can choose one with ResolveConflict. */
+function withConflictVersions(store: Store, dealId: string, problems: FamilyLinkProblem[]): FamilyLinkProblem[] {
+  return problems.map((problem) => {
+    if (problem.reason !== 'conflict') return problem;
+    const recordId = familyLinkId(dealId, problem.docId);
+    const conflict = store.get().familyLinkConflicts[recordId];
+    if (!conflict) return problem;
+    const versions = conflict.versions.map(({ id, by, from, at, here, deleted }) => ({ id, by, from, at, here, deleted }));
+    return { ...problem, recordId, versions };
+  });
+}
 
 export const ListFamilies = defineAction({
   name: 'ListFamilies',
@@ -20,6 +35,6 @@ export const ListFamilies = defineAction({
     const live = families.flatMap(({ drafts }) => drafts.filter(({ gone }) => !gone).map(({ docId }) => docId));
     const queue = docs.queueFamilyDescriptions?.bind(docs);
     if (queue && live.length) void settled(() => queue(deal.value.id, live));
-    return ok({ ...page, families, problems: listed.value.problems });
+    return ok({ ...page, families, problems: withConflictVersions(store, deal.value.id, listed.value.problems) });
   },
 });

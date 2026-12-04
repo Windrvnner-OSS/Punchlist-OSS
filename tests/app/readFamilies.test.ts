@@ -3,6 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { CATALOG } from '../../src/app/catalog';
 import { control } from '../../src/control';
+import { familyLinkId } from '../../src/domain/familyLink';
 import { ok, resultValue } from '../../src/domain/result';
 import type { DraftFamily, FamilyLinkProblem } from '../../src/ports';
 import { emptyDeal, make } from './dealKit';
@@ -42,7 +43,7 @@ async function sample(held = families(), problems: FamilyLinkProblem[] = []) {
     finishQueue(ok(undefined));
     made.store.dispose();
   };
-  return { close, dealId, list, queue };
+  return { close, dealId, list, queue, made };
 }
 
 it('lists automatic and linked families with each draft and the current one', async () => {
@@ -94,6 +95,25 @@ it('pages 120 families', async () => {
     expect(last.page).toBe(first.pages);
     expect(last.families).toEqual(all.slice((first.pages - 1) * control.limits.searchPage));
     expect((await list(first.pages + 1)).families).toEqual([]);
+  } finally {
+    close();
+  }
+});
+
+it('gives a link in two versions its record id and each version, enough for ResolveConflict to choose one', async () => {
+  const all = families();
+  const problems: FamilyLinkProblem[] = [{ docId: 'doc_0_1', reason: 'conflict' }];
+  const { close, dealId, list, made } = await sample(all, problems);
+  try {
+    const recordId = familyLinkId(dealId, 'doc_0_1');
+    const version = (id: string, by: string, here: boolean) =>
+      ({ id, by, from: `${by}-pc`, at: '2026-01-01T00:00:00.000Z', here, data: null, raw: {} });
+    made.store.get().familyLinkConflicts[recordId] = {
+      kind: 'familyLink', id: recordId, dealId, versions: [version('v1', 'one', true), version('v2', 'two', false)],
+    };
+    const [problem] = (await list()).problems;
+    expect(problem).toMatchObject({ docId: 'doc_0_1', reason: 'conflict', recordId });
+    expect(problem.versions?.map(({ id }) => id)).toEqual(['v1', 'v2']);
   } finally {
     close();
   }
