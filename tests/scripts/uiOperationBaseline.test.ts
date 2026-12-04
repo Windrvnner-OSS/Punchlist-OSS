@@ -124,9 +124,50 @@ describe('operation allowances ignore line text', () => {
     expect(checkHistory([group('first'), group('second')], [group('first')])).toHaveLength(1);
   });
 
-  // #1739: A group deleted by its own migration hands its paths to a later group; the union never widens.
-  it('lets a deleted group hand a path to a later group but only as many as it held', () => {
-    expect(checkHistory([group('second')], [group('first')])).toEqual([]);
-    expect(checkHistory([group('second', 'old text', 2)], [group('first')])).toHaveLength(1);
+  const empty = (name: string): AllowanceGroup => ({ ...group(name), files: {} });
+
+  it('lets a deleted group hand an exact entry to an existing later group once', () => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([group('second')], prior)).toEqual([]);
+    expect(checkHistory([group('second', 'old text', 2)], prior)).toHaveLength(1);
+  });
+
+  it('refuses new source text that reaches the same chain after the owning group is deleted', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second', 'new text')];
+    expect(compareHits([hit(4, 1)], current)).toEqual([]);
+    expect(checkHistory(current, prior)).toHaveLength(1);
+  });
+
+  it('refuses a replacement UI line even when the receiving group keeps the old baseline text', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second')];
+    const original = { ...hit(4, 1, 'old text'), column: 3 };
+    const replacement = { ...original, source: 'new text' };
+    expect(checkHistory(current, prior, [original])).toEqual([]);
+    expect(compareHits([replacement], current)).toEqual([]);
+    expect(checkHistory(current, prior, [replacement])).toHaveLength(1);
+  });
+
+  it('allows only one of two later groups competing for the same deleted entry', () => {
+    const prior = [group('first'), empty('second'), empty('third')];
+    expect(checkHistory([group('second'), group('third')], prior)).toHaveLength(1);
+  });
+
+  it.each([
+    ['file', { files: { 'src/ui/other.tsx': [entry('old text', 3, 1)] } }],
+    ['chain', { symbols: ['other chain'] }],
+    ['column', { files: { 'src/ui/screen.tsx': [entry('old text', 4, 1)] } }],
+  ])('refuses a handover with a different %s', (_field, change) => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([{ ...group('second'), ...change }], prior)).toHaveLength(1);
+  });
+
+  it('refuses a rename into a brand-new group', () => {
+    expect(checkHistory([group('renamed')], [group('first')])).toHaveLength(1);
+  });
+
+  it('refuses a handover to an earlier group in the prior baseline', () => {
+    expect(checkHistory([group('first')], [empty('first'), group('second')])).toHaveLength(1);
   });
 });

@@ -46,7 +46,7 @@ if (process.argv.includes('--list')) {
 } else {
   const baseline = readJson(baselineFile);
   checkGroups(baseline);
-  const history = checkHistory(baseline, committedJson(baselineFile));
+  const history = checkHistory(baseline, committedJson(baselineFile), hits);
   const problems = [...checkDecisions(), ...history, ...compareHits(hits, baseline)];
   if (problems.length) {
     console.error(problems.join('\n'));

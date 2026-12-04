@@ -25,44 +25,59 @@ export function numberedPaths(baseline) {
   }));
 }
 
-// How many paths of each chain each group holds in each file.
-function groupCounts(baseline) {
-  const counts = new Map();
-  for (const { group, files, symbols } of baseline) {
-    for (const entry of allowedPaths({ files, symbols })) {
-      const id = JSON.stringify([group, entry.file, entry.chain]);
-      counts.set(id, { ...entry, count: (counts.get(id)?.count ?? 0) + 1 });
+// #1739: Main caps each group's count of each chain in each file.
+function groupPaths(baseline) {
+  const paths = baseline.flatMap((group) => allowedPaths(group).map((entry) => ({ ...entry, group: group.group })));
+  return Map.groupBy(paths, ({ group, file, chain }) => JSON.stringify([group, file, chain]));
+}
+
+export function checkHistory(baseline, prior, hits) {
+  if (!prior) return [];
+  const before = groupPaths(prior);
+  const priorOrder = new Map(prior.map(({ group }, index) => [group, index]));
+  const released = releasedByDeletedGroups(prior, baseline, hits);
+  const problems = [];
+  for (const [id, paths] of groupPaths(baseline)) {
+    let raised = paths.length - (before.get(id)?.length ?? 0);
+    if (raised <= 0) continue;
+    const [{ group, file, chain }] = paths;
+    raised -= takeHandovers(paths, released, priorOrder.get(group), raised);
+    for (let index = 0; index < raised; index++) {
+      problems.push(`Temporary operation is above main's allowance: ${file} ${chain}`);
     }
   }
-  return counts;
+  return problems;
 }
 
-// A group's count of a chain in a file never rises above what the merge base holds for that group, so a path
-// can neither be added nor move to a later group, and one group dropping a path never affects another.
-export function checkHistory(baseline, prior) {
-  if (!prior) return [];
-  const before = groupCounts(prior);
-  const handover = releasedByDeletedGroups(before, baseline);
-  return [...groupCounts(baseline)].flatMap(([id, { file, chain, count }]) => {
-    const raised = Math.max(count - (before.get(id)?.count ?? 0), 0);
-    const chainKey = JSON.stringify([file, chain]);
-    const covered = Math.min(raised, handover.get(chainKey) ?? 0);
-    handover.set(chainKey, (handover.get(chainKey) ?? 0) - covered);
-    return Array.from({ length: raised - covered }, () =>
-      `Temporary operation is above main's allowance: ${file} ${chain}`);
-  });
-}
-
-// #1739: A group deleted by its own migration hands its paths to a later group, so the union never widens.
-function releasedByDeletedGroups(before, baseline) {
+// #1739: A migration can release only the exact entries of a group it deletes.
+function releasedByDeletedGroups(prior, baseline, hits) {
+  // #1739: A stale listing cannot hand over an allowance to a different line in the current source.
+  const actual = hits && new Set(hits.map(entryKey));
   const current = new Set(baseline.map(({ group }) => group));
   const released = new Map();
-  for (const [id, { file, chain, count }] of before) {
-    if (current.has(JSON.parse(id)[0])) continue;
-    const chainKey = JSON.stringify([file, chain]);
-    released.set(chainKey, (released.get(chainKey) ?? 0) + count);
+  for (const [index, group] of prior.entries()) {
+    if (current.has(group.group)) continue;
+    for (const entry of allowedPaths(group)) {
+      const id = entryKey(entry);
+      if (!actual || actual.has(id)) released.set(id, index);
+    }
   }
   return released;
+}
+
+// #1739: Each released entry covers one increase, only for a group that followed its owner in the prior baseline.
+function takeHandovers(paths, released, receiverIndex, raised) {
+  if (receiverIndex === undefined) return 0;
+  let covered = 0;
+  for (const entry of paths) {
+    const id = entryKey(entry);
+    const ownerIndex = released.get(id);
+    if (ownerIndex === undefined || ownerIndex >= receiverIndex) continue;
+    released.delete(id);
+    covered++;
+    if (covered === raised) break;
+  }
+  return covered;
 }
 
 // A chain with more hits in a file than the baseline allows is reported with every line it is reached on.

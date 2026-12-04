@@ -144,7 +144,7 @@ export class OperationRetry {
 // #1739: Only the originating notice can supply the original plan guard for this journal entry.
 function matchesApproval(operation: Operation, approved: RetryOptions['approved']) {
   if (!approved || operation.command !== approved.command.name) return false;
-  const recorded = approved.command.input.safeParse(operation.input);
+  const recorded = approved.command.input.safeParse(retryInput(operation));
   return recorded.success && JSON.stringify(recorded.data) === JSON.stringify(approved.input);
 }
 
