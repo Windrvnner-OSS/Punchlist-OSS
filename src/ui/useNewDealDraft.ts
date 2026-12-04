@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { NewDealDraftSession } from '../app/newDealDraft';
 import type { UiState } from '../app/state';
+import { useStore } from './hooks';
 
 type NewDeal = NonNullable<UiState['newDeal']>;
 
@@ -12,8 +13,9 @@ interface NewDealDraftOptions {
 }
 
 export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions) {
+  const store = useStore();
   const [waiting, setWaiting] = useState<string[]>([]);
-  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting));
+  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting, store));
   useLayoutEffect(() => {
     const left = draft.open(nd);
     if (left) {
@@ -30,8 +32,6 @@ export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions
   return {
     waiting,
     keepNow: () => draft.keep(nd, path),
-    readEach: (paths: string[]) => draft.readEach(paths, read),
-    busy: () => draft.busy(),
     draft,
   };
 }

@@ -37,8 +37,8 @@ describe('folder actions run without a window', () => {
   it('removes only the chosen waiting folder when two labels are the same', () => {
     const duplicateLabel = { ...permits, label: debt.label };
     const waiting = [debt, duplicateLabel, insurance];
-    expect(removeWaitingFolder(waiting, 1)).toEqual([debt, insurance]);
-    expect(removeWaitingFolder(waiting, 0)).toEqual([duplicateLabel, insurance]);
+    expect(removeWaitingFolder(waiting, permits.path)).toEqual([debt, insurance]);
+    expect(removeWaitingFolder(waiting, debt.path)).toEqual([duplicateLabel, insurance]);
     expect(waiting).toEqual([debt, duplicateLabel, insurance]);
   });
 
@@ -218,4 +218,82 @@ describe('deal checks with the repository and document service', () => {
     expect(store.get().deals[deal!.id]).toBeDefined();
     expect((await store.dispatch(DeleteDeal, { dealId: deal!.id, typedName: match })).ok).toBe(true);
   });
+});
+
+describe('window folder requests (#1739)', () => {
+  it('preserves the form on picker cancel and retries a typed path through Create', async () => {
+    const { store } = await fixture();
+    const { windowCatalog } = await import('../../src/app/windowCatalog');
+    const { NewDealDraftSession } = await import('../../src/app/newDealDraft');
+    const draft = new NewDealDraftSession(false, () => {}, store);
+    draft.open(form);
+    const { dispatch } = windowCatalog(store);
+    store.ui({ newDeal: form });
+    store.services.fs.pickFolders = vi.fn().mockResolvedValue(ok([]));
+    const scan = vi.spyOn(store.services.docs, 'scanFolder')
+      .mockResolvedValueOnce(fail({ kind: 'unreachable', message: 'Unavailable' }))
+      .mockResolvedValueOnce(ok({ files: permits.files, size: permits.size }));
+    expect((await dispatch({ name: 'PickDealFolders', input: { draft } })).ok).toBe(true);
+    expect(scan).not.toHaveBeenCalled();
+    expect(store.get().ui.newDeal).toEqual(form);
+    const submit = () => dispatch({ name: 'SubmitDealFolders', input: { draft, typed: ' ' + permits.path + ' ' } });
+    await submit();
+    expect(store.get().ui.newDeal).toMatchObject({ ...form, error: `Couldn’t read ${permits.path}` });
+    expect(Object.keys(store.get().deals)).toHaveLength(0);
+    expect((await submit()).ok).toBe(true);
+    expect(scan.mock.calls).toEqual([[permits.path], [permits.path]]);
+    expect(Object.values(store.get().deals)[0]).toMatchObject({
+      counterparty: form.counterparty, sector: form.kinds?.sector, folders: [expect.objectContaining(permits)],
+    });
+  });
+
+  it('lets Back preserve the draft and consumes Create Anyway once', async () => {
+    const { store } = await fixture();
+    const { windowCatalog } = await import('../../src/app/windowCatalog');
+    const { NewDealDraftSession } = await import('../../src/app/newDealDraft');
+    const draft = new NewDealDraftSession(false, () => {}, store);
+    draft.open(form);
+    await createDealFromForm(store, form);
+    store.ui({ newDeal: form });
+    const catalog = windowCatalog(store);
+    const submit = async () => {
+      const result = await catalog.dispatch({ name: 'SubmitDealFolders', input: { draft, typed: '' } });
+      expect(result).toMatchObject({ ok: true, value: { kind: 'confirmation' } });
+      if (!result.ok || result.value.kind !== 'confirmation') throw new Error('Expected duplicate warning');
+      return result.value.receipt;
+    };
+    const first = await submit();
+    expect((await catalog.dispatch({ name: 'BackFromDealTwin', input: { receipt: first } })).ok).toBe(true);
+    expect(store.get().ui.newDeal).toMatchObject(form);
+    expect(await catalog.confirm(first, { kind: 'approve' })).toMatchObject({ ok: false });
+    const second = await submit();
+    expect((await catalog.confirm(second, { kind: 'approve' })).ok).toBe(true);
+    expect(await catalog.confirm(second, { kind: 'approve' })).toMatchObject({ ok: false });
+    expect(Object.keys(store.get().deals)).toHaveLength(2);
+  });
+});
+
+it('removes only the selected path when the same waiting row is clicked twice (#1739)', async () => {
+  const { store } = await fixture();
+  const { windowCatalog } = await import('../../src/app/windowCatalog');
+  store.ui({ newDeal: { ...form, folders: [debt, permits] } });
+  const { dispatch } = windowCatalog(store);
+  const remove = () => dispatch({ name: 'RemoveWaitingFolder', input: { path: debt.path } });
+  await Promise.all([remove(), remove()]);
+  expect(store.get().ui.newDeal?.folders).toEqual([permits]);
+});
+
+it('refuses a draft belonging to another window before scanning (#1739)', async () => {
+  const { store } = await fixture();
+  const { store: other } = await fixture();
+  const { windowCatalog } = await import('../../src/app/windowCatalog');
+  const { NewDealDraftSession } = await import('../../src/app/newDealDraft');
+  const draft = new NewDealDraftSession(false, () => {}, other);
+  store.ui({ newDeal: form });
+  other.ui({ newDeal: form });
+  draft.open(form);
+  const scan = vi.spyOn(store.services.docs, 'scanFolder');
+  const result = await windowCatalog(store).dispatch({ name: 'ScanDealFolder', input: { draft, path: debt.path } });
+  expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(scan).not.toHaveBeenCalled();
 });

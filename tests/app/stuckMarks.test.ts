@@ -321,13 +321,16 @@ describe('the Q&A import layout', () => {
 });
 
 describe('Locate and Use these folders', () => {
-  const place = { dealId: 'd_1', folder: 'D:/VDR', local: 'E:/VDR' };
+  const folder = { path: 'D:/VDR', label: 'VDR', files: 1, size: '0.1 GB' };
 
   async function locating() {
     const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
     await made.store.boot();
+    await made.store.dispatch(CreateDeal, { name: 'Locate recovery', folders: [folder] });
+    const dealId = Object.keys(made.store.get().deals)[0];
+    const place = { dealId, folder: folder.path, local: 'E:/VDR' };
     openLocate(made.store);
-    return made;
+    return { ...made, place };
   }
 
   it('Locate stops being busy with an error, and locates on the next press', async () => {
@@ -337,7 +340,7 @@ describe('Locate and Use these folders', () => {
     await locate(made.store, 'D:/VDR');
     expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
     top.restore();
-    docs.locateTop = async () => ok([place]);
+    docs.locateTop = async () => ok([made.place]);
     await locate(made.store, 'D:/VDR');
     expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: '' });
     expect(made.store.get().ui.locate?.located).toHaveLength(1);
@@ -346,7 +349,7 @@ describe('Locate and Use these folders', () => {
   it('Use these folders stops being busy with an error, and uses them on the next press', async () => {
     const made = await locating();
     const docs = made.store.services.docs;
-    docs.locateTop = async () => ok([place]);
+    docs.locateTop = async () => ok([made.place]);
     await locate(made.store, 'D:/VDR');
     const placed = rejecting(docs, 'placeFolders');
     await useLocated(made.store);

@@ -9,7 +9,7 @@ import {
   checklistListCounts, checklistStandingCounts, checklistStandingParts, findingCounts, questionCounts,
 } from '../app/dealCounts';
 import { folderProgress, overviewStatus, type FolderProgressNotice } from '../app/indexing';
-import { openLocate } from '../app/relink';
+import { windowCatalog } from '../app/windowCatalog';
 import { PageTop, Stalled, NoRoom, INDEXING_LINE, INDEXING_TIP, useDealLock } from './deal';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
@@ -330,7 +330,8 @@ function Documents({ deal: d }: { deal: Deal }) {
       <span role="heading" aria-level={2}>Documents</span>
       <span class="lblacts">
         {showLocate && <button type="button" class="btn sm act" id="f-locate"
-          aria-haspopup="dialog" onClick={() => openLocate(store)}>
+          aria-haspopup="dialog"
+          onClick={() => void windowCatalog(store).dispatch({ name: 'OpenLocateFolders', input: {} })}>
           <Icon name="folder" size={14} /><span>Locate…</span>
         </button>}
         {showFolders && <button type="button" class="btn sm act" id="f-folders" aria-haspopup="dialog"

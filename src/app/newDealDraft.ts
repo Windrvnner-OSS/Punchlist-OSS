@@ -4,6 +4,7 @@
  * nothing. Folders still being read when the form went are kept as paths and read again when it opens (#113).
  */
 import type { DealKinds } from './state';
+import type { Store } from './store';
 import { windowsPath } from '../domain/sheets';
 import { keptDrafts } from './keptText';
 
@@ -85,14 +86,18 @@ function restoreDraft(form: DraftFields) {
 // A reopened New deal form reads the pending folders itself, so a read from the old form must leave its draft alone.
 let formsOpen = 0;
 
+// #1739: A window request can use only the latest folder form opened on its Store.
+const windowDrafts = new WeakMap<Store, NewDealDraftSession>();
+
 export class NewDealDraftSession {
   private reading = new Map<string, string>();
   private queued: string[] = [];
   private live = true;
 
-  constructor(private keeps: boolean, private show: (waiting: string[]) => void) {}
+  constructor(private keeps: boolean, private show: (waiting: string[]) => void, private store?: Store) {}
 
   open(form: DraftFields) {
+    if (this.store) windowDrafts.set(this.store, this);
     if (!this.keeps) return null;
     formsOpen++;
     return restoreDraft(form);
@@ -101,6 +106,7 @@ export class NewDealDraftSession {
   close() {
     if (this.keeps) formsOpen--;
     this.live = false;
+    if (this.store && windowDrafts.get(this.store) === this) windowDrafts.delete(this.store);
   }
 
   keep({ name, counterparty, kinds, folders }: DraftFields, path: string) {
@@ -123,6 +129,10 @@ export class NewDealDraftSession {
       await read(path);
     }
     this.show(this.waiting());
+  }
+
+  activeFor(store: Store) {
+    return this.live && windowDrafts.get(store) === this;
   }
 
   busy() {

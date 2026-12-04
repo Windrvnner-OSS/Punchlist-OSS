@@ -8,7 +8,8 @@ import type { ComponentChildren } from 'preact';
 import { Icon } from './icons';
 import { StartCutPath } from './folderRow';
 import { Modal } from './dialogs';
-import { closeLocate, dealsNamed, locate, locateFoldersView, useLocated } from '../app/relink';
+import { dealsNamed, locateFoldersView } from '../app/relink';
+import { windowCatalog } from '../app/windowCatalog';
 
 /** "42 folders · Proseware, Wingtip, Alpine and 8 more": the deals named, the full list on hover. A folder still to be
  *  located says why first, in red: "Not found on this PC", or "Files not found" for one that opens empty. */
@@ -42,12 +43,15 @@ function LocateRow({ top, glyph, path, children, button }: {
  * The footer says only what went wrong.
  */
 export function LocateDialog() {
-  const store = useStore(); const s = useAppState(); const l = s.ui.locate; if (!l) return null;
-  const close = () => closeLocate(store);
+  const { dispatch } = windowCatalog(useStore());
+  const s = useAppState();
+  const l = s.ui.locate;
+  if (!l) return null;
+  const close = () => void dispatch({ name: 'CloseLocateFolders', input: {} });
   const { found, missing, located } = locateFoldersView(s);
   const button = (top: string, words: string, label?: string) => (
     <button type="button" class="btn sm" aria-label={label} disabled={l.busy}
-      onClick={() => void locate(store, top)}>{words}</button>
+      onClick={() => void dispatch({ name: 'LocateDealFolder', input: { top } })}>{words}</button>
   );
   return (
     <Modal onClose={close} label="Locate deal folders" blur className="sdlg imdlg lfdlg">
@@ -70,7 +74,7 @@ export function LocateDialog() {
         <span class="grow" />
         <span class="needs" title={found ? undefined : 'Locate a folder first'}><button type="button" class="btn sm pri"
           id="lf-use" disabled={!found || l.busy} aria-description={found ? undefined : 'Locate a folder first'}
-          onClick={() => void useLocated(store)}>Use These Folders</button></span>
+          onClick={() => void dispatch({ name: 'UseLocatedFolders', input: {} })}>Use These Folders</button></span>
       </div>
     </Modal>
   );

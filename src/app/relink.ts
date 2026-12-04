@@ -15,6 +15,7 @@ import type { FolderSearch } from '../ports';
 import { control } from '../control';
 import { topsOf } from '../domain/relink';
 import { startIndexing } from './indexing';
+import { fail, ok } from '../domain/result';
 import { settled } from './settled';
 
 /** how long to keep looking as the app opens, and how often; a copy tests may shorten */
@@ -133,43 +134,66 @@ export function locateFoldersView(state: Pick<State, 'deals' | 'ui'>) {
 }
 
 /** A person points `top` at a folder they pick on this PC; what it finds is listed, not yet used. */
-export async function locate(store: Store, top: string) {
-  const pick = store.services.fs.pickFolders; if (!pick) return;
+export async function locate(store: Store, top: string, live = () => true) {
+  const dialog = store.get().ui.locate;
+  const pick = store.services.fs.pickFolders;
+  if (!dialog || dialog.busy || !pick) return;
+  const pending = { ...dialog, busy: true, error: '' };
+  store.ui({ locate: pending });
+  // #1739: A picker or lookup that finishes after Close cannot update a reopened dialog.
+  const current = () => live() && store.get().ui.locate === pending;
   const chosen = await settled(() => pick());
-  const set = (patch: Partial<NonNullable<ReturnType<Store['get']>['ui']['locate']>>) => {
-    const dialog = store.get().ui.locate;
-    if (dialog) store.ui({ locate: { ...dialog, ...patch } });
-  };
-  if (!chosen.ok) {
-    set({ error: chosen.error.message });
+  if (!current()) return;
+  if (!chosen.ok || !chosen.value.length) {
+    store.ui({ locate: { ...dialog, error: chosen.ok ? dialog.error : chosen.error.message } });
     return;
   }
-  if (!chosen.value.length) return;
   const picked = chosen.value[0];
-  set({ busy: true, error: '' });
-  const r = await settled(() => store.services.docs.locateTop(dealIds(store), top, picked));
-  const l = store.get().ui.locate; if (!l) return;           // closed meanwhile
-  if (!r.ok) { set({ busy: false, error: r.error.message }); return; }
-  if (!r.value.length) { set({ busy: false, error: `None of the deal folders are in ${picked}` }); return; }
-  set({ busy: false, located: [...l.located.filter((x) => x.top !== top), { top, picked, places: r.value }] });
+  const result = await settled(() => store.services.docs.locateTop(dealIds(store), top, picked));
+  if (!current()) return;
+  if (!result.ok || !result.value.length) {
+    const error = result.ok ? `None of the deal folders are in ${picked}` : result.error.message;
+    store.ui({ locate: { ...dialog, error } });
+    return;
+  }
+  const located = [...dialog.located.filter((row) => row.top !== top), { top, picked, places: result.value }];
+  store.ui({ locate: { ...dialog, located, error: '' } });
 }
 
 /** "Use these folders": the places found are used from now on, on this PC. */
 export async function useLocated(store: Store) {
-  const l = store.get().ui.locate; if (!l) return;
-  const places = l.located.flatMap((x) => x.places);
-  store.ui({ locate: { ...l, busy: true, error: '' } });
-  const r = await settled(() => store.services.docs.placeFolders(places));
-  if (!r.ok) { const now = store.get().ui.locate; if (now) store.ui({ locate: { ...now, busy: false, error: r.error.message } }); return; }
-  store.ui({ locate: null });
-  // the data room may have changed since it was read elsewhere: each deal's folders placed now are read again on this PC
-  const deals = store.get().deals;
-  for (const dealId of new Set(places.map((p) => p.dealId))) {
-    const at = new Set(places.filter((p) => p.dealId === dealId).map((p) => p.folder));
-    const again = deals[dealId]?.folders.filter((f) => at.has(f.path)) ?? []; if (again.length) void startIndexing(store, dealId, again);
+  const dialog = store.get().ui.locate;
+  const places = dialog?.located.flatMap((row) => row.places) ?? [];
+  if (!dialog || dialog.busy || !places.length) {
+    return fail({ kind: 'rejected', message: 'Locate a folder first' });
   }
+  const { deals } = store.get();
+  // #1739: Refuse the entire placement if its preview includes a folder removed since the lookup.
+  if (places.some(({ dealId, folder }) => !deals[dealId]?.folders.some(({ path }) => path === folder))) {
+    const message = 'Deal folders changed. Close Locate and open it again.';
+    store.ui({ locate: { ...dialog, error: message } });
+    return fail({ kind: 'conflict', message });
+  }
+  const pending = { ...dialog, busy: true, error: '' };
+  store.ui({ locate: pending });
+  const result = await settled(() => store.services.docs.placeFolders(places));
+  if (store.get().ui.locate === pending) {
+    store.ui({ locate: result.ok ? null : { ...dialog, error: result.error.message } });
+  }
+  if (!result.ok) return result;
+  indexPlacedFolders(store, places);
   const now = await lookAgain(store);
   notice(store, now?.missing ?? store.get().ui.missingFolders?.missing ?? 0);
+  return ok({ kind: 'folderWorkflow' } as const);
+}
+
+function indexPlacedFolders(store: Store, places: import('../ports').FolderPlace[]) {
+  const { deals } = store.get();
+  for (const id of new Set(places.map(({ dealId }) => dealId))) {
+    const paths = new Set(places.filter(({ dealId }) => dealId === id).map(({ folder }) => folder));
+    const folders = deals[id]?.folders.filter(({ path }) => paths.has(path)) ?? [];
+    if (folders.length) void startIndexing(store, id, folders);
+  }
 }
 
 /** A row names up to four deals; more than four name three and count the rest (#1403). */

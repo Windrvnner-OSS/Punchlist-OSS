@@ -4,6 +4,7 @@
  * Choose Folders… until folders wait, then Add and Index. The rows are FolderRow.
  */
 import type { ComponentChildren } from 'preact';
+import { useRef } from 'preact/hooks';
 import { useAppState, useStore } from './hooks';
 import { DropZone } from './fileDrop';
 import { EditField, ReadOnlyContext } from './editField';
@@ -11,17 +12,17 @@ import { readFolderLabel } from '../app/fieldDrafts';
 import { FolderCount, FolderRow, NameTip, RemoveX } from './folderRow';
 import { plural } from './counts';
 import { EditDeal, FOLDER_LABEL_MAX } from '../app/commands/deals';
-import { dealFolderRows, removeWaitingFolder } from '../app/dealFolders';
+import { dealFolderRows } from '../app/dealFolders';
+import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
+import type { NewDealDraftSession } from '../app/newDealDraft';
 import type { Deal, Folder } from '../domain/model';
 
-type Removed = Deal['removed'][number];
 type Waiting = { path: string; label: string; files: number; size: string };
 
 type DealFoldersProps = {
   deal: Deal;
   /** why the names are read-only (the deal is in two versions), if they are */
   locked?: string | false | null;
-  restore: (gone: Removed) => void;
   /** the × asks first, in the app's confirm */
   ask: (f: Folder) => void;
 };
@@ -29,7 +30,6 @@ type DealFoldersProps = {
 type FoldersBodyProps = DealFoldersProps & {
   /** the folders waiting under To Add; one that overlaps a removed folder turns its Restore off */
   waiting: Waiting[];
-  change: (folders: Waiting[]) => void;
   onDrop: (e: DragEvent) => void;
   pastePath: () => void;
   /** the path field, once "paste a path" was pressed */
@@ -40,11 +40,11 @@ type FoldersBodyProps = DealFoldersProps & {
  * The dialog's body: the deal's folders, those waiting under To Add, then the drop area. It is the one part that
  * scrolls, so the title, the × and the footer stay in reach and nothing scrolls under them.
  */
-export function FoldersBody({ waiting, change, onDrop, pastePath, paste, ...folders }: FoldersBodyProps) {
+export function FoldersBody({ waiting, onDrop, pastePath, paste, ...folders }: FoldersBodyProps) {
   return (
     <div class="fdbody">
       <DealFolders {...folders} waiting={waiting} />
-      {waiting.length > 0 && <WaitingFolders folders={waiting} change={change} />}
+      {waiting.length > 0 && <WaitingFolders folders={waiting} />}
       <DropZone id="nd-drop" compact onDrop={onDrop}>
         Drop folders here, or{' '}
         <button type="button" class="linkb" id="nd-paste" onClick={pastePath}>paste a path</button>
@@ -55,7 +55,8 @@ export function FoldersBody({ waiting, change, onDrop, pastePath, paste, ...fold
 }
 
 /** The deal's folders, then the removed ones under their own heading, each with Restore */
-function DealFolders({ deal, locked, waiting, restore, ask }: DealFoldersProps & { waiting: Waiting[] }) {
+function DealFolders({ deal, locked, waiting, ask }: DealFoldersProps & { waiting: Waiting[] }) {
+  const { dispatch } = windowCatalog(useStore());
   const { current, removed } = dealFolderRows(useAppState(), deal, waiting, locked);
   if (!current.length && !removed.length) return null;
   return (
@@ -67,7 +68,8 @@ function DealFolders({ deal, locked, waiting, restore, ask }: DealFoldersProps &
         {removed.length > 0 && <div class="fdsec" id="folders-removed" role="heading" aria-level={3}>Removed</div>}
         {removed.length > 0 && <div class="fdgroup">{removed.map(({ gone, restoreOff }) => (
           <FolderRow key={gone.path} path={gone.path} gone name={<span class="fdname">{gone.label || gone.path}</span>}
-            action={<Restore locked={restoreOff} path={gone.path} run={() => restore(gone)} />} />
+            action={<Restore locked={restoreOff} path={gone.path}
+              run={() => void dispatch({ name: 'RestoreDealFolder', input: { path: gone.path } })} />} />
         ))}</div>}
       </div>
     </ReadOnlyContext.Provider>
@@ -100,20 +102,22 @@ function DealFolderRow({ deal, folder, indexed, locked, ask }: {
 }
 
 /** The folders waiting to be added, under To Add: renamed in the row, and taken off by × without asking */
-function WaitingFolders({ folders, change }: { folders: Waiting[]; change: (folders: Waiting[]) => void }) {
-  const rename = (i: number, label: string) => change(folders.map((f, j) => j === i ? { ...f, label } : f));
+function WaitingFolders({ folders }: { folders: Waiting[] }) {
+  const { dispatch } = windowCatalog(useStore());
   return (
     <div class="fdlist" id="folders-waiting">
       <div class="fdsec" role="heading" aria-level={3}>To Add</div>
-      <div class="fdgroup">{folders.map((f, i) => {
+      <div class="fdgroup">{folders.map((f) => {
         const name = (
           <NameTip>
             <input class="fdname" aria-label="Label" maxLength={FOLDER_LABEL_MAX} value={f.label}
-              onInput={(e) => rename(i, (e.currentTarget as HTMLInputElement).value)} />
+              onInput={(event) => void dispatch({
+                name: 'RenameWaitingFolder', input: { path: f.path, label: event.currentTarget.value },
+              })} />
           </NameTip>
         );
         const count = <span class="cnt">{plural(f.files, 'file')} · {f.size}</span>;
-        const drop = () => change(removeWaitingFolder(folders, i));
+        const drop = () => void dispatch({ name: 'RemoveWaitingFolder', input: { path: f.path } });
         return <FolderRow key={f.path} path={f.path} name={name} count={count}
           action={<RemoveX label={`Remove ${f.path}`} onClick={drop} />} />;
       })}</div>
@@ -155,4 +159,30 @@ function Restore({ locked, path, run }: { locked?: string | false; path: string;
         onClick={run}>Restore</button>
     </span>
   );
+}
+
+// #1739: Forward the native browse request or the files supplied by the DOM.
+export function useFolderInput(dispatch: WindowCatalog['dispatch'], draft: NewDealDraftSession) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const browse = async () => {
+    const result = await dispatch({ name: 'PickDealFolders', input: { draft } });
+    if (result.ok && result.value.kind === 'folderWorkflow' && result.value.browse) fileRef.current?.click();
+  };
+  const onFiles = (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    void dispatch({ name: 'ChooseDealFolder', input: { draft, files } });
+  };
+  const onDrop = (event: DragEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const files = [...(event.dataTransfer?.files ?? [])];
+    const entries = [...(event.dataTransfer?.items ?? [])].flatMap((item) => {
+      const entry = item.webkitGetAsEntry?.();
+      return entry ? [{ name: entry.name }] : [];
+    });
+    void dispatch({ name: 'DropDealFolders', input: { draft, files, entries } });
+  };
+  return { browse, onFiles, onDrop, fileRef };
 }

@@ -47,6 +47,7 @@ type DealFormSubmit = {
   addPath: (path: string) => Promise<boolean | undefined>;
   /** the typed path is now on the form, so its field can be cleared */
   typedTaken: () => void;
+  onTwin?: (twin: TwinFound) => void;
 };
 
 /**
@@ -81,7 +82,8 @@ async function submitSteps(store: Store, submit: DealFormSubmit): Promise<{ done
   if (!anyway) {
     const twin = await findDealTwin(store, { name: form.name, counterparty: form.counterparty, folders });
     if (twin) {
-      patchDealForm(store, { busy: false, twin });
+      if (submit.onTwin) submit.onTwin(twin);
+      else patchDealForm(store, { busy: false, twin });
       return { done: false };
     }
   }

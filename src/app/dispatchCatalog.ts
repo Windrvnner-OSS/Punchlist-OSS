@@ -18,6 +18,7 @@ import { previewDiscard, undoOperation } from './operationControls';
 import {
   isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
 } from './qaImport';
+import { dispatchWindowFolders, type WindowFolderOutcome } from './windowFolders';
 import type { Store } from './store';
 
 export type CatalogRequest = { name: string; input: unknown; submissionId?: string };
@@ -27,7 +28,8 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | QaImportReopened
-  | ConfirmationPreview;
+  | ConfirmationPreview
+  | WindowFolderOutcome;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
 const validationDealId = 'd_00000000000000000000000000';
@@ -191,7 +193,7 @@ export function createCatalogSession(
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (!live()) return fail(notFound('Catalog session is no longer available'));
     const windowAction = context.kind === 'desktop' && context.window
-      ? dispatchWindowAction(store, request, dispatch, live) : undefined;
+      ? dispatchWindowAction(store, request, dispatch, live, confirmations) : undefined;
     if (windowAction) return windowAction;
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
@@ -211,7 +213,7 @@ function dispatchInProcess(store: Store, request: CatalogRequest, context: CallC
 
 function dispatchWindowAction(
   store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
-  live: () => boolean,
+  live: () => boolean, confirmations: ConfirmationRegistry,
 ) {
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
@@ -222,6 +224,7 @@ function dispatchWindowAction(
     return dispatchInProcess(store, request, { kind: 'desktop' });
   }
   if (request.name === 'MakeDealMemo') return dispatchWindowMemo(store, request.input);
+  return dispatchWindowFolders(store, request, { live, confirmations });
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
