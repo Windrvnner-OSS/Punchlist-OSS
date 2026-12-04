@@ -1,48 +1,18 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
-import { StandInService } from '../../src/backend/service';
-import { StoreKeeper } from '../../src/backend/storeKeeper';
-import { countPages, wordIndex } from '../../src/backend/wordIndex';
 import { ok, resultValue } from '../../src/domain/result';
-import { Mem, memRepo } from '../adapters/memRepo';
-
-const DEAL = 'd1';
-const ROOM = '/fixtures/VDR';
+import { RANKING_DEAL as DEAL, RANKING_ROOM as ROOM, rankingKit } from './rankingKit';
 
 function doc(docId: string, rel: string): DocRecord {
   return { docId, name: rel.split('/').pop()!, folder: ROOM, rel, hash: docId, size: 1, pages: 1 };
 }
 
-function setup() {
-  const index = wordIndex(new Mem());
-  const rooms = new Map<string, DocRecord[]>();
-  const wanted = vi.fn<AiDocs['wanted']>(async () => []);
-  const docs: AiDocs = {
-    wordIndex: index,
-    records: (dealId) => rooms.get(dealId) ?? [],
-    attachedRoom: () => 'Attachments',
-    wanted,
-  };
-  const service = new StandInService(async () => '{}');
+it('ranks indexed page matches and expands short names on a cold read', async () => {
+  const { ai, add, docs, service } = rankingKit();
   const models = vi.spyOn(service, 'models');
   const complete = vi.spyOn(service, 'complete');
-  const keeper = new StoreKeeper(service, new Mem());
-  const ai = nodeAi({ service, keeper, repo: memRepo(), docs });
-
-  function add(record: DocRecord, pages: string[], dealId = DEAL) {
-    const room = rooms.get(dealId) ?? [];
-    room.push(record);
-    rooms.set(dealId, room);
-    index.add(dealId, record.docId, countPages(pages));
-  }
-
-  return { ai, add, docs, models, complete, wanted };
-}
-
-it('ranks indexed page matches and expands short names on a cold read', async () => {
-  const { ai, add, models, complete, wanted } = setup();
+  const wanted = vi.spyOn(docs, 'wanted');
   add(doc('supply', 'Contracts/Exhibit A.pdf'), ['Introduction', 'power purchase agreement']);
   add(doc('permit', 'Exhibit B.pdf'), ['permit']);
   add(doc('other-deal', 'Exhibit C.pdf'), ['power purchase agreement'], 'd2');
@@ -60,7 +30,7 @@ it('ranks indexed page matches and expands short names on a cold read', async ()
 });
 
 it('orders positive hits by score and path with the existing draft and blackline rules', async () => {
-  const { ai, add } = setup();
+  const { ai, add } = rankingKit();
   add(doc('tie-z', 'Zulu.pdf'), ['covenant']);
   add(doc('tie-a', 'Alfa.pdf'), ['covenant']);
   add(doc('strong', 'Covenant register.pdf'), ['covenant']);
@@ -78,7 +48,7 @@ it('orders positive hits by score and path with the existing draft and blackline
 });
 
 it('ranks 1,101 indexed documents without a chat cutoff', async () => {
-  const { ai, add } = setup();
+  const { ai, add } = rankingKit();
   const ids = Array.from({ length: 1101 }, (_, index) => String(index + 1).padStart(4, '0'));
   for (const id of [...ids].reverse()) {
     add(doc(id, `Exhibit ${id}.pdf`), ['covenant']);
@@ -90,7 +60,7 @@ it('ranks 1,101 indexed documents without a chat cutoff', async () => {
 });
 
 it('reports a ranking failure and allows the next read to succeed', async () => {
-  const { ai, add, docs } = setup();
+  const { ai, add, docs } = rankingKit();
   add(doc('hit', 'Exhibit A.pdf'), ['covenant']);
   vi.spyOn(docs, 'records').mockImplementationOnce(() => {
     throw new Error('index unavailable');

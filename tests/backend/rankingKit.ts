@@ -1,0 +1,36 @@
+import { strict as assert } from 'node:assert';
+import { nodeAi, type AiDocs } from '../../src/backend/ai';
+import type { DocRecord } from '../../src/backend/documents';
+import { StandInService } from '../../src/backend/service';
+import { StoreKeeper } from '../../src/backend/storeKeeper';
+import { countPages, wordIndex } from '../../src/backend/wordIndex';
+import { Mem, memRepo } from '../adapters/memRepo';
+
+export const RANKING_DEAL = 'd1';
+export const RANKING_ROOM = '/fixtures/VDR';
+
+export function rankingKit() {
+  const index = wordIndex(new Mem());
+  const rooms = new Map<string, DocRecord[]>();
+  const docs: AiDocs = {
+    wordIndex: index,
+    records: (dealId) => rooms.get(dealId) ?? [],
+    attachedRoom: () => 'Attachments',
+    wanted: async () => [],
+  };
+  const service = new StandInService(async () => {
+    throw new Error('Document ranking must not call a model');
+  });
+  const keeper = new StoreKeeper(service, new Mem());
+  const ai = nodeAi({ service, keeper, repo: memRepo(), docs });
+
+  function add(record: DocRecord, pages: string[], dealId = RANKING_DEAL) {
+    const room = rooms.get(dealId) ?? [];
+    room.push(record);
+    rooms.set(dealId, room);
+    index.add(dealId, record.docId, countPages(pages));
+    assert(index.has(dealId, record.docId), `Missing indexed document ${record.docId}`);
+  }
+
+  return { ai, add, docs, service };
+}
