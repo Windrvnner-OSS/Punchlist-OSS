@@ -164,8 +164,8 @@ async function askedFor(page, questionId) {
   await page.goto(`${URL}#finding-${id}-${f.id}`);
   await page.waitForSelector('#f-ask');
   await page.evaluate(() => {
-    const dispatch = store.dispatch.bind(store);
-    store.dispatch = async (...args) => {
+    const dispatch = store.dispatchParsed.bind(store);
+    store.dispatchParsed = async (...args) => {
       if (args[0]?.name === 'CreateQuestion') await new Promise((done) => setTimeout(done, 1500));
       return dispatch(...args);
     };
@@ -192,8 +192,8 @@ async function askedFor(page, questionId) {
   const { ctx, page, id, f } = await findingPage();
   const other = await page.evaluate((t) => Object.values(store.get().findings).find((x) => x.title !== t).id, LOCKUP);
   await page.evaluate(() => {
-    const dispatch = store.dispatch.bind(store);
-    store.dispatch = async (...args) => {
+    const dispatch = store.dispatchParsed.bind(store);
+    store.dispatchParsed = async (...args) => {
       if (args[0]?.name === 'CreateQuestion') await new Promise((done) => setTimeout(done, 1500));
       return dispatch(...args);
     };
@@ -390,11 +390,11 @@ for (const replaceDraft of [false, true]) {
   await page.click('#f-ask');
   await page.fill('#f-ask-text', words);
   await page.evaluate(() => {
-    const dispatch = store.dispatch.bind(store);
-    store.dispatch = async (command, ...args) => {
+    const dispatch = store.dispatchParsed.bind(store);
+    store.dispatchParsed = async (command, ...args) => {
       const result = await dispatch(command, ...args);
       if (command.name === 'CreateQuestion' && result.ok) {
-        store.dispatch = dispatch;
+        store.dispatchParsed = dispatch;
         await new Promise((resume) => { window.resume = resume; });
       }
       return result;

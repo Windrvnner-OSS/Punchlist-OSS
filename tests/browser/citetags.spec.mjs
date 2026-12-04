@@ -178,7 +178,10 @@ const openEdit = async (page) => {
   await page.keyboard.press('Enter');
   await page.keyboard.press('Control+b');
   await page.keyboard.type('Bold? No.');
-  await paste(page, { 'text/plain': ' Seen twice. [2] See note [9].' });
+  await paste(page, {
+    'application/x-punchlist-cited': '{"text":"Invalid","sources":[null]}',
+    'text/plain': ' Seen twice. [2] See note [9].',
+  });
   const styled = await page.$$eval('#fe-body b, #fe-body strong, #fe-body [style]', (all) => all.length);
   const pastedTags = await tags(page);
   await saveEdit(page);
@@ -204,6 +207,10 @@ const openEdit = async (page) => {
   await page.focus('#fe-body');
   await page.keyboard.press('Control+Home');
   const before = await page.evaluate(() => document.querySelector('#fe-body').innerText);
+  await paste(page, {
+    'application/x-punchlist-cited': '{"text":"","sources":[]}', 'text/plain': 'Unexpected fallback',
+  });
+  say('empty-cited-paste-suppresses-fallback', await page.locator('#fe-body').innerText() === before);
   const many = Array.from({ length: 2000 }, (_, i) => `Line ${i}. [1]`).join('\n');
   const started = Date.now();
   await paste(page, { 'text/plain': many });
@@ -249,7 +256,8 @@ const openEdit = async (page) => {
     const box = document.querySelector('#fe-body');
     const at = box.getBoundingClientRect();
     const data = new DataTransfer();
-    data.setData('text/plain', 'Dropped words. [1] ');
+    data.setData('application/x-punchlist-cited', '{"text":"Invalid","sources":[false]}');
+    data.setData('text/html', '<b>Dropped words.</b> [1] ');
     const event = new DragEvent('drop', { dataTransfer: data, bubbles: true, cancelable: true,
       clientX: at.left + 14, clientY: at.top + 14 });
     box.dispatchEvent(event);
