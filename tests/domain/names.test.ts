@@ -36,6 +36,21 @@ it('builds an id part that never joins two names the rule keeps apart', () => {
   expect(clash).toEqual([]);
   expect(names.partyIdPart(' Müller CAPITAL ')).toBe('muller capital');
   expect(names.partyIdPart('STRASSE Capital')).toBe(names.partyIdPart('Straße Capital'));
+  expect(names.partyIdPart('Oﬀshore Capital')).toBe(names.partyIdPart('Offshore Capital'));
   expect(names.partyIdPart('ISTANBUL')).not.toBe(names.partyIdPart('ıstanbul'));
   expect(names.partyIdPart('Йота')).not.toBe(names.partyIdPart('Иота'));
+});
+
+it('only groups matching code points under the same party id part', () => {
+  const firstByPart = new Map<string, string>();
+  for (let codePoint = 32; codePoint <= 0x33ff; codePoint++) {
+    const name = String.fromCodePoint(codePoint);
+    const part = names.partyIdPart(name);
+    const first = firstByPart.get(part);
+    if (first === undefined) {
+      firstByPart.set(part, name);
+    } else {
+      expect(names.namesMatch(first, name), `Party id part joins "${first}" and "${name}"`).toBe(true);
+    }
+  }
 });

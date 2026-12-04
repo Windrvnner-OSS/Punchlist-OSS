@@ -24,10 +24,10 @@ export const isNameField = (field: string): boolean =>
 const ACCENT = /([\p{Script=Latin}\p{Script=Greek}])[\u0300-\u0362]+/gu;
 
 /**
- * The party's part of a derived question id (#262): edge spaces off, accents on Latin and Greek letters removed,
- * lowercase, ß written ss (so "Straße" and "STRASSE" are one). It joins no two names that `namesMatch` keeps
- * apart (a Cyrillic "Й" stays apart from "И", a dotless "ı" from "i"), so two parties never share an id.
+ * The party's part of a derived question id (#262): trim edge spaces, then use NFKD to unfold compatibility
+ * forms such as ligatures, as NFKC does in `namesMatch`. Strip Latin and Greek accents, lowercase, and write ß as ss.
+ * It joins no two names that `namesMatch` keeps apart (a Cyrillic "Й" from "И", a dotless "ı" from "i").
  * A spelling the rule joins by other means (ø and o, kana) gets its own id.
  */
 export const partyIdPart = (name: string): string =>
-  name.trim().normalize('NFD').replace(ACCENT, '$1').toLowerCase().replaceAll('ß', 'ss');
+  name.trim().normalize('NFKD').replace(ACCENT, '$1').toLowerCase().replaceAll('ß', 'ss');
