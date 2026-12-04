@@ -50,7 +50,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 ## Code
 
 - **The command line is the app. The window is a pane of glass.**
-  `src/ui` only shows state, sends commands, and calls `src/app` functions. It
+  The only actions come from the command line (#1739). `src/ui` only shows state, sends commands, and calls
+  `src/app` functions. It
   makes no AI or model calls and holds no business rules, data transforms, retries, or persistence (no `localStorage`
   or IndexedDB), and it doesn't decide which items a list shows, how they are grouped, or what is counted. Those live
   in `src/app` (commands, selectors in `src/app/state.ts`, and workflow functions) or `src/backend`, reaching storage
@@ -86,10 +87,10 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - **Keep it simple.** Use the plain approach and the tools already in the app. LibreOffice ships with the app, and spreadsheets go through it. Take dependencies only from npm or GitHub.
 - **Do the simplest thing that meets the ask.** Treat the file as the source of truth, as its own
   application shows it: never change, repair, normalize, or reinterpret content handed to the app, and never guess.
-  Use plain code before a model call. Skip speculative edge cases, options, and fallbacks. Match imported Q&A rows
-  by sender and exact question text, preferring the same number when available. A missing sender matches any sender,
-  with the same sender preferred. Leave the rest unmatched. The preview may suggest a close match, which applies
-  only after a person accepts it (#1080).
+  Use plain code before a model call. Skip speculative edge cases, options, and fallbacks. Example: matching
+  imported Q&A rows is one lookup on sender plus exact question text, number preferred but not required (the exact
+  rule is in docs/decisions.md); every row left over is unmatched. A close match may be suggested, and applies only
+  after a person accepts it.
   Each score, threshold, fallback, or text normalization needs a stated requirement or recorded decision.
   `npm run check` lists the added lines that name a guess (`scripts/check-readability.mjs`). It does not fail on them.
 - **Requirements trace to the person's stated requirements or a recorded decision.** Build only what traces to
@@ -168,7 +169,7 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - Use all the data. Keep and use every available signal. Never silently discard evidence. When evidence disagrees,
   the document wins.
 - Keep friction to a minimum. Use one confirmation for big actions and resolve cases from the available evidence
-  when it is sufficient, without sending them back for input.
+  without sending them back for input.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
   reviews. Big actions, including deletes, ask first in the app's own confirmation dialog and keep their **Undo**.
