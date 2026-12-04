@@ -120,7 +120,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
   const dealId = dealIdOf(scope);
   const deal = dealId === undefined ? null : state.deals[dealId];
   useEffect(() => {
-    if (dealId !== undefined) void store.loadDeal(dealId);
+    if (dealId !== undefined) void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
   }, [dealId ?? '']);
   const thread = state.threads[convKey(scope)] ?? [];
   const { docs, open, readDeal, stale } = readingState(state, scope, deal);

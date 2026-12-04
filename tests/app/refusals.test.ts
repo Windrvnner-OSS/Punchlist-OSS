@@ -15,6 +15,8 @@ import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
+import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
+import { ListFamilies } from '../../src/app/actions/readFamilies';
 import { OpenGaps } from '../../src/app/actions/openGaps';
 import {
   ApplyChecklistImport, PreviewChecklistImport, UndoChecklistImport,
@@ -24,17 +26,21 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from '../../src/app/actions/qaMaintenance';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
+import { ReadSheet } from '../../src/app/actions/readSheet';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
+import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
@@ -62,6 +68,7 @@ const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
 /** a document service that cannot list the data room */
 const NO_LIST = { list: undefined };
+const NO_RANK = { rankDocuments: undefined };
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
@@ -99,6 +106,8 @@ const noDeal = (action: Action<any, any, any>, input: object): Row => ({
 
 /** The rows of the document and indexing actions: a cited page, indexing, new documents, search (#1629). */
 const documentRows = (): Row[] => [
+  noDeal(ReadDocumentFile, { ...gone, doc: 'Escrow.pdf', docId: 'doc_escrow' }),
+  noDeal(ReadSheet, { ...gone, doc: 'Escrow.xlsx', docId: 'doc_escrow' }),
   noDeal(ReadCitedPage, { ...gone, doc: 'Escrow.pdf', docId: mockDocId('nope', 'Escrow.pdf'), loc: 'p. 1' }),
   noDeal(IndexingProgress, gone),
   noDeal(IndexDeal, gone),
@@ -140,6 +149,18 @@ const documentRows = (): Row[] => [
   }),
 ];
 
+const FAMILY_WRITES: [Action<any, any, any>, object][] = [
+  [LinkDocuments, { docs: ['d1', 'd2'] }],
+  [UnlinkDocuments, { docs: ['d1'] }],
+  [SetCurrentDraft, { doc: 'd1' }],
+];
+
+const familyWriteRows = (): Row[] => FAMILY_WRITES.flatMap(([action, input]) => [
+  noDeal(action, { deal: 'nope', ...input }),
+  onDeal(action, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+    refusal(await action.run(made.store, { deal: dealId, ...input }))),
+]);
+
 const rows = (): Row[] => {
   const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
@@ -151,7 +172,14 @@ const rows = (): Row[] => {
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
     noReadDeal(ListDocuments),
+    noReadDeal(RankDocuments, { query: 'q' }),
+    onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await RankDocuments.run(made.store, { deal: dealId, query: 'q' })), NO_RANK),
     noReadDeal(GetDocument, { document: 'd' }),
+    noReadDeal(ListFamilies),
+    onDeal(ListFamilies, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await ListFamilies.run(made.store, { deal: dealId }))),
+    ...familyWriteRows(),
     onDeal(ListDocuments, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ListDocuments.run(made.store, { deal: dealId })), {}, NO_LIST),
     onDeal(GetDocument, 'a backend that does not list documents', NOT_OFFERED, async ({ made, dealId }) =>
@@ -189,8 +217,10 @@ const rows = (): Row[] => {
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
-    noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
-    noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(PreviewCloseSettledQuestions, gone),
+    noDeal(PreviewUndoLastImport, gone),
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
     noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
     noDeal(PreviewUnresolved, gone),

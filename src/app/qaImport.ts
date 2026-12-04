@@ -5,9 +5,9 @@ import { settled } from './settled';
 import {
   IMPORT_FIELDS, parseDate, prepareImport, type ImportRow, type Mapping, type Prepared,
 } from '../domain/importExport';
-import { duplicateRows, ImportQuestions } from './commands/importQuestions';
+import { ImportQuestions } from './commands/importQuestions';
 import { KeepQaLog, RecordQaLogExport } from './commands/qaLogs';
-import { lineOf, AcceptedMatch } from '../domain/qaMatch';
+import { AcceptedMatch } from '../domain/qaMatch';
 import {
   dropImport, dropSavedImport, finishKeptSubmission, importKey, keepImport, keptImport, keptImportsReady,
 } from './keptImports';
@@ -23,13 +23,10 @@ import type { Store } from './store';
 import { sameConfirmationValue } from './confirmationValues';
 import { readImportFile, type ImportPreview, type ImportTable } from './transfer';
 
-export type ImportMode = 'merge' | 'append';
-
 /** The Q&A import as it was left, with the file as read and every choice made for it. */
 export interface QaChoices {
   mapping: Mapping;
   path: string | null;
-  mode: ImportMode;
   answered: boolean;
   makeLog: boolean;
   touched: boolean;
@@ -42,8 +39,6 @@ interface Submission {
   table: Omit<ImportTable, 'bytes'>;
   choices: QaChoices;
   rows: ImportRow[];
-  /** the lines of the rows an Append left out as repeats when it was sent: the write refuses if they changed (#1676) */
-  leftOut?: number[];
   done?: boolean;
 }
 
@@ -76,8 +71,7 @@ function isKeptTable(table: ImportTable | undefined) {
 
 function isKeptChoices(choices: QaChoices | undefined) {
   return !!choices
-    && !!choices.mapping && typeof choices.mapping === 'object' && 'text' in choices.mapping
-    && (choices.mode === 'merge' || choices.mode === 'append');
+    && !!choices.mapping && typeof choices.mapping === 'object' && 'text' in choices.mapping;
 }
 
 /** How many parties the Submitted by column names, in any case or spacing. */
@@ -223,7 +217,7 @@ export async function submitQaImport(
     if (taken) return fail({ kind: 'rejected', message: taken });
     const unresolved = saved ? '' : unappliedColumnsMessage(current.table);
     if (unresolved) return fail({ kind: 'rejected', message: unresolved });
-    const chosen = await chooseSubmission(store, dealId, saved, current, rows);
+    const chosen = await chooseSubmission(store, saved, current, rows);
     const refused = retainedSubmissionRefusal(store, key, guard);
     if (refused) return refused;
     if (!chosen.ok) return chosen;
@@ -270,8 +264,8 @@ const mapping = z.partialRecord(
   z.enum(IMPORT_FIELDS.map(([field]) => field)), z.number().int().nonnegative().nullable(),
 ).refine((value) => Object.hasOwn(value, 'text')).transform((value) => value as Mapping);
 
-function comparableChoices(choices: QaChoices) {
-  return { ...choices, accepted: choices.accepted ?? [] };
+function comparableChoices({ mapping, path, answered, makeLog, touched, accepted = [] }: QaChoices) {
+  return { mapping, path, answered, makeLog, touched, accepted };
 }
 
 export const retainedQaImportInput = z.strictObject({
@@ -280,7 +274,7 @@ export const retainedQaImportInput = z.strictObject({
   sheet: z.string(),
   headerRow: z.number().int(),
   choices: z.strictObject({
-    mapping, path: z.string().nullable(), mode: z.enum(['merge', 'append']),
+    mapping, path: z.string().nullable(),
     answered: z.boolean(), makeLog: z.boolean(), touched: z.boolean(),
     accepted: z.array(AcceptedMatch.strict()).optional(),
   }),
@@ -396,31 +390,21 @@ export function showReopenedQaImport(store: Store, result: QaImportReopened) {
 
 /** A refused pre-journal attempt can be changed; a started import keeps its original, visible choices. */
 async function chooseSubmission(
-  store: Store, dealId: string, saved: Submission | null, current: QaKept, rows: ImportRow[],
+  store: Store, saved: Submission | null, current: QaKept, rows: ImportRow[],
 ) {
   const { bytes, ...table } = current.table;
   const key = 'qa-import:' + store.services.ids.next('op');
-  const leftOut = repeatLines(store, dealId, current.choices, rows);
-  const next: Submission = { key, table, rows, choices: current.choices, leftOut };
+  const next: Submission = { key, table, rows, choices: current.choices };
   if (!saved) return ok(next);
   const snapshot = ({ choices, table }: Submission) => [
     comparableChoices(choices), table.name, table.sheet, table.headerRow, table.rows, table.lines,
   ];
   const found = await settled(() => findQaImportStep(store, saved.key, ImportQuestions.name));
   if (!found.ok) return found;
-  // the same choices send again; a send not yet written lists the repeats as they are now (#1676)
-  if (sameConfirmationValue(snapshot(saved), snapshot(next))) {
-    return ok(found.value || saved.done ? saved : { ...saved, leftOut });
-  }
+  if (sameConfirmationValue(snapshot(saved), snapshot(next))) return ok(saved);
   // #1739: A form can revise its pre-journal submission and Retry the same retained identity.
   if (!found.value && !saved.done) return ok({ ...next, key: saved.key });
   return ok({ restore: { table: { ...saved.table, bytes }, choices: saved.choices } });
-}
-
-/** The lines of the rows an Append leaves out as repeats now, which the write must still find (#1676). */
-function repeatLines(store: Store, dealId: string, choices: QaChoices, rows: ImportRow[]): number[] {
-  const repeats = duplicateRows(store.get(), dealId, choices.mode, rows, choices.accepted ?? []);
-  return [...repeats.keys()].map((idx) => lineOf(rows[idx], idx));
 }
 
 async function resumeSubmission(store: Store, dealId: string, submission: Submission, admit?: QaStepAdmission) {
@@ -435,8 +419,7 @@ async function importFreshRows(store: Store, dealId: string, submission: Submiss
   const taken = logTakenBy(store, dealId, choices.path);
   if (taken) return fail({ kind: 'rejected', message: taken });
   return store.dispatch(ImportQuestions, {
-    dealId, mode: choices.mode, rows, answerResponded: choices.answered, accepted: choices.accepted ?? [],
-    leftOut: submission.leftOut,
+    dealId, rows, answerResponded: choices.answered, accepted: choices.accepted ?? [],
   }, { ...dialogReportsFailure, idempotencyKey: submission.key, admit });
 }
 

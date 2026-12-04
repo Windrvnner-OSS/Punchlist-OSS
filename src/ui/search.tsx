@@ -1,3 +1,4 @@
+import { windowCatalog } from '../app/windowCatalog';
 import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { createPortal } from 'preact/compat';
@@ -11,7 +12,7 @@ import { revealChecklistRow } from './checklist';
 import { navigate } from './nav';
 import {
   isWholeSearchPlace, searchGroups, expandedRow, firstHitRow, selectedRow, searchItemKey, searchItemsOf,
-  loadAllForSearch, ownDealsLoading, GROUP_PAGE,
+  ownDealsLoading, GROUP_PAGE,
   type Hit, type HitGroup, type HitKind, type SearchItem,
 } from '../app/search';
 import { TwinLabel } from './dealLabel';
@@ -45,7 +46,9 @@ export function SearchBox({ float }: { float?: boolean }) {
     opener.current = document.activeElement as HTMLElement | null;
     input.current?.focus(); input.current?.select();
   }, [active]);
-  useEffect(() => { if (active) void loadAllForSearch(store); }, [active]);   // unvisited deals become searchable as they load
+  useEffect(() => {
+    if (active) void windowCatalog(store).dispatch({ name: 'LoadDealsForSearch', input: {} });
+  }, [active]);
   useLayoutEffect(() => {                                    // the panel hangs from the field, wherever the field is
     if (!open) { setAt(null); return; }
     const place = () => { const r = box.current!.getBoundingClientRect(); const top = r.bottom + 6; setAt({ left: r.left, top, width: Math.min(560, innerWidth - r.left - 16), maxHeight: Math.max(160, innerHeight - top - 16) }); };

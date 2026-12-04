@@ -314,10 +314,9 @@ for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({
     document.querySelector('#toast .ttext')?.textContent === text, message);
   await noticeText(`${name} created`);
   const created = await notice.getAttribute('d');
-  await page.evaluate((name) => {
-    const deal = Object.values(store.get().deals).find((candidate) => candidate.name === name);
-    store.ui({ deleteDeal: { dealId: deal.id, typed: '', error: '' } });
-  }, name);
+  await page.waitForSelector('#deal-more');
+  await page.click('#deal-more');
+  await page.getByRole('menuitem', { name: 'Delete Deal…' }).click();
   await page.fill('#dd-name', name);
   await page.click('#dd-next');
   await page.click('#dd-go');

@@ -3,6 +3,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { mockFirstPass } from '../../src/adapters/mocks';
 import { ask, composerText, convKey, setComposerText, type Scope } from '../../src/app/conversations';
 import { initializeKeptText } from '../../src/app/keptText';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { ownFilesId } from '../../src/domain/model';
@@ -242,7 +243,9 @@ it('releases a failed Stop during sign-out and refuses Stop from a retired sessi
   retireWindowCatalog(store);
   expect(await session.dispatch(request)).toMatchObject({ ok: false });
   expect(stop).toHaveBeenCalledTimes(1);
-  expect(await windowCatalog(store).dispatch(request)).toMatchObject({ ok: true });
+  // A retired window stays retired; a window opened afterwards owns a session of its own.
+  const fresh = createCatalogSession(store, { kind: 'desktop', window: true });
+  expect(await fresh.dispatch(request)).toMatchObject({ ok: true });
   expect(stop).toHaveBeenCalledTimes(2);
   pendingAnswer.resolve(ok({ text: 'partial answer', sources: [] }));
   await retry;

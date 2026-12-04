@@ -24,7 +24,7 @@ it('lands the original log and keeps a replacement with the same words until it 
   const { store } = make();
   const dealId = await deal(store);
   const rows = portfolioLog();
-  const imported = await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows });
+  const imported = await store.dispatch(ImportQuestions, { dealId, rows });
   expect(imported.ok).toBe(true);
   expect(dealQuestions(store.get(), dealId)).toHaveLength(2000);
   const titles = ['Lock-up ratio differs from the term sheet', 'Distribution test uses two calculation periods'];

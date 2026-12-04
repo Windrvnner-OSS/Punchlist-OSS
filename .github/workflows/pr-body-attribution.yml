@@ -1,0 +1,29 @@
+name: Pull request body attribution
+
+# Reads the title and description as they are now and fails, naming each line to delete, when one carries AI or chat
+# attribution. It never edits the pull request, so it cannot replace a person's text. The base commit's script runs,
+# never the pull request's, and the token can only read. The pull_request_target trigger ended every run of this
+# workflow in startup_failure on this repository, so this one uses pull_request.
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  pr-body-attribution:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/check-pr-body.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}

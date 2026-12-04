@@ -12,7 +12,7 @@ import type { Store } from './store';
 export async function addPasted(store: Store, dealId: string, texts: string[], key: string) {
   if (!texts.length) return { ok: true as const, value: { opId: '' } };
   return store.dispatch(ImportQuestions, {
-    dealId, mode: 'merge', rows: texts.map(questionRow), answerResponded: false, accepted: [],
+    dealId, rows: texts.map(questionRow), answerResponded: false, accepted: [],
   }, { idempotencyKey: `chat-add-questions:${key}` });
 }
 

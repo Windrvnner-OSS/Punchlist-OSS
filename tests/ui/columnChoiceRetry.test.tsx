@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { runNoticeAction } from '../app/runNoticeAction';
 import { expect, it, vi } from 'vitest';
 import { render } from 'preact';
 import { act } from 'preact/test-utils';
@@ -24,7 +25,7 @@ it('retries the column choice the person made after a refused write, not the re-
   write.mockRestore();
   const retry = made.store.get().ui.toasts.find((toast) => toast.action?.label === 'Retry');
   expect(made.store.get().prefs.hideCols.priority).toBeFalsy();
-  await act(() => retry?.action?.run?.());
+  await act(async () => { await runNoticeAction(made.store, retry?.action); });
   expect(made.store.get().prefs.hideCols.priority).toBe(true);
   render(null, host);
 });

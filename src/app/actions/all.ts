@@ -15,15 +15,21 @@ import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
+import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { GetDeal, ListDeals } from './readDeals';
+import { RankDocuments } from './rankDocuments';
+import { ListFamilies } from './readFamilies';
 import { GetDocument, ListDocuments } from './readDocuments';
 import { GetFinding, ListFindings } from './readFindings';
 import { GetChecklistItem, ListChecklistItems } from './readItems';
 import { GetQuestion, ListQuestions } from './readQuestions';
 import { ReadCitedPage } from './readCitedPage';
+import { ReadDocumentFile } from './readDocumentFile';
+import { ReadSheet } from './readSheet';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
@@ -31,8 +37,11 @@ import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
-  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
+  LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
+  ReadDocumentFile, ReadSheet,
   ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
-  PreviewQaImport, ApplyQaImport, PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
+  PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
+  PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
   ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];

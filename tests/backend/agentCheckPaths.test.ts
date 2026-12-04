@@ -9,7 +9,7 @@ import { fenced } from './fence';
 import { ITEM, rec, kitWith, question, agent, folder, find, answerOf, resultOf } from './agentCheckToolsKit';
 
 describe('a check run', () => {
-  it.each([folder('Attachments'), find('SPA v1')])('names the shared newest attachment in $tool', async (tool) => {
+  it.each([folder('Attachments'), find('SPA v1')])('lists readable attachment draft handles in $tool', async (tool) => {
     const records = [
       { ...rec(10, 'd2/office/old.pdf'), folder: ATTACHED, name: 'SPA v1.pdf' },
       { ...rec(11, 'd2/office/new.pdf'), folder: ATTACHED, name: 'SPA v2.pdf' },
@@ -19,8 +19,8 @@ describe('a check run', () => {
     const { kit, seen } = kitWith((turn, seen) => {
       if (turn === 1) return tool;
       if (turn === 2) {
-        const handle = /newest is Attachments\/SPA v2\.pdf \(id: ([^)]+)\)/.exec(resultOf(seen, 2))?.[1];
-        return { tool: 'read', docs: [handle ?? 'Attachments/SPA v2.pdf'] };
+        const handle = /^  (d2\/doc_[0-9a-f]{24}): Attachments\/SPA v2\.pdf$/m.exec(resultOf(seen, 2))?.[1];
+        return { tool: 'read', docs: handle ? [handle] : [] };
       }
       return answerOf({ id: ITEM, result: 'gap' });
     }, {
@@ -30,9 +30,12 @@ describe('a check run', () => {
         rank: (_not, query) => records.filter((record) => record.name.includes(query)),
       }),
     });
-    const done = await agent(kit).check(question({ withDeal: true, deals: ['d1', 'd2'] }));
+    const done = await agent(kit).check(question({ withDeal: true, deals: ['d2', 'd1'] }));
     const shown = resultOf(seen, 2);
-    expect(shown).toContain(`newest is Attachments/SPA v2.pdf (id: d2/${records[1].docId})`);
+    expect(shown).toContain(`  d2/${records[0].docId}: Attachments/SPA v1.pdf`);
+    expect(shown).toContain(`  d2/${records[1].docId}: Attachments/SPA v2.pdf`);
+    expect(shown).not.toContain(`  d2/${records[2].docId}: Attachments/SPA v2.pdf`);
+    expect(shown).not.toContain('newest is');
     expect(shown).not.toContain('d1/doc_');
     expect(shown).not.toMatch(/@attachments|d2\/office|d2\/laptop/);
     expect(done.docs).toEqual([records[1].docId]);

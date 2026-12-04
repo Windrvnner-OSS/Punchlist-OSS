@@ -9,19 +9,23 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { DocumentRead, withoutDocumentReads } from './documentReads';
 import { AuditHistory } from './auditHistory';
-import { applyTarget, itemDealsTouched, settledTarget, targetTransaction } from './applyTarget';
+import {
+  applyTarget, familyLinkDealsTouched, itemDealsTouched, settledTarget, targetTransaction,
+} from './applyTarget';
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
 import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
+import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
 import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
-import { askOnce, listDealRecords, settled as settleResult } from './settled';
+import { listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -41,10 +45,10 @@ import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './h
 import { firstReadableVersionData } from '../domain/versions';
 import { noteWithCopies, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
-import { bucketOf } from './recordBuckets';
+import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
 import { PeerReloads } from './peerReloads';
 import {
-  type State, type Message, type PageState, type Conflict,
+  type State, type Message, type PageState, type RecordConflict,
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
@@ -73,12 +77,15 @@ import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
 import { ConversationThreads } from './storeConversations';
 import { seenSince } from './draftsSeen';
-import { checkIsRunning, runCheck } from './actions/checkEverything';
+import { CheckPolling } from './checkPolling';
+import { CHECK_UNFINISHED, showCheckSummary } from './checking';
+import { runCheck } from './actions/checkEverything';
 import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
-import { NoticeIntents, withdrawRemovedUndo } from './undoNotice';
+import { noticeIntentsFor, type NoticeIntents } from './noticeIntents';
+import { withdrawRemovedUndo } from './undoNotice';
 
 type Listener = (s: State) => void;
 
@@ -90,6 +97,8 @@ export type DispatchOptions = {
   quietRefusal?: (error: Failure) => boolean;
   /** The caller keeps the input and offers its own retry. */
   noRetry?: boolean;
+  /** An in-memory notice may retry the original guarded command while its approved bases still match. */
+  retryApproved?: boolean;
   /** The field's value before this edit; later changes are refused. */
   over?: string;
   /** Keep a reply pending until it can be written. */
@@ -179,12 +188,6 @@ export const BOOT_RETRY_MS = 10_000;
 /** the journal may hold this many more settled operations than `limits.undoKept` before the older ones are pruned */
 const JOURNAL_SLACK = 50;
 
-/** the AI service's calls that go to the model service (the others only read what is recorded) */
-const MODEL_CALLS = new Set<PropertyKey>([
-  'answer', 'draft', 'reassess', 'dealBrief', 'gaps', 'addresses', 'suggestQuestion', 'merge', 'layout', 'reword',
-  'sameMeaning', 'issuesList', 'phrase', 'checkAll', 'responses', 'readList', 'memo', 'covers',
-]);
-
 /**
  * The app's own replies to a person's request (a draft's text) are never dropped. One that cannot be written, because
  * another PC's change to the question keeps arriving first or the folder cannot take it, is planned again against the record as it
@@ -203,10 +206,10 @@ const namedDeals = (plan: Plan): string[] | undefined => {
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
 
-const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 /** the notices kept on this PC until they are closed (Store.toast, 'kept') */
 const KEPT_NOTICES = 'kept-notices';
 type ToastLinger = boolean | 'stays' | 'kept';
+type StartupReload = { label: 'Reload'; startupReload: () => void };
 type ToastGlyph = NonNullable<State['ui']['toasts'][number]['glyph']>;
 type KeptNotice = { text: string; glyph: ToastGlyph };
 
@@ -285,17 +288,20 @@ export class Store {
     this.lifetime = new StoreLifetime(this.time);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
-    services.ai = observeServices(this.watchModel(services.ai), () => this.refreshCapabilities());
-    this.services = observeServices(services, () => this.refreshCapabilities());
     settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
+    services.ai = observeServices(watchModel(services.ai, (model) => {
+      if (!!this.state.net.model !== model) this.set({ ...this.state, net: { ...this.state.net, model } });
+    }, (dealCapabilities) => this.set({ ...this.state, dealCapabilities })), () => this.refreshCapabilities());
+    this.services = observeServices(services, () => this.refreshCapabilities());
     this.peerReloads = new PeerReloads({
       getState: () => this.state,
       setState: (state, peer) => this.set(state, peer),
       read: (kind, id) => this.services.repo.get(kind, id),
       take: (kind, value, state) => this.take(kind, value, state),
       forgetVersions: (key) => this.versionsRead.delete(key),
+      forgetDrafts: (dealId) => this.forgetDrafts(dealId),
       touchCached: () => this.touchCached(),
       refreshGaps: (dealId) => this.refreshGaps(dealId),
       isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
@@ -371,11 +377,13 @@ export class Store {
    * 'warn' for a failure or refusal
    * (#1114).
    */
-  toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'],
+  toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'] | StartupReload,
     sticky: ToastLinger = false, more?: string, cut?: string, dealIds?: string[]) {
     const id = ++this.toastSeq;
+    const projected = action && 'startupReload' in action
+      ? this.noticeIntents.startupReload(action.startupReload) : action;
     const list = [...this.state.ui.toasts.filter((t) => !t.sticky || t.text !== text), {
-      id, text, action, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
+      id, text, action: projected, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
       ...(sticky === 'kept' ? { kept: true } : {}),
     }];
@@ -406,6 +414,7 @@ export class Store {
   hideToast(id: number) {
     this.stopToastTimer(id);
     this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
+    this.noticeIntents.prune(this.state.ui.toasts);
   }
   private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
     return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
@@ -839,6 +848,7 @@ export class Store {
     if (s.questions[id]) return `Q${s.questions[id].n}`;
     if (s.findings[id]) return findingName(s.findings[id].title);
     if (s.items[id]) return 'This checklist item';
+    if (s.familyLinks[id]) return 'This document family link';
     if (s.firmList[id]) return 'This list of the firm’s';
     return s.deals[id]?.name ?? 'This';
   }
@@ -860,7 +870,7 @@ export class Store {
       const label = this.recordLabel(late);
       return rejected(`${label} was last changed on a newer version of Punchlist. Update this PC to change it.`);
     }
-    const hit = touched.map((id) => s.conflicts[id]).find(Boolean);
+    const hit = touched.map((id) => conflictFor(s, id)).find(Boolean);
     if (!hit) return null;
     const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
     return versionsOpen(message, storedConflict(hit));
@@ -973,7 +983,7 @@ export class Store {
 
   // #1739: The worker can be invoked by an admitted notice without exposing its callback to the window.
   private keptRetryNotice() {
-    return this.noticeIntents.create(this.retryNow.label, async () => {
+    return this.noticeIntents.create(this.retryNow.label, 'local', async () => {
       this.retryNow.run();
       return ok({ kind: 'action', data: null });
     });
@@ -1205,7 +1215,7 @@ export class Store {
     const { dealId, findingId, result } = follow.input as { dealId?: string; findingId?: string; result?: object };
     if (follow.command !== 'ApplyReassessment' || !dealId || !findingId || !result || !('error' in result)) return;
     // #1739: A Retry notice starts the reassessment through the window's admitted intent.
-    return this.noticeIntents.create('Retry', async () => {
+    return this.noticeIntents.create('Retry', 'intelligence', async () => {
       await reassess(this, dealId, findingId);
       return ok({ kind: 'action', data: null });
     });
@@ -1247,7 +1257,9 @@ export class Store {
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
+    const linkDeals = familyLinkDealsTouched(this.state, plan);
     this.set(next);
+    for (const dealId of linkDeals) this.forgetDrafts(dealId);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
@@ -1276,7 +1288,7 @@ export class Store {
     const ids = [...new Set([...targets, ...op.targets])];
     const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
-      this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', async () => {
+      this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', 'local', async () => {
         await this.reloadCrashedTargets(ids);
         return ok({ kind: 'action', data: null });
       }));
@@ -1395,8 +1407,7 @@ export class Store {
     }
   }
 
-  private readonly noticeIntents = new NoticeIntents(this);
-  createNoticeIntent: NoticeIntents['create'] = (...args) => this.noticeIntents.create(...args);
+  private readonly noticeIntents = noticeIntentsFor(this);
   runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
   private readonly onFailure = operationFailureNotices(this, {
     intents: this.noticeIntents, locks: this.rerun,
@@ -1407,7 +1418,10 @@ export class Store {
   });
 
   /** History for one record, loaded on demand. */
-  loadAudit(recordId: string) { return this.auditHistory.load(recordId); }
+  loadAudit(recordId: string, rev?: number) {
+    return rev === undefined ? this.auditHistory.load(recordId)
+      : this.auditHistory.load(recordId, true, { rev, current: () => this.state.questions[recordId]?.rev === rev });
+  }
 
   /** Undo the operation named, as its own operation. */
   undo(opId: string) { return this.dispatch(Undo, { opId }); }
@@ -1538,7 +1552,11 @@ export class Store {
   }
 
   /** the rev of any record this window holds, by id */
-  private revOf(id: string): number | undefined { const s = this.state; return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id] ?? s.firmList[id] ?? s.members[id])?.rev; }
+  private revOf(id: string): number | undefined {
+    const s = this.state;
+    return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id]
+      ?? s.familyLinks[id] ?? s.firmList[id] ?? s.members[id])?.rev;
+  }
   private readJournalOperation = (opId: string) => readJournalOperation(this.services.repo, opId);
   private pendingInLiveWindow = (op: Operation) => pendingInLiveWindow(op, this.windowId, (op) => this.isLive(op));
   discardCandidate = (opId: string, revision?: number) =>
@@ -1592,23 +1610,29 @@ export class Store {
   }
 
   /** The unchosen versions of a record, each read through the record's own schema. A version that cannot be read is kept, marked. */
-  private conflictOf(kind: RecordKind, id: string, rev: number, versions: Version[] | undefined): Conflict | null {
+  private conflictOf(
+    kind: RecordKind, id: string, rev: number, versions: Version[] | undefined,
+  ): RecordConflict | null {
     if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
     const schema = schemaOfKind(kind)!;
     const read = versions.map(({ data: raw, ...metadata }) => {
       const d = raw ?? (metadata.deleted ? metadata.held : undefined);
       const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
-      const data = r?.success ? (r.data as Deal | Question | Finding | Item | ListRecord) : null;
+      const data = r?.success ? (r.data as RecordConflict['versions'][number]['data']) : null;
       return { ...metadata, data, raw };
     });
     const first = firstReadableVersionData(read) as { dealId?: string } | null;
-    return { kind: kind as Conflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read };
+    return {
+      kind: kind as RecordConflict['kind'], id, dealId: kind === 'deal' ? id : first?.dealId ?? '', versions: read,
+    };
   }
   /**
    * Put one loaded record into the buckets, with its unchosen versions if it has any. While a record is in a clash it
    * shows as its first readable version and cannot be edited. Only that record's entry is touched.
    */
-  private take(kind: RecordKind, l: Loaded, s: Pick<State, 'deals' | 'questions' | 'findings' | 'tombstones' | 'items' | 'firmList' | 'members' | 'conflicts'>): void {
+  private take(
+    kind: RecordKind, l: Loaded, s: Parameters<typeof bucketOf>[0] & ConflictBuckets,
+  ): void {
     const bucket = bucketOf(s, kind);
     if (!bucket) return;
     const c = this.conflictOf(kind, l.id, l.rev, l.conflict);
@@ -1619,7 +1643,9 @@ export class Store {
     if (!(CLASH_KINDS as readonly string[]).includes(kind)) { if (l.conflict) this.versionsRead.set(`${kind}/${l.id}`, l.conflict.map((v) => v.id)); else this.versionsRead.delete(`${kind}/${l.id}`); }
     if (kind === 'tombstone') return;                                          // a tombstone has its record's id: it says nothing about that record's versions
     if ((l.envelope?.schema ?? 1) > CURRENT_SCHEMA) this.newer.add(l.id); else this.newer.delete(l.id);
-    if (c && rec) s.conflicts[l.id] = c; else delete s.conflicts[l.id];
+    if (c && rec) putConflict(s, c);
+    else if (kind === 'familyLink') delete s.familyLinkConflicts[l.id];
+    else delete s.conflicts[l.id];
   }
 
   /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
@@ -1656,7 +1682,13 @@ export class Store {
       if (!ds.ok) return this.bootFailed(ds.error);
       if (!ms.ok) return this.bootFailed(ms.error);
       if (!fl.ok) return this.bootFailed(fl.error);
-      const into = { deals: {} as Record<string, Deal>, questions: this.state.questions, findings: this.state.findings, tombstones: this.state.tombstones, items: this.state.items, firmList: {} as Record<string, ListRecord>, members: {} as Record<string, Member>, conflicts: { ...this.state.conflicts } };
+      const into = {
+        ...this.state,
+        deals: {} as Record<string, Deal>,
+        firmList: {} as Record<string, ListRecord>,
+        members: {} as Record<string, Member>,
+        conflicts: { ...this.state.conflicts },
+      };
       for (const l of ds.value) this.take('deal', l, into);
       for (const l of fl.value) this.take('firmList', l, into);                // the firm's lists, which every deal is checked against
       for (const l of ms.value) this.take('member', l, into);                  // who has which deal in their list
@@ -1813,25 +1845,36 @@ export class Store {
 
   private async loadDealRecords(dealId: string, recordsOnly = false): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
-    const [qs, fs, ts, is] = await listDealRecords(this.services.repo, dealId);
-    if (!qs.ok || !fs.ok || !ts.ok || !is.ok) {
-      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error) as Failure;
+    const [qs, fs, ts, is, links] = await listDealRecords(this.services.repo, dealId);
+    if (!qs.ok || !fs.ok || !ts.ok || !is.ok || !links.ok) {
+      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error)
+        || (!links.ok && links.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
       if (e.kind === 'unreachable') this.netDown();
       return;
     }
-    const into = { deals: this.state.deals, questions: { ...this.state.questions }, findings: { ...this.state.findings }, tombstones: { ...this.state.tombstones }, items: { ...this.state.items }, firmList: this.state.firmList, members: this.state.members, conflicts: { ...this.state.conflicts } };
+    const into = {
+      ...this.state,
+      questions: { ...this.state.questions },
+      findings: { ...this.state.findings },
+      tombstones: { ...this.state.tombstones },
+      items: { ...this.state.items },
+      familyLinks: { ...this.state.familyLinks },
+      familyLinkConflicts: { ...this.state.familyLinkConflicts },
+      conflicts: { ...this.state.conflicts },
+    };
     try {
       takeQuestionSnapshot(this, qs.value, (row) => this.take('question', row, into));
       for (const row of fs.value) this.take('finding', row, into);
       for (const row of ts.value) this.take('tombstone', row, into);
       for (const row of is.value) this.take('item', row, into);
+      for (const row of links.value) this.take('familyLink', row, into);
     } catch (error) {
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
       this.toast(`The deal records could not be loaded. ${errorText(error)}`, 'warn');
       return;
     }
-    this.set({ ...this.state, questions: into.questions, findings: into.findings, tombstones: into.tombstones, items: into.items, conflicts: into.conflicts, dealLoad: { ...this.state.dealLoad, [dealId]: 'loaded' } });
+    this.set({ ...into, dealLoad: { ...into.dealLoad, [dealId]: 'loaded' } });
     this.reportUnreadable();
     // #1739: A cold Retry can prepare its record checks without recovering unrelated drafts.
     if (recordsOnly) this.recoveryOwed.add(dealId);
@@ -1904,10 +1947,21 @@ export class Store {
     this.track(this.refreshProgress(dealId));
     this.refreshOpenChecklist(dealId);
   }
-  /** Every checklist item of the deal and how it stands. Read-only; a backend that does not say leaves the page to say so. */
-  async refreshChecklist(dealId: string) {
-    if (!this.services.ai.checklist) return;
+  private checklistReads = new Map<string, Promise<void>>();
+  refreshChecklist(dealId: string, newer = false): Promise<void> {
+    if (!this.services.ai.checklist) return Promise.resolve();
+    const pending = this.checklistReads.get(dealId);
+    if (pending && !newer) return pending;
+    const current: Promise<void> = Promise.resolve().then(() => this.readChecklist(dealId, current)).finally(() => {
+      if (this.checklistReads.get(dealId) === current) this.checklistReads.delete(dealId);
+    });
+    this.checklistReads.set(dealId, current);
+    return current;
+  }
+  private async readChecklist(dealId: string, current: Promise<void>): Promise<void> {
     const c = await ChecklistStanding.run(this, { dealId });
+    const latest = this.checklistReads.get(dealId);
+    if (latest !== current) return latest;
     const failures = { ...this.state.checklistFailures };
     if (c.ok) delete failures[dealId];
     else failures[dealId] = c.error.message;
@@ -1916,7 +1970,7 @@ export class Store {
   }
   /** Refresh the checklist only after its page has requested it. */
   private refreshOpenChecklist(dealId: string) {
-    if (this.state.checklists[dealId] !== undefined) this.track(this.refreshChecklist(dealId));
+    if (this.state.checklists[dealId] !== undefined) this.track(this.refreshChecklist(dealId, true));
   }
 
   /** Refreshes the deal’s read-only review progress when the backend reports it. */
@@ -1928,9 +1982,14 @@ export class Store {
     this.set({ ...this.state, progress: { ...this.state.progress, [dealId]: progressResult.value } });
   }
   /** When everything on the deal was last checked. Read-only; a check that is running keeps its place. */
-  async refreshChecked(dealId: string) {
+  private readonly checkPolling = new CheckPolling();
+  refreshChecked(dealId: string) {
+    return this.checkPolling.poll(dealId, () => this.readChecked(dealId));
+  }
+  private async readChecked(dealId: string) {
     const checked = this.services.ai.checked;
     if (!checked) return;
+    const before = this.checkPolling.completion(dealId);
     const checkedResult = await settleResult(() => checked.call(this.services.ai, dealId));
     if (!checkedResult.ok) return;
     const { ended, checking, ...state } = checkedResult.value;
@@ -1938,7 +1997,10 @@ export class Store {
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...(was ?? {}), ...state, checking, ...(was?.busy ? { busy: was.busy } : {}) } } });
     // a check asked for on this PC that ended while it was out of sync with the shared folder: told now, as it would have been then
     // asked for while out of sync and taken up by no round: started now, as the person asked
-    if (ended?.restart) { void this.checkEverything(dealId, ended.restart === 'deep', ended.restart === 'rest'); return; }
+    if (ended?.restart) {
+      this.checkPolling.restart(this, dealId, ended.restart, before);
+      return;
+    }
     if (ended) {
       const result: Result<CheckSummary> = ended.summary
         ? ok(ended.summary)
@@ -1951,14 +2013,12 @@ export class Store {
    * longer stand come back marked, and new findings arrive as they do from the first pass. One check a deal at a time.
    */
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
-    // the window starts nothing, and says nothing, when there is no check or one is running; the action says why
-    if (!this.services.ai.checkAll || checkIsRunning(this.state, dealId)) return;
-    // the running mark ends in the state change that shows the result (`checkEnded`), so no state shows neither
-    const r = await runCheck(this, { dealId, deep, onlyLeft });
-    this.checkEnded(dealId, r);
+    const run = runCheck(this, { dealId, deep, onlyLeft });
+    if (run.ok) this.checkEnded(dealId, await run.value);
   }
   /** The window shows the deal's check as running; the check says so before it starts. */
-  markCheckRunning(dealId: string, busy: 'quick' | 'deep') {
+  markCheckRunning(dealId: string, busy: 'quick' | 'deep', onlyLeft = false) {
+    this.checkPolling.started(dealId, onlyLeft ? 'rest' : busy);
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });
   }
@@ -1969,6 +2029,7 @@ export class Store {
     // #1739: Recovery can report an earlier round while a new check holds the reservation.
     if (source === 'recovered' && before.busy) check.busy = before.busy;
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: check } });
+    if (source !== 'recovered') this.checkPolling.finished(this, dealId, result.ok);
   }
   /** The window records the check and tells the person what happened. */
   private checkEnded(dealId: string, r: Result<CheckSummary>, source?: 'recovered') {
@@ -1978,28 +2039,7 @@ export class Store {
       else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
       return;
     }
-    const v = r.value; const bits = [v.toReassess ? `${v.toReassess} to update` : 'nothing to update', ...(v.newFindings ? [`${v.newFindings} new ${v.newFindings === 1 ? 'finding' : 'findings'}`] : [])];
-    const out = [v.unchecked?.items ? `${v.unchecked.items} checklist ${v.unchecked.items === 1 ? 'item' : 'items'}` : '', v.unchecked?.findings ? `${v.unchecked.findings} ${v.unchecked.findings === 1 ? 'finding' : 'findings'}` : ''].filter(Boolean);
-    // Not complete because a folder in the data room could not be opened, and no PC has read it. One line, as every
-    // notice is (design.md): the folder's own name, or how many; the whole, with what the check came to, on hover.
-    const f = v.unread ?? [];
-    if (f.length) {
-      const shown = f.slice(0, 5); const named = f.length > 5 ? `${shown.join(', ')} and ${f.length - 5} more` : f.length > 1 ? `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}` : f[0];
-      const after = out.length ? `${out.join(' and ')} could not be checked: ${bits.join(', ')}` : bits.join(', ');
-      // a name too wide for the line is the part shortened, so the line still says what happened to it, whatever its letters
-      const own = f[0].split('/').pop()!;
-      const folders = f.length > 1 ? `${f.length} folders` : own;
-      const these = `the folder${f.length > 1 ? 's' : ''} ${named}`;
-      const whole = `Not complete: ${these} could not be opened. ${after[0].toUpperCase()}${after.slice(1)}`;
-      this.toast(`Not complete · ${folders} could not be opened`, 'warn', undefined, false, whole,
-        f.length > 1 ? undefined : own);
-    } else {
-      const bitsText = bits.join(', ');
-      const text = out.length
-        ? `Checked, except ${out.join(' and ')} that could not be checked: ${bitsText}`
-        : `Checklist and findings checked: ${bitsText}`;
-      this.toast(text, out.length ? 'warn' : 'done');
-    }
+    showCheckSummary(this, r.value);
     this.track(this.refreshGaps(dealId));
   }
   /** request operation ids whose effect is still running in this session */
@@ -2102,24 +2142,21 @@ export class Store {
     const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
     if (!same) this.set({ ...this.state, cached: next });
   }
-  private readonly asked = { drafts: new Set<string>(), places: new Set<string>() };
-  /** Read a document's drafts once; a failure is not kept, so the next showing asks again. */
-  async loadDrafts(dealId: string, docId: string) {
-    const key = `${dealId}|${docId}`; if (this.state.drafts[key] || this.asked.drafts.has(key)) return;
-    const drafts = await askOnce(this.asked.drafts, key, () => this.services.docs.drafts(dealId, docId));
-    if (drafts) this.set({ ...this.state, drafts: { ...this.state.drafts, [key]: drafts } });
-  }
-  /** Read where a document sits once; a failure is not kept, so the next showing asks again. */
-  async loadPlaces(dealId: string, docId: string) {
-    const key = `${dealId}|${docId}`; if (this.state.places[key] || this.asked.places.has(key)) return;
-    const places = await askOnce(this.asked.places, key, () => this.services.docs.places(dealId, docId));
-    if (places) this.set({ ...this.state, places: { ...this.state.places, [key]: places } });
-  }
-  /** Forget a deal's drafts and places once its indexing finishes: a draft or a copy may have arrived, and each is read again when next shown. */
+  private readonly draftReads = new DocumentRead(
+    (...args) => this.services.docs.drafts(...args), () => this.state.drafts,
+    (drafts) => this.set({ ...this.state, drafts }),
+  );
+  private readonly placeReads = new DocumentRead(
+    (...args) => this.services.docs.places(...args), () => this.state.places,
+    (places) => this.set({ ...this.state, places }),
+  );
+  loadDrafts(dealId: string, docId: string) { return this.draftReads.load(dealId, docId); }
+  loadPlaces(dealId: string, docId: string) { return this.placeReads.load(dealId, docId); }
   forgetDrafts(dealId: string) {
-    const mine = ([k]: [string, unknown]) => !k.startsWith(`${dealId}|`);
-    const drafts = Object.fromEntries(Object.entries(this.state.drafts).filter(mine)); const places = Object.fromEntries(Object.entries(this.state.places).filter(mine));
-    if (Object.keys(drafts).length !== Object.keys(this.state.drafts).length || Object.keys(places).length !== Object.keys(this.state.places).length) this.set({ ...this.state, drafts, places });
+    this.draftReads.invalidate(dealId);
+    this.placeReads.invalidate(dealId);
+    const remaining = withoutDocumentReads(this.state, dealId);
+    if (remaining) this.set({ ...this.state, ...remaining });
   }
   private syncSeq = 0;
   /** Ask the backend what the other PCs are doing. A backend that shares nothing has no answer, and nothing is shown. */
@@ -2170,21 +2207,6 @@ export class Store {
   }
 
   // ---- connectivity -------------------------------------------------------
-  /**
-   * Every answer from a call that goes to the model service says whether it could be reached: the connection card shows the
-   * latest. The read-only calls (what is recorded, how far a review has got) never reach it, so they say nothing. A slow
-   * answer that comes back after a later one does not overwrite it.
-   */
-  private watchModel(ai: Services['ai']): Services['ai'] {
-    let asked = 0, taken = 0;
-    const seen = (n: number) => (r: unknown) => {
-      if (n < taken || !r || typeof r !== 'object' || typeof (r as { ok?: unknown }).ok !== 'boolean') return;
-      taken = n;
-      const down = !(r as { ok: boolean }).ok && (r as { error?: Failure }).error?.kind === 'unreachable';
-      if (!!this.state.net.model !== down) this.set({ ...this.state, net: { ...this.state.net, model: down } });
-    };
-    return new Proxy(ai, { get: (t, k) => { const f = Reflect.get(t, k); return typeof f !== 'function' || !MODEL_CALLS.has(k) ? f : (...a: unknown[]) => { const r = f.apply(t, a); if (r instanceof Promise) void r.then(seen(++asked), () => undefined); return r; }; } });
-  }
   private refreshCapabilities = () => {
     const can = projectCapabilities(this.services, this.state.can);
     if (can !== this.state.can) this.set({ ...this.state, can });

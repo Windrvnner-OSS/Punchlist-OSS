@@ -55,7 +55,8 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 - A one-line `description` of what it does for a person
 - An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
 - `confirms`: true when the window may ask first, in the app's own confirm, before the command runs; the comment on
-  the attribute says when. `tests/app/commandDescriptions.test.ts` accounts for every confirm in `src/ui` against it
+  the attribute says when. Hosted workflows can also require approval. `tests/app/commandDescriptions.test.ts`
+  accounts for each confirming entry and every confirmation in `src/ui`
 - A `targets` function that names the records it writes
 - A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for **Undo**, a message, and an optional effect
 
@@ -82,7 +83,10 @@ updates to the next animation frame (#359).
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
-  (the page a citation points at), `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
+  (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
+  returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
@@ -97,19 +101,30 @@ updates to the next animation frame (#359).
   preview or review.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. An append leaves out a row that repeats a question (same text and sender): the
-  preview lists it under `duplicates`, `ApplyQaImport` lists it under `leftOut`, and an `accepted` entry for its line
-  adds it (#1676). None of the eleven import actions is marked as confirming; they leave confirmation to the caller. An
-  action has the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
+  window's own `undoBringIn`. Q&A import matches rows by number, wording and sender, then by wording and sender.
+  New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
+  the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
-  `ACTIONS` (`src/app/actions/all.ts`) lists them, and `CATALOG` (`src/app/catalog.ts`) is the commands and actions
-  together, each marked by `kind`. The window reacts to an action's result, for example with a toast; a caller
+  `ACTIONS` (`src/app/actions/all.ts`) lists them. `CATALOG` (`src/app/catalog.ts`) holds the public commands and
+  actions, each marked by `kind`. The window reacts to an action's result, for example with a toast. A caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
-  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`) take a deal by
+  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`) take a deal by
   id or name and a question by id or number, refuse a name or number that matches more than one record and list the
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
-  each, and each cited document no longer in it under its cited name.
+  each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
+  query. It pages the keyword ranking before chat batching by `control.limits.searchPage` and returns the document
+  id, name, folder, and one-based rank across all pages. Until a deal is indexed, search returns matches from
+  document names, paths, summaries, and keywords. An empty page can miss matches in document text.
+  `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
+  that need review. Drafts behind closed folders retain their membership, name, and path in the catalog.
+  `LinkDocuments`, `UnlinkDocuments`, and `SetCurrentDraft` each write one transaction through the private
+  `WriteFamilyLinks` command and return its operation ID for `Undo`.
+- `ReadSheet` returns sparse row and column default styles as inclusive `{first, last, style}` tracks, even for rows
+  and columns without stored cells. Each style indexes the returned style table. Returned cells already carry their
+  resolved style. For a synthesized citation cell or merge anchor, the style comes from the row default, then the
+  column default, then style 0. Page within the returned `rowCount` and `columnCount`. A range past either count
+  receives a typed `invalid` refusal.
 - `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
   the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
   the app needs the person to choose.
@@ -142,10 +157,10 @@ retain that system rule from their first turn. Each call to `asData` draws a fre
 markers. `asStableData` gives the same text the same code, so a shared prompt prefix stays cacheable. The rule
 identifies the matching end marker by its code, so a message can contain several fenced blocks.
 
-Inline text, document descriptions, tracked changes, imported rows, saved question text, earlier replies, and excerpts
-from search and folder reads use the same fence. Search and folder tools fence the evidence before it reaches a native
-tool result or the next prompt. Summaries and notes can carry source wording and use the same fence wherever they are
-returned as evidence.
+Inline text, document descriptions, tracked changes, comments, speaker notes, imported rows, saved question text,
+earlier replies, and excerpts from search and folder reads use the same fence. Search and folder tools fence the
+evidence before it reaches a native tool result or the next prompt. Summaries and notes use the same fence when they
+carry source wording back as evidence.
 Whole PDFs and files passed by provider file ID go in dedicated attachment parts. They keep their original bytes and
 the system rule identifies their contents as data. Names and paths in document listings label sources for citation
 and navigation. The rule treats those labels as data too.
@@ -165,12 +180,11 @@ join the prefix and question into one text prompt.
 **Limits and retries.** `src/backend/limits.ts` holds each model's output and input limits (taken from the control
 file, and lowered where the service reports a smaller limit) and the two errors that every connector throws in the
 same way: `cutoff` and `toolong`. `src/backend/parts.ts` sizes work on many items so that each part fits, and halves
-the parts after a reply is cut off. A Word draft's tracked changes go whole with it; a request refused as too long lists
-half of each draft's changes, the rest counted, until none is listed, before any document is left out
-(`withFewerChanges` in limits.ts). A request with other documents starts again from all of their changes, and so does
-the next try of an answer read that halves its documents, or leaves one out, after a refusal as too long with no
-changes left to list (each `readRound` makes a new share). Only a request that sends fewer because a document cannot
-be opened on this PC keeps its halving.
+the parts after a reply is cut off. Word changes and comments, PowerPoint comments and speaker notes go with the
+document. When the service refuses a request as too long, the app halves the listed passages, comments and notes,
+counts what it omits, and repeats until none are listed before leaving out a document (`withFewerChanges` in
+`limits.ts`). Each `readRound` starts with the whole list. A request that sends fewer because a document cannot open on
+this PC keeps its halving.
 The duplicate check (`sameMeaning`) cuts a call the service refuses as too long into calls that compare each of its
 pairs once: the pairs inside the items brought in, and the pairs between them and the items shown beside them, which a
 call asks for alone (`splitCompare` in `src/backend/sameSplit.ts`). A call showing as many tokens as one already
@@ -217,10 +231,15 @@ entry and bases again before writing. Hosted Undo also checks the original opera
 transaction. Retry for an interrupted Q&A import restores the saved worksheet and choices. The window sends
 a separate Import request to replay its unfinished steps.
 
-Operation failure notices carry an opaque local intent ID for Reload, Retry or Retry Now. The owning Store checks retained input
-and record bases before replaying a write, including the original journal revision for hosted Undo. The window
-dismisses kept notices through the catalog session. During a folder change, the old window’s backend calls stay
-bound to the folder it opened until the replacement window loads.
+The window uses strict catalog requests for record changes, deal loads and checks, document reads, and indexing
+Resume. Text saves carry their displayed base. The catalog prepares confirmation receipts on the owning Store
+and checks the observed records again before committing. Retained draft subscriptions and unattended deal work
+start through the same session, and session retirement releases those subscriptions.
+
+A toast action carries an operation ID for Undo or an opaque local intent ID. The registered worker specifies
+whether the intent requires Intelligence sign-in. The owning Store checks retained input and record bases before
+replaying a write, including the original journal revision for hosted Undo. During a folder change, the old
+window’s backend calls stay bound to the folder it opened until the replacement window loads.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -234,6 +253,13 @@ A preview holds a private copy of the parsed request, observed records, and prop
 for one peer and folder runtime. A valid answer consumes its receipt. Detach or runtime retirement invalidates
 open receipts. The Store reserves the affected targets at execution and checks the approved records and write set
 in its queue. Repository preconditions check read and write revisions at commit.
+`PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input
+on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
+`readPath`) and returns counts and the first
+page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
+peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
+`PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
+each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the exact name and a final approval.
 New work on that deal from the current install invalidates the approval, including work saved while the final
 transaction waits. Other installs can still recover their work that arrived after the observation. The journal
@@ -326,23 +352,35 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 
 - **Linked data room files are read in place.** The backend shares document records in per-PC
   `docs-<install>-<deal>.jsonl` files. Files attached directly to a deal can be copied into the shared folder under
-  `attachments/`. Files attached from Home are kept with that person's conversations.
+  `attachments/`. Files attached from Home are kept with that person's conversations. Each indexed file keeps its
+  nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight. Find (Ctrl or Cmd F, `src/ui/docFind.tsx`) searches every page's text items with `src/app/docFind.ts` and marks the matches the same way.
 - **Indexing asks no model and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
+  The direct Office reader indexes Word comments and PowerPoint comments and speaker notes in OOXML decks, including
+  .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
+  the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
+  and document-text quote checks.
+- **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
+  threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
+  grid, labeled by sheet and cell. Cited cells use grid values.
 - **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).
   - A file that is simply missing is removed only if a read a day or more later still doesn't find it.
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
-  Reports from distinct periods stay separate. The newest draft in each family is read first.
-- **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
+  Reports from distinct periods stay separate. A person's links override automatic grouping. Missing drafts stay
+  listed with their clues, and a person's current choice is marked while its draft is present.
+- **Blacklines** (`blacklines.ts`) pair with an exact clean draft or a family's chosen current. When several drafts
+  in a family fit without a choice, the blackline is read on its own with their clues. An independent same-name file
+  makes a family-based fallback unclear. Blackline citations are marked as the model's reading.
 - **Search covers all indexed documents.** Unless `search.builtInSynonyms` is switched off (it is on by default),
   searches expand abbreviations from the control file's synonym library and those learned from document paths
   (`shortNames.ts`).
-- **Descriptions are queued when documents are read.** A check or search can continue while the descriptions
-  run in the background.
+- **Descriptions are queued when documents are read or their family is listed.** The existing description
+  stores the model's exact quotes and pages for the version and date written inside the document when present.
+  A check or search can continue while descriptions run in the background (#1799).
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when
   first needed and removes its least recently used files when it exceeds `limits.storedFiles` (500 by default).
   Inline routes cache documents locally.
@@ -385,6 +423,9 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
+  Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
+  the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
+  model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
 - **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
@@ -431,7 +472,15 @@ New documents or responses go to the fast model, which says what they could chan
 new documents, describes them in the same reply), with the standard model confirming any doubts, before a finding is
 marked to reassess.
 
-Every issue that an outside advisor raises in a report becomes a finding, whether or not a checklist item covers it (`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). After a round or first pass, and once each time a PC starts, a background sweep runs in two steps. First, the fast model sorts paths it has not seen into reports. Then the standard model reads the newest draft of each report, with the deal's findings in view, so that an issue already covered cites the existing finding instead of raising a new one. Each step is claimed and logged in the deal's check log, in the same way as describing documents. Each issue is its own finding, with its own ID and the ID of the report that raised it, so two issues of one title never share a finding and a finding is known as its report's. A read that stops partway keeps the issues it raised, and the next read lists them as covered. A report is claimed while it is read, and the claim is renewed for as long as the read runs.
+Every issue that an outside advisor raises in a report becomes a finding, whether or not a checklist item covers it
+(`src/backend/reports.ts`, `reportRead.ts`, `reportsKit.ts`). A background sweep runs in two steps after a round or first
+pass, and once each time a PC starts. First, the fast model sorts paths it has not seen into reports. Then the standard
+model reads every available draft of each report, with family clues, prior draft results, and the deal's findings in
+view, so that an issue already covered cites the existing finding instead of raising a new one. Each step is claimed
+and logged in the deal's check log, in the same way as describing documents. Each issue is its own finding, with its
+own ID and the ID of the report that raised it, so two issues of one title never share a finding and a finding is known
+as its report's. A read that stops partway keeps the issues it raised, and the next read lists them as covered. A
+report is claimed while it is read, and the claim is renewed for as long as the read runs.
 
 ## Checklist items and links
 

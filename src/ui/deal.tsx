@@ -1,3 +1,4 @@
+import { commitWindowField, windowCatalog } from '../app/windowCatalog';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, nameDir, fmtDate } from './hooks';
 import { recoveredParts } from '../app/recovered';
@@ -6,10 +7,10 @@ import { localYmd, type Deal } from '../domain/model';
 import { versionsWord, DEAL_PAGES, pageHash, type Landing, askAbout, deleteWaits } from '../app/state';
 import { FindingsSection } from './findings';
 import { Composer } from './conversation';
-import { dealNameRoom, EditDeal, GROUP_LABEL } from '../app/commands/deals';
+import { dealNameRoom, GROUP_LABEL } from '../app/commands/deals';
 import { MoreMenu, MenuItem } from './moreMenu';
 import { Pick } from './qa';
-import { dealFirstPassStatus, indexingStopped, resumeIndexing } from '../app/indexing';
+import { dealFirstPassStatus, indexingStopped } from '../app/indexing';
 import { conflictVersionCount, findingCounts, indexingTotals, questionCounts } from '../app/dealCounts';
 import { dealFacts, type DealFact } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
@@ -86,7 +87,9 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
           <EditField keep={`${d.id}:counterparty`} read={readDeal(d.id, 'counterparty')} label="Counterparty"
             placeholder="Counterparty" className="edit inl" value={d.counterparty} rev={d.rev}
             cap={{ cls: 'lift', icon: <Icon name="building" size={14} />, title: d.counterparty }}
-            commit={(v, over) => store.dispatch(EditDeal, { dealId: d.id, counterparty: v }, { quiet: true, over })} />
+            commit={(counterparty, base) => commitWindowField(store, {
+              name: 'EditDeal', input: { dealId: d.id, counterparty }, base,
+            })} />
         </ReadOnlyContext.Provider></span></div>
       <div class="headrow">
         <DealName deal={d} {...rename} />
@@ -113,7 +116,9 @@ function DealActions({ deal: d, renaming, rename }: { deal: Deal; renaming: bool
   const store = useStore();
   const locked = useDealLock(d);
   const groups = Object.keys(GROUP_LABEL) as Deal['group'][];
-  const move = (group: string) => void store.dispatch(EditDeal, { dealId: d.id, group: group as Deal['group'] });
+  const move = (group: string) => void windowCatalog(store).dispatch({
+    name: 'EditDeal', input: { dealId: d.id, group: group as Deal['group'] },
+  });
   return (
     <span class="hacts">
       <Pick name="deal-group" label="Deal status" wrap="stpick" cls="hsel" chev end value={d.group} ro={locked}
@@ -144,7 +149,7 @@ function DealMenu({ deal: d, lit, rename }: { deal: Deal; lit: boolean; rename: 
   const making = s.ui.memoBusy.includes(d.id);
   const busy = making ? 'Making the deal memo' : undefined;
   return <MoreMenu id="deal-more" menuId="deal-menu" lit={lit} busy={busy} items={(done) => <>
-    {s.can.checkAll && <CheckAgain deal={d} signedOut={signedOut} done={done} />}
+    {s.dealCapabilities.checkAll && <CheckAgain deal={d} signedOut={signedOut} done={done} />}
     {s.can.memo && <MenuItem id="deal-memo" off={making} why={making ? null : signedOut}
       onClick={() => act(done, () => void runMemo(store, d.id))}>{busy ? `${busy}…` : 'Deal Memo…'}</MenuItem>}
     <MenuItem id="deal-rename" why={locked} onClick={() => act(done, rename)}>Rename</MenuItem>
@@ -164,7 +169,9 @@ function CheckAgain({ deal: d, signedOut, done }: { deal: Deal; signedOut: strin
   const ro = useContext(ReadOnlyContext);
   const check = s.checks[d.id];
   const first = dealFirstPassStatus(s, d).waiting ? 'Indexing' : null;
-  const run = () => act(done, () => void store.checkEverything(d.id, false, false));
+  const run = () => act(done, () => {
+    void windowCatalog(store).dispatch({ name: 'CheckEverything', input: { dealId: d.id } });
+  });
   return <MenuItem id="deal-check" off={!!check?.busy} why={ro ?? signedOut ?? first} onClick={run}>
     {check?.busy ? 'Checking…' : 'Check Again'}
     {check?.at && !check.busy && <span>Last checked {fmtDate(localYmd(check.at))}</span>}
@@ -241,7 +248,9 @@ export function Stalled({ deal: d }: { deal: Deal }) {
   return <p class="loadfail" id="ix-stalled" role="status">{got
     ? `Indexing stopped at ${num(got)} of ${num(of)} files.` :
     'Indexing has not started.'}{s.ui.indexWhy[d.id] ? ` ${s.ui.indexWhy[d.id]}` : ''} <button type="button"
-    class="tundo" id="ix-resume" title={next} onClick={() => void resumeIndexing(store, d.id)}>{wait ? 'Retry Now' : got
+    class="tundo" id="ix-resume" title={next}
+    onClick={() => void windowCatalog(store).dispatch({ name: 'IndexDeal', input: { dealId: d.id } })}
+  >{wait ? 'Retry Now' : got
     ? 'Resume' : 'Start Indexing'}</button></p>;
 }
 /** A deal with no folders yet. */
@@ -257,7 +266,9 @@ export const INDEXING_TIP = 'The first pass starts when every folder has been in
 export function DealPage({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const d = s.deals[dealId];
-  useEffect(() => { void store.loadDeal(dealId); }, [dealId]);
+  useEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
+  }, [dealId]);
   if (!d) return null;
   const { noRoom, waiting, showIndexing } = dealFirstPassStatus(s, d);
   return (

@@ -21,15 +21,17 @@ export async function readPage(
   return result;
 }
 
+export const citedPageInput = z.object({
+  dealId: z.string().min(1).describe('The deal whose document is read'),
+  doc: z.string().min(1).describe('The name of the document'),
+  docId: z.string().min(1).describe('The permanent id of the document'),
+  loc: z.string().min(1).describe('Where in the document, such as "p. 7" or "Reserves!C14"'),
+});
+
 export const ReadCitedPage = defineAction({
   name: 'ReadCitedPage',
   description: 'Read the page of a document that a source cites',
   confirms: false,
-  input: z.object({
-    dealId: z.string().min(1).describe('The deal whose document is read'),
-    doc: z.string().min(1).describe('The name of the document'),
-    docId: z.string().min(1).describe('The permanent id of the document'),
-    loc: z.string().min(1).describe('Where in the document, such as "p. 7" or "Reserves!C14"'),
-  }),
+  input: citedPageInput,
   run: async (store, input) => dealMissing(store, input.dealId) ?? readPage(store, input.dealId, input),
 });

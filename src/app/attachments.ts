@@ -6,8 +6,8 @@
  * Attaching changes no record. On a finding, the file joins the finding's sources
  * only when the person says so (addToSources).
  */
+import { noticeEffect } from './noticeIntents';
 import type { Store } from './store';
-import { commandBusy } from './actionKeys';
 import { settled } from './settled';
 import type { Attachment } from './state';
 import { AttachmentRecovery, recoveredAttachmentSource, type RecoveredSource } from './attachmentRecovery';
@@ -20,35 +20,16 @@ import { fail, notFound, ok, type Result } from '../domain/result';
 export const MAX_ATTACHED = control.limits.docsPerCall;
 const WAITING_FOR_ATTACHMENTS = 'Still attaching — send when it finishes';
 
-export type AttachmentTarget = Pick<Attachment, 'dealId' | 'findingId' | 'conv'>;
-const retryTargets = new WeakMap<Store, Map<string, AttachmentTarget>>();
-
-function noticeTargets(store: Store) {
-  const targets = retryTargets.get(store) ?? new Map<string, AttachmentTarget>();
-  retryTargets.set(store, targets);
-  const visible = new Set(store.get().ui.toasts.map(({ action }) => action?.intentId));
-  for (const id of targets.keys()) {
-    if (!visible.has(id)) targets.delete(id);
-  }
-  return targets;
-}
-
+type AttachmentTarget = Pick<Attachment, 'dealId' | 'findingId' | 'conv'>;
+const retryTargets = new WeakMap<object, AttachmentTarget>();
 const ATTACHMENT_UNAVAILABLE = 'This attachment is unavailable';
 const attachmentUnavailable = () => fail(notFound(ATTACHMENT_UNAVAILABLE));
 
 /** A failed attachment no longer has a chip to move when its deal is recovered (#745). */
-function offerAttachmentRetry(store: Store, target: AttachmentTarget, file: File, actor?: string) {
-  const targets = noticeTargets(store);
-  const action = store.createNoticeIntent('Retry', async (_retry, live) => {
-    const destination = targets.get(action.intentId);
-    const current = () => live() && store.get().user?.name === actor && !store.readOnly();
-    if (!destination || !current()) return attachmentUnavailable();
-    if (!attachmentRoom(store, destination, 1)) return commandBusy();
-    const result = await store.track(attachOne(store, destination, file, current));
-    if (!result.ok) return result;
-    return ok({ kind: 'action', data: null });
-  });
-  targets.set(action.intentId, target);
+function offerAttachmentRetry(store: Store, target: AttachmentTarget, file: File) {
+  const action: { label: string; intentId: string } = noticeEffect(store, 'Retry', 'local', () =>
+    attachFiles(store, retryTargets.get(action) ?? target, [file]));
+  retryTargets.set(action, target);
   const dealName = store.get().deals[target.dealId]?.name;
   const destination = dealName ? ` to ${dealName}` : '';
   store.toast(`Couldn’t attach ${file.name}${destination} ·`, 'warn', action);
@@ -99,7 +80,6 @@ async function attachOne(
 export function startAttachments(
   store: Store, target: AttachmentTarget, files: File[], current = () => true, scopeCurrent = () => true,
 ) {
-  const actor = store.get().user?.name;
   const room = attachmentRoom(store, target, files.length);
   const stillInScope = (destination: AttachmentTarget) =>
     uploadScopeCurrent(store, target, destination, scopeCurrent);
@@ -109,7 +89,7 @@ export function startAttachments(
     const result = attachOne(store, target, file, current, stillInScope, (chip) => { retryTarget = chip; });
     return store.track(result.then((outcome) => {
       if (!outcome.ok && outcome.error.kind === 'failed' && current() && stillInScope(retryTarget)) {
-        offerAttachmentRetry(store, retryTarget, file, actor);
+        offerAttachmentRetry(store, retryTarget, file);
       }
     }));
   });
@@ -192,9 +172,11 @@ function movedAttachment<T extends AttachmentTarget>(attachment: T, ids: Record<
 }
 
 function moveRetryTargets(store: Store, ids: Record<string, string>) {
-  const targets = noticeTargets(store);
-  for (const [intent, target] of targets) {
-    targets.set(intent, movedAttachment(target, ids));
+  for (const toast of store.get().ui.toasts) {
+    const action = toast.action;
+    if (!action) continue;
+    const target = retryTargets.get(action);
+    if (target) retryTargets.set(action, movedAttachment(target, ids));
   }
 }
 

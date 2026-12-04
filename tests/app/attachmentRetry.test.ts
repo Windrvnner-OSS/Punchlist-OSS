@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { runNoticeAction } from './runNoticeAction';
 import { expect, it } from 'vitest';
 import { followCopies } from '../../src/app/attachments';
 import { DeleteFinding } from '../../src/app/commands/findings';
@@ -61,8 +62,9 @@ it.each(cases)('retries a $kind attachment that fails $timing recovery in its co
     B.store.ui({ route: { name: 'home' } });
     releaseFailure();
     await expect.poll(retry).toBeDefined();
-    await uploading;
-    await noticeActions(B.store, catalog).run(retry()!);
+    const notice = retry()!;
+    await runNoticeAction(B.store, notice.action);
+    B.store.dismissToast(notice.id);
     await expect.poll(() => B.store.get().ui.attachments[0]?.state).toBe('done');
     const expectedFile = { name, words: await selected.text() };
     expect(calls).toEqual([{ destination: dealId, ...expectedFile }, { destination: copyId, ...expectedFile }]);

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { CHECK_RUNNING } from '../../src/app/actions/checkEverything';
+import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { AcceptDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding, Reassess } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -207,9 +208,14 @@ test.each(['CreateQuestion', 'ImportQuestions'])('%s reserves a submission throu
   });
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const input = name === 'CreateQuestion' ? { text: 'Repeated terms' } : { mode: 'append', rows: questionRows() };
-    const submit = (dealId: string, identity?: string) =>
-      host.accept(({ store }) => call(store, name, { ...input, dealId }, identity));
+    const submit = (deal: string, submissionId?: string) => host.accept<ActionOutcome>(async ({ store }) => {
+      if (name === 'CreateQuestion') return call(store, name, { dealId: deal, text: 'Repeated terms' }, submissionId);
+      const dealId = deal === 'Submission deal' ? id(0) : deal;
+      // #1773: ImportQuestions stays private and retains its submission reservation on the Store path.
+      const result = await store.dispatch(ImportQuestions, { dealId, rows: questionRows() }, { submissionId });
+      return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
+    });
+
     const first = submit('Submission deal', 'shared');
     let duplicate: typeof first | undefined;
     try {
@@ -246,7 +252,7 @@ test.each(['CreateQuestion', 'ImportQuestions'])('%s reserves a submission throu
     } else {
       const key = 'qa-import:' + store.services.ids.next('op');
       const receipt = resultValue(await store.dispatch(ImportQuestions, {
-        dealId: id(0), mode: 'append', rows: questionRows(),
+        dealId: id(0), rows: questionRows(),
       }, { idempotencyKey: key, submissionId: 'durable' }));
       const saved = resultValue(await backend.repo.get('op', receipt.opId));
       expect(saved?.envelope.data).toMatchObject({ idempotencyKey: key });
@@ -445,7 +451,7 @@ test('an occupied import key leaves the other submission identity available', as
   });
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const input = { dealId: id(0), mode: 'append' as const, rows: questionRows() };
+    const input = { dealId: id(0), rows: questionRows() };
     const key = 'qa-import:' + store.services.ids.next('op');
     const freeKey = 'qa-import:' + store.services.ids.next('op');
     const submit = (idempotencyKey: string, submissionId: string, data = input) =>

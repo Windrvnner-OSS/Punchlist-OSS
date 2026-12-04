@@ -26,7 +26,7 @@ import { credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
-import { storable } from './claude';
+import { isStorableWorkbook, storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
@@ -59,7 +59,6 @@ export interface OpenAiOptions {
 
 const busy = (status: number) => status === 408 || status === 429 || status >= 500;
 const away = (message: string) => Object.assign(new Error(message), { code: 'unreachable' });
-const SHEET = /\.(xlsx|xlsm|xlsb|xls|ods)$/i;
 type Reply = Pick<Response, 'ok' | 'status'> & { text: string };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
@@ -267,7 +266,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async upload(file) {
       if (inline) return inline.upload(file);
       const { bytes, type } = await storable(file, o.convert);
-      const name = `${file.name.replace(/[\\/]/g, '_')}${type === 'text/plain' && SHEET.test(file.name) ? '.txt' : ''}`;   // a converted sheet is text, and named so
+      const extension = type === 'text/plain' && isStorableWorkbook(file.name) ? '.txt' : '';
+      const name = `${file.name.replace(/[\\/]/g, '_')}${extension}`;
       if (o.api === 'chat' && type === 'text/plain') {
         const id = `local_${++localN}_${Date.now().toString(36)}`;
         local.set(id, { name, text: new TextDecoder().decode(bytes), transcript: file.transcript });

@@ -153,7 +153,7 @@ it('keeps every imported question and the offline edit when recovering a deal at
     previous = next;
   });
   try {
-    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: ROWS }));
+    okd(await A.store.dispatch(ImportQuestions, { dealId, rows: ROWS }));
     // B catches up to the import and deletion together after editing its original question offline.
     await deleteUnseen(A, B, dealId, qid);
     expect(B.store.get().questions[qid]).toBeUndefined();
@@ -175,7 +175,7 @@ it('keeps every imported question and the offline edit when recovering a deal at
 describe('files attached and not yet sent on a deal another PC deletes (#117)', () => {
   it('follow their conversations to the copy, at deal scale, and go with the next message there', async () => {
     const { A, B, dealId, qid, fid } = await twoPcs();
-    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: ROWS }));
+    okd(await A.store.dispatch(ImportQuestions, { dealId, rows: ROWS }));
     const original = B.store.get().questions[qid].text;
     let publications = 0;
     const unsubscribe = B.store.subscribe(() => {
@@ -341,10 +341,13 @@ it('admits only scoped attachments, respects the existing limit, and keeps the r
   expect(store.get().ui.toasts.some(({ text }) => text.startsWith('1 not attached'))).toBe(true);
   const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
   expect(notice?.action?.intentId).toBeDefined();
-  const retry = () => session.dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
+  const retry = (intentId: string | undefined) => session.dispatch({ name: 'RunNotice', input: { intentId } });
   attach.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Second refusal' }));
-  expect(await retry()).toMatchObject({ ok: false });
-  expect(await retry()).toMatchObject({ ok: true });
+  // A refused retry offers its own Retry notice, so the run itself reports success.
+  expect(await retry(notice?.action?.intentId)).toMatchObject({ ok: true });
+  const again = store.get().ui.toasts.filter(({ action }) => action?.label === 'Retry').at(-1);
+  expect(again?.action?.intentId).not.toBe(notice?.action?.intentId);
+  expect(await retry(again?.action?.intentId)).toMatchObject({ ok: true });
   expect(store.get().ui.attachments.map(({ name }) => name).sort())
     .toEqual(files.slice(0, MAX_ATTACHED).map(({ name }) => name).sort());
 });

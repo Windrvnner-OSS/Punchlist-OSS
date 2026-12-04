@@ -222,6 +222,7 @@ it('reports a refused durable field checkpoint and retries after the delayed wri
   await vi.advanceTimersByTimeAsync(400);
   refuse({ ok: false });
   await pending;
+  await vi.advanceTimersByTimeAsync(0); // the refused checkpoint reports once its catalog dispatch settles
   expect.soft(toast).toHaveBeenCalledWith(expect.stringContaining('Disk full'), 'warn');
   expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toBeUndefined();
   await vi.advanceTimersByTimeAsync(400);

@@ -3,10 +3,11 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-import { allowedPaths, checkHistory, key, type AllowanceGroup } from '../../scripts/ui-operation-allowance.mjs';
+import {
+  allowedPaths, checkHistory, compareHits, entryKey, key, numberedPaths, type AllowanceGroup,
+} from '../../scripts/ui-operation-allowance.mjs';
 
 const baseline: AllowanceGroup[] = JSON.parse(readFileSync('scripts/ui-operations-baseline.json', 'utf8'));
-const records = 'Raw record commands, deal load/check/index and on-demand reads';
 const lifecycle = 'Install, preferences and window lifecycle';
 const drafts = 'Conversations, diligence and durable drafts';
 const files = 'File workflows, imports, logs and exports outside the migrated recovery path';
@@ -17,47 +18,8 @@ function owners(file: string, symbol: string) {
     .map(({ group }) => group);
 }
 
-function allowance(chains: number[][], { group = records, source = 'run()', column = 3 } = {}): AllowanceGroup {
-  return {
-    group,
-    symbols: ['oldCaller', 'newCaller', 'otherCaller', 'root', 'newRoot'],
-    files: { 'src/ui/example.tsx': [{ source, column, chains }] },
-  };
-}
-
-describe('operation history re-keying', () => {
-  it('accepts a replacement chain to the same root at the same site', () => {
-    const prior = allowance([[0, 0, 3]]);
-    const current = allowance([[0, 1, 3]]);
-    expect(checkHistory([current], [prior])).toEqual([]);
-  });
-
-  it('spends each prior chain only once when accepting replacements', () => {
-    const prior = allowance([[0, 0, 3], [0, 2, 3]]);
-    const current = allowance([[0, 1, 3], [1, 1, 3], [2, 1, 3]]);
-    expect(checkHistory([current], [prior])).toHaveLength(1);
-  });
-
-  it('reserves allowance for exact chains before accepting replacements', () => {
-    const prior = allowance([[0, 0, 3]]);
-    const current = allowance([[0, 1, 3], [0, 0, 3]]);
-    expect(checkHistory([current], [prior])).toEqual([
-      "Temporary operation is above main's allowance: src/ui/example.tsx newCaller -> root",
-    ]);
-  });
-
-  it.each([
-    ['root', allowance([[0, 1, 4]])],
-    ['source', allowance([[0, 1, 3]], { source: 'start()' })],
-    ['column', allowance([[0, 1, 3]], { column: 4 })],
-    ['group', allowance([[0, 1, 3]], { group: drafts })],
-  ])('refuses a replacement chain with a different %s', (_field, current) => {
-    expect(checkHistory([current], [allowance([[0, 0, 3]])])).toHaveLength(1);
-  });
-});
-
 describe('temporary operation ownership (#1739)', () => {
-  const migrations = [records, lifecycle, drafts, files];
+  const migrations = [lifecycle, drafts, files];
 
   it.each(migrations)('can delete only the entry for %s at its merge turn', (group) => {
     const turn = migrations.indexOf(group);
@@ -67,8 +29,8 @@ describe('temporary operation ownership (#1739)', () => {
     expect(mergeBase.map((entry) => entry.group)).toEqual(migrations.slice(turn));
     expect(committed.map((entry) => entry.group)).toEqual(migrations.slice(turn + 1));
 
-    const removed = new Set(baseline.filter((entry) => !committed.includes(entry)).flatMap(allowedPaths).map(key));
-    const retained = committed.flatMap(allowedPaths).map(key);
+    const removed = new Set(numberedPaths(baseline).filter((entry) => entry.group === group).map(key));
+    const retained = numberedPaths(committed).map(key);
     expect(retained.filter((path) => removed.has(path))).toEqual([]);
     expect(checkHistory(committed, mergeBase)).toEqual([]);
     expect(checkHistory(committed, baseline)).toEqual([]);
@@ -77,34 +39,29 @@ describe('temporary operation ownership (#1739)', () => {
   it('rejects a path moved to a later group even when the path itself is unchanged', () => {
     const [owner, later] = baseline;
     const transferred = { ...owner, group: later.group };
-    expect(checkHistory([transferred], baseline)).toHaveLength(allowedPaths(owner).length);
+    expect(checkHistory([transferred, owner], baseline)).toHaveLength(allowedPaths(owner).length);
+  });
+
+  it('lets a deleted group hand its paths to a later group without widening the union', () => {
+    const [retired, later] = baseline;
+    const handedOver = { ...retired, group: later.group };
+    expect(checkHistory([handedOver], baseline)).toEqual([]);
+  });
+
+  it('assigns the shell startup paths that reach window lifecycle to the lifecycle migration', () => {
+    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([lifecycle]);
+    expect(owners('src/shell/main.tsx', 'run')).toEqual([lifecycle]);
   });
 
   it('preserves every operation path from before the 4d-1 regrouping', () => {
-    const paths = baseline.flatMap(allowedPaths).map(key).sort();
+    const paths = baseline.flatMap((entry) => allowedPaths(entry)).map(entryKey).sort();
     // Snapshot of the decoded union before regrouping. Refresh as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(2281);
-    expect(digest).toBe('54ae170b33c493555301257d8efb9057a008dafc340886de9a5a2533fb27e3fe');
+    expect(paths).toHaveLength(2129);
+    expect(digest).toBe('1fb2a348375423133e58b00a4cc9cc1a6e8ea3c8227c69d62b1d21d869026ee0');
   });
 
   it.each([
-    ['src/ui/app.tsx', 'Toast.action.run', records],
-    ['src/ui/deal.tsx', 'resumeIndexing', records],
-    ['src/shell/common.tsx', 'startKeepingDrafts', records],
-    ['src/shell/common.tsx', 'followDealRoute', records],
-    ['src/shell/common.tsx', 'startUnattended', records],
-    ['src/shell/desktop.tsx', 'run', records],
-    ['src/shell/desktop.tsx', 'startApp', records],
-    ['src/shell/main.tsx', 'run', records],
-  ])('assigns all paths through %s %s to its first migration', (file, symbol, group) => {
-    expect(owners(file, symbol)).toEqual([group]);
-  });
-
-  it.each([
-    ['checklist.tsx', 'Store.loadAudit', records],
-    ['findings.tsx', 'SetFindingStatus', records],
-    ['docPanel.tsx', 'loadPage', records],
     ['composerParts.tsx', 'Store.setPrefs', lifecycle],
     ['qa.tsx', 'keepOpenQuestion', drafts],
     ['qa.tsx', 'markQaLogSeen', files],
@@ -112,5 +69,100 @@ describe('temporary operation ownership (#1739)', () => {
     ['qa.tsx', 'Store.setPrefs', [lifecycle, drafts, files]],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
+  });
+});
+
+// #1739: An allowance is the group, file, symbol chain and occurrence; the text and column of its line never matter.
+describe('operation allowances ignore line text', () => {
+  const entry = (source: string, column: number, count: number) => ({
+    source, column, chains: Array.from({ length: count }, (_, index) => [index + 1, 0]),
+  });
+  const group = (name: string, source = 'old text', count = 1): AllowanceGroup => ({
+    group: name, symbols: ['chain'], files: { 'src/ui/screen.tsx': [entry(source, 3, count)] },
+  });
+  const hit = (line: number, occurrence: number, source = 'new text') => ({
+    file: 'src/ui/screen.tsx', line, column: 9, source, chain: 'chain', occurrence,
+  });
+
+  it('matches a hit whose line was edited', () => {
+    expect(compareHits([hit(4, 1)], [group('first')])).toEqual([]);
+  });
+
+  it('reports every line of a chain that has more hits than allowed', () => {
+    const problems = compareHits([hit(4, 1), hit(9, 2)], [group('first')]);
+    expect(problems).toEqual(['src/ui/screen.tsx:4,9 chain: 2 hits, 1 allowed']);
+  });
+
+  it('reports an allowance with no hit left as stale', () => {
+    const problems = compareHits([hit(4, 1)], [group('first', 'old text', 2)]);
+    expect(problems).toEqual(['Stale operation allowance in src/ui/screen.tsx: old text (chain)']);
+  });
+
+  it('numbers a chain shared by two groups so that the earlier group leaving never moves the later one', () => {
+    const both = numberedPaths([group('first'), group('second')]);
+    const later = numberedPaths([group('second')]);
+    expect(new Set(both.map(key)).size).toBe(2);
+    expect(both.filter(({ group: name }) => name === 'second').map(key)).toEqual(later.map(key));
+  });
+
+  it('allows a later group to drop a path of a chain that an earlier group also holds', () => {
+    const prior = [group('first', 'old text', 2), group('second', 'old text', 2)];
+    expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 1)], prior)).toEqual([]);
+  });
+
+  it('refuses a group that gains a path of a chain it already holds', () => {
+    const prior = [group('first', 'old text', 2), group('second')];
+    expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 2)], prior)).toHaveLength(1);
+  });
+
+  it('refuses a path added to a later group while the earlier group still exists', () => {
+    expect(checkHistory([group('first'), group('second')], [group('first')])).toHaveLength(1);
+  });
+
+  const empty = (name: string): AllowanceGroup => ({ ...group(name), files: {} });
+
+  it('lets a deleted group hand an exact entry to an existing later group once', () => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([group('second')], prior)).toEqual([]);
+    expect(checkHistory([group('second', 'old text', 2)], prior)).toHaveLength(1);
+  });
+
+  it('refuses new source text that reaches the same chain after the owning group is deleted', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second', 'new text')];
+    expect(compareHits([hit(4, 1)], current)).toEqual([]);
+    expect(checkHistory(current, prior)).toHaveLength(1);
+  });
+
+  it('refuses a replacement UI line even when the receiving group keeps the old baseline text', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second')];
+    const original = { ...hit(4, 1, 'old text'), column: 3 };
+    const replacement = { ...original, source: 'new text' };
+    expect(checkHistory(current, prior, [original])).toEqual([]);
+    expect(compareHits([replacement], current)).toEqual([]);
+    expect(checkHistory(current, prior, [replacement])).toHaveLength(1);
+  });
+
+  it('allows only one of two later groups competing for the same deleted entry', () => {
+    const prior = [group('first'), empty('second'), empty('third')];
+    expect(checkHistory([group('second'), group('third')], prior)).toHaveLength(1);
+  });
+
+  it.each([
+    ['file', { files: { 'src/ui/other.tsx': [entry('old text', 3, 1)] } }],
+    ['chain', { symbols: ['other chain'] }],
+    ['column', { files: { 'src/ui/screen.tsx': [entry('old text', 4, 1)] } }],
+  ])('refuses a handover with a different %s', (_field, change) => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([{ ...group('second'), ...change }], prior)).toHaveLength(1);
+  });
+
+  it('refuses a rename into a brand-new group', () => {
+    expect(checkHistory([group('renamed')], [group('first')])).toHaveLength(1);
+  });
+
+  it('refuses a handover to an earlier group in the prior baseline', () => {
+    expect(checkHistory([group('first')], [empty('first'), group('second')])).toHaveLength(1);
   });
 });

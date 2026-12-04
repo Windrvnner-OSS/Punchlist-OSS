@@ -39,7 +39,7 @@ async function world() {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   const rows = rowsFrom(['No.,Question', ...Array.from({ length: 1999 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?"`)].join('\n'));
-  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
   await store.dispatch(CreateQuestion, { dealId, text: 'What is the liability cap under the EPC contract?' });
   const q = Object.values(store.get().questions).find((x) => x.text.startsWith('What is the liability cap'))!;
   expect(Object.keys(store.get().questions).length).toBe(2000);

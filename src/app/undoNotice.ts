@@ -5,15 +5,14 @@
  * is room. A refusal for good leaves it gone. The UI shows the notice and its button; this file decides. The
  * signed-out rule, `keepUntilSignedIn`, is shared with a failed save's Retry in the store.
  */
-import { fail, notFound, signedOut, type Failure, type Result } from '../domain/result';
 import type { Plan } from './command';
 import type { Store } from './store';
 import { windowCatalog, type WindowCatalog } from './windowCatalog';
 import type { State } from './state';
 import { showReopenedQaImport } from './qaImport';
-import type { ActionOutcome } from './dispatchCatalog';
-import { commandBusy } from './actionKeys';
-import { settled } from './settled';
+import { keepNoticeAfter } from './noticeIntents';
+
+export { createNoticeIntent, noticeIntentsFor, type NoticeSignIn, type NoticeWork } from './noticeIntents';
 
 type Notice = State['ui']['toasts'][number];
 type NoticeAction = Notice['action'];
@@ -55,12 +54,6 @@ export function replaceNoticeDealNames(
 /** Undo refusals that can clear, so the notice comes back with its Undo to try again. */
 const CAN_CLEAR: ReadonlySet<string> = new Set(['storageFull', 'unreachable']);
 
-function keepNoticeAfter(result: { error: Failure; keepNotice?: boolean }) {
-  if (result.keepNotice) return true;
-  const { error } = result;
-  return CAN_CLEAR.has(error.kind) || error.kind === 'failed'
-    || (error.kind === 'rejected' && error.reason === 'busy');
-}
 
 /**
  * Signed out, nothing can run: says so, and shows the notice again with its action, to stay until it is used after
@@ -74,54 +67,6 @@ export function keepUntilSignedIn(
   store.toast(signedOut, 'warn');
   store.toast(text, glyph, action, true, undefined, shown.cut, shown.dealIds);
   return true;
-}
-
-export type NoticeWork = (
-  retry: (opId: string) => Promise<Result<ActionOutcome>>, live: () => boolean,
-) => Promise<Result<ActionOutcome> & { keepNotice?: boolean }>;
-
-type NoticeIntent = { actor: string | undefined; running: boolean; run: NoticeWork };
-
-// #1739: An opaque intent is usable only while its notice and actor still belong to the window.
-export class NoticeIntents {
-  private readonly intents = new Map<string, NoticeIntent>();
-
-  constructor(private readonly store: Store) {}
-
-  create(label: string, run: NoticeWork) {
-    const intentId = globalThis.crypto.randomUUID();
-    this.intents.set(intentId, { actor: this.store.get().user?.name, run, running: false });
-    return { label, intentId };
-  }
-
-  prune(notices: Notice[]) {
-    const visible = new Set(notices.map(({ action }) => action?.intentId));
-    for (const id of this.intents.keys()) {
-      if (!visible.has(id)) this.intents.delete(id);
-    }
-  }
-
-  async run(intentId: string, retry: Parameters<NoticeWork>[0], live: () => boolean) {
-    const intent = this.intents.get(intentId);
-    const state = this.store.get();
-    const notice = state.ui.toasts.find(({ action }) => action?.intentId === intentId);
-    if (!live() || !intent || !notice || intent.actor !== state.user?.name) {
-      return fail(notFound('The notice action is no longer available'));
-    }
-    if (intent.running) return commandBusy();
-    if (notice.action?.label === 'Retry' && keepUntilSignedIn(this.store, notice.text, notice.glyph, notice.action)) {
-      return fail(signedOut(this.store.readOnly()!));
-    }
-    intent.running = true;
-    try {
-      const result = await settled(() => intent.run(retry, live));
-      if (result.ok || !keepNoticeAfter(result)) this.intents.delete(intentId);
-      if (!result.ok) this.store.toast(result.error.message, 'warn');
-      return result;
-    } finally {
-      intent.running = false;
-    }
-  }
 }
 
 // #1739: The notice stays available while a retryable failure or another click owns the intent.
@@ -141,7 +86,7 @@ export function noticeActions(store: Store, catalog: WindowCatalog) {
     }
     if (act?.intentId) {
       if (await runNoticeIntent(store, catalog, act.intentId) === 'keep') return;
-    } else act?.run?.();
+    }
     await dismiss(t);
   };
   const dismiss = async ({ id, kept }: Notice) => {

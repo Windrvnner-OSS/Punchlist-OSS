@@ -16,14 +16,17 @@ export function fitFolderPresentation(
   unavailablePaths: string[],
   listing: Listing,
   room: number,
-): { names: string; found: FindingsFit } {
+  familyBlocks?: (docs: ReadonlySet<Sent>, room: number) => string,
+): { names: string; families: string; found: FindingsFit } {
   const paths = [...new Set(unavailablePaths)].map((path) => `\n- ${path}`);
   const reserved = paths.length ? retryReserve(paths, room - evidenceFloor(findings, listing, room)) : [];
   const findingRoom = room - retryCost(reserved);
   const evidence = boundedEvidence(findings, listing, findingRoom);
   const names = retryNames(paths, reserved, room - evidence.used);
-  const found = expandEvidence(evidence, room - names.length);
-  return { names, found };
+  const spare = room - names.length;
+  const families = familyBlocks?.(evidence.shown, spare - evidence.used) ?? '';
+  const found = expandEvidence(evidence, spare - families.length);
+  return { names, families, found };
 }
 
 /** Evidence fits as one line with the rest counted, or as all its compact lines. */

@@ -3,8 +3,14 @@ import type { Command } from './command';
 import { commandLabel } from './commandLabels';
 import type { Store } from './store';
 
-type FailureOptions = { again?: Failure['kind']; quiet?: boolean; keep?: boolean; noRetry?: boolean;
-  quietRefusal?: (failure: Failure) => boolean };
+type FailureOptions = {
+  again?: Failure['kind'];
+  quiet?: boolean;
+  keep?: boolean;
+  noRetry?: boolean;
+  retryApproved?: boolean;
+  quietRefusal?: (failure: Failure) => boolean;
+};
 type Intent = { label: string; intentId: string };
 type FailureActions = {
   offline(): void;
@@ -33,7 +39,8 @@ export function showOperationFailure(
     return;
   }
   const text = conflict ? 'Changed elsewhere — not saved ·' : 'Couldn’t save ·';
-  store.toast(text, 'warn', conflict ? actions.reload() : actions.retry());
+  store.toast(text, 'warn', conflict ? actions.reload() : actions.retry(),
+    false, opts.retryApproved ? error.message : undefined);
 }
 
 function showStorageFailure(
