@@ -14,7 +14,9 @@ function withConflictVersions(store: Store, dealId: string, problems: FamilyLink
     const recordId = familyLinkId(dealId, problem.docId);
     const conflict = store.get().familyLinkConflicts[recordId];
     if (!conflict) return problem;
-    const versions = conflict.versions.map(({ id, by, from, at, here, deleted }) => ({ id, by, from, at, here, deleted }));
+    const versions = conflict.versions.map(({ id, by, from, at, here, deleted }) => (
+      { id, by, from, at, here, deleted }
+    ));
     return { ...problem, recordId, versions };
   });
 }

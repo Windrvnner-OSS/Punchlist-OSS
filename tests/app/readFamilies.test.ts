@@ -100,7 +100,7 @@ it('pages 120 families', async () => {
   }
 });
 
-it('gives a link in two versions its record id and each version, enough for ResolveConflict to choose one', async () => {
+it('gives a link in two versions its record id and versions, enough for ResolveConflict to choose one', async () => {
   const all = families();
   const problems: FamilyLinkProblem[] = [{ docId: 'doc_0_1', reason: 'conflict' }];
   const { close, dealId, list, made } = await sample(all, problems);
