@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { importedIdAt, importedParts } from '../../src/domain/importedIds';
 import { matchRows } from '../../src/domain/logWrite';
 import type { Question } from '../../src/domain/model';
-import type { Mapping } from '../../src/domain/importExport';
+import { prepareImport, type Mapping } from '../../src/domain/importExport';
 
 const mapping = { n: 0, text: 1, askedBy: null, received: null, workstream: null, priority: null, response: null, respondedBy: null, responded: null, status: null } as Mapping;
 const q = (id: string, n: number, text: string, askedBy = '') => ({ id, n, text, askedBy }) as Question;
@@ -115,6 +115,17 @@ describe('the same lookup as the import (#1080)', () => {
     const withParty = { ...mapping, askedBy: 2 } as Mapping;
     const [first, second] = rows.map(([n, text, askedBy]) =>
       importedIdAt(importedParts('deal_1', { n: Number(n), text, askedBy }), 0));
+    const created = [
+      { ...q(first, 1, 'Provide the agreement.', 'Lender'), dealId: 'deal_1' },
+      { ...q(second, 2, 'Provide the agreement.', 'Lender'), dealId: 'deal_1' },
+    ] as Question[];
+    expect(matchRows({ rows }, withParty, created)).toEqual(new Map([[first, 0], [second, 1]]));
+  });
+  it('finds the question each row created when the log writes its numbers as "2." and "1."', () => {
+    const rows = [['2.', 'Provide the agreement.', 'Lender'], ['1.', 'Provide the agreement.', 'Lender']];
+    const withParty = { ...mapping, askedBy: 2 } as Mapping;
+    const [first, second] = prepareImport(rows, withParty).rows
+      .map((row) => importedIdAt(importedParts('deal_1', row), 0));
     const created = [
       { ...q(first, 1, 'Provide the agreement.', 'Lender'), dealId: 'deal_1' },
       { ...q(second, 2, 'Provide the agreement.', 'Lender'), dealId: 'deal_1' },
