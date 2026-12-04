@@ -41,9 +41,9 @@ export async function findingPage(browser) {
 
 /** Holds the next run of `command` until `window.resume()`; later runs go straight through. */
 export const holdNext = (page, command) => page.evaluate((name) => {
-  const dispatch = store.dispatch.bind(store);
+  const dispatch = store.dispatchParsed.bind(store);
   let held = false;
-  store.dispatch = async (cmd, ...args) => {
+  store.dispatchParsed = async (cmd, ...args) => {
     if (cmd.name === name && !held) {
       held = true;
       await new Promise((resume) => { window.resume = resume; });

@@ -6,6 +6,8 @@ import type { Source } from '../../src/domain/model';
 it.each(['', '{', 'null', '{}', '{"sources":[]}', '{"text":"Only text"}',
   '{"text":"x","sources":[null]}', '{"text":"x","sources":[{"docId":"one"}]}',
   '{"text":"x","sources":[{"docId":1,"loc":"p. 2"}]}',
+  "[]", "\"text\"", '{"text":"x","sources":[{"docId":"one","loc":null}]}',
+  '{"text":"x","sources":[{"docId":"one","loc":"p. 1"},false]}',
 ])('rejects a malformed or incomplete clipboard passage %j', (raw) => {
   expect(readClip(raw)).toBeNull();
 });

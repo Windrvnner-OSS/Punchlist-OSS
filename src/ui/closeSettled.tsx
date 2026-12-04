@@ -8,7 +8,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
-import { closeSettledQuestions } from '../app/commands/closeSettled';
+import { closeSettledSelection } from '../app/closeSettledSelection';
 import { settledChecklistAvailable, settledPreview, settledQuestionCount, settledQuestionIds, unreadChecklist }
   from '../app/settledView';
 import type { Settled } from '../app/state';
@@ -58,7 +58,7 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
     setBusy(true);
     setMoved(0);
     setFailed('');
-    const outcome = await closeSettledQuestions(store, dealId, pickedIds, 'close-settled-' + dealId)
+    const outcome = await closeSettledSelection(store, dealId, pickedIds, 'bulk')
       .finally(() => setBusy(false));
     if (outcome.kind === 'changed') setMoved(outcome.count);
     if (outcome.kind === 'failed') setFailed(outcome.message);
@@ -107,7 +107,7 @@ export function CloseThisQuestion({ q, ro, settled }: { q: Question; ro: string 
   const tip = ro ?? `Close this question · ${item}: ${evidence}`;
   // the checklist is read again first: an item another PC has since found a gap or flagged is not closed, and the button goes
   const close = async () => {
-    const outcome = await closeSettledQuestions(store, q.dealId, [q.id], 'close-settled-' + q.id);
+    const outcome = await closeSettledSelection(store, q.dealId, [q.id]);
     if (outcome.kind === 'checklist-unavailable') {
       store.toast(outcome.message, 'warn');
     }

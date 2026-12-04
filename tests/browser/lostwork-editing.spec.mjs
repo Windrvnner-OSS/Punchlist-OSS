@@ -3,6 +3,7 @@
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import { captureResponseAtExit, dealOnFindings, open as openPage, URL } from './lostworkSetup.mjs';
+import { checkCompositionBlur } from './lostworkComposition.mjs';
 import { openRename } from './dealMenu.mjs';
 import { waitForKeptDraft, waitForSavedRecord } from './savedState.mjs';
 
@@ -490,6 +491,7 @@ try {
     );
     await ctx.close();
   }
+  await checkCompositionBlur(browser, say);
 } finally {
   await browser.close();
 }

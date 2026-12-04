@@ -15,7 +15,8 @@ import { entryId as versionEntryId } from '../../src/app/commands/keptVersions';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { deferred, processTimeout } from '../desktop/hostLifecycleHarness';
-import { deal, make } from './conversationsKit';
+import { deal } from './conversationsKit';
+import { usingWindow } from './windowRecordCatalogFixture';
 
 test.each([
   { name: 'CreateDeal', input: { name: 'Forge', folders: [], indexHere: true } },
@@ -200,17 +201,6 @@ async function preview(session: Session, request: Request) {
   const result = resultValue(await session.dispatch(request));
   if (result.kind !== 'confirmation') throw new Error(`Expected ${request.name} confirmation`);
   return result;
-}
-
-async function usingWindow(run: (world: ReturnType<typeof make>, session: Session) => Promise<void>) {
-  const world = make();
-  const session = createCatalogSession(world.store, { kind: 'desktop', window: true });
-  try {
-    await run(world, session);
-  } finally {
-    session.dispose();
-    await world.store.quiesce();
-  }
 }
 
 test('RemoveFolder leaves the original folder in Removed after approval', async () => {

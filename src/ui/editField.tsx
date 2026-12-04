@@ -16,9 +16,9 @@ import {
 import { CONNECTED } from '../app/connection';
 import { isDayText } from '../domain/dateTime';
 import { fmtDate, StoreContext } from './hooks';
-import { realTime } from '../app/storeTime';
+import { deferCompositionEnd } from '../app/editorPresentationTime';
 import { createContext, type ComponentChildren, type JSX } from 'preact';
-import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 /**
  * Why the fields below this point cannot be edited right now, or null. A field under a reason can be read and
@@ -82,9 +82,12 @@ export function EditField({
     el.style.height = el.scrollHeight + 'px';
   }, [draft, multiline]);
 
+  const fieldRef = useCallback((node: HTMLInputElement | HTMLTextAreaElement | null) => {
+    ref.current = node;
+  }, [ref]);
   // dir: text in Hebrew or Arabic runs right to left as it is typed.
   const common = {
-    ref: ref as any, value: draft, placeholder, dir: 'auto' as const, 'aria-label': label,
+    ref: fieldRef, value: draft, placeholder, dir: 'auto' as const, 'aria-label': label,
     onInput, onCompositionStart, onCompositionEnd, onBlur, onKeyUp, onFocus, maxLength, onKeyDown: onKey,
     readOnly: !!locked && !held,
     title: locked ?? limitTitle(draft),
@@ -201,11 +204,10 @@ function useLocalInput(start: string, value: string, type: 'text' | 'date') {
   const date = useDateInput(type, ref);
   const composition = useRef<FieldComposition>('idle');
   const compositionEnd = useRef<(() => void) | null>(null);
-  // no Store in scope (a bare field): the real timers, which is what the Store's own are
-  const { after } = useContext(StoreContext) ?? realTime;
+  const store = useContext(StoreContext);
   return {
     ...date, draft, draftRef, setDraft, focused, focusedRef, setFocused, held, setHeld, atFocus, halfAtFocus,
-    notSavedAtFocus, untouched, ref, composition, compositionEnd, after,
+    notSavedAtFocus, untouched, ref, composition, compositionEnd, store,
   };
 }
 type LocalInput = ReturnType<typeof useLocalInput>;
@@ -298,7 +300,7 @@ function compositionEvents(input: LocalInput, save: FieldSave, typed: (text: str
     }
     // Chromium can fire compositionend before the blur that caused it, in one event turn.
     cancelCompositionEnd(input);
-    input.compositionEnd.current = input.after(0, () => {
+    input.compositionEnd.current = deferCompositionEnd(input.store, () => {
       input.compositionEnd.current = null;
       input.composition.current = 'idle';
       typed(input.draftRef.current);

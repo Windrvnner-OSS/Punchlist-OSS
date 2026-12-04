@@ -1,7 +1,7 @@
 import { toParagraphs } from '../domain/cite';
 import type { Finding, Source } from '../domain/model';
-import { CreateFinding } from './commands/findings';
-import { CreateQuestion } from './commands/questions';
+import { commitFinding } from './windowFindingSave';
+import { windowCatalog } from './windowCatalog';
 import { createdRecord } from './createdRecord';
 import { keepAsEdit } from './findingDrafts';
 import { hasTexts, keptDrafts } from './keptText';
@@ -38,9 +38,9 @@ export async function saveAnswerQuestion(store: Store, input: {
   cancelled(): boolean;
 }) {
   const { dealId, linkedFinding, draft, sent, cancelled } = input;
-  const result = await store.dispatch(CreateQuestion, {
-    dealId, linkedFinding, text: sent.text.trim(), workstream: sent.ws,
-  }, { idempotencyKey: 'card-q-' + dealId });
+  const result = await windowCatalog(store).dispatch({ name: 'CreateQuestion', input: {
+    dealId, linkedFinding, text: sent.text.trim(), workstream: sent.ws, source: 'answerCard',
+  } });
   return result.ok && !cancelled() && draft.landed(sent);
 }
 
@@ -61,8 +61,8 @@ export async function saveAnswerFinding(
   store: Store, { dealId, text, sources, draft, sent, cancelled }: AnswerFindingSave,
 ): Promise<AnswerFindingOutcome> {
   const finding = { title: sent.text, workstream: sent.ws, body: toParagraphs(text) };
-  const input = { dealId, ...finding, sources, origin: 'chat' as const };
-  const result = await store.dispatch(CreateFinding, input, { idempotencyKey: 'card-f-' + dealId, quiet: true });
+  const input = { dealId, ...finding, sources, source: 'answerCard' as const };
+  const result = await commitFinding(store, { name: 'CreateFinding', input });
   if (!result.ok) return { kind: 'refused', reason: result.error.message };
   const made = createdRecord(store.get(), result.value.opId, 'findings');
   if (cancelled()) return { kind: 'saved', made, closes: false, editing: false };

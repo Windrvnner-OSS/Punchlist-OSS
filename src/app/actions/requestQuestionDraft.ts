@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { RequestDraft } from '../commands/drafts';
-import { ok } from '../../domain/result';
+import { ok, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -33,44 +33,41 @@ function resumeKeptDraft(store: Store, dealId: string, question: DraftQuestion |
 
 export const draftRequestKey = (questionId: string) => 'draft-' + questionId;
 
-/** Retry a kept reply before making another request to the model. */
-export function requestQuestionDraft(store: Store, question: DraftQuestion) {
-  if (resumeKeptDraft(store, question.dealId, question)) return;
-  return store.dispatch(RequestDraft, { dealId: question.dealId, questionId: question.id }, {
-    idempotencyKey: draftRequestKey(question.id),
-  });
-}
-
 /** The stored question with this id: an own key only, as "toString" is not a question id. */
 const ownQuestion = (store: Store, id: string) =>
   (Object.hasOwn(store.get().questions, id) ? store.get().questions[id] : undefined);
+
+export const requestDraftInput = z.object({
+  dealId: z.string().min(1).describe('The deal the question is on'),
+  questionId: z.string().min(1).describe('The question to draft a response for'),
+});
+
+export function startQuestionDraft(
+  store: Store, input: z.output<typeof requestDraftInput>, admit?: () => Result<never> | undefined,
+) {
+  const { dealId, questionId } = input;
+  const state = store.get();
+  const cold = Object.hasOwn(state.deals, dealId) && state.dealLoad[dealId] !== 'loaded';
+  const prepare = cold || admit ? async () => {
+    const loaded = cold ? await loadedDeal(store, dealId) : ok(undefined);
+    const refused = admit?.();
+    if (refused) return refused;
+    if (admit && !loaded.ok) store.toast(loaded.error.message, 'warn');
+    return loaded;
+  } : undefined;
+  const resume = () => admit?.() ? undefined : resumeKeptDraft(store, dealId, ownQuestion(store, questionId));
+  return store.dispatch(RequestDraft, input, { idempotencyKey: draftRequestKey(questionId), admit }, prepare, resume);
+}
 
 export const RequestQuestionDraft = defineAction({
   name: 'RequestQuestionDraft',
   description: 'Draft a response to a question from the deal\'s documents: drafted, no answer found, or failed',
   confirms: false,
-  input: z.object({
-    dealId: z.string().min(1).describe('The deal the question is on'),
-    questionId: z.string().min(1).describe('The question to draft a response for'),
-  }),
-  /** The window starts the request with `requestQuestionDraft` and shows it pending; a caller waits for its end. */
+  input: requestDraftInput,
   async run(store, input) {
-    const { dealId } = input;
-    const state = store.get();
-    // #1739: A hosted draft can be the first call that needs this deal's questions.
-    const cold = Object.hasOwn(state.deals, dealId) && state.dealLoad[dealId] !== 'loaded';
-    const prepare = cold ? () => loadedDeal(store, dealId) : undefined;
-    const resume = () => resumeKeptDraft(store, dealId, ownQuestion(store, input.questionId));
-    const started = await store.dispatch(RequestDraft, input, {
-      idempotencyKey: draftRequestKey(input.questionId),
-    }, prepare, resume);
+    const started = await startQuestionDraft(store, input);
     if (!started.ok) return started;
     await store.settled(started.value.opId);
     return ok({ questionId: input.questionId, outcome: draftOutcome(ownQuestion(store, input.questionId)) });
   },
 });
-
-/** Ask for a draft of a question from the window: it shows as pending at once, and its end is not waited for. */
-export function requestDraft(store: Store, question: Pick<Question, 'dealId' | 'id'>): void {
-  void RequestQuestionDraft.run(store, { dealId: question.dealId, questionId: question.id });
-}

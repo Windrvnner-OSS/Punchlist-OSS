@@ -49,20 +49,33 @@ describe('temporary operation ownership (#1739)', () => {
     expect(owners('src/ui/editField.tsx', 'flushFieldDrafts')).toEqual([]);
   });
 
-  it('pins the remaining operation paths after the lifecycle migration', () => {
+  it('pins the remaining operation paths after the conversation and draft migration', () => {
     const paths = baseline.flatMap(allowedPaths).map(entryKey).sort();
     // Refresh the decoded snapshot as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(1552);
-    expect(digest).toBe('425ac499d072fa0ab3c6d686b57f57c4e15af99df7e25be2e21c6d5de9331826');
+    expect(paths).toHaveLength(1432);
+    expect(digest).toBe('a4b32d1c1f776ed4a1f083edef7311cdab3ba420291cad9f4d65f418031a0041');
+  });
+
+  it('keeps exactly the live draft Discard paths in the first group', () => {
+    const [retained] = baseline;
+    expect(retained.group).toBe(drafts);
+    expect(Object.keys(retained.files)).toEqual(['src/ui/qa.tsx']);
+    const sites = retained.files['src/ui/qa.tsx'];
+    const lines = new Set(sites.map(({ source }) => source));
+    expect(lines.size).toBe(5);
+    for (const source of lines) {
+      const columns = sites.filter((site) => site.source === source);
+      expect(source).toMatch(/[Dd]iscard/);
+      expect(columns.flatMap(({ chains }) => chains)).toHaveLength(2);
+    }
   });
 
   it.each([
     ['composerParts.tsx', 'Store.setPrefs', []],
-    ['qa.tsx', 'keepOpenQuestion', drafts],
     ['qa.tsx', 'markQaLogSeen', files],
     ['qa.tsx', 'UndoLastImport', files],
-    ['qa.tsx', 'Store.setPrefs', [drafts, files]],
+    ['qa.tsx', 'Store.setPrefs', files],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
   });

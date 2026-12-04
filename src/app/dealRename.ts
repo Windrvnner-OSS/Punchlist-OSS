@@ -1,7 +1,7 @@
-import { cleanName, EditDeal } from './commands/deals';
+import { cleanName } from './commands/deals';
 import { fieldSaveOutcome, type FieldSaveOutcome } from './fieldSave';
 import { nameCheckpoints } from './draftCheckpointKeepers';
-import { checkpointWindowDraft } from './windowCatalog';
+import { checkpointWindowDraft, commitWindowField } from './windowCatalog';
 import type { Store } from './store';
 
 type RenameInput = { render(): void; close(): void; focus(): void };
@@ -58,7 +58,9 @@ export class DealRename {
     const sent = { ...this.over, text: this.text };
     this.keep(sent);
     this.saving = true;
-    const result = await this.store.dispatch(EditDeal, { dealId: this.id, name }, { quiet: true, over: sent.base });
+    const result = await commitWindowField(this.store, {
+      name: 'EditDeal', input: { dealId: this.id, name }, base: sent.base,
+    });
     this.saving = false;
     await this.settle(fieldSaveOutcome(result, 'record'), sent);
   }

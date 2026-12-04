@@ -47,8 +47,9 @@ export type ActionOutcome =
   | { kind: 'questionEditor'; actor: string }
   | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | ComposerSent
-  | WindowUnresolvedOutcome
-  | QaImportReopened
+  | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
+  | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
+  | import('./windowResponseMerge').WindowMergeOutcome
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.

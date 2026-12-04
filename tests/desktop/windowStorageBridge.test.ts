@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { beforeEach, expect, it, vi } from 'vitest';
-import { keepOpenQuestion } from '../../src/app/qaView';
+import { windowCatalog } from '../../src/app/windowCatalog';
+import { CreateQuestion } from '../../src/app/commands/questions';
+import { resultValue } from '../../src/domain/result';
 import { localConversations } from '../../src/app/threads';
 import { seenSince } from '../../src/app/draftsSeen';
 import { AttachmentRecovery } from '../../src/app/attachmentRecovery';
@@ -75,11 +77,22 @@ it('keeps open questions for different deals even when one client’s watch is d
   const disk = windowStorage(folder);
   const first = await storeFor(client(disk));
   const second = await storeFor(client(disk, () => {}));
-  keepOpenQuestion(first, 'first', 'q_first');
-  keepOpenQuestion(second, 'second', 'q_second');
-  expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { first: 'q_first', second: 'q_second' } });
-  keepOpenQuestion(first, 'first', null);
-  expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { second: 'q_second' } });
+  async function panel(store: Store, name: string) {
+    resultValue(await store.dispatch(CreateDeal, { name, folders: [] }));
+    const [dealId] = Object.keys(store.get().deals);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which agreement was signed?' }));
+    const [questionId] = Object.keys(store.get().questions);
+    return { dealId, questionId };
+  }
+  const a = await panel(first, 'First');
+  const b = await panel(second, 'Second');
+  const select = (store: Store, input: { dealId: string; questionId: string | null }) =>
+    windowCatalog(store).dispatch({ name: 'PatchPreferences', input });
+  resultValue(await select(first, a));
+  resultValue(await select(second, b));
+  expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { [a.dealId]: a.questionId, [b.dealId]: b.questionId } });
+  resultValue(await select(first, { ...a, questionId: null }));
+  expect(disk.local.read('prefs')).toMatchObject({ qaOpen: { [b.dealId]: b.questionId } });
 });
 
 it('shows the committed preference when the disk refuses a write', async () => {

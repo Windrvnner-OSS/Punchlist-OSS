@@ -64,6 +64,7 @@ import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } 
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreBoot } from './storeBoot';
 import { StoreLifetime } from './storeLifetime';
+import { registerEditorPresentationTime } from './editorPresentationTime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
@@ -286,6 +287,7 @@ export class Store {
     });
     this.time = options.time ?? realTime;
     this.lifetime = new StoreLifetime(this.time);
+    registerEditorPresentationTime(this, this.lifetime);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     this.startup = new StoreBoot({

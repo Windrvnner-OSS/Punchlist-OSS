@@ -14,7 +14,7 @@ import { PageTop } from './deal';
 import { sharedNumbers, nextQuestionNumber, qaVersions, qaChanged, showsResponder, workstreamForNew, type State }
   from '../app/state';
 import {
-  changedColumnCells, hasLogVersion, keepOpenQuestion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
+  changedColumnCells, hasLogVersion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
   qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
 import { shownWorkstream } from '../app/workstreamPick';
@@ -28,7 +28,7 @@ import { QuestionLoadFailure, QuestionRenumber, QuestionResponseField, useQuesti
 import { createdRecord } from '../app/createdRecord';
 import { DiscardDraft } from '../app/commands/drafts';
 import {
-  canRequestDraft, draftReplacesResponse, requestDraft, typingIn, useQuestionDraft,
+  canRequestDraft, draftReplacesResponse, requestDraft, shownDraftBase, typingIn, useQuestionDraft,
 } from '../app/drafting';
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
@@ -97,7 +97,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   }, [ready, load, dealId]);
   useLayoutEffect(() => {                                  // with the frame that shows it, so leaving the page straight after closing cannot lose the change
     if (!ready) return;
-    keepOpenQuestion(store, dealId, sel?.id ?? null);
+    void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { dealId, questionId: sel?.id ?? null } });
   }, [ready, sel?.id, dealId]);
   useEffect(() => {
     if (sel) markQaLogSeen(store, sel.id);
@@ -759,12 +759,12 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   const ro = useContext(ReadOnlyContext);
   // what the box held, and what it was typed over, when the person was asked: the confirm replaces that and nothing else, so a
   // coworker's change that syncs in while it waits is never written over. A change to the question takes the ask back.
-  const [ask, setAsk] = useState<null | { typed: string; over: string; rev: number }>(null);
-  useEffect(() => { if (ask && ask.rev !== q.rev) setAsk(null); }, [q.rev]);
+  const [ask, setAsk] = useState<{ typed: string; over: string; base: ReturnType<typeof shownDraftBase> } | null>(null);
+  useEffect(() => { if (ask && ask.base?.rev !== q.rev) setAsk(null); }, [q.rev]);
   const d = q.draft!;
   const redraft = () => requestDraft(store, q);
   const discard = () => void store.dispatch(DiscardDraft, { dealId: q.dealId, questionId: q.id }, { idempotencyKey: 'discard-' + q.id });
-  const use = async (asked: null | { typed: string; over: string }) => {
+  const use = async (asked: typeof ask) => {
     setAsk(null);
     const result = await useQuestionDraft(store, q, asked ? { ...asked, elsewhere } : undefined);
     if (result.kind === 'responseChanged') {
@@ -789,7 +789,7 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
       onBlur={() => setAsk(null)} onKeyDown={(e) => { if (e.key === 'Escape')
       { e.preventDefault(); e.stopPropagation(); setAsk(null); } }}
       onClick={() => void use(ask)}>Replace Your Text · Confirm</button></span>
-    : b('Use as Response', () => setAsk({ typed, over, rev: q.rev }), true);
+    : b('Use as Response', () => setAsk({ typed, over, base: shownDraftBase(store.get(), q) }), true);
   return <span class="racts">{take}{b('Discard', discard)}</span>;
 }
 

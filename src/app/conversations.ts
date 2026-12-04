@@ -21,7 +21,6 @@ import { readPage } from './actions/readCitedPage';
 import type { DocRef } from './conversationDocs';
 import { dealQuestions, type Attachment, type State, type Message } from './state';
 import { docKey, type Question, type Source } from '../domain/model';
-import { UseAsResponse } from './commands/questions';
 import { findQuestions } from '../domain/suggest';
 import { wordStartMatcher } from '../domain/words';
 import { verdictKey } from './suggestedQuestion';
@@ -60,6 +59,8 @@ export function pastConversations(s: State): PastConversation[] {
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
+export const conversationDisplayTime = (now: number): Date => new Date(now);
+
 function dayGroup(at: string, now: Date): 'today' | 'week' | 'older' {
   const then = new Date(at);
   const today = +new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -68,14 +69,12 @@ function dayGroup(at: string, now: Date): 'today' | 'week' | 'older' {
 }
 
 /** Past conversations in the chosen deal and matching every word, with headings at local day boundaries. */
-export function pastConversationList(store: Store, { dealId, allDeals, search }: {
+export function pastConversationList(state: State, { dealId, allDeals, search }: {
   dealId?: string; allDeals: boolean; search: string;
-}) {
-  const state = store.get();
+}, now: Date) {
   const every = pastConversations(state);
   const words = search.trim().toLowerCase();
   const matches = wordStartMatcher(words);
-  const now = new Date(store.services.clock.now());
   let previous: ReturnType<typeof dayGroup> | undefined;
   const rows = every.filter((conversation) => {
     if (!allDeals && conversation.dealId !== dealId) return false;
@@ -136,15 +135,6 @@ export const responseToReplace = (question?: Question) => question?.response.tri
 export function answerWasUsed(question: Question, answer: Message) {
   const response = responseToReplace(question);
   return response !== null && response === answerText(answer);
-}
-
-/** A person makes an answer the response, with its sources and only once however often it is pressed. */
-export function useAnswer(
-  store: Store, dealId: string, questionId: string, answer: Message, over: string | null = null,
-) {
-  return store.dispatch(UseAsResponse, {
-    dealId, questionId, text: answerText(answer), sources: answer.sources ?? [], over: over ?? '',
-  }, { idempotencyKey: 'use-' + answer.id });
 }
 
 /** Status and response labels eligible for a question in the answer picker. */

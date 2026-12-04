@@ -4,13 +4,20 @@ import type { Source } from '../domain/model';
 type ClipSource = Pick<Source, 'docId' | 'loc'>;
 export type CitedClip = { text: string; sources: ClipSource[] };
 
-/** a copied passage as it came back from the clipboard, or null when it is missing or not one of ours */
+function isClipSource(source: unknown): source is ClipSource {
+  return typeof source === 'object' && source !== null
+    && 'docId' in source && typeof source.docId === 'string'
+    && 'loc' in source && typeof source.loc === 'string';
+}
+
+/** A copied passage as it came back from the clipboard, or null when it is missing or not one of ours. */
 export function readClip(raw: string): CitedClip | null {
   try {
-    const clip = raw ? JSON.parse(raw) : null;
-    const sourcesOk = Array.isArray(clip?.sources)
-      && clip.sources.every((x: ClipSource) => typeof x?.docId === 'string' && typeof x?.loc === 'string');
-    return typeof clip?.text === 'string' && sourcesOk ? clip : null;
+    const clip: unknown = raw ? JSON.parse(raw) : null;
+    if (typeof clip !== 'object' || clip === null || !('text' in clip) || typeof clip.text !== 'string'
+      || !('sources' in clip) || !Array.isArray(clip.sources)) return null;
+    const sources: unknown[] = clip.sources;
+    return sources.every(isClipSource) ? { text: clip.text, sources } : null;
   } catch {
     return null;
   }

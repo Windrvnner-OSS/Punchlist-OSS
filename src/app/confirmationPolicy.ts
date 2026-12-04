@@ -22,7 +22,9 @@ import type { Store } from './store';
 import { likelyTwin } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
 import { requireDeleteObservation } from './dealSetup';
-import { draftReplacesResponse, saveThenAcceptDraft } from './drafting';
+import { draftReplacesResponse } from './drafting';
+import { acknowledgedDraftBase, checkDraftBase, shownDraftBase } from './draftAcceptanceBase';
+import { saveThenAcceptDraft } from './draftWriteSequence';
 import { hasDraftEdit } from './draftEditPresence';
 import { bucketOf } from './recordBuckets';
 import { noteWithCopies } from './storeRecords';
@@ -390,7 +392,8 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
   if (question.response === savedText) {
     return replacement ? ok({ ...first.value, impact: { response: question.response, typed } }) : first;
   }
-  const findingRev = question.linkedFinding ? store.get().findings[question.linkedFinding]?.rev : undefined;
+  const base = shownDraftBase(store.get(), question);
+  if (!base) return fail(rejected('There is no draft to take'));
   const saving = prepare(SetResponse, { ...target, response: savedText });
   if (!saving.ok) return saving;
   return ok({
@@ -401,18 +404,13 @@ export function prepareDraftAcceptance(store: Store, input: HostedDraft, submiss
       save: saving.value.run,
       accept(saved) {
         const state = store.get();
-        const current = state.questions[questionId];
-        const op = saved?.kind === 'command' ? state.ops[saved.opId] : undefined;
-        const expected = op?.resultRevs?.[questionId];
+        const opId = saved?.kind === 'command' ? saved.opId : undefined;
+        const expected = acknowledgedDraftBase(state, questionId, base, opId, savedText);
         // #1739: A peer write after saving typed text must not become the acceptance's base.
-        const linked = question.linkedFinding;
-        const sameFinding = !linked || state.findings[linked]?.rev === (op?.resultRevs?.[linked] ?? findingRev);
-        if (!current || current.rev !== expected || current.response !== savedText
-          || !sameConfirmationValue(current.draft, question.draft)
-          || !samePerson(state.user?.name, actor) || !sameFinding) {
+        if (!expected || checkDraftBase(state, questionId, expected, actor)) {
           return Promise.resolve(fail(changedElsewhere('conflict')));
         }
-        const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: current.response });
+        const acceptance = prepare(AcceptDraft, { ...target, replace: true, over: expected.response });
         return acceptance.ok ? acceptance.value.run() : Promise.resolve(acceptance);
       },
     }),

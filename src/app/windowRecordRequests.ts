@@ -1,7 +1,6 @@
-import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { ItemFrom, ItemId } from '../domain/checklist';
-import { DealId } from '../domain/model';
+import { DealId, Source } from '../domain/model';
 import { fail, notFound, ok, type Result } from '../domain/result';
 import type { ConfirmationRegistry, GuardedOptions } from './actionConfirmation';
 import { AskOrigin, linksForAsk } from './askSubmission';
@@ -11,13 +10,13 @@ import { commandParseFailure, type Command } from './command';
 import { AddDealItems, SetItemsOff, Wanted } from './commands/checklist';
 import { ResolveConflict } from './commands/conflicts';
 import { CreateDeal, createDealInput, DealEditInput, EditDeal, RemoveFolder } from './commands/deals';
-import { CreateFinding, DeleteFinding, EditFinding, Reassess, RestoreFinding, ReviewFinding,
+import { AttachDocumentToFinding, CreateFinding, DeleteFinding, EditFinding, Reassess, RestoreFinding, ReviewFinding,
   SetFindingStatus } from './commands/findings';
 import { RemoveIssuesList } from './commands/issuesList';
 import { RestoreVersion } from './commands/keptVersions';
 import { setDealMemberInput } from './commands/members';
 import { CreateQuestion, createQuestionInput, DeleteQuestion, EditQuestionField, RenumberQuestion,
-  RestoreQuestion, SetQuestionStatus, SetResponse } from './commands/questions';
+  RestoreQuestion, SetQuestionStatus, SetResponse, UseAsResponse } from './commands/questions';
 import {
   prepareConflict, prepareCreation, prepareEdit, prepareFindingDelete, prepareFolderRemoval,
   prepareListRemoval, prepareMembership, prepareQuestionDelete, previewDealDeletion,
@@ -25,7 +24,13 @@ import {
 import type { ActionOutcome } from './dispatchCatalog';
 import { reassess } from './findings';
 import type { State } from './state';
-import type { Store } from './store';
+import type { ExecuteOptions, Store } from './store';
+import { dispatchWindowMerge, windowMergeRequest } from './windowResponseMerge';
+import { dispatchWindowCloseSettled, windowCloseSettled } from './windowCloseSettled';
+import { dispatchWindowDraftAcceptance, windowAcceptDraft } from './windowDraftAcceptance';
+import { dispatchWindowDraftRequest, windowDraftStart } from './windowQuestionActions';
+import { windowWriteAdmission } from './windowWriteAdmission';
+import { checkShownAnswer, windowAnswerWrite } from './windowAnswerWrites';
 
 function strictInput<Parsed, Raw>(command: Command<Parsed, Raw>): z.ZodType<Parsed, Raw> {
   return hostedInput(command) as z.ZodType<Parsed, Raw>;
@@ -65,10 +70,20 @@ const createQuestion = createQuestionInput.pick({ dealId: true, workstream: true
   text: createQuestionInput.shape.text.removeDefault(),
   askOrigin: askOrigin.optional(),
 }).strict();
+const answerCard = z.literal('answerCard');
+const cardQuestion = createQuestion.omit({ askOrigin: true }).extend({
+  source: answerCard,
+  linkedFinding: createQuestionInput.shape.linkedFinding,
+});
 const wanted = Wanted.extend({ from: z.array(ItemFrom.strict()).min(1) }).strict();
 const itemToggle = z.union([deal.extend({ on: z.array(ItemId).min(1) }), deal.extend({ off: z.array(ItemId).min(1) })]);
 const findingBase = z.strictObject({ title: z.string(), workstream: z.string(), body: z.array(z.string()) });
 const findingCreate = deal.extend(findingBase.shape);
+const cardFinding = findingCreate.extend({
+  source: answerCard,
+  sources: z.array(Source.strict()),
+});
+const isAnswerCard = (input: object) => 'source' in input && input.source === 'answerCard';
 const findingEdit = findingCreate.extend({
   findingId: z.string().min(1),
   base: findingBase,
@@ -83,15 +98,21 @@ export const windowRecordRequest = z.union([
   entry('RemoveFolder', strictInput(RemoveFolder)),
   entry('AddDealItems', deal.extend({ items: z.array(wanted).min(1) })),
   entry('SetItemsOff', itemToggle),
-  entry('CreateQuestion', createQuestion),
+  entry('CreateQuestion', z.union([createQuestion, cardQuestion])),
+  windowAnswerWrite,
+  windowDraftStart,
+  windowAcceptDraft,
+  windowCloseSettled,
+  windowMergeRequest,
   fieldEntry('EditQuestionField', strictInput(EditQuestionField)),
   fieldEntry('SetResponse', strictInput(SetResponse)),
   entry('SetQuestionStatus', strictInput(SetQuestionStatus)),
   entry('RenumberQuestion', strictInput(RenumberQuestion)),
   entry('DeleteQuestion', strictInput(DeleteQuestion)),
   entry('RestoreQuestion', strictInput(RestoreQuestion)),
-  entry('CreateFinding', findingCreate),
+  entry('CreateFinding', z.union([findingCreate, cardFinding])),
   entry('EditFinding', findingEdit),
+  entry('AttachDocumentToFinding', strictInput(AttachDocumentToFinding)),
   entry('SetFindingStatus', strictInput(SetFindingStatus)),
   entry('ReviewFinding', strictInput(ReviewFinding)),
   entry('DeleteFinding', strictInput(DeleteFinding)),
@@ -108,9 +129,12 @@ type Prepared = ReturnType<typeof prepareMembership>;
 export async function dispatchWindowRecord(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, live: () => boolean,
 ): Promise<Result<ActionOutcome>> {
+  const diligence = dispatchDiligenceRecord(store, request, live);
+  if (diligence) return diligence;
   const quiet = request.name === 'CreateDeal' || request.name === 'DeleteDeal' || 'base' in request;
   const removingMembership = request.name === 'SetDealMember' && !request.input.on;
-  const refused = store.commandAdmission(request.name, { quiet: quiet || removingMembership });
+  const cardFinding = request.name === 'CreateFinding' && isAnswerCard(request.input);
+  const refused = store.commandAdmission(request.name, { quiet: quiet || removingMembership || cardFinding });
   if (refused) return refused;
   if (request.name === 'CreateDeal') {
     const input = CreateDeal.input.parse({ ...request.input, folders: [] });
@@ -173,6 +197,13 @@ async function editDeal(store: Store, request: EditRequest, confirmations: Confi
   });
 }
 
+function dispatchDiligenceRecord(store: Store, request: ParsedRequest, live: () => boolean) {
+  if (request.name === 'RequestQuestionDraft') return dispatchWindowDraftRequest(store, request.input, live);
+  if (request.name === 'AcceptDraft') return dispatchWindowDraftAcceptance(store, request, live);
+  if (request.name === 'CloseSettledQuestions') return dispatchWindowCloseSettled(store, request, live);
+  if (request.name === 'SelectResponseMerge') return dispatchWindowMerge(store, request.input, live);
+}
+
 type DealRecord = Extract<ParsedRequest, { input: { dealId: string } }>;
 
 async function previewRecordChange(
@@ -209,7 +240,9 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
   ) => dispatchOwned(store, command, canonical, options, live);
   switch (name) {
     case 'CreateQuestion':
-      return dispatchQuestion(store, CreateQuestion.input.parse(input), live);
+      return dispatchQuestion(store, CreateQuestion.input.parse(input), live, isAnswerCard(input));
+    case 'UseAsResponse':
+      return dispatchShownAnswer(store, request, live);
     case 'EditQuestionField':
       return run(EditQuestionField, input, { quiet: true, over: request.base });
     case 'SetResponse':
@@ -229,9 +262,11 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
     case 'SetItemsOff':
       return toggleItems(store, input, live);
     case 'CreateFinding':
-      return parseFinding(store, CreateFinding, input, `f-create-${input.dealId}`, live);
+      return dispatchNewFinding(store, input, live);
     case 'EditFinding':
       return parseFinding(store, EditFinding, input, `f-edit-${input.findingId}`, live);
+    case 'AttachDocumentToFinding':
+      return run(AttachDocumentToFinding, input, { idempotencyKey: `src-${input.findingId}-${input.docId}` });
     case 'SetFindingStatus':
       return run(SetFindingStatus, input, { idempotencyKey: `fst-${input.findingId}` });
     case 'ReviewFinding':
@@ -250,15 +285,31 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
   }
 }
 
+function dispatchShownAnswer(
+  store: Store, request: Extract<DealRecord, { name: 'UseAsResponse' }>, live: () => boolean,
+) {
+  return dispatchOwned(store, UseAsResponse, request.input,
+    { idempotencyKey: `use-${request.base.answerId}` }, live, true, (state) => checkShownAnswer(state, request));
+}
+
 function restoreOptions(id: string, copy?: string): GuardedOptions {
   return { idempotencyKey: `restore-${copy ? `${id}@${copy}` : id}` };
 }
 
+function dispatchNewFinding(
+  store: Store, input: z.output<typeof findingCreate> | z.output<typeof cardFinding>, live: () => boolean,
+) {
+  if ('source' in input) {
+    return parseFinding(store, CreateFinding, { ...input, origin: 'chat' }, `card-f-${input.dealId}`, live, true);
+  }
+  return parseFinding(store, CreateFinding, input, `f-create-${input.dealId}`, live);
+}
+
 function parseFinding<Parsed extends { dealId: string }, Raw>(
-  store: Store, command: Command<Parsed, Raw>, input: unknown, key: string, live: () => boolean,
+  store: Store, command: Command<Parsed, Raw>, input: unknown, key: string, live: () => boolean, quiet = false,
 ) {
   const parsed = command.input.safeParse(input);
-  return parsed.success ? dispatchOwned(store, command, parsed.data, { idempotencyKey: key }, live)
+  return parsed.success ? dispatchOwned(store, command, parsed.data, { idempotencyKey: key, quiet }, live)
     : commandParseFailure(parsed.error);
 }
 
@@ -276,17 +327,20 @@ function toggleItems(store: Store, input: z.output<typeof itemToggle>, live: () 
 type CheckOwnership = (state: State) => Result<never> | undefined;
 
 async function dispatchOwned<I extends { dealId: string }, Raw>(
-  store: Store, command: Command<I, Raw>, input: I, options: GuardedOptions, live: () => boolean,
+  store: Store, command: Command<I, Raw>, input: I,
+  options: GuardedOptions, live: () => boolean,
   load = true, owned?: CheckOwnership,
 ): Promise<Result<ActionOutcome>> {
-  const prepare = dealPreparation(store, input.dealId, live);
+  const admit = windowWriteAdmission(store, live);
+  const prepare = dealPreparation(store, input.dealId, admit);
   const guarded = owned ? {
     ...command,
     plan(state: State, input: I, context: Parameters<Command<I, Raw>['plan']>[2]) {
       return owned(state) ?? command.plan(state, input, context);
     },
   } : command;
-  const result = await store.dispatchParsed(guarded, input, options, () =>
+  const admitted = { ...options, admit };
+  const result = await store.dispatchParsed(guarded, input, admitted, () =>
     prepare(() => owned?.(store.get()) ?? ok(undefined), load));
   return commandResult(result);
 }
@@ -295,13 +349,8 @@ function commandResult(result: Result<{ opId: string; unchanged?: boolean }>): R
   return result.ok ? ok({ kind: 'command', ...result.value }) : result;
 }
 
-function dealPreparation(store: Store, dealId: string, live: () => boolean) {
-  const actor = store.get().user?.name;
-  const checkCurrent = (): Result<void> => {
-    if (!live()) return fail(notFound('Catalog session is no longer available'));
-    if (!samePerson(store.get().user?.name, actor)) return fail({ kind: 'conflict', message: 'Sign-in changed' });
-    return ok(undefined);
-  };
+function dealPreparation(store: Store, dealId: string, admit: NonNullable<ExecuteOptions['admit']>) {
+  const checkCurrent = (): Result<void> => admit() ?? ok(undefined);
   return async <T>(run: (check: () => Result<void>) => Result<T> | Promise<Result<T>>, load = true) => {
     if (load && dealId !== '' && store.get().dealLoad[dealId] !== 'loaded') {
       const loaded = await loadedDeal(store, dealId);
@@ -315,18 +364,19 @@ function dealPreparation(store: Store, dealId: string, live: () => boolean) {
 function withPreparedDeal<T>(
   store: Store, dealId: string, live: () => boolean, run: () => Result<T> | Promise<Result<T>>,
 ) {
-  return dealPreparation(store, dealId, live)(run);
+  return dealPreparation(store, dealId, windowWriteAdmission(store, live))(run);
 }
 
 async function dispatchQuestion(
-  store: Store, input: z.output<typeof CreateQuestion.input>, live: () => boolean,
+  store: Store, input: z.output<typeof CreateQuestion.input>, live: () => boolean, card = false,
 ): Promise<Result<ActionOutcome>> {
   const { askOrigin, dealId } = input;
   const idempotencyKey = askOrigin
     ? askOrigin.kind === 'finding' ? `f-q-${askOrigin.findingId}` : `ck-q-${askOrigin.itemId}`
-    : 'qa-add';
-  const prepare = dealPreparation(store, dealId, live);
-  const result = await store.dispatchParsed(CreateQuestion, input, { idempotencyKey }, () => prepare(async (check) => {
+    : card ? `card-q-${dealId}` : 'qa-add';
+  const admit = windowWriteAdmission(store, live);
+  const prepare = dealPreparation(store, dealId, admit);
+  const beforePlanning = () => prepare(async (check) => {
     await CreateQuestion.prepare?.(store, input, { retained: false });
     const current = check();
     if (!current.ok) return current;
@@ -335,6 +385,7 @@ async function dispatchQuestion(
       if (!linked.ok) return linked;
     }
     return ok(undefined);
-  }));
+  });
+  const result = await store.dispatchParsed(CreateQuestion, input, { idempotencyKey, admit }, beforePlanning);
   return commandResult(result);
 }

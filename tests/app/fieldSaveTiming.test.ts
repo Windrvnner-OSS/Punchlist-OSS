@@ -318,3 +318,39 @@ it('refuses replacement before native publication if a completing field changes 
     write.mockRestore();
   }
 });
+
+it('finalizes composition at zero delay and cancels a superseded or retired callback', async () => {
+  const { deferCompositionEnd } = await import('../../src/app/editorPresentationTime');
+  const { make } = await import('./dealKit');
+  const { store } = make();
+  const finish = vi.fn();
+  deferCompositionEnd(store, finish)();
+  deferCompositionEnd(store, finish);
+  expect(finish).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(finish).toHaveBeenCalledTimes(1);
+  deferCompositionEnd(store, finish);
+  store.dispose();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(finish).toHaveBeenCalledTimes(1);
+});
+
+it('ticks research once per second until cleanup or Store retirement', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  const { watchResearchElapsed } = await import('../../src/app/editorPresentationTime');
+  const { make } = await import('./dealKit');
+  const { store } = make();
+  const tick = vi.fn();
+  const stop = watchResearchElapsed(store, tick);
+  await vi.advanceTimersByTimeAsync(999);
+  expect(tick).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1001);
+  expect(tick).toHaveBeenCalledTimes(2);
+  stop();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(tick).toHaveBeenCalledTimes(2);
+  watchResearchElapsed(store, tick);
+  store.dispose();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(tick).toHaveBeenCalledTimes(2);
+});

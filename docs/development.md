@@ -87,8 +87,9 @@ A UI `import()` or `require()` call must name its module with a plain string, `r
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
 The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
-composition into app workers. It reports the file, location and resolved symbol chain. The remaining groups in
-`scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
+composition into app workers. It reports the file, location and resolved symbol chain. The first group in
+`scripts/ui-operations-baseline.json` lists the remaining Q&A draft Discard paths. The second covers file workflows,
+imports, logs and exports outside the migrated recovery path.
 The check follows approved display methods and class constructors to detect operations reached through them.
 The scanner recognizes the validated synchronous close entry by its declaration. It recognizes install dispatch,
 startup and mount at their shell composition sites. In the browser demo it also recognizes the named test
