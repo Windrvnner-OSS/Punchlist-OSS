@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { ItemFrom, ItemId } from '../domain/checklist';
-import { DealId } from '../domain/model';
+import { DealId, Source } from '../domain/model';
 import { fail, notFound, ok, type Result } from '../domain/result';
 import type { ConfirmationRegistry, GuardedOptions } from './actionConfirmation';
 import { AskOrigin, linksForAsk } from './askSubmission';
@@ -64,10 +64,20 @@ const createQuestion = createQuestionInput.pick({ dealId: true, workstream: true
   text: createQuestionInput.shape.text.removeDefault(),
   askOrigin: askOrigin.optional(),
 }).strict();
+const answerCard = z.literal('answerCard');
+const cardQuestion = createQuestion.omit({ askOrigin: true }).extend({
+  source: answerCard,
+  linkedFinding: createQuestionInput.shape.linkedFinding,
+});
 const wanted = Wanted.extend({ from: z.array(ItemFrom.strict()).min(1) }).strict();
 const itemToggle = z.union([deal.extend({ on: z.array(ItemId).min(1) }), deal.extend({ off: z.array(ItemId).min(1) })]);
 const findingBase = z.strictObject({ title: z.string(), workstream: z.string(), body: z.array(z.string()) });
 const findingCreate = deal.extend(findingBase.shape);
+const cardFinding = findingCreate.extend({
+  source: answerCard,
+  sources: z.array(Source.strict()),
+});
+const isAnswerCard = (input: object) => 'source' in input && input.source === 'answerCard';
 const findingEdit = findingCreate.extend({
   findingId: z.string().min(1),
   base: findingBase,
@@ -82,14 +92,14 @@ export const windowRecordRequest = z.union([
   entry('RemoveFolder', strictInput(RemoveFolder)),
   entry('AddDealItems', deal.extend({ items: z.array(wanted).min(1) })),
   entry('SetItemsOff', itemToggle),
-  entry('CreateQuestion', createQuestion),
+  entry('CreateQuestion', z.union([createQuestion, cardQuestion])),
   fieldEntry('EditQuestionField', strictInput(EditQuestionField)),
   fieldEntry('SetResponse', strictInput(SetResponse)),
   entry('SetQuestionStatus', strictInput(SetQuestionStatus)),
   entry('RenumberQuestion', strictInput(RenumberQuestion)),
   entry('DeleteQuestion', strictInput(DeleteQuestion)),
   entry('RestoreQuestion', strictInput(RestoreQuestion)),
-  entry('CreateFinding', findingCreate),
+  entry('CreateFinding', z.union([findingCreate, cardFinding])),
   entry('EditFinding', findingEdit),
   entry('SetFindingStatus', strictInput(SetFindingStatus)),
   entry('ReviewFinding', strictInput(ReviewFinding)),
@@ -109,7 +119,8 @@ export async function dispatchWindowRecord(
 ): Promise<Result<ActionOutcome>> {
   const quiet = request.name === 'CreateDeal' || request.name === 'DeleteDeal' || 'base' in request;
   const removingMembership = request.name === 'SetDealMember' && !request.input.on;
-  const refused = store.commandAdmission(request.name, { quiet: quiet || removingMembership });
+  const cardFinding = request.name === 'CreateFinding' && isAnswerCard(request.input);
+  const refused = store.commandAdmission(request.name, { quiet: quiet || removingMembership || cardFinding });
   if (refused) return refused;
   if (request.name === 'CreateDeal') {
     const input = CreateDeal.input.parse({ ...request.input, folders: [] });
@@ -208,7 +219,7 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
   ) => dispatchOwned(store, command, canonical, options, live);
   switch (name) {
     case 'CreateQuestion':
-      return dispatchQuestion(store, CreateQuestion.input.parse(input), live);
+      return dispatchQuestion(store, CreateQuestion.input.parse(input), live, isAnswerCard(input));
     case 'EditQuestionField':
       return run(EditQuestionField, input, { quiet: true, over: request.base });
     case 'SetResponse':
@@ -228,7 +239,7 @@ async function dispatchImmediateRecord(store: Store, request: DealRecord, live: 
     case 'SetItemsOff':
       return toggleItems(store, input, live);
     case 'CreateFinding':
-      return parseFinding(store, CreateFinding, input, `f-create-${input.dealId}`, live);
+      return dispatchNewFinding(store, input, live);
     case 'EditFinding':
       return parseFinding(store, EditFinding, input, `f-edit-${input.findingId}`, live);
     case 'SetFindingStatus':
@@ -253,11 +264,20 @@ function restoreOptions(id: string, copy?: string): GuardedOptions {
   return { idempotencyKey: `restore-${copy ? `${id}@${copy}` : id}` };
 }
 
+function dispatchNewFinding(
+  store: Store, input: z.output<typeof findingCreate> | z.output<typeof cardFinding>, live: () => boolean,
+) {
+  if ('source' in input) {
+    return parseFinding(store, CreateFinding, { ...input, origin: 'chat' }, `card-f-${input.dealId}`, live, true);
+  }
+  return parseFinding(store, CreateFinding, input, `f-create-${input.dealId}`, live);
+}
+
 function parseFinding<Parsed extends { dealId: string }, Raw>(
-  store: Store, command: Command<Parsed, Raw>, input: unknown, key: string, live: () => boolean,
+  store: Store, command: Command<Parsed, Raw>, input: unknown, key: string, live: () => boolean, quiet = false,
 ) {
   const parsed = command.input.safeParse(input);
-  return parsed.success ? dispatchOwned(store, command, parsed.data, { idempotencyKey: key }, live)
+  return parsed.success ? dispatchOwned(store, command, parsed.data, { idempotencyKey: key, quiet }, live)
     : commandParseFailure(parsed.error);
 }
 
@@ -318,12 +338,12 @@ function withPreparedDeal<T>(
 }
 
 async function dispatchQuestion(
-  store: Store, input: z.output<typeof CreateQuestion.input>, live: () => boolean,
+  store: Store, input: z.output<typeof CreateQuestion.input>, live: () => boolean, card = false,
 ): Promise<Result<ActionOutcome>> {
   const { askOrigin, dealId } = input;
   const idempotencyKey = askOrigin
     ? askOrigin.kind === 'finding' ? `f-q-${askOrigin.findingId}` : `ck-q-${askOrigin.itemId}`
-    : 'qa-add';
+    : card ? `card-q-${dealId}` : 'qa-add';
   const prepare = dealPreparation(store, dealId, live);
   const result = await store.dispatchParsed(CreateQuestion, input, { idempotencyKey }, () => prepare(async (check) => {
     await CreateQuestion.prepare?.(store, input, { retained: false });
