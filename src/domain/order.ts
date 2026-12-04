@@ -1,3 +1,4 @@
+import { nameCanon, namesMatch } from './names';
 import { WORKSTREAMS } from './model';
 
 /**
@@ -18,3 +19,20 @@ export const workstreamChoices = (used: Iterable<string> = []): string[] => alph
 
 /** What a record with no workstream is listed under, last in every list. */
 export const NO_WORKSTREAM = 'No workstream';
+
+/** A blank workstream and the list's own label share the last group. */
+export const workstreamLabel = (name: string): string =>
+  !name.trim() || namesMatch(name, NO_WORKSTREAM) ? NO_WORKSTREAM : name.trim();
+
+export const byWorkstream = (a: string, b: string): number =>
+  Number(a === NO_WORKSTREAM) - Number(b === NO_WORKSTREAM) || byName(a, b);
+
+/** One label per matching group, for headings and filters (#262). */
+export function groupedWorkstreams(names: Iterable<string>) {
+  const labels = Array.from(names, workstreamLabel);
+  const canon = nameCanon(labels);
+  return [...new Set(labels.map(canon))].sort(byWorkstream);
+}
+
+export const selectedWorkstream = (choices: string[], chosen: string): string =>
+  choices.find((choice) => namesMatch(choice, chosen)) ?? chosen;

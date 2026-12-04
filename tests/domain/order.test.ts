@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { alphabetical, byName, workstreamChoices } from '../../src/domain/order';
+import { alphabetical, byName, groupedWorkstreams, workstreamChoices } from '../../src/domain/order';
 import { WORKSTREAMS } from '../../src/domain/model';
 
 describe('the order of a list a person picks from', () => {
@@ -31,4 +31,10 @@ describe('the order of a list a person picks from', () => {
     expect(out.slice(0, 4)).toEqual(['Lender 0', 'Lender 1', 'Lender 2', 'Lender 3']);
     expect(out.at(-1)).toBe('Lender 29');
   });
+});
+
+it('groups workstream filters while keeping every stored spelling selectable for editing', () => {
+  const spellings = ['legal', ' Légal ', 'LEGAL', 'Phase 10', 'Phase 2', '', '  '];
+  expect(groupedWorkstreams(spellings)).toEqual(['LEGAL', 'Phase 2', 'Phase 10', 'No workstream']);
+  expect(workstreamChoices(spellings)).toEqual(expect.arrayContaining(['legal', ' Légal ', 'LEGAL']));
 });

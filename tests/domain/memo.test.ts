@@ -222,14 +222,26 @@ describe('the deal memo’s content', () => {
     expect(text).not.toMatch(/\b(should|recommend|suggest|advise|consider|next step|mitigant)\b/i);
   });
 
-  it('keeps a group title and a workstream as given, white space included', () => {
+  it('keeps the group title and paragraphs as given and trims the workstream label', () => {
     const a = finding('A', { workstream: ' Legal' });
     const groups = [{ title: ' Two  spaces\t', findings: [a.id], body: [' A written paragraph.\t', ' ', 'Another.'] }];
     const m = memoContent(input({ findings: [a], ratings: { [a.id]: 'High' }, groups }));
     expect(m.risks[0].title).toBe(' Two  spaces\t');
-    expect(m.risks[0].workstream).toBe(' Legal');
+    expect(m.risks[0].workstream).toBe('Legal');
+    expect(a.workstream).toBe(' Legal');
     const written = m.risks[0].paras.map((para) => para.map((part) => part.text).join(''));
     expect(written).toEqual([' A written paragraph.\t', 'Another.']);
-    expect(m.glance.map((row) => row.workstream)).toContain(' Legal');
+    expect(m.glance.map((row) => row.workstream)).toContain('Legal');
   });
+});
+
+it('counts equivalent workstreams together across findings and open questions', () => {
+  const legal = finding('Review the security package', { workstream: ' Légal ' });
+  const blank = finding('Review the checklist', { workstream: '   ' });
+  const questions = [question(1, { workstream: 'Legal' }), question(2, { workstream: 'LEGAL' }), question(3)];
+  const memo = memoContent(input({ findings: [legal, blank], questions, ratings: { [legal.id]: 'High' } }));
+  expect(memo.glance).toEqual([
+    { workstream: 'LEGAL', High: 1, Medium: 0, Low: 0, open: 2 },
+    { workstream: 'No workstream', High: 0, Medium: 0, Low: 0, open: 1 },
+  ]);
 });

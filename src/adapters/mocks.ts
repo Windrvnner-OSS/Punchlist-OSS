@@ -1,3 +1,5 @@
+import { nameCanon, namesMatch } from '../domain/names';
+import { workstreamLabel } from '../domain/order';
 /**
  * Demo adapters. Every call takes real time (configurable latency), returns a
  * fresh copy of its data, and never shares references with the caller. The
@@ -305,10 +307,23 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   // the stand-in's ratings follow the workstream, so a test knows what to expect; its summary is one line of facts
   memo: (dealId) => gate(opts, 'memo', async () => {
     const fs = (await storedFindings(repo, dealId)).filter((f) => f.status === 'open');
-    const rating = (w: string) => (w === 'Technical' || w === 'Commercial' ? 'High' as const : w === 'Legal' ? 'Medium' as const : 'Low' as const);
-    // its risks: a workstream's findings grouped as one, written up as their first paragraphs in turn, markers renumbered
-    const risks = [...new Set(fs.map((f) => f.workstream))].map((w) => {
-      const these = fs.filter((f) => f.workstream === w); const sources: any[] = []; const body: string[] = [];
+    const rating = (name: string) => {
+      if (namesMatch(name, 'Technical') || namesMatch(name, 'Commercial')) return 'High' as const;
+      return namesMatch(name, 'Legal') ? 'Medium' as const : 'Low' as const;
+    };
+    // Group findings once by workstream and keep their order within each group.
+    const label = (finding: { workstream: string }) => workstreamLabel(finding.workstream);
+    const canon = nameCanon(fs.map(label));
+    const groups = new Map<string, typeof fs>();
+    for (const finding of fs) {
+      const workstream = canon(label(finding));
+      const group = groups.get(workstream);
+      if (group) group.push(finding);
+      else groups.set(workstream, [finding]);
+    }
+    const risks = [...groups.values()].map((these) => {
+      const sources: any[] = [];
+      const body: string[] = [];
       for (const f of these) { const at = sources.length; sources.push(...(f.sources ?? [])); body.push(String((f.body ?? []).find((p: string) => p.trim()) ?? f.title).replace(/\[(\d+)\]/g, (_m, n) => `[${+n + at}]`)); }
       return { title: these[0].title, findings: these.map((f) => f.id), body, sources };
     });

@@ -56,8 +56,8 @@ export function QaPage({ dealId }: { dealId: string }) {
   useEffect(() => { void store.loadDealWithChecklist(dealId); }, [dealId]);
   if (!d) return null;
   const load = s.dealLoad[dealId];
-  const F = s.ui.qaFilter;
   const view = qaPageView(s, dealId, typedResponse);
+  const F = view.filter;
   const { list, outsideFilter, selected: sel } = view;
   const hide = view.oneStatus ? { ...s.prefs.hideCols, status: true } : s.prefs.hideCols;
   // The table is always the full table: an open question goes across the top of the page instead (design G)
@@ -300,7 +300,7 @@ function QaTools({ dealId, view, ro, onAdd }: {
   dealId: string; view: ReturnType<typeof qaPageView>; ro: string | null | undefined; onAdd: () => void;
 }) {
   const store = useStore();
-  const F = useAppState().ui.qaFilter;
+  const F = view.filter;
   const n = (x: number) => x.toLocaleString('en-US');
   const tools = useRef<HTMLDivElement>(null); const [lvl, setLvl] = useState(0); const [width, setWidth] = useState(0);
   useEffect(() => { const el = tools.current; if (!el) return; const ro = new ResizeObserver(() => setWidth(Math.round(el.getBoundingClientRect().width))); ro.observe(el); return () => ro.disconnect(); }, []);
@@ -328,7 +328,7 @@ function QaTools({ dealId, view, ro, onAdd }: {
           </button>;
         })}
       </div>
-      <WorkstreamFilter names={view.workstreams} />
+      <WorkstreamFilter names={view.workstreams} filter={F} />
       {lvl < 5 ? field() : <span class="findwrap">
         <button type="button" class={`btn sm ico ${find || F.text ? 'on' : ''}`} id="qa-find" aria-label="Filter" title={F.text ? `Filter: ${F.text}` : 'Filter'} aria-haspopup="menu" aria-expanded={find} onClick={() => setFind(!find)}><Icon name="search" size={16} /></button>
         {find && <div class="colmenu glass findmenu" data-menu>{field('qa-findtext')}</div>}
@@ -348,8 +348,8 @@ function QaTools({ dealId, view, ro, onAdd }: {
  * The workstream filter: the filter button Findings has, opening a menu of the workstreams, in
  * place of a dropdown. With one chosen, the button shows its name in the "on" look, cut short with its tooltip if long.
  */
-function WorkstreamFilter({ names }: { names: string[] }) {
-  const store = useStore(); const F = useAppState().ui.qaFilter;
+function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State['ui']['qaFilter'] }) {
+  const store = useStore();
   const [open, setOpen] = useState(false); useDismiss(open, () => setOpen(false), '.trk-tools .wsfilter');
   const tip = F.workstream ? `Workstream: ${F.workstream}` : 'Workstream';
   const pick = (workstream: string) => { setOpen(false); store.ui({ qaFilter: { ...F, workstream } }); };

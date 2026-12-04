@@ -1,6 +1,6 @@
 import type { Store } from './store';
 import type { Question, QuestionStatus } from '../domain/model';
-import { workstreamChoices } from '../domain/order';
+import { selectedWorkstream, workstreamChoices } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
 import { eligibleForDraft, hasLogVersion } from './drafting';
@@ -33,6 +33,8 @@ function statusChoices(state: State, rows: Question[], active: QaFilter['status'
 export function qaPageView(state: State, dealId: string, hasHeldResponse: (question: Question) => boolean) {
   const rows = dealQuestions(state, dealId);
   const { qaFilter, selectedQuestion } = state.ui;
+  const workstreams = qaWorkstreamChoices(rows);
+  const workstream = selectedWorkstream(workstreams, qaFilter.workstream);
   const selected = rows.find((question) => question.id === selectedQuestion);
   const outsideFilter = selected && !qaListed(state, selected, qaFilter) ? selected.id : undefined;
   const list = rows.filter((question) => question.id === outsideFilter || qaListed(state, question, qaFilter));
@@ -45,7 +47,8 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
     oneStatus: list.length > 0
       && list.every((question) => question.status === list[0].status && !qaVersions(state, question)),
     statuses: statusChoices(state, rows, qaFilter.status),
-    workstreams: qaWorkstreamChoices(rows),
+    workstreams,
+    filter: { ...qaFilter, workstream },
     draftable: rows.filter((question) => eligibleForDraft(question) && !hasHeldResponse(question)).length,
     showResolve: qaFilter.status === 'versions' && rows.some((question) => hasLogVersion(state, question)),
   };

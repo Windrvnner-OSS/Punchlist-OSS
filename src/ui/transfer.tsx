@@ -36,7 +36,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
   const [filter, setFilter] = useState<QaExportFilter>(() => qaFilterFromPage(state, dealId));
   const change = (part: Partial<QaExportFilter>) => setFilter({ ...filter, ...part });
   const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');
-  const { firms, allFirms, firmSelected, firmCounts, firmsTotal, total, workstreams } =
+  const { firms, allFirms, firmSelected, firmCounts, firmsTotal, total, workstreams, workstream } =
     qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
     change({ askedBy: toggledFirm(filter.askedBy, firm, on) });
@@ -59,7 +59,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
         </label>)}
       </div></div>
       <div class="srow"><div class="k">Workstream</div>
-        <WorkstreamSelect id="x-ws" value={filter.workstream} choices={workstreams}
+        <WorkstreamSelect id="x-ws" value={workstream} choices={workstreams}
           onPick={(ws) => change({ workstream: ws })} />
       </div>
       <ExportFoot countId="x-count" goId="x-go" word="question" total={total} exporting={exporting} />
@@ -74,7 +74,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
   const [filter, setFilter] = useState<FindingExportFilter>(() => findingFilterFromPage(state));
   const change = (part: Partial<FindingExportFilter>) => setFilter({ ...filter, ...part });
   const exporting = useExport(store, () => exportFindings(store, dealId, filter), 'finding');
-  const { total, workstreams } = findingExportView(state, dealId, filter);
+  const { total, workstreams, workstream } = findingExportView(state, dealId, filter);
   return (
     <Modal onClose={exporting.close} label="Export findings" blur className="sdlg xdlg">
       <DialogHead title="Export Findings" onClose={exporting.close} disabled={exporting.busy} />
@@ -83,7 +83,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
           onPick={(status) => change({ status })} />
       </div>
       <div class="srow"><div class="k">Workstream</div>
-        <WorkstreamSelect id="fx-ws" value={filter.workstream} choices={workstreams}
+        <WorkstreamSelect id="fx-ws" value={workstream} choices={workstreams}
           onPick={(ws) => change({ workstream: ws })} />
       </div>
       <div class="srow"><div class="k">Reviewed</div><label class="xcheck">

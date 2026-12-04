@@ -273,3 +273,15 @@ describe('the deal memo, made from the app', () => {
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Couldn’t make the deal memo: model gone');
   });
 });
+
+it('groups equivalent workstreams and rates them alike in the browser memo stand-in', async () => {
+  const { store } = make();
+  const dealId = await dealWith(store);
+  await store.dispatch(CreateFinding, { dealId, title: 'Security review', workstream: 'légal' }, { quiet: true });
+  const findings = Object.values(store.get().findings);
+  const legal = findings.filter((finding) => ['Legal', 'légal'].includes(finding.workstream));
+  const memo = await store.services.ai.memo!(dealId);
+  expect(memo.ok && memo.value.risks?.some((group) =>
+    group.findings.length === 2 && legal.every((finding) => group.findings.includes(finding.id)))).toBe(true);
+  expect(memo.ok && legal.map((finding) => memo.value.ratings[finding.id])).toEqual(['Medium', 'Medium']);
+});
