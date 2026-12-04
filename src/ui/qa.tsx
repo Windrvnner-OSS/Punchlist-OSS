@@ -13,7 +13,7 @@ import { questionFieldCommit, type EditableQuestionField } from '../app/question
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { PageTop } from './deal';
-import { sharedNumbers, nextQuestionNumber, showsResponder, workstreamForNew, type State }
+import { sharedNumbers, nextQuestionNumber, showsResponder, type State }
   from '../app/state';
 import {
   keepOpenQuestion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
@@ -25,9 +25,8 @@ import { ConflictView } from './conflict';
 import { AskFirst, DialogHead } from './dialogs';
 import { AskedFor } from './askedFor';
 import {
-  CreateQuestion, SetQuestionStatus, SetResponse, DeleteQuestion, RenumberQuestion,
+  SetQuestionStatus, SetResponse, DeleteQuestion, RenumberQuestion,
 } from '../app/commands/questions';
-import { createdRecord } from '../app/createdRecord';
 import { EditDeal } from '../app/commands/deals';
 import { DiscardDraft } from '../app/commands/drafts';
 import {
@@ -47,7 +46,7 @@ import type { UndoImportDialog as UndoImportView } from '../app/windowUndoImport
 import { Modal } from './dialogs';
 import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
-import { openResolve } from './resolve';
+import { openResolve } from '../app/resolveWorkflow';
 import { focusSearchResult } from './nav';
 import { windowCatalog } from '../app/windowCatalog';
 
@@ -122,20 +121,19 @@ export function QaPage({ dealId }: { dealId: string }) {
     if (adding) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
     setAdding(true);
-    const workstream = workstreamForNew(F.workstream);   // the one the list is filtered to
-    const r = await store.dispatch(CreateQuestion, { dealId, text: '', workstream }, { idempotencyKey: 'qa-add' })
-      .finally(() => setAdding(false));   // a rejection must not leave the question list inert (#1633)
-    if (!r.ok) return;
-    const qid = createdRecord(store.get(), r.value.opId, 'questions')?.id;
-    // the filter is left as the person set it: the open question is listed whatever the filter, marked if outside it
-    if (qid) { store.ui({ selectedQuestion: qid }); requestAnimationFrame(() => (document.querySelector('.det textarea.qtext') as HTMLElement | null)?.focus()); }
+    const result = await windowCatalog(store).dispatch({
+      name: 'AddQaPanelQuestion', input: { dealId, workstream: F.workstream },
+    }).finally(() => setAdding(false));
+    if (result.ok && result.value.kind === 'qaPanelAdded' && result.value.added) {
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.det textarea.qtext')?.focus());
+    }
   };
 
   return (
     <div class={`home top wide qapage ${tuck ? 'tuck' : ''}`} style={tuck ? `--tuck:${tuck}px` : undefined}>
       <PageTop deal={d} route="qa" noAsk={!!sel} placeholder="Ask what is still open, or type / for commands" />
       {renderQaSelectedPanel({
-        selected: sel, state: s, store, busy: adding, close, onKeyDown: escClose, index: selAt, list, step, back,
+        panel: view.panel, store, busy: adding, close, onKeyDown: escClose, step, back,
       })}
       <section class="tracker">
         <SettledLine dealId={dealId} />
@@ -158,17 +156,17 @@ export function QaPage({ dealId }: { dealId: string }) {
   );
 }
 
-function renderQaSelectedPanel({ selected, state, store, busy, close, onKeyDown, index, list, step, back }: {
-  selected: ReturnType<typeof qaPageView>['selected']; state: State; store: ReturnType<typeof useStore>;
-  busy: boolean; close: () => void; onKeyDown: (event: KeyboardEvent) => void;
-  index: number; list: Question[]; step: (by: number) => void; back: ReturnType<typeof useQaDeleteReturn>;
+function renderQaSelectedPanel({ panel, store, busy, close, onKeyDown, step, back }: {
+  panel: ReturnType<typeof qaPageView>['panel']; store: ReturnType<typeof useStore>; busy: boolean; close: () => void;
+  onKeyDown: (event: KeyboardEvent) => void; step: (by: number) => void; back: ReturnType<typeof useQaDeleteReturn>;
 }) {
-  if (!selected) return null;
-  if (state.conflicts[selected.id]) {
-    return <ConflictPanel key={selected.id} q={selected} busy={busy} onClose={close} onKeyDown={onKeyDown} />;
+  if (!panel) return null;
+  const { question } = panel;
+  if (panel.kind === 'conflict') {
+    return <ConflictPanel key={question.id} q={question} busy={busy} onClose={close} onKeyDown={onKeyDown} />;
   }
-  return <Detail q={selected} busy={busy} onClose={close} onKeyDown={onKeyDown}
-    pos={index + 1} of={list.length} step={step} nextId={(list[index + 1] ?? list[index - 1])?.id ?? null}
+  return <Detail q={question} busy={busy} onClose={close} onKeyDown={onKeyDown}
+    pos={panel.index + 1} of={panel.count} step={step} nextId={panel.neighbor}
     onDeleted={(id) => { back.current = { id, to: store.get().ui.selectedQuestion }; }} />;
 }
 

@@ -1,7 +1,7 @@
 import type { ComponentChildren, RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { qaChanged, qaVersions, type sharedNumbers, type State } from '../app/state';
-import { changedColumnCells, hasLogVersion, qaRowDraft, type selectedRowId, selectedRowIndex } from '../app/qaView';
+import { changedColumnCells, qaRowDraft, type selectedRowId, selectedRowIndex } from '../app/qaView';
 import type { logOf } from '../app/qaLog';
 import { AI_LABEL } from '../control';
 import { withoutAbsentMarkers } from '../domain/cite';
@@ -9,7 +9,8 @@ import type { Question, QuestionStatus } from '../domain/model';
 import { isDraftStale } from '../domain/transitions';
 import { fmtDate, type useStore } from './hooks';
 import { Icon } from './icons';
-import { openResolve } from './resolve';
+import { qaDeleteReturn, qaQuestionOpensResolve, type QaDeleteReturn } from '../app/qaPanelWorkflow';
+import { openResolve } from '../app/resolveWorkflow';
 
 type QaColumns = State['prefs']['hideCols'];
 export const STATUS_LABEL: Record<QuestionStatus, string> = {
@@ -20,15 +21,11 @@ export const STATUS_LABEL: Record<QuestionStatus, string> = {
 export function useQaDeleteReturn(
   questions: State['questions'], selectedId: string | null, select: (id: string) => void,
 ) {
-  const back = useRef<{ id: string; to: string | null } | null>(null);
+  const back = useRef<QaDeleteReturn | null>(null);
   useLayoutEffect(() => {
-    const previous = back.current;
-    if (!previous) return;
-    if (selectedId !== previous.to) back.current = null;
-    else if (questions[previous.id]) {
-      back.current = null;
-      select(previous.id);
-    }
+    const { pending, restored } = qaDeleteReturn(questions, selectedId, back.current);
+    back.current = pending;
+    if (restored) select(restored);
   });
   return back;
 }
@@ -209,7 +206,7 @@ export function renderQaOption(r: Question, options: QaOptionProps) {
                   data-conflict={s.conflicts[r.id] ? '' : undefined}
                   data-samenumber={!s.conflicts[r.id] && twice.has(r.n) ? '' : undefined}
                   tabIndex={at === r.id ? 0 : -1} aria-selected={selectedId === r.id} onClick={(e) => {
-                    if (!s.conflicts[r.id] && hasLogVersion(s, r)) openResolve(store, dealId, r.id);
+                    if (qaQuestionOpensResolve(s, r)) openResolve(store, dealId, r.id);
                     else if (selectedId === r.id && e.detail === 0) intoPanel();
                     else select(r.id);
                   }}>

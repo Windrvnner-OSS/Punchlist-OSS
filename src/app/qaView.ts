@@ -3,6 +3,7 @@ import type { Question, QuestionStatus } from '../domain/model';
 import { workstreamChoices } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
+import { qaPanelView } from './qaPanelWorkflow';
 import { eligibleForDraft, hasLogVersion } from './drafting';
 import {
   dealQuestions, findingListed, listedFindings, qaChanged, qaListed, qaVersions, qaWorkstreamChoices,
@@ -36,10 +37,12 @@ export function qaPageView(state: State, dealId: string, hasHeldResponse: (quest
   const selected = rows.find((question) => question.id === selectedQuestion);
   const outsideFilter = selected && !qaListed(state, selected, qaFilter) ? selected.id : undefined;
   const list = rows.filter((question) => question.id === outsideFilter || qaListed(state, question, qaFilter));
+  const shown = state.dealLoad[dealId] === 'loaded' ? selected ?? null : null;
   return {
     list,
     outsideFilter,
-    selected: state.dealLoad[dealId] === 'loaded' ? selected ?? null : null,
+    selected: shown,
+    panel: qaPanelView(state, shown, list),
     hasQuestions: rows.length > 0,
     // Status is shown for a row in two versions even if every row has the same saved status.
     oneStatus: list.length > 0

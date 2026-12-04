@@ -161,7 +161,18 @@ export type VersionPick = 'app' | 'log' | 'merged';
  * the AI drafted it (`drafted`) keeps the AI's label; once a person changes its words it is theirs. `pick` may name
  * a version per field (`fields`: Status or Priority, say, where the person chose the other side's). One step with Undo.
  */
-export async function chooseVersion(store: Store, dealId: string, questionId: string, pick: VersionPick, o: { merged?: string; drafted?: string; fields?: Record<string, 'app' | 'log'>; /** the update whose versions the person was shown (its `last.at`) */ seen?: string } = {}): Promise<Result<{ opId: string }>> {
+type VersionSelection = {
+  merged?: string;
+  drafted?: string;
+  fields?: Record<string, 'app' | 'log'>;
+  /** The update shown to the person, which the command checks again at admission. */
+  seen?: string;
+  live?: () => boolean;
+};
+
+export async function chooseVersion(
+  store: Store, dealId: string, questionId: string, pick: VersionPick, o: VersionSelection = {},
+): Promise<Result<{ opId: string }>> {
   const s = store.get(); const q = s.questions[questionId]; const log = logOf(store, dealId);
   if (!q || q.dealId !== dealId || !log) return fail({ kind: 'notFound', message: 'Question not found' });
   const shown = qaKept(s, q); if (!Object.keys(shown).length) return fail({ kind: 'rejected', message: `Q${q.n} is no longer in two versions` });
@@ -174,7 +185,14 @@ export async function chooseVersion(store: Store, dealId: string, questionId: st
   // Every cell shown is recorded as what the log holds of the app's. The file is not read again here (a full read of the
   // workbook per choice, and none at all while the drive is out of reach): the next update settles it. Where the cell still
   // says what was shown, the app's goes in; where someone changed it again since, it is neither, and stays in two versions.
-  const r = await store.dispatch(ChooseQaVersion, { dealId, questionId, of: log.last!.at, set, sent: shown, ...(pick === 'merged' && o.drafted !== undefined && o.merged === o.drafted ? { origin: 'ai' as const } : {}) }, { quiet: true });
+  const drafted = pick === 'merged' && o.drafted !== undefined && o.merged === o.drafted;
+  const r = await store.dispatch(ChooseQaVersion, {
+    dealId, questionId, of: o.seen ?? log.last!.at, set, sent: shown, ...(drafted ? { origin: 'ai' as const } : {}),
+  }, {
+    quiet: true,
+    admit: () => o.live?.() === false
+      ? fail({ kind: 'rejected', message: 'The Q&A log review is no longer available' }) : undefined,
+  });
   return r.ok ? ok({ opId: r.value.opId }) : r;
 }
 

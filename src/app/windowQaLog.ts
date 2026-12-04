@@ -4,7 +4,7 @@ import { actionParseFailure } from './action';
 import type { ConfirmationRegistry } from './actionConfirmation';
 import { loadedDeal } from './actions/loadedDeal';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
-import { keepResponseVersion } from './drafting';
+import { keepReviewedVersion, requestReviewedMerge } from './resolveWorkflow';
 import { chooseLogFolder, markQaLogSeen, updateQaLog } from './qaLog';
 import { announceQaLogUpdate, logUpdateResult } from './qaLogNotice';
 import type { Store } from './store';
@@ -18,17 +18,23 @@ const requestSchema = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('PreviewUndoLastImport'), input: deal }),
   z.strictObject({ name: z.literal('MarkQaLogSeen'), input: z.strictObject({ questionId: z.string().min(1) }) }),
   z.strictObject({
+    name: z.literal('SelectResolveMerge'),
+    input: deal.extend({ questionId: z.string().min(1), seen: z.string().min(1), again: z.boolean() }),
+  }),
+  z.strictObject({
     name: z.literal('KeepQaLogVersion'),
     input: deal.extend({
       questionId: z.string().min(1),
       pick: z.enum(['app', 'log', 'merged']),
       merged: z.string(),
       fields: z.record(z.string(), z.enum(['app', 'log'])),
-      seen: z.string().optional(),
+      seen: z.string().min(1),
+      queue: z.array(z.string()).optional(),
     }),
   }),
 ]);
 
+export type ResolveMergeOutcome = { kind: 'resolveMerge'; choice?: { text: string; busy: boolean } };
 export type WindowQaLogRequest = z.infer<typeof requestSchema>;
 type Session = { live: () => boolean; confirmations: ConfirmationRegistry };
 const names = new Set<string>(requestSchema.options.map((option) => option.shape.name.value));
@@ -65,11 +71,10 @@ async function runWindowQaLog(store: Store, request: WindowQaLogRequest, session
       });
       return logUpdateResult(outcome);
     }
-    case 'KeepQaLogVersion': {
-      const { questionId, pick, merged, fields, seen } = request.input;
-      const result = await keepResponseVersion(store, dealId, questionId, pick, { merged, fields, seen });
-      return result.ok ? ok<ActionOutcome>({ kind: 'command', ...result.value }) : result;
-    }
+    case 'SelectResolveMerge':
+      return requestReviewedMerge(store, request.input);
+    case 'KeepQaLogVersion':
+      return keepReviewedVersion(store, request.input, session.live);
     case 'PreviewUndoLastImport':
       return previewWindowUndoImport(store, dealId, session.confirmations);
   }

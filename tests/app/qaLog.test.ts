@@ -1,10 +1,5 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
 import { describe, it, expect } from 'vitest';
-import { Store } from '../../src/app/store';
-import { memRepo, disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { KeepQaLog, SetQaLogFolder, RestoreQaLogs, ChooseQaVersion } from '../../src/app/commands/qaLogs';
@@ -16,42 +11,9 @@ import {
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
-import type { QaLogFiles } from '../../src/ports';
 import { columns, files, firstWrittenLog, newCsvLog, headers, importedLog, LOG, PATH } from './qaLogFixture';
+import { makeQaLogApp as make, twoVersions } from './qaLogAppFixture';
 import { exportQaLog } from './qaLogWriteFixture';
-let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
-let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
-
-async function make(qaLogs: QaLogFiles, picks: string[] = ['X:\\Deals\\Proseware\\Q&A v2'], path: string | null = PATH, rows = LOG) {
-  const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const asked: number[] = [];
-  const store = new Store({
-    repo,
-    ai: mockAi(opts, repo),
-    docs: mockDocuments(opts),
-    fs: {
-      pickFolders: async () => { asked.push(1); return ok(picks); },
-      pathFor: null,
-      save: async () => ok('saved' as const),
-    },
-    sheets: csvCodec,
-    session: mockSession(opts),
-    local: new MemoryLocal(),
-    qaLogs,
-    clock,
-    ids,
-  });
-  await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-  await store.dispatch(CreateQuestion, { dealId, text: 'What is the DSCR?' }); await store.dispatch(CreateQuestion, { dealId, text: 'Who is the EPC contractor?' });
-  const [q1, q2] = dealQuestions(store.get(), dealId);
-  for (const q of [q1, q2]) await store.dispatch(EditQuestionField, { dealId, questionId: q.id, field: 'askedBy', value: 'Lender A' });
-  await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam' });
-  expect((await keepImportedLog(store, dealId, {
-    path, sheet: 'Log', headerRow: 1, columns,
-    mapping: suggestMapping(columns), make: true, rows,
-  })).ok).toBe(true);
-  return { store, dealId, asked };
-}
 
 describe('a deal\'s Q&A log', () => {
   it('is named after its file, without the extension or " - vCurrent"', () => {
@@ -233,19 +195,6 @@ describe('a deal\'s Q&A log', () => {
     expect([q.status, q.responded, qaVersions(store.get(), q), qaChanged(store.get(), q).sort()]).toEqual(['open', '2026-11-20', '', ['responded', 'status']]);
   });
   describe('two versions, resolved', () => {
-    // the log says "Contoso" where the app now says "Fabrikam Construction":
-    // the update leaves the file's and lists the question
-    async function twoVersions(response = 'Contoso') {
-      const at = (r: string) => ({ columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows: [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', r]], stamp: r });
-      const box = { file: at('Fabrikam') }; const { f, saves } = files({ read: async () => ok(box.file) });
-      const { store, dealId } = await make(f); const q2 = dealQuestions(store.get(), dealId)[1];
-      box.file = at(response);
-      await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam Construction' });
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
-      const q = () => store.get().questions[q2.id];
-      expect([qaVersions(store.get(), q()), qaKept(store.get(), q())]).toEqual(['Two versions', { response }]);
-      return { store, dealId, q, saves, box, at };
-    }
     it('the log\'s version is taken into the app, and the next update leaves the file as it is', async () => {
       const { store, dealId, q, saves } = await twoVersions();
       const r = await chooseVersion(store, dealId, q().id, 'log'); expect(r.ok).toBe(true);

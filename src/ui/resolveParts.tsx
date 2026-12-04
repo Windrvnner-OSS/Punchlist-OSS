@@ -1,12 +1,11 @@
 import type { ComponentChildren, RefObject } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
-import { keptFieldKeys, queuePosition } from '../app/conflictView';
-import { editResponseMerge, responseMergeView, setResponseMergeSide, watchResponseMerges } from '../app/drafting';
+import { useEffect, useRef } from 'preact/hooks';
+import type { keptFieldKeys } from '../app/conflictView';
+import type { responseMergeView } from '../app/drafting';
 import { typedResponse } from '../app/fieldDrafts';
-import { logOf, type VersionPick } from '../app/qaLog';
-import { logVersionQueue, nextLogVersion } from '../app/qaView';
-import { qaKept } from '../app/state';
-import { windowCatalog } from '../app/windowCatalog';
+import type { VersionPick } from '../app/qaLog';
+import type { DisplayedMerge } from '../app/resolveSelection';
+import type { qaKept } from '../app/state';
 import { AI_LABEL } from '../control';
 import { IMPORT_FIELDS, TEXT_MAX } from '../domain/importExport';
 import { cellValue } from '../domain/logWrite';
@@ -14,7 +13,7 @@ import type { Question } from '../domain/model';
 import { ChoiceHead, Stepper } from './choiceCards';
 import { Modal } from './dialogs';
 import { Icon } from './icons';
-import { useAppState, useStore } from './hooks';
+import type { useResolveView } from './useResolveView';
 import { limitClass, limitTitle } from './limit';
 import { titleStyle } from './titleStyle';
 
@@ -71,47 +70,6 @@ export function ResolveFoot({ at, total, onStep, left, again, againOff, canKeep,
   );
 }
 
-/** Show replies for the question on screen, including those requested before this dialog opened. */
-function useDisplayedMerge(questionId: string) {
-  const [merged, setMerged] = useState({ text: '', busy: false, error: '' });
-  const current = useRef(questionId);
-  current.current = questionId;
-  useEffect(() => watchResponseMerges((id, error) => {
-    if (id !== current.current) return;
-    setMerged((m) => ({
-      text: responseMergeView(id).draft?.text ?? m.text, busy: false,
-      error: error === undefined ? '' : `No merged draft: ${error}`,
-    }));
-  }), []);
-  return [merged, setMerged] as const;
-}
-
-function mergedResponseReady({ busy, text }: { busy: boolean; text: string }) {
-  return !busy && !!text.trim();
-}
-
-type KeepInput = Extract<import('../app/windowQaLog').WindowQaLogRequest, { name: 'KeepQaLogVersion' }>['input'];
-
-async function keepShownVersion(
-  store: ReturnType<typeof useStore>, input: KeepInput, number: number,
-  setBusy: (busy: boolean) => void, advance: () => void,
-) {
-  setBusy(true);
-  const result = await windowCatalog(store).dispatch({ name: 'KeepQaLogVersion', input })
-    .finally(() => setBusy(false));
-  if (!result.ok) {
-    store.toast(result.error.message, 'warn');
-    return;
-  }
-  if (result.value.kind !== 'command') return;
-  const description = {
-    app: 'the app’s version kept', log: 'the log’s version taken', merged: 'merged response used',
-  }[input.pick];
-  store.toast(`Q${number}: ${description}`, 'done', { label: 'Undo', opId: result.value.opId });
-  advance();
-}
-
-type DisplayedMerge = ReturnType<typeof useDisplayedMerge>[0];
 type KeptFields = ReturnType<typeof qaKept>;
 type KeptKeys = ReturnType<typeof keptFieldKeys>['others'];
 type VersionSide = 'app' | 'log';
@@ -160,10 +118,6 @@ function mergeAttribution(busy: boolean, draft: ReturnType<typeof responseMergeV
   return `Drafted by ${AI_LABEL}${edited ? ', edited' : ''}`;
 }
 
-export function canKeepVersion(pick: VersionPick | null, busy: boolean, merged: DisplayedMerge, kept: KeptFields) {
-  return !!pick && !busy && (pick !== 'merged' || mergedResponseReady(merged)) && Object.keys(kept).length > 0;
-}
-
 function LogVersionFields({ q, kept, others, which }: {
   q: Question; kept: KeptFields; others: KeptKeys; which: VersionSide;
 }) {
@@ -173,52 +127,18 @@ function LogVersionFields({ q, kept, others, which }: {
   </div>)}</dl>;
 }
 
-function MergedLogFields({ q, kept, others, side, setSide }: {
-  q: Question; kept: KeptFields; others: KeptKeys;
+function MergedLogFields({ q, kept, others, side, setSide, busy }: {
+  busy: boolean; q: Question; kept: KeptFields; others: KeptKeys;
   side: (key: string) => VersionSide; setSide: (key: string, side: VersionSide) => void;
 }) {
   if (!others.length) return null;
   return <div class="rsv-keep">{others.map((key) => <div key={key} class="rsv-kf">
     <span>{LABEL[key]}</span>
-    <span class="seg">{(['app', 'log'] as const).map((value) => <button type="button" key={value}
+    <span class="seg">{(['app', 'log'] as const).map((value) => <button type="button" key={value} disabled={busy}
       class={side(key) === value ? 'on' : ''} aria-pressed={side(key) === value}
       title={value === 'app' ? 'As in the app' : 'As in the Q&A log'} onClick={() => setSide(key, value)}>
       {(value === 'app' ? cellValue(q, key) : kept[key]) || '—'}</button>)}</span>
   </div>)}</div>;
-}
-
-function useResolveSelection(
-  store: ReturnType<typeof useStore>, dealId: string, questionId: string, logAt?: KeepInput['seen'],
-) {
-  const [pick, setPick] = useState<VersionPick | null>(null);
-  const [merged, setMerged] = useDisplayedMerge(questionId);
-  const [fields, setFields] = useState<Record<string, 'app' | 'log'>>({});
-  // a merged response drafted or typed for a question stays with it, so stepping on, Escape or closing never loses it:
-  // the question opens with nothing picked (a choice is always the person's, made here and now), its merged response on
-  // its card and the sides they set for it as they left them, until it is used
-  // Another log update clears the pick so the person can review the newly shown versions.
-  const seen = useRef(logAt);
-  useEffect(() => {
-    if (seen.current === logAt) return;
-    seen.current = logAt;
-    setPick(null);
-  }, [logAt]);
-  useEffect(() => {
-    seen.current = logOf(store, dealId)?.last?.at;
-    const { draft, hasDraft, busy, fields } = responseMergeView(questionId);
-    setPick(null);
-    setMerged({ text: hasDraft ? draft!.text : '', busy, error: '' });
-    setFields(fields);
-  }, [questionId]);
-  return { pick, setPick, merged, setMerged, fields, setFields, seen };
-}
-
-function readKeptLogFields(state: Parameters<typeof qaKept>[0], question?: Question) {
-  return question ? qaKept(state, question) : {};
-}
-
-function shownLogResponses(question: Question | undefined, kept: KeptFields) {
-  return { appText: question?.response ?? '', logText: kept.response ?? '' };
 }
 
 function mergedHeadingProps(picked: boolean) {
@@ -229,67 +149,17 @@ function resolvedLogTip(question: Question) {
   return typedResponse(question) ? HANDED_TIP : undefined;
 }
 
-function MergedLogEditor({ picked, merged, onInput }: {
-  picked: boolean; merged: DisplayedMerge; onInput: (text: string) => void;
+function MergedLogEditor({ picked, merged, busy, onInput }: {
+  picked: boolean; busy: boolean; merged: DisplayedMerge; onInput: (text: string) => void;
 }) {
   if (!picked) return null;
   return <>
     {merged.error && <p class="emptyline" role="alert">{merged.error}</p>}
     {/* Existing text stays visible under an error so the text Keep Selected would use remains in view. */}
     {(!merged.error || merged.text) && <textarea class={`rsv-r draftbox${limitClass(merged.text)}`}
-      id="rsv-merged" aria-label="Merged response" dir="auto" disabled={merged.busy} value={merged.text}
+      id="rsv-merged" aria-label="Merged response" dir="auto" disabled={busy || merged.busy} value={merged.text}
       maxLength={TEXT_MAX} title={limitTitle(merged.text)} onInput={(event) => onInput(event.currentTarget.value)} />}
   </>;
-}
-
-function selectedLogVersion(
-  question: Question | undefined, pick: VersionPick | null, busy: boolean, merged: DisplayedMerge,
-) {
-  if (!question || !pick || busy || (pick === 'merged' && !mergedResponseReady(merged))) return null;
-  return { question, pick };
-}
-
-export function useResolveView(dealId: string, questionId: string) {
-  const store = useStore();
-  const s = useAppState();
-  const close = () => store.ui({ dialog: null });
-  // the ones to step through, as they were when Resolve opened: one resolved keeps its place, so "3 of 112" holds still
-  const [queue] = useState(() => logVersionQueue(store.get(), dealId, questionId));
-  const at = queuePosition(queue, questionId, 0);
-  const q = s.questions[questionId] as Question | undefined;
-  const kept = readKeptLogFields(s, q);
-  const log = logOf(store, dealId);
-  const selection = useResolveSelection(
-    store, dealId, questionId, log?.last?.at,
-  );
-  const [busy, setBusy] = useState(false);
-  const go = (id: string | undefined) => {
-    if (id) store.ui({ selectedQuestion: id, dialog: { kind: 'resolveQa', dealId, questionId: id } });
-  };
-  const { hasResponse: resp, others } = keptFieldKeys(kept);
-  const { appText, logText } = shownLogResponses(q, kept);
-  const hasKept = Object.keys(kept).length > 0;
-  return {
-    store, s, close, queue, at, q, kept, log, selection, busy, setBusy, go, resp, others, appText, logText, hasKept,
-  };
-}
-
-export function keepSelectedVersion(
-  view: ReturnType<typeof useResolveView>, dealId: string,
-) {
-  const { store, q, queue, at, close, go, busy, setBusy, selection } = view;
-  const { pick, merged, fields, seen } = selection;
-  const selected = selectedLogVersion(q, pick, busy, merged);
-  if (!selected) return;
-  const input = { dealId, questionId: selected.question.id, pick: selected.pick,
-    merged: merged.text, fields, seen: seen.current };
-  return keepShownVersion(store, input, selected.question.n, setBusy, () => {
-    // Focus the next question's first version so the same shortcuts keep working.
-    const next = nextLogVersion(store.get(), queue, at);
-    if (!next) return close();
-    go(next);
-    requestAnimationFrame(() => document.querySelector<HTMLElement>('.rsvdlg [data-pick="app"]')?.focus());
-  });
 }
 
 export function useResolveFocus(
@@ -308,16 +178,16 @@ export function useResolveFocus(
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, []);
+  }, [setPick, merge]);
   const lost = useMergedLogFocus(pick, merged);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.closest('.dlg')?.querySelector('.rsv-body')?.scrollTo({ top: 0 }); }, [questionId]);
   return { lost, ref };
 }
 
-export function LogVersionChoice({ q, kept, others, which, on, resp, text, setPick }: {
+export function LogVersionChoice({ q, kept, others, which, on, resp, text, setPick, busy }: {
   q: Question; kept: KeptFields; others: KeptKeys; which: VersionSide; on: boolean;
-  resp: boolean; text: string; setPick: (which: VersionSide) => void;
+  resp: boolean; text: string; busy: boolean; setPick: (which: VersionSide) => void;
 }) {
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== ' ' && event.key !== 'Enter') return;
@@ -325,7 +195,7 @@ export function LogVersionChoice({ q, kept, others, which, on, resp, text, setPi
     setPick(which);
   };
   const n = which === 'app' ? 1 : 2;
-  return <div class="rsv-r" role="radio" tabIndex={0} aria-checked={on} data-pick={which}
+  return <div class="rsv-r" role="radio" tabIndex={0} aria-checked={on} aria-disabled={busy} data-pick={which}
     title={`Pick this version (${n})`} aria-keyshortcuts={String(n)}
     onClick={() => setPick(which)} onKeyDown={onKeyDown}>
     {resp && <div class="rsv-t" dir="auto">{text}</div>}
@@ -352,33 +222,29 @@ export function ResolveShell({ q, close, heading, footer, children }: {
   </Modal>;
 }
 
-type ResolveSelection = ReturnType<typeof useResolveSelection>;
+type ResolveSelection = ReturnType<typeof useResolveView>['selection'];
 
-export function MergeLogChoice({ q, selection, keptMerge, children }: {
-  q: Question; selection: ResolveSelection; keptMerge: ReturnType<typeof responseMergeView>;
+export function MergeLogChoice({ selection, keptMerge, children }: {
+  selection: ResolveSelection; keptMerge: ReturnType<typeof responseMergeView>;
   children?: ComponentChildren;
 }) {
-  const { pick, merged, setMerged } = selection;
+  const { pick, merged, edit, busy } = selection;
   const { draft, hasDraft } = keptMerge;
   const picked = pick === 'merged';
   return <>
     <ChoiceHead id="rsv-mhead" picked={picked} name="Merged" meta={mergeAttribution(merged.busy, draft, hasDraft)}
       {...mergedHeadingProps(picked)} />
     {children}
-    <MergedLogEditor picked={picked} merged={merged} onInput={(text) => {
-      setMerged({ ...merged, text });
-      editResponseMerge(q.id, text);
-    }} />
+    <MergedLogEditor picked={picked} merged={merged} busy={busy} onInput={edit} />
   </>;
 }
 
 export function SelectedMergeFields({ q, kept, others, selection }: {
   q: Question; kept: KeptFields; others: KeptKeys; selection: ResolveSelection;
 }) {
-  const { pick, fields, setFields } = selection;
+  const { pick, side, setSide, busy } = selection;
   if (pick !== 'merged') return null;
-  return <MergedLogFields q={q} kept={kept} others={others} side={(key) => fields[key] ?? 'app'}
-    setSide={(key, value) => setFields(setResponseMergeSide(q.id, fields, key, value))} />;
+  return <MergedLogFields q={q} kept={kept} others={others} side={side} setSide={setSide} busy={busy} />;
 }
 
 export function ResolvedLog({ q }: { q: Question }) {
