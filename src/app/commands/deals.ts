@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { control } from '../../control';
 import { define, type PlanCtx } from '../command';
+import { typedDeleteNameMatches } from '../dealDeleteName';
 import { Deal, DealGroup, DealId, Folder, Tombstone, memberId } from '../../domain/model';
 import { firstMember } from './members';
 import { ok, fail, notFound, rejected } from '../../domain/result';
@@ -24,10 +25,7 @@ const FolderInput = z.object({
 
 /** A deal's name as it is kept: the spaces at both ends trimmed, and everything else as typed (#1121). */
 export const cleanName = (n: string) => n.trim();
-/**
- * Deal lookup compares names with edge whitespace trimmed and each run of whitespace
- * (including non-breaking spaces) treated as one space. Stored names retain their internal whitespace.
- */
+// Deal lookup trims edge whitespace and treats each whitespace run, including non-breaking spaces, as one space.
 export const sameName = (n: string) => n.trim().replace(/\s+/g, ' ');
 /** the longest name a deal can have, "Project " included, whether it was made or renamed */
 export const DEAL_NAME_MAX = control.limits.dealNameMax;
@@ -466,11 +464,6 @@ function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
 }
 
 export const matchesDealName = (typed: string, name: string) => sameName(typed) === sameName(name);
-
-/** Delete confirmation requires the deal name exactly as stored. */
-export function typedDeleteNameMatches(typed: string, name: string): boolean {
-  return typed === name;
-}
 
 export const DeleteDeal = define({
   name: 'DeleteDeal',

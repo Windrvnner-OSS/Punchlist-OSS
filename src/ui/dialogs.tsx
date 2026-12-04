@@ -10,7 +10,8 @@ import { versionsWord, dealHash, dealLabel, type DealKinds } from '../app/state'
 import { useNewDealDraft } from './useNewDealDraft';
 import { keepNewDeal } from '../app/newDealDraft';
 import { PickList } from './pickList';
-import { FOLDER_LABEL_MAX, dealNameRoom, typedDeleteNameMatches } from '../app/commands/deals';
+import { FOLDER_LABEL_MAX, dealNameRoom } from '../app/commands/deals';
+import { typedDeleteNameMatches } from '../app/dealDeleteName';
 import {
   chosenDealFolder, droppedFolderPaths, folderName, guessLabel, pickDealFolders, readDealFolder,
   removeWaitingFolder, restoreDealFolder, type DealForm,
