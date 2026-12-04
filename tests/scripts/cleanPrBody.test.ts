@@ -161,3 +161,27 @@ fi
 it('keeps prose that merely starts with the same words as the header', () => {
   expect(stripAttribution(`${request} default, the app opens\nnext`)).toBe(`${request} default, the app opens\nnext`);
 });
+
+it('fails the check when the title carries attribution, without rewriting the title', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'pr-title-'));
+  const eventPath = join(directory, 'event.json');
+  const statePath = join(directory, 'body.json');
+  try {
+    await writeFile(eventPath, JSON.stringify({ pull_request: { number: 42, body: 'Clean' } }));
+    await writeFile(statePath, JSON.stringify({ title: `Fix it ${session}`, body: 'Clean' }));
+    const stub = '#!/bin/sh\n[ "$1 $2" = "api repos/example/project/pulls/42" ] && cat "$PR_TEST_STATE" || exit 2\n';
+    await writeFile(join(directory, 'gh'), stub, { mode: 0o700 });
+    const result = await runCli(directory, {
+      ...env,
+      PATH: `${directory}${delimiter}${env.PATH}`,
+      GITHUB_EVENT_PATH: eventPath,
+      GITHUB_REPOSITORY: 'example/project',
+      PR_TEST_STATE: statePath,
+    });
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('title');
+    expect(result.output).not.toContain(session);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

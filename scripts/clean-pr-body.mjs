@@ -81,7 +81,7 @@ function getResponse(endpoint, directory) {
   return readFileSync(path, 'utf8');
 }
 
-function readBody(endpoint, directory) {
+function readPullRequest(endpoint, directory) {
   const response = getResponse(endpoint, directory);
   let pullRequest;
   try {
@@ -90,7 +90,11 @@ function readBody(endpoint, directory) {
     throw new Error('Invalid GitHub API GET response.');
   }
   if (!hasBody(pullRequest)) throw new Error('GitHub API GET response has no valid body.');
-  return pullRequest.body;
+  return pullRequest;
+}
+
+function readBody(endpoint, directory) {
+  return readPullRequest(endpoint, directory).body;
 }
 
 function patchBody(endpoint, directory, body) {
@@ -114,7 +118,7 @@ async function main() {
 
 async function cleanCurrentBody(endpoint, directory) {
   // A queued event may predate a newer edit. Clean the current body before writing it back.
-  const body = readBody(endpoint, directory);
+  const { body, title } = readPullRequest(endpoint, directory);
   const { changed, remaining } = await cleanPullRequest({
     body,
     patchBody: (cleaned) => patchBody(endpoint, directory, cleaned),
@@ -125,6 +129,13 @@ async function cleanCurrentBody(endpoint, directory) {
     if (removed.length) console.log(`Removed: ${removed.join(', ')}.`);
   }
   if (remaining.length) throw new Error(`Pull request body still contains ${remaining.join(', ')}.`);
+  failOnTitleAttribution(title);
+}
+
+// A title is one line the author chose, so it is reported and fails the check, never rewritten.
+function failOnTitleAttribution(title) {
+  if (typeof title !== 'string' || !aiAttributionIn(title).length) return;
+  throw new Error('Pull request title contains attribution.');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
