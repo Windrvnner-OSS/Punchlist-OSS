@@ -1,6 +1,7 @@
 // @vitest-environment node
 // Conversations kept in the synced folder: started at the office, carried on at home; each person sees
 // their own; an answer retried replaces the failed one; a line cut short, a damaged line or a lost line costs nothing.
+import { runNoticeAction } from '../app/runNoticeAction';
 import { describe, it, expect, vi } from 'vitest';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { Store } from '../../src/app/store';
@@ -278,7 +279,8 @@ describe('conversations in the synced folder', () => {
       expect(said.text).toMatch(/^Conversation not saved/); expect(said.text).not.toMatch(/kept on this PC/); expect(said.sticky).toBe(true); expect(said.action?.label).toBe('Retry');
       expect(shared.files.size + local.files.size).toBe(0);                                            // nothing was kept anywhere
       await store.loadConversations(); expect(store.get().threads['all:c1'].map((m) => m.text)).toEqual(['Asked with the disk full', 'The answer.']);   // still on screen
-      local.refuse = false; said.action!.run!(); await new Promise((r) => setTimeout(r, 5));
+      local.refuse = false;
+      await runNoticeAction(store, said.action);
       const back = await conversationLog({
         shared,
         local: new Mem(),
