@@ -36,7 +36,8 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
   const [filter, setFilter] = useState<QaExportFilter>(() => qaFilterFromPage(state, dealId));
   const change = (part: Partial<QaExportFilter>) => setFilter({ ...filter, ...part });
   const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');
-  const { firms, allFirms, firmCounts, firmsTotal, total, workstreams } = qaExportView(state, dealId, filter);
+  const { firms, allFirms, firmSelected, firmCounts, firmsTotal, total, workstreams } =
+    qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
     change({ askedBy: toggledFirm(filter.askedBy, firm, on) });
   };
@@ -52,7 +53,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
           <span>All firms</span><span class="c">{firmsTotal}</span>
         </label>
         {firms.map((firm) => <label key={firm}>
-          <input type="checkbox" checked={filter.askedBy.includes(firm)}
+          <input type="checkbox" checked={firmSelected(firm)}
             onChange={(e) => pickFirm(firm, checkedOf(e))} />
           <span>{firm.trim() ? firm : 'Not recorded'}</span><span class="c">{firmCounts.get(firm)}</span>
         </label>)}

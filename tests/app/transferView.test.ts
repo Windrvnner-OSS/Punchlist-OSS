@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { qaPageView } from '../../src/app/qaView';
 import { initialState, NO_WORKSTREAM } from '../../src/app/state';
 import {
-  findingExportView, findingFilterFromPage, qaExportView, qaFilterFromPage, questionRowsFor,
+  findingExportView, findingFilterFromPage, qaExportView, qaFilterFromPage, questionRowsFor, toggledFirm,
 } from '../../src/app/transfer';
 import { derivedId } from '../../src/domain/derivedId';
 import { Question } from '../../src/domain/model';
@@ -47,7 +47,7 @@ it('exports the same rows as the Q&A page for every shared status and workstream
       for (const [askedBy, allFirms] of selections) {
         const selection = { ...filter, askedBy };
         const view = qaExportView(state, deal.id, selection);
-        const selected = page.list.filter((row) => askedBy.includes(row.askedBy));
+        const selected = page.list.filter((row) => askedBy.some((firm) => firm.trim() === row.askedBy.trim()));
         expect(view.firms).toEqual(firms);
         expect(view.allFirms).toBe(allFirms);
         expect(view.workstreams).toEqual(page.workstreams);
@@ -59,6 +59,24 @@ it('exports the same rows as the Q&A page for every shared status and workstream
       }
     }
   }
+});
+
+it('exports matching firms at deal scale while showing every original spelling', () => {
+  const state = portfolioState();
+  const rows = Object.values(state.questions);
+  const spellings = Array.from({ length: 150 }, (_, index) => `MÜLLER ${index}`);
+  const selected = rows.slice(0, 2000);
+  for (const [index, row] of selected.entries()) row.askedBy = spellings[index % spellings.length];
+  const askedBy = spellings.map((_, index) => `Muller ${index}`);
+  const filter = { status: 'all' as const, workstream: '', askedBy };
+  const view = qaExportView(state, deal.id, filter);
+  expect(view.total).toBe(2000);
+  expect(new Set(questionRowsFor(state, deal.id, filter).map((row) => row.id)))
+    .toEqual(new Set(selected.map((row) => row.id)));
+  expect(view.firms).toEqual(expect.arrayContaining(spellings));
+  const otherFirms = rows.slice(2000).map((row) => row.askedBy);
+  expect(qaExportView(state, deal.id, { ...filter, askedBy: [...askedBy, ...otherFirms] }).allFirms).toBe(true);
+  expect(toggledFirm([...askedBy, spellings[0]], spellings[0], false)).toEqual(askedBy.slice(1));
 });
 
 it('keeps screen-only Q&A filters out of the export and shows zero counts for firms without matching rows', () => {

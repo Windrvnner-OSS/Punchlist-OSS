@@ -4,6 +4,7 @@
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
+import { matchKey, sameName } from '../domain/names';
 import type { Store } from './store';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
@@ -30,10 +31,17 @@ function qaRowShown(row: Question, filter: QaExportFilter): boolean {
 
 /** The export's asked-by list after one firm is turned on (added at the end) or off (every copy removed) (#1406). */
 export const toggledFirm = (askedBy: string[], firm: string, on: boolean) =>
-  on ? [...askedBy, firm] : askedBy.filter((name) => name !== firm);
+  on ? [...askedBy, firm] : askedBy.filter((name) => !sameName(name, firm));
 
-export const questionRowsFor = (state: State, dealId: string, filter: QaExportFilter): Question[] =>
-  dealQuestions(state, dealId).filter((row) => qaRowShown(row, filter) && filter.askedBy.includes(row.askedBy));
+function firmSelection(askedBy: string[]): (firm: string) => boolean {
+  const selected = new Set(askedBy.map(matchKey));
+  return (firm) => selected.has(matchKey(firm));
+}
+
+export function questionRowsFor(state: State, dealId: string, filter: QaExportFilter): Question[] {
+  const firmSelected = firmSelection(filter.askedBy);
+  return dealQuestions(state, dealId).filter((row) => qaRowShown(row, filter) && firmSelected(row.askedBy));
+}
 
 /** The export opens on the page's status and workstream with every submitting firm selected. */
 export function qaFilterFromPage(state: State, dealId: string): QaExportFilter {
@@ -45,6 +53,7 @@ export function qaFilterFromPage(state: State, dealId: string): QaExportFilter {
 /** Firm counts describe the available rows, and the footer counts the selected firms only. */
 export function qaExportView(state: State, dealId: string, filter: QaExportFilter) {
   const rows = dealQuestions(state, dealId);
+  const firmSelected = firmSelection(filter.askedBy);
   const firmCounts = new Map<string, number>();
   let firmsTotal = 0;
   let total = 0;
@@ -52,11 +61,11 @@ export function qaExportView(state: State, dealId: string, filter: QaExportFilte
     const shown = Number(qaRowShown(row, filter));
     firmCounts.set(row.askedBy, (firmCounts.get(row.askedBy) ?? 0) + shown);
     firmsTotal += shown;
-    if (filter.askedBy.includes(row.askedBy)) total += shown;
+    if (firmSelected(row.askedBy)) total += shown;
   }
   const firms = [...firmCounts.keys()].sort();
-  const allFirms = firms.every((firm) => filter.askedBy.includes(firm));
-  return { firms, allFirms, firmCounts, firmsTotal, total, workstreams: qaWorkstreamChoices(rows) };
+  const allFirms = firms.every(firmSelected);
+  return { firms, allFirms, firmSelected, firmCounts, firmsTotal, total, workstreams: qaWorkstreamChoices(rows) };
 }
 
 /** The workstream is compared as the Findings list heads it (trimmed, "No workstream" for none), so an export opened from a filtered list holds what the list shows. */
