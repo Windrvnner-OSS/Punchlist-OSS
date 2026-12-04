@@ -127,6 +127,22 @@ describe('operation allowances ignore line text', () => {
     expect(checkHistory(otherCall, prior)).toHaveLength(1);
   });
 
+  it('refuses a new route on a line other than the one whose chain was removed', () => {
+    const entries = (...sources: string[]) => sources.map((source) => ({ source, column: 3, chains: [[1, 0, 1, 2]] }));
+    const withRoute = (route: string, ...sources: string[]): AllowanceGroup => ({
+      group: 'first', symbols: ['start', route, 'call'], files: { 'src/ui/screen.tsx': entries(...sources) },
+    });
+    const prior = [withRoute('old route', 'line ten', 'line twenty')];
+    const moved = [{
+      group: 'first', symbols: ['start', 'old route', 'new route', 'call'],
+      files: { 'src/ui/screen.tsx': [
+        { source: 'line twenty', column: 3, chains: [[1, 0, 1, 3]] },
+        { source: 'line twenty', column: 3, chains: [[1, 0, 2, 3]] },
+      ] },
+    }];
+    expect(checkHistory(moved, prior)).toHaveLength(1);
+  });
+
   it('covers only as many new routes as routes were removed', () => {
     const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
     const current = [{
