@@ -142,7 +142,7 @@ function noteSkippedRow(prepared: Prepared, source: string[], line: number, opti
     return heading || String((options.columnPositions?.[index] ?? index) + 1);
   });
   const cells = readColumns(source, labels).map(({ heading, value }) => `${heading}: ${value}`);
-  if (cells.length) prepared.unread.push(`Row ${line} (no question) ${cells.join(' · ')}`);
+  if (cells.length) prepared.unread.push(`Row ${line} (no question) ${cells.join('; ')}`);
 }
 
 /** Keep the original number, unread mapped cells, and unmapped cells in the import record (#1779). */

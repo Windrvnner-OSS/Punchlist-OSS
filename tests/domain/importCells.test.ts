@@ -57,7 +57,7 @@ it('lists all cells on 50 skipped rows in line order among other unread cells', 
   expect(prepared.rows).toHaveLength(950);
   const skipped = Array.from({ length: 50 }, (_, index) => {
     const offset = index * 20;
-    return `Row ${offset + 5} (no question) Number: ${offset + 1} · Note:  check  · 5: unheaded`;
+    return `Row ${offset + 5} (no question) Number: ${offset + 1}; Note:  check ; 5: unheaded`;
   });
   expect(prepared.unread).toEqual([skipped[0], 'Row 6 Received: 31/31/2026', ...skipped.slice(1)]);
 });

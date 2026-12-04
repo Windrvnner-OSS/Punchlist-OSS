@@ -167,7 +167,7 @@ it('uses the file position for a heading-less cell on a skipped row', async () =
   const table = await readImportBytes(store, 'qa.csv', csv);
   if (!table.ok) throw new Error(table.error.message);
   const { prepared } = prepareQaImport(table.value, table.value.mapping);
-  expect(prepared.unread).toEqual(['Row 3 (no question) Number: 2 · 4: unheaded ·   : spaced']);
+  expect(prepared.unread).toEqual(['Row 3 (no question) Number: 2; 4: unheaded;   : spaced']);
 });
 
 it('retains file cells when the import brings a deleted question back', async () => {

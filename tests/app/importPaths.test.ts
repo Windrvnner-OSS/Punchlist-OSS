@@ -172,7 +172,7 @@ it('returns unread cells when a Q&A file contains only skipped rows', async () =
     created: 0,
     updated: 0,
     rows: [],
-    unread: ['Row 2 (no question) Number: 1 · Note: Retention detail'],
+    unread: ['Row 2 (no question) Number: 1; Note: Retention detail'],
   });
   expect(dealQuestions(store.get(), dealId)).toEqual([]);
 });
