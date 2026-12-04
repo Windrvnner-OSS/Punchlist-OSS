@@ -27,10 +27,6 @@ const usesBrowserGlobal = (line: string) => {
 const LOCAL_NAMED_DOCUMENT = [
   { file: 'src/backend/documents.ts', line: 'for (const [id, document] of docs) {' },
   { file: 'src/backend/documents.ts', line: 'if (document.name && !isGone(sight, id)) out.set(id, document);' },
-  {
-    file: 'src/backend/convert.ts',
-    line: "return Object.assign(convert, { id: 'libreoffice', changes, sheets, workbook, edit, document, text });",
-  },
 ];
 
 /** After one of these a `/` starts a regular expression, not a division. */
