@@ -118,7 +118,8 @@ export const ImportIssuesList = define({
       dealId: d.id, upserts, audit,
       index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'finding' as const, id })) } : undefined,
       inverse: { command: 'RevertIssuesList', input: { dealId: d.id, created, marked } },
-      message: `Imported ${plural(created.length, 'finding')} · ${joined.toLocaleString('en-US')} already raised`,
+      message: `Imported ${plural(created.length, 'finding')} · ${joined.toLocaleString('en-US')} already raised`
+        + (waiting ? ` · ${noChangeMessage(waiting)}` : ''),
     });
   },
 });
