@@ -127,8 +127,6 @@ describe('a clash belongs to one record', () => {
   it('an import goes through when it does not change the question in a clash, and names it when it would', async () => {
     const m = make(); const d = await deal(m, 'Proseware');
     const a = await question(m, d, 'First'); const b = await question(m, d, 'Second'); await question(m, d, 'Third');
-    const seed = rowsFrom('#,Question,Response\n2,Second,\n');
-    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: seed })).ok).toBe(true);
     await peer(m, b, { text: 'Second, reworded at home' });
     const fine = await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: rowsFrom('#,Question,Response\n1,First,Answered in the file\n2,Second,\n4,A fourth,\n') });
     expect(fine.ok).toBe(true);
@@ -558,13 +556,9 @@ describe('the same number given twice', () => {
     const file = await csvCodec.write('Q&A log', questionsSheet(dealQuestions(m.store.get(), d))); if (!file.ok) throw new Error('write');
     const t = readCsv(file.value.bytes); if (!t.ok) throw new Error('csv');
     const rows = prepareImport(t.value.rows, suggestMapping(t.value.columns)).rows; expect(rows.map((r) => r.n)).toEqual([1, 2, 2]);
-    const input = { dealId: d, mode: 'merge' as const, rows };
-    expect((await m.store.dispatch(ImportQuestions, input)).ok).toBe(true);
-    const retained = m.store.get().questions;
-    expect([retained[b].importedCells?.number, retained[c].importedCells?.number]).toEqual(['2', '2']);
-    const again = await m.store.dispatch(ImportQuestions, input);
-    expect(again.ok && again.value.unchanged).toBe(true);
-    expect(m.store.get().questions).toEqual(retained);
+    const before = JSON.stringify(m.store.get().questions);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows })).ok).toBe(true);
+    expect(JSON.stringify(m.store.get().questions)).toBe(before);                     // nothing in the file differs
     // a response written in the file against one of them lands on that one only
     const edited = rows.map((r) => (r.text === 'Two, added at home' ? { ...r, response: 'From the file' } : r));
     expect((await m.store.dispatch(ImportQuestions, { dealId: d, mode: 'merge', rows: edited })).ok).toBe(true);

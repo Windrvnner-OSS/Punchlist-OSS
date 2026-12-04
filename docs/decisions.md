@@ -115,7 +115,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   replaces the retained columns, even if only their order changes. A row with none leaves them alone (#1779).
 - A row skipped for having no question text lists its non-blank cells in the import's unread entries.
   A cell with no heading uses its one-based position in the source file (#1779).
-- Re-importing a Q&A export retains its non-blank Response origin cell on the first import and is stable after (#1779).
+- Number and Response origin cells that repeat the question's export values never count as changes on their own.
+  The import keeps them when it creates, restores, or otherwise changes the question (#1779).
 - Marking imported questions that have a response as Answered is optional and off by default.
 - Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
