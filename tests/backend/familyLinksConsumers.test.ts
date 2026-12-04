@@ -320,6 +320,8 @@ it('marks an older-only finding when the chosen current is read first', async ()
   await sweep(fixture.k);
   expect(fixture.calls.filter((call) => call.kind === 'report')).toHaveLength(2);
   expect(fixture.calls[1].prompt).toContain('Draft family: Independent Engineer Report.pdf');
+  // the current draft's read raised nothing: that is told, so "pastOnly" can be judged against it
+  expect(fixture.calls[1].prompt).toContain(`${fresh.docId}: no issues`);
   const finding = [...fixture.findings.values()].find(({ title }) => title === 'Substation timetable')!;
   expect(fixture.marks).toEqual([{
     id: finding.id, why: 'No longer raised in Independent Engineer Report.pdf',

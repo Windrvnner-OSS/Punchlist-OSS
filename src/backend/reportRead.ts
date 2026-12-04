@@ -58,9 +58,20 @@ function knownAsk(id: string, known: Known[]) {
   return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
 }
 
-/** The issues seen so far in the family's other drafts. */
-function earlierAsk(id: string, before: ReadIssue[] | undefined) {
-  if (!before?.length) return '';
+/** Which of the other drafts raised which listed issues, an empty read included (#1802). */
+function draftResults(drafts: ReadLine[], before: ReadIssue[]) {
+  const labels = (draft: ReadLine) => draft.issues.map((issue) => {
+    const key = issue.finding ?? issue.covered;
+    return before.findIndex((x) => x === issue || (key !== undefined && (x.finding ?? x.covered) === key)) + 1;
+  }).filter((n) => n > 0).map((n) => `E${n}`);
+  return drafts.map((draft) => `${draft.doc}: ${labels(draft).join(', ') || 'no issues'}`).join('\n');
+}
+
+/** The issues seen so far in the family's other drafts, and what each draft raised. */
+function earlierAsk(id: string, before: ReadIssue[] | undefined, drafts: ReadLine[]) {
+  if (!drafts.length) return '';
+  const results = `\n\nWhat each other draft raised:\n${asData(draftResults(drafts, before ?? []))}`;
+  if (!before?.length) return results;
   // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
   const listed = before.map((x, i) => `E${i + 1}: ${x.title}`).join('\n');
   const rule = sentences(
@@ -68,7 +79,7 @@ function earlierAsk(id: string, before: ReadIssue[] | undefined) {
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
     'Put in "dropped" the E numbers of those this report no longer raises only when this is the current draft.',
   );
-  return `\n\nOther drafts of this report raised these issues:\n${asData(listed)}\n${rule}`;
+  return `${results}\n\nOther drafts of this report raised these issues:\n${asData(listed)}\n${rule}`;
 }
 
 /** the reply's shape */
@@ -91,17 +102,17 @@ function replyAsk(id: string, before: ReadIssue[], family: boolean) {
 }
 
 /** Where a read has got to, as the prompt needs it. */
-interface ReadAt { k: ReportKit; s: SentDoc; prior: ReadIssue[] }
+interface ReadAt { k: ReportKit; s: SentDoc; prior: ReadIssue[]; before: ReadLine[] }
 
 /** The prompt that reads a report's issues. */
-export function readAsk({ k, s, prior }: ReadAt, known: Known[]) {
+export function readAsk({ k, s, prior, before }: ReadAt, known: Known[]) {
   const id = s.sent[0].rec.docId;
   const family = k.family?.(id);
   const clues = family ? `${asData(family.text)}\nUse the chosen current draft when named. Otherwise decide which `
     + 'draft is current from the family clues. State its document id as "current", or null when unclear. '
     + 'When reading a different draft and prior results include the current draft, use "pastOnly": true on a '
     + 'new issue only if the current draft no longer raises it.\n\n' : '';
-  const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior);
+  const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior, before);
   return `Documents:\n${s.listing}\n\n${clues}${body}${replyAsk(id, prior, !!family)}`;
 }
 
