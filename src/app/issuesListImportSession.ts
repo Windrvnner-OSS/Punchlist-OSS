@@ -96,7 +96,8 @@ export class IssuesListImportSession {
     return this.read(file.name, (current) => readIssuesList(this.store, this.dealId, file, current));
   }
 
-  readPaste(text: string) {
+  readPaste() {
+    const text = this.paste;
     return this.read('the pasted list', (current) => readPastedIssuesList(this.store, this.dealId, text, current));
   }
 

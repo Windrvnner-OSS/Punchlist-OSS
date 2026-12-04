@@ -21,6 +21,7 @@ import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
 import { ConflictView } from '../../src/ui/conflict';
 import { largeDeal, make } from '../app/dealKit';
+import { twoVersions } from '../app/qaLogAppFixture';
 
 /** What each wrapped app function does in place of the real one; unset, the real one runs. */
 const swapped = vi.hoisted(() => {
@@ -43,8 +44,6 @@ vi.mock('../../src/app/windowCloseSettledView', async (original) =>
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
 vi.mock('../../src/app/drafting', async (original) => swapped.wrap(await original(), ['keepResponseVersion']));
-vi.mock('../../src/app/state', async (original) => swapped.wrap(await original(), ['qaKept']));
-vi.mock('../../src/app/qaLog', async (original) => swapped.wrap(await original(), ['logOf']));
 vi.mock('../../src/app/issuesList', async (original) =>
   swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
 vi.mock('../../src/app/qaImport', async (original) =>
@@ -194,10 +193,8 @@ describe('Close settled questions', () => {
 
 describe('Resolve two versions', () => {
   it('enables Keep again when the service rejects, and Keep works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const question = Object.values(store.get().questions)[0]!;
-    plan.qaKept = () => ({ response: 'The log’s reply' });
-    plan.logOf = () => ({ last: { at: 'update-1' } });
+    const { store, dealId, q } = await twoVersions();
+    const question = q();
     const calls = { count: 0 };
     plan.keepResponseVersion = reject(calls, 'keepResponseVersion');
     const host = await mount(store, <ResolveDialog dealId={dealId} questionId={question.id} />);

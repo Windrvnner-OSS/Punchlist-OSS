@@ -12,7 +12,8 @@ import {
   findingFilterFromPage,
   type QaExportFilter, type FindingExportFilter,
 } from '../app/transfer';
-import { dispatchWindowExport, type WindowExportRequest } from '../app/windowExport';
+import { exportSubmission } from '../app/exportSubmission';
+import type { WindowExportRequest } from '../app/windowExport';
 import type { Store } from '../app/store';
 
 type QaStatus = QaExportFilter['status'];
@@ -33,25 +34,25 @@ const FINDING_STATUSES: readonly (readonly [FindingStatus, string])[] = [
 export function ExportQaDialog({ dealId }: { dealId: string }) {
   const store = useStore();
   const state = useAppState();
-  const [filter, setFilter] = useState<QaExportFilter>(() => qaFilterFromPage(state, dealId));
-  const change = (part: Partial<QaExportFilter>) => setFilter({ ...filter, ...part });
-  const exporting = useExport(store, { name: 'ExportQuestions', input: { dealId, ...filter } });
+  const exporting = useExport(store, () => qaFilterFromPage(state, dealId),
+    (filter) => ({ name: 'ExportQuestions', input: { dealId, ...filter } }));
+  const { filter, change } = exporting;
   const { firms, allFirms, selectedFirms, selectAllFirms, firmCounts, firmsTotal, total, workstreams } =
     qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
-    change({ askedBy: toggledFirm(filter.askedBy, firm, on) });
+    change((current) => ({ askedBy: toggledFirm(current.askedBy, firm, on) }));
   };
   return (
     <Modal onClose={exporting.close} label="Export Q&A log" blur className="sdlg xdlg">
       <DialogHead title="Export Q&A Log" onClose={exporting.close} disabled={exporting.busy} />
       <div class="srow"><div class="k">Status</div>
         <Segmented id="x-status" options={QA_STATUSES} value={filter.status} disabled={exporting.busy}
-          onPick={(status) => change({ status })} />
+          onPick={(status) => change(() => ({ status }))} />
       </div>
       <div class="srow top"><div class="k">Submitted By</div><div class="xlist" id="x-by">
         <label class="xall">
           <input type="checkbox" checked={allFirms} disabled={exporting.busy}
-            onChange={(e) => change({ askedBy: selectAllFirms(checkedOf(e)) })} />
+            onChange={(e) => change(() => ({ askedBy: selectAllFirms(checkedOf(e)) }))} />
           <span>All firms</span><span class="c">{firmsTotal}</span>
         </label>
         {firms.map((firm) => <label key={firm}>
@@ -62,7 +63,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
       </div></div>
       <div class="srow"><div class="k">Workstream</div>
         <WorkstreamSelect id="x-ws" value={filter.workstream} choices={workstreams} disabled={exporting.busy}
-          onPick={(ws) => change({ workstream: ws })} />
+          onPick={(ws) => change(() => ({ workstream: ws }))} />
       </div>
       <ExportFoot countId="x-count" goId="x-go" word="question" total={total} exporting={exporting} />
     </Modal>
@@ -73,24 +74,24 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
 export function ExportFindingsDialog({ dealId }: { dealId: string }) {
   const store = useStore();
   const state = useAppState();
-  const [filter, setFilter] = useState<FindingExportFilter>(() => findingFilterFromPage(state));
-  const change = (part: Partial<FindingExportFilter>) => setFilter({ ...filter, ...part });
-  const exporting = useExport(store, { name: 'ExportFindings', input: { dealId, ...filter } });
+  const exporting = useExport(store, () => findingFilterFromPage(state),
+    (filter) => ({ name: 'ExportFindings', input: { dealId, ...filter } }));
+  const { filter, change } = exporting;
   const { total, workstreams } = findingExportView(state, dealId, filter);
   return (
     <Modal onClose={exporting.close} label="Export findings" blur className="sdlg xdlg">
       <DialogHead title="Export Findings" onClose={exporting.close} disabled={exporting.busy} />
       <div class="srow"><div class="k">Status</div>
         <Segmented id="fx-status" options={FINDING_STATUSES} value={filter.status} disabled={exporting.busy}
-          onPick={(status) => change({ status })} />
+          onPick={(status) => change(() => ({ status }))} />
       </div>
       <div class="srow"><div class="k">Workstream</div>
         <WorkstreamSelect id="fx-ws" value={filter.workstream} choices={workstreams} disabled={exporting.busy}
-          onPick={(ws) => change({ workstream: ws })} />
+          onPick={(ws) => change(() => ({ workstream: ws }))} />
       </div>
       <div class="srow"><div class="k">Reviewed</div><label class="xcheck">
         <input type="checkbox" id="fx-rev" checked={filter.reviewedOnly} disabled={exporting.busy}
-          onChange={(e) => change({ reviewedOnly: checkedOf(e) })} />
+          onChange={(e) => change(() => ({ reviewedOnly: checkedOf(e) }))} />
         <span>Reviewed findings only</span>
       </label></div>
       <ExportFoot countId="fx-count" goId="fx-go" word="finding" total={total} exporting={exporting} />
@@ -103,22 +104,25 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
  * save, and shows the failure in its footer (with Retry) when the file could not be built. It can't close while it
  * runs.
  */
-function useExport(store: Store, request: WindowExportRequest) {
-  const [busy, setBusy] = useState(false);
+function useExport<Filter>(store: Store, initial: () => Filter, request: (filter: Filter) => WindowExportRequest) {
+  const [session] = useState(() => exportSubmission(store, initial(), request));
+  const [, redraw] = useState(0);
   const [error, setError] = useState('');
-  const close = () => {
-    if (!busy) store.ui({ dialog: null });
-  };
   const run = async () => {
-    if (busy) return;
-    setBusy(true);
+    const pending = session.run();
+    if (!pending) return;
+    redraw((count) => count + 1);
     setError('');
-    const written = await dispatchWindowExport(store, request).finally(() => setBusy(false));
+    const written = await pending.finally(() => redraw((count) => count + 1));
     if (!written.ok) setError(written.error.message);
   };
-  return { busy, error, close, run };
+  const change = (update: (filter: Filter) => Partial<Filter>) => {
+    session.change(update);
+    redraw((count) => count + 1);
+  };
+  return { busy: session.busy(), filter: session.current(), change, error, close: session.close, run };
 }
-type Exporting = ReturnType<typeof useExport>;
+type Exporting = Pick<ReturnType<typeof useExport>, 'busy' | 'error' | 'run'>;
 
 /** The export's footer: how many rows it will hold (or why it failed), and the button that writes it */
 function ExportFoot({ countId, goId, word, total, exporting }: {

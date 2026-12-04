@@ -152,7 +152,7 @@ function PickStep({ paste, error, busy, lines, pick, send, onClose }: PickProps)
       <PasteRow id="il-paste" value={paste} onInput={(text) => send({ kind: 'setPaste', text, pick })} />
       <div class="xfoot"><span id="il-line">{line}</span><span class="grow" />
         <PasteNext id="il-paste-next" lines={lines} busy={reading}
-          onNext={() => send({ kind: 'readPaste', text: paste, pick })} />
+          onNext={() => send({ kind: 'readPaste', pick })} />
       </div>
     </Modal>
   );

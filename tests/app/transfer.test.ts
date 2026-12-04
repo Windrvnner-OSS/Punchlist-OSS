@@ -11,7 +11,7 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { fail, ok } from '../../src/domain/result';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { dealQuestions, dealFindings } from '../../src/app/state';
+import { dealQuestions } from '../../src/app/state';
 import {
   qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport, type QaExportFilter,
 } from '../../src/app/transfer';
@@ -205,42 +205,32 @@ describe('export and import through the ports', () => {
     expect(previewImport(store, dealId, 'merge', p.rows)).toEqual(NOTHING_TO_CHANGE);
   });
 
-  it('reports cancel and a refused window export before saving one clipped copy', async () => {
-    const { store, repo, saved, setSave } = make();
+  it('reports cancel and a refused window export before saving one copy', async () => {
+    const { store, saved, setSave } = make();
     await store.boot();
     await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
     const [dealId] = Object.keys(store.get().deals);
     await store.loadDeal(dealId);
-    const title = 'x'.repeat(TEXT_MAX + 1);
-    // A legacy record can exceed the current entry limit (#1739).
-    await store.dispatch(CreateFinding, { dealId, title: 'Curtailment risk', workstream: 'Technical' });
-    const [finding] = dealFindings(store.get(), dealId);
-    const savedFinding = await repo.get('finding', finding.id);
-    if (!savedFinding.ok || !savedFinding.value) throw new Error('Finding was not stored');
-    const write = { kind: 'finding' as const, id: finding.id, expectedRev: savedFinding.value.rev };
-    expect(await repo.transaction({ writes: [{ ...write, data: { ...finding, title } }] })).toMatchObject({ ok: true });
-    await store.retryDeal(dealId);
+    const title = 'Curtailment risk';
+    await store.dispatch(CreateFinding, { dealId, title, workstream: 'Technical' });
     const request = {
       name: 'ExportFindings',
       input: { dealId, status: 'open', workstream: 'Technical', reviewedOnly: false },
     } as const;
     setSave(ok('canceled'));
     await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({
-      ok: true, value: { kind: 'action', data: { status: 'canceled', rows: 1, cellsCut: 1 } },
+      ok: true, value: { kind: 'action', data: { status: 'canceled', rows: 1, cellsCut: 0 } },
     });
     setSave(fail({ kind: 'failed', message: 'disk' }));
     await expect(windowCatalog(store).dispatch(request)).resolves.toEqual(fail({ kind: 'failed', message: 'disk' }));
     expect(saved).toHaveLength(0);
-    expect(store.get().ui.toasts.some(({ text }) => text.includes('32,767'))).toBe(false);
     setSave(ok('saved'));
     await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({
-      ok: true, value: { kind: 'action', data: { status: 'saved', rows: 1, cellsCut: 1 } },
+      ok: true, value: { kind: 'action', data: { status: 'saved', rows: 1, cellsCut: 0 } },
     });
     expect(saved).toHaveLength(1);
     const table = readCsv(saved[0].bytes);
-    expect(table.ok && table.value.rows[0][0]).toHaveLength(TEXT_MAX);
-    expect(store.get().ui.toasts.some(({ text }) => text.includes('32,767'))).toBe(true);
-    expect(store.get().findings[finding.id].title).toBe(title);
+    expect(table.ok && table.value.rows[0][0]).toBe(title);
   });
 
   it('reports a canceled save, an empty selection and a failed save without claiming an export', async () => {

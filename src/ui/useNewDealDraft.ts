@@ -31,7 +31,6 @@ export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions
   }, [nd.name, nd.counterparty, nd.kinds, nd.folders, path, waiting]);
   return {
     waiting,
-    keepNow: () => draft.keep(nd, path),
     draft,
   };
 }

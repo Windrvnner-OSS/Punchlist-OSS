@@ -7,6 +7,8 @@ import { DocName } from './docName';
 import { ReadOnlyContext } from './editField';
 import { FoldersBody, FoldersActs, useFolderInput } from './foldersParts';
 import { versionsWord, dealHash, dealLabel, type DealKinds } from '../app/state';
+import { confirmDealName, updateDealDialog } from '../app/dealDialogAdmission';
+import { folderPathInput } from '../app/folderPathInput';
 import { keepNewDeal } from '../app/newDealDraft';
 import { useNewDealDraft } from './useNewDealDraft';
 import { PickList } from './pickList';
@@ -125,12 +127,13 @@ export function NewDealDialog() {
   const nd = s.ui.newDeal!;
   const existing = nd.forDeal ? s.deals[nd.forDeal] : null;
   const { dispatch, confirm } = windowCatalog(store);
-  const [path, setPath] = useState('');
+  const [field] = useState(folderPathInput);
+  const [path, showPath] = useState(field.get);
   const [pasting, setPasting] = useState(false);
   const folderInput = { webkitdirectory: true, directory: true };
   // a folder's × asks first, in place of this dialog as the deal-twin ask is, and Keep it comes back to it
   const [removing, setRemoving] = useState<{ path: string; label: string } | null>(null);
-  const set = (patch: Partial<typeof nd>) => store.ui((ui) => ({ newDeal: ui.newDeal ? { ...ui.newDeal, ...patch } : null }));
+  const set = (patch: Partial<typeof nd>) => updateDealDialog(store, patch);
   // closed with its work done: a deal made, or folders added to one. Only the New deal form keeps a draft to let go of
   const close = () => {
     if (!existing) keepNewDeal(null);
@@ -139,6 +142,11 @@ export function NewDealDialog() {
   // once Create has been pressed the deal is being written and cannot be called back: Escape, the × and a click outside
   // wait for it, rather than closing as if canceled while the deal is made anyway
   const creating = () => !!store.get().ui.newDeal?.busy;
+  const setPath = (text: string) => {
+    if (creating()) return;
+    field.set(text);
+    showPath(text);
+  };
   // the New deal form is kept on this PC as it changes, folders still to be read included (#55, #113)
   const putBack = (fields: Partial<typeof nd>, typed: string) => {
     set(fields);
@@ -151,7 +159,8 @@ export function NewDealDialog() {
   // dismissed rather than canceled: what was typed comes back the next time the dialog opens
   const dismiss = () => {
     if (creating()) return;
-    if (!existing) kept.keepNow();
+    const current = store.get().ui.newDeal;
+    if (!existing && current) kept.draft.keep(current, field.get());
     store.ui({ newDeal: null });
   };
   // the deal's own details are in a clash: its folder labels are read-only until that clears
@@ -161,7 +170,7 @@ export function NewDealDialog() {
     ? `${existing.name} has ${versionsWord(conflict.versions.length).toLowerCase()}. Choose one first`
     : inherited;
 
-  const { addPath, addTyped, create, finish } = dealFolderActions(store, kept.draft, path, setPath, close);
+  const { addPath, addTyped, create, finish } = dealFolderActions(store, kept.draft, field, showPath, close);
   // "paste a path" shows the path field and puts the focus in it
   const pastePath = () => {
     setPasting(true);
@@ -216,21 +225,21 @@ function NewDealFields({ nd, set }: { nd: DealForm; set: (patch: Partial<DealFor
         <input class="field" id="nd-cp" value={nd.counterparty ?? ''}
           onInput={(e) => set({ counterparty: (e.currentTarget as HTMLInputElement).value })}
           onKeyDown={enterToBrowse} /></div></div>
-        <Kinds kinds={nd.kinds ?? {}} set={(k) => set({ kinds: { ...nd.kinds, ...k } })} /></>
+        <Kinds kinds={nd.kinds ?? {}} set={(kinds) => set({ kinds })} /></>
   );
 }
 
 function dealFolderActions(
   store: ReturnType<typeof useStore>, draft: ReturnType<typeof useNewDealDraft>['draft'],
-  path: string, setPath: (update: (current: string) => string) => void, close: () => void,
+  field: ReturnType<typeof folderPathInput>, showPath: (path: string) => void, close: () => void,
 ) {
   const { dispatch } = windowCatalog(store);
   const addPath = (path: string) => dispatch({ name: 'ScanDealFolder', input: { draft: draft, path } });
   // what was typed stays in the field unless it was added: a path that could not be read can be corrected, not retyped.
   // A path typed while the scan was running stays too: only the path that was added is cleared (#35).
   const addTyped = async () => {
-    const typed = path;
-    if (folderRequestTookPath(await addPath(typed))) setPath((now) => (now === typed ? '' : now));
+    const typed = field.get();
+    if (folderRequestTookPath(await addPath(typed))) showPath(field.clear(typed));
   };
   const finish = (result: Awaited<ReturnType<WindowCatalog['dispatch']>>) => {
     if (!result.ok || result.value.kind !== 'folderWorkflow' || !result.value.done) return;
@@ -238,8 +247,9 @@ function dealFolderActions(
     if (result.value.dealId) location.hash = dealHash(store.get().prefs, result.value.dealId);
   };
   const create = async () => {
-    const result = await dispatch({ name: 'SubmitDealFolders', input: { draft: draft, typed: path } });
-    if (folderRequestTookPath(result)) setPath((now) => (now === path ? '' : now));
+    const typed = field.get();
+    const result = await dispatch({ name: 'SubmitDealFolders', input: { draft, typed } });
+    if (folderRequestTookPath(result)) showPath(field.clear(typed));
     finish(result);
   };
 
@@ -359,7 +369,7 @@ export function DeleteDealDialog() {
   if (!dd || !d) return null;
   const label = dealLabel(s, d);      // what the dialogs and the notice call it; the name alone is what is typed (#27)
   const named = !dd.reading && matchesDealName(dd.typed, d.name);
-  const next = () => { if (named) store.ui({ deleteDeal: { ...dd, sure: true, error: '' } }); };
+  const next = () => confirmDealName(store, d.id);
   const go = async () => {
     const r = await store.dispatch(DeleteDeal, { dealId: d.id, typedName: dd.typed, ...(dd.seen ? { seen: dd.seen } : {}) }, { idempotencyKey: 'dd-go', quiet: true });
     if (!r.ok) { store.ui({ deleteDeal: { ...dd, error: r.error.message } }); return; }

@@ -46,7 +46,8 @@ it('retains kept points on reopen and refuses a stale or repeated issues-list su
   expect((await dispatch(entry)).ok).toBe(true);
   const first = await open(dealId);
   const { pick } = first.form.current.view;
-  await first.use({ kind: 'readPaste', text: 'An issues list', pick });
+  await first.use({ kind: 'setPaste', text: 'An issues list', pick });
+  await first.use({ kind: 'readPaste', pick });
   const before = first.form.current.version;
   await first.use({ kind: 'keep', version: before, at: 1, checked: true });
   const file = new File(['Earlier issues list'], 'Stale list.txt');
@@ -79,7 +80,9 @@ it('refuses a displayed join that changes while Import is queued', async () => {
   const { dispatch } = windowCatalog(store);
   await dispatch({ name: 'OpenIssuesImport', input: { dealId } });
   const { form, use } = await open(dealId);
-  await use({ kind: 'readPaste', text: 'An issues list', pick: form.current.view.pick });
+  const { pick } = form.current.view;
+  await use({ kind: 'setPaste', text: 'An issues list', pick });
+  await use({ kind: 'readPaste', pick });
   expect(form.current.view.review?.raised.map((point) => point.words)).toEqual(['Existing finding']);
   const held = holdRecoveryWrite(app, (tx) => operationWrite(tx, 'DeleteFinding', 'succeeded'));
   const deleting = store.dispatch(DeleteFinding, { dealId, findingId });
@@ -102,7 +105,9 @@ it('refuses a queued issues-list submit after its catalog retires', async () => 
   }] });
   await windowCatalog(store).dispatch({ name: 'OpenIssuesImport', input: { dealId } });
   const { form, use } = await open(dealId);
-  await use({ kind: 'readPaste', text: 'An issues list', pick: form.current.view.pick });
+  const { pick } = form.current.view;
+  await use({ kind: 'setPaste', text: 'An issues list', pick });
+  await use({ kind: 'readPaste', pick });
   const held = holdRecoveryWrite(app, (tx) => operationWrite(tx, 'EditFinding', 'succeeded'));
   const editing = store.dispatch(EditFinding, {
     dealId, findingId, title: 'Existing finding', workstream: 'Legal', body: ['An unrelated note'],
@@ -114,4 +119,19 @@ it('refuses a queued issues-list submit after its catalog retires', async () => 
   expect((await editing).ok).toBe(true);
   expect((await importing).ok).toBe(false);
   expect(dealFindings(store.get(), dealId)[0].onLists ?? []).toEqual([]);
+});
+
+it('reads the latest app-held paste even when Next came from the previous render', async () => {
+  const dealId = await recoveryDeal(app);
+  const { store } = app;
+  const attach = vi.spyOn(store.services.docs, 'attach');
+  store.services.ai.issuesList = async () => ok({ points: [] });
+  await windowCatalog(store).dispatch({ name: 'OpenIssuesImport', input: { dealId } });
+  const { form, use } = await open(dealId);
+  const { pick } = form.current.view;
+  const editing = use({ kind: 'setPaste', text: 'Latest wording', pick });
+  await use({ kind: 'readPaste', pick });
+  await editing;
+  const file = attach.mock.calls[0][1];
+  expect(new TextDecoder().decode(file.bytes)).toBe('Latest wording');
 });

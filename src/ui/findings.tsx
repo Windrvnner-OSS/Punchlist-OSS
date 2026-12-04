@@ -12,9 +12,8 @@ import { useAppState, useStore, fmtDate, whenText, whenInSentence, useDismiss, u
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { Ref } from './ref';
-import { byDocument, citedPassages, fewDocuments } from '../app/citations';
+import { citedPassages } from '../app/citations';
 import { AbsentText } from './quoteMarks';
-import { DocName } from './docName';
 import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
 import { versionsWord, type State } from '../app/state';
@@ -23,18 +22,18 @@ import { findingsView, responseQuestions } from '../app/findingsView';
 import { ConflictView } from './conflict';
 import { AskFirst } from './dialogs';
 import { FindingLinks, askKept } from './findingAsk';
-import { SetFindingStatus, ReviewFinding, DeleteFinding, TITLE_MAX } from '../app/commands/findings';
-import { findingHistory, reassess, type FindingHistoryEvent } from '../app/findings';
+import { ReviewFinding, DeleteFinding, TITLE_MAX } from '../app/commands/findings';
+import { findingHistory, reassess } from '../app/findings';
 import type { Deal, Finding, Source } from '../domain/model';
 import { localYmd, CHECK_REASON } from '../domain/model';
-import { restsOnAllSources } from '../domain/cite';
 import { SERVICE } from '../control';
-import { keptDrafts, hasTexts } from '../app/keptText';
+import { noteDrafts, saveFindingNote } from '../app/findingNote';
+import { FindingNoteEditor } from './findingNoteEditor';
 import { useSaveOut } from './saveOut';
 import {
   editBeingSaved, editDrafts, type EditDraft, newFindingDrafts, saveFindingEdit, saveNewFinding,
 } from '../app/findingDrafts';
-import { SourceChips } from './research';
+import { FindingCaption, FindingDetails } from './findingDetails';
 import { CitedEditor } from './citedEditor';
 
 /** The mark on an open finding that something has happened since it was written: what it says, and why. */
@@ -270,8 +269,6 @@ export function FindingsSection({ deal: d }: { deal: Deal }) {
  * finding, another tab or another deal, or pressing Escape, keeps it, and it comes back when the finding is opened again.
  * Cancel, Save, or the change being made clears it.
  */
-const isNoteDraft = (v: unknown): v is { status: 'open' | 'closed'; text: string } => hasTexts('text', 'status')(v) && (v.status === 'open' || v.status === 'closed');
-const noteDrafts = keptDrafts('closing-note', isNoteDraft);
 /** a summary's "N more" opens its finding with the focus on the full list of sources: the page that mounts for it takes the wish;
  *  if the finding was already showing and stays, nothing mounts, so a frame later its list is shown. Any other finding opening drops the wish */
 const sourceLists = new Map<string, () => void>();
@@ -377,7 +374,7 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
     onDone();
   };
   const create = () => {
-    const sent = { title, ws, body };
+    const sent = draft.current;
     void out.send((cancelled) => saveNewFinding(store, d.id, sent, cancelled));
   };
   return (
@@ -394,19 +391,6 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
         onClick={cancel}>Cancel</button></div>
     </div>
   );
-}
-
-const HIST_TEXT: Record<FindingHistoryEvent['kind'], string> = {
-  edited: 'Edited', status: 'Status changed', response: 'Response received', responseWithdrawn: 'Response removed',
-  document: 'Document attached', reassessed: 'Updated', note: 'Note added',
-};
-
-function historyText(event: FindingHistoryEvent): string {
-  if (event.kind === 'status' && (event.to === 'closed' || event.to === 'open')) {
-    return `${event.to === 'closed' ? 'closed' : 'reopened'} by ${event.actor}`;
-  }
-  if (event.kind === 'note') return HIST_TEXT.note;
-  return event.text ?? HIST_TEXT[event.kind];
 }
 
 /** The finding as its page shows it. In the side pane beside a conversation (`pane`) it has no Edit or Delete: those are on its page. */
@@ -437,15 +421,11 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
     const typing = askKept(f.id) && <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />;
     return <div class="opening"><div class="lbl fmeta"><span>{f.workstream}</span></div>{clash}{typing}</div>;
   }
-  const { last, previous: prev, previousReview: wasReviewed } = findingHistory(s, f.id);
+  const history = findingHistory(s, f.id);
   const busy = s.ui.reassessing.includes(f.id);
-  // with no markers in any paragraph, the whole detail rests on all its sources
-  const whole = restsOnAllSources(f.body, f.sources.length, f.ownWords);
-  const docs = byDocument(f.sources);
-  const listed = !fewDocuments(f.sources);
-  const raisedBy = `Raised by ${f.raisedBy} · ${fmtDate(localYmd(f.raisedAt))}`;
-  const raised = f.origin !== 'ai' && f.raisedBy ? raisedBy : `identified ${whenInSentence(f.raisedAt)}`;
-  const commit = async (status: 'open' | 'closed', text: string) => { const r = await store.dispatch(SetFindingStatus, { dealId, findingId, status, note: text.trim() || undefined }, { idempotencyKey: 'fst-' + f.id }); if (r.ok) setNote(null); };
+  const commit = async () => {
+    if (await saveFindingNote(store, dealId, findingId)) setNote(null);
+  };
   const del = async () => {
     const result = await store.dispatch(DeleteFinding, { dealId, findingId }, { idempotencyKey: 'fdel-' + f.id });
     // #763: the deleted page names the draft and can restore the finding with its edit.
@@ -453,9 +433,10 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
   };
   return (
       <div class="opening">
-        <div class="lbl fmeta"><span>{f.workstream}{dot(f)}{raised}
-          {f.reviewed ? ` · reviewed by ${f.reviewed.by}, ${fmtDate(localYmd(f.reviewed.at))}` : ''}
-          {last ? ` · ${historyText(last)} · ${whenInSentence(last.at)}` : ''}<OnListMark f={f} /></span>
+        <div class="lbl fmeta">
+          <FindingCaption finding={f} last={history.last} prefix={f.workstream + dot(f)}>
+            <OnListMark f={f} />
+          </FindingCaption>
           <span class="fctl">
             {/* each control keeps its place and its width whatever the finding's state, so the hand finds it without looking */}
             <button type="button" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id="f-review" aria-pressed={!!f.reviewed} onClick={() => void store.dispatch(ReviewFinding, { dealId, findingId, reviewed: !f.reviewed }, { idempotencyKey: 'frev-' + f.id })}><Icon name={f.reviewed ? 'check' : 'checkbox'} size={14} /> Reviewed</button>
@@ -476,27 +457,14 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
         {/* a closed finding the documents bring into question: one Reopen, through the same note as the status menu;
            doing nothing leaves it closed */}
         {f.updated && f.status === 'closed' && !note && <p class="fnotice" id="f-maybe" role="status"><span><i class="dot" aria-hidden="true" />{markText(f, s.questions)}</span><button type="button" class="btn sm" id="f-reopen" onClick={() => setNote(noteDrafts.get(findingId)?.status === 'open' ? noteDrafts.get(findingId)! : { status: 'open', text: '' })}>Reopen</button></p>}
-        {editing ? <EditFindingCard key={f.id} f={f} onDone={() => { setEditing(false); requestAnimationFrame(() => document.getElementById('f-edit')?.focus()); }} /> : <>
-        <p class="qtxt" role="heading" aria-level={1}>{f.title}</p>
-        {/* the note for closing or reopening opens under the title, so the title stays where it was */}
-        {note && <div class="fnote" data-holds-work onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setNoteState(null); requestAnimationFrame(() => document.getElementById('f-status')?.focus()); } }}><div class="lbl">{note.status === 'open' ? 'Reopen' : 'Mark closed'}</div><textarea maxLength={TEXT_MAX} id="fnote-text" rows={2} placeholder="Note (optional)" aria-label="Note" ref={(el) => { if (el && !el.dataset.f) { el.dataset.f = '1'; el.focus(); } }} value={note.text} onInput={(e) => setNote({ ...note, text: (e.currentTarget as HTMLTextAreaElement).value })} /><div class="cacts"><button type="button" class="btn sm pri" id="fnote-save" onClick={() => void commit(note.status, note.text)}>Save</button><button type="button" class="btn sm" onClick={() => setNote(null)}>Cancel</button></div></div>}
-        {/* up to four documents, its sources as chips above the detail, as under an answer */}
-        {!busy && !listed && <SourceChips sources={f.sources} onOpen={onOpen} dealId={dealId} />}
-        {busy ? <div class="ai pending" aria-label="Updating"><span class="dots"><i /><i /><i /></span></div>
-          : f.body.map((b, i) => <p class="dtxt" key={i}><Cited text={b} sources={f.sources} onOpen={onOpen}
-            whole={whole} onMore={listed ? showSources : undefined} /></p>)}
-        {/* more documents than a pop shows: every one, with its places, in a list like Previous version */}
-        {!busy && listed && <details class="prev fsrcs" id="f-sources" ref={srcList} open={srcOpen} onToggle={(e) => setSrcOpen((e.currentTarget as HTMLDetailsElement).open)}><summary>{docs.length} sources</summary>
-          <div class="sgl">{docs.map((g) => <div class="sgr" key={g.doc.docId}>
-            <span class="sgd"><DocName name={g.doc.doc} /></span>
-            <span class="sgp">{g.pages.map((x, j) => <button type="button" class="srcbtn" key={j}
-              aria-label={`${g.doc.doc}, ${x.loc || 'open'}`} onClick={() => onOpen(x)}>
-              {x.loc || 'Open'}</button>)}</span>
-          </div>)}</div></details>}
-        {f.note && <><div class="lbl" style="margin-top:12px">Note</div><p class="dtxt" style="white-space:pre-wrap">{f.note}</p></>}
-        {prev && <details class="prev"><summary>Previous version · {fmtDate(localYmd(prev.at))}
-          {wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class="dtxt">{prev.text}</p></details>}
-        </>}
+        {editing ? <EditFindingCard key={f.id} f={f} onDone={() => {
+          setEditing(false);
+          requestAnimationFrame(() => document.getElementById('f-edit')?.focus());
+        }} /> : <FindingDetails finding={f} busy={busy} onOpen={onOpen} history={history} Paragraph={Cited}
+          sources={{ ref: srcList, open: srcOpen, toggle: setSrcOpen, show: showSources }}>
+          <>{note && <FindingNoteEditor note={note} change={setNote} dismiss={() => setNoteState(null)}
+            cancel={() => setNote(null)} save={() => void commit()} />}</>
+        </FindingDetails>}
         {/* drawn afresh for each finding, so a question still saving for one never touches the next one's */}
         <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />
         {asking && <AskFirst ask="Delete this finding?" go="Delete" why="It can be restored from Deleted" onKeep={() => setAsking(false)} onGo={() => { setAsking(false); void del(); }} />}

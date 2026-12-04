@@ -6,7 +6,8 @@ import { importChanged, importFileInput, importUpdated } from './windowImportFor
 
 const position = z.int().nonnegative();
 const issuesIntent = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.enum(['setPaste', 'readPaste']), pick: position, text: z.string() }),
+  z.strictObject({ kind: z.literal('setPaste'), pick: position, text: z.string() }),
+  z.strictObject({ kind: z.literal('readPaste'), pick: position }),
   z.strictObject({ kind: z.literal('readFile'), pick: position, file: importFileInput }),
   z.strictObject({ kind: z.enum(['change', 'startOver', 'close', 'unmount']) }),
   z.strictObject({ kind: z.literal('keep'), version: position, at: position, checked: z.boolean() }),
@@ -74,8 +75,10 @@ async function changeIssues(session: IssuesListImportSession, change: IssuesInte
       await session.readFile(change.file);
       break;
     case 'readPaste':
+      await session.readPaste();
+      break;
     case 'setPaste':
-      await session[change.kind](change.text);
+      session.setPaste(change.text);
       break;
     case 'unmount':
       return importChanged();

@@ -100,11 +100,6 @@ describe('the export actions', () => {
       retireWindowCatalog(store);
       return ok({ id: 'late-export', ext: 'csv' });
     };
-    const legacySave = fs.save;
-    fs.save = async (...args) => {
-      await fs.pickSave!('', []);
-      return legacySave(...args);
-    };
     const request = { name: 'ExportQuestions', input: { dealId, ...ALL_QUESTIONS } } as const;
     await expect(windowCatalog(store).dispatch(request)).resolves.toMatchObject({ ok: false });
     expect(saved).toHaveLength(0);
