@@ -20,6 +20,7 @@ import { normalizeFixtureSource } from './fixtureSource';
 
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
+import { processTimeout } from './hostLifecycleHarness';
 
 test('checks outside access as a rebuild-time Boolean', () => {
   expect(control.desktop.outsideAccess).toBe(false);
@@ -272,7 +273,7 @@ test.each(['version', 'install ID'])('incompatible live peer blocks another star
   } finally {
     await listener.close();
   }
-});
+}, processTimeout);
 
 test('racing starters compose one backend', async () => {
   const spawn = observeLaunch();
@@ -312,7 +313,7 @@ test('clean EOF before hello reports busy without starting a host', async () => 
   } finally {
     await listener.close();
   }
-});
+}, processTimeout);
 
 test('a spawned contender loses ownership without composing', async () => {
   const spawn = observeLaunch();
