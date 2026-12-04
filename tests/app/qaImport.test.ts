@@ -503,3 +503,13 @@ it('refuses an Append whose repeats changed after the window listed them, and wr
     await app.repo.close();
   }
 });
+
+it('counts collator-equivalent parties once while distinguishing internal spaces and punctuation', () => {
+  const untouched = { makeLog: false, touched: false };
+  const one = partiesTable(['ヒカリ Capital', 'ひかり Capital', '', '   ']);
+  expect(qaImportMakesLog(one.table, one.mapping, untouched)).toBe(false);
+  for (const names of [['Lender A', 'Lender  A'], ['Acme', 'Acme.']]) {
+    const two = partiesTable(names);
+    expect(qaImportMakesLog(two.table, two.mapping, untouched)).toBe(true);
+  }
+});

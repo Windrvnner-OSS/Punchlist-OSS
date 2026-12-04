@@ -1,5 +1,5 @@
 import type { Operation } from '../domain/model';
-import { matchKey } from '../domain/names';
+import { nameCanon } from '../domain/names';
 import { fail, ok, type Result } from '../domain/result';
 import { settled } from './settled';
 import {
@@ -81,8 +81,8 @@ function isKeptChoices(choices: QaChoices | undefined) {
 function qaImportPartyCount(table: ImportTable | null, mapping: Mapping | null) {
   const column = mapping?.askedBy;
   if (!table || column == null) return 0;
-  const names = table.rows.map((row) => matchKey(String(row[column] ?? '')));
-  return new Set(names.filter(Boolean)).size;
+  const names = table.rows.map((row) => String(row[column] ?? ''));
+  return new Set(names.map(nameCanon(names)).filter(Boolean)).size;
 }
 
 /**

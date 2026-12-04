@@ -9,7 +9,7 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
-import { matchKey } from '../../domain/names';
+import { isNameField, nameCanon, namesMatch } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft } from '../command';
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
@@ -165,8 +165,9 @@ export const ImportQuestions = define({
     // so a question already made, or a row added again by Append, is never a write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
+    const canon = nameCanon(input.rows.map((row) => row.askedBy));
     const importedId = (row: ImportRow) => {
-      const parts = [d.id, row.n == null ? '' : String(row.n), matchKey(row.askedBy), key(row.text)];
+      const parts = [d.id, row.n == null ? '' : String(row.n), canon(row.askedBy), key(row.text)];
       const base = parts.join('\0');
       let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
       while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }
@@ -190,12 +191,13 @@ export const ImportQuestions = define({
         if (existing.n === row.n) took.add(row.n);                       // a later new row with this number is kept under it too
         q = { ...existing };
         // a cell of only spaces is as good as empty here: it never overwrites what the log holds. Any other value is
-        // compared character for character, as the file holds it (decision: the log's edit wins, exactly as written).
+        // compared as the file holds it, with party names and workstreams compared under #262.
         // A Submitted by that names no one (only a period, say) matched as naming no one, so it leaves the party as it is.
         const given = (k: string, v: string) => (k === 'askedBy' ? key(v) !== '' : v.trim() !== '');
         const fields = ['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded'] as const;
         for (const k of fields) {
-          if (given(k, row[k]) && !sameText(row[k], (q as any)[k])) (q as any)[k] = row[k];
+          const same = isNameField(k) ? namesMatch : sameText;
+          if (given(k, row[k]) && !same(row[k], q[k])) Object.assign(q, { [k]: row[k] });
         }
       } else {
         // the file's own number when no question holds it, live or deleted, or when an earlier row of this file took it (both are kept under it,
@@ -227,7 +229,7 @@ export const ImportQuestions = define({
         // sources stay, and the file's text is what is stored (#1215).
         const prov = q.provenance && sameWords(row.response, q.response)
           ? q.provenance
-          : { origin: 'human' as const, sources: [], actor: row.respondedBy, at: ctx.at };
+          : { origin: 'human' as const, sources: [], actor: row.respondedBy.trim() ? q.respondedBy : row.respondedBy, at: ctx.at };
         const r = setResponse(q, row.response, prov, linked, c);
         if (!r.ok) return r;
         q = { ...r.value.question.record, text: q.text };

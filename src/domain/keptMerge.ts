@@ -18,7 +18,7 @@
  * import reads them (tableFrom), and steps count rows and columns from 0 on the log's sheet.
  */
 import type { SheetEdit } from './sheets';
-import { formKeys, matchQuestions, sender, type MatchRow } from './qaMatch';
+import { formKeys, matchQuestions, senderFor, type MatchRow } from './qaMatch';
 import { numberParts } from './logWrite';
 
 export type KeptTable = { columns: string[]; cols: number[]; rows: string[][]; lines: number[]; lastRow: number };
@@ -141,16 +141,16 @@ function lookupCols(text: [number, number], n: [number, number], by: [number, nu
   return [side(0), side(1)];
 }
 /** a row's keys for the lookup's identity: its text forms, each with its sender and number */
-const identityKeys = (row: MatchRow) => formKeys(row.text)
+const identityKeys = (row: MatchRow, sender: ReturnType<typeof senderFor>) => formKeys(row.text)
   .map((form) => `${form}\u0000${sender(row.askedBy)}\u0000${row.n ?? ''}`);
 /**
  * Rows another row of the list has the same number, text (as the file holds it) and sender as: the lookup can't tell
  * them apart.
  */
-function lookalikes(rows: MatchRow[]): boolean[] {
+function lookalikes(rows: MatchRow[], sender: ReturnType<typeof senderFor>): boolean[] {
   const count = new Map<string, number>();
-  for (const row of rows) for (const key of identityKeys(row)) count.set(key, (count.get(key) ?? 0) + 1);
-  return rows.map((row) => identityKeys(row).some((key) => (count.get(key) ?? 0) > 1));
+  for (const row of rows) for (const key of identityKeys(row, sender)) count.set(key, (count.get(key) ?? 0) + 1);
+  return rows.map((row) => identityKeys(row, sender).some((key) => (count.get(key) ?? 0) > 1));
 }
 
 /** how many of `rows` (by index in `at`) have each text form */
@@ -177,8 +177,9 @@ function lineUp(base: string[][], bc: LookupCols, x: string[][], xc: LookupCols,
   const xAt = x.flatMap((r, j) => (hasQuestion(r, xc.text) && onlyX(j) ? [j] : []));
   const rows = at.map((i) => lookupRow(base[i], bc));
   const xRows = xAt.map((j) => lookupRow(x[j], xc));
-  const alike = lookalikes(rows);
-  const xAlike = lookalikes(xRows);
+  const sender = senderFor([...rows, ...xRows].map((row) => row.askedBy));
+  const alike = lookalikes(rows, sender);
+  const xAlike = lookalikes(xRows, sender);
   const matched = matchQuestions(xRows, [rows.map((row, b) => ({ ...row, id: String(b) }))]);
   const pairs = [...matched].map(([k, id]) => [k, Number(id)] as const);
   const takenX = new Set(pairs.map(([k]) => k));
@@ -188,7 +189,7 @@ function lineUp(base: string[][], bc: LookupCols, x: string[][], xc: LookupCols,
   const out: LinedUp = { out: new Array<number>(base.length).fill(-1), unclear: new Map() };
   for (const [k, b] of pairs) {
     if (alike[b]) continue;
-    const others = otherCandidates(rows[b], xRows, k, xAlike[k], freeX, freeB, takenX);
+    const others = otherCandidates(rows[b], xRows, k, xAlike[k], freeX, freeB, takenX, sender);
     if (others) out.unclear.set(at[b], [k, ...others].sort((p, q) => p - q).map((c) => xAt[c]));
     else out.out[at[b]] = xAt[k];
   }
@@ -200,10 +201,11 @@ function lineUp(base: string[][], bc: LookupCols, x: string[][], xc: LookupCols,
  * is left over on either side, the left-over rows of `x` with its text.
  */
 function otherCandidates(row: MatchRow, xRows: MatchRow[], k: number, xAlike: boolean,
-  freeX: Map<string, number>, freeB: Map<string, number>, takenX: Set<number>): number[] | null {
+  freeX: Map<string, number>, freeB: Map<string, number>, takenX: Set<number>, sender: ReturnType<typeof senderFor>,
+): number[] | null {
   if (xAlike) {
-    const keys = new Set(identityKeys(xRows[k]));
-    return xRows.flatMap((r, c) => (c !== k && identityKeys(r).some((key) => keys.has(key)) ? [c] : []));
+    const keys = new Set(identityKeys(xRows[k], sender));
+    return xRows.flatMap((r, c) => (c !== k && identityKeys(r, sender).some((key) => keys.has(key)) ? [c] : []));
   }
   if (sender(row.askedBy) === sender(xRows[k].askedBy)) return null;
   const forms = formKeys(xRows[k].text);

@@ -302,3 +302,15 @@ it('tracks imported whitespace as a shared response only if the app already hold
   const plan = logWrite(table, map, [question]);
   expect(plan).toMatchObject({ steps: [], taken: {}, kept: [1], keptText: { q1: { response: '1.20x' } } });
 });
+
+it('recognizes equivalent log names without writing or taking their spellings', () => {
+  const columns = ['No.', 'Question', 'Submitted by', 'Responded by', 'Workstream'];
+  const table = { columns, rows: [['1', 'What is due?', 'MÜLLER', 'SPONSOR', ' legal ']],
+    cols: [0, 1, 2, 3, 4], lines: [2], lastRow: 2 };
+  const map = suggestMapping(columns);
+  const questions = [q(1, 'What is due?', { askedBy: 'Muller', respondedBy: 'Spónsor', workstream: 'Légal' })];
+  expect(logHolds(table, map, questions)).toEqual({
+    q1: { text: 'What is due?', askedBy: 'MÜLLER', respondedBy: 'SPONSOR', workstream: ' legal ' },
+  });
+  expect(logWrite(table, map, questions)).toMatchObject({ steps: [], taken: {}, kept: [] });
+});

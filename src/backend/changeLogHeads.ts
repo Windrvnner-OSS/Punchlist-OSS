@@ -4,7 +4,7 @@
  * an import made on two PCs is one import, and a Recently deleted entry gives way where it should. Nothing here picks a
  * winner between two versions that say different things: those stay a choice for a person.
  */
-import { matchKey } from '../domain/names';
+import { namesMatch } from '../domain/names';
 import { sameContent } from '../domain/versions';
 import { key } from '../domain/checklist';
 import type { RecordKind } from '../domain/model';
@@ -28,37 +28,47 @@ export function standingParents(graph: VersionGraph, version: Ver): Ver[] {
 }
 
 /**
- * Compare imported questions without their numbers. Wording uses the existing import ID key.
- * Party and workstream spelling use the name key (#262).
+ * Compare imported questions without their numbers. Wording uses the existing import ID key; Submitted by, Workstream,
+ * Responded by and the response's author use the name rule: a spelling that differs only in capitals or accents is the
+ * same name (#262).
  */
 function sameImported(a: unknown, b: unknown): boolean {
-  return sameContent(asImportReadsIt(a), asImportReadsIt(b));
+  const other = withNamesOf(a, b);
+  return sameContent(asImportReadsIt(a), asImportReadsIt(other));
 }
 
-/** The comparable form of an import, so two PCs can recognize the same row. */
+const importRecord = (data: unknown) =>
+  data && typeof data === 'object' ? data as Record<string, unknown> : {};
+
+/** `b` with each name `a` spells differently only in capitals or accents written as `a` spells it */
+function withNamesOf(a: unknown, b: unknown): unknown {
+  const first = importRecord(a);
+  const second = importRecord(b);
+  const spelled = (left: unknown, right: unknown) =>
+    typeof left === 'string' && typeof right === 'string' && namesMatch(left, right) ? left : right;
+  const author = spelled(importRecord(first.provenance).actor, importRecord(second.provenance).actor);
+  return {
+    ...second,
+    askedBy: spelled(first.askedBy, second.askedBy),
+    workstream: spelled(first.workstream, second.workstream),
+    respondedBy: spelled(first.respondedBy, second.respondedBy),
+    ...(second.provenance ? { provenance: { ...importRecord(second.provenance), actor: author } } : {}),
+  };
+}
+
+/** what an import's id is made from, so two PCs' imports of the same row read the same */
 function asImportReadsIt(data: unknown): unknown {
   if (!data || typeof data !== 'object') return data;
-  const question = data as {
-    text?: unknown;
-    askedBy?: unknown;
-    workstream?: unknown;
-    respondedBy?: unknown;
-    body?: unknown;
-    onLists?: unknown;
-  };
+  const question = data as { text?: unknown; body?: unknown; onLists?: unknown };
   return {
     ...data,
     n: undefined,
     text: words(question.text),
-    askedBy: name(question.askedBy),
-    workstream: name(question.workstream),
-    respondedBy: name(question.respondedBy),
     ...(Array.isArray(question.body) ? { body: question.body.map(words) } : {}),
     ...(question.onLists ? { onLists: marksAsImportReadsThem(question.onLists) } : {}),
   };
 }
 
-const name = (value: unknown) => (typeof value === 'string' ? matchKey(value) : value);
 const words = (value: unknown) => (typeof value === 'string' ? key(value) : value);
 
 /**

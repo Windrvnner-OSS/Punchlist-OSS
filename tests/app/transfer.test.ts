@@ -160,12 +160,22 @@ describe('export and import through the ports', () => {
     return prepareImport(table.value.rows, suggestMapping(table.value.columns)).rows;
   };
 
-  it('a submitter the log holds with a trailing space is replaced by the file’s, which has none', async () => {
+  it('a submitter the log holds with a trailing space stays when the file’s differs only by that space', async () => {
     const { store, dealId, first } = await oneQuestion();
     await store.dispatch(EditQuestionField, { dealId, questionId: first.id, field: 'askedBy', value: 'Lender A ' });
     const rows = fileRows('Number,Question,Submitted by\n1,One,Lender A\n');
     await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
-    expect(store.get().questions[first.id].askedBy).toBe('Lender A');
+    expect(store.get().questions[first.id].askedBy).toBe('Lender A ');
+  });
+
+  it('a response from a responder spelled with other capitals and accents keeps the stored responder as its author', async () => {
+    const { store, dealId, first } = await oneQuestion();
+    await store.dispatch(EditQuestionField, { dealId, questionId: first.id, field: 'respondedBy', value: 'Spónsor' });
+    const rows = fileRows('Number,Question,Response,Responded by\n1,One,Agreed,SPONSOR\n');
+    await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
+    const question = store.get().questions[first.id];
+    expect(question.respondedBy).toBe('Spónsor');
+    expect(question.provenance?.actor).toBe('Spónsor');
   });
 
   it('a file response differing from an accepted draft only in spaces is stored as the file has it, origin kept', async () => {
@@ -324,4 +334,22 @@ describe('a port that rejects gives a failed result with its own text', () => {
     store.services.sheets = { ...store.services.sheets, text: boom };
     expect(text(await readListFile(store, fileOf('list.docx', new Uint8Array([1]))))).toBe('boom');
   });
+});
+
+it('names a single-firm export by the canonical spelling and keeps each original cell', async () => {
+  const { store, saved } = make();
+  await store.boot();
+  await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
+  const dealId = Object.keys(store.get().deals)[0];
+  await store.loadDeal(dealId);
+  const mapping = suggestMapping(['No.', 'Question', 'Submitted by']);
+  const rows = prepareImport([['1', 'Confirm leverage', 'Müller'], ['2', 'Confirm pricing', 'MULLER']], mapping).rows;
+  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows })).ok).toBe(true);
+  const filter: QaExportFilter = { status: 'all', workstream: '', askedBy: ['Muller'] };
+  const result = await exportQuestions(store, dealId, filter);
+  expect(result.ok && result.value.rows).toBe(2);
+  expect(saved[0].name).toBe('Project Datum Q&A log - MULLER.csv');
+  const file = await readImportFile(store, fileOf(saved[0].name, saved[0].bytes));
+  expect(file.ok && prepareImport(file.value.rows, file.value.mapping).rows.map((row) => row.askedBy))
+    .toEqual(['Müller', 'MULLER']);
 });

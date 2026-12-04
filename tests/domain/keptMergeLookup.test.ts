@@ -39,7 +39,7 @@ describe('rows are lined up with the one Q&A row lookup (#1111)', () => {
     expect(m.steps).toEqual([{ kind: 'cell', row: 6, col: 3, value: 'sroe on 5' }]);
     expect(m).toMatchObject({ cells: 1, left: 0 });
   });
-  it('lines up 150 accented senders and asks which row to use when a folded sender repeats', () => {
+  it('matches sender variants at scale and asks which row to use when an equivalent sender repeats', () => {
     const base = deal();
     for (let row = 1; row <= 150; row++) base[row][2] = `Muller ${row}`;
     const kept = base.map((row) => [...row]);
@@ -48,6 +48,9 @@ describe('rows are lined up with the one Q&A row lookup (#1111)', () => {
       kept[row][3] = 'Confirmed';
       log[row][2] = `MÜLLER ${row}`;
     }
+    base[1][2] = 'ヒカリ Capital';
+    kept[1][2] = 'ヒカリ Capital';
+    log[1][2] = 'ひかり Capital';
     log.push([...base[1]]);
     const result = merge(base, kept, log);
     expect(result.cells).toBe(149);
