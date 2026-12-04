@@ -242,7 +242,8 @@ export function previewImport(
   const context = store.planContext('preview');
   const planned = ImportQuestions.plan(s, input, context);
   if (!planned.ok) return planned;
-  let created = 0, updated = 0, restored = 0; const changes: ImportChange[] = []; const cellChanges: ImportChange[] = [];
+  let created = 0, updated = 0, restored = 0; const changes: ImportChange[] = [];
+  const cellChanges: ImportChange[] = [];
   for (const u of planned.value.upserts) {
     if (u.kind !== 'question') continue;
     const next = u.record as Question; const was = s.questions[next.id];
