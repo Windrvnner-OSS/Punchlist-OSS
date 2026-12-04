@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { readJournalOperation } from '../../src/app/operationControls';
 import { dealQuestions } from '../../src/app/state';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
@@ -74,4 +75,33 @@ test('retrying an interrupted hosted undo asks for a new approval and writes not
     writes.mockRestore();
     peer.dispose();
   }
+});
+
+// #1774: A write refused after the approval stays in the journal like any failed write, and nothing is lost.
+test('an undo refused after another PC changed the import entry writes nothing and stays listed', async () => {
+  const made = make();
+  const { store } = made;
+  const dealId = await largeDeal(made);
+  const peer = createCatalogSession(store, { kind: 'outside' });
+  const importing = resultValue(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: newRows(100) } }));
+  if (importing.kind !== 'confirmation') throw new Error('Expected import confirmation');
+  resultValue(await peer.confirm(importing.receipt, { kind: 'approve' }));
+  const undoing = resultValue(await peer.dispatch({ name: 'UndoLastImport', input: { dealId } }));
+  if (undoing.kind !== 'confirmation') throw new Error('Expected undo confirmation');
+  const [imported] = Object.values(store.get().ops).filter(({ command }) => command === 'ImportQuestions').slice(-1);
+  const durable = resultValue(await readJournalOperation(store.services.repo, imported.id));
+  resultValue(await store.services.repo.transaction({
+    writes: [{ kind: 'op', id: imported.id, data: durable!.operation, expectedRev: durable!.revision }],
+  }));
+  const before = dealQuestions(store.get(), dealId);
+  await expect(peer.confirm(undoing.receipt, { kind: 'approve' })).resolves.toMatchObject({
+    ok: false, error: { kind: 'conflict', recordId: imported.id },
+  });
+  expect(dealQuestions(store.get(), dealId)).toEqual(before);
+  const [failed] = store.interruptedOps();
+  expect(failed).toMatchObject({ command: 'UndoLastImport', state: 'failed' });
+  await expect(peer.dispatch({ name: 'Retry', input: { opId: failed.id } })).resolves.toMatchObject({
+    ok: false, error: { message: 'This action needs a new confirmation' },
+  });
+  peer.dispose();
 });
