@@ -115,7 +115,7 @@ updates to the next animation frame (#359).
   the app needs the person to choose.
 
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
-existing spelling per matching group. Q&A import uses the file's own party spellings for derived question IDs, and
+existing spelling per matching group. Derived question IDs use the party in lowercase with accents removed, and
 sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
 stored spelling.
 
