@@ -106,9 +106,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
+- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and sender, then by
+  exact text and sender. A blank sender matches any sender, the same sender first. A matched deleted question
+  is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
+  (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
+  spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
+- New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
+- A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full
+  preview as the window, one list at a time and a page at a time: every row with its outcome (updated with each field
+  from and to, unchanged, restored, new with the number it takes, or unmatched with its suggested question) and the rows
+  skipped, dates not read and values not known. Applying returns one confirmation and runs only when approved;
+  canceling, or a confirmation that is out of date, writes nothing. Undo Last Import and Close Settled Questions work the
+  same way (#1771, #1772, #1773, #1774, #1775).
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
-- When an "Append as New" import contains a row that is a real duplicate of an existing question (the same question text and submitter, with no fuzzy matching), the row is raised to the person instead of being added silently: it is left out and listed with the question it repeats, and added only when the person chooses **Add Anyway** (#1676). The preview and `ApplyQaImport` list those rows too; a caller adds one by passing an `accepted` entry for its line and text.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
