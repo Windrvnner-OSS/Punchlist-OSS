@@ -29,7 +29,7 @@ function applyPatch(current: Prefs, patch: Exclude<PreferencePatch, { dealId: st
   return patch;
 }
 
-export function qaSelectionPatch({ qaOpen }: Prefs, dealId: string, questionId: string | null): Partial<Prefs> {
+function qaSelectionPatch({ qaOpen }: Prefs, dealId: string, questionId: string | null): Partial<Prefs> {
   const next = { ...qaOpen };
   if (questionId) next[dealId] = questionId;
   else delete next[dealId];

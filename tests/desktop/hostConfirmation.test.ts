@@ -309,7 +309,7 @@ test('both transports reply when catalog admission throws', async () => {
 
 test('catalog transport validates payloads and correlates concurrent responses', async () => {
   const options = fixture();
-  const { dealId } = await seed(options);
+  const { dealId, questionId } = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
   const outside = resultValue(await connect(options.install, 'outside'));
@@ -322,11 +322,19 @@ test('catalog transport validates payloads and correlates concurrent responses',
         { name: 'GetDeal', input: { deal: dealId }, authority: 'desktop' },
         { name: 'GetDeal', input: { deal: dealId } },
         { name: 'ApplyQaImport', input: null },
+        { name: 'UseAsResponse', input: { dealId, questionId, text: 'Answer' }, base: {} },
+        { name: 'AcceptDraft', input: { dealId, questionId }, base: {} },
+        { name: 'CloseSettledQuestions', input: { dealId, questionIds: [questionId] }, base: 'bulk' },
+        { name: 'SelectResponseMerge', input: { dealId, questionId, rev: 1, seen: null, again: false } },
       ];
       await expect(Promise.all(requests.map(send))).resolves.toMatchObject([
         { ok: false, error: { kind: 'invalid' } },
         { ok: true, value: { kind: 'action', data: { id: dealId } } },
         { ok: false, error: { kind: 'invalid' } },
+        { ok: false, error: { kind: 'invalid' } },
+        { ok: false, error: { kind: 'invalid' } },
+        { ok: false, error: { kind: 'invalid' } },
+        { ok: false, error: { kind: 'notFound' } },
       ]);
     }
   } finally {

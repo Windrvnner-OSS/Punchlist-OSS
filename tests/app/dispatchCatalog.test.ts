@@ -485,7 +485,9 @@ test('an occupied import key leaves the other submission identity available', as
   }, (options) => seedHeaders(options, ['Project Import'], 1), repo.services);
 }, processTimeout);
 
-test.each(['PrepareUnresolved', 'RetryUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview'])(
+test.each([
+  'PrepareUnresolved', 'RetryUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview', 'SelectResponseMerge',
+])(
   '%s is private to the window and validates its input',
   async (name) => {
     const { store } = make();
