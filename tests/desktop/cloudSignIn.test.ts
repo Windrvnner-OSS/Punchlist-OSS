@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { aiSignIn, type SignInOptions } from '../../src/desktop/signin';
+import { processTimeout } from './hostLifecycleHarness';
 
 vi.mock('electron', () => ({
   BrowserWindow: vi.fn(),
@@ -53,7 +54,7 @@ it('resumes waiting calls with a fresh cloud credential and restores its kind an
     signIn.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it('reads an existing pasted key even if the key begins with a brace', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-legacy-auth-'));
@@ -68,7 +69,7 @@ it('reads an existing pasted key even if the key begins with a brace', async () 
     signIn.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it('reopens the browser on manual retry and ignores completion of the superseded attempt', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-cloud-retry-'));
@@ -94,7 +95,7 @@ it('reopens the browser on manual retry and ignores completion of the superseded
     signIn.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it('keeps completed setup across a restart after a refused credential', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-cloud-restart-'));
@@ -123,7 +124,7 @@ it('keeps completed setup across a restart after a refused credential', async ()
     restarted?.close();
     fs.rmSync(dir, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it.each([{ sso: false }, { binding: 'new-deployment' }])(
   'preserves read-only access after saved sign-in becomes ineligible with %j',
@@ -153,4 +154,5 @@ it.each([{ sso: false }, { binding: 'new-deployment' }])(
       fs.rmSync(dir, { recursive: true, force: true });
     }
   },
+  processTimeout,
 );

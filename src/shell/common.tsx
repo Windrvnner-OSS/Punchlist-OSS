@@ -7,7 +7,6 @@ import { render } from 'preact';
 import type { Store } from '../app/store';
 import type { Schedule } from '../app/storeSeams';
 import { CONNECTED } from '../app/connection';
-import { followDealRoute } from './dealRoute';
 import { installCloseGuard, watchWindow } from './windowRuntime';
 import { prepareWindowRuntime, type RetainedWindowReads } from '../app/windowRuntime';
 import { windowCatalog } from '../app/windowCatalog';
@@ -34,7 +33,8 @@ export async function run(
     imports, desktop, retained, openingHash,
   });
   const catalog = windowCatalog(store);
-  await catalog.dispatch({ name: 'InitializeWindow', input: {} });
+  const initialized = await catalog.dispatch({ name: 'InitializeWindow', input: {} });
+  if (!initialized.ok) store.toast(initialized.error.message, 'warn');
   own(watchWindow(catalog));
   if (desktop) own(installCloseGuard(store));
   const { App } = await import('../ui/app');
@@ -43,9 +43,9 @@ export async function run(
   own(store.onConnected(() => window.dispatchEvent(new Event(CONNECTED))));
   render(<App store={store} catalog={catalog} reload={() => location.reload()} />, document.getElementById('root')!);
   installPopups();
-  // #1739: Keep the route-open entry until the 4d-2 LoadDeal action is available.
-  followDealRoute(store);
-  void catalog.dispatch({ name: 'BootWindow', input: {} });
+  void catalog.dispatch({ name: 'BootWindow', input: {} }).then((boot) => {
+    if (!boot.ok) store.toast(boot.error.message, 'warn');
+  });
 }
 
 function followTheme(store: Store) {

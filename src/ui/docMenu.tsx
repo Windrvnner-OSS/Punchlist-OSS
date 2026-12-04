@@ -5,6 +5,7 @@
  * a deal conversation is grouped by the question asked, and a document opened from a follow-up answer
  * sits in its own group under that question.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { DocRef } from '../app/conversations';
 import { alternateDocumentPlaces, readingMenu, type ReadingMenuGroup } from '../app/citations';
@@ -29,7 +30,9 @@ export function alsoIn(all: DocPlaceRef[]): { text: string; title: string } | nu
 type RowProps = { g: ReadingMenuGroup; current: number; pick: (i: number) => void; dealId: string };
 function DocRow({ g, current, pick, dealId }: RowProps) {
   const store = useStore(); const s = useAppState(); const deal = g.ref.dealId ?? dealId;
-  useEffect(() => { void store.loadPlaces(deal, g.ref.docId); }, [deal, g.ref.docId]);
+  useEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadDocumentPlaces', input: { dealId: deal, docId: g.ref.docId } });
+  }, [deal, g.ref.docId]);
   const also = alsoIn(s.places[`${deal}|${g.ref.docId}`] ?? []);
   const { selected, pickIndex, singlePage: single } = g;
   const pages = g.pages;

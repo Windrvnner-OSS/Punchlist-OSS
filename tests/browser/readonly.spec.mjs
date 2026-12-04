@@ -14,7 +14,7 @@ const id = await page.evaluate(async () => {
   const run = (n, i) => store.dispatch(store.commandNamed(n), i, { quiet: true });
   await run('CreateDeal', { name: 'Proseware', folders: [] }); const dealId = Object.values(store.get().deals)[0].id;
   const rows = Array.from({ length: 2000 }, (_, k) => ({ line: k + 2, n: k + 1, text: `Provide the executed copy of contract ${k + 1} and all amendments.`, response: '', askedBy: 'Lender A', received: '', workstream: 'Legal', priority: 'High', respondedBy: '', responded: '', status: '' }));
-  await run('ImportQuestions', { dealId, mode: 'append', rows }); store.ui({ toasts: [] }); return dealId;
+  await run('ImportQuestions', { dealId, rows }); store.ui({ toasts: [] }); return dealId;
 });
 await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li');
 // something typed in the ask box before the sign-in lapses

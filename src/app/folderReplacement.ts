@@ -11,11 +11,15 @@ interface FolderRuntime {
 export const FOLDER_CHANGE_WAIT_MS = 60_000;
 export const STILL_SAVING = 'The Punchlist folder wasn’t changed: the app is still saving to the folder it had';
 
-type Runtime = FolderRuntime & { held: boolean; retired: boolean; writes: Set<Promise<unknown>> };
+type Runtime = FolderRuntime & {
+  replacing?: Promise<void>;
+  retired: boolean;
+  writes: Set<Promise<unknown>>;
+};
 const runtimes = new WeakMap<Store, Runtime>();
 
 export function bindFolderRuntime(store: Store, runtime: FolderRuntime) {
-  runtimes.set(store, { ...runtime, held: false, retired: false, writes: new Set() });
+  runtimes.set(store, { ...runtime, retired: false, writes: new Set() });
 }
 
 export const staleWindow = () => fail(notFound('Catalog session is no longer available'));
@@ -25,7 +29,12 @@ export function folderAdmission(store: Store) {
   const runtime = runtimes.get(store);
   if (!runtime) return;
   if (runtime.retired || !runtime.active()) return staleWindow();
-  if (runtime.held) return fail({ kind: 'failed', message: 'The Punchlist folder is being changed.' });
+  if (runtime.replacing) return fail({ kind: 'failed', message: 'The Punchlist folder is being changed.' });
+}
+
+/** A route projected while the old window is held can be opened once folder admission resumes. */
+export function folderReplacementPending(store: Store) {
+  return runtimes.get(store)?.replacing;
 }
 
 /** #1739: A journal write and its target transaction belong to the same folder. */
@@ -64,7 +73,8 @@ async function checkpointBeforeReplacement(runtime: Runtime) {
 export async function replaceWindowFolder(store: Store | undefined, use: () => Promise<Result<void>>) {
   const runtime = store && runtimes.get(store);
   if (!runtime) return settled(use);
-  runtime.held = true;
+  let release!: () => void;
+  runtime.replacing = new Promise((resolve) => { release = resolve; });
   try {
     runtime.freeze(true);
     const refused = await checkpointBeforeReplacement(runtime);
@@ -72,9 +82,8 @@ export async function replaceWindowFolder(store: Store | undefined, use: () => P
     return await settled(use);
   } finally {
     runtime.retired = !runtime.active();
-    if (!runtime.retired) {
-      runtime.held = false;
-      runtime.freeze(false);
-    }
+    runtime.replacing = undefined;
+    release();
+    if (!runtime.retired) runtime.freeze(false);
   }
 }

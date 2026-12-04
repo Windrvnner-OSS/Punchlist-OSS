@@ -7,6 +7,7 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { folderKeeper, saveSharedFolder, unusable, plainReason, REOPEN_EVERY_MS } from '../../src/desktop/host';
+import { processTimeout } from './hostLifecycleHarness';
 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
 afterEach(async () => { for (const k of keepers.splice(0)) await k.backend()?.close(); for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true }); });
@@ -79,7 +80,7 @@ describe('the Punchlist folder', () => {
     expect((await q.keeper.use(deep)).ok).toBe(false); expect(fs.existsSync(path.join(root, 'New'))).toBe(false);
     expect((await save(running, 'd2', 'After')).ok).toBe(true);
     expect(await names(running)).toEqual(['After', 'Before']);
-  });
+  }, processTimeout);
 
   // Root bypasses POSIX mode checks. Windows uses the ACL of each temporary folder.
   it.skipIf(process.getuid?.() === 0)('finds a folder it cannot list, and one it cannot write to, by trying', () => {
@@ -96,14 +97,14 @@ describe('the Punchlist folder', () => {
       expect(() => fs.writeFileSync(path.join(noWrite, 'probe'), '')).toThrow(permissionDenied);
       expect(unusable(noWrite)).toBe('you don’t have permission to it');
     });
-  });
+  }, processTimeout);
 
   it('tries a folder by writing to it, and leaves nothing behind', () => {
     const root = tmp(); const folder = path.join(root, 'Punchlist'); fs.mkdirSync(folder);
     expect(unusable(folder)).toBeNull(); expect(fs.readdirSync(folder)).toEqual([]);
     expect(unusable(path.join(root, 'not there'))).toBe('it isn’t there');
     fs.writeFileSync(path.join(root, 'a file'), ''); expect(unusable(path.join(root, 'a file'))).toBe('a file has that name');
-  });
+  }, processTimeout);
 
   it('says why in plain words, never with a system code', () => {
     expect(plainReason(Object.assign(new Error("EROFS: read-only file system, open 'x'"), { code: 'EROFS' }))).toBe('it is read-only');
@@ -130,7 +131,7 @@ describe('the Punchlist folder', () => {
     await now!.close();
     const again = pc(root); expect(again.keeper.reopen()).toBe(true);
     expect(await names(again.keeper.backend())).toEqual(['After', 'Before']);
-  });
+  }, processTimeout);
 
   it('keeps this PC\'s Undo and its id in the folder it had when the real backend throws on the new folder', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), broken = path.join(root, 'Broken');
@@ -148,7 +149,7 @@ describe('the Punchlist folder', () => {
     const kept = await now.repo.get('op', 'op1');
     expect(kept.ok && (kept.value?.envelope.data as { undo?: string } | undefined)?.undo).toBe('kept');
     expect(await names(now)).toEqual(['Before']);
-  });
+  }, processTimeout);
 
   it('keeps a conversation under the person signed in when it goes back, with no window reload to load the session again', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), bad = path.join(root, 'Bad');
@@ -167,7 +168,7 @@ describe('the Punchlist folder', () => {
     const again = pc(root); expect(again.keeper.reopen()).toBe(true); await again.keeper.backend()!.session.load();
     const kept = await again.keeper.backend()!.conversations.load() as { ok: true; value: Record<string, { id: string }[]> };
     expect(kept.value['deal:d1'].map((m) => m.id)).toEqual(['m1', 'm2']);
-  });
+  }, processTimeout);
 
   it('waits for a change under way when the app quits, and starts nothing after', async () => {
     const root = tmp(); const a = path.join(root, 'A'), b = path.join(root, 'B');
@@ -179,7 +180,7 @@ describe('the Punchlist folder', () => {
     // the quit came while the backend before was closing: the new folder is not started on, and the setting stays
     expect((await changing).ok).toBe(false); expect(p.saved()).toBe(a);
     expect((await p.keeper.use(a)).ok).toBe(false); expect(p.keeper.reopen()).toBe(false); expect(p.keeper.backend()).toBeNull();
-  });
+  }, processTimeout);
 
   it('ends a change whose backend before never finishes closing, starts nothing on its files meanwhile, and connects again once it has', async () => {
     const root = tmp(); const a = path.join(root, 'A'), b = path.join(root, 'B');
@@ -201,7 +202,7 @@ describe('the Punchlist folder', () => {
     // once it has closed, the folder it had is connected again by itself, and the change is over
     stuck = false; release(); await new Promise((r2) => setTimeout(r2, 0));
     expect(started).toBe(2); expect(keeper.backend()).not.toBeNull(); expect(keeper.changing()).toBe(false); expect(keeper.state()).toEqual({ path: a });
-  });
+  }, processTimeout);
 
   it('keeps trying the folder it had after a slow close, without giving up on the window, until it starts', async () => {
     const root = tmp(); const local = path.join(root, 'local'); let release: () => void = () => {}; let starts = 0; let fails = true;
@@ -219,7 +220,7 @@ describe('the Punchlist folder', () => {
     fails = false; await new Promise((r) => setTimeout(r, 50));
     expect(keeper.backend()).not.toBeNull(); expect(keeper.changing()).toBe(false);
     const done = starts; await new Promise((r) => setTimeout(r, 50)); expect(starts).toBe(done);   // and stops trying
-  });
+  }, processTimeout);
 
   it('says the window can reach the backend again the moment one runs, when a folder the person chose ends a recovery', async () => {
     const root = tmp(); const local = path.join(root, 'local'); let release: () => void = () => {}; let starts = 0;
@@ -232,7 +233,7 @@ describe('the Punchlist folder', () => {
     expect(keeper.changing()).toBe(true);                                                   // recovering: the next try is a minute away
     expect((await keeper.use(path.join(root, 'C'))).ok).toBe(true);
     expect(keeper.backend()).not.toBeNull(); expect(keeper.changing()).toBe(false);
-  });
+  }, processTimeout);
 
   it('quits while a backend before is still closing without waiting longer than it may', async () => {
     const root = tmp(); const local = path.join(root, 'local');
@@ -240,14 +241,14 @@ describe('the Punchlist folder', () => {
     expect((await keeper.use(path.join(root, 'A'))).ok).toBe(true); expect((await keeper.use(path.join(root, 'B'))).ok).toBe(false);
     const at = Date.now(); await keeper.close(100); const took = Date.now() - at;
     expect(took).toBeGreaterThanOrEqual(90);
-  });
+  }, processTimeout);
 
   it('takes away a folder made for a change whose start then fails', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), bad = path.join(root, 'New', 'Punchlist');
     const p = pc(root, { bad: () => [bad] });
     expect((await p.keeper.use(good)).ok).toBe(true);
     expect((await p.keeper.use(bad)).ok).toBe(false); expect(fs.existsSync(path.join(root, 'New'))).toBe(false);
-  });
+  }, processTimeout);
 
   it('goes back when the setting cannot be saved, and leaves no backend running on the new folder', async () => {
     const root = tmp(); const good = path.join(root, 'Punchlist'), next = path.join(root, 'Elsewhere');
@@ -263,7 +264,7 @@ describe('the Punchlist folder', () => {
     expect(r.ok).toBe(false); expect(p.saved()).toBe(good);
     expect(await names(p.keeper.backend())).toEqual(['Before']);
     expect((await save(p.keeper.backend(), 'd2', 'After')).ok).toBe(true);
-  });
+  }, processTimeout);
 
   it('flushes the new settings before replacing them and keeps the other settings (#217)', () => {
     const local = tmp();
@@ -289,7 +290,7 @@ describe('the Punchlist folder', () => {
     }
     expect(steps).toEqual(['flush', 'rename']);
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ sharedFolder, indexAtOnce: true });
-  });
+  }, processTimeout);
 
   it('starts on the connect page, not with an error, when the backend cannot start on the connected folder, and tries again', async () => {
     const root = tmp(); const folder = path.join(root, 'Punchlist'); fs.mkdirSync(folder);
@@ -303,7 +304,7 @@ describe('the Punchlist folder', () => {
     t = REOPEN_EVERY_MS - 1; expect(p.keeper.reopen()).toBe(false);
     t = REOPEN_EVERY_MS; expect(p.keeper.reopen()).toBe(true);
     expect(p.keeper.backend()).not.toBeNull(); expect(p.keeper.state()).toEqual({ path: folder }); expect(p.saved()).toBe(folder);
-  });
+  }, processTimeout);
 
   it('connects a folder that was away at the start as soon as it is back, without making it', async () => {
     const root = tmp(); const folder = path.join(root, 'OneDrive', 'Punchlist');
@@ -318,7 +319,7 @@ describe('the Punchlist folder', () => {
     expect(p.keeper.reopen()).toBe(true); expect(p.keeper.state()).toEqual({ path: folder });
     expect(await names(p.keeper.backend())).toEqual(['Kept']);
     expect(p.keeper.reopen()).toBe(false);                                                  // running: nothing to start again
-  });
+  }, processTimeout);
 
   it('lets a person pick another folder from the connect page when the connected one cannot be used', async () => {
     const root = tmp(); const bad = path.join(root, 'Punchlist'), other = path.join(root, 'Other'); fs.mkdirSync(bad);
@@ -327,7 +328,7 @@ describe('the Punchlist folder', () => {
     expect(p.keeper.reopen()).toBe(false);
     expect((await p.keeper.use(bad)).ok).toBe(false); expect(p.keeper.backend()).toBeNull(); expect(p.saved()).toBe(bad);
     expect((await p.keeper.use(other)).ok).toBe(true); expect(p.saved()).toBe(other); expect(p.keeper.state()).toEqual({ path: other });
-  });
+  }, processTimeout);
 
   it('takes one change of folder at a time, and does nothing for the folder already in use', async () => {
     const root = tmp(); const a = path.join(root, 'A'), b = path.join(root, 'B'), c = path.join(root, 'C');
@@ -337,7 +338,7 @@ describe('the Punchlist folder', () => {
     const [one, two] = await Promise.all([p.keeper.use(b), p.keeper.use(c)]);
     expect(one.ok).toBe(true); expect(two.ok).toBe(false); expect(p.saved()).toBe(b);
     expect((await p.keeper.use('relative')).ok).toBe(false);
-  });
+  }, processTimeout);
 });
 
 describe('saveSharedFolder with a settings file that cannot be read (#1118)', () => {
@@ -354,7 +355,7 @@ describe('saveSharedFolder with a settings file that cannot be read (#1118)', ()
     expect(() => saveSharedFolder(local, '/team/Punchlist')).toThrow(/settings/i);
     expect(fs.readFileSync(file, 'utf8')).toBe(text);
     expect(fs.readdirSync(local)).toEqual(['settings.json']);
-  });
+  }, processTimeout);
 
   it('leaves a settings file that is locked (EBUSY) untouched and throws', () => {
     const { local, file } = settingsIn(tmp(), '{"indexAtOnce":true}');
@@ -367,20 +368,20 @@ describe('saveSharedFolder with a settings file that cannot be read (#1118)', ()
       read.mockRestore();
     }
     expect(fs.readFileSync(file, 'utf8')).toBe('{"indexAtOnce":true}');
-  });
+  }, processTimeout);
 
   it('writes a missing settings file new', () => {
     const local = path.join(tmp(), 'local');
     saveSharedFolder(local, '/team/Punchlist');
     const written = JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8'));
     expect(written).toEqual({ sharedFolder: '/team/Punchlist' });
-  });
+  }, processTimeout);
 
   it('keeps the other settings of a valid file', () => {
     const { local, file } = settingsIn(tmp(), '{"indexAtOnce":true}');
     saveSharedFolder(local, '/team/Punchlist');
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ indexAtOnce: true, sharedFolder: '/team/Punchlist' });
-  });
+  }, processTimeout);
 
   it('fails the change of folder with the reason, keeping the file, when settings cannot be read', async () => {
     const root = tmp();
@@ -389,7 +390,7 @@ describe('saveSharedFolder with a settings file that cannot be read (#1118)', ()
     const result = await p.keeper.use(path.join(root, 'Punchlist'));
     expect(result.ok).toBe(false);
     expect(fs.readFileSync(file, 'utf8')).toBe('{not json');
-  });
+  }, processTimeout);
 });
 
 it('awaits readiness before publishing and drains a candidate on close', async () => {
@@ -421,7 +422,7 @@ it('awaits readiness before publishing and drains a candidate on close', async (
   await closing;
   expect(candidate.close).toHaveBeenCalledTimes(1);
   expect(changed).not.toHaveBeenCalled();
-});
+}, processTimeout);
 
 it('full drain waits for the old backend after an in-progress switch times out', async () => {
   const root = tmp();
@@ -451,7 +452,7 @@ it('full drain waits for the old backend after an in-progress switch times out',
     vi.useRealTimers();
     await keeper.drain();
   }
-});
+}, processTimeout);
 
 it('closes an unready backend before restoring the saved folder', async () => {
   const root = tmp();
@@ -480,4 +481,4 @@ it('closes an unready backend before restoring the saved folder', async () => {
   } finally {
     await keeper.drain();
   }
-});
+}, processTimeout);

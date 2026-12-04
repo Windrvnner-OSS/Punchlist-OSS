@@ -122,7 +122,7 @@ describe('a cited page', () => {
     const docs = made.store.services.docs;
     const page = rejecting(docs, 'page');
     await loadPage(made.store, dealId, ref);
-    expect(made.store.get().pages[key]).toBe('failed');
+    expect(made.store.get().pages[key]).toMatchObject({ kind: 'failed' });
     page.restore();
     const view = { kind: 'pdf' as const, url: null, page: 12 };
     const again = vi.spyOn(docs, 'page').mockResolvedValue(ok(view));
@@ -503,7 +503,7 @@ describe('releasing a kept Q&A import', () => {
     const table = await readImportFile(made.store, file as never);
     if (!table.ok) throw new Error(table.error.message);
     const key = importKey.qa(dealId);
-    const choices = { mapping: table.value.mapping, path: null, mode: 'merge', answered: false, makeLog: false,
+    const choices = { mapping: table.value.mapping, path: null, answered: false, makeLog: false,
       touched: false };
     const submission = { key: 'qa-import:one', table: table.value, choices, rows: [] };
     keepImport(key, { table: table.value, choices, submission });
@@ -545,7 +545,7 @@ describe('releasing a kept Q&A import', () => {
     if (!loaded.ok) throw new Error(loaded.error.message);
     const { table, path } = loaded.value;
     const choices = {
-      mapping: table.mapping, path, mode: 'merge' as const, answered: false, makeLog: false, touched: false,
+      mapping: table.mapping, path, answered: false, makeLog: false, touched: false,
     };
     const release = made.store.releaseImportResult.bind(made.store);
     vi.spyOn(made.store, 'releaseImportResult').mockImplementation((...args) => {

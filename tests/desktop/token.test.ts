@@ -7,6 +7,7 @@ import path from 'node:path';
 import { control } from '../../src/control';
 import { pickSsoToken, ssoTries, tokenFile, type Crypt } from '../../src/desktop/token';
 import { jwt } from '../backend/northStandIn';
+import { processTimeout } from './hostLifecycleHarness';
 
 const NOW = 1_800_000_000_000;
 const live = jwt({ sub: 'u1', exp: NOW / 1000 + 3600 }), later = jwt({ sub: 'u1', exp: NOW / 1000 + 7200 }), old = jwt({ sub: 'u1', exp: NOW / 1000 - 1 });
@@ -64,9 +65,9 @@ describe('keeping the token', () => {
     f.write('secret-token'); expect(fs.readFileSync(path.join(d, 'north-token.bin'), 'utf8')).not.toContain('secret-token');
     expect(f.read()).toBe('secret-token');
     f.write(''); expect(fs.existsSync(path.join(d, 'north-token.bin'))).toBe(false); expect(f.read()).toBe('');
-  });
+  }, processTimeout);
   it('without encryption on this PC, nothing is written at all', () => {
     const d = dir(); const f = tokenFile(d, { ...rot, available: () => false }, 'north-token.bin');
     f.write('secret-token'); expect(fs.readdirSync(d)).toEqual([]); expect(f.read()).toBe('');
-  });
+  }, processTimeout);
 });

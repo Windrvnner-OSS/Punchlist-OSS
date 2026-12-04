@@ -21,6 +21,7 @@ import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
 import { ConflictView } from '../../src/ui/conflict';
+import { fail, resultValue } from '../../src/domain/result';
 import { largeDeal, make } from '../app/dealKit';
 
 /** What each wrapped app function does in place of the real one; unset, the real one runs. */
@@ -53,9 +54,9 @@ vi.mock('../../src/app/qaImport', async (original) =>
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
-// Four tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
+// Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
 // ignored here, not asserted: 'Close settled' (closeSettledQuestions), 'Resolve two versions' (keepResponseVersion)
-// and 'Keep a version of a clash' (store.dispatch) all end in Store.dispatch, which turns a throw into a failed result
+// end in Store.dispatch, which turns a throw into a failed result
 // (store.ts:381 and :396), and 'Start-up failure' (retryBoot) ends in Store.boot, which catches its own failures
 // (store.ts:1530). Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
@@ -441,13 +442,6 @@ describe('The save hook', () => {
 /** A repository whose write rejects, counting the calls: a command whose write throws instead of failing. */
 const rejectingWrite = (store: any) => rejectingPort(store.services.repo, 'transaction');
 
-/** A store whose dispatch itself rejects, which its own catch makes impossible today: only the busy mark is checked. */
-function rejectingDispatch(store: any) {
-  const calls = { count: 0 };
-  store.dispatch = reject(calls, 'dispatch');
-  return calls;
-}
-
 describe('Add question', () => {
   it('lets the next click add a question when the command rejects', async () => {
     const { store, dealId } = await bigDeal();
@@ -460,20 +454,39 @@ describe('Add question', () => {
 });
 
 describe('Keep a version of a clash', () => {
-  it('enables Keep again when the command rejects, and Keep works on the next click', async () => {
+  it('enables Keep again after a refused write when both versions are unchanged', async () => {
     const { store, dealId } = await bigDeal();
-    const question = Object.values(store.get().questions)[0] as any;
-    const version = (id: string, from: string) => ({ id, by: 'A', from, at: '2026-11-09T16:00:00.000Z',
-      data: question, raw: question });
-    const conflict = { kind: 'question' as const, id: question.id, dealId,
-      versions: [version('v1', 'PC A'), version('v2', 'PC B')] };
-    const calls = rejectingDispatch(store);
+    const repo = store.services.repo;
+    const [question] = Object.values(store.get().questions);
+    const peer = { ...question, text: 'A different question version' };
+    resultValue(await repo.transaction({
+      writes: [{ kind: 'question', id: question.id, data: peer, expectedRev: question.rev, beside: true }],
+    }));
+    await store.retryDeal(dealId);
+    const conflict = store.get().conflicts[question.id];
+    const kept = conflict.versions.find((version) => version.data && 'text' in version.data &&
+      version.data.text === peer.text)!;
     const host = await mount(store, <ConflictView conflict={conflict} />);
-    await click(host.querySelector<HTMLElement>('[data-version="v1"]')!);
-    await click(button(host, '.cfl-keep'));
-    expect(calls.count).toBe(1);
-    expect(button(host, '.cfl-keep').disabled).toBe(false);
-    await click(button(host, '.cfl-keep'));
-    expect(calls.count).toBe(2);
+    await click(host.querySelector<HTMLElement>(`[data-version="${kept.id}"]`)!);
+    const keep = () => button(host, '.cfl-keep');
+    await vi.waitFor(() => expect(keep().disabled).toBe(false));
+    const transact = repo.transaction.bind(repo);
+    const refused = vi.spyOn(repo, 'transaction').mockImplementation(async (tx) => {
+      if (tx.writes.some(({ resolves }) => resolves?.length)) {
+        return fail({ kind: 'unreachable', message: 'Share unavailable' });
+      }
+      return transact(tx);
+    });
+    try {
+      await click(keep());
+      expect(store.get().conflicts[question.id]).toBeDefined();
+      expect(store.get().ui.toasts.at(-1)?.glyph).toBe('warn');
+      await vi.waitFor(() => expect(keep().disabled).toBe(false));
+    } finally {
+      refused.mockRestore();
+    }
+    await click(keep());
+    await vi.waitFor(() => expect(store.get().conflicts[question.id]).toBeUndefined());
+    expect(store.get().questions[question.id].text).toBe(peer.text);
   });
 });

@@ -20,7 +20,6 @@ import type { checklistRequests } from './listRead';
 import { ok, fail, type Result } from '../domain/result';
 import { Undo } from './commands/undo';
 import type { Plan } from './command';
-import { EditDeal } from './commands/deals';
 import type { ListTarget } from './checklistReview';
 import type { State } from './state';
 
@@ -95,21 +94,6 @@ function heldNow(store: Store, deal: { id: string; product?: string; sector?: st
 export function editChecklistImpact(plan: Plan): { off: number; on: number } {
   const inverse = plan.inverse?.input as { itemsOff?: string[]; itemsOn?: string[] } | undefined;
   return { off: inverse?.itemsOn?.length ?? 0, on: inverse?.itemsOff?.length ?? 0 };
-}
-
-/**
- * What picking another list for a deal's structure, sector or technology would do: how many of its checklist items would
- * go off and how many would come on, worked out by the change itself, so the ask says what the notice will
- * (a swap that turns items off asks first). Null when the change would be refused or does nothing; it then says so
- * itself.
- */
-export function previewSwap(store: Store, dealId: string, field: 'product' | 'sector' | 'technology', to: string): { off: number; on: number } | null {
-  const s = store.get();
-  const input = EditDeal.input.safeParse({ dealId, [field]: to, swap: true }); if (!input.success) return null;
-  const context = store.planContext('preview');
-  const planned = EditDeal.plan(s, input.data, context);
-  if (!planned.ok || !planned.value.inverse) return null;
-  return editChecklistImpact(planned.value);
 }
 
 /**

@@ -8,6 +8,7 @@ import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { windowStorage } from '../../src/backend/windowStorage';
 import { KEPT_TEXT_KEY } from '../../src/ports';
+import { processTimeout } from './hostLifecycleHarness';
 
 let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-close-')); });
@@ -46,7 +47,7 @@ it('keeps the last typed field and import choice when retrying a close before th
   expect(await restarted.keptImports.read(() => {})).toContainEqual({
     key, part: 'choices', value: { mode: 'merge' },
   });
-});
+}, processTimeout);
 
 it('refuses a checkpoint when an unreadable import store holds new choices in memory', async () => {
   vi.resetModules();

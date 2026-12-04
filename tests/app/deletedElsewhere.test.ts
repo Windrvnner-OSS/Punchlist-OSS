@@ -73,7 +73,7 @@ async function world(o: { questions?: number; findings?: number } = {}) {
   const dealId = A.store.get().ops[r.value.opId].targets[0] ?? Object.values(A.store.get().deals)[0].id;
   await A.store.loadDeal(dealId, { gaps: false });
   await run(A, AddDealItems, { dealId, items: ITEMS.map((text) => ({ text, from: [{ layer: 'broad', value: '' }] })) });
-  if (o.questions) await run(A, ImportQuestions, { dealId, mode: 'append', rows: rows(o.questions) });
+  if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
   for (let i = 0; i < (o.findings ?? 0); i++) await run(A, CreateFinding, { dealId, title: `${TOPICS[i % TOPICS.length]} ${i + 1}`, workstream: 'Legal', body: [`The ${TOPICS[i % TOPICS.length]} needs a closer look. [1]`], sources: [EPC], origin: 'chat' });
   await syncAll(A, B); await A.store.loadDeal(dealId, { gaps: false }); await B.store.loadDeal(dealId, { gaps: false });
   return { A, B, dealId };
@@ -211,11 +211,12 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const { A, B, dealId } = await world({ questions: 2000, findings: 120 });
     const qs = dealQuestions(B.store.get(), dealId);
     // the person on A opens the first pop-up: what A has taken in now is what they had in front of them
-    A.store.ui({ deleteDeal: { dealId, typed: '', error: '', seen: (await A.repo.seen() as any).value } });
+    const snapshot = await A.repo.seen();
+    if (!snapshot.ok) throw new Error(snapshot.error.message);
     await run(B, SetResponse, { dealId, questionId: qs[10].id, response: 'Arrived by the background look' });
     carry(A.shared, B.shared); await A.repo.sync(); await settle();               // A's look at the folder takes it in, and its window shows it
     expect(A.store.get().questions[qs[10].id].response).toBe('Arrived by the background look');
-    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: A.store.get().ui.deleteDeal!.seen });
+    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: snapshot.value });
     await syncAll(A, B); await until(() => !!copyOf(B), 'B has the copy');
     const copy = copyOf(B)!; await B.store.loadDeal(copy.id, { gaps: false });
     const cq = dealQuestions(B.store.get(), copy.id); expect(cq).toHaveLength(2000);

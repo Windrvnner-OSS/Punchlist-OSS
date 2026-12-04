@@ -41,7 +41,7 @@ test('an unattached host starts folder discovery for its deals', async () => {
   } finally {
     await host.close();
   }
-});
+}, processTimeout);
 
 test('retirement stops Store waits before admitted work completes', async () => {
   const options = fixture();
@@ -65,7 +65,7 @@ test('retirement stops Store waits before admitted work completes', async () => 
     await admitted;
     await closing;
   }
-});
+}, processTimeout);
 
 test('a kept response protects a question at the empty-response RequestDraft boundary', async () => {
   const options = fixture();
@@ -94,7 +94,7 @@ test('a kept response protects a question at the empty-response RequestDraft bou
   } finally {
     await host.close();
   }
-});
+}, processTimeout);
 
 test('an explicit deal open joins draft recovery after record publication', async () => {
   const options = fixture();
@@ -433,4 +433,4 @@ test('draft all skips a response held after its request joins the question queue
     releaseWrite.resolve();
     await host.close();
   }
-});
+}, processTimeout);

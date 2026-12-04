@@ -53,11 +53,30 @@ function desktopStartup(node, chain, owner) {
   return initialInstall(call) && call.arguments.at(-1) === node;
 }
 
+const commands = 'src/app/commands/all.ts#COMMANDS -> ';
+const csv = 'src/adapters/spreadsheet.ts#csvCodec -> ';
+
+function storeInitializer(node) {
+  if (!ts.isNewExpression(node) || node.expression.getText() !== 'Store') return;
+  const declaration = node.parent;
+  if (!ts.isVariableDeclaration(declaration) || declaration.name.getText() !== 'store') return;
+  return declaration.parent.parent.parent;
+}
+
+function storeCommands(node, chain, store) {
+  return chain.startsWith(commands) && store.arguments?.[1] === node && node.getText() === 'COMMANDS';
+}
+
 function desktopStore(node, chain) {
-  if (chain === 'src/app/store.ts#Store.constructor' && ts.isNewExpression(node)) {
-    const declaration = node.parent;
-    return ts.isVariableDeclaration(declaration) && declaration.name.getText() === 'store'
-      && declaration.parent.parent.parent.parent.name?.text === 'startApp';
+  const store = ts.isNewExpression(node) ? node : ancestor(node, ts.isNewExpression);
+  if (store && storeInitializer(store)?.parent?.name?.text === 'startApp') {
+    if (chain === 'src/app/store.ts#Store.constructor' && node === store) return true;
+    if (storeCommands(node, chain, store)) return true;
+    const initializer = node.parent;
+    if (chain.startsWith(csv) && initializer.getText() === 'services.sheets ?? csvCodec'
+      && initializer.parent.name?.getText() === 'sheets' && initializer.parent.parent === store.arguments?.[0]) {
+      return true;
+    }
   }
   const assignment = node.parent;
   if (!chain.startsWith('src/shell/desktop.tsx#store -> ')) return false;
@@ -123,8 +142,6 @@ function browserTestGlobal(node) {
   }
   if (ts.isAsExpression(node)) {
     node = node.parent.parent;
-    // This exact cast stays in the original baseline at column 18.
-    if (ts.isPropertyAccessExpression(node) && node.name.text === '__sheets') return false;
   }
   if (!ts.isPropertyAccessExpression(node) || node.expression.getText() !== '(window as any)') return false;
   const context = node.parent;
@@ -185,6 +202,99 @@ function browserFixture(node, chain) {
     && handler.parent.parent.left.getText() === '(window as any).__peer';
 }
 
+const demoStore = 'src/shell/main.tsx#store -> ';
+const demoMount = 'run(store, new IndexedKeptImports())';
+const repoOpen = 'BrowserRepository.open(() => person, () => testWindow.__oneDrive !== false)';
+const demoServiceSites = new Map([
+  ['src/shell/main.tsx#repo -> ', new Set(['repo', 'mockAi(mockOpts, repo)'])],
+  ['src/adapters/mocks.ts#mockAi -> ', new Set(['mockAi(mockOpts, repo)'])],
+  ['src/adapters/mocks.ts#browserFiles -> ', new Set(['fs: browserFiles'])],
+  ['src/shell/main.tsx#sheets -> ', new Set(['sheets'])],
+]);
+
+function browserComposition(node, chain) {
+  const parent = node.parent;
+  if (chain.startsWith(demoStore)) {
+    return (topLevelAssignment(parent) && parent.getText() === '(window as any).store = store')
+      || (ts.isCallExpression(parent) && parent.arguments[0] === node
+        && parent.getText() === demoMount && directCallOwner(parent.expression) === '');
+  }
+  const store = ts.isNewExpression(node) ? node : ancestor(node, ts.isNewExpression);
+  if (!store || !ts.isSourceFile(storeInitializer(store) ?? store)) return false;
+  if (chain === 'src/app/store.ts#Store.constructor' && node === store) return true;
+  if (storeCommands(node, chain, store)) return true;
+  const property = ancestor(node, (entry) => entry.parent === store.arguments?.[0]);
+  return [...demoServiceSites].some(([prefix, sites]) =>
+    chain.startsWith(prefix) && (sites.has(parent.getText()) || sites.has(property?.getText())));
+}
+
+function mockSpreadsheet(node, chain) {
+  const handler = enclosingHandler(node);
+  const sheets = ancestor(node, ts.isVariableDeclaration);
+  const expression = node.parent.getText();
+  if (chain.startsWith(csv)) {
+    return ts.isSpreadAssignment(node.parent) && expression === '...csvCodec'
+      && sheets?.name.getText() === 'sheets' && ts.isSourceFile(sheets.parent.parent.parent);
+  }
+  if (!handler || !ts.isMethodDeclaration(handler) || handler.name.getText() !== 'read'
+    || ancestor(handler, ts.isVariableDeclaration)?.name.getText() !== 'sheets') return false;
+  if (chain === 'src/ports/index.ts#SpreadsheetCodec.read') {
+    return expression === 'csvCodec.read(bytes, name, opts)' && soleCall(handler, node.parent);
+  }
+  if (chain.startsWith('src/domain/sheets.ts#tableFrom -> ')) {
+    return expression === 'tableFrom(given, opts)' && soleCall(handler, node.parent);
+  }
+  const returned = ancestor(node, ts.isReturnStatement);
+  const value = returned?.expression;
+  return chain.startsWith('src/shell/main.tsx#t -> src/domain/sheets.ts#tableFrom -> ')
+    && value && ts.isConditionalExpression(value) && value.condition.getText() === 't'
+    && (value.condition === node || (node.parent.getText() === 'value: t' && node.parent.parent === value.whenTrue));
+}
+
+const peerReads = new Map([
+  ...[...peerCalls].filter(([, method]) => ['edit', 'change', 'remove'].includes(method))
+    .map(([call, method]) => [`read(${call})`, new Set([method])]),
+  ['read(undefined)', new Set(['deleteDeal', 'sync'])],
+  ['read(id)', new Set(['add'])],
+]);
+
+function peerProjection(node, chain) {
+  const handler = enclosingHandler(node);
+  if (!handler) return false;
+  const call = node.parent;
+  if (chain.startsWith('src/adapters/browserRepository.ts#BrowserRepository.sync -> ')) {
+    return ts.isArrowFunction(handler) && ts.isVariableDeclaration(handler.parent)
+      && handler.parent.name.getText() === 'read' && ts.isSourceFile(handler.parent.parent.parent.parent)
+      && call.getText() === 'repo.sync()' && soleCall(handler, call);
+  }
+  if (!ts.isMethodDeclaration(handler) || !ts.isObjectLiteralExpression(handler.parent)) return false;
+  const assignment = handler.parent.parent;
+  if (!topLevelAssignment(assignment) || assignment.left.getText() !== '(window as any).__peer') {
+    return false;
+  }
+  if (chain.startsWith('src/shell/main.tsx#read -> src/adapters/browserRepository.ts#BrowserRepository.sync -> ')) {
+    return peerReads.get(call.getText())?.has(handler.name.getText()) && soleCall(handler, call);
+  }
+  if (handler.name.getText() !== 'add') return false;
+  if (chain === 'src/ports/index.ts#Ids.next') {
+    return call.getText() === "ulidIds.next(kind === 'question' ? 'q' : 'f')" && soleCall(handler, call);
+  }
+  const creates = ts.isCallExpression(call) && peerCalls.get(call.getText()) === 'add';
+  return chain.startsWith('src/shell/main.tsx#id -> src/ports/index.ts#Ids.next')
+    && (['id', 'read(id)'].includes(call.getText()) || creates);
+}
+
+function browserRepository(node, chain, owner) {
+  const call = node.parent;
+  const open = 'src/adapters/browserRepository.ts#BrowserRepository.open -> ';
+  if (chain.startsWith(open)) return owner === '' && call.getText() === repoOpen;
+  if (!chain.startsWith('src/shell/main.tsx#repo -> ' + open)) return false;
+  const handler = enclosingHandler(node);
+  return call.getText() === 'mockFirstPass(repo, dealId, deal.name, mockOpts)' && handler
+    && topLevelAssignment(handler.parent) && handler.parent.left.getText() === 'mockOpts.onIndexed'
+    && soleCall(handler, call);
+}
+
 function runtimeBinding(node, chain) {
   if (!chain.startsWith('src/app/windowRuntime.ts#prepareWindowRuntime -> ')) return false;
   const call = node.parent;
@@ -192,18 +302,6 @@ function runtimeBinding(node, chain) {
   if (call.parent.name.getText() !== 'own') return false;
   const expected = 'prepareWindowRuntime(store, { imports, desktop, retained, openingHash, })';
   return call.getText().replace(/\s+/g, ' ') === expected;
-}
-
-function deferredDealRoute(node, chain) {
-  const statement = ancestor(node, ts.isStatement);
-  if (!statement) return false;
-  const exact = statement.getText();
-  if (chain.startsWith('src/shell/dealRoute.ts#stop -> ')) {
-    return exact === 'ownWindowCleanup(store, stop);' || exact === 'return stop;';
-  }
-  return ts.isIfStatement(statement.parent)
-    && statement.parent.getText() === 'if (dealId) queueMicrotask(() => void store.track(openDeal(store, dealId)));'
-    && (chain === 'src/app/store.ts#Store.track' || chain.startsWith('src/app/unattended.ts#openDeal -> '));
 }
 
 const shellCleanups = new Set([
@@ -239,11 +337,11 @@ function commonShell(node, chain, owner) {
 export function trustedShellReference(file, node, chain) {
   const owner = directCallOwner(node);
   if (file === 'src/shell/common.tsx') return commonShell(node, chain, owner);
-  if (file === 'src/shell/dealRoute.ts') return deferredDealRoute(node, chain);
   if (file === 'src/shell/main.tsx') {
-    const mount = owner === '' && node.parent.getText() === 'run(store, new IndexedKeptImports())'
+    const mount = owner === '' && node.parent.getText() === demoMount
       && chain.startsWith('src/shell/common.tsx#run -> ');
-    return mount || browserFixture(node, chain);
+    return mount || browserFixture(node, chain) || browserComposition(node, chain)
+      || mockSpreadsheet(node, chain) || browserRepository(node, chain, owner) || peerProjection(node, chain);
   }
   if (file === 'src/shell/desktop.tsx') return desktopStartup(node, chain, owner) || desktopStore(node, chain);
   return false;

@@ -92,7 +92,18 @@ export function canUseSignInKey({ key, busy }: Pick<SignInForm, 'key' | 'busy'>)
   return !busy && !!key.trim();
 }
 
-export type SignInActions = Pick<AiSignIn, 'status' | 'paste' | 'methods'> & { startSso: AiSignIn['signIn'] };
+export interface SignInActions {
+  status: AiSignIn['status'];
+  paste: AiSignIn['paste'];
+  methods?: AiSignIn['methods'];
+  startSso: AiSignIn['signIn'];
+}
+
+export interface SharedFolderActions {
+  get: SharedPlace['get'];
+  pick: SharedPlace['pick'];
+  use: SharedPlace['use'];
+}
 
 /** Sign-in at first setup and in Settings. The read-only watcher in Store also looks for later sign-outs. */
 export class SignInConnection {
@@ -232,7 +243,7 @@ export class SharedFolderConnection {
   private looking = false;
   private active = false;
 
-  constructor(private place: SharedPlace, private firstSetup = false) {}
+  constructor(private place: SharedFolderActions, private firstSetup = false) {}
 
   get = () => this.form.get();
   subscribe = (listener: () => void) => this.form.subscribe(listener);
@@ -294,12 +305,18 @@ export interface InstallServices {
 
 /** The Sign In controller owns the first read and its existing poll, including while status is unknown. */
 export function startupConnection(
-  { signin, place }: { signin?: SignInActions; place?: SharedPlace },
+  { signin, place }: { signin?: SignInActions; place?: SharedFolderActions },
   hasRepository: boolean,
   advance: (startup: ConnectedStartup) => void,
 ): StartupConnection {
   const connected = (): ConnectedStartup =>
     place && !hasRepository ? { stage: 'connect', form: new SharedFolderConnection(place, true) } : { stage: 'ready' };
   if (!signin) return connected();
-  return { stage: 'signin', form: new SignInConnection(signin, () => advance(connected()), true) };
+  let handedOff = false;
+  const advanceOnce = () => {
+    if (handedOff) return;
+    handedOff = true;
+    advance(connected());
+  };
+  return { stage: 'signin', form: new SignInConnection(signin, advanceOnce, true) };
 }

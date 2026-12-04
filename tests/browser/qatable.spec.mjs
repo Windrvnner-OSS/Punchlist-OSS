@@ -20,7 +20,13 @@ async function newDeal(page, name) {
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length === 3, id, { timeout: 30000 });
   return id;
 }
-const importRows = (page, id, rows) => page.evaluate(([d, rows]) => store.dispatch(store.commandNamed('ImportQuestions'), { dealId: d, mode: 'append', rows: rows.map(([text, response, respondedBy, responded, priority]) => ({ n: null, text, askedBy: 'Lamna Capital', received: '2026-10-28', workstream: 'Legal', priority, response, respondedBy, responded, status: response ? 'answered' : '' })) }, { quiet: true }), [id, rows]);
+const importRows = (page, id, seeds) => page.evaluate(([dealId, source]) => {
+  const rows = source.map(([text, response, respondedBy, responded, priority]) => ({
+    n: null, text, askedBy: 'Lamna Capital', received: '2026-10-28', workstream: 'Legal',
+    priority, response, respondedBy, responded, status: response ? 'answered' : '',
+  }));
+  return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
+}, [id, seeds]);
 const toastsGone = (page) => page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 });
 // every status is listed, so the rows are the same whatever was open before
 const all = async (page, n = ROWS.length) => { await page.waitForSelector('.md .list'); await page.evaluate(() => store.ui({ qaFilter: { status: 'all', workstream: '', text: '' } })); await page.waitForFunction((n) => document.querySelectorAll('.md .li').length === n, n); await page.waitForTimeout(150); };

@@ -46,7 +46,7 @@ it('refuses an issued receipt and a visible notice while held and after the same
     .toMatchObject({ ok: true });
   store['set']({ ...store.get(), ops: { ...store.get().ops, [opId]: operation } });
   const run = vi.fn(async () => ok({ kind: 'action' as const, data: null }));
-  const notice = store['noticeIntents'].create('Reload', run);
+  const notice = store['noticeIntents'].create('Reload', 'local', run);
   store.toast('Saved choice awaits reload', 'warn', notice, 'stays');
 
   let generation = 0;
@@ -366,7 +366,7 @@ it('retries an internal preference write through the owning window notice', asyn
   store.setPrefs({ qaOpen: { deal: 'question' } });
   const action = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry')?.action;
   expect(action?.intentId).toBeTruthy();
-  expect(action?.run).toBeUndefined();
+  expect(action).not.toHaveProperty('run');
   const catalog = windowCatalog(store);
   expect(await catalog.dispatch({ name: 'RunNotice', input: { intentId: action?.intentId } }))
     .toMatchObject({ ok: true });
@@ -378,25 +378,40 @@ it('keeps the route observer on cached pagehide and unsubscribes on real pagehid
   vi.resetModules();
   const { prepareWindowRuntime } = await import('../../src/app/windowRuntime');
   const { windowCatalog } = await import('../../src/app/windowCatalog');
-  const { followDealRoute } = await import('../../src/shell/dealRoute');
   const { store } = make();
   prepareWindowRuntime(store, { imports: new MemoryKeptImports() });
   const catalog = windowCatalog(store);
   await catalog.dispatch({ name: 'InitializeWindow', input: {} });
   const subscribe = store.subscribe.bind(store);
-  const stop = vi.fn();
-  vi.spyOn(store, 'subscribe').mockImplementationOnce((listener) => {
+  const stops: ReturnType<typeof vi.fn>[] = [];
+  vi.spyOn(store, 'subscribe').mockImplementation((listener) => {
     const unsubscribe = subscribe(listener);
-    return () => {
-      stop();
-      unsubscribe();
-    };
+    const stop = vi.fn(unsubscribe);
+    stops.push(stop);
+    return stop;
   });
-  followDealRoute(store);
+  await catalog.dispatch({ name: 'StartWindowUnattended', input: {} });
+  const stop = stops.at(-1)!;
   await catalog.dispatch({ name: 'PageHideWindow', input: { persisted: true } });
   expect(stop).not.toHaveBeenCalled();
   await catalog.dispatch({ name: 'PageHideWindow', input: { persisted: false } });
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it('rejects extra envelope data before a local exit can checkpoint or retire the window', async () => {
+  const { bindWindowLifecycle, dispatchWindowClose } = await import('../../src/app/windowLifecycle');
+  const { store } = make();
+  const noop = async () => {};
+  const checkpoint = vi.fn(() => true);
+  const pagehide = vi.fn();
+  bindWindowLifecycle(store, { initialize: noop, beforeBoot: noop, hidden: vi.fn(), checkpoint, pagehide });
+  const catalog = windowCatalog(store);
+  const exit = { name: 'PageHideWindow', input: { persisted: false }, scope: 'install' } as const;
+  const close = { name: 'FlushWindowClose', input: {}, scope: 'install' } as const;
+  expect(await catalog.dispatch(exit)).toMatchObject({ ok: false });
+  expect(dispatchWindowClose(store, close)).toMatchObject({ ok: false });
+  expect(pagehide).not.toHaveBeenCalled();
+  expect(checkpoint).not.toHaveBeenCalled();
 });
 
 it.each(['session', 'ready'])('shares a %s probe that arrives first with another probe and Retry', async (stage) => {
