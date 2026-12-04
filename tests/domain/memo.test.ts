@@ -241,7 +241,7 @@ it('counts equivalent workstreams together across findings and open questions', 
   const questions = [question(1, { workstream: 'Legal' }), question(2, { workstream: 'LEGAL' }), question(3)];
   const memo = memoContent(input({ findings: [legal, blank], questions, ratings: { [legal.id]: 'High' } }));
   expect(memo.glance).toEqual([
-    { workstream: 'LEGAL', High: 1, Medium: 0, Low: 0, open: 2 },
+    { workstream: 'Legal', High: 1, Medium: 0, Low: 0, open: 2 },
     { workstream: 'No workstream', High: 0, Medium: 0, Low: 0, open: 1 },
   ]);
 });

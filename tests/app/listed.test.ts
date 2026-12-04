@@ -122,9 +122,9 @@ it('groups 2,100 findings and exports the IDs selected by an older spelling', ()
   s.ui.findingFilter = FF({ workstream: 'Légal' });
   const view = findingsView(s, D);
   const expected = rows.filter((_, index) => index % streams.length < streams.length - 6);
-  expect(view.filter.workstream).toBe('LEGAL');
-  expect(view.workstreams).toEqual(['LEGAL', 'Phase 2', 'Phase 10', 'Real Estate', 'Tax', 'No workstream']);
-  expect(view.rows.flatMap((row) => row.heading ?? [])).toEqual([{ name: 'LEGAL', count: expected.length }]);
+  expect(view.filter.workstream).toBe('Legal');
+  expect(view.workstreams).toEqual(['Legal', 'Phase 2', 'Phase 10', 'Real estate', 'Tax', 'No workstream']);
+  expect(view.rows.flatMap((row) => row.heading ?? [])).toEqual([{ name: 'Legal', count: expected.length }]);
   const exported = findingRowsFor(s, D, { status: 'all', workstream: 'Légal', reviewedOnly: false });
   expect(new Set(exported.map((row) => row.id))).toEqual(new Set(view.rows.map((row) => row.finding.id)));
   expect(new Set(exported.map((row) => row.id))).toEqual(new Set(expected.map((row) => row.id)));

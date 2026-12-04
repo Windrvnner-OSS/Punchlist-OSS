@@ -9,8 +9,7 @@
  * the documents; smaller risks stay a line or two each.
  */
 import type { Deal, Finding, Question, Source } from './model';
-import { byName, byWorkstream, workstreamLabel } from './order';
-import { nameCanon } from './names';
+import { byName, byWorkstream, workstreamGrouper } from './order';
 import { splitCited } from './cite';
 
 export type Rating = 'High' | 'Medium' | 'Low';
@@ -224,9 +223,7 @@ export function memoContent(i: MemoInput): Memo {
   const cited = (text: string, sources: Source[]) => splitCited(text, sources.length).map((p) => ({ text: p.text, refs: p.refs.map((r) => refOf(sources[r - 1])) }));
   const byId = new Map(open.map((f) => [f.id, f]));
   const openQs = i.questions.filter((q) => q.status === 'open');
-  const labels = [...open, ...openQs].map((record) => workstreamLabel(record.workstream));
-  const canon = nameCanon(labels);
-  const head = (name: string) => canon(workstreamLabel(name));
+  const head = workstreamGrouper([...open, ...openQs].map((record) => record.workstream));
   const workstreams = (g: Grouped) => (
     [...new Set(g.findings.map((id) => head(byId.get(id)!.workstream)))].sort(byWorkstream).join(', ')
   );

@@ -168,7 +168,7 @@ describe('export and import through the ports', () => {
     expect(store.get().questions[first.id].askedBy).toBe('Lender A ');
   });
 
-  it('a response from a responder spelled with other capitals and accents keeps the stored responder as its author', async () => {
+  it('a response from a responder spelled with other capitals keeps the stored responder as its author', async () => {
     const { store, dealId, first } = await oneQuestion();
     await store.dispatch(EditQuestionField, { dealId, questionId: first.id, field: 'respondedBy', value: 'Spónsor' });
     const rows = fileRows('Number,Question,Response,Responded by\n1,One,Agreed,SPONSOR\n');

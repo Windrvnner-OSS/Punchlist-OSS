@@ -1,4 +1,4 @@
-import { nameCanon, namesMatch } from '../domain/names';
+import { namesMatch } from '../domain/names';
 import { WORKSTREAMS } from '../domain/model';
 import { initialHostActivity, type HostActivity } from './hostActivity';
 import type { VersionConflict } from '../domain/result';
@@ -12,7 +12,7 @@ import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
 // the one A to Z order every list a person picks from uses
-import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamLabel } from '../domain/order';
+import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
@@ -409,8 +409,8 @@ export const findingWorkstreams = (findings: Pick<Finding, 'workstream'>[]) =>
  */
 export function groupedFindings(s: State, dealId: string) {
   const findings = dealFindings(s, dealId);
-  const canon = nameCanon(findings.map(workstreamHead));
-  const head = (finding: Finding) => canon(workstreamHead(finding));
+  const label = workstreamGrouper(findings.map(workstreamHead));
+  const head = (finding: Finding) => label(workstreamHead(finding));
   const rank = (finding: Finding) => Number(finding.updated && finding.status === 'open');
   const sorted = findings.map((finding) => ({ finding, group: head(finding) }))
     .sort((a, b) => byWorkstream(a.group, b.group) || rank(b.finding) - rank(a.finding))

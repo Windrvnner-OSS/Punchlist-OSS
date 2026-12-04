@@ -159,11 +159,11 @@ it('uses canonical firms and workstreams for counts and exports the filtered Q&A
   const filter = qaFilterFromPage(state, deal.id);
   const view = qaExportView(state, deal.id, filter);
   expect(filter.askedBy).toHaveLength(6);
-  expect(filter.workstream).toBe('LEGAL');
+  expect(filter.workstream).toBe('Legal');
   expect(view.firms).toEqual(['', 'Acme', 'Acme.', 'Lender  A', 'Lender A', 'MULLER']);
   const expected = rows.filter((_, index) => index % streams.length < 3);
   expect(view.firmCounts.get('MULLER')).toBe(expected.length);
-  expect(view.workstreams.filter((name) => /l[eé]gal/i.test(name))).toEqual(['LEGAL']);
+  expect(view.workstreams.filter((name) => /l[eé]gal/i.test(name))).toEqual(['Legal']);
   expect(questionRowsFor(state, deal.id, filter)).toEqual(qaPageView(state, deal.id, () => false).list);
   expect(new Set(questionRowsFor(state, deal.id, filter).map((row) => row.id)))
     .toEqual(new Set(expected.map((row) => row.id)));

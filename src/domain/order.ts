@@ -27,11 +27,24 @@ export const workstreamLabel = (name: string): string =>
 export const byWorkstream = (a: string, b: string): number =>
   Number(a === NO_WORKSTREAM) - Number(b === NO_WORKSTREAM) || byName(a, b);
 
-/** One label per matching group, for headings and filters (#262). */
+/**
+ * The label a workstream is listed under (#262): the firm's configured spelling when its group has one, so a stray
+ * spelling in a file never renames it, else the group's first spelling. Stored text is never changed. Built once over
+ * the names being listed.
+ */
+export function workstreamGrouper(names: Iterable<string>): (name: string) => string {
+  const canon = nameCanon(Array.from(names, workstreamLabel));
+  return (name) => {
+    const group = canon(workstreamLabel(name));
+    return WORKSTREAMS.find((configured) => namesMatch(configured, group)) ?? group;
+  };
+}
+
+/** One label per matching group, for headings and filters. */
 export function groupedWorkstreams(names: Iterable<string>) {
-  const labels = Array.from(names, workstreamLabel);
-  const canon = nameCanon(labels);
-  return [...new Set(labels.map(canon))].sort(byWorkstream);
+  const labels = [...names];
+  const label = workstreamGrouper(labels);
+  return [...new Set(labels.map(label))].sort(byWorkstream);
 }
 
 export const selectedWorkstream = (choices: string[], chosen: string): string =>
