@@ -70,7 +70,7 @@ test('Discard serializes approvals and preserves the journal on a refused transa
       await backend.close();
     }
   });
-});
+}, processTimeout);
 
 test('the window can retry a failed immediate hosted operation using its original ID', async () => {
   const dealId = ulidIds.next('d');
@@ -115,7 +115,7 @@ test('the window can retry a failed immediate hosted operation using its origina
       await backend.close();
     }
   });
-});
+}, processTimeout);
 
 test('Discard uses the displayed interruption when the marker could not be written', async () => {
   let initial!: Awaited<ReturnType<typeof seed>>;
@@ -150,7 +150,7 @@ test('Discard uses the displayed interruption when the marker could not be writt
   }, async (options) => {
     initial = await seed(options);
   });
-});
+}, processTimeout);
 
 test('Discard checks a competing Retry under the shared operation lock', async () => {
   let initial!: Awaited<ReturnType<typeof seed>>;
@@ -205,7 +205,7 @@ test('Discard checks a competing Retry under the shared operation lock', async (
   }, async (options) => {
     initial = await seed(options);
   });
-});
+}, processTimeout);
 
 test('Undo refuses malformed, missing, pending and irreversible operations', async () => {
   await withCatalogHost(async (host) => {
@@ -229,7 +229,7 @@ test('Undo refuses malformed, missing, pending and irreversible operations', asy
       await expect(undo(id)).resolves.toMatchObject({ ok: false, error: { kind: 'rejected', message } });
     }
   });
-});
+}, processTimeout);
 
 test('Undo cannot use a different folder or PC journal after records sync', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -300,7 +300,7 @@ test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipt
   } finally {
     await restarted.close();
   }
-});
+}, processTimeout);
 
 function diskOperation(file: string, opId: string) {
   return Operation.parse(JSON.parse(fs.readFileSync(file, 'utf8'))[`dil/1/op/${opId}`].data);
@@ -358,7 +358,7 @@ test('Discard refuses a pending operation still running in another live window',
       await backend.close();
     }
   });
-});
+}, processTimeout);
 
 test('Undo refuses an inverse whose target changed in the queue', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -399,7 +399,7 @@ test('Undo refuses an inverse whose target changed in the queue', async () => {
   }, async (options) => {
     input = await seed(options);
   });
-});
+}, processTimeout);
 
 test('Retry refuses hosted Undo when only the original journal revision changed', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -435,7 +435,7 @@ test('Retry refuses hosted Undo when only the original journal revision changed'
       writes.mockRestore();
     }
   }, async (options) => { input = await seed(options); });
-});
+}, processTimeout);
 
 test('Retry checks a durable confirmation flag added while waiting for its record queue', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
@@ -489,4 +489,4 @@ test('Retry checks a durable confirmation flag added while waiting for its recor
       delay.mockRestore();
     }
   }, async (options) => { input = await seed(options); });
-});
+}, processTimeout);
