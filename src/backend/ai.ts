@@ -88,8 +88,10 @@ import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type Repor
 import {
   ReportSweeps, knownFindings, raiseFinding, citeFinding, reportCandidates,
 } from './reportsKit';
-import { changeLines, notesLines } from './commentLines';
+import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
+import type { DeckComment } from './deckComments';
+import { DIRECT_DECK } from './officeText';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -170,6 +172,7 @@ export interface AiDocs {
   pageText?(dealId: string, docId: string, loc: string): Promise<string | null>;
   /** A Word file's tracked changes and comments, read from the file. */
   changes?(dealId: string, docId: string): Promise<Result<ChangeList>>;
+  deckComments?(dealId: string, docId: string): Promise<Result<DeckComment[]>>;
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
 /** What one kind of call cost in a run: how many calls, how many documents they were given, and the characters sent and received (the documents' own text is not counted: the model service reads those itself). */
@@ -1585,7 +1588,16 @@ export function nodeAi(o: AiOptions) {
           lines.push(`  ${idOf(s)} has ${rec.tracked} tracked changes. Its pages show them as markup, `
             + 'so its wording is proposed, not agreed.');
         }
-        if (rec.tracked || rec.comments) {
+        const commentCount = rec.comments ?? 0;
+        if (commentCount && DIRECT_DECK.test(rec.name)) {
+          const comments = await retried(async () => {
+            const result = await o.docs.deckComments?.(dealId, rec.docId);
+            if (result?.ok && result.value.length >= commentCount) return result.value;
+            const message = result?.ok === false ? result.error.message : 'Comments could not be read';
+            throw new Error(`${rec.name}: ${message}`);
+          });
+          lines.push(...deckCommentLines(idOf(s), comments, share));
+        } else if ((rec.tracked || rec.comments) && /\.(doc[xm]?|dotx?|odt|rtf)$/i.test(rec.name)) {
           const read = o.docs.changes && (() => o.docs.changes!(dealId, rec.docId));
           lines.push(...await changeLines(idOf(s), rec.comments ?? 0, share, read));
         }

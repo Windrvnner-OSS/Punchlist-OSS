@@ -19,8 +19,8 @@ import { memoContent } from '../../src/domain/memo';
 import { memoDocument } from '../../src/domain/memoDoc';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
-import { officeNotes } from '../../src/backend/officeText';
-import { deckWithNotes } from './fixtures/zipOf';
+import { deckComments, officeNotes } from '../../src/backend/officeText';
+import { deckWithComments, deckWithNotes } from './fixtures/zipOf';
 import { hasOffice, soffice } from './officePrerequisites';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -145,6 +145,33 @@ describe('answers', () => {
       return `slide ${slide}: Speakermarker${slide}`;
     }).join('\n');
     expectFencedEvidence(test.calls[0].prompt, 'Speakermarker300', expected);
+  });
+
+  it('sends comments from all 300 slides without calling the Word change reader', async () => {
+    const deck = doc(52, 'Presentation.pptx', { comments: 300 });
+    const test = searching(() => ({ text: 'ok', sources: [] }), 'Presentation', { d1: [deck] }, {
+      deckComments: async () => ({ ok: true, value: deckComments(deckWithComments(300)) }),
+      changes: async () => { throw new Error('Word reader called'); },
+    });
+    val(await test.ai.answer(ask('Read the Presentation')));
+    const prompt = test.calls[0].prompt;
+    expect(prompt).not.toContain('does not reach');
+    expect(prompt.match(/Deckmarker\d+/g)).toEqual(
+      Array.from({ length: 300 }, (_, index) => `Deckmarker${index + 1}`),
+    );
+    expect(prompt).toContain('slide 300 by Review & Co on 2026-01-01T12:00:00Z: Deckmarker300');
+  });
+
+  it('reads deck comments again before sending a deck whose comments could not be read', async () => {
+    const deck = doc(52, 'Presentation.pptx', { comments: 1 });
+    let reads = 0;
+    const test = searching(() => ({ text: 'ok', sources: [] }), 'Presentation', { d1: [deck] }, {
+      deckComments: async () => ++reads === 1
+        ? { ok: false, error: { kind: 'failed', message: 'Temporarily unavailable' } }
+        : { ok: true, value: deckComments(deckWithComments(1)) },
+    });
+    val(await test.ai.answer(ask('Read the Presentation')));
+    expect(test.calls[0].prompt).toContain('Deckmarker1');
   });
 
   it('skips change and note reads when the document has neither', async () => {

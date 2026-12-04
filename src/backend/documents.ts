@@ -38,8 +38,7 @@ import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
 import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
-import { DIRECT, officeNotes } from './officeText';
-import type { SpeakerNote } from './officeMarginalia';
+import { deckComments, DIRECT, officeNotes } from './officeText';
 import { readDirect } from './directRead';
 import { families } from './families';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
@@ -51,8 +50,8 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
  * those pages when the file is not itself a PDF. `tracked` is how many tracked changes a Word file had when it was
- * indexed (absent for none). The PDF shows the changes as markup. `comments` and `notes` count Word comments and
- * PowerPoint slides with notes. `words` holds the most-used words counted during indexing on this PC. A scan can
+ * indexed (absent for none). The PDF shows the changes as markup. `comments` counts document comments. `notes`
+ * counts PowerPoint slides with notes. `words` holds the most-used words counted during indexing on this PC. A scan can
  * have an empty list. Records made before the app kept words omit the field. The model writes `summary` and
  * `keywords` when first asked to describe a document; most documents never have them. All three are what a document is found by.
  * `undescribed` is there only while a document has no summary and the model has failed to give one: how many times,
@@ -1147,13 +1146,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     return listChanges(changeLists, docId, d.name, { list: o.convert.changes, file: at, serially: oneConversion });
   });
 
-  /** The speaker notes are read from the presentation when a prompt includes it (#1781). */
-  const service_notes = safe(async (dealId: string, docId: string): Promise<Result<SpeakerNote[]>> => {
+  /** Read presentation annotations when a prompt includes the document (#1781, #1784). */
+  const deckAnnotations = <T>(read: (bytes: Uint8Array) => T) => safe(async (dealId: string, docId: string) => {
     const doc = known(dealId, docId);
     if (!doc) return fail({ kind: 'notFound', message: 'No such document in this deal' });
     const at = await locate(dealId, doc);
     if (!at) return fail({ kind: 'notFound', message: `${doc.name} could not be found in the deal’s folders` });
-    return ok(officeNotes(fs.readFileSync(at)));
+    return ok(read(fs.readFileSync(at)));
   });
 
   // A folder's listing as the New deal form last counted it, kept for a few minutes so the duplicate check on Create (sameRoom)
@@ -1558,7 +1557,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     /** whether the deal's folders are being indexed now, or a run is waiting to start */
     indexing: (dealId: string) => { const j = jobs.get(dealId); return (!!j && !j.done) || next.has(dealId); },
     changes: service_changes,
-    notes: service_notes,
+    notes: deckAnnotations(officeNotes),
+    deckComments: deckAnnotations(deckComments),
     /** the file a page URL's token stands for; null for a token this run did not give out */
     fileFor,
     /** each of the deal's folders: where it is on this PC, and whether it can be opened there */

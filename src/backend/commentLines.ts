@@ -1,4 +1,5 @@
 import { settled, type Result } from '../domain/result';
+import type { DeckComment } from './deckComments';
 import type { ChangeList } from './convert';
 import { asData } from './documentData';
 import { trackedChangesPrompt } from './fencedPrompts';
@@ -45,5 +46,24 @@ export async function notesLines(
   if (listed) lines.push(asData(notes.slice(0, listed).map((note) => `slide ${note.slide}: ${note.text}`).join('\n')));
   if (notes.length > listed) lines.push(`  Speaker notes for ${notes.length - listed} more slides are omitted here.`);
   if (notes.length < count) lines.push('  Some speaker notes could not be read.');
+  return lines;
+}
+
+export function commentLine(location: string, comment: { by: string; at: string; text: string }): string {
+  const author = comment.by ? ` by ${comment.by}` : '';
+  const date = comment.at ? ` on ${comment.at}` : '';
+  return `${location}${author}${date}: ${comment.text}`;
+}
+
+export function deckCommentLines(
+  id: string, comments: DeckComment[], share: ChangeShare,
+): string[] {
+  const lines = [`  ${id} has ${comments.length} comments.`];
+  const listed = listSize(comments.length, share);
+  if (listed) {
+    lines.push(asData(comments.slice(0, listed).map((comment) =>
+      commentLine(comment.slide ? `slide ${comment.slide}` : 'presentation', comment)).join('\n')));
+  }
+  if (comments.length > listed) lines.push(`  ${comments.length - listed} more comments are omitted here.`);
   return lines;
 }
