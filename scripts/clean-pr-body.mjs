@@ -3,7 +3,7 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { aiAttributionIn, HIDDEN_ATTRIBUTION_MARKER } from './aiAttribution.mjs';
+import { AI_ATTRIBUTION_PATTERNS, aiAttributionIn, HIDDEN_ATTRIBUTION_MARKER } from './aiAttribution.mjs';
 
 function collapseAttributionComments(body) {
   return body.replace(/<!--[\s\S]*?-->/g, (comment, offset) => {
@@ -16,14 +16,35 @@ function collapseAttributionComments(body) {
   });
 }
 
+const LINK_NAMES = new Set(AI_ATTRIBUTION_PATTERNS.filter(({ isLink }) => isLink).map(({ name }) => name));
+
+function isAttributionLink(address) {
+  return aiAttributionIn(address).length > 0;
+}
+
+/**
+ * A line that holds only chat links keeps its prose: a markdown link keeps its text and a bare link goes.
+ * Returns null when the line holds any other attribution (header, trailer, comment), so the caller drops it whole.
+ */
+function removeLinksFromLine(line) {
+  if (!aiAttributionIn(line).every((name) => LINK_NAMES.has(name))) return null;
+  const withText = line.replace(/\[([^\]]*)\]\(([^)\s]*)\)/g, (link, text, address) =>
+    isAttributionLink(address) ? text : link);
+  const words = withText.split(/(\s+)/).filter((word) => !isAttributionLink(word));
+  const result = words.join('').replace(/ {2,}/g, ' ').trimEnd();
+  // A line that held nothing but the link is dropped whole, with its newline.
+  return !result.trim() || aiAttributionIn(result).length ? null : result;
+}
+
 export function stripAttribution(body) {
   const parts = collapseAttributionComments(body).split(/(\r?\n)/);
   const kept = [];
   let afterRemoved = false;
   for (let index = 0; index < parts.length; index += 2) {
-    const line = parts[index];
     const ending = parts[index + 1];
-    if (aiAttributionIn(line).length) {
+    const matched = aiAttributionIn(parts[index]).length > 0;
+    const line = matched ? removeLinksFromLine(parts[index]) : parts[index];
+    if (line === null) {
       if (ending === undefined) kept.pop();
       afterRemoved = true;
       continue;

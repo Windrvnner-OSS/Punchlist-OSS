@@ -18,10 +18,12 @@ export const HIDDEN_ATTRIBUTION_MARKER = 'claude-projects-' + 'attribution';
 export const AI_ATTRIBUTION_PATTERNS = [
   {
     name: 'a link to an AI chat or session site',
+    isLink: true,
     pattern: '(^|[^A-Za-z0-9.-])(www\\.)?' + 'claude\\.ai/' + NOT_PRODUCT_PAGE,
   },
   {
     name: 'an AI chat share link',
+    isLink: true,
     pattern: '(chatgpt\\.com|chat\\.openai\\.com)/(share|c)/|gemini\\.google\\.com/(share|app)/',
   },
   { name: 'a hidden attribution comment', pattern: HIDDEN_ATTRIBUTION_MARKER },

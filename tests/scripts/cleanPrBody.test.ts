@@ -185,3 +185,18 @@ it('fails the check when the title carries attribution, without rewriting the ti
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+it('keeps the prose around a chat link and drops only the link', () => {
+  const body = `Fix the export crash; investigation: ${session} Regression test: tests/export.test.ts\nnext`;
+  const expected = 'Fix the export crash; investigation: Regression test: tests/export.test.ts\nnext';
+  expect(stripAttribution(body)).toBe(expected);
+});
+
+it('keeps the text of a markdown link whose address is a chat link', () => {
+  const body = `See [the analysis](${session}) for details\nnext`;
+  expect(stripAttribution(body)).toBe('See the analysis for details\nnext');
+});
+
+it('still drops a whole line that is a header or trailer, even with prose after it', () => {
+  expect(stripAttribution(`${header} extra words\nnext`)).toBe('next');
+});
