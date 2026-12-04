@@ -30,6 +30,32 @@ it('reviews and replaces the same list when the input spelling has a finer ID pa
   }
 });
 
+it('writes a capitalization-only re-import to the same list', async () => {
+  const app = recoveryApp();
+  try {
+    const { store } = app;
+    await store.boot();
+    const layer = 'sector' as const;
+    const list = {
+      layer, name: 'Cafe', items: [{ text: 'First request' }], file: 'Sector.xlsx', fileDate: '2026-01-01',
+    };
+    resultValue(await store.dispatch(BringInList, { list }));
+    const id = listId(layer, list.name);
+    const revision = store.get().firmList[id].rev;
+    resultValue(await store.dispatch(BringInList, {
+      list: { ...list, name: 'CAFE' },
+      reviewed: { destination: revision },
+    }));
+    const { firmList } = store.get();
+    expect(Object.keys(firmList)).toEqual([id]);
+    expect(firmList[id].name).toBe('CAFE');
+    expect(firmList[id].rev).not.toBe(revision);
+  } finally {
+    app.store.closing();
+    await app.repo.close();
+  }
+});
+
 it('swaps lists when inner spacing changes and saves a subsequent accent edit', async () => {
   const app = recoveryApp();
   try {

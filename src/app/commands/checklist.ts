@@ -203,7 +203,7 @@ function reviewedGeneral(rev: number | undefined): Plan['expects'] {
 
 function sameImportedList(current: ListRecord, next: ListRecord) {
   return sameContent(current, next) && current.file === next.file
-    && current.fileDate === next.fileDate && namesMatch(current.name, next.name);
+    && current.fileDate === next.fileDate && current.name === next.name;
 }
 
 /**
