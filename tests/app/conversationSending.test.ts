@@ -450,17 +450,17 @@ it('filters hundreds of past conversations by deal and words, with headings acro
       { ...answer, id: `reply${index}`, text: reply, at: when },
     ];
   }
-  const store = { get: () => state, services: { clock } } as Store;
-  const every = pastConversationList(store, { dealId, allDeals: true, search: '' });
+  const now = new Date(clock.now());
+  const every = pastConversationList(state, { dealId, allDeals: true, search: '' }, now);
   expect(every.rows).toHaveLength(504);
-  const mine = pastConversationList(store, { dealId, allDeals: false, search: ' CONTRACTED  offtake ' });
+  const mine = pastConversationList(state, { dealId, allDeals: false, search: ' CONTRACTED  offtake ' }, now);
   expect(mine.rows.map(({ conversation, group, startsGroup }) => [
     conversation.dealId, group, startsGroup, conversation.at,
   ])).toEqual([[dealId, 'today', true, at], [dealId, 'week', true, yesterday], [dealId, 'older', true, older]]);
   expect(mine.hasConversations).toBe(true);
-  const started = pastConversationList(store, { dealId, allDeals: false, search: 'contrac OFFTAKE' });
+  const started = pastConversationList(state, { dealId, allDeals: false, search: 'contrac OFFTAKE' }, now);
   expect(started.rows.length).toBeGreaterThanOrEqual(mine.rows.length);
-  const inside = pastConversationList(store, { dealId, allDeals: true, search: 'ontracted' });
+  const inside = pastConversationList(state, { dealId, allDeals: true, search: 'ontracted' }, now);
   expect(inside.rows).toEqual([]);
 });
 
