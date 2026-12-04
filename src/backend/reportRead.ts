@@ -171,6 +171,7 @@ class ReportRead {
     switch (issue.kind) {
       case 'still':
         await this.cite(issue.id, await this.placed(row));
+        this.issues.push(issue.raised);
         return true;
       case 'covered':
         await this.covered(row, issue.finding);
@@ -191,7 +192,7 @@ class ReportRead {
     const was = this.prior[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
     if (stillAt) {
-      return { kind: 'still', id: stillAt } as const;
+      return { kind: 'still', id: stillAt, raised: was } as const;
     }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
@@ -279,15 +280,14 @@ class ReportRead {
     }
   }
 
-  /** the line to write. What the earlier draft raised and this one still does is carried over, for the next draft */
+  /** the line to write: only what this draft raises itself, so each draft's read says what that draft raised */
   line(): ReadLine {
-    const kept = this.prior.filter((x) => !(x.finding && this.dropped.has(x.finding)));
     const owe = [...this.owe].map(([finding, sources]) => ({ finding, sources }));
     return {
       doc: this.rec.docId,
       ...(this.current ? { current: this.current } : {}),
       advisor: this.advisor,
-      issues: [...kept, ...this.issues],
+      issues: this.issues,
       ...(this.before.length ? { compared: this.before.map(({ doc }) => doc), dropped: [...this.dropped] } : {}),
       ...(this.unplaced ? { unplaced: this.unplaced } : {}),
       ...(owe.length ? { owe } : {}),

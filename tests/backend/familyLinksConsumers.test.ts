@@ -328,6 +328,32 @@ it('marks an older-only finding when the chosen current is read first', async ()
   }]);
 });
 
+it('tells each draft only the issues it raised itself, not those carried from others', async () => {
+  const name = 'Independent Engineer Report.pdf';
+  const v1 = shown(27, 'Reports/2026-01-01', name);
+  const v2 = shown(28, 'Reports/2026-02-01', name);
+  const v3 = shown(29, 'Reports/2026-03-01', name);
+  const docs = [v1, v2, v3, ...baseRoom()];
+  const ids = docs.map(({ docId }) => docId);
+  const log: ReportLine[] = [
+    { sorted: { docs: ids, reports: [v1.docId, v2.docId, v3.docId], unsure: [] } },
+    { read: { doc: v1.docId, advisor: 'Independent engineer', issues: [{ title: 'Substation timetable' }] } },
+  ];
+  const fixture = kit(docs, {
+    log,
+    earlier: new Map([
+      [v1.docId, [v2.docId, v3.docId]], [v2.docId, [v1.docId, v3.docId]], [v3.docId, [v1.docId, v2.docId]],
+    ]),
+    answer: ({ kind }) => (kind === 'report' ? { issues: [], current: v3.docId } : undefined),
+  });
+  fixture.k.family = () => ({ text: `Draft family: ${name}`, selected: v3.docId });
+  await sweep(fixture.k);
+  const thirdPrompt = fixture.calls.filter((call) => call.kind === 'report')
+    .map(({ prompt }) => prompt).find((prompt) => prompt.includes(`Documents:\n${v3.docId}:`))!;
+  expect(thirdPrompt).toContain(`${v2.docId}: no issues`);
+  expect(thirdPrompt).toContain(`${v1.docId}: E1`);
+});
+
 const closedDraftTest = 'keeps membership and the current choice behind a closed folder (copy: $copy)';
 it.each([{ copy: false }, { copy: true }])(closedDraftTest,
   async ({ copy }) => {
