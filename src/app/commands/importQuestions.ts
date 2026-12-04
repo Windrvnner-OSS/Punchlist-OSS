@@ -104,11 +104,14 @@ const revertOf = (
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
 /**
- * A question in two versions cannot be edited until a person chooses one, so an import leaves it as it is and the
- * preview lists its row as waiting on the conflict. The rest of the file is imported (#1739).
+ * A question in two versions cannot be edited until a person chooses one, and a response also writes the question's
+ * linked finding, so an import leaves such a row as it is and the preview lists it as waiting on the conflict.
+ * The rest of the file is imported (#1739).
  */
-function waitsOnConflict(state: State, id: string): boolean {
-  return !!conflictFor(state, id);
+function waitsOnConflict(state: State, existing: Question, row: ImportRow): boolean {
+  if (conflictFor(state, existing.id)) return true;
+  const finding = existing.linkedFinding;
+  return !!finding && row.response.trim() !== '' && !!conflictFor(state, finding);
 }
 
 export interface ImportPlan extends Plan {
@@ -183,7 +186,7 @@ export const ImportQuestions = define({
     for (const [idx, row] of input.rows.entries()) {
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
       const id = matchOf.get(idx); let existing = id ? work.get(id) : undefined;
-      if (id && existing && waitsOnConflict(state, id)) {               // #1739: its content stays as it is until chosen
+      if (id && existing && waitsOnConflict(state, existing, row)) {    // #1739: it stays as it is until chosen
         rowIds.set(idx, id);
         waiting.add(idx);
         continue;

@@ -18,6 +18,7 @@ import {
 } from '../../src/app/commands/questions';
 import { CreateFinding, ReviewFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { previewImport } from '../../src/app/transfer';
 import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings, sharedNumbers } from '../../src/app/state';
 import {
@@ -148,6 +149,23 @@ describe('a clash belongs to one record', () => {
     expect(m.store.get().questions[b].response).toBe('');
     expect(dealQuestions(m.store.get(), d).find((q) => q.n === 3)!.response).toBe('Also answered');
     expect(Object.keys(m.store.get().conflicts)).toEqual([b]);
+  });
+
+  it('an import leaves a question whose linked finding is in two versions as it is (#1739)', async () => {
+    const m = make(); const d = await deal(m, 'Proseware');
+    await m.store.dispatch(CreateFinding, { dealId: d, title: 'First finding', workstream: 'Legal' });
+    const finding = dealFindings(m.store.get(), d)[0];
+    const linked = await m.store.dispatch(CreateQuestion, { dealId: d, text: 'First', linkedFinding: finding.id });
+    if (!linked.ok) throw new Error('create');
+    const other = await question(m, d, 'Third');
+    await peer(m, finding.id, { title: 'First finding, retitled at home' });
+    const rows = rowsFrom('#,Question,Response\n1,First,Answered in the file\n2,Third,Also answered\n');
+    const preview = previewImport(m.store, d, rows);
+    expect(preview.ok && preview.value.rows.map(({ outcome }) => outcome)).toEqual(['waiting-on-conflict', 'updated']);
+    expect((await m.store.dispatch(ImportQuestions, { dealId: d, rows })).ok).toBe(true);
+    expect(m.store.get().questions[other].response).toBe('Also answered');
+    const first = dealQuestions(m.store.get(), d).find((q) => q.text === 'First')!;
+    expect(first.response).toBe('');
   });
 
   it('a clash on a finding leaves the deal, its questions and its other findings alone', async () => {
