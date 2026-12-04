@@ -125,7 +125,6 @@ export interface Toast {
 
 /** What kind of deal a new deal is, picked on the New deal form: its structure, sector and technology. */
 export type DealKinds = { product?: string; sector?: string; technology?: string };
-
 export interface UiState extends HostActivity {
   connectionNow?: number;
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
