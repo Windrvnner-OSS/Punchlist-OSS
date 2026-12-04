@@ -91,7 +91,16 @@ test('the window can retry a failed immediate hosted operation using its origina
     }
     const [failed] = store.interruptedOps();
     expect(failed.input).toMatchObject({ dealId, name: 'Project Renamed' });
-    await expect(store.retryOp(failed.id)).resolves.toMatchObject({ ok: true, value: { opId: failed.id } });
+    const outside = createCatalogSession(store, { kind: 'outside' });
+    expect(outside.describe().find(({ name }) => name === 'Retry')).toMatchObject({ confirms: false });
+    const request = { name: 'Retry', input: { opId: failed.id } };
+    await expect(outside.dispatch({ ...request, input: { ...request.input, force: true } }))
+      .resolves.toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    await expect(outside.dispatch(request)).resolves.toMatchObject({
+      ok: true, value: { kind: 'command', opId: failed.id },
+    });
+    await expect(peer.dispatch(request)).resolves.toMatchObject({ ok: false });
+    expect(resultValue(await repo.list('op'))).toHaveLength(1);
     expect(store.get().deals[dealId].name).toBe('Project Renamed');
   }, async (options) => {
     const backend = composeBackend(options.backendOptions(options.folder));
@@ -390,4 +399,94 @@ test('Undo refuses an inverse whose target changed in the queue', async () => {
   }, async (options) => {
     input = await seed(options);
   });
+});
+
+test('Retry refuses hosted Undo when only the original journal revision changed', async () => {
+  let input!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const peer = createCatalogSession(store, { kind: 'outside' });
+    const edited = resultValue(await peer.dispatch({ name: 'EditQuestionField', input }));
+    if (edited.kind !== 'command') throw new Error('Expected command');
+    const repo = backend.repo;
+    const transact = repo.transaction.bind(repo);
+    const refuseInverse = vi.spyOn(repo, 'transaction').mockImplementation(async (tx) =>
+      tx.writes.some(({ kind }) => kind === 'question')
+        ? { ok: false, error: { kind: 'storageFull', message: 'Folder full' } } : transact(tx));
+    try {
+      await expect(peer.dispatch({ name: 'Undo', input: { opId: edited.opId } }))
+        .resolves.toMatchObject({ ok: false, error: { kind: 'storageFull' } });
+    } finally {
+      refuseInverse.mockRestore();
+    }
+    const [undo] = store.interruptedOps();
+    const original = resultValue(await repo.get('op', edited.opId))!;
+    expect(undo.input).toMatchObject({ opId: edited.opId, originalRevision: original.rev });
+    resultValue(await repo.transaction({
+      writes: [{ kind: 'op', id: edited.opId, data: original.envelope.data, expectedRev: original.rev }],
+    }));
+    const writes = vi.spyOn(repo, 'transaction');
+    try {
+      await expect(peer.dispatch({ name: 'Retry', input: { opId: undo.id } })).resolves.toMatchObject({
+        ok: false, error: { kind: 'conflict', recordId: edited.opId },
+      });
+      expect(writes).not.toHaveBeenCalled();
+    } finally {
+      writes.mockRestore();
+    }
+  }, async (options) => { input = await seed(options); });
+});
+
+test('Retry checks a durable confirmation flag added while waiting for its record queue', async () => {
+  let input!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store, backend } = host.active()!;
+    const { dealId, questionId } = input;
+    await store.loadDeal(dealId, { gaps: false });
+    const repo = backend.repo;
+    const transact = repo.transaction.bind(repo);
+    const opId = ulidIds.next('op');
+    const operation = Operation.parse({
+      id: opId, dealId, command: 'EditQuestionField', state: 'interrupted',
+      input, targets: [questionId], startedAt: new Date(base).toISOString(),
+    });
+    const writeOp = (data: Operation, expectedRev: number | null) =>
+      transact({ writes: [{ kind: 'op', id: opId, data, expectedRev }] });
+    resultValue(await writeOp(operation, null));
+    const held = deferred<void>();
+    const release = deferred<void>();
+    const queued = deferred<void>();
+    const edit = store.commandNamed('EditQuestionField')!;
+    const targets = edit.targets.bind(edit);
+    const watch = vi.spyOn(edit, 'targets').mockImplementation((state, current) => {
+      if (current.value === input.value) queued.resolve();
+      return targets(state, current);
+    });
+    const delay = vi.spyOn(repo, 'transaction').mockImplementation(async (tx) => {
+      if (tx.writes.some(({ kind }) => kind === 'question')) {
+        held.resolve();
+        await release.promise;
+      }
+      return transact(tx);
+    });
+    const blocking = store.dispatch(edit, { ...input, value: 'First in queue' });
+    try {
+      await held.promise;
+      const peer = createCatalogSession(store, { kind: 'outside' });
+      const retry = peer.dispatch({ name: 'Retry', input: { opId } });
+      await queued.promise;
+      const previous = resultValue(await repo.get('op', opId))!;
+      resultValue(await writeOp({ ...operation, input: { ...input, confirmationRequired: true } }, previous.rev));
+      release.resolve();
+      await expect(retry).resolves.toEqual({
+        ok: false, error: { kind: 'rejected', message: 'This action needs a new confirmation' },
+      });
+      expect(store.get().questions[questionId].text).toBe('First in queue');
+    } finally {
+      release.resolve();
+      await blocking;
+      watch.mockRestore();
+      delay.mockRestore();
+    }
+  }, async (options) => { input = await seed(options); });
 });

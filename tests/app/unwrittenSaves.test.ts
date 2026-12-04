@@ -1,6 +1,7 @@
 // A save that could not be written is not lost: it is offered after a restart, and one that failed only because the
 // Punchlist folder was out of reach is made by the app once the folder is back. Stand-in folders, at a deal's size.
 import { describe, it, expect } from 'vitest';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, Mem, ELSEWHERE, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -80,7 +81,12 @@ describe('a save the Punchlist folder could not take', () => {
     const back = away(kv);
     await store.dispatch(CreateQuestion, { dealId, text: 'Added while away' });
     const said = store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!; expect(said.action?.label).toBe('Retry');
-    back(); said.action!.run!(); said.action!.run!(); await new Promise((r) => setTimeout(r, 50));
+    back();
+    const window = windowCatalog(store);
+    const request = { name: 'RunNotice' as const, input: { intentId: said.action?.intentId } };
+    const retry = window.dispatch(request);
+    await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false });
+    await expect(retry).resolves.toMatchObject({ ok: true });
     expect(dealQuestions(store.get(), dealId).filter((x) => x.text === 'Added while away')).toHaveLength(1);
     expect(onDisk(kv).filter((o) => o.state === 'pending')).toEqual([]);
     expect((await restart(kv, dealId)).interruptedOps().filter((o) => o.state === 'interrupted')).toEqual([]);

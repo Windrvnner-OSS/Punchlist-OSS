@@ -506,6 +506,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The host view candidate passes when its p95 update-to-first-changed-frame time is at most the current window's p95
   plus one display frame in both ordinary and focused-editor runs (#1739).
 - Outside access is off by default (#1739).
+- The only actions come from the command line; the frontend is a pane of glass and the command line is the app (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).
   Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.

@@ -138,7 +138,7 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
 
 /** The confirms that guard something that is not a command, and what. */
 const ASKS_NOT_OF_COMMANDS: Ask[] = [
-  ask('app.tsx', '<AskFirst', 'Discard an interrupted action (Store.discardOp)'),
+  ask('app.tsx', '<AskFirst', 'Discard an interrupted action (DiscardOperation)'),
   ask('issuesList.tsx', '<LeaveFoot', 'Dropping an issues list import in progress', 2),
   ask('qaImportForm.tsx', '<LeaveFoot', 'Dropping a Q&A import in progress'),
   ask('firmChecklistRead.tsx', '<LeaveFoot', 'Dropping a checklist import in progress'),

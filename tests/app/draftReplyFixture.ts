@@ -1,0 +1,109 @@
+import { expect, vi } from 'vitest';
+import { Store } from '../../src/app/store';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { RequestDraft } from '../../src/app/commands/drafts';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { csvCodec } from '../../src/adapters/spreadsheet';
+import { prepareImport, suggestMapping } from '../../src/domain/importExport';
+import type { Question } from '../../src/domain/model';
+import { ok } from '../../src/domain/result';
+import { readCsv } from '../../src/domain/sheets';
+import { disk, memRepo, type Disk } from '../adapters/memRepo';
+
+const mockedLimit = vi.hoisted(() => ({ replyTries: 5, replanNow: 10 }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get replyTries() { return mockedLimit.replyTries; },
+    get replanNow() { return mockedLimit.replanNow; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
+
+export const limit = mockedLimit;
+
+let elapsed = 0;
+export const clock = { now: () => new Date(Date.UTC(2026, 10, 17, 10, 0, 0, elapsed++)).toISOString() };
+
+export function advanceClock(ms: number) {
+  elapsed += ms;
+}
+
+let seq = 0;
+export const ids = { next: (prefix: string) => `${prefix}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
+export const TEXT = 'The cap is 20% of the contract price.';
+
+function rowsFrom(csv: string) {
+  const parsed = readCsv(new TextEncoder().encode(csv));
+  if (!parsed.ok) throw new Error('csv');
+  return prepareImport(parsed.value.rows, suggestMapping(parsed.value.columns)).rows;
+}
+
+export type DraftRows = ReturnType<typeof rowsFrom>;
+
+/** A Store on this PC's disk, with every draft held open until the test lets the model answer. */
+export function open(d: Disk, local = new MemoryLocal(), clk = clock) {
+  const opts = { latency: [0, 0] as [number, number] };
+  const repo = memRepo(clk.now, d);
+  let answer!: () => void;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  const ai = {
+    ...mockAi(opts, repo),
+    draft: async () => {
+      await held;
+      return ok({
+        status: 'found' as const, text: TEXT, sources: [{ doc: 'EPC contract.pdf', loc: 'p. 82', docId: 'doc_epc' }],
+      });
+    },
+  };
+  const fs = { pickFolders: null, pathFor: null, save: async () => ok('saved' as const) };
+  const docs = mockDocuments(opts);
+  const session = mockSession(opts);
+  const store = new Store({ repo, ai, docs, fs, sheets: csvCodec, session, local, clock: clk, ids });
+  Object.assign(store.replyWait, { first: 20, max: 80 });
+  return { store, repo, answer, local };
+}
+
+function portfolioRows(openOnes?: (i: number) => boolean) {
+  const entries = Array.from({ length: 2000 }, (_, i) => {
+    const question = `Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?`;
+    const response = !openOnes || openOnes(i) ? '' : `"Answered in the data room, ${i}."`;
+    return `${i + 1},"${question}",${response}`;
+  });
+  return rowsFrom(['No.,Question,Response', ...entries].join('\n'));
+}
+
+/** A deal of 2,000 questions on this PC; with `openOnes`, only those indices lack a response. */
+export async function world(openOnes?: (i: number) => boolean, putQuestions = importQuestions) {
+  const d = disk();
+  const pc = open(d);
+  await pc.store.boot();
+  await pc.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+  const dealId = Object.values(pc.store.get().deals)[0].id;
+  await pc.store.loadDeal(dealId);
+  await putQuestions(pc.store, dealId, portfolioRows(openOnes));
+  const qs = () => Object.values(pc.store.get().questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
+  expect(qs()).toHaveLength(2000);
+  const draft = async (q: Question) => {
+    const result = await pc.store.dispatch(RequestDraft, { dealId, questionId: q.id });
+    expect(result.ok).toBe(true);
+    return result.ok ? result.value.opId : '';
+  };
+  return { ...pc, d, dealId, qs, draft, now: (id: string) => pc.store.get().questions[id] };
+}
+
+export type World = Awaited<ReturnType<typeof world>>;
+
+async function importQuestions(store: Store, dealId: string, rows: DraftRows) {
+  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+}
+
+/** Every line in the shared folder that writes this question with the draft found. */
+export function draftLines(w: World, id: string) {
+  return w.repo.shared.list()
+    .flatMap((name) => (w.repo.shared.read(name) ?? '').split('\n'))
+    .filter((line) => line.includes(id) && line.includes('"status":"found"'));
+}

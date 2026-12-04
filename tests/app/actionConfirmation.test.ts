@@ -1,6 +1,7 @@
 // @vitest-environment node
 import './actionConfirmationRaces';
 import './operationControlsCases';
+import './operationRetryCases';
 import './dealDeleteConfirmationCases';
 import './confirmationWriteRaces';
 import './confirmationPortfolioCases';
@@ -23,6 +24,7 @@ const shared = [
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
+  'Retry',
 ];
 
 const confirmed = [
@@ -74,7 +76,7 @@ test('hosted input transforms once', async () => {
         ok: false, error: { kind: 'invalid' },
       });
     }
-    for (const name of ['ReadChecklistImport', 'ApplyQaImport', 'UndoLastImport', 'Retry']) {
+    for (const name of ['ReadChecklistImport', 'ApplyQaImport', 'UndoLastImport']) {
       expect(dispatch.parseHostedRequest(store, {
         name,
         get input(): never { throw new Error('Unexpected input access'); },

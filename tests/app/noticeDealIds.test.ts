@@ -49,16 +49,20 @@ it('says a refusal from the command’s own plan, which names the deal, by the i
 
 it('keeps the deal ids and cut when an Undo notice comes back, signed out or after a clearing refusal', async () => {
   const toast = vi.fn();
-  const refused = { ok: false, error: { kind: 'unreachable', message: 'x' } };
+  const refused = { ok: false, error: { kind: 'unreachable', message: 'x' } } as const;
+  const catalog: NonNullable<Parameters<typeof undoFromNotice>[2]> = {
+    dispatch: async () => refused,
+    confirm: async () => refused,
+  };
   const store = (signedOut: string | null) => ({
-    dismissToast: () => undefined, readOnly: () => signedOut, toast, undo: async () => refused,
+    readOnly: () => signedOut, toast,
   }) as unknown as Parameters<typeof undoFromNotice>[0];
   const notice = {
     id: 1, text: `${LONG} removed from your deals`, glyph: 'done' as const, action: { label: 'Undo', opId: 'op1' },
     dealIds: ['d_1'], cut: LONG,
   };
-  await undoFromNotice(store('Signed out'), notice);
-  await undoFromNotice(store(null), notice);
+  await undoFromNotice(store('Signed out'), notice, catalog);
+  await undoFromNotice(store(null), notice, catalog);
   const back = toast.mock.calls.filter(([text]) => text === notice.text);
   expect(back).toHaveLength(2);
   for (const call of back) expect(call.slice(5)).toEqual([LONG, ['d_1']]);
