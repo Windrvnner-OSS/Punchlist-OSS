@@ -99,7 +99,9 @@ async function seedRoom(runtime: FolderRuntime, root: string, folder: string, li
   keepLines(root, records.map((record) => ({ v: 1, at, pc: 'office', ...record })), dealId);
   const writes = families.slice(0, 150).map(({ docId }) => {
     const id = familyLinkId(dealId, docId);
-    const data = { id, dealId, docId, mode: 'auto', family: null, current: false, rev: 0, createdAt: at, updatedAt: at };
+    const data = {
+      id, dealId, docId, mode: 'auto', family: null, current: false, rev: 0, createdAt: at, updatedAt: at,
+    };
     return { kind: 'familyLink' as const, id, data, expectedRev: null };
   });
   const add = writes.map(({ kind, id }) => ({ kind, id }));
