@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { isBlackline, cleanDrafts, type BlacklineDoc } from '../../src/backend/blacklines';
+import { isBlackline, cleanDrafts, type BlacklineCandidates, type BlacklineDoc } from '../../src/backend/blacklines';
+import type { LinkRead } from '../../src/backend/familyLinks';
+import { familyLinkId } from '../../src/domain/familyLink';
 
 const doc = (docId: string, rel: string, extra: Partial<BlacklineDoc> = {}): BlacklineDoc => ({ docId, name: rel.split('/').pop()!, folder: '/x/VDR', rel, ...extra });
 
@@ -32,6 +34,29 @@ describe('blacklines', () => {
       doc('none', 'Leases/Lease v2 vs Lease v1.pdf'),                                                       // no draft of either name: an ordinary document
     ]);
     expect(Object.fromEntries(m)).toEqual({ vs: 'v4', both: false, old: 's3', us: 'tm' });
+  });
+  it('keeps both named drafts when a versus blackline also says comparison', () => {
+    const counterparties = Array.from({ length: 120 }, (_, index) => [1, 2].map((version) =>
+      doc(`family-${index}-${version}`, `Portfolio/Facility ${index} v${version}.pdf`))).flat();
+    const room = Array.from({ length: 1_760 }, (_, index) => doc(`doc-${index}`, `Index/Parcel ${index}.pdf`));
+    const line = doc('mixed', 'Legal/Facility Agreement v2 vs Facility Agreement v1 comparison.pdf');
+    const older = doc('v1', 'Legal/Facility Agreement v1.docx');
+    const updated = doc('v2', 'Legal/Facility Agreement v2.docx');
+    const dealId = 'd_00000000000000000000000000';
+    const at = '2026-01-01T00:00:00.000Z';
+    const links = counterparties.slice(0, 150).map<LinkRead>(({ docId }) => ({
+      inConflict: false,
+      link: {
+        id: familyLinkId(dealId, docId), dealId, docId, mode: 'auto', family: null, current: false,
+        rev: 1, createdAt: at, updatedAt: at,
+      },
+    }));
+    const candidates: BlacklineCandidates = new Map();
+    const paired = cleanDrafts([line, older, updated, ...counterparties, ...room], links, candidates);
+    expect(paired.get(line.docId)).toBe(false);
+    const draftIds = candidates.get(line.docId)?.flatMap(({ drafts }) => drafts.map(({ docId }) => docId));
+    expect(draftIds).toHaveLength(2);
+    expect(new Set(draftIds)).toEqual(new Set([older.docId, updated.docId]));
   });
   it('compares the first index word of "A vs B", so a number or a short token in it counts (#1224)', () => {
     const m = cleanDrafts([

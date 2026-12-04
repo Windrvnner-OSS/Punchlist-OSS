@@ -144,12 +144,15 @@ export function cleanDrafts(
       pairs.set(line.docId, chooseClean(line, wants(line.name), names, groups, candidates, dir, false) ?? null);
       continue;
     }
-    if (MAYBE.test(base(line.name))) {
-      const clean = chooseClean(line, [stripped(line.name, MAYBE)], names, groups, candidates, dir, true);
-      if (typeof clean === 'string') pairs.set(line.docId, clean);
-      continue;
+    const weak = MAYBE.test(base(line.name)) ? stripped(line.name, MAYBE) : null;
+    if (weak !== null) {
+      const clean = chooseClean(line, [weak], names, groups, candidates, dir, true);
+      if (typeof clean === 'string' || clean === false && candidates.has(line.docId)) {
+        pairs.set(line.docId, clean);
+        continue;
+      }
     }
-    const sides = compareNames(line.name);
+    const sides = compareNames(weak ?? line.name);
     if (!sides.length) continue;
     const clean = chooseClean(line, sides, names, groups, candidates, dir, true);
     if (clean !== undefined) pairs.set(line.docId, clean);
