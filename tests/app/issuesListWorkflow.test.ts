@@ -138,6 +138,10 @@ it('leaves a joined finding that has two versions as it is and imports the other
   );
   if (!plan.ok) throw new Error(plan.error.message);
   expect(plan.value.upserts.map(({ record }) => record.id)).toEqual([other]);
+  const only = ImportIssuesList.plan(
+    state, { dealId, doc: DOC.docId, list: DOC.doc, points: points.slice(0, 1) }, store.planContext('preview'),
+  );
+  expect(only.ok && only.value.message).toBe('1 point waits on a finding in two versions');
 });
 
 it('keeps an attached name with surrounding spaces as given, and the import agrees with the preview', async () => {

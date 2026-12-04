@@ -57,6 +57,11 @@ function pointId(state: { findings: Record<string, unknown>; tombstones: Record<
 }
 
 // the list: `doc`, its file's id (as the documents service gives it, from its bytes), and `list`, its file's name
+function noChangeMessage(waiting: number) {
+  if (!waiting) return 'Every point is already on its finding';
+  return `${waiting} ${waiting === 1 ? 'point waits' : 'points wait'} on a finding in two versions`;
+}
+
 export const ImportIssuesListInput = z.object({
   dealId: DealId,
   doc: z.string().min(1).describe('The id of the list\'s file'),
@@ -75,6 +80,7 @@ export const ImportIssuesList = define({
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const work = new Map<string, Finding>(); const created: string[] = []; const of: string[] = []; const audit: AuditDraft[] = [];
     let joined = 0;
+    let waiting = 0;
     const findings = Object.values(state.findings).filter((finding) => finding.dealId === d.id);
     const destinations = issuesListDestinations(findings, { docId: input.doc, doc: input.list }, input.points);
     for (const [k, p] of input.points.entries()) {
@@ -82,8 +88,10 @@ export const ImportIssuesList = define({
       const { text, goes } = destinations[k];
       const mark: ListPoint = { doc: input.doc, list: input.list, n: p.n, text, at: ctx.at };
       const id = typeof goes === 'number' ? of[goes] : goes?.id;
-      if (id && conflictFor(state, id)) {                               // #1739: waits on its conflict, as an import row does
+      if (id && conflictFor(state, id)) {
+        // #1739: A finding in two versions takes no edits, so its point waits, as an import row does
         of.push(id);
+        waiting++;
         continue;
       }
       if (id) {
@@ -105,7 +113,7 @@ export const ImportIssuesList = define({
       upserts.push({ kind: 'finding', record: f, expectedRev: was.rev }); marked.push({ findingId: f.id, marks: added.map((m) => ({ doc: m.doc, list: m.list, n: m.n, text: m.text, at: m.at })) });
       audit.push({ kind: 'edited', recordId: f.id, dealId: d.id, text: LISTED });
     }
-    if (!upserts.length) return ok({ upserts: [], audit: [], message: 'Every point is already on its finding' });
+    if (!upserts.length) return ok({ upserts: [], audit: [], message: noChangeMessage(waiting) });
     return ok({
       dealId: d.id, upserts, audit,
       index: created.length ? { dealId: d.id, add: created.map((id) => ({ kind: 'finding' as const, id })) } : undefined,

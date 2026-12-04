@@ -84,7 +84,8 @@ export function qaExportView(state: State, dealId: string, filter: QaExportFilte
   const workstream = selectedWorkstream(workstreams, filter.workstream);
   const selectAllFirms = (on: boolean) => on ? firms : [];
   return {
-    firms, allFirms, firmSelected, selectAllFirms, firmCounts: orderedCounts, firmsTotal, total, workstreams, workstream,
+    firms, allFirms, firmSelected, selectAllFirms, firmCounts: orderedCounts, firmsTotal, total,
+    workstreams, workstream,
   };
 }
 
