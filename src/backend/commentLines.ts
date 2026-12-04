@@ -45,10 +45,10 @@ export function notesLines(
   return lines;
 }
 
-export function commentLine(location: string, comment: { by: string; at: string; text: string }): string {
+export function commentLine(place: string, comment: { by: string; at: string; text: string }): string {
   const author = comment.by ? ` by ${comment.by}` : '';
   const date = comment.at ? ` on ${comment.at}` : '';
-  return `${location}${author}${date}: ${comment.text}`;
+  return `${place}${author}${date}: ${comment.text}`;
 }
 
 export function deckCommentLines(
