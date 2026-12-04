@@ -1,4 +1,3 @@
-import { settled, type Result } from '../domain/result';
 import type { DeckComment } from './deckComments';
 import type { ChangeList } from './convert';
 import { asData } from './documentData';
@@ -20,15 +19,14 @@ export function countComments(passages: ChangeList['passages']): number {
   return count;
 }
 
-export async function changeLines(
-  id: string, comments: number, share: ChangeShare, read?: () => Promise<Result<ChangeList>>,
-): Promise<string[]> {
+export function changeLines(
+  id: string, comments: number, share: ChangeShare, changes?: ChangeList,
+): string[] {
   const lines: string[] = [];
   if (comments) lines.push(`  ${id} has ${comments} comments.`);
-  const result = read && await settled(read);
-  const passages = result && result.ok ? result.value.passages : [];
-  if (result && result.ok && passages.length) {
-    lines.push(trackedChangesPrompt(id, passages, listSize(passages.length, share), result.value.complete));
+  const passages = changes?.passages ?? [];
+  if (changes && passages.length) {
+    lines.push(trackedChangesPrompt(id, passages, listSize(passages.length, share), changes.complete));
   }
   if (countComments(passages) < comments) {
     lines.push('  Some comments are in parts of the file this list does not reach.');
@@ -36,12 +34,10 @@ export async function changeLines(
   return lines;
 }
 
-export async function notesLines(
-  id: string, count: number, share: ChangeShare, read?: () => Promise<Result<SpeakerNote[]>>,
-): Promise<string[]> {
+export function notesLines(
+  id: string, count: number, share: ChangeShare, notes: SpeakerNote[] = [],
+): string[] {
   const lines = [`  ${id} has speaker notes on ${count} slides.`];
-  const result = read && await settled(read);
-  const notes = result && result.ok ? result.value : [];
   const listed = listSize(notes.length, share);
   if (listed) lines.push(asData(notes.slice(0, listed).map((note) => `slide ${note.slide}: ${note.text}`).join('\n')));
   if (notes.length > listed) lines.push(`  Speaker notes for ${notes.length - listed} more slides are omitted here.`);

@@ -788,6 +788,15 @@ export function nodeAi(o: AiOptions) {
   };
   /** every call to the model is asked again quietly when it fails or comes back empty (src/backend/retry.ts) */
   const retried = retrier(o.retry);
+
+  /** A failed annotation read gets another try. A successful partial listing is sent as read (#1780, #1781). */
+  const readAnnotations = <T>(name: string, read: () => Promise<Result<T>>): Promise<T> => retried(async () => {
+    // Keep filesystem error codes out of the model service's retry decisions.
+    const result = await settled(read);
+    if (result.ok) return result.value;
+    throw new Error(`${name}: ${result.error.message}`);
+  });
+
   /** a reply that failed, nothing in it or what its caller cannot use (#1105), is asked again (retry.ts) */
   const complete = async ({ kind, split: _split, unusable, ...input }: Ask): Promise<string> => {
     const b = kind === 'describe' ? undefined : budget.getStore();
@@ -1601,12 +1610,12 @@ export function nodeAi(o: AiOptions) {
           });
           lines.push(...deckCommentLines(idOf(s), comments, share));
         } else if ((rec.tracked || rec.comments) && !isSheetName(rec.name)) {
-          const read = o.docs.changes && (() => o.docs.changes!(dealId, rec.docId));
-          lines.push(...await changeLines(idOf(s), rec.comments ?? 0, share, read));
+          const changes = o.docs.changes && await readAnnotations(rec.name, () => o.docs.changes!(dealId, rec.docId));
+          lines.push(...changeLines(idOf(s), commentCount, share, changes));
         }
         if (rec.notes) {
-          const read = o.docs.notes && (() => o.docs.notes!(dealId, rec.docId));
-          lines.push(...await notesLines(idOf(s), rec.notes, share, read));
+          const notes = o.docs.notes && await readAnnotations(rec.name, () => o.docs.notes!(dealId, rec.docId));
+          lines.push(...notesLines(idOf(s), rec.notes, share, notes));
         }
         const k = kindsOf(dealId);
         const against = k.against.get(rec.docId) ?? 'own';
