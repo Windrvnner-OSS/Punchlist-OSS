@@ -101,6 +101,12 @@ test('accepts after saving a whitespace-only replacement and undoes to the saved
     expect(store.get().questions[questionId].response).toBe(successfulDraft().value.text);
     expect(await store.undo(accepted.opId)).toMatchObject({ ok: true });
     expect(store.get().questions[questionId]).toMatchObject({ response: '', draft: shown.draft });
+    const restored = store.get().questions[questionId];
+    const plain = resultValue(await catalog.dispatch({
+      name: 'AcceptDraft', input, base: { ...base, rev: restored.rev, response: restored.response },
+    }));
+    if (plain.kind !== 'command') throw new Error('Expected a plain acceptance');
+    expect(store.get().ui.toasts.at(-1)?.action).toMatchObject({ label: 'Undo', opId: plain.opId });
   } finally {
     await store.quiesce();
   }

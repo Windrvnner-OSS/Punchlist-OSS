@@ -66,7 +66,7 @@ export async function dispatchWindowDraftAcceptance(
         : base;
       if (!expected) return Promise.resolve(fail(changedElsewhere('conflict')));
       return store.dispatch(AcceptDraft, { ...target, replace: !!replacement, over: expected.response }, {
-        quiet: true, admit: () => admit(expected),
+        quiet: !!replacement, quietRefusal: () => true, admit: () => admit(expected),
       });
     },
   }, (failure) => ({ ...failure, saveFailed: true }));
