@@ -260,7 +260,8 @@ export function previewImport(
   cellChanges.sort((a, b) => a.n - b.n);
   const suggestions = mode === 'merge' ? suggestionsFor(s, dealId, rows, accepted) : [];
   const duplicates = duplicatesFor(s, dealId, mode, rows, accepted);
-  return ok({ created, updated, restored, changes, ...(cellChanges.length ? { cellChanges } : {}), suggestions, duplicates });
+  const retained = cellChanges.length ? { cellChanges } : {};
+  return ok({ created, updated, restored, changes, ...retained, suggestions, duplicates });
 }
 
 /** The rows an append leaves out as repeats (#1676), each with the question it repeats, in the file's order. */
