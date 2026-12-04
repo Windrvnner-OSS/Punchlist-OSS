@@ -10,7 +10,8 @@
     "test": "vitest run",
     "check": "npm run check:static && npm test",
     "check:static": "npm run check:source && npm run check:ui && npm run check:allowances",
-    "check:ui": "node scripts/check-readability.mjs && node scripts/check-pane-of-glass.mjs",
+    "check:ui": "node scripts/check-readability.mjs && node scripts/check-pane-of-glass.mjs && npm run check:ops",
+    "check:ops": "node scripts/check-ui-operations.mjs",
     "check:allowances": "node scripts/check-allowance-history.mjs && node scripts/check-skipped-tests.mjs --files",
     "check:source": "npm run typecheck && biome lint --diagnostic-level=error . && npm run check:tracked",
     "check:tracked": "node scripts/check-secrets.mjs --all && node scripts/check-attribution.mjs",
@@ -34,6 +35,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
     "@preact/preset-vite": "^2.10.6",
+    "@ts-morph/common": "^0.29.1",
     "@types/aws4": "1.11.6",
     "@types/node": "^26.6.6",
     "electron": "44.11.3",

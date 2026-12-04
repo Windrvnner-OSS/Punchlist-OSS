@@ -79,6 +79,13 @@ browser storage, cookies, the Cache API, network calls, timers, list work, loops
 A UI `import()` or `require()` call must name its module with a plain string, `require` is
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
+The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
+composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
+`scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
+The check follows approved display methods and class constructors to detect operations reached through them.
+Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
+including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
+It rejects unmatched paths and stale entries, and the merge base caps each group's paths.
 The vendor-name test and the skipped-test gate use the same format
 in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.json`.
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
@@ -319,6 +326,29 @@ Run `node scripts/socket-test-build.mjs` and
 `npx vitest run tests/desktop/localSocket.test.ts tests/desktop/socketFrames.test.ts`.
 Run `node scripts/host-build.mjs` to build the test host and `npx vitest run tests/desktop/hostConnect.test.ts`
 to test starting and attaching to it. The desktop jobs run these builds and suites.
+Run `npx vitest run tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts` to exercise retirement,
+unattended work, and recovery using temporary homes. These suites use a private host fixture with an injected clock
+and a separate control socket for service barriers. The desktop jobs install LibreOffice before running Vitest.
+Run `npx vitest run tests/app/actionConfirmation.test.ts tests/desktop/hostConfirmation.test.ts` for the hosted
+catalog policy, receipts, operation controls, and both transports. The connector suite builds its own enabled
+and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
+passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
+
+Run
+`npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`
+to verify the view publisher, replica, and two private test peers.
+
+After `npm run desktop:build`, run `node tests/desktop/hostPaint.spec.mjs` for deterministic compositor and
+editor checks. The fixture requires Node.js 22.18 or later on the Node 22 release line for direct TypeScript imports.
+On Linux without a display, prefix the command with `xvfb-run -a`. Use `--suppress-delivery` to verify the
+missing-update failure or `--hide-glyphs` to verify the invisible-text failure. Use `--timing` for the paired
+ordinary and focused comparison on matched hardware. Use `--trace-dir <folder>` to save the User Timing marks
+and compositor screenshots for inspection.
+The probe times cold deal-open to the first compositor screenshot containing the Q1 text. Each run measures
+40 warmed updates and a burst of eight, using screenshots of the actual text span as glyph references. The
+display frame interval is the median of the measured renderer's compositor BeginFrame intervals from the same
+run. Use the baseline interval for each matched ordinary or focused comparison. The optional `--app-dir`
+supplies the desktop bundle and package for the fixture. Both fixture renderers are built from this checkout.
 Run `npx vitest run tests/desktop/windowsPipeAccess.test.ts` to check the restriction script on any OS.
 The Windows job proves remote denial by checking that the live pipe has a protected DACL and that an explicit
 read/write deny for the Network SID (`S-1-5-2`) precedes the current-user allow. It checks that the DACL grants

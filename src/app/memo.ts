@@ -205,9 +205,9 @@ export async function memoOnce(
 export async function runMemo(store: Store, dealId: string): Promise<void> {
   if (pressed.has(dealId)) return;
   const attempt: { memo?: MemoWrite } = {};
-  const working = () => store.ui((ui) => ({ memoBusy: [...ui.memoBusy, dealId] }));
+  const working = () => store.activity((ui) => ({ memoBusy: [...ui.memoBusy, dealId] }));
   const result = await memoOnce(store, dealId, working, (memo) => { attempt.memo = memo; });
-  store.ui((ui) => ({ memoBusy: ui.memoBusy.filter((id) => id !== dealId) }));
+  store.activity((ui) => ({ memoBusy: ui.memoBusy.filter((id) => id !== dealId) }));
   if (result.ok) {
     if (result.value !== 'canceled') memoSaved(store, attempt.memo?.id);
     return;

@@ -9,6 +9,7 @@ import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { reassess } from '../../src/app/findings';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
@@ -43,12 +44,20 @@ describe('Update from documents fails after its retries', () => {
     await store.dispatch(CreateFinding, { dealId, title: 'Liability cap', workstream: 'Legal', body: ['The cap is not stated.'], origin: 'chat' }, { quiet: true });
     const findingId = Object.values(store.get().findings)[0].id; const f = () => store.get().findings[findingId];
 
-    await reassess(store, dealId, findingId); await new Promise((r) => setTimeout(r, 0));
+    await reassess(store, dealId, findingId);
     const notice = store.get().ui.toasts.at(-1)!;
-    expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.'); expect(notice.action?.label).toBe('Retry');
+    expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.');
+    expect(notice.action).toMatchObject({ label: 'Retry', intentId: expect.any(String) });
+    expect(notice.action?.run).toBeUndefined();
     expect(f().body).toEqual(['The cap is not stated.']);                         // nothing was changed by the failure
 
-    notice.action!.run!(); for (let i = 0; i < 20 && JSON.stringify(f().body) !== JSON.stringify(NEW.body); i++) await new Promise((r) => setTimeout(r, 5));
-    expect(calls).toBe(2); expect(f().body).toEqual(NEW.body);
+    const result = await windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: notice.action?.intentId },
+    });
+    expect(result).toMatchObject({ ok: true });
+    expect(calls).toBe(2);
+    expect(f().body).toEqual(NEW.body);
+    store.closing();
+    await repo.close();
   });
 });

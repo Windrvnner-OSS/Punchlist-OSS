@@ -42,7 +42,8 @@ import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
-import type { Failure } from '../../src/domain/result';
+import { Operation } from '../../src/domain/model';
+import { type Failure, resultValue } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { failDealLoads, largeDeal, make, QUESTIONS, refusal, twoDealsOfOneName, withTwinQuestion } from './dealKit';
 
@@ -244,18 +245,19 @@ const rows = (): Row[] => {
       expect(other).not.toBe(dealId);
       return refusal(await RequestQuestionDraft.run(made.store, { dealId: other, questionId }));
     }),
-    onDeal(CheckEverything, 'checking is not offered', NOT_OFFERED, async ({ made, dealId }) =>
-      refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
+    onDeal(CheckEverything, 'checking is not offered', { kind: 'rejected', reason: 'unavailable' },
+      async ({ made, dealId }) => refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
     onDeal(ChecklistStanding, 'the checklist is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ChecklistStanding.run(made.store, { dealId })), { checklist: undefined }),
     onDeal(CheckAnswer, 'checking an answer is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await CheckAnswer.run(made.store, { dealId, question: 'Q', answer: 'A' })), { addresses: undefined }),
-    onDeal(CheckEverything, 'a check already running', NOT_OFFERED, async ({ made, dealId }) => {
-      const first = CheckEverything.run(made.store, { dealId });
-      const second = refusal(await CheckEverything.run(made.store, { dealId }));
-      await first;
-      return second;
-    }),
+    onDeal(CheckEverything, 'a check already running', { kind: 'rejected', reason: 'busy' },
+      async ({ made, dealId }) => {
+        const first = CheckEverything.run(made.store, { dealId });
+        const second = refusal(await CheckEverything.run(made.store, { dealId }));
+        await first;
+        return second;
+      }),
     onDeal(RequestQuestionDraft, 'nobody signed in', SIGNED_OUT, async ({ made, dealId, questionId }) => {
       (made.store as any).set({ ...made.store.get(), signin: { out: true, sso: true, apiKey: false } });
       return refusal(await RequestQuestionDraft.run(made.store, { dealId, questionId }));
@@ -283,9 +285,14 @@ describe('the refusals of the actions', () => {
   it('refuses a retry of an interrupted change while nobody is signed in', async () => {
     const { made, dealId, questionId } = await sharedDeal();
     const state = made.store.get();
-    const op = {
-      id: 'op_retry', command: 'RequestDraft', dealId, state: 'interrupted', input: { dealId, questionId },
-    };
+    const op = Operation.parse({
+      id: made.store.services.ids.next('op'), command: 'RequestDraft', dealId,
+      state: 'interrupted', input: { dealId, questionId },
+      startedAt: made.store.services.clock.now(), targets: [questionId],
+    });
+    resultValue(await made.store.services.repo.transaction({
+      writes: [{ kind: 'op', id: op.id, data: op, expectedRev: null }],
+    }));
     (made.store as any).set({
       ...state, ops: { ...state.ops, [op.id]: op }, signin: { out: true, sso: true, apiKey: false },
     });

@@ -1,3 +1,4 @@
+import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type Disk, type MemRepo } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -34,4 +35,12 @@ export function make(over: {
     ids,
   });
   return { store, kv, repo, local };
+}
+
+export async function deal(store: Store, name = 'Datum') {
+  await store.boot();
+  await store.dispatch(CreateDeal, { name, folders: [] });
+  const id = Object.values(store.get().deals).find((deal) => deal.name === `Project ${name}`)!.id;
+  await store.loadDeal(id);
+  return id;
 }

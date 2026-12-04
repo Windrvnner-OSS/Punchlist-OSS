@@ -9,13 +9,14 @@ import { FileInput, PickFileRow } from './fileDrop';
 import { previewImport, type ImportLocation, type ImportTable } from '../app/transfer';
 import type { ImportField } from '../domain/importExport';
 import {
-  clearQaImport, keepQaImport, keptQaImport, loadQaImport, prepareQaImport, qaImportMakesLog,
-  replaceQaImport, submitQaImport, summarizeQaImport, type ImportMode, type QaChoices,
+  clearQaImport, keepQaImport, loadQaImport, prepareQaImport, qaImportForm, qaImportMakesLog,
+  qaSubmissionIdentity, replaceQaImport, summarizeQaImport, type ImportMode, type QaChoices,
 } from '../app/qaImport';
 import { QaImportLayout, type QaImportLayoutView } from '../app/qaImportLayout';
 import { importKey } from '../app/keptImports';
 import { useKeptImportsReady, useFreshOnCrash } from './keptImports';
 import { QaImportForm } from './qaImportForm';
+import { submitWindowQaImport } from '../app/windowCatalog';
 import type { Store } from '../app/store';
 
 /** What the dialog is doing while the person waits */
@@ -62,7 +63,8 @@ function QaImportDialog({ dealId, fresh }: { dealId: string; fresh: boolean }) {
 /** The file as read and every choice made for it, starting from what was kept on this PC unless it starts fresh */
 function useQaImportState(store: Store, dealId: string, fresh: boolean) {
   const key = importKey.qa(dealId);
-  const [kept] = useState(() => (fresh ? null : keptQaImport(key)));
+  const [kept] = useState(() => (fresh ? null : qaImportForm(store, dealId)));
+  const submission = useRef(qaSubmissionIdentity(key));
   const choices = kept?.choices;
   const [layout, setLayout] = useState<QaImportLayoutView>();
   const [reader] = useState(() => new QaImportLayout(
@@ -89,7 +91,7 @@ function useQaImportState(store: Store, dealId: string, fresh: boolean) {
   // another choice, the dialog closed) and changes nothing. The layout numbers its own sheet reads and proposals.
   const token = useRef(0);
   return {
-    key, table, mapping, reader, accepted, path, setPath, mode, setMode, answered, setAnswered,
+    key, submission, table, mapping, reader, accepted, path, setPath, mode, setMode, answered, setAnswered,
     makeLog, setMakeLog, touched, busy: layoutBusy(reading, asking) || busy, setBusy, wantedSheet,
     error: error || readError, setError, restart, setRestart, fileRef, token, unapplied, warning,
   };
@@ -128,8 +130,13 @@ export type ImportPlan = ReturnType<typeof useImportPlan>;
  */
 function useKeepAsItChanges(qa: QaImportState) {
   const { key, table, mapping, path, mode, answered, makeLog, touched, accepted } = qa;
-  // Hand choices to the app before the next frame.
+  // #1739: Opening an unchanged form is display work, including after Retry.
+  const opened = useRef(false);
   useLayoutEffect(() => {
+    if (!opened.current) {
+      opened.current = true;
+      return;
+    }
     if (table && mapping) {
       keepQaImport(key, table, { mapping, path, mode, answered, makeLog, touched: touched.current, accepted });
     }
@@ -159,6 +166,7 @@ function useQaImportActions(store: Store, dealId: string, qa: QaImportState, pla
       setError(cleared.error.message);
       return;
     }
+    qa.submission.current = undefined;
     reader.replace(null);
     qa.setPath(null);
     qa.setMode('merge');
@@ -207,6 +215,7 @@ function fileReading(store: Store, dealId: string, qa: QaImportState) {
       setError(replaced.error.message);
       return;
     }
+    qa.submission.current = undefined;
     const { table, path, askForLayout } = read.value;
     reader.replace(table);
     qa.setPath(path);
@@ -242,7 +251,11 @@ async function runImport(store: Store, dealId: string, qa: QaImportState, plan: 
   qa.setRestart(false);
   const choices = { mapping, path, mode, answered, makeLog, touched: touched.current, accepted: qa.accepted };
   try {
-    const result = await submitQaImport(store, dealId, { table, choices }, plan.prepared?.rows ?? []);
+    const submission = qa.submission.current;
+    const result = await submitWindowQaImport(
+      store, dealId, { table, choices }, plan.prepared?.rows ?? [], submission,
+    );
+    if (!submission) qa.submission.current = qaSubmissionIdentity(qa.key);
     if (result.ok) store.ui({ dialog: null });
     else {
       if (result.restore) restoreChoices(qa, result.restore.table, result.restore.choices);

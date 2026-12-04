@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
+import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { RecordQaLogExport } from '../../src/app/commands/qaLogs';
+import { RecordQaLogExport, SetQaLogFolder } from '../../src/app/commands/qaLogs';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
   exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
 } from '../../src/app/qaLog';
+import { initializeKeptText } from '../../src/app/keptText';
 import { dealQuestions, qaChanged, qaKept } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { cell, type KeptAsk } from '../../src/domain/keptMerge';
@@ -30,21 +32,21 @@ const WRITTEN = ok({ status: 'written' as const, archive: 'Portfolio lender requ
 const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
 const apps: RecoveryApp[] = [];
 
-async function fixture(size = 216) {
+async function fixture(size = 216, linked = true) {
   const app = recoveryApp();
   apps.push(app);
   const dealId = await recoveryDeal(app);
   const { store } = app;
   const rows = QUESTIONS.slice(0, size).map((question, index) => [String(index + 1), question, '', 'Lender A']);
   const table = { columns: COLUMNS, cols: [0, 1, 2, 3], lines: rows.map((_, index) => index + 2),
-    lastRow: rows.length + 1, rows, stamp: 'first-read' };
+    lastRow: rows.length + 1, rows, stamp: 'first-read', ...(!linked ? { mapping: MAPPING } : {}) };
   const read = vi.fn<QaLogFiles['read']>().mockResolvedValue(ok(table));
   const save = vi.fn<QaLogFiles['save']>().mockResolvedValue(WRITTEN);
   store.services.qaLogs = { ...store.services.qaLogs!, read, save };
   const imported = prepareImport(rows, MAPPING);
   expect(await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: imported.rows }, { quiet: true }))
     .toMatchObject({ ok: true });
-  expect(await keepImportedLog(store, dealId, {
+  if (linked) expect(await keepImportedLog(store, dealId, {
     path: `X:\\Deals\\Portfolio\\${NAME}`, sheet: 'Log', headerRow: 1, columns: COLUMNS,
     mapping: MAPPING, make: true, rows,
   })).toMatchObject({ ok: true });
@@ -190,6 +192,52 @@ it('retries at 30-second intervals and reports that the third attempt saved', as
   expect(announce).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'updated' }));
   await vi.advanceTimersByTimeAsync(60_000);
   expect(save).toHaveBeenCalledTimes(3);
+});
+
+it('retries a busy log after indexing records progress on the deal', async () => {
+  const { store, dealId, save } = await fixture();
+  const { announce } = trackNotices();
+  save.mockResolvedValueOnce(BUSY);
+  vi.useFakeTimers();
+  expect(await updateQaLog(store, dealId, { announce })).toMatchObject({ kind: 'retrying' });
+  const { folders } = store.get().deals[dealId];
+  expect(await store.dispatch(RecordIndexingProgress, { dealId, folders, log: ['Indexed'], done: true }))
+    .toMatchObject({ ok: true });
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(announce).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'updated' }));
+});
+
+it('allows Retry Now after an export records a fresh baseline for the same log', async () => {
+  const { store, dealId, save, questions, response } = await fixture(2);
+  save.mockResolvedValueOnce(BUSY);
+  vi.useFakeTimers();
+  const waiting = await updateQaLog(store, dealId);
+  if (waiting.kind !== 'retrying') throw new Error('Expected a retry for the busy log');
+  const { name, last } = logOf(store, dealId)!;
+  expect(await store.dispatch(RecordQaLogExport, { dealId, name, last: {
+    ...last!, sent: { ...last!.sent, [questions[0].id]: { ...last!.sent[questions[0].id], response } },
+  } })).toMatchObject({ ok: true });
+
+  expect(await waiting.retry()).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
+  expect(store.get().questions[questions[0].id].response).toBe('');
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it('rejects a stale export revision during planning', async () => {
+  const { store, dealId } = await fixture(2);
+  const { folders, rev, qaLogs: [log] } = store.get().deals[dealId];
+  expect(await store.dispatch(RecordIndexingProgress, { dealId, folders, log: ['Indexed'], done: true }))
+    .toMatchObject({ ok: true });
+  const ctx = {
+    at: store.services.clock.now(), actor: store.get().user!.name, firm: '', opId: 'export',
+    ids: { next: () => { throw new Error('Export planning does not allocate IDs'); } },
+    commands: new Map(),
+  };
+  const input = RecordQaLogExport.input.parse({ dealId, name: log.name, last: log.last, dealRev: rev });
+  expect(RecordQaLogExport.plan(store.get(), input, ctx)).toEqual({
+    ok: false, error: { kind: 'rejected', message: 'The linked Q&A log changed' },
+  });
 });
 
 it('stops after 40 retries and offers a fresh manual attempt', async () => {
@@ -346,4 +394,103 @@ it('refuses two kept edits aimed at the same log row before writing or filing ei
     cell(21, 2, 'EPC assignment accepted'), cell(22, 2, 'Permit issued'),
   ]) }));
   expect(settle).toHaveBeenCalledTimes(1);
+});
+
+it('cancels a busy retry when the same log name is linked to another folder', async () => {
+  const { store, dealId, save } = await fixture();
+  const { announce } = trackNotices();
+  save.mockResolvedValueOnce(BUSY);
+  vi.useFakeTimers();
+  const waiting = await updateQaLog(store, dealId, { announce });
+  expect(waiting.kind).toBe('retrying');
+  const name = logOf(store, dealId)!.name;
+  expect(await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:\\Replacement' })).toMatchObject({ ok: true });
+  const linked = logOf(store, dealId);
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(save).toHaveBeenCalledOnce();
+  expect(logOf(store, dealId)).toEqual(linked);
+  expect(announce).toHaveBeenLastCalledWith({ kind: 'canceled', logChanged: true });
+  if (waiting.kind === 'retrying') expect(await waiting.retry()).toEqual({ kind: 'canceled', logChanged: true });
+});
+
+it('leaves the replacement log and app cells alone when reassociated during a save', async () => {
+  const { store, dealId, read, save, table, questions } = await fixture();
+  const edit = { name: 'retained.csv', hash: 'fixture-hash', left: true as const };
+  read.mockResolvedValue(ok({ ...table, kept: { files: [edit], steps: [], clashes: [] } }));
+  const settle = vi.fn(async () => ok({ gone: [edit.name] }));
+  store.services.qaLogs!.settle = settle;
+  table.rows[1][2] = 'The lender added a response.';
+  const held = holdSave(save, WRITTEN);
+  initializeKeptText(store.services.local);
+  const { showQaLogUpdate } = await import('../../src/ui/qaLogNotice');
+  const updating = showQaLogUpdate(store, dealId);
+  await held.entered;
+  let replacement: ReturnType<typeof logOf>;
+  try {
+    const name = logOf(store, dealId)!.name;
+    const linked = await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
+    expect(linked.ok).toBe(true);
+    replacement = logOf(store, dealId);
+  } finally {
+    held.finish();
+  }
+  expect(await updating).toEqual({ kind: 'canceled', logChanged: true, unmerged: 1 });
+  expect(settle).toHaveBeenCalledOnce();
+  expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
+    glyph: 'warn',
+    text: 'Q&A log update stopped · the linked log changed · 1 edit not fully merged, filed in the archive',
+  }));
+  expect(save).toHaveBeenCalledOnce();
+  expect(logOf(store, dealId)).toEqual(replacement);
+  expect(store.get().questions[questions[1].id].response).toBe('');
+});
+
+it('cancels a due retry when its association changes while a direct export is still saving', async () => {
+  const { store, dealId, save } = await fixture();
+  const { announce } = trackNotices();
+  save.mockResolvedValueOnce(BUSY);
+  vi.useFakeTimers();
+  expect(await updateQaLog(store, dealId, { announce })).toMatchObject({ kind: 'retrying' });
+  const held = holdSave(save, BUSY);
+  const direct = exportQaLog(store, dealId);
+  await held.entered;
+  try {
+    await vi.advanceTimersByTimeAsync(30_000);
+    const name = logOf(store, dealId)!.name;
+    const linked = await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
+    expect(linked.ok).toBe(true);
+  } finally {
+    held.finish();
+    await direct;
+  }
+  const replacement = logOf(store, dealId);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(logOf(store, dealId)).toEqual(replacement);
+  expect(announce).toHaveBeenLastCalledWith({ kind: 'canceled', logChanged: true });
+});
+
+it('never retries a newly created workbook against a replacement folder', async () => {
+  const { store, dealId, save } = await fixture(2, false);
+  store.services.fs.pickFolders = async () => ok(['X:/Original']);
+  store.services.qaLogs!.create = async ({ file }) => ok({ file });
+  const held = holdSave(save, BUSY);
+  const { announce } = trackNotices();
+  vi.useFakeTimers();
+  const updating = updateQaLog(store, dealId, { announce });
+  await Promise.race([held.entered, updating.then((outcome) => {
+    throw new Error(JSON.stringify(outcome));
+  })]);
+  try {
+    const name = logOf(store, dealId)!.name;
+    expect(await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:/Replacement' })).toMatchObject({
+      ok: true,
+    });
+  } finally {
+    held.finish();
+  }
+  await updating;
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(save.mock.calls.map(([input]) => input.folder)).toEqual(['X:/Original']);
+  expect(announce).toHaveBeenLastCalledWith({ kind: 'canceled', logChanged: true });
 });

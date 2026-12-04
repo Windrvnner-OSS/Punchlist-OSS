@@ -2,4 +2,5 @@
 import { z } from 'zod';
 import type { CatalogEntry } from './catalog';
 
-export const inputSchemaOf = (entry: CatalogEntry): object => z.toJSONSchema(entry.input, { io: 'input' });
+export const inputSchemaOf = (entry: Pick<CatalogEntry, 'input'>): object =>
+  z.toJSONSchema(entry.input, { io: 'input' });

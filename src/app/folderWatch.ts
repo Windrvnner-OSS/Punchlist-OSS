@@ -33,7 +33,6 @@ export type Outcome = 'same' | 'finished' | 'stopped' | 'gaveUp' | 'notLooked' |
 
 interface Look { listed: Promise<void>; done: Promise<Outcome> }
 const looks = new WeakMap<Store, Map<string, Look>>();
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const MAX_FAILED_POLLS = 30;
 
 /**
@@ -59,12 +58,12 @@ function begin(store: Store, dealId: string, opts: { forCheckBy?: number }): Loo
   if (had) return had;
   let onListed = () => {};
   const lst = new Promise<void>((r) => { onListed = r; });
-  const done = look(store, dealId, opts, onListed)
+  const done = store.track(look(store, dealId, opts, onListed)
     .catch((e): Outcome => ({ failed: { kind: 'failed', message: errorText(e) } }))
     .finally(() => {
       onListed();
       map.delete(dealId);
-    });
+    }));
   const l = { listed: lst, done };
   map.set(dealId, l);
   return l;
@@ -88,7 +87,7 @@ async function look(
   // what the Overview says is looked at again
   if (d0 && store.get().ui.missingFolders?.empty?.some((f) => f.dealId === dealId)) await lookAgain(store);
   // a deal still being indexed is followed by watchIndexing
-  if (!docs.freshen || !d0 || d0.stage !== 'ready') return 'notLooked';
+  if (store.quiescing || !docs.freshen || !d0 || d0.stage !== 'ready') return 'notLooked';
   const freshenRun = docs.freshen;
   const r = await settled(() => freshenRun(dealId, quietOption(opts.forCheckBy)));
   onListed();
@@ -105,23 +104,23 @@ async function look(
  */
 async function followRun(store: Store, dealId: string): Promise<Outcome> {
   const docs = store.services.docs;
-  const progress = { last: -1, since: Date.now() };
+  const progress = { last: -1, since: store.now() };
   let failures = 0;
   for (;;) {
     const d = store.get().deals[dealId];
-    if (!d || d.stage !== 'ready') return 'notLooked';
+    if (store.quiescing || !d || d.stage !== 'ready') return 'notLooked';
     const p = await settled(() => docs.poll(dealId));
     if (!p.ok) {
       if (++failures >= MAX_FAILED_POLLS) return 'gaveUp';
-      await wait(FOLDER_CHECK.poll);
+      await store.wait(FOLDER_CHECK.poll);
       continue;
     }
     failures = 0;
     // the data room stopped answering: the next look reads it again
     if (p.value.stopped) return 'stopped';
     if (p.value.done) return finished(store, dealId, p.value);
-    if (isStuck(progress, p.value.folders)) return 'gaveUp';
-    await wait(FOLDER_CHECK.poll);
+    if (isStuck(progress, p.value.folders, store.now())) return 'gaveUp';
+    await store.wait(FOLDER_CHECK.poll);
   }
 }
 
@@ -132,14 +131,14 @@ async function finished(store: Store, dealId: string, p: { folders: Folder[]; lo
 }
 
 /** whether the number of indexed files has stayed the same for longer than `FOLDER_CHECK.stuck` */
-function isStuck(progress: { last: number; since: number }, folders: Folder[]): boolean {
+function isStuck(progress: { last: number; since: number }, folders: Folder[], now: number): boolean {
   const got = folders.reduce((a, f) => a + f.indexed, 0);
   if (got !== progress.last) {
     progress.last = got;
-    progress.since = Date.now();
+    progress.since = now;
     return false;
   }
-  return Date.now() - progress.since > FOLDER_CHECK.stuck;
+  return now - progress.since > FOLDER_CHECK.stuck;
 }
 
 /**
@@ -171,36 +170,40 @@ async function record(
       break;
     }
     refusal = w.error;
-    await wait(control.timings.recordWait);
+    if (store.quiescing) break;
+    await store.wait(control.timings.recordWait);
+    if (store.quiescing) break;
   }
   store.forgetDrafts(dealId);
-  void store.refreshProgress(dealId);
+  if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return refusal;
 }
 
-/**
- * Once the store has started: look at every deal's folders each `timings.folderCheck`, listing one deal at a time, and at a deal's
- * folders as soon as it is opened. Closed deals are left off the timer; opening one still looks. Call once, before `store.boot()`; returns the function that stops it.
- */
+/** Once ready, list the folders of non-closed deals periodically, one deal at a time. */
 export function watchFolders(store: Store): () => void {
-  let started = false; let stopped = false; let timer: ReturnType<typeof setTimeout> | undefined; let offRoute = () => {};
+  let started = false;
+  let stopped = false;
+  let cancel = () => {};
   const round = async () => {
-    // one deal's folders listed at a time; a run a look starts is followed on its own, so a long or stuck run holds up no other deal
-    for (const d of Object.values(store.get().deals)) { if (stopped) return; if (d.group !== 'closed') await listed(store, d.id); }
-    if (!stopped) timer = setTimeout(() => void round(), FOLDER_CHECK.every);
+    for (const deal of Object.values(store.get().deals)) {
+      if (stopped || store.quiescing) return;
+      if (deal.group !== 'closed') await listed(store, deal.id);
+    }
+    if (!stopped) cancel = store.after(FOLDER_CHECK.every, round);
   };
   const start = () => {
-    if (started) return; started = true; off();
-    let opened: string | undefined;
-    const onRoute = () => {
-      const id = (store.get().ui.route as { dealId?: string }).dealId;
-      if (id === opened) return; opened = id;
-      if (id && store.get().deals[id]) queueMicrotask(() => void freshen(store, id));   // not from inside the notification (see followDeals)
-    };
-    offRoute = store.subscribe(onRoute); onRoute();
-    timer = setTimeout(() => void round(), FOLDER_CHECK.every);
+    if (started || stopped) return;
+    started = true;
+    off();
+    cancel = store.after(FOLDER_CHECK.every, round);
   };
-  const off = store.subscribe((s) => { if (s.boot.stage === 'ready' && !started) queueMicrotask(start); });
+  const off = store.subscribe((state) => {
+    if (state.boot.stage === 'ready' && !started) queueMicrotask(start);
+  });
   if (store.get().boot.stage === 'ready') start();
-  return () => { stopped = true; started = true; off(); offRoute(); clearTimeout(timer); };
+  return () => {
+    stopped = true;
+    off();
+    cancel();
+  };
 }

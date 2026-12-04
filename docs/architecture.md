@@ -192,17 +192,87 @@ current folders and LibreOffice. Electron supplies its app-data path and the pac
 The separate Node test host reserves the install's local endpoint before composing one backend and one Store
 for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery.
 The Store uses the install's `window/window-alive.json` heartbeat so journal recovery can distinguish pending
-work in a live process from interrupted work. Opening a deal still loads and recovers its drafts on demand.
+work in a live process from interrupted work. The host and browser shell register indexing, folder discovery,
+and periodic document refresh before boot. When the journal is ready, the Store loads deals with pending or
+interrupted work or retained draft requests. Opening a deal joins any active recovery load, requests page data,
+and shares document refresh with the periodic check.
 The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
 Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
 that stays the same until that process exits. The public socket admits peers only when outside access is enabled
 and refuses bridge requests. The launcher uses inherited IPC for the private bridge allowlist. A detached peer
-loses its replies while admitted work continues in the host. Explicit shutdown stops intake, drains admitted
-and in-flight Store work, retires the heartbeat, closes the backend, and then releases the endpoint. A folder
+loses its replies while admitted work continues in the host. Shutdown stops intake and wakes retired Store waits
+before draining admitted work. An unjournaled draft reply keeps the old Store draining until its text is in the
+journal. A second Store drain waits for writes tracked by admitted continuations. The heartbeat
+stays active through the backend drain, then the host closes the backend and releases the endpoint. A folder
 change waits for the old pair to close and the candidate to boot before saving the setting. If startup or
 saving fails, the keeper disposes the candidate and reopens the previous folder.
 
+The hosted catalog uses the same discovery, dispatch, and confirmation methods over inherited IPC and the
+enabled public socket (#1739). Correlated replies carry the command's Store operation ID or the action's data.
+The public socket exposes the hosted catalog only. Inherited IPC also offers the separate private bridge.
+Hosted input schemas accept a deal ID or name and omit fields supplied by confirmation or internal follow-ups.
+File selection and native exports stay on their existing desktop paths. The window and hosted peers each have a catalog
+session and share the dispatcher for Retry, Undo and Discard by operation ID. Retry reads the original journal
+entry and bases again before writing. Hosted Undo also checks the original operation's journal revision in the inverse
+transaction. Retry for an interrupted Q&A import restores the saved worksheet and choices. The window sends
+a separate Import request to replay its unfinished steps.
+
+Operation failure notices carry an opaque local intent ID for Reload, Retry or Retry Now. The owning Store checks retained input
+and record bases before replaying a write, including the original journal revision for hosted Undo. The window
+dismisses kept notices through the catalog session. During a folder change, the old window’s backend calls stay
+bound to the folder it opened until the replacement window loads.
+
+Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
+validation takes precedence over a missing or ambiguous reference.
+An exact deal ID can select any loaded header. A name searches the person's deal list using the existing Project prefix
+and whitespace matching rules, and an ambiguous refusal lists every matching ID and original stored name. Direct read
+actions continue to match stored names exactly. Reference lookup uses deal headers. A command that needs deal records
+loads them after validation and rechecks sign-in before planning. Deal edits that can change checklist items use
+that preparation, while a rename uses the header. Read actions load through their existing workflows. Commands return
+their Store operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
+A preview holds a private copy of the parsed request, observed records, and proposed writes in the session
+for one peer and folder runtime. A valid answer consumes its receipt. Detach or runtime retirement invalidates
+open receipts. The Store reserves the affected targets at execution and checks the approved records and write set
+in its queue. Repository preconditions check read and write revisions at commit.
+Deal deletion captures the repository observation before asking for the exact name and a final approval.
+New work on that deal from the current install invalidates the approval, including work saved while the final
+transaction waits. Other installs can still recover their work that arrived after the observation. The journal
+keeps the request without its approval, so an interrupted approved write needs a fresh confirmation.
+Undo rereads the active journal in the queue and checks the original operation's revision in the inverse transaction.
+If the inverse lands before its journal write succeeds, receipt recovery marks the original operation undone at
+that same revision. Discard checks the durable revision under the lock it shares with Retry. Hosted checklist
+additions keep Undo. Hosted draft batches run the approved questions while sign-in and the question bases hold.
+
+The host reserves one pending intent per derived target key across callers. Question creation and import use an
+explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
+the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
+
+Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
+to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
+link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
+workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
+question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
+attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
+
+A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
+by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
+versions returns the record ID and the alternatives it saw, including stored data, deletion snapshots, draft history,
+and version markers. The alternatives retain their stored values while the chooser uses parsed records for display.
+Revision-only failures keep their existing fields. Planning refusals create no pending operation. Commit refusals
+leave the target and its audit history untouched and offer no Undo. The Store marks the pending operation as failed.
+If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
+Discard.
+
+Each folder runtime publishes an atomic view snapshot and ordered record changes over the private test bridge.
+The snapshot has a folder epoch and revision. A client repairs a revision gap with a fresh attachment.
+The host publishes record writes, successful operations, and loaded audit history together at target receipt.
+Window state such as navigation, unsent edits, and local preferences stays with each window.
+The publisher observes Store updates before deferred renderer notifications. A slow peer can catch up with a
+current snapshot and the effects that occurred while delivery was blocked.
+
 Electron main and the renderer Store continue to start and reload through the existing desktop path.
+The Electron paint fixture runs that shell from isolated app directories. It compares the renderer Store with
+a fixture adapter that applies snapshots and patches at the Store seam and sends editor commands to its authority.
 
 - `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
   through the selected file before the main process reads it. PDF pages are served by token.
@@ -228,6 +298,7 @@ The shared store is a directory of files. OneDrive syncs those files between PCs
 can select a different folder manually. The Windows sync status still checks for the OneDrive process (#111).
 The code is in `src/backend/logRepository.ts` (files) and `src/backend/changeLog.ts` (turning lines into records),
 with a record's current versions in `changeLogHeads.ts` and the folding of drafts in `changeLogDrafts.ts`.
+The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 
 - **Each PC appends only to its own files**, one line per transaction, in `changes-<install>-<deal>-<n>.jsonl` files that are split per deal and capped at 1 MB each. No file is written by two PCs, so OneDrive never has to reconcile one. A line read twice counts once.
 - **State depends on which lines are present, not on their order.** Each record is a graph of versions, and each version
@@ -267,8 +338,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **Drafts form families** (`families.ts`), grouped by name across dated sibling folders or by explicit version marks.
   Reports from distinct periods stay separate. The newest draft in each family is read first.
 - **Blacklines** (`blacklines.ts`) are always sent with their clean draft, and their citations are marked as the model's reading.
-- **Search covers all indexed documents.** It expands abbreviations learned from document paths (`shortNames.ts`)
-  alongside the control file’s synonym library.
+- **Search covers all indexed documents.** Unless `search.builtInSynonyms` is switched off (it is on by default),
+  searches expand abbreviations from the control file's synonym library and those learned from document paths
+  (`shortNames.ts`).
 - **Descriptions are queued when documents are read.** A check or search can continue while the descriptions
   run in the background.
 - **Uploaded files have a retention limit.** On routes with a provider file store, the app uploads documents when

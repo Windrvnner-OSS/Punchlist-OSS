@@ -5,16 +5,21 @@ import { libreOfficeConverter } from '../backend/convert';
 import { StandInService } from '../backend/service';
 import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
+import { catalogJson, createCatalogPeer } from './catalogPeer';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostServices, type FolderRuntime } from './runtime';
+import { createPrivateViewPeer } from './privateView';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
-import { handshake, readFrames, validateHello, WIRE_VERSION, writeFrame, type Hello } from './socketFrames';
+import {
+  handshake, isCatalogMethod, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
+  type Hello, type WireFrame,
+} from './socketFrames';
 
 const privateRequest = z.strictObject({
   kind: z.literal('request'),
   id: z.string().min(1),
-  method: z.enum(['describe', 'call', 'on']),
+  method: z.enum(requestMethods),
   payload: z.unknown(),
 });
 
@@ -22,19 +27,40 @@ const call = z.strictObject({ service: z.string(), method: z.string(), args: z.a
 
 const unsupportedService = 'This transport does not offer the requested service.';
 
-async function publicPeer(peer: Duplex, local: Hello) {
+const requestFailed = (error: unknown) => failedWith('The test host request failed', error);
+
+async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
+  const peer = new AbortController();
+  const detach = () => peer.abort();
+  socket.once('close', detach);
+  socket.once('end', detach);
+  socket.on('error', detach);
+  const catalog = createCatalogPeer('outside', peer.signal);
+
+  async function receive(frame: Extract<WireFrame, { kind: 'request' }>) {
+    const { id, method, payload, bytes } = frame;
+    const result = isCatalogMethod(method)
+      ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
+        .catch(requestFailed)
+      : ok(unavailable(unsupportedService));
+    if (!peer.signal.aborted) {
+      await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
+    }
+  }
+
   try {
-    const frames = readFrames(peer);
-    await handshake(peer, frames, local);
+    const frames = readFrames(socket);
+    await handshake(socket, frames, local);
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;
-      // #1739: Request data carries no authority on the public endpoint.
-      await writeFrame(peer, { kind: 'response', id: frame.id, payload: unavailable(unsupportedService) });
+      // #1739: Continue reading so disconnect can retire the peer while an admitted request is waiting.
+      void receive(frame).catch(() => socket.destroy());
     }
   } catch {
     // #1739: Malformed frames and disconnected peers end only this connection.
   } finally {
-    peer.destroy();
+    detach();
+    socket.destroy();
   }
 }
 
@@ -55,12 +81,40 @@ function detachOnPrivateIpcError(detach: () => void) {
   process.on('error', detach);
 }
 
+function bindIpcView(host: RunningHost, signal: AbortSignal, disconnect: () => void) {
+  const view = createPrivateViewPeer({
+    active: host.active,
+    signal,
+    disconnect,
+    send: (frame) => new Promise<void>((resolve, reject) => {
+      if (!process.send || !process.connected) {
+        reject(new Error('Private host IPC is disconnected.'));
+        return;
+      }
+      process.send(frame, (error: Error | null) => {
+        if (error) reject(error);
+        else resolve();
+      });
+    }),
+  });
+  const stopRuntime = host.onRuntime(view.runtimeChanged);
+  signal.addEventListener('abort', stopRuntime, { once: true });
+  return view;
+}
+
 function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<void>) {
   const peer = new AbortController();
   const detach = () => {
     if (peer.signal.aborted) return;
     peer.abort();
     process.off('message', receive);
+  };
+  const catalog = createCatalogPeer('desktop', peer.signal);
+  const respond = (runtime: FolderRuntime, request: z.infer<typeof privateRequest>) => {
+    const { method, payload } = request;
+    return isCatalogMethod(method)
+      ? catalog(runtime, { method, payload })
+      : privateReply(runtime, request);
   };
   let validated = false;
   const disconnect = () => {
@@ -87,16 +141,22 @@ function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<vo
       disconnect();
       return;
     }
-    const { id } = request.data;
-    const reply = host.accept(async (runtime) => ok(await privateReply(runtime, request.data)), peer.signal)
-      .catch((error) => failedWith('The test host request failed', error));
+    const { id, method, payload } = request.data;
+    if (method === 'on') {
+      view.request(id, payload);
+      return;
+    }
+    const reply = host.accept(async (runtime) => ok(await respond(runtime, request.data)), peer.signal)
+      .catch(requestFailed);
     void reply.then((result) => {
-      const payload = result.ok ? result.value : result;
+      const value = result.ok ? result.value : result;
+      const payload = isCatalogMethod(request.data.method) ? catalogJson(value) : value;
       if (!peer.signal.aborted && process.connected) process.send?.({ kind: 'response', id, payload }, (error) => {
         if (error) disconnect();
       });
     }).catch(disconnect);
   };
+  const view = bindIpcView(host, peer.signal, disconnect);
   process.on('message', receive);
   detachOnPrivateIpcError(detach);
   process.once('disconnect', detach);
@@ -156,7 +216,7 @@ async function main() {
     if (control.desktop.outsideAccess) accept = (peer) => {
       peers.add(peer);
       peer.once('close', () => peers.delete(peer));
-      void publicPeer(peer, local);
+      void publicPeer(peer, local, host);
     };
     privatePeer(local, host, shutdown);
     if (process.connected) process.send(local, () => undefined);

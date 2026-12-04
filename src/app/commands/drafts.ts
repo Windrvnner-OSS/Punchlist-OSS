@@ -155,7 +155,11 @@ export const AcceptDraft = define({
       if (!q.draft || q.draft.status !== 'found') return fail(rejected('There is no draft to take'));
       if (isDraftStale(q)) return fail(rejected('The question changed since this was drafted; draft it again'));
       if (q.response.trim() && !input.replace) return fail(rejected('This question already has a response'));
-      if (input.over !== undefined && q.response !== input.over) return fail(changedElsewhere('conflict'));
+      if (input.over !== undefined && input.over !== q.response) {
+        return fail(changedElsewhere('conflict', {
+          recordId: q.id, intent: q.draft.text, base: input.over, current: q.response,
+        }));
+      }
       const linked = q.linkedFinding ? state.findings[q.linkedFinding] : undefined;
       const prov = { origin: 'ai' as const, sources: q.draft.sources, actor: ctx.actor, at: ctx.at };
       const response = withoutAbsentMarkers(q.draft.text, q.draft.sources);

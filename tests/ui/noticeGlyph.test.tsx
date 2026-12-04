@@ -58,8 +58,8 @@ describe('a notice shows the glyph it was raised with', () => {
 
   it('a kept notice re-raised after a restart keeps its glyph', async () => {
     const first = await start();
-    await act(() => { first.store.toast('Changes kept', 'done', undefined, 'kept'); });
-    await act(() => { first.store.toast('Not kept', 'warn', undefined, 'kept'); });
+    await act(() => { first.store.keepNotice({ text: 'Changes kept', glyph: 'done' }); });
+    await act(() => { first.store.keepNotice({ text: 'Not kept', glyph: 'warn' }); });
     const before = glyphs(first.host);
     const second = await start(first.local);
     expect(second.store.get().ui.toasts.map((x) => x.glyph)).toEqual(['done', 'warn']);

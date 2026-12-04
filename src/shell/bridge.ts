@@ -13,6 +13,7 @@
  * - Window data writes are acknowledged synchronously so a close can wait for them.
  * - `fs.pathFor` answers synchronously (Electron's webUtils, in the preload).
  */
+import type { ViewChange, ViewEffect, ViewSnapshot } from '../app/hostChanges';
 import { failedAs, fail } from '../domain/result';
 import type { Repository, AiService, DocumentService, SpreadsheetCodec, Session, ConversationStore, FileSystem, SharedPlace, AiSignIn, QaLogFiles } from '../ports';
 
@@ -57,6 +58,29 @@ export interface BridgeApi {
   pathFor(file: File): string;
   /** Durably write window data before the renderer can go away (#825). */
   persist(service: 'local' | 'keptImports', method: 'put' | 'write', args: unknown[]): unknown;
+}
+
+export interface PrivateViewRequest {
+  action: 'attachView' | 'detachView';
+  subscriptionId: string;
+}
+
+export type PrivateViewEvent =
+  | { kind: 'change'; change: ViewChange }
+  | { kind: 'snapshot'; snapshot: ViewSnapshot; events: ViewEffect[] }
+  | { kind: 'invalidated' }
+  | { kind: 'suspended' }
+  | { kind: 'unavailable' };
+
+export type PrivateViewFrame =
+  | { kind: 'response'; id: string; payload: unknown }
+  | { kind: 'event'; topic: string; payload: PrivateViewEvent };
+
+/** The owner supplies this capability only on an established private bridge. */
+export interface PrivateViewBridge {
+  request(payload: PrivateViewRequest): Promise<unknown>;
+  receive(subscriptionId: string, listener: (event: unknown) => void): () => void;
+  onLoss(listener: (error: unknown) => void): () => void;
 }
 
 export interface BridgedServices {

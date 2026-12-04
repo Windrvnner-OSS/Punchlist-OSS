@@ -14,8 +14,11 @@ export interface HostOptions {
   time?: Time;
 }
 
+type RuntimeListener = (runtime: FolderRuntime | null, settled?: boolean) => void;
+
 export interface RunningHost {
   active(): FolderRuntime | null;
+  onRuntime(listener: RuntimeListener): () => void;
   accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
   /** Folder switches through this host are exercised only by the test harness (#1739). */
   changeFolder(path: string): Promise<Result<void>>;
@@ -26,6 +29,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const { install, backendOptions, storeServices, time } = options;
   const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
   let startupError: unknown;
+  const listeners = new Set<RuntimeListener>();
   const keeper = folderKeeper<FolderRuntime>({
     localPath: install.places().localPath,
     async startReady(folder, from) {
@@ -46,7 +50,9 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
         throw error;
       }
     },
-    changed: () => undefined,
+    changed: (runtime) => {
+      for (const listener of listeners) listener(runtime);
+    },
   });
   if (!await keeper.openReady()) {
     await keeper.drain();
@@ -56,12 +62,22 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const active = () => stopping ? null : keeper.backend();
   return ok<RunningHost>({
     active,
+    onRuntime(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
     async accept(work, signal) {
       const runtime = active();
       if (!runtime || signal?.aborted) return unavailable('The test host cannot accept this request.');
       return runtime.accept(() => work(runtime));
     },
-    changeFolder: keeper.use,
+    async changeFolder(path) {
+      const result = await keeper.use(path);
+      if (!result.ok && !active()) {
+        for (const listener of listeners) listener(null, true);
+      }
+      return result;
+    },
     close() {
       stopping = true;
       return keeper.drain();

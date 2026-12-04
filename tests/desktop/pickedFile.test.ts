@@ -4,6 +4,7 @@ import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { pickedFile, writePickedFile } from '../../src/desktop/pickedFile';
 import { ok } from '../../src/domain/result';
+import { processTimeout } from './hostLifecycleHarness';
 
 it('keeps a picked file available after a refusal and consumes its ID after success', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'picked-memo-'));
@@ -37,7 +38,7 @@ it('keeps a picked file available after a refusal and consumes its ID after succ
     write.mockRestore();
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);
 
 it('keeps the edits made by another writer after a picked-file refusal', () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'picked-memo-'));
@@ -67,4 +68,4 @@ it('keeps the edits made by another writer after a picked-file refusal', () => {
     write.mockRestore();
     fs.rmSync(folder, { recursive: true, force: true });
   }
-});
+}, processTimeout);

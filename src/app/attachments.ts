@@ -175,7 +175,9 @@ export const dealCopied = (store: Store, dealId: string) =>
   [...(copiedFrom.get(store)?.values() ?? [])].includes(dealId);
 
 /** Of these documents of a deal, those this PC can't send now. A file attached as a copy was made is carried first. */
-async function unsendableOf(store: Store, dealId: string, docIds: string[]): Promise<Result<string[] | 'recovering'>> {
+export async function unsendableOf(
+  store: Store, dealId: string, docIds: string[],
+): Promise<Result<string[] | 'recovering'>> {
   const docs = store.services.docs;
   if (!docs.unsendable || !docIds.length) return ok([]);
   const recovery = attachmentRecovery.get(store);

@@ -13,7 +13,8 @@ import { paths as roomPaths } from './fixtures/relecloudRoom';
 import { agentReads, isAgentAsk, itemsIn, LISTED_ID, OK, type Flags } from './reviewKit';
 
 const describing = vi.hoisted(() => ({
-  tries: 3, rest: 60_000, keywords: 30, atOnce: 4, heard: 50, arrivals: 100,
+  tries: 3, rest: 60_000, atOnce: 4, heard: 50, arrivals: 100,
+  builtInSynonyms: true,
   riskWords: 200, summaryWords: 170, riskTitleWords: 12, whyWords: 20, historyTurns: 6,
 }));
 export { describing };
@@ -22,7 +23,6 @@ vi.mock('../../src/control', async (original) => {
   const limits = {
     ...actual.control.limits,
     get describeTries() { return describing.tries; },
-    get keywordsKept() { return describing.keywords; },
     get describeAtOnce() { return describing.atOnce; },
     get heardBatch() { return describing.heard; },
     get arrivals() { return describing.arrivals; },
@@ -36,7 +36,13 @@ vi.mock('../../src/control', async (original) => {
     get summaryWords() { return describing.summaryWords; },
     get riskTitleWords() { return describing.riskTitleWords; },
   };
-  return { ...actual, control: { ...actual.control, limits, timings, memo } };
+  const search = {
+    ...actual.control.search,
+    get builtInSynonyms() {
+      return describing.builtInSynonyms;
+    },
+  };
+  return { ...actual, control: { ...actual.control, limits, timings, memo, search } };
 });
 
 export class Mem implements Folder {

@@ -1,7 +1,8 @@
 // The "Couldn’t save" notice's Retry plans the action again from the records as they are now. A change from another PC that
 // arrived since is not written over: the Retry is refused, as the interrupted-actions bar's is, and the action stays
 // in the journal for the person. Stand-in folders and the other-PC stand-in, on a deal of 2,000 questions.
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { Store } from '../../src/app/store';
 import { memRepo, disk, refuse, ELSEWHERE, type Disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -40,7 +41,9 @@ async function deal(store: Store) {
   return id;
 }
 const away = (kv: Disk) => refuse(kv.shared, () => true, () => Object.assign(new Error('ENOENT: no such file or directory'), { code: 'ENOENT' }));
-const tick = (ms = 50) => new Promise((r) => setTimeout(r, ms));
+function retryNotice(store: Store, intentId: string | undefined) {
+  return windowCatalog(store).dispatch({ name: 'RunNotice', input: { intentId } });
+}
 const notice = (store: Store) => store.get().ui.toasts.find((x) => x.text === 'Couldn’t save ·')!;
 const restart = async (kv: Disk, dealId: string) => { const again = start(kv); await again.store.boot(); await again.store.loadDeal(dealId); return again.store; };
 
@@ -51,9 +54,11 @@ describe('the “Couldn’t save” notice’s Retry', () => {
     expect((await store.dispatch(EditDeal, { dealId, name: 'Project Mine' })).ok).toBe(false);
     const said = notice(store); expect(said.action?.label).toBe('Retry');
     back();
-    const d = store.get().deals[dealId]; repo.peer.change('deal', dealId, { ...d, name: 'Theirs newer' }, ELSEWHERE); await repo.sync(); await tick();
-    expect(store.get().deals[dealId].name).toBe('Theirs newer');
-    said.action!.run!(); await tick();
+    const header = store.get().deals[dealId];
+    repo.peer.change('deal', dealId, { ...header, name: 'Theirs newer' }, ELSEWHERE);
+    await repo.sync();
+    await vi.waitFor(() => expect(store.get().deals[dealId].name).toBe('Theirs newer'));
+    expect(await retryNotice(store, said.action?.intentId)).toMatchObject({ ok: false });
     expect(store.get().deals[dealId].name).toBe('Theirs newer');
     expect(store.get().ui.toasts.some((x) => x.text.startsWith('This was changed since, so retrying would write over newer work'))).toBe(true);
     // the person's action is not thrown away: the next start offers it, and its own Retry is refused there too, until it is discarded
@@ -66,7 +71,11 @@ describe('the “Couldn’t save” notice’s Retry', () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const back = away(kv);
     await store.dispatch(EditDeal, { dealId, name: 'Project Mine' });
-    const said = notice(store); back(); said.action!.run!(); said.action!.run!(); await tick();
+    const said = notice(store);
+    back();
+    const retry = retryNotice(store, said.action?.intentId);
+    expect(await retryNotice(store, said.action?.intentId)).toMatchObject({ ok: false });
+    expect(await retry).toMatchObject({ ok: true });
     expect(store.get().deals[dealId].name).toBe('Project Mine');
     expect((await restart(kv, dealId)).interruptedOps().filter((o) => o.state === 'interrupted')).toEqual([]);
   });
@@ -77,8 +86,10 @@ describe('the “Couldn’t save” notice’s Retry', () => {
     const back = away(kv);
     await store.dispatch(SetQuestionStatus, { dealId, questionId: q7.id, status: 'closed' });
     const said = notice(store); back();
-    repo.peer.change('question', q7.id, { ...store.get().questions[q7.id], text: 'Theirs: reworded' }, ELSEWHERE); await repo.sync(); await tick();
-    said.action!.run!(); await tick();
+    const changed = { ...store.get().questions[q7.id], text: 'Theirs: reworded' };
+    repo.peer.change('question', q7.id, changed, ELSEWHERE);
+    await repo.sync();
+    expect(await retryNotice(store, said.action?.intentId)).toMatchObject({ ok: false });
     const now = store.get().questions[q7.id]; expect([now.text, now.status]).toEqual(['Theirs: reworded', q7.status]);
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2000);
   });

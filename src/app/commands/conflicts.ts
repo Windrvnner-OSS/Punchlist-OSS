@@ -55,7 +55,8 @@ function withCarriedDraft(kind: string, kept: Version, aside: Version[]): Versio
  * knows a draft that version used or discarded (#22).
  */
 function asReopened(v: Version) {
-  const deleted = v.deleted ? { deleted: true, ...(v.data ? { held: v.data } : {}) } : {};
+  // Keep the stored deletion snapshot through Undo, including its original revision (#1739).
+  const deleted = v.deleted ? { deleted: true, ...('held' in v ? { held: v.held } : {}) } : {};
   const drafts = v.drafts ? { drafts: v.drafts } : {};
   const here = v.here ? { here: true } : {};
   return { id: v.id, by: v.by, from: v.from, at: v.at, data: v.raw, ...here, ...deleted, ...drafts };

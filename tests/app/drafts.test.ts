@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
+import { draftRequestKey } from '../../src/app/actions/requestQuestionDraft';
 import { memRepo, disk, refuseNext, refuse, quota, toAQuestion, ELSEWHERE, type MemRepo } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -10,7 +11,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { isDraftStale } from '../../src/domain/transitions';
 import { draftAll, typingIn, eligibleForDraft } from '../../src/app/drafting';
 import type { AiService } from '../../src/ports';
-import { ok, fail } from '../../src/domain/result';
+import { ok, fail, resultValue } from '../../src/domain/result';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -100,19 +101,59 @@ describe('drafts', () => {
     expect(!a.ok && a.error.message).toMatch(/changed since/);
   });
 
-  it('a late response from a superseded request never lands', async () => {
-    let resolveFirst: ((v: any) => void) | null = null; let calls = 0;
-    const ai: Partial<AiService> = { draft: () => new Promise((res) => { if (++calls === 1) resolveFirst = res; else res(ok({ status: 'found', text: 'second', sources: [] })); }) };
-    const { store } = make(ai);
+  it.each([false, true])('a discarded request cannot affect its replacement (pending: %s)', async (pending) => {
+    type Reply = Awaited<ReturnType<AiService['draft']>>;
+    let finishFirst!: (reply: Reply) => void;
+    let finishSecond!: (reply: Reply) => void;
+    const firstReply = new Promise<Reply>((resolve) => {
+      finishFirst = resolve;
+    });
+    const secondReply = new Promise<Reply>((resolve) => {
+      finishSecond = resolve;
+    });
+    let calls = 0;
+    const { store } = make({ draft: () => calls++ === 0 ? firstReply : secondReply });
     const { dealId, qid } = await dealWithQuestion(store);
-    await store.dispatch(RequestDraft, { dealId, questionId: qid });
-    await store.dispatch(DiscardDraft, { dealId, questionId: qid });
-    await store.dispatch(RequestDraft, { dealId, questionId: qid });
-    await settle(store, qid, 'found');
-    expect(store.get().questions[qid].draft?.text).toBe('second');
-    resolveFirst!(ok({ status: 'found', text: 'FIRST (late)', sources: [] }));
-    await sleep(30);
-    expect(store.get().questions[qid].draft?.text).toBe('second');
+    const input = { dealId, questionId: qid };
+    const options = { idempotencyKey: draftRequestKey(qid) };
+    const original = ok({ status: 'found' as const, text: 'FIRST (late)', sources: [] });
+    const replacement = ok({ status: 'found' as const, text: 'second', sources: [] });
+    try {
+      const request = () => store.dispatch(RequestDraft, input, options);
+      const first = resultValue(await request());
+      let next: ReturnType<typeof request> | undefined;
+      const unsubscribe = store.subscribe(({ questions }) => {
+        if (!questions[qid].draft && !next) next = request();
+      });
+      try {
+        resultValue(await store.dispatch(DiscardDraft, input));
+      } finally {
+        unsubscribe();
+      }
+      if (!next) throw new Error('Discard did not publish the question without its draft');
+      const second = resultValue(await next);
+      if (!pending) {
+        finishSecond(replacement);
+        await store.settled(second.opId);
+      }
+      finishFirst(original);
+      await store.settled(first.opId);
+      if (pending) {
+        expect(store.get().questions[qid].draft).toMatchObject({ opId: second.opId, status: 'pending' });
+        expect(await store.dispatch(RequestDraft, input, options)).toMatchObject({
+          ok: false, error: { kind: 'rejected', reason: 'busy' },
+        });
+        finishSecond(replacement);
+        await store.settled(second.opId);
+      }
+      expect(store.get().questions[qid].draft?.text).toBe('second');
+      expect(calls).toBe(2);
+    } finally {
+      finishFirst(original);
+      finishSecond(replacement);
+      await store.quiesce();
+      store.dispose();
+    }
   });
 
   it('a failed AI call becomes a retryable Failed draft, not a stuck one', async () => {

@@ -7,6 +7,7 @@ import { expect, it, onTestFinished } from 'vitest';
 
 const browserCommand = 'npm run browser -- --jobs 2';
 const smokeCommand = 'node tests/desktop/smoke.spec.mjs';
+const paintCommand = 'node tests/desktop/hostPaint.spec.mjs';
 const signinCommand = 'node tests/desktop/signin.spec.mjs';
 type CommandResult = { status: number | string | undefined; stdout: string; stderr: string };
 
@@ -49,7 +50,9 @@ function waitForOtherWorker(worker: 'browser' | 'smoke') {
 }
 
 /** Run the actual gate and browser entry points in a checkout-shaped fixture with no app build. */
-async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false, verifyOverlap = false } = {}) {
+async function runGate({
+  browserFailed = false, smokeExit = 0, paintExit = 0, omitSmoke = false, verifyOverlap = false,
+} = {}) {
   fs.mkdirSync('out', { recursive: true });
   const cwd = fs.mkdtempSync(path.resolve('out/check-all-test-'));
   onTestFinished(() => fs.rmSync(cwd, { recursive: true, force: true }));
@@ -74,6 +77,7 @@ async function runGate({ browserFailed = false, smokeExit = 0, omitSmoke = false
   write('tests/browser/inventory.spec.mjs', `${browserStart}console.log(${JSON.stringify(browserOutput)});`);
   write('tests/desktop/smoke.spec.mjs', `${smokeStart}process.exit(${smokeExit});`);
   write('tests/desktop/signin.spec.mjs', '');
+  write('tests/desktop/hostPaint.spec.mjs', `process.exit(${paintExit});`);
   write('tests/desktop/qaLogRecovery.spec.mjs', '');
   const html = '<title>Disposable browser gate</title>';
   write('dist/index.html', html);
@@ -141,4 +145,13 @@ it('fails the smoke stage when the passing browser run provides no smoke result'
     browser: 0, smoke: 1, status: 1, stopped: `check:all stopped: ${smokeCommand} failed`,
   });
   expect(outcomes).not.toHaveProperty(signinCommand);
+}, 20_000);
+
+it('runs host paint after the desktop build and propagates its failure', async () => {
+  const { outcomes, status, stopped } = await runGate({ paintExit: 7 });
+  const steps = Object.keys(outcomes);
+  expect(outcomes[paintCommand]).toBe(7);
+  expect(steps.indexOf('node scripts/desktop-build.mjs')).toBeLessThan(steps.indexOf(paintCommand));
+  expect(status).toBe(7);
+  expect(stopped).toBe(`check:all stopped: ${paintCommand} failed`);
 }, 20_000);
