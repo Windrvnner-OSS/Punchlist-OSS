@@ -133,3 +133,18 @@ it.skipIf(!hasOffice).each(['xls', 'ods', 'xlsb'])('re-exports legacy workbooks 
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+it('hides rows by default when the sheet sets zeroHeight, except rows marked visible', () => {
+  const zip = readZip(readFileSync(fixture('xlsx')));
+  setPart(zip, 'xl/worksheets/sheet1.xml', [
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">',
+    '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/>',
+    '<sheetData><row r="1"><c r="A1"><v>1</v></c></row>',
+    '<row r="2" hidden="0"><c r="A2"><v>2</v></c></row>',
+    '<row r="4"><c r="A4"><v>4</v></c></row></sheetData>',
+    '</worksheet>',
+  ].join(''));
+  const { cells, layout } = readWorkbookSheet(writeZip(zip), 'Quarter 1');
+  expect(layout.hiddenRows).toEqual([{ first: 1, last: 1 }, { first: 3, last: 4 }]);
+  expect(cells.filter((cell) => cell.hidden).map((cell) => cell.row)).toEqual([1, 4]);
+});

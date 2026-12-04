@@ -10,18 +10,19 @@ import { partText, readZip } from './zipParts';
 export type WorkbookSheet = { layout: SheetLayout; cells: SheetCell[] };
 type Track = { range: SheetRange; size?: number; hidden: boolean; style?: number };
 
-function track(tag: string, range: SheetRange, sizeAttribute: string, style?: number): Track {
-  return { range, size: numberAttr(tag, sizeAttribute), hidden: enabled(attr(tag, 'hidden')), style };
+function track(tag: string, range: SheetRange, sizeAttribute: string, style?: number, hiddenByDefault = false): Track {
+  const hidden = attr(tag, 'hidden') === undefined ? hiddenByDefault : enabled(attr(tag, 'hidden'));
+  return { range, size: numberAttr(tag, sizeAttribute), hidden, style };
 }
 
-function rowTracks(xml: string) {
+function rowTracks(xml: string, hiddenByDefault: boolean) {
   let previous = 0;
   return tags(xml, 'row').map((tag) => {
     const open = openingOf(tag);
     const row = numberAttr(open, 'r') ?? previous + 1;
     previous = row;
     const style = enabled(attr(open, 'customFormat')) ? numberAttr(open, 's') : undefined;
-    return { tag, track: track(open, { first: row, last: row }, 'ht', style) };
+    return { tag, track: track(open, { first: row, last: row }, 'ht', style, hiddenByDefault) };
   });
 }
 
@@ -85,6 +86,18 @@ const styledTracks = (tracks: Track[]) =>
 
 const hiddenTracks = (tracks: Track[]) => tracks.filter(({ hidden }) => hidden).map(({ range }) => range);
 
+/** Hidden rows when a sheet sets zeroHeight: every row up to rowCount that is not explicitly visible (#1763). */
+function hiddenRowsByDefault(rows: Track[], rowCount: number): SheetRange[] {
+  const visible = rows.filter(({ hidden }) => !hidden).map(({ range }) => range.first).sort((a, b) => a - b);
+  const hidden: SheetRange[] = [];
+  let next = 1;
+  for (const row of [...visible, rowCount + 1]) {
+    if (row > next) hidden.push({ first: next, last: row - 1 });
+    next = row + 1;
+  }
+  return hidden;
+}
+
 const sizedTracks = (tracks: Track[], defaultSize?: number) =>
   tracks.flatMap(({ range, size }) => size === undefined || size === defaultSize ? [] : [{ ...range, size }]);
 
@@ -108,18 +121,20 @@ export function readWorkbookSheet(bytes: Uint8Array, sheet: string): WorkbookShe
   const xml = partText(zip, workbookSheetPart(zip, canonical));
   if (xml === null) throw new Error('the sheet is missing');
   const formats = readWorkbookStyles(zip);
-  const rows = rowTracks(tags(xml, 'sheetData')[0] ?? '');
+  const defaults = tags(xml, 'sheetFormatPr')[0] ?? '';
+  const zeroHeight = enabled(attr(defaults, 'zeroHeight'));
+  const rows = rowTracks(tags(xml, 'sheetData')[0] ?? '', zeroHeight);
   const columns = columnTracks(tags(xml, 'cols')[0] ?? '');
   const cells = rows.flatMap((row) => rowCells(row, columns, formats));
   const rowLayout = rows.map(({ track }) => track);
   const merges = tags(tags(xml, 'mergeCells')[0] ?? '', 'mergeCell').map((tag) => rectangle(attr(tag, 'ref')!));
-  const defaults = tags(xml, 'sheetFormatPr')[0] ?? '';
   const defaultRowHeight = numberAttr(defaults, 'defaultRowHeight');
   const defaultColumnWidth = numberAttr(defaults, 'defaultColWidth');
+  const rowCount = extent(cells.map((cell) => cell.row), rowLayout, merges.map((merge) => merge.rows));
   const layout: SheetLayout = {
     sheetNames: names,
     sheet: canonical,
-    rowCount: extent(cells.map((cell) => cell.row), rowLayout, merges.map((merge) => merge.rows)),
+    rowCount,
     columnCount: extent(cells.map((cell) => cell.column), columns, merges.map((merge) => merge.columns)),
     styles: formats.styles,
     ...(formats.defaultFont && { defaultFont: formats.defaultFont }),
@@ -129,7 +144,7 @@ export function readWorkbookSheet(bytes: Uint8Array, sheet: string): WorkbookShe
     columnStyles: styledTracks(columns),
     rowHeights: sizedTracks(rowLayout, defaultRowHeight),
     columnWidths: sizedTracks(columns, defaultColumnWidth),
-    hiddenRows: hiddenTracks(rowLayout),
+    hiddenRows: zeroHeight ? hiddenRowsByDefault(rowLayout, rowCount) : hiddenTracks(rowLayout),
     hiddenColumns: hiddenTracks(columns),
     merges,
   };
