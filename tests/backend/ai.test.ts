@@ -227,18 +227,19 @@ describe('answers', () => {
     expect(wasLines(prompt).length).toBe(140);
     expect(prompt).not.toContain('more changed passage');
   });
-  it('reads the newest draft of a document first, its earlier drafts straight after it', async () => {
-    const at = (n: number, rel: string, seen: string) => doc(n, rel.split('/').pop()!, { rel, seen });
-    const OLD = at(41, 'Drafts/2026-03-01/EPC contract.pdf', '2026-03-02T00:00:00.000Z'), NEW = at(42, 'Drafts/2026-04-15/EPC contract.pdf', '2026-04-16T00:00:00.000Z'), MID = at(43, 'Drafts/03-20-2026/EPC contract.pdf', '2026-03-21T00:00:00.000Z');
+  it('reads the drafts of a family together in the existing search order', async () => {
+    const at = (n: number, rel: string) => doc(n, rel.split('/').pop()!, { rel });
+    const OLD = at(41, 'Drafts/2026-03-01/EPC contract.pdf');
+    const NEW = at(42, 'Drafts/2026-04-15/EPC contract.pdf');
+    const MID = at(43, 'Drafts/03-20-2026/EPC contract.pdf');
     const OTHER_DOC = doc(44, 'EPC guarantee.pdf');
     const recs = { d1: [OLD, OTHER_DOC, MID, NEW] };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'EPC contract delay damages', recs, {
       width: 4,
     });
     val(await s.ai.answer(ask('What does the EPC contract say about delay damages?')));
-    // 03-20-2026 is March 20
-    expect(readOrder(s.calls[0])).toEqual(['vdr/Drafts/2026-04-15/EPC contract.pdf',
-      'vdr/Drafts/03-20-2026/EPC contract.pdf', 'vdr/Drafts/2026-03-01/EPC contract.pdf', 'vdr/EPC guarantee.pdf']);
+    expect(readOrder(s.calls[0])).toEqual(['vdr/Drafts/03-20-2026/EPC contract.pdf',
+      'vdr/Drafts/2026-03-01/EPC contract.pdf', 'vdr/Drafts/2026-04-15/EPC contract.pdf', 'vdr/EPC guarantee.pdf']);
   });
   it.each(['Monthly Operating Report.pdf', 'Monthly Operating Report (Issued 2025-04-10).pdf'])(
     'reads the requested period of %s as its own source (#432)', async (name) => {
@@ -253,15 +254,14 @@ describe('answers', () => {
       expect(result.sources).toMatchObject([{ docId: january.docId }]);
       expect(s.calls[0].prompt).not.toContain('earlier draft');
     });
-  it('keeps each deal\'s earlier drafts after its newest when a question spans several, the deals taken in turn',
+  it('takes the best search hit from each deal in turn when a question spans several',
     async () => {
     const at = (n: number, rel: string) => doc(n, rel.split('/').pop()!, { rel });
     const recs = { d1: [at(61, 'Drafts/2026-03-01/EPC contract.pdf'), at(62, 'Drafts/2026-04-15/EPC contract.pdf')], d2: [at(63, 'Drafts/2026-05-01/O&M contract.pdf'), at(64, 'Drafts/2026-06-01/O&M contract.pdf')] };
     const s = searching(() => ({ text: 'ok', sources: [] }), 'contract delay damages', recs, { width: 2 });
     await deal(s.repo, 'd1'); await deal(s.repo, 'd2', 'Project Wingtip'); val(await s.ai.answer({ message: 'What does each contract say about delay damages?', history: [], model: 'standard' }));
-    // a page of two: each deal's newest draft, not one deal's two drafts
     expect(readOrder(s.calls[0]))
-      .toEqual(['vdr/Drafts/2026-04-15/EPC contract.pdf', 'vdr/Drafts/2026-06-01/O&M contract.pdf']);
+      .toEqual(['vdr/Drafts/2026-03-01/EPC contract.pdf', 'vdr/Drafts/2026-05-01/O&M contract.pdf']);
   });
   it('what the fast model said of a document adds only its own matches: a described document does not outrank an equal one not yet described', async () => {
     const ix = makeIndex(new Mem()); const A = doc(65, 'Annex A.pdf'), B = doc(66, 'Annex B.pdf', { summary: 'An annex to the agreement.' });

@@ -82,12 +82,13 @@ class CheckLoop {
     progress: Run,
     private readonly limits: CheckLimits,
   ) {
-    if (!kit.tree) throw new Error('The check agent needs the deal\'s tree');
     const { width, searchPage, compactAt } = limits;
     const limit = compactAt(question.model) * control.limits.charsPerToken;
     this.run = new AgentRun(kit, question, progress, { width, searchPage, chars: limit / 2, limit });
-    this.tree = kit.tree(question.deals[0]);
-    this.run.readable = this.tree.records;
+    const tree = this.run.treeFor(question.deals[0]);
+    if (!tree) throw new Error('The check agent needs the deal\'s tree');
+    this.tree = tree;
+    this.run.readable = tree.records;
     this.run.held = () => this.held();
     this.conversation = new KeptConversation(this.run, compactAt);
   }
@@ -138,8 +139,8 @@ class CheckLoop {
   /** one turn's reply, the documents read so far attached as `share` leaves them */
   private async reply(turnNumber: number, share: ChangeShare): Promise<Record<string, unknown> | null> {
     const { kit, question, run } = this;
-    const { files, listing, got } = await kit.send(run.whole, false, share, (doc) => run.retryPath(doc));
-    run.noteListing(listing);
+    const { files, listing, got, listedHandles } = await kit.send(run.whole, false, share, (doc) => run.retryPath(doc));
+    run.noteListing(listing, listedHandles);
     if (got.length < run.whole.length) this.dropUnread(got);
     run.confirmRead(got);
     for (const doc of run.whole) if (!this.attached.includes(doc)) this.attached.push(doc);

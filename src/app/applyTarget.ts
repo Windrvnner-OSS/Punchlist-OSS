@@ -1,14 +1,16 @@
 import type { Item, ListRecord } from '../domain/checklist';
+import type { FamilyLink } from '../domain/familyLink';
 import {
   AuditEntry, type Deal, type Finding, type Member, type Operation, type Question, type RecordKind, type Tombstone,
 } from '../domain/model';
 import type { Transaction, Version } from '../ports';
 import type { Plan } from './command';
-import type { Conflict, State } from './state';
+import { clearConflict, putConflict } from './recordBuckets';
+import type { RecordConflict, State } from './state';
 import { resultsOf } from './storeRecords';
 
 interface TargetProjection {
-  conflictOf(kind: RecordKind, id: string, rev: number, versions: Version[]): Conflict | null;
+  conflictOf(kind: RecordKind, id: string, rev: number, versions: Version[]): RecordConflict | null;
   shownQuestion(question: Question): Question;
 }
 
@@ -24,13 +26,15 @@ function receiptAudit(before: State['audit'], entries: AuditEntry[]): State['aud
 }
 
 function purgeDeal(state: State, dealId: string) {
-  for (const bucket of [state.questions, state.findings, state.tombstones, state.items]) {
+  for (const bucket of [state.questions, state.findings, state.tombstones, state.items, state.familyLinks]) {
     for (const [id, record] of Object.entries(bucket)) {
       if (record.dealId === dealId && id !== dealId) delete bucket[id];
     }
   }
-  for (const [id, conflict] of Object.entries(state.conflicts)) {
-    if (conflict.dealId === dealId) delete state.conflicts[id];
+  for (const bucket of [state.conflicts, state.familyLinkConflicts]) {
+    for (const [id, conflict] of Object.entries(bucket)) {
+      if (conflict.dealId === dealId) delete bucket[id];
+    }
   }
 }
 
@@ -53,6 +57,9 @@ function applyUpsert(state: State, write: Plan['upserts'][number], rev: number, 
       break;
     case 'item':
       state.items[id] = record as Item;
+      break;
+    case 'familyLink':
+      state.familyLinks[id] = record as FamilyLink;
       break;
     case 'firmList':
       state.firmList[id] = record as ListRecord;
@@ -84,6 +91,9 @@ function applyRemove(state: State, { id, kind }: NonNullable<Plan['removes']>[nu
     case 'item':
       delete state.items[id];
       break;
+    case 'familyLink':
+      delete state.familyLinks[id];
+      break;
     case 'firmList':
       delete state.firmList[id];
       break;
@@ -95,15 +105,15 @@ function applyRemove(state: State, { id, kind }: NonNullable<Plan['removes']>[nu
 
 function applyConflicts(state: State, plan: Plan, revs: Record<string, number>, projection: TargetProjection) {
   for (const write of plan.upserts) {
-    if (write.resolves) delete state.conflicts[write.record.id];
+    if (write.resolves) clearConflict(state, write.record.id);
   }
   for (const remove of plan.removes ?? []) {
-    if (remove.resolves) delete state.conflicts[remove.id];
+    if (remove.resolves) clearConflict(state, remove.id);
   }
   for (const reopened of plan.reopen ?? []) {
     const { kind, id, versions } = reopened;
     const conflict = projection.conflictOf(kind, id, revs[id] ?? 0, versions);
-    if (conflict) state.conflicts[id] = conflict;
+    if (conflict) putConflict(state, conflict);
   }
 }
 
@@ -118,6 +128,8 @@ export function applyTarget(
     findings: { ...before.findings },
     tombstones: { ...before.tombstones },
     items: { ...before.items },
+    familyLinks: { ...before.familyLinks },
+    familyLinkConflicts: { ...before.familyLinkConflicts },
     firmList: { ...before.firmList },
     members: { ...before.members },
     conflicts: { ...before.conflicts },
@@ -158,6 +170,15 @@ export function itemDealsTouched(state: State, plan: Plan) {
     ...plan.upserts.flatMap((write) => write.kind === 'item' ? [(write.record as Item).dealId] : []),
     ...(plan.removes ?? []).flatMap((remove) => remove.kind === 'item' ? [state.items[remove.id]?.dealId] : []),
   ]);
+}
+
+/** #1804: The deals whose family links this plan writes or removes, so their opened drafts are read afresh. */
+export function familyLinkDealsTouched(state: State, plan: Plan) {
+  const written = plan.upserts.flatMap((write) => write.kind === 'familyLink'
+    ? [(write.record as FamilyLink).dealId] : []);
+  const removed = (plan.removes ?? []).flatMap((remove) => remove.kind === 'familyLink'
+    ? [state.familyLinks[remove.id]?.dealId] : []);
+  return new Set([...written, ...removed].filter((dealId): dealId is string => !!dealId));
 }
 
 export function targetTransaction(

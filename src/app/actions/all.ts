@@ -15,12 +15,14 @@ import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
+import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
 import { OpenGaps } from './openGaps';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { GetDeal, ListDeals } from './readDeals';
 import { RankDocuments } from './rankDocuments';
+import { ListFamilies } from './readFamilies';
 import { GetDocument, ListDocuments } from './readDocuments';
 import { GetFinding, ListFindings } from './readFindings';
 import { GetChecklistItem, ListChecklistItems } from './readItems';
@@ -36,6 +38,7 @@ import { UpdateQaLog } from './updateQaLog';
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
+  LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet,
   ReadCitedPage, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,

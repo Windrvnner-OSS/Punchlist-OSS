@@ -335,13 +335,18 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The index stores no extracted cover text (docs/blackline-provenance-design.md).
 - A blackline whose name finds no clean draft stands alone and is read on its own. A shared word alone does not
   make the clean draft unclear (#1018).
+- A blackline pairs with an exact clean draft or a family's chosen current. A name that fits several drafts
+  in one family without a choice is read on its own with the candidates' clues (#1802). An independent file
+  of the same name makes a family-based fallback unclear (#433).
 - An "A vs B" blackline pairs only when both names share their first index word: numbers and short tokens count, filler words and plural endings follow the index split, and names with no index word share none (#1224).
 - A deleted or replaced document leaves the deal under the rules in architecture.md; nothing linked to it is deleted (#413).
 - A folder that this person may not open doesn't stop indexing, and a check that couldn't read it says "Not complete".
-- The app never deletes documents. Drafts of one agreement form a family: the newest is read first, and reading mode shows a
-  draft's date and lists its family's drafts. To ask what changed, give Chat the names or paths of the files (#1415).
-  Versions in one folder count only with an explicit mark such as v3 or Rev A. Undated siblings stay independent of a
-  dated family. An independent file of the same name makes a blackline's dated-family fallback unclear (#433).
+- The app never deletes documents. Drafts group by name across dated sibling folders or by explicit version marks.
+  Undated siblings stay independent of dated families. A person can link or unlink drafts and choose the current one
+  (#1415, #1807).
+- Reading mode shows a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
+- The check agent sees every draft with its file name, folder, and the model's reading of the version and date inside
+  it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
 - Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
@@ -349,6 +354,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document's description keeps every search term the model gives (#1587).
 - Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
   least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
+- Reading a document or listing its draft family queues the existing description, with the page and exact quote for
+  any version or date the model reads inside it (#1799).
+- A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
+  properties read from the original file are supporting clues (#1800).
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
   default and least there (a most only for a percentage, a file name length, or a time: a timer holds
