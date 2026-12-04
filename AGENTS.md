@@ -49,9 +49,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 
 ## Code
 
-- **The command line is the app. The window is a pane of glass.**
-  The only actions come from the command line (#1739). `src/ui` only shows state, sends commands, and calls
-  `src/app` functions. It
+- **The command line is the app. The window is a pane of glass.** The only actions come from the command line
+  (#1739). `src/ui` only shows state, sends commands, and calls `src/app` functions. It
   makes no AI or model calls and holds no business rules, data transforms, retries, or persistence (no `localStorage`
   or IndexedDB), and it doesn't decide which items a list shows, how they are grouped, or what is counted. Those live
   in `src/app` (commands, selectors in `src/app/state.ts`, and workflow functions) or `src/backend`, reaching storage
@@ -61,7 +60,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   `npm run check` fails on forbidden UI imports, service or repository access, browser storage, cookies, the Cache
   API, and network calls, and on timers, list work, loops, length limits, dates, and patterns in screens. Each one is
   listed line by line in `scripts/pane-of-glass-baseline.json` with an open issue or a verified decision
-  (`scripts/check-pane-of-glass.mjs`). Review still covers what the check cannot see (docs/development.md).
+  (`scripts/check-pane-of-glass.mjs`). Fix small problems even when the baseline lists them. Review still covers
+  what the check cannot see (docs/development.md).
 - **Readable code.** Every change must be easy for a person to review on GitHub. New or changed code that breaks the
   rules below is a review blocker, just like lost work or a crash.
   - Put one statement on each line, and keep lines to 120 characters at most, comments included.
@@ -87,21 +87,22 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - **Keep it simple.** Use the plain approach and the tools already in the app. LibreOffice ships with the app, and spreadsheets go through it. Take dependencies only from npm or GitHub.
 - **Do the simplest thing that meets the ask.** Treat the file as the source of truth, as its own
   application shows it: never change, repair, normalize, or reinterpret content handed to the app, and never guess.
-  Use plain code before a model call. Skip speculative edge cases, options, and fallbacks. Example: matching
-  imported Q&A rows is one lookup on sender plus exact question text, number preferred but not required (the exact
-  rule is in docs/decisions.md); every row left over is unmatched. A close match may be suggested, and applies only
-  after a person accepts it.
-  Each score, threshold, fallback, or text normalization needs a stated requirement or recorded decision.
+  Use plain code before a model call. Build nothing beyond the person's stated requirements or a recorded decision
+  in docs/decisions.md. Skip speculative edge cases, options, and fallbacks. For example, the Q&A import lookup
+  finds the question with the same number, exact text and sender, else the one with the exact text and sender.
+  A row or question naming no sender matches any sender, the same sender first. The lookup never matches by
+  similar words. For a row that matches neither way, the preview suggests a question with the same words apart
+  from capitals, spacing and punctuation, used only once the person accepts it.
+  Each score, threshold, fallback, or text normalization needs a recorded decision that asks for it.
   `npm run check` lists the added lines that name a guess (`scripts/check-readability.mjs`). It does not fail on them.
-- **Requirements trace to the person's stated requirements or a recorded decision.** Build only what traces to
-  what the person asked for or to a decision in docs/decisions.md. An issue or acceptance criterion is not a
-  requirement on its own, whoever wrote it: a guess, or machinery beyond the simplest version of the stated need, is
-  built only when a stated requirement or a recorded decision asks for it. Build only for the inputs the app
-  receives: Excel Q&A logs, checklists in the formats listed in docs/decisions.md, and documents in the deal folder.
+- **Requirements trace to the person's stated requirements or a recorded decision.** Use docs/decisions.md for
+  recorded decisions. An issue or acceptance criterion is not a requirement on its own. Build only for the inputs
+  the app receives: Excel Q&A logs, checklists in the formats listed in docs/decisions.md, and documents in the
+  deal folder.
 - **Start without existing data.** Add no compatibility, backfill, or migration code for pre-release data.
-  Keep the schema version gate (docs/decisions.md).
-- **Retry failed AI calls automatically.** A failed call (error, empty answer, cut off, refused, outage) is retried
-  a couple of times before anything shows.
+  Keep the schema version gate (docs/decisions.md, #1119).
+- **Retry failed AI calls quietly.** Retry retryable failures and empty replies before showing an error, up to
+  twice by default. The control file sets `limits.aiRetries`. An unreachable service follows its own recovery path.
 - **Send deal PDFs whole for AI analysis.** Send the original file so the model can read the pages directly.
   See docs/decisions.md for the planned handling of PDFs that the model service refuses as too large (#119) and the
   current checklist import behavior.
@@ -168,8 +169,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   failed read saved as "no text".
 - Use all the data. Keep and use every available signal. Never silently discard evidence. When evidence disagrees,
   the document wins.
-- Keep friction to a minimum. Use one confirmation for big actions and resolve cases from the available evidence
-  without sending them back for input.
+- Settle cases the app can resolve from the available evidence without asking for input. Decisions about deal
+  records follow the next bullet.
 - The app may update its own AI-written content when documents change, and keeps the earlier text so nothing is lost.
   A person decides anything that resolves or closes a record, and anything that changes a person's own edits or
   reviews. Big actions, including deletes, ask first in the app's own confirmation dialog and keep their **Undo**.
@@ -177,8 +178,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
 - Screens carry no explainer or helper text; explanations go in tooltips. Use en-US throughout.
 - The look follows Perplexity, Harvey, and Apple, in glass: no generic AI look and no thin full-height lines down a left edge. Match the existing screens and never regress them.
 - Research prior art and follow patterns from proven products.
-- Add no new screens while the UI is being rebuilt. Mock up UI work first, in dark and light, at 1280x736 and
-  1024x640, and check it both by script and by eye.
+- Add no new screens while the UI is being rebuilt. Mock up every change that touches a screen in dark and light
+  at 1280x736 and 1024x640 before implementation. Check both sizes and themes by script and by eye.
 
 ## How decisions are made
 

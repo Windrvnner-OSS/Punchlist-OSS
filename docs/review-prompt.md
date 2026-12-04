@@ -72,12 +72,12 @@ verdict, and no criteria in your own words.
 >    documentation, wording that is not provider-neutral, or a change not described in technical terms.
 > 8. Existing documentation that the changes in the pull request make inaccurate.
 > 9. Changing or reinterpreting content handed to the app, or machinery beyond the simplest version of the stated
->    need, even when the issue asked for it, unless a recorded decision does; including an acceptance criterion
->    that asks for more than the need did, or code that guesses (similarity scores, thresholds, inferred structure,
->    text repair, fallbacks) where an exact rule or the person's choice would do. Each such rule must cite the
+>    need, even when the issue asked for it, unless a stated requirement or a recorded decision does; including
+>    an acceptance criterion that asks for more than the need did, or code that guesses (similarity scores,
+>    thresholds, inferred structure, text repair, fallbacks) where an exact rule or the person's choice would do. Each such rule must cite the
 >    decision that asks for it.
->    A requirement, issue, or acceptance criterion that does not trace to a recorded decision, or that handles an
->    input the app does not receive, is a blocker.
+>    A requirement, issue, or acceptance criterion that does not trace to a stated requirement or a recorded
+>    decision, or that handles an input the app does not receive, is a blocker.
 >    A cap or limit that no service refusal or decision sets, on what the model reads (pages, documents, sizes, words,
 >    counts); content marked unreadable or dropped from a check or search though the model can read it, unless a
 >    decision says so; and a failed read saved as "no text" instead of retried, are blockers.
@@ -89,11 +89,10 @@ verdict, and no criteria in your own words.
 >     a dialog) that uses a new or different approach instead of the existing approach and code, or whose pull
 >     request description does not name the existing path it follows.
 >
-> Anything else is minor. A minor finding that is small and in code the pull request already touches is fixed in
-> the same pull request, without a review round of its own. File every other minor finding (in other code, or too
-> big to fix here) as a GitHub issue (after checking for an existing one, reproduced on the current build, with its
-> template and labels) instead of asking for another round. Treat every other problem you notice the same way,
-> including ones outside this change; never dismiss one as pre-existing without fixing or filing it.
+> Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
+> follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.
+> File a GitHub issue only for a problem too large to fix now (after checking for an existing one, reproduced on the
+> current build, with its template and labels).
 >
 > For a change to a screen, take your own screenshots of every screen the diff changes, whether or not the pull
 > request includes any. Open every screenshot and check it against docs/design.md and the matching approved
