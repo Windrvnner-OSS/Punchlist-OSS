@@ -1,6 +1,7 @@
 import type { Store } from './store';
 import type { Question, QuestionStatus } from '../domain/model';
-import { selectedWorkstream, workstreamChoices } from '../domain/order';
+import { selectedWorkstream } from '../domain/order';
+import { workstreamPickList } from './workstreamPick';
 import { wordStartMatcher } from '../domain/words';
 import type { Scope } from './conversations';
 import { eligibleForDraft, hasLogVersion } from './drafting';
@@ -70,7 +71,7 @@ export function qaRowDraft(question: Question, responseHidden: boolean) {
 
 /** Editing a question can keep a workstream named in the imported log. */
 export function qaEditorWorkstreams(state: State, dealId: string): string[] {
-  return workstreamChoices(dealQuestions(state, dealId).map((question) => question.workstream));
+  return workstreamPickList(dealQuestions(state, dealId).map((question) => question.workstream));
 }
 
 /** Only unresolved differences with the log belong to Resolve, in question number order. */

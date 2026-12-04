@@ -284,14 +284,26 @@ describe('the same list imported on two PCs before they sync', () => {
   }, 60_000);
 });
 
-it('derives the same IDs from the canonical file spelling on two PCs', async () => {
+it('builds an ID from the party in lowercase with accents removed, whichever spelling each PC’s file has', async () => {
   const { A, B, dealId } = await twoPCs();
-  const file = rows(3).map((row, index) => ({ ...row, askedBy: ['Müller', 'MULLER', 'Muller'][index] }));
-  await run(A, ImportQuestions, { dealId, mode: 'merge', rows: file });
-  await run(B, ImportQuestions, { dealId, mode: 'merge', rows: [...file].reverse() });
-  const ids = file.map((row) => derivedId('q', [dealId, String(row.n), 'MULLER', key(row.text)]));
-  expect(qs(A, dealId).map((row) => row.id)).toEqual(ids);
-  expect(qs(B, dealId).map((row) => row.id)).toEqual(ids);
+  const spelled = (parties: string[]) => rows(40).map((row, index) => ({ ...row, askedBy: parties[index % 4] }));
+  await run(A, ImportQuestions, { dealId, mode: 'merge', rows: spelled(['Müller Capital', 'Lender A', 'ACME', 'Zoë']) });
+  await run(B, ImportQuestions, { dealId, mode: 'merge', rows: spelled(['MULLER CAPITAL', 'lender a', 'Acme', 'ZOE']) });
+  await syncAll(A, B);
+  const id = (row: { n: number; text: string }, party: string) => derivedId('q', [dealId, String(row.n), party, key(row.text)]);
+  const first = rows(40)[0];
+  expect(qs(A, dealId)).toHaveLength(40);
+  expect(qs(B, dealId)).toHaveLength(40);
+  expect(qs(A, dealId).map((row) => row.id)).toContain(id(first, 'muller capital'));
+  expect([clashes(A), clashes(B)]).toEqual([0, 0]);
+});
+
+it('never gives two different parties one ID: inner spaces and a final period still count', async () => {
+  const { A, dealId } = await twoPCs();
+  const [row] = rows(1);
+  const parties = ['Lender A', 'Lender  A', 'Lender A.', 'Lender B'];
+  await run(A, ImportQuestions, { dealId, mode: 'append', rows: parties.map((askedBy) => ({ ...row, askedBy })) });
+  expect(new Set(qs(A, dealId).map((question) => question.id)).size).toBe(parties.length);
 });
 
 it('keeps different workstreams on the same imported ID in two versions', async () => {

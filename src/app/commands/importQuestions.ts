@@ -9,7 +9,7 @@
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
-import { isNameField, nameCanon, namesMatch } from '../../domain/names';
+import { isNameField, namesMatch, partyIdPart } from '../../domain/names';
 import { z } from 'zod';
 import { define, type Upsert, type AuditDraft } from '../command';
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
@@ -158,16 +158,15 @@ export const ImportQuestions = define({
     const matchOf = importMatches(state, d.id, input.mode, input.rows, input.accepted);
     const repeats = duplicateRows(state, d.id, input.mode, input.rows, input.accepted);
     if (leftOutMoved(input.leftOut, repeats, input.rows)) return fail(rejected(LEFT_OUT_CHANGED));
-    // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list imported
+    // A new question's id is made from the deal, the file's own number, the party (lowercase, accents removed) and the wording, so the same list imported
     // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
     // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
     // question (k is part of the id), and an id the deal already holds, live, deleted or in two versions, passes to the next k,
     // so a question already made, or a row added again by Append, is never a write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
-    const canon = nameCanon(input.rows.map((row) => row.askedBy));
     const importedId = (row: ImportRow) => {
-      const parts = [d.id, row.n == null ? '' : String(row.n), canon(row.askedBy), key(row.text)];
+      const parts = [d.id, row.n == null ? '' : String(row.n), partyIdPart(row.askedBy), key(row.text)];
       const base = parts.join('\0');
       let k = nth.get(base) ?? 0; let qid = derivedId('q', k ? [...parts, String(k)] : parts);
       while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }

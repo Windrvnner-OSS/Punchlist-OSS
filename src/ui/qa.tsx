@@ -14,6 +14,7 @@ import {
   changedColumnCells, hasLogVersion, keepOpenQuestion, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
   qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
 } from '../app/qaView';
+import { shownWorkstream } from '../app/workstreamPick';
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
 import { ConflictView } from './conflict';
@@ -644,7 +645,8 @@ function Detail({ q, busy, onClose, onKeyDown, pos, of, step, nextId, onDeleted 
           {/* the details: each still a choice, shown as plain values with an icon for what they are */}
           <div class="qprops">
             {/* the deal's own workstreams (an imported log keeps the other side's) after the app's, as the table's filter lists them */}
-            <Pick name="q-ws" label="Workstream" wrap="qpick" cls="qp" chev title="Workstream" value={q.workstream}
+            <Pick name="q-ws" label="Workstream" wrap="qpick" cls="qp" chev title="Workstream"
+              value={shownWorkstream(qaEditorWorkstreams(s, q.dealId), q.workstream)}
               ro={ro} onPick={(value) => void field('workstream')(value)} options={[
                 ...qaEditorWorkstreams(s, q.dealId).map((name) => ({ v: name, text: name })),
                 { v: '', text: 'No workstream' },

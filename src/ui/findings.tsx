@@ -16,6 +16,7 @@ import { AbsentText } from './quoteMarks';
 import { DocName } from './docName';
 import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
+import { shownWorkstream, workstreamPickList } from '../app/workstreamPick';
 import { versionsWord, type State } from '../app/state';
 import { checkLine } from '../app/dealCounts';
 import { findingsView, responseQuestions } from '../app/findingsView';
@@ -319,7 +320,7 @@ function EditFindingCard({ f, onDone }: { f: Finding; onDone: () => void }) {
     editDrafts.delete(f.id);
     onDone();
   };
-  const wsOptions = workstreamChoices([f.workstream]);   // a name of its own (from an import) takes its place A to Z
+  const wsOptions = workstreamPickList([f.workstream]);   // a name of its own (from an import) takes its place A to Z
   // a finding the model left with no workstream keeps "No workstream" on offer, last (#1062)
   const noWorkstream = !base.current.workstream;
   const save = () => {
@@ -332,7 +333,7 @@ function EditFindingCard({ f, onDone }: { f: Finding; onDone: () => void }) {
     <div class="card addf fedit" data-holds-work onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onDone(); } }}>
       <div class="lbl">Title</div>
       <input class="in" id="fe-title" aria-label="Title" maxLength={Math.max(TITLE_MAX, f.title.length)} value={title} ref={(el) => { if (el && !el.dataset.f) { el.dataset.f = '1'; el.focus(); } }} onInput={(e) => setTitle((e.currentTarget as HTMLInputElement).value)} />
-      <select class={`field ${ws ? '' : 'unset'}`} id="fe-ws" aria-label="Workstream" value={ws}
+      <select class={`field ${ws ? '' : 'unset'}`} id="fe-ws" aria-label="Workstream" value={shownWorkstream(wsOptions, ws)}
         onChange={(e) => setWs((e.currentTarget as HTMLSelectElement).value)}>
         {wsOptions.map((w) => <option key={w} value={w}>{w}</option>)}
         {noWorkstream && <option value="">{NO_WORKSTREAM}</option>}

@@ -19,3 +19,11 @@ export function nameCanon(names: Iterable<string>): (name: string) => string {
 /** The spreadsheet fields that hold party names or workstreams (#262). */
 export const isNameField = (field: string): boolean =>
   field === 'askedBy' || field === 'respondedBy' || field === 'workstream';
+
+/**
+ * The party's part of a derived question id (#262): edge spaces off, accents removed, lowercase. It is finer than
+ * `namesMatch`, so two PCs importing one list always make one id for capitals and accents, and two parties that do
+ * not match never share one.
+ */
+export const partyIdPart = (name: string): string =>
+  name.trim().normalize('NFD').replace(/\p{Mn}+/gu, '').toLowerCase();
