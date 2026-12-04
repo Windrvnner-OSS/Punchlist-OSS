@@ -43,6 +43,7 @@ import type { Services, ConversationStore } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
 import { ok, fail, errorText, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
 import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
+import type { FamilyLink } from '../domain/familyLink';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
@@ -265,6 +266,7 @@ export class Store {
       read: (kind, id) => this.services.repo.get(kind, id),
       take: (kind, value, state) => this.take(kind, value, state),
       forgetVersions: (key) => this.versionsRead.delete(key),
+      forgetDrafts: (dealId) => this.forgetDrafts(dealId),
       touchCached: () => this.touchCached(),
       refreshGaps: (dealId) => this.refreshGaps(dealId),
       isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
@@ -1194,12 +1196,22 @@ export class Store {
     }
     // a deal whose items changed (a list swap, an item turned off or on, and their Undo) lists and counts them afresh, with no check
     const itemDeals = new Set([...plan.upserts.filter((u) => u.kind === 'item').map((u) => (u.record as Item).dealId), ...(plan.removes ?? []).filter((r) => r.kind === 'item').map((r) => this.state.items[r.id]?.dealId)]);
+    const linkDeals = this.dealsWithChangedFamilyLinks(plan);
     this.set(s);
+    for (const dealId of linkDeals) this.forgetDrafts(dealId);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
       this.refreshOpenChecklist(dealId);
     }
+  }
+
+  /** #1804: A deal whose family links changed (a write or Undo) reads its opened drafts afresh. */
+  private dealsWithChangedFamilyLinks(plan: Plan): Set<string> {
+    const written = plan.upserts.filter((u) => u.kind === 'familyLink').map((u) => (u.record as FamilyLink).dealId);
+    const removed = (plan.removes ?? []).filter((r) => r.kind === 'familyLink')
+      .map((r) => this.state.familyLinks[r.id]?.dealId);
+    return new Set([...written, ...removed].filter((dealId): dealId is string => !!dealId));
   }
 
   /**

@@ -85,6 +85,13 @@ function familyServices(store: Store, omit?: string) {
         problems,
       });
     },
+    drafts: async (dealId: string, docId: string) => {
+      const { families } = resultValue(await familyServices(store, omit).families(dealId));
+      const family = families.find(({ drafts }) => drafts.some((draft) => draft.docId === docId));
+      return ok((family?.drafts ?? []).map(({ docId, path, current }) => (
+        { doc: path, docId, date: null, folder: '', current, clues: [] }
+      )));
+    },
   };
 }
 
@@ -119,6 +126,19 @@ it('LinkDocuments writes one record per document and Undo restores the earlier s
   resultValue(await store.undo(result.opId));
   expectLink(store, dealId, alone('draft_0'));
   expectLink(store, dealId, auto('draft_1'));
+});
+
+it('a document already opened shows its family afresh after a link write and after Undo', async () => {
+  const { store, dealId } = await setup();
+  const current = async () => {
+    await store.loadDrafts(dealId, 'draft_0');
+    return store.get().drafts[`${dealId}|draft_0`].filter(({ current }) => current).map(({ docId }) => docId);
+  };
+  expect(await current()).toEqual([]);
+  const result = resultValue(await run(store, 'SetCurrentDraft', dealId, 'draft_1'));
+  expect(await current()).toEqual(['draft_1']);
+  resultValue(await store.undo(result.opId));
+  expect(await current()).toEqual([]);
 });
 
 it('UnlinkDocuments takes a document out of an automatic family and Undo puts it back', async () => {
@@ -327,7 +347,7 @@ it('keeps WriteFamilyLinks private to the host', () => {
   expect(CATALOG.some(({ name }) => name === 'WriteFamilyLinks')).toBe(false);
 });
 
-it('refuses Undo after another PC wrote one of the same links', async () => {
+async function twoPcs() {
   // Use the real repository sync path and an independent Store to write the newer revision.
   const first = pc('PC A', 'adoe');
   const second = pc('PC B', 'sroe');
@@ -339,11 +359,21 @@ it('refuses Undo after another PC wrote one of the same links', async () => {
   await seed(store, dealId, []);
   store.services.docs = { ...store.services.docs, ...familyServices(store) };
   second.store.services.docs = { ...second.store.services.docs, ...familyServices(second.store) };
-  const result = resultValue(await run(store, 'LinkDocuments', dealId, 'draft_1', 'draft_0'));
+  return { first, second, store, dealId };
+}
+
+async function shareDeal({ first, second, dealId }: Awaited<ReturnType<typeof twoPcs>>) {
   carry(first.shared, second.shared);
   resultValue(await second.repo.sync());
   await second.store.boot();
   expect(second.store.get().deals[dealId]).toMatchObject({ name: 'Project Shared deal' });
+}
+
+it('refuses Undo after another PC wrote one of the same links', async () => {
+  const both = await twoPcs();
+  const { first, second, store, dealId } = both;
+  const result = resultValue(await run(store, 'LinkDocuments', dealId, 'draft_1', 'draft_0'));
+  await shareDeal(both);
   resultValue(await run(second.store, 'SetCurrentDraft', dealId, 'draft_1'));
   await syncAll(first, second);
   expectLink(store, dealId, linked('draft_1', 'draft_0', true));
@@ -351,4 +381,17 @@ it('refuses Undo after another PC wrote one of the same links', async () => {
     kind: 'rejected', message: 'Changed since — undo refused',
   });
   expectLink(store, dealId, linked('draft_1', 'draft_0', true));
+});
+
+it('shows the drafts of an opened document afresh after another PC changes its family link', async () => {
+  const both = await twoPcs();
+  const { first, second, store, dealId } = both;
+  await shareDeal(both);
+  await store.loadDrafts(dealId, 'draft_0');
+  expect(store.get().drafts[`${dealId}|draft_0`].some(({ current }) => current)).toBe(false);
+  resultValue(await run(second.store, 'SetCurrentDraft', dealId, 'draft_1'));
+  await syncAll(first, second);
+  await store.loadDrafts(dealId, 'draft_0');
+  expect(store.get().drafts[`${dealId}|draft_0`].filter(({ current }) => current).map(({ docId }) => docId))
+    .toEqual(['draft_1']);
 });
