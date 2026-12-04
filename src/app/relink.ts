@@ -8,6 +8,7 @@
  * dialog that lists the top folders to point at: pointing at one places every folder under it, and what it teaches places
  * others too. Nothing is used until the person confirms with "Use these folders".
  */
+import { noticeEffect } from './noticeIntents';
 import type { Store } from './store';
 import type { State } from './state';
 import { folderDealIds, folderDealLabels, type FolderDealPlace } from './dealLabel';
@@ -40,7 +41,7 @@ export async function lookAgain(store: Store): Promise<FolderSearch | null> {
 function notice(store: Store, missing: number) {
   const n = notices.get(store); if (n !== undefined) { store.dismissToast(n); notices.delete(store); }
   if (missing) {
-    const locate = { label: 'Locate', run: () => openLocate(store) };
+    const locate = noticeEffect(store, 'Locate', 'local', () => openLocate(store));
     notices.set(store, store.toast(said(missing), 'warn', locate, true));
   }
 }

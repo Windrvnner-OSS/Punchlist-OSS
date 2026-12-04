@@ -1,3 +1,4 @@
+import { noticeEffect } from './noticeIntents';
 import { z } from 'zod';
 import type { LocalStore } from '../ports';
 import { ok, type Failure, type Result } from '../domain/result';
@@ -75,5 +76,5 @@ export function editLocal<T>(local: LocalStore, key: string, edit: (value: unkno
 }
 
 export function localEditFailed(store: Store, message: string, error: Failure, retry: () => void) {
-  store.toast(`${message} ${error.message}`, 'warn', { label: 'Retry', run: retry }, 'stays');
+  store.toast(`${message} ${error.message}`, 'warn', noticeEffect(store, 'Retry', 'local', retry), 'stays');
 }

@@ -6,7 +6,7 @@ import { isInterrupted, operationChanged, readJournalOperation, withOperationLoc
 import { showOperationFailure } from './operationFailure';
 import { retryCommand, type OperationRetry } from './operationRetry';
 import type { DispatchOptions, Store } from './store';
-import type { NoticeIntents, NoticeWork } from './undoNotice';
+import type { NoticeIntents, NoticeWork } from './noticeIntents';
 
 type NoticeRuntime = {
   intents: NoticeIntents;
@@ -36,7 +36,7 @@ function retryNotice(store: Store, runtime: NoticeRuntime, intent: RetryIntent) 
   const actor = store.get().user?.name;
   const savedInput = structuredClone(intent.input);
   const savedRecovery = pending ? structuredClone(pending.input) : savedInput;
-  return runtime.intents.create('Retry', async (retry, live) => {
+  return runtime.intents.create('Retry', 'intelligence', async (retry, live) => {
     const admit = () => live() && store.get().user?.name === actor ? undefined : operationChanged(opId);
     const next = await withOperationLock(runtime.locks, opId, async () => {
       const read = await readJournalOperation(store.services.repo, opId);
@@ -108,7 +108,7 @@ export function operationFailureNotices(store: Store, runtime: NoticeRuntime) {
     offline: runtime.offline,
     field: runtime.field(command.name),
     retryDraft: runtime.retryDraft,
-    reload: () => runtime.intents.create('Reload', async () => {
+    reload: () => runtime.intents.create('Reload', 'local', async () => {
       const reloaded = await runtime.reload(command.targets(store.get(), input));
       return reloaded ? ok({ kind: 'action', data: null })
         : fail({ kind: 'unreachable', message: 'Could not reload the records' });
