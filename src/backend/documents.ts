@@ -40,7 +40,9 @@ import { countPages, countWords, WordTally, type WordIndex } from './wordIndex';
 import { eachCsvCell } from './csvFile';
 import { DIRECT } from './officeText';
 import { readDirect } from './directRead';
-import { families } from './families';
+import { automaticFamilies } from './families';
+import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import { draftClues } from './familyClues';
 import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
@@ -90,8 +92,6 @@ export interface DocRecord extends DocPlace {
   stated?: Review['stated'];
   properties?: FileProperties;
   undescribed?: { tries: number; at: string };
-  /** when any PC first saw it, at any place */
-  seen?: string;
 }
 export interface Stated { page: number; quote: string }
 export interface Review {
@@ -136,6 +136,7 @@ function takeDescription(record: DocRecord, line: DocLine): void {
 export interface FolderMatch { folder: string; matched: number; checked: number }
 
 export interface DocumentsOptions {
+  linksNow?: (dealId: string) => LinkRead[] | null;
   shared: Folder; local: Folder;
   /** the shared folder's own path, for the attachments kept inside it */
   sharedPath: string;
@@ -542,7 +543,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     const copies = seen.slice(1).map(copyPlace);
     if (copies.length) d.copies = copies;
     else delete d.copies;
-    const firstSeen = [...sg.places.values()].map((p) => p.first).sort()[0]; if (firstSeen) d.seen = firstSeen;          // when the app first saw it anywhere, for ordering drafts
     takeDescription(d, l);
     if (l.tried !== undefined && d.summary === undefined && l.tried >= (d.undescribed?.tries ?? 0)) d.undescribed = { tries: l.tried, at: l.at };     // a failed try to say what it is: the highest count, and when
     docs.set(l.docId, d);
@@ -577,6 +577,24 @@ export function nodeDocuments(o: DocumentsOptions) {
       if (document.name && !isGone(sight, id)) out.set(id, document);
     }
     return out;
+  }
+  /** #1802: A gone draft still has the last recorded name, place and clues. */
+  function goneRecords(dealId: string): DocRecord[] {
+    const { docs, sight } = both(dealId);
+    const kept = onDeal(dealId);
+    return [...docs.values()].filter((record) => record.name && isGone(sight, record.docId) && kept(record));
+  }
+
+  function familyRecords(dealId: string) {
+    const live = [...records(dealId).values()].filter(onDeal(dealId));
+    const gone = goneRecords(dealId);
+    const drafts = [
+      ...live.map((record) => ({ docId: record.docId, path: roomPath(record) })),
+      ...gone.map((record) => ({ docId: record.docId, path: roomPath(record), gone: true })),
+    ];
+    const applied = applyFamilyLinks(automaticFamilies(drafts), drafts, o.linksNow?.(dealId) ?? []);
+    const byId = new Map([...live, ...gone].map((record) => [record.docId, record]));
+    return { ...applied, byId };
   }
   /**
    * The first place of a document that is in a folder the deal still has, or was attached; none when it has no
@@ -1411,15 +1429,16 @@ export function nodeDocuments(o: DocumentsOptions) {
     cached: safe(async () => ok(o.keeper.loaded())),
     list: safe(async (dealId) => ok(listOnDeal(dealId))),
     drafts: safe(async (dealId, docId) => {
-      const all = [...records(dealId).values()];
-      const fam = families(all.map((r) => ({ docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}) })))
-        .find((f) => f.drafts.some((d) => d.docId === docId));
-      if (!fam) return ok([]);
-      const at = new Map(all.map((r) => [r.docId, r]));
+      const { families, byId } = familyRecords(dealId);
+      const family = families.find((entry) => entry.drafts.some((draft) => draft.docId === docId));
+      if (!family) return ok([]);
       const room = roomOf(dealId);
-      return ok(fam.drafts.map((d) => {
-        const r = at.get(d.docId)!;
-        return { doc: r.name, docId: d.docId, date: d.date, folder: shownFolder(r, room) };
+      return ok(family.drafts.map((draft) => {
+        const record = byId.get(draft.docId)!;
+        return {
+          doc: record.name, docId: draft.docId, date: draft.date, folder: shownFolder(record, room),
+          current: draft.current, gone: draft.gone, clues: draftClues(draft, record, room),
+        };
       }));
     }),
     /**
@@ -1525,6 +1544,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     records: (dealId: string) => [...records(dealId).values()].filter(onDeal(dealId)),
     /** the name the deal's attached folder is shown by, as `list` gives it (#1678) */
     attachedRoom: roomOf,
+    goneRecords,
+    familyRecords,
     wanted,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
@@ -1554,7 +1575,9 @@ export function nodeDocuments(o: DocumentsOptions) {
      */
     shut: (dealId: string, docIds: string[]): Map<string, string> => {
       // only the folders on the way are listed (each once): no file is looked at or read, so the whole deal can be asked about
-      const docs = records(dealId); const lists: Lists = new Map(); const out = new Map<string, string>();
+      const docs = all(dealId);
+      const lists: Lists = new Map();
+      const out = new Map<string, string>();
       const names = (root: string, dir: string) => { if (!lists.has(dir)) { try { lists.set(dir, fs.readdirSync(dir)); } catch (e) { const code = (e as { code?: string })?.code ?? ''; lists.set(dir, code === 'ENOTDIR' ? 'file' : dir !== root && NO_ENTRY.includes(code) ? 'shut' : null); } } return lists.get(dir) ?? null; };
       /** the closed folder on the way to a place, from the deal's folder, or null if there is none */
       const closedOn = (p: { folder: string; rel: string }) => {

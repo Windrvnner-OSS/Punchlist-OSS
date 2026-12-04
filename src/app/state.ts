@@ -229,7 +229,7 @@ export interface State {
   pages: Record<string, PageState>;
   /** ids of the documents loaded in the user's store right now (read-only, from the backend) */
   cached: Record<string, true>;
-  /** a document's drafts, newest first (empty when it has none), by `${dealId}|${docId}`; read once, when it is first shown */
+  /** a document's unranked drafts (empty when it has none), by `${dealId}|${docId}`; read once, when it is first shown */
   drafts: Record<string, import('../ports').DraftRef[]>;
   /** every place a document sits, its first place first, by `${dealId}|${docId}`; read once, when it is first shown */
   places: Record<string, import('../ports').DocPlaceRef[]>;

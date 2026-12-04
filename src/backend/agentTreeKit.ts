@@ -7,12 +7,16 @@
 import type { DocRecord } from './documents';
 import type { DealDoc } from './agentKit';
 import { roomPath } from './roomPath';
-import { families, type Family } from './families';
+import { automaticFamilies, type Family } from './families';
+import { applyFamilyLinks, type LinkRead } from './familyLinks';
+import { visibleFamily } from './familyClues';
 import { withFamilies, type DocLine } from './agentTree';
 
 export interface TreeKitInput {
   dealId: string;
   records: DocRecord[];
+  gone?: DocRecord[];
+  links?: LinkRead[];
   /** the documents out of reach because a folder they are in may not be opened, each with that folder */
   shut: Map<string, string>;
   /** each blackline's clean draft's id; null when that is unclear, false when it stands alone (blacklines.ts) */
@@ -59,14 +63,18 @@ export function treeKit(input: TreeKitInput): TreeKit {
     ...(r.summary !== undefined ? { summary: r.summary } : {}),
     ...(r.words ? { words: r.words } : {}),
   }));
-  const found = families(open.map((r) => ({
-    docId: r.docId, path: roomPath(r), ...(r.seen ? { seen: r.seen } : {}),
-  })));
+  const drafts = [
+    ...input.records.map((rec) => ({ docId: rec.docId, path: roomPath(rec) })),
+    ...(input.gone ?? []).map((rec) => ({ docId: rec.docId, path: roomPath(rec), gone: true })),
+  ];
+  const { families, problems } = applyFamilyLinks(automaticFamilies(drafts), drafts, input.links ?? []);
+  const visible = families.map((family) => visibleFamily(family, hidden))
+    .filter((family) => family.drafts.length > 1 && family.drafts.some((draft) => !draft.gone));
   const everythingOpen = new Set(open.map((r) => r.docId));
   return {
     dealId: input.dealId,
-    docs: withFamilies(listed, found),
-    ...(input.describe ? { describeFamilies: familyDescriptions(found, input.describe) } : {}),
+    docs: withFamilies(listed, visible, problems),
+    ...(input.describe ? { describeFamilies: familyDescriptions(visible, input.describe) } : {}),
     records: open.map((rec) => ({ dealId: input.dealId, rec })),
     find: (query) => input.rank(hidden, query).map((rec) => ({ dealId: input.dealId, rec })),
     closed: (query) => {

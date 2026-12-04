@@ -453,7 +453,7 @@ export interface DocumentService {
    */
   list?(dealId: string): Promise<Result<DocListing[]>>;
   /**
-   * The drafts of the document's family, newest first, the document itself among them; empty when it is
+   * The unranked drafts of the document's family, the document itself among them; empty when it is
    * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.
    */
   drafts(dealId: string, docId: string): Promise<Result<DraftRef[]>>;
@@ -493,7 +493,15 @@ export interface DocumentRef { doc: string; docId: string }
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
 export interface DocListing { docId: string; name: string; folder: string; pages?: number }
 export interface DocPlaceRef { folder: string; name: string }
-export interface DraftRef { doc: string; docId: string; date: string | null; folder: string }
+export interface DraftRef {
+  doc: string;
+  docId: string;
+  date: string | null;
+  folder: string;
+  current?: boolean;
+  gone?: boolean;
+  clues?: { kind: string; text: string }[];
+}
 /** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 

@@ -5,6 +5,7 @@
  * family is whatever `families()` (families.ts) found.
  */
 import type { Family } from './families';
+import type { LinkProblem } from './familyLinks';
 import { pageOfList, type Page } from '../domain/page';
 
 /** a document as the tree shows it: its path from the data room's own folder (name last), and what is known of it */
@@ -16,7 +17,10 @@ export interface TreeDoc {
   words?: string[];
 }
 /** a document line, with its draft family when `families()` groups it */
-export type DocLine = TreeDoc & { family?: { drafts: number; newest: boolean; newestPath: string; newestId: string } };
+export type DocLine = TreeDoc & {
+  family?: { drafts: number; chosen: boolean; review: boolean; details: Family };
+  review?: boolean;
+};
 export type FolderEntry = { name: string; path: string; docs: number };
 export type FolderView = { path: string; folders: Page<FolderEntry>; files: Page<DocLine> };
 /** a path that is no folder: the data room's top-level listing instead, never a guess at what was meant */
@@ -35,20 +39,24 @@ export function countUnder(paths: string[]): Map<string, number> {
   return counts;
 }
 
-/** each document with its draft family, from the families `families()` found (the newest draft is marked) */
-export function withFamilies(docs: TreeDoc[], found: Family[]): DocLine[] {
-  const pathOf = new Map(docs.map((d) => [d.docId, d.path]));
-  const familyOf = new Map<string, Family>();
-  for (const family of found) for (const draft of family.drafts) familyOf.set(draft.docId, family);
+/** Each document's unranked family and its link review state (#1802). */
+export function withFamilies(docs: TreeDoc[], found: Family[], problems: LinkProblem[] = []): DocLine[] {
+  const familyOf = new Map(found.flatMap((family) => family.drafts.map((draft) => [draft.docId, family] as const)));
+  const review = new Set(problems.map(({ docId }) => docId));
   return docs.map((doc) => {
     const family = familyOf.get(doc.docId);
-    const newest = family?.drafts[0].docId;
-    if (!family || !newest) return doc;
-    const note = {
-      drafts: family.drafts.length, newest: newest === doc.docId,
-      newestPath: pathOf.get(newest) ?? '', newestId: newest,
+    const needsReview = review.has(doc.docId);
+    const marks = needsReview ? { review: true } : {};
+    if (!family) return { ...doc, ...marks };
+    return {
+      ...doc, ...marks,
+      family: {
+        drafts: family.drafts.length,
+        chosen: family.chosen && family.selectedDocId === doc.docId,
+        review: needsReview,
+        details: family,
+      },
     };
-    return { ...doc, family: note };
   });
 }
 

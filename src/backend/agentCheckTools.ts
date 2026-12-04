@@ -116,16 +116,17 @@ export const checkToolSpecs = (width: number): ToolSpec[] => [
 /** a document as a listing shows it: its path, what is said of it, and its draft family */
 function lineOf(run: AgentRun, doc: DocLine, dealId: string): string {
   const said = doc.summary ?? doc.words?.join(' ');
-  const family = familyNote(run, doc.family, dealId);
+  const family = familyNote(doc);
   const path = run.listedPath(doc.path, { dealId, rec: doc });
   return `${path}${said ? ` — ${oneLine(said)}` : ''}${family}`;
 }
 
-function familyNote(run: AgentRun, family: DocLine['family'], dealId: string): string {
-  if (!family) return '';
-  const newest = family.newest ? ', the newest'
-    : `; the newest is ${run.listedPath(family.newestPath, { dealId, rec: { docId: family.newestId } })}`;
-  return ` [one of ${family.drafts} drafts${newest}]`;
+function familyNote(doc: DocLine): string {
+  const family = doc.family;
+  const review = doc.review ? ' (link needs review)' : '';
+  if (!family) return review;
+  const note = ` [one of ${family.drafts} drafts of this document; their clues are listed once under ${family.details.name}]`;
+  return note + (family.chosen ? ' (current chosen)' : '') + review;
 }
 
 const documents = (count: number) => `${count} ${noun(count, 'document')}`;
