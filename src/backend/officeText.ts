@@ -9,6 +9,7 @@
  * markup, deleted words included, so a word found only in deleted text is shown on a page but is not in this index.
  */
 import { control } from '../control';
+import { NOTES_PART, notesFromParts, type SpeakerNote, wordComments } from './officeMarginalia';
 import { UnzipTooLarge, endOfDirectory, inflateWithin, unzipLimitBytes } from './zipParts';
 
 export const WORD_XML = /\.doc[xm]$/i;
@@ -66,24 +67,50 @@ const plain = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e: stri
  * The words of an XML part, paragraph by paragraph: the text of every `textTag` element, a new line at the end of each
  * `paraTag`, and nothing from deleted text (`w:delText` is a different element, so it is never read).
  */
-function textOf(xml: string, textTag: string, paraTag: string): string {
-  const out: string[] = []; const re = new RegExp(`<${textTag}(?:\\s[^>]*)?>([^<]*)</${textTag}>|</${paraTag}>|<w:tab/>|<w:br/>`, 'g');
-  for (const m of xml.matchAll(re)) out.push(m[1] !== undefined ? plain(m[1]) : m[0].startsWith('</') ? '\n' : ' ');
-  return out.join('').replace(/[ \t]+\n/g, '\n');
+function textOf(xml: string, textTag: string, paraTag: string, preserve = false): string {
+  const out: string[] = [];
+  const breaks = preserve ? '<w:tab\\s*/>|<w:br\\b[^>]*\\/>|<w:cr\\s*/>|<a:br\\b[^>]*>' : '<w:tab/>|<w:br/>';
+  const pattern = `<${textTag}(?:\\s[^>]*)?>([^<]*)</${textTag}>|</${paraTag}>|${breaks}`;
+  for (const [tag, value] of xml.matchAll(new RegExp(pattern, 'g'))) {
+    if (value !== undefined) out.push(plain(value));
+    else if (tag.startsWith('</')) out.push('\n');
+    else if (preserve) out.push(tag.startsWith('<w:tab') ? '\t' : '\n');
+    else out.push(' ');
+  }
+  const text = out.join('');
+  return preserve ? text : text.replace(/[ \t]+\n/g, '\n');
 }
 
-/** what indexing needs of the file: all its text, the start of it (the first slide, for a deck) for its title, and Word's count of tracked changes */
-export interface OfficeText { text: string; first: string; tracked: number }
+export interface OfficeText {
+  text: string;
+  first: string;
+  tracked: number;
+  extra: string;
+  comments: number;
+  notes: number;
+}
+
+export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
+  return notesFromParts(unzip(bytes, (name) => NOTES_PART.test(name)), textOf);
+}
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
 export function officeText(bytes: Uint8Array, name: string, requireCompleteWord = false): OfficeText {
   if (/\.ppt[xm]$/i.test(name)) {
-    const parts = unzip(bytes, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n));
-    const slides = [...parts].sort((a, b) => +a[0].replace(/\D/g, '') - +b[0].replace(/\D/g, '')).map(([, x]) => textOf(x.toString('utf8'), 'a:t', 'a:p'));
-    return { text: slides.join('\n'), first: slides[0] ?? '', tracked: 0 };
+    const slidePart = /^ppt\/slides\/slide(\d+)\.xml$/;
+    const parts = unzip(bytes, (n) => slidePart.test(n) || NOTES_PART.test(n));
+    const slides = [...parts].filter(([n]) => slidePart.test(n))
+      .sort(([left], [right]) => Number(slidePart.exec(left)?.[1]) - Number(slidePart.exec(right)?.[1]))
+      .map(([, part]) => textOf(part.toString('utf8'), 'a:t', 'a:p'));
+    const notes = notesFromParts(parts, textOf);
+    return {
+      text: slides.join('\n'), first: slides[0] ?? '', tracked: 0,
+      extra: notes.map((note) => note.text).join('\n'), comments: 0, notes: notes.length,
+    };
   }
   const wanted = /^word\/(?:header\d*|footer\d*|footnotes|endnotes)\.xml$/;
-  const parts = unzip(bytes, (n) => n === 'word/document.xml' || wanted.test(n));
+  const parts = unzip(bytes, (n) => n === 'word/document.xml' || (!requireCompleteWord && n === 'word/comments.xml')
+    || wanted.test(n));
   const doc = parts.get('word/document.xml');
   if (!doc) throw new Error('not a Word document');
   const xml = doc.toString('utf8');
@@ -96,8 +123,12 @@ export function officeText(bytes: Uint8Array, name: string, requireCompleteWord 
   const text = words(xml);
   // every header, footer, footnote and endnote part follows the body, in the zip's order (the order does not change
   // what the index finds), a header the document does not use included; the title stays the body's start
-  const others = [...parts].filter(([n]) => n !== 'word/document.xml').map(([, x]) => words(x.toString('utf8')));
+  const others = [...parts].filter(([n]) => wanted.test(n)).map(([, x]) => words(x.toString('utf8')));
   // each tracked change is one element: an insertion, a deletion, a move (from and to), a change of format, or a table cell added or taken out. Counted so, Word's count matches LibreOffice's
   const tracked = (xml.match(/<w:(?:ins|del|moveFrom|moveTo|rPrChange|pPrChange|tblPrChange|trPrChange|tcPrChange|sectPrChange|cellIns|cellDel)[\s>]/g) ?? []).length;
-  return { text: [text, ...others].join('\n'), first: text, tracked };
+  const comments = wordComments(parts.get('word/comments.xml')?.toString('utf8') ?? '', textOf);
+  return {
+    text: [text, ...others].join('\n'), first: text, tracked,
+    extra: comments.join('\n'), comments: comments.length, notes: 0,
+  };
 }
