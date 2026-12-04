@@ -6,6 +6,7 @@ import type { Store } from './store';
 import { checkpointWindow, checkpointWindowDrafts } from './windowCheckpoint';
 import { bindWindowLifecycle, watchConnectionClock } from './windowLifecycle';
 import { retireWindowCatalog } from './windowCatalog';
+import { followRailPreferences } from './railPreferences';
 import { startUnattended } from './unattended';
 import type { KeptImports } from '../ports';
 
@@ -17,7 +18,7 @@ export interface RetainedWindowReads {
 interface RuntimeOptions {
   imports: KeptImports;
   retained?: RetainedWindowReads;
-  followRoute(): () => void;
+  openingHash?: string;
   desktop?: { active(): boolean; freeze(frozen: boolean): void };
 }
 
@@ -36,12 +37,15 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
     retireWindowCatalog(store);
     for (const stop of stops.splice(0)) stop();
   };
+  const own = (...stop: (() => void)[]) => { stops.push(...stop); };
   bindWindowLifecycle(store, {
+    own,
     initialize: () => initialization ??= initialize(),
     beforeBoot() {
       if (unattended) return;
       unattended = true;
-      stops.push(startUnattended(store), options.followRoute());
+      stops.push(startUnattended(store));
+      if (options.openingHash !== undefined) stops.push(followRailPreferences(store, options.openingHash));
     },
     hidden: saveKeptDrafts,
     pagehide,
@@ -58,7 +62,7 @@ export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
     stops.push(drafts.startKeepingDrafts(store), store.watchSignIn(), watchConnectionClock(store));
   }
 
-  return (...stop: (() => void)[]) => { stops.push(...stop); };
+  return own;
 }
 
 async function readRetained(store: Store, imports: KeptImports, retained: RetainedWindowReads): Promise<KeptImports> {

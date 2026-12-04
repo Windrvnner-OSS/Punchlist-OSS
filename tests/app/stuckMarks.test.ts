@@ -362,7 +362,7 @@ describe('the sign-in and shared-folder forms', () => {
   it('the key form stops being busy with an error, and takes the key on the next press', async () => {
     const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
     const status = async () => ok({ signedIn: false } as never);
-    const form = new SignInConnection({ status, signIn: async () => ok(undefined), paste });
+    const form = new SignInConnection({ status, startSso: async () => ok(undefined), paste });
     form.setKey('sk-test-key');
     await form.useKey();
     expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });

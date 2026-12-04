@@ -16,7 +16,7 @@ const searching: SharedFolderStatus = { path: null, found: [], suggested: team }
 function signInPort() {
   return {
     status: vi.fn<AiSignIn['status']>().mockResolvedValue(ok(signedOut)),
-    signIn: vi.fn<AiSignIn['signIn']>().mockResolvedValue(ok(undefined)),
+    startSso: vi.fn<AiSignIn['signIn']>().mockResolvedValue(ok(undefined)),
     paste: vi.fn<AiSignIn['paste']>().mockResolvedValue(ok(undefined)),
   };
 }
@@ -74,7 +74,8 @@ describe('desktop startup', () => {
     if (failure === 'rejects') signin.status.mockRejectedValueOnce(new Error('Bridge unavailable'));
     else signin.status.mockReturnValueOnce(first.promise);
     let stage: Awaited<ReturnType<typeof startupConnection>> | undefined;
-    void Promise.resolve(startupConnection({ signin, place }, false, advance)).then((value) => { stage = value; });
+    const startup = startupConnection({ signin, place }, false, advance);
+    void Promise.resolve(startup).then((value) => { stage = value; });
     await vi.advanceTimersByTimeAsync(0);
     expect(stage?.stage).toBe('signin');
     if (stage?.stage !== 'signin') throw new Error('Expected Sign In');
@@ -127,7 +128,7 @@ describe('sign-in connection', () => {
     const stop = form.start();
     await vi.advanceTimersByTimeAsync(2000);
     await form.signIn();
-    expect(signin.signIn).toHaveBeenCalledOnce();
+    expect(signin.startSso).toHaveBeenCalledOnce();
 
     await vi.advanceTimersByTimeAsync(4000);
     expect(signin.status).toHaveBeenCalledTimes(4);

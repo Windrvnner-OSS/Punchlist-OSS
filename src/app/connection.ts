@@ -90,6 +90,8 @@ export function canUseSignInKey({ key, busy }: Pick<SignInForm, 'key' | 'busy'>)
   return !busy && !!key.trim();
 }
 
+export type SignInActions = Pick<AiSignIn, 'status' | 'paste'> & { startSso: AiSignIn['signIn'] };
+
 /** Sign-in at first setup and in Settings. The read-only watcher in Store also looks for later sign-outs. */
 export class SignInConnection {
   private form = formState<SignInForm>({ status: null, mode: 'idle', key: '', busy: false, error: null });
@@ -100,7 +102,7 @@ export class SignInConnection {
   private active = false;
 
   constructor(
-    private signin: AiSignIn,
+    private signin: SignInActions,
     private onSignedIn?: () => void,
     private startup = false,
   ) {}
@@ -154,7 +156,7 @@ export class SignInConnection {
   signIn = async () => {
     const request = ++this.ssoRequest;
     this.form.update({ error: null });
-    const result = await settled(() => this.signin.signIn());
+    const result = await settled(() => this.signin.startSso());
     if (request !== this.ssoRequest) return;
     if (!result.ok) {
       this.form.update({ error: { message: result.error.message, away: false } });
@@ -278,7 +280,7 @@ export interface InstallServices {
 
 /** The Sign In controller owns the first read and its existing poll, including while status is unknown. */
 export function startupConnection(
-  { signin, place }: InstallServices,
+  { signin, place }: { signin?: SignInActions; place?: SharedPlace },
   hasRepository: boolean,
   advance: (startup: ConnectedStartup) => void,
 ): StartupConnection {

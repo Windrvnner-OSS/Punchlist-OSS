@@ -177,7 +177,7 @@ describe('the first-setup sign-in page', () => {
       ...fake({ sso: true, apiKey: true }).s,
       status: async () => ok({ signedIn: false, sso: true, apiKey: true, firstSetup: true }),
     };
-    const startup = await startupConnection({ signin }, true, () => undefined);
+    const startup = await startupConnection({ signin: { ...signin, startSso: signin.signIn } }, true, () => undefined);
     if (startup.stage !== 'signin') throw new Error('Expected the sign-in stage before the shared folder');
 
     const root = document.createElement('div');

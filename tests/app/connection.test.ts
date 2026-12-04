@@ -1,7 +1,7 @@
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { Store } from '../../src/app/store';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { noticeActions } from '../../src/app/undoNotice';
 import { prepareWindowRuntime } from '../../src/app/windowRuntime';
 import { windowLocal } from '../../src/backend/windowLocal';
@@ -9,7 +9,7 @@ import { fail, resultValue } from '../../src/domain/result';
 import { connectWindowLocal } from '../../src/shell/windowLocal';
 import { memFolder } from '../adapters/memFolder';
 import { emptyDeal, make } from './dealKit';
-import { followDealRoute } from '../../src/shell/dealRoute';
+import { followRailPreferences } from '../../src/app/railPreferences';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 // The connection card and the dot on the avatar: what each row says, and when the dot shows.
 import { describe, it, expect, vi } from 'vitest';
@@ -355,7 +355,6 @@ it('returns a private Reload outcome once after a retained read refusal', async 
   const imports = new MemoryKeptImports();
   prepareWindowRuntime(store, {
     imports: { read: async () => 'unavailable', write: imports.write.bind(imports) },
-    followRoute: () => () => {},
     retained: { localError: 'Window data refused', warnings: async () => [] },
   });
   const catalog = windowCatalog(store);
@@ -369,8 +368,8 @@ it('returns a private Reload outcome once after a retained read refusal', async 
     const dispatch = vi.spyOn(catalog, 'dispatch');
     const run = () => catalog.dispatch({ name: 'RunNotice', input: { intentId } });
     const reload = vi.fn(() => expect(store.get().ui.toasts).not.toContain(local));
-    const actions = noticeActions(store, catalog, reload);
-    const pending = actions.run(local);
+    const actions = noticeActions(store, catalog);
+    const pending = actions.run(local, reload);
     expect(await run()).toMatchObject({ ok: false, error: { reason: 'busy' } });
     await pending;
     await expect(dispatch.mock.results[0].value).resolves.toEqual({ ok: true, value: { kind: 'reloadWindow' } });
@@ -404,7 +403,7 @@ it.each([false, undefined])('opens the rail for the route while respecting an op
   const group = store.get().deals[dealId].group;
   store.setPrefs({ railOpen: saved === undefined ? {} : { [group]: saved } });
   // Reflect the opening hash before the UI applies its route.
-  const stop = followDealRoute(store, `#deal-${dealId}`);
+  const stop = followRailPreferences(store, `#deal-${dealId}`);
   try {
     store.ui({ route: { name: 'deal', dealId } });
     await Promise.resolve();
@@ -432,7 +431,7 @@ it('keeps an explicit opening fold learned from a stale revision during auto-exp
     name: 'PatchPreferences', input: { railGroup: group, expanded: false },
   }))).toEqual({ kind: 'action', data: null });
   expect(store.get().prefs.railOpen[group]).toBeUndefined();
-  const stop = followDealRoute(store, `#deal-${dealId}`);
+  const stop = followRailPreferences(store, `#deal-${dealId}`);
   try {
     store.ui({ route: { name: 'deal', dealId } });
     await Promise.resolve();
@@ -441,4 +440,64 @@ it('keeps an explicit opening fold learned from a stale revision during auto-exp
   } finally {
     stop();
   }
+});
+
+it('does not auto-expand the rail after the window catalog retires', async () => {
+  const made = make();
+  const dealId = await emptyDeal(made);
+  const { store } = made;
+  const { group } = store.get().deals[dealId];
+  store.setPrefs({ railOpen: {} });
+  const stop = followRailPreferences(store, '');
+  try {
+    retireWindowCatalog(store);
+    store.ui({ route: { name: 'deal', dealId } });
+    await Promise.resolve();
+    expect(store.get().prefs.railOpen[group]).toBeUndefined();
+  } finally {
+    stop();
+  }
+});
+
+it('retries an internal preference write through the owning window notice', async () => {
+  const persisted = windowLocal(memFolder(), vi.fn());
+  const store = await localWindow(persisted);
+  const update = store.services.local.update!.bind(store.services.local);
+  const writes = vi.spyOn(store.services.local, 'update')
+    .mockReturnValueOnce(fail({ kind: 'storageFull', message: 'Disk full' }))
+    .mockImplementation(update);
+  store.setPrefs({ qaOpen: { deal: 'question' } });
+  const action = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry')?.action;
+  expect(action?.intentId).toBeTruthy();
+  expect(action?.run).toBeUndefined();
+  const catalog = windowCatalog(store);
+  expect(await catalog.dispatch({ name: 'RunNotice', input: { intentId: action?.intentId } }))
+    .toMatchObject({ ok: true });
+  expect(persisted.read('prefs')).toMatchObject({ qaOpen: { deal: 'question' } });
+  expect(writes).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the route observer on cached pagehide and unsubscribes on real pagehide', async () => {
+  vi.resetModules();
+  const { prepareWindowRuntime } = await import('../../src/app/windowRuntime');
+  const { windowCatalog } = await import('../../src/app/windowCatalog');
+  const { followDealRoute } = await import('../../src/shell/dealRoute');
+  const { store } = make();
+  prepareWindowRuntime(store, { imports: new MemoryKeptImports() });
+  const catalog = windowCatalog(store);
+  await catalog.dispatch({ name: 'InitializeWindow', input: {} });
+  const subscribe = store.subscribe.bind(store);
+  const stop = vi.fn();
+  vi.spyOn(store, 'subscribe').mockImplementationOnce((listener) => {
+    const unsubscribe = subscribe(listener);
+    return () => {
+      stop();
+      unsubscribe();
+    };
+  });
+  followDealRoute(store);
+  await catalog.dispatch({ name: 'PageHideWindow', input: { persisted: true } });
+  expect(stop).not.toHaveBeenCalled();
+  await catalog.dispatch({ name: 'PageHideWindow', input: { persisted: false } });
+  expect(stop).toHaveBeenCalledOnce();
 });

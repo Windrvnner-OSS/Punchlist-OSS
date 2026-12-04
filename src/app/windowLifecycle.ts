@@ -18,12 +18,18 @@ type WindowRuntime = {
   hidden(): void;
   pagehide(persisted: boolean): void;
   checkpoint(): boolean;
+  own(stop: () => void): void;
 };
 
 const runtimes = new WeakMap<Store, WindowRuntime>();
 
 export function bindWindowLifecycle(store: Store, runtime: WindowRuntime) {
   runtimes.set(store, runtime);
+}
+
+// #1739: The route-open observer uses the window's cleanup while its load remains in 4d-2.
+export function ownWindowCleanup(store: Store, stop: () => void) {
+  runtimes.get(store)?.own(stop);
 }
 
 const lifecycleActions = {

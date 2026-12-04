@@ -3,7 +3,7 @@ import { SERVICE } from '../control';
 import { fail, notFound, ok, settled, type Failure, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace, SignInStatus } from '../ports';
 import { scopedEntry, type CatalogScope } from './catalogPolicy';
-import { startupConnection, type InstallServices, type StartupConnection } from './connection';
+import { startupConnection, type InstallServices, type SignInActions, type StartupConnection } from './connection';
 import type { ActionOutcome, CatalogRequest } from './dispatchCatalog';
 import { replaceWindowFolder } from './folderReplacement';
 import type { Store } from './store';
@@ -118,10 +118,12 @@ async function setupResult<Name extends SetupName>(
   return ok(outcome.value.data as SetupData<Name>);
 }
 
-export function connectedServices(services: InstallServices, dispatch: Dispatch): InstallServices {
-  const signin: AiSignIn | undefined = services.signin && {
+export function connectedServices(
+  services: InstallServices, dispatch: Dispatch,
+): Parameters<typeof startupConnection>[0] {
+  const signin: SignInActions | undefined = services.signin && {
     status: () => setupResult(dispatch, 'SignInStatus', {}),
-    signIn: () => setupResult(dispatch, 'StartSso', {}),
+    startSso: () => setupResult(dispatch, 'StartSso', {}),
     paste: (key) => setupResult(dispatch, 'UseApiKey', { key }),
   };
   const place: SharedPlace | undefined = services.place && {

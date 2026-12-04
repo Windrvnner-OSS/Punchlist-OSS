@@ -141,8 +141,8 @@ async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: s
   return result.value.kind === 'reloadWindow' ? 'reload' : 'dismiss';
 }
 
-export function noticeActions(store: Store, catalog: WindowCatalog, reload?: () => void) {
-  const run = async (t: Notice) => {
+export function noticeActions(store: Store, catalog: WindowCatalog) {
+  const run = async (t: Notice, onReload?: () => void) => {
     const act = t.action;
     if (act?.opId) {
       void undoFromNotice(store, t, catalog);
@@ -152,7 +152,7 @@ export function noticeActions(store: Store, catalog: WindowCatalog, reload?: () 
       const outcome = await runNoticeIntent(store, catalog, act.intentId);
       if (outcome === 'keep') return;
       await dismiss(t);
-      if (outcome === 'reload') reload?.();
+      if (outcome === 'reload') onReload?.();
       return;
     }
     act?.run?.();

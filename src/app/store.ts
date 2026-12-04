@@ -49,7 +49,7 @@ import {
   initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
-  aliveFrom, dismissedFrom, editLocal, localChangeNotice, localEditFailed, prefsFrom,
+  aliveFrom, dismissedFrom, editLocal, localChangeNotice, prefsFrom, savePreferenceChange,
   removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
@@ -2072,8 +2072,7 @@ export class Store {
   }
 
   setPrefs(change: PrefsChange) {
-    const saved = this.savePrefs(change);
-    if (!saved.ok) localEditFailed(this, 'Preferences couldn’t be saved.', saved.error, () => this.setPrefs(change));
+    savePreferenceChange(this, change);
   }
 
   savePrefs(change: PrefsChange): Result<void> {
