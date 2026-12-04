@@ -5,7 +5,9 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
-import { checkFolderControlHandoff, checkOperationControls } from './operationControlWindow.mjs';
+import {
+  checkBeforeFolder, checkFolderControlHandoff, checkOperationControls, useFolder,
+} from './operationControlWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
 
 const results = [];
@@ -141,10 +143,7 @@ let app = await launch(); let page = await app.firstWindow();
     await page.screenshot({ path: path.join(shots, `desktop-connect-${theme}-${w}x${h}.png`) });
   }
   say('first-start-asks-for-folder', offered === shared && !fs.existsSync(shared), String(offered));
-  const beforeFolder = await page.evaluate(async () => ({
-    store: Boolean(window.store), repo: Boolean((await window.punchlist.describe()).repo),
-  }));
-  say('before-folder-no-operation-session', !beforeFolder.store && !beforeFolder.repo);
+  await checkBeforeFolder(page, say);
   await page.click('#cf-use');
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 20000 });
   const saved = JSON.parse(fs.readFileSync(path.join(home, 'local', 'settings.json'), 'utf8')).sharedFolder;
@@ -313,19 +312,11 @@ let dealId;
 // Change to another folder: the app starts again there with none of this PC's records from the last one, and changing back finds them
 {
   const other = path.join(root, 'Elsewhere');
-  // the answer comes once the backend has started on the folder; the window then reloads on it
-  // the reload can start before the answer is carried back to this script, which then sees the page's context go: the
-  // folder was taken all the same, and the checks below read what the backend and the folder hold after the reload
-  const use = async (folder) => {
-    const reloaded = page.waitForEvent('load', { timeout: 15000 });
-    const r = await page.evaluate((f) => window.punchlist.call('place', 'use', [f]), folder).catch((e) => { if (/context was destroyed/i.test(String(e?.message))) return { ok: true }; throw e; });
-    await reloaded; return r;
-  };
   const moved = await checkFolderControlHandoff(app, page, other, dealId, say);
   const leaked = fs.readdirSync(other, { recursive: true }).map(String).filter((f) => fs.statSync(path.join(other, f)).isFile() && fs.readFileSync(path.join(other, f), 'utf8').includes('Project Desktop'));
   const deals = await page.evaluate(() => window.punchlist.call('repo', 'list', ['deal']));
   say('change-folder-starts-clean', moved.ok && leaked.length === 0 && deals.ok && deals.value.length === 0, JSON.stringify({ moved, leaked, deals: deals.ok && deals.value.length }));
-  const back = await use(shared);
+  const back = await useFolder(page, shared);
   const again = await page.evaluate(() => window.punchlist.call('repo', 'list', ['deal']));
   say('change-back-finds-records', back.ok && again.ok && again.value.some((d) => d.envelope.data.name === 'Project Desktop'), JSON.stringify({ back, n: again.ok && again.value.length }));
 }

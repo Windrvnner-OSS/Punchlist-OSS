@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import './interruptedControlCases';
+import { interruptedCreation } from './interruptedCreation';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { changedElsewhere } from '../../src/app/changedElsewhere';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
@@ -43,20 +44,6 @@ async function restartWithoutOpening(saved: RecoveryApp['saved']) {
   await next.store.boot();
   expect(next.store.get().dealLoad).toEqual({});
   return next;
-}
-
-async function interruptedCreation() {
-  const app = recoveryApp();
-  const dealId = await recoveryDeal(app);
-  const hold = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'CreateQuestion', 'succeeded'));
-  const saving = app.store.dispatch(CreateQuestion, { dealId, text: 'Request the executed waiver.' });
-  await hold.entered;
-  const saved = copyRecoveryDisk(app.saved);
-  hold.release();
-  await saving;
-  app.store.closing();
-  await app.repo.close();
-  return { saved, dealId };
 }
 
 function refuseJournalWrites(app: RecoveryApp) {
@@ -120,38 +107,6 @@ describe('Retry of interrupted work from Home', () => {
     const again = await restartWithoutOpening(crashed);
     expect(again.store.interruptedOps().map((operation) => operation.command)).toEqual(['SetResponse']);
     await again.repo.close();
-  });
-
-  it('the failed handoff notice retries the original creation exactly once', async () => {
-    const { saved, dealId } = await interruptedCreation();
-    const next = recoveryApp(saved);
-    await next.store.boot();
-    const original = next.repo.transaction.bind(next.repo);
-    next.repo.transaction = async (transaction) => {
-      if (operationWrite(transaction, 'CreateQuestion', 'pending')) {
-        return { ok: false, error: { kind: 'unreachable', message: 'Journal unavailable' } };
-      }
-      return original(transaction);
-    };
-    expect((await next.store.retryOp(next.store.interruptedOps()[0].id))?.ok).toBe(false);
-    expect(next.store.interruptedOps()).toHaveLength(1);
-    const retry = next.store.get().ui.toasts.find((notice) => notice.text === 'Couldn’t save ·')!.action!;
-    next.repo.transaction = original;
-    expect(retry).toEqual({ label: 'Retry', intentId: expect.any(String) });
-    const window = createCatalogSession(next.store, { kind: 'desktop', window: true });
-    const request = { name: 'RunNotice', input: { intentId: retry.intentId } };
-    const first = window.dispatch(request);
-    await expect(window.dispatch(request)).resolves.toMatchObject({ ok: false });
-    await expect(first).resolves.toMatchObject({ ok: true });
-    await vi.waitFor(() => expect(Object.values(next.store.get().questions)).toHaveLength(1));
-    expect(next.store.interruptedOps()).toEqual([]);
-    const restarted = recoveryApp(copyRecoveryDisk(next.saved));
-    await restarted.store.boot();
-    await restarted.store.loadDeal(dealId, { gaps: false });
-    expect(Object.values(restarted.store.get().questions)).toHaveLength(1);
-    expect(restarted.store.interruptedOps()).toEqual([]);
-    await next.repo.close();
-    await restarted.repo.close();
   });
 
   it('keeps an interrupted write available after a refused Retry and Discard (#565)', async () => {

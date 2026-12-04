@@ -121,3 +121,23 @@ async function interruptedStatus(page, dealId) {
     return opId;
   }, dealId);
 }
+
+// #1739: Operation controls attach only after the backend opens a folder.
+export async function checkBeforeFolder(page, say) {
+  const beforeFolder = await page.evaluate(async () => ({
+    store: Boolean(window.store), repo: Boolean((await window.punchlist.describe()).repo),
+  }));
+  say('before-folder-no-operation-session', !beforeFolder.store && !beforeFolder.repo);
+}
+
+// The reload can destroy the window context before the folder switch returns its result.
+export async function useFolder(page, folder) {
+  const reloaded = page.waitForEvent('load', { timeout: 15000 });
+  const switched = await page.evaluate((target) => window.punchlist.call('place', 'use', [target]), folder)
+    .catch((error) => {
+      if (/context was destroyed/i.test(String(error?.message))) return { ok: true };
+      throw error;
+    });
+  await reloaded;
+  return switched;
+}
