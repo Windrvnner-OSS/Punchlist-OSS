@@ -7,7 +7,7 @@
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
 import {
-  type FieldDraft, type FieldValue, type ReadField, registerFieldExit,
+  type FieldDraft, type FieldValue, type ReadField, flushFieldDrafts, registerFieldExit,
   restoreFieldDraft, showFieldDraft, takeHandedText,
 } from '../app/fieldDrafts';
 import {
@@ -28,6 +28,9 @@ import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 export const ReadOnlyContext = createContext<string | null>(null);
 /** the reason when nobody is signed in to the model service (app root): only that lock lets a field being typed in stay open */
 export const SignedOutContext = createContext<string | null>(null);
+
+// Collect the last input text before the shell's page-hide flush.
+if (typeof window !== 'undefined') window.addEventListener('pagehide', flushFieldDrafts);
 
 export interface EditFieldProps {
   value: string;                     // the record's current value
