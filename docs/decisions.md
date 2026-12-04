@@ -111,7 +111,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
   (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
-- New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
+- New imported questions take the next main-log numbers in file order, after every live and deleted number. A row
+  first finds the question it created, while that question still has the row's text and sender, so importing a file
+  again never swaps repeated questions (#1770).
 - A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full
   preview as the window, one list at a time and a page at a time: every row with its outcome (updated with each field
   from and to, unchanged, restored, new with the number it takes, or unmatched with its suggested question) and the rows
