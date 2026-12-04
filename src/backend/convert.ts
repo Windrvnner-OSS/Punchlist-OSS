@@ -227,6 +227,15 @@ Sub ListChanges(doc As Object, sfa As Object, url As String)
   t.closeOutput()
 End Sub
 
+Function EscapeComment(s As String) As String
+  Dim r As String
+  r = Join(Split(s, Chr(92)), Chr(92) & Chr(92))
+  r = Join(Split(r, Chr(13) & Chr(10)), Chr(10))
+  r = Join(Split(r, Chr(13)), Chr(10))
+  r = Join(Split(r, Chr(10)), Chr(92) & "n")
+  EscapeComment = Join(Split(r, Chr(9)), Chr(92) & "t")
+End Function
+
 Function Flat(s As String) As String
   Dim r As String
   r = Join(Split(s, Chr(9)), " ")
@@ -282,7 +291,8 @@ Sub WalkPara(p As Object, t As Object)
     ElseIf kind = "Annotation" Then
       f = r.TextField
       touched = True
-      t.writeString("C" & Chr(9) & "Comment" & Chr(9) & Flat(f.Author) & Chr(9) & Stamp(f.DateTimeValue) & Chr(9) & Flat(f.Content) & Chr(10))
+      t.writeString("C" & Chr(9) & "Comment" & Chr(9) & Flat(f.Author) & Chr(9) & _
+        Stamp(f.DateTimeValue) & Chr(9) & EscapeComment(f.Content) & Chr(10))
     End If
   Loop
   If touched Then t.writeString("P" & Chr(9) & Flat(was) & Chr(9) & Flat(now) & Chr(10))
@@ -380,13 +390,31 @@ export interface ChangedPassage { before: string; after: string; changes: Tracke
 /** `tracked` is how many tracked changes the file has. `complete` is false when some of them are in a part of the file the list does not reach. */
 export interface ChangeList { passages: ChangedPassage[]; tracked: number; complete: boolean }
 
+function changeKind(kind: string): TrackedChange['kind'] {
+  if (kind === 'Insert') return 'insert';
+  if (kind === 'Delete') return 'delete';
+  if (kind === 'Comment') return 'comment';
+  return 'format';
+}
+
+/** The macro escapes comment text to keep it in a single field (#1780). */
+function unescapeComment(text: string): string {
+  const decoded: Record<string, string> = { n: '\n', t: '\t', '\\': '\\' };
+  return text.replace(/\\([nt\\])/g, (_escape, char: string) => decoded[char]);
+}
+
 /** Reads the list the macro wrote. A change that runs from one paragraph into the next (a paragraph break deleted or added) joins the two into one passage. */
 export function readChangeList(text: string): ChangeList {
   const passages: ChangedPassage[] = []; let tracked = 0; let listed = 0; let pending: TrackedChange[] = []; let open: { before: string; after: string } | null = null;
   for (const line of text.split('\n')) {
     const f = line.split('\t');
     if (f[0] === 'N') tracked = Number(f[1]) || 0;
-    else if (f[0] === 'C') { const kind = f[1] === 'Insert' ? 'insert' : f[1] === 'Delete' ? 'delete' : f[1] === 'Comment' ? 'comment' : 'format'; if (kind !== 'comment') listed++; pending.push({ kind, by: f[2] ?? '', at: f[3] ?? '', text: f[4] ?? '' }); }
+    else if (f[0] === 'C') {
+      const kind = changeKind(f[1]);
+      if (kind !== 'comment') listed++;
+      const text = f[4] ?? '';
+      pending.push({ kind, by: f[2] ?? '', at: f[3] ?? '', text: kind === 'comment' ? unescapeComment(text) : text });
+    }
     else if (f[0] === 'P') {
       let before = f[1] ?? '', after = f[2] ?? '';
       if (open) { const first = pending[0]?.kind; before = open.before + (first === 'insert' ? '' : '\n') + before; after = open.after + (first === 'delete' ? '' : '\n') + after; open = null; }
