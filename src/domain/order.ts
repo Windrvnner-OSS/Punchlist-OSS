@@ -1,3 +1,4 @@
+import { nameCanon, namesMatch } from './names';
 import { WORKSTREAMS } from './model';
 
 /**
@@ -18,3 +19,33 @@ export const workstreamChoices = (used: Iterable<string> = []): string[] => alph
 
 /** What a record with no workstream is listed under, last in every list. */
 export const NO_WORKSTREAM = 'No workstream';
+
+/** A blank workstream and the list's own label share the last group. */
+export const workstreamLabel = (name: string): string =>
+  !name.trim() || namesMatch(name, NO_WORKSTREAM) ? NO_WORKSTREAM : name.trim();
+
+export const byWorkstream = (a: string, b: string): number =>
+  Number(a === NO_WORKSTREAM) - Number(b === NO_WORKSTREAM) || byName(a, b);
+
+/**
+ * The label a workstream is listed under (#262): the firm's configured spelling when its group has one, so a stray
+ * spelling in a file never renames it, else the group's first spelling. Stored text is never changed. Built once over
+ * the names being listed.
+ */
+export function workstreamGrouper(names: Iterable<string>): (name: string) => string {
+  const canon = nameCanon(Array.from(names, workstreamLabel));
+  return (name) => {
+    const group = canon(workstreamLabel(name));
+    return WORKSTREAMS.find((configured) => namesMatch(configured, group)) ?? group;
+  };
+}
+
+/** One label per matching group, for headings and filters. */
+export function groupedWorkstreams(names: Iterable<string>) {
+  const labels = [...names];
+  const label = workstreamGrouper(labels);
+  return [...new Set(labels.map(label))].sort(byWorkstream);
+}
+
+export const selectedWorkstream = (choices: string[], chosen: string): string =>
+  choices.find((choice) => namesMatch(choice, chosen)) ?? chosen;

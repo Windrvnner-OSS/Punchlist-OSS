@@ -5,10 +5,11 @@
  * (`assertControl`, called by the shell, the desktop main process and `composeBackend`), and so does the build, so a
  * typo stops the app with a message naming the value instead of running on it. Changing a value means rebuilding.
  *
- * This file imports nothing, so any layer may read it. Code reads the plain values from `control`, never the notes.
+ * Any layer may read this file. Code reads the plain values from `control`, never the notes.
  * The three base colors are worked out into every color of the app in src/palette.ts. Windows High Contrast is not
  * here: in it, colors come from the system (the forced-colors block in src/styles.css).
  */
+import { namesMatch } from './domain/names';
 
 /** One value: what it is now, a one-line note for whoever edits it, and what is wrong with a value outside its range
  * (null when fine). */
@@ -71,6 +72,14 @@ const link = (value: string, note: string): Entry<string> => ({
     try { return new URL(v).protocol === 'https:' ? null : 'must start with https://'; } catch { return 'must be a web address starting with https://, or empty while not set'; }
   },
 });
+function matchingEntries(names: string[]): string | null {
+  for (const [index, name] of names.entries()) {
+    const earlier = names.slice(0, index).find((candidate) => namesMatch(candidate, name));
+    if (earlier !== undefined) return `lists '${earlier}' and '${name}', which read as one`;
+  }
+  return null;
+}
+
 /** a list of words or phrases, each written once; `also` checks each entry further (null when fine) */
 const words = (value: string[], note: string, min: number, max: number, also?: (w: string) => string | null): Entry<string[]> => ({
   value, note, problem: (v) => {
@@ -79,8 +88,7 @@ const words = (value: string[], note: string, min: number, max: number, also?: (
     const seen = new Set<string>(); for (const w of v) { const k = w.toLowerCase(); if (seen.has(k)) return `lists '${w}' twice`; seen.add(k); }
     for (const w of v) { const p = also?.(w); if (p) return p; }
     // a pick list also refuses two that read as one ("Légal" and "Legal"), which would show side by side
-    if (also) for (let i = 0; i < v.length; i++) for (let j = 0; j < i; j++) if (same(v[i], v[j])) return `lists '${v[j]}' and '${v[i]}', which read as one`;
-    return null;
+    return also ? matchingEntries(v) : null;
   },
 });
 /**
@@ -111,9 +119,13 @@ const groups = (value: string[][], note: string, ordinary: readonly string[], am
   },
 });
 /** a name a person picks from a list: short enough for a pick list, on one line, and not the list's own "No …" option */
-const pickName = (none: string) => (w: string) => w.length > 40 ? `has '${w}', longer than 40 characters` : /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff<>]/.test(w) ? `has '${w}', with a line break, an unseen or control character, or an angle bracket` : same(w, none) ? `must not list '${w}': the app shows it for a record with none` : null;
-/** two names a person would read as one: case, accents and ligatures aside, as the pick lists sort them (src/domain/order.ts) */
-const same = (a: string, b: string) => new Intl.Collator('en-US', { sensitivity: 'base' }).compare(a.normalize('NFKC'), b.normalize('NFKC')) === 0;
+const pickName = (none: string) => (name: string) => {
+  if (name.length > 40) return `has '${name}', longer than 40 characters`;
+  if (/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2064\ufeff<>]/.test(name)) {
+    return `has '${name}', with a line break, an unseen or control character, or an angle bracket`;
+  }
+  return namesMatch(name, none) ? `must not list '${name}': the app shows it for a record with none` : null;
+};
 /** a base color, #rrggbb */
 const color = (value: string, note: string): Entry<string> => ({ value, note, problem: (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v) ? null : 'must be a hex color like #2e4a63' });
 /** a folder name Windows accepts */

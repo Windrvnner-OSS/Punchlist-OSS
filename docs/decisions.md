@@ -106,8 +106,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and sender, then by
-  exact text and sender. A blank sender matches any sender, the same sender first. A matched deleted question
+- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and matching sender, then
+  by exact text and matching sender (Submitted by, under the name rule below). A blank sender matches any sender, the
+  same sender first. A matched deleted question
   is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
   (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
   spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
@@ -122,7 +123,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   skipped, dates not read and values not known. Applying returns one confirmation and runs only when approved;
   canceling, or a confirmation that is out of date, writes nothing. Undo Last Import and Close Settled Questions work the
   same way (#1771, #1772, #1773, #1774, #1775).
-- The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
+- The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party in
+  lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make a duplicate and two
+  parties that do not match never share an ID (#262).
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
@@ -135,7 +138,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - **Update Q&A Log** brings every column up to date and first saves the old version to the folder's archive; it never deletes anything else. A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), `limits.logRetries` times (default 40, 20 minutes); the notice names who has it open only when the lock file does.
-- An edit made in the log wins over the app's value, exactly as written: a cell is compared character for character, so a "?" stays a "?". Only the file's own storage (line breaks kept as one "\n", an .xlsx keeps control characters exactly, through Excel's own "_xHHHH_" codes (#1149), and other formats keep their own storage) is allowed for. Matching a row to a question only picks the row and never changes text. Where both changed, the question is in two versions.
+- An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
+  rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
+  Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
+  Matching a row to a question only picks its row and never changes text. Where both changed, two versions are kept.
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
 
@@ -503,7 +509,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   never on file content.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
-- A value a file gives is compared with the app's character for character: a name, a workstream, a response, a cell of a kept edit (#1215).
+- Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
+  collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
+  A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
+  collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
+  workstream pick lists in the editors show each group once and keep the stored value (#262).
+- Responses and cells of kept edits are compared character for character (#1215).
 - A file response that differs from a drafted or quoted one only in spacing is stored as the file has it and keeps its origin and sources; other words make it a person's own, with none (#1215).
 - A paragraph typed into a finding's detail is trimmed; the model's paragraphs beside it stay as written. A title, name or response typed in the app is trimmed, as are a lookup key, a structural token and the one-line text sent in a prompt (#1215).
 - Keep friction low, with as few controls and steps as possible.

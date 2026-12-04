@@ -1,9 +1,11 @@
+import { selectedWorkstream } from '../domain/order';
 /**
  * Import and export orchestration. Choosing rows and building tables is pure
  * (domain/importExport); reading and writing workbooks goes through the
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
+import { nameCanon, namesMatch } from '../domain/names';
 import type { Store } from './store';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
@@ -28,44 +30,65 @@ export interface QaExportFilter { status: 'open' | 'answered' | 'closed' | 'all'
 
 function qaRowShown(row: Question, filter: QaExportFilter): boolean {
   return (filter.status === 'all' || row.status === filter.status)
-    && (!filter.workstream || qaWorkstream(row) === filter.workstream);
+    && (!filter.workstream || namesMatch(qaWorkstream(row), filter.workstream));
 }
 
 /** The export's asked-by list after one firm is turned on (added at the end) or off (every copy removed) (#1406). */
-export const toggledFirm = (askedBy: string[], firm: string, on: boolean) =>
-  on ? [...askedBy, firm] : askedBy.filter((name) => name !== firm);
+export const toggledFirm = (askedBy: string[], firm: string, on: boolean) => {
+  const others = askedBy.filter((name) => !namesMatch(name, firm));
+  return on ? [...others, firm] : others;
+};
 
-export const questionRowsFor = (state: State, dealId: string, filter: QaExportFilter): Question[] =>
-  dealQuestions(state, dealId).filter((row) => qaRowShown(row, filter) && filter.askedBy.includes(row.askedBy));
+function firmSelection(askedBy: string[], rows: Question[]) {
+  const canon = nameCanon([...askedBy, ...rows.map((row) => row.askedBy)]);
+  const selected = new Set(askedBy.map(canon));
+  return (firm: string) => selected.has(canon(firm));
+}
+
+export function questionRowsFor(state: State, dealId: string, filter: QaExportFilter): Question[] {
+  const rows = dealQuestions(state, dealId);
+  const firmSelected = firmSelection(filter.askedBy, rows);
+  return rows.filter((row) => qaRowShown(row, filter) && firmSelected(row.askedBy));
+}
 
 /** The export opens on the page's status and workstream with every submitting firm selected. */
 export function qaFilterFromPage(state: State, dealId: string): QaExportFilter {
-  const { status, workstream } = state.ui.qaFilter;
-  const askedBy = [...new Set(dealQuestions(state, dealId).map((row) => row.askedBy))];
+  const { status } = state.ui.qaFilter;
+  const rows = dealQuestions(state, dealId);
+  const workstream = selectedWorkstream(qaWorkstreamChoices(rows), state.ui.qaFilter.workstream);
+  const names = rows.map((row) => row.askedBy);
+  const askedBy = [...new Set(names.map(nameCanon(names)))].sort();
   return { status: qaStatusOnly(status), workstream, askedBy };
 }
 
 /** Firm counts describe the available rows, and the footer counts the selected firms only. */
 export function qaExportView(state: State, dealId: string, filter: QaExportFilter) {
   const rows = dealQuestions(state, dealId);
+  const firmSelected = firmSelection(filter.askedBy, rows);
+  const canon = nameCanon(rows.map((row) => row.askedBy));
   const firmCounts = new Map<string, number>();
   let firmsTotal = 0;
   let total = 0;
   for (const row of rows) {
     const shown = Number(qaRowShown(row, filter));
-    firmCounts.set(row.askedBy, (firmCounts.get(row.askedBy) ?? 0) + shown);
+    const firm = canon(row.askedBy);
+    firmCounts.set(firm, (firmCounts.get(firm) ?? 0) + shown);
     firmsTotal += shown;
-    if (filter.askedBy.includes(row.askedBy)) total += shown;
+    if (firmSelected(row.askedBy)) total += shown;
   }
   const firms = [...firmCounts.keys()].sort();
-  const allFirms = firms.every((firm) => filter.askedBy.includes(firm));
-  return { firms, allFirms, firmCounts, firmsTotal, total, workstreams: qaWorkstreamChoices(rows) };
+  const orderedCounts = new Map(firms.map((firm) => [firm, firmCounts.get(firm)!]));
+  const allFirms = firms.every(firmSelected);
+  const workstreams = qaWorkstreamChoices(rows);
+  const workstream = selectedWorkstream(workstreams, filter.workstream);
+  return { firms, allFirms, firmSelected, firmCounts: orderedCounts, firmsTotal, total, workstreams, workstream };
 }
 
 /** The workstream is compared as the Findings list heads it (trimmed, "No workstream" for none), so an export opened from a filtered list holds what the list shows. */
 export interface FindingExportFilter { status: 'open' | 'closed' | 'all'; workstream: string; reviewedOnly: boolean }
 export const findingRowsFor = (s: State, dealId: string, f: FindingExportFilter): Finding[] =>
-  dealFindings(s, dealId).filter((x) => (f.status === 'all' || x.status === f.status) && (!f.workstream || workstreamHead(x) === f.workstream) && (!f.reviewedOnly || !!x.reviewed));
+  dealFindings(s, dealId).filter((row) => (f.status === 'all' || row.status === f.status)
+    && (!f.workstream || namesMatch(workstreamHead(row), f.workstream)) && (!f.reviewedOnly || !!row.reviewed));
 
 /** Reassess opens on Open, since the export does not have a Reassess filter. */
 export function findingFilterFromPage(state: State): FindingExportFilter {
@@ -76,7 +99,8 @@ export function findingFilterFromPage(state: State): FindingExportFilter {
 
 export function findingExportView(state: State, dealId: string, filter: FindingExportFilter) {
   const workstreams = findingWorkstreams(dealFindings(state, dealId));
-  return { workstreams, total: findingRowsFor(state, dealId, filter).length };
+  const workstream = selectedWorkstream(workstreams, filter.workstream);
+  return { workstreams, workstream, total: findingRowsFor(state, dealId, filter).length };
 }
 
 /**
@@ -115,10 +139,15 @@ async function saveSheet(
   return ok({ status, fileName: savedName, cellsCut: fit.cut, ...path });
 }
 
-/** The file name of a Q&A log: the deal's name, and the firm when the export is of one firm's questions. */
-function qaFileName(dealName: string, filter: QaExportFilter): string {
-  const firm = filter.askedBy.length === 1 ? filter.askedBy[0] : '';
-  return `${dealName} Q&A log${firm ? ' - ' + firm : ''}`;
+/** The file name of a Q&A log includes the canonical firm when only one is selected. */
+function qaFileName(dealName: string, rows: Question[], filter: QaExportFilter): string {
+  const base = `${dealName} Q&A log`;
+  const chosen = filter.askedBy[0];
+  if (!chosen || !filter.askedBy.every((name) => namesMatch(name, chosen))) return base;
+  const existing = rows.find((row) => namesMatch(row.askedBy, chosen));
+  const canon = nameCanon(rows.map((row) => row.askedBy));
+  const firm = existing ? canon(existing.askedBy) : '';
+  return firm ? `${base} - ${firm}` : base;
 }
 
 /** Writes the filtered questions to a file; `canceled` when the person dismissed the save dialog. */
@@ -132,7 +161,8 @@ export async function exportQuestions(
   if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = questionRowsFor(state, dealId, filter);
   if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const saved = await saveSheet(store, qaFileName(deal.name, filter), 'Q&A log', questionsSheet(rows));
+  const fileName = qaFileName(deal.name, dealQuestions(state, dealId), filter);
+  const saved = await saveSheet(store, fileName, 'Q&A log', questionsSheet(rows));
   return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
 
