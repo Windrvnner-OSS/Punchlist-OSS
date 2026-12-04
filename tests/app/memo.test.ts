@@ -10,7 +10,7 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { makeMemo, openMemo, runMemo, saveMemo } from '../../src/app/memo';
 import { noticeActions } from '../../src/app/undoNotice';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { ok, fail, resultValue } from '../../src/domain/result';
 import type { FileSystem, SpreadsheetCodec, AiService } from '../../src/ports';
 
@@ -85,6 +85,19 @@ async function actOnMemoNotice(store: Store) {
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
 describe('the deal memo, made from the app', () => {
+  it('does not write a picked file returned to a retired catalog', async () => {
+    let finish!: (value: { id: string; ext: string }) => void;
+    const picked = new Promise<{ id: string; ext: string }>((resolve) => { finish = resolve; });
+    const { store, log } = make({ pick: 'pdf', document: twoKinds, pickSave: async () => ok(await picked) });
+    const dealId = await dealWith(store);
+    const pending = windowCatalog(store).dispatch({ name: 'MakeDealMemo', input: { dealId } });
+    expect(log).toEqual(['dialog']);
+    retireWindowCatalog(store);
+    finish({ id: 'late-picked-id', ext: 'pdf' });
+    await pending;
+    expect(log).toEqual(['dialog']);
+  });
+
   it('opens only the written picked file through a live window notice', async () => {
     const { store, log } = make({ pick: 'pdf', document: twoKinds });
     const dealId = await dealWith(store);

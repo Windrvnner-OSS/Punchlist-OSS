@@ -1,8 +1,9 @@
 /** Write the deal's Q&A list to a file, for the questions a filter selects (#1628). */
 import { z } from 'zod';
 import { defineAction } from '../action';
+import { settled } from '../settled';
 import { loadedDeal } from './loadedDeal';
-import { exportQuestions } from '../transfer';
+import { exportQuestions, type QaExportFilter } from '../transfer';
 
 export const ExportQuestions = defineAction({
   name: 'ExportQuestions',
@@ -18,10 +19,14 @@ export const ExportQuestions = defineAction({
       'The firms whose questions are exported; list every firm wanted, since an empty list exports nothing',
     ),
   }),
-  async run(store, input) {
-    const loaded = await loadedDeal(store, input.dealId);
-    if (!loaded.ok) return loaded;
-    const { dealId, ...filter } = input;
-    return exportQuestions(store, dealId, filter);
-  },
+  run: (store, input) => runExportQuestions(store, input),
 });
+
+export async function runExportQuestions(
+  store: Parameters<typeof loadedDeal>[0], input: QaExportFilter & { dealId: string }, live?: () => boolean,
+): ReturnType<typeof exportQuestions> {
+  const loaded = await settled(() => loadedDeal(store, input.dealId));
+  if (!loaded.ok) return loaded;
+  const { dealId, ...filter } = input;
+  return exportQuestions(store, dealId, filter, live);
+}

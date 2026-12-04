@@ -35,7 +35,7 @@ export function ExportQaDialog({ dealId }: { dealId: string }) {
   const state = useAppState();
   const [filter, setFilter] = useState<QaExportFilter>(() => qaFilterFromPage(state, dealId));
   const change = (part: Partial<QaExportFilter>) => setFilter({ ...filter, ...part });
-  const exporting = useExport(store, { name: 'ExportQuestions', input: { dealId, ...filter } }, 'question');
+  const exporting = useExport(store, { name: 'ExportQuestions', input: { dealId, ...filter } });
   const { firms, allFirms, selectedFirms, selectAllFirms, firmCounts, firmsTotal, total, workstreams } =
     qaExportView(state, dealId, filter);
   const pickFirm = (firm: string, on: boolean) => {
@@ -74,7 +74,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
   const state = useAppState();
   const [filter, setFilter] = useState<FindingExportFilter>(() => findingFilterFromPage(state));
   const change = (part: Partial<FindingExportFilter>) => setFilter({ ...filter, ...part });
-  const exporting = useExport(store, { name: 'ExportFindings', input: { dealId, ...filter } }, 'finding');
+  const exporting = useExport(store, { name: 'ExportFindings', input: { dealId, ...filter } });
   const { total, workstreams } = findingExportView(state, dealId, filter);
   return (
     <Modal onClose={exporting.close} label="Export findings" blur className="sdlg xdlg">
@@ -102,7 +102,7 @@ export function ExportFindingsDialog({ dealId }: { dealId: string }) {
  * save, and shows the failure in its footer (with Retry) when the file could not be built. It can't close while it
  * runs.
  */
-function useExport(store: Store, request: WindowExportRequest, word: string) {
+function useExport(store: Store, request: WindowExportRequest) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => {
@@ -113,13 +113,7 @@ function useExport(store: Store, request: WindowExportRequest, word: string) {
     setBusy(true);
     setError('');
     const written = await dispatchWindowExport(store, request).finally(() => setBusy(false));
-    if (!written.ok) {
-      setError(`Couldn’t build the export: ${written.error.message}`);
-      return;
-    }
-    if (written.value.status === 'canceled') return;
-    store.ui({ dialog: null });
-    store.toast(`Exported ${plural(written.value.rows, word)} to Excel`, 'done');
+    if (!written.ok) setError(written.error.message);
   };
   return { busy, error, close, run };
 }

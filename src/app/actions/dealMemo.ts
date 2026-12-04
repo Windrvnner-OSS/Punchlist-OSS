@@ -14,9 +14,9 @@ export const MakeDealMemo = defineAction({
 });
 
 /** #1739: The window handles progress and subsequent actions through the memo's notices. */
-export async function dispatchWindowMemo(store: Store, input: unknown) {
+export async function dispatchWindowMemo(store: Store, input: unknown, live: () => boolean) {
   const parsed = MakeDealMemo.input.safeParse(input);
   if (!parsed.success) return actionParseFailure(parsed.error);
-  await runMemo(store, parsed.data.dealId);
+  await runMemo(store, parsed.data.dealId, live);
   return ok({ kind: 'action' as const, data: null });
 }

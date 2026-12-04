@@ -17,7 +17,7 @@ import { questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, 
 import { ImportQuestions, duplicateRows, importMatches } from './commands/importQuestions';
 import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../domain/qaMatch';
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
-import { ok, fail, type Result } from '../domain/result';
+import { ok, fail, notFound, type Result } from '../domain/result';
 
 const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
 
@@ -108,13 +108,15 @@ async function saveSheet(
   fileName: string,
   sheetName: string,
   table: (string | number)[][],
+  live?: () => boolean,
 ): Promise<Result<Omit<SheetExport, 'rows'>>> {
+  if (live && !live()) return exportRetired();
   const fit = fitCells(table);
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
-  const { ext, bytes } = file.value;
+  const { ext } = file.value;
   const savedName = `${safeFileName(fileName)}.${ext}`;
-  const saved = await settled(() => store.services.fs.save(savedName, bytes, MIME[ext]));
+  const saved = await settled(() => saveExport(store, savedName, file.value, live));
   if (!saved.ok) return saved;
   const status = saved.value === 'canceled' ? 'canceled' : 'saved';
   if (status === 'saved' && fit.cut) {
@@ -125,6 +127,20 @@ async function saveSheet(
   }
   const path = typeof saved.value === 'object' ? { path: saved.value.path } : {};
   return ok({ status, fileName: savedName, cellsCut: fit.cut, ...path });
+}
+
+const exportRetired = () => fail(notFound('Catalog session is no longer available'));
+
+async function saveExport(
+  store: Store, name: string, { ext, bytes }: { ext: keyof typeof MIME; bytes: Uint8Array }, live?: () => boolean,
+) {
+  if (live && !live()) return exportRetired();
+  const { fs } = store.services;
+  if (!live || !fs.pickSave || !fs.writePicked) return fs.save(name, bytes, MIME[ext]);
+  const picked = await fs.pickSave(name.slice(0, -(ext.length + 1)), [{ label: 'Spreadsheet', ext }]);
+  if (!live()) return exportRetired();
+  if (!picked.ok) return picked;
+  return picked.value ? fs.writePicked(picked.value.id, bytes) : ok('canceled' as const);
 }
 
 /** The file name of a Q&A log: the deal's name, and the firm when the export is of one firm's questions. */
@@ -138,13 +154,14 @@ export async function exportQuestions(
   store: Store,
   dealId: string,
   filter: QaExportFilter,
+  live?: () => boolean,
 ): Promise<Result<SheetExport>> {
   const state = store.get();
   const deal = state.deals[dealId];
   if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = questionRowsFor(state, dealId, filter);
   if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const saved = await saveSheet(store, qaFileName(deal.name, filter), 'Q&A log', questionsSheet(rows));
+  const saved = await saveSheet(store, qaFileName(deal.name, filter), 'Q&A log', questionsSheet(rows), live);
   return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
 
@@ -153,13 +170,14 @@ export async function exportFindings(
   store: Store,
   dealId: string,
   filter: FindingExportFilter,
+  live?: () => boolean,
 ): Promise<Result<SheetExport>> {
   const state = store.get();
   const deal = state.deals[dealId];
   if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
   const rows = findingRowsFor(state, dealId, filter);
   if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const saved = await saveSheet(store, `${deal.name} findings`, 'Findings', findingsSheet(rows));
+  const saved = await saveSheet(store, `${deal.name} findings`, 'Findings', findingsSheet(rows), live);
   return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
 }
 
