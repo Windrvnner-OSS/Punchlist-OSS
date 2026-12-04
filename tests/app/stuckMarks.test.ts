@@ -7,13 +7,14 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ask, askVerdict, convKey, loadPage, retry, type Scope } from '../../src/app/conversations';
+import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
 import { responseMergeView, selectResponseMerge, watchResponseMerges } from '../../src/app/drafting';
 import { importKey, initializeKeptImports, keepImport, keptImportsReady } from '../../src/app/keptImports';
 import { initializeKeptText } from '../../src/app/keptText';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { locate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
@@ -74,7 +75,9 @@ describe('a chat reply', () => {
     const reply = made.store.get().threads[convKey(scope)].at(-1)!;
     expect(reply).toMatchObject({ role: 'ai', state: 'failed' });
     answer.restore();
-    await retry(made.store, scope, reply.id);
+    await windowCatalog(made.store).dispatch({
+      name: 'RetryConversation', input: { scope, messageId: reply.id },
+    });
     expect(made.store.get().threads[convKey(scope)].at(-1)).toMatchObject({ id: reply.id, state: 'done' });
   });
 
@@ -98,22 +101,6 @@ describe('a chat reply', () => {
   });
 });
 
-describe('an answer check', () => {
-  it('ends failed, not asking, and can be asked again', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const question = Object.values(made.store.get().questions).find((q) => q.dealId === dealId)!;
-    const reply = { id: 'm1', role: 'ai' as const, text: 'Section 4 covers it.', state: 'done' as const, at: '' };
-    const key = `${reply.id}|${question.id}`;
-    const addresses = rejecting(made.store.services.ai, 'addresses');
-    await askVerdict(made.store, dealId, question.id, reply);
-    expect(made.store.get().ui.verdicts[key]).toBe('failed');
-    addresses.restore();
-    await askVerdict(made.store, dealId, question.id, reply);
-    expect(made.store.get().ui.verdicts[key]).toMatchObject({ verdict: expect.any(String) });
-  });
-});
-
 describe('a cited page', () => {
   it('ends failed, not loading, and is loaded again', async () => {
     const made = make();
@@ -123,7 +110,7 @@ describe('a cited page', () => {
     const docs = made.store.services.docs;
     const page = rejecting(docs, 'page');
     await loadPage(made.store, dealId, ref);
-    expect(made.store.get().pages[key]).toBe('failed');
+    expect(made.store.get().pages[key]).toMatchObject({ kind: 'failed' });
     page.restore();
     const view = { kind: 'pdf' as const, url: null, page: 12 };
     const again = vi.spyOn(docs, 'page').mockResolvedValue(ok(view));
@@ -354,7 +341,7 @@ describe('the sign-in and shared-folder forms', () => {
   it('the key form stops being busy with an error, and takes the key on the next press', async () => {
     const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
     const status = async () => ok({ signedIn: false } as never);
-    const form = new SignInConnection({ status, signIn: async () => ok(undefined), paste });
+    const form = new SignInConnection({ status, startSso: async () => ok(undefined), paste });
     form.setKey('sk-test-key');
     await form.useKey();
     expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });

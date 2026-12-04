@@ -22,9 +22,11 @@ const shared = [
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
   'PreviewQaImport', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
-  'ChecklistStanding', 'Ask', 'CheckAnswer', 'RequestQuestionDraft', 'ListDeals', 'GetDeal', 'ListQuestions',
+  'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
+  'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListDocuments', 'GetDocument',
-  'RankDocuments',
+  'ReadSuggestions',
+  'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet',
 ];

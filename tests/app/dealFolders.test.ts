@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { deferred } from '../desktop/hostLifecycleHarness';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import {
@@ -11,8 +13,9 @@ import {
 import { createDealFromForm, findDealTwin, openDeleteDeal } from '../../src/app/dealSetup';
 import { matchingDealKinds } from '../../src/app/dupes';
 import { locate, openLocate } from '../../src/app/relink';
-import { initializeKeptText } from '../../src/app/keptText';
+import { flushKeptDrafts, initializeKeptText, readKeptDraft } from '../../src/app/keptText';
 import { fail, ok, type Result } from '../../src/domain/result';
+import { KEPT_TEXT_KEY } from '../../src/ports';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
 
@@ -31,7 +34,8 @@ async function fixture() {
   return { store, repo };
 }
 
-beforeAll(() => initializeKeptText(new MemoryLocal()));
+const local = new MemoryLocal();
+beforeAll(() => initializeKeptText(local));
 
 describe('folder actions run without a window', () => {
   it('removes only the chosen waiting folder when two labels are the same', () => {
@@ -119,6 +123,8 @@ describe('folder actions run without a window', () => {
     expect(keptNewDeal()).toMatchObject({
       name: 'Lucérne', path: 'D:/Transactions/Still typing', folders: [debt, permits], reading: [],
     });
+    expect(flushKeptDrafts()).toBe(true);
+    expect(readKeptDraft(local.read(KEPT_TEXT_KEY), 'new-deal', 'new')).toEqual(keptNewDeal());
   });
 
   it('creating a deal refuses one folder written two ways as listed twice', async () => {
@@ -201,22 +207,42 @@ describe('deal checks with the repository and document service', () => {
     })).toEqual(['product']);
   });
 
+  it('an old deletion preview refusal does not close a second opening of the same deal', async () => {
+    const { store, repo } = await fixture();
+    const { deal } = await createDealFromForm(store, form);
+    const old = deferred<Awaited<ReturnType<NonNullable<typeof repo.seen>>>>();
+    vi.spyOn(repo, 'seen').mockImplementationOnce(() => old.promise);
+    const opening = openDeleteDeal(store, deal!.id);
+    store.ui({ deleteDeal: null });
+    await openDeleteDeal(store, deal!.id);
+    const current = store.get().ui.deleteDeal;
+    old.resolve(fail({ kind: 'failed', message: 'Old read failed' }));
+    await opening;
+    expect(current?.receipt).toBeDefined();
+    expect(store.get().ui.deleteDeal).toEqual(current);
+  });
+
   it('captures what the PC saw when deletion opened and shares its name match with the command', async () => {
     const { store, repo } = await fixture();
     const { deal } = await createDealFromForm(store, form);
     const match = '  Project   Lucérne  ';
     expect(matchesDealName(match, deal!.name)).toBe(true);
     expect(matchesDealName('project lucérne', deal!.name)).toBe(false);
-    const before = await repo.seen();
+    const seen = vi.spyOn(repo, 'seen');
     const opening = openDeleteDeal(store, deal!.id);
     expect(store.get().ui.deleteDeal).toMatchObject({ dealId: deal!.id, typed: '' });
     store.ui((ui) => ({ deleteDeal: { ...ui.deleteDeal!, typed: match } }));
     await opening;
-    expect(store.get().ui.deleteDeal).toMatchObject({ typed: match, seen: before.ok && before.value });
-    const wrong = await store.dispatch(DeleteDeal, { dealId: deal!.id, typedName: 'Lucérne' }, { quiet: true });
-    expect(wrong.ok).toBe(false);
+    const dialog = store.get().ui.deleteDeal!;
+    expect(dialog).toMatchObject({ typed: match, receipt: expect.any(String) });
+    expect(seen).toHaveBeenCalledExactlyOnceWith(deal!.id);
+    const catalog = windowCatalog(store);
+    expect(await catalog.confirm(dialog.receipt!, { kind: 'typeName', name: 'Lucérne' })).toMatchObject({ ok: false });
     expect(store.get().deals[deal!.id]).toBeDefined();
-    expect((await store.dispatch(DeleteDeal, { dealId: deal!.id, typedName: match })).ok).toBe(true);
+    const final = await catalog.confirm(dialog.receipt!, { kind: 'typeName', name: match });
+    if (!final.ok || final.value.kind !== 'confirmation') throw new Error('Expected final delete confirmation');
+    expect(await catalog.confirm(final.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
+    expect(store.get().deals[deal!.id]).toBeUndefined();
   });
 });
 

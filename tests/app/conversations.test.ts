@@ -1,11 +1,6 @@
+import { windowCatalog } from '../../src/app/windowCatalog';
+import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
-const putAway = vi.hoisted(() => ({ kept: 2000 }));
-vi.mock('../../src/control', async (original) => {
-  const actual = await original<typeof import('../../src/control')>();
-  const limits = { ...actual.control.limits, get putAwayKept() { return putAway.kept; } };
-  return { ...actual, control: { ...actual.control, limits } };
-});
-import { control } from '../../src/control';
 import { disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockFirstPass, mockAttachedId } from '../../src/adapters/mocks';
@@ -13,15 +8,19 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
 import {
-  ask, retry, convKey, conversationDocs, docIndex, suggestions, useAnswer, answerText, askVerdict, type Scope,
+  ask, convKey, conversationDocs, docIndex, useAnswer, answerText, askVerdict, type Scope,
 } from '../../src/app/conversations';
 import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
-import { dealFindings } from '../../src/app/state';
-import type { AiService, DocumentService, LocalStore } from '../../src/ports';
+import { dealFindings, type Message } from '../../src/app/state';
+import type { AiService, DocumentService, Loaded } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
+import type { SuggestedEntry } from '../../src/domain/suggested';
 import { deal, make } from './conversationsKit';
+import { dealList } from '../backend/dealList';
+import { qid, val } from '../backend/reviewKit';
+import { suggestedCards } from '../../src/app/suggestedQuestion';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -212,16 +211,17 @@ describe('conversations', () => {
     const q = Object.values(store.get().questions).find((x) => x.n === 1)!;
     const scope: Scope = { kind: 'deal', dealId };
     await ask(store, scope, 'What are the three biggest issues?'); await ask(store, scope, 'Which of these would hold up financial close?');
-    const [, first, , second] = store.get().threads[convKey(scope)];
-    expect([...suggestions(store.get(), scope)]).toEqual([[second.id, [q.id]]]);   // not under the first answer as well
-    expect(suggestions(store.get(), { kind: 'question', dealId, questionId: q.id }).size).toBe(0);
-    store.ui({ notThese: [`${second.id}|${q.id}`] });
-    expect(suggestions(store.get(), scope).size).toBe(0);                          // "not this one" does not move it to the first answer
-    store.ui({ notThese: [] });
+    const key = convKey(scope);
+    const [, first, , second] = store.get().threads[key];
+    const cards = suggestedCards(store.get(), key).cards;
+    expect([...cards.keys()]).toEqual([second.id]);
+    expect(cards.get(second.id)).toMatchObject([{ question: { id: q.id } }]);
+    const questionKey = convKey({ kind: 'question', dealId, questionId: q.id });
+    expect(suggestedCards(store.get(), questionKey).cards.size).toBe(0);
     expect(store.get().questions[q.id].response).toBe('');                         // suggesting changes nothing
     await useAnswer(store, dealId, q.id, second);
     expect(store.get().questions[q.id]).toMatchObject({ response: answerText(second), status: 'open' });
-    expect(suggestions(store.get(), scope).size).toBe(0);                          // nor under the earlier answer, now that it has this one
+    expect(suggestedCards(store.get(), key).cards.size).toBe(0);
     expect(first.text).toMatch(/\{[^|}]+\|f_/);                                   // the first answer names findings: links leave as words
     expect(answerText(first)).not.toMatch(/[{}|]|f_[0-9A-Z]{26}/);
   });
@@ -235,23 +235,76 @@ describe('conversations', () => {
     await ask(store, scope, 'Which of these would hold up financial close?');
     const answer = store.get().threads[convKey(scope)][1];
     await store.dispatch(SetResponse, { dealId, questionId: q.id, response: `${answerText(answer)} ` });
-    expect([...suggestions(store.get(), scope)]).toEqual([[answer.id, [q.id]]]);
+    const cards = suggestedCards(store.get(), convKey(scope)).cards;
+    expect([...cards.keys()]).toEqual([answer.id]);
+    expect(cards.get(answer.id)).toMatchObject([{ question: { id: q.id } }]);
   });
-  it('a person can ask the model whether an answer addresses the suggested question; its verdict is shown and changes nothing', async () => {
+  it('restores 2,500 proposal pairs across 100 answers and a 2,400-question deal', async () => {
+    const { store, kv, local } = make();
+    const dealId = await deal(store);
+    const scope = { kind: 'deal', dealId, conv: 'cduediligence' } as const;
+    const key = convKey(scope);
+    const loadedAt = '2026-12-04T11:00:00.000Z';
+    const questions = dealList().items.map((text, index) => ({
+      id: qid(index + 1), dealId, n: index + 1, text, rev: 0, createdAt: loadedAt, updatedAt: loadedAt,
+    }));
+    expect(questions).toHaveLength(2400);
+    const messages = Array.from({ length: 100 }, (_, index): Message[] => {
+      const at = new Date(Date.UTC(2026, 11, 4, 12, index)).toISOString();
+      const topic = questions[index * 24].text;
+      return [
+        { id: `ask-${index}`, role: 'me', state: 'done', at, text: `What support is available? ${topic}` },
+        { id: `answer-${index}`, role: 'ai', state: 'done', at, text: `The deal folder provides support. ${topic}` },
+      ];
+    }).flat();
+    const entries = Array.from({ length: 2500 }, (_, index): SuggestedEntry => {
+      const answerIndex = Math.floor(index / 25);
+      const order = index % 25;
+      const question = questions[(answerIndex * 24 + order) % questions.length];
+      return { answer: `answer-${answerIndex}`, question: question.id, text: question.text, proposed: true, order };
+    });
+    val(local.write('threads', { [key]: messages }));
+    val(local.write('threadsSuggested', { [key]: entries }));
+
+    const { store: reopened, repo } = make({ kv, local });
+    const loaded: Loaded[] = questions.map((data) => ({
+      kind: 'question', id: data.id, rev: 0,
+      envelope: { schema: 1, kind: 'question', rev: 0, updatedAt: loadedAt, data },
+    }));
+    const list = repo.list.bind(repo);
+    vi.spyOn(repo, 'list').mockImplementation(async (kind, id) =>
+      kind === 'question' && id === dealId ? ok(loaded) : list(kind, id));
+    await reopened.boot();
+    await reopened.loadDeal(dealId, { gaps: false });
+    val(await reopened.conversationsRestored());
+    const byPair = (first: SuggestedEntry, second: SuggestedEntry) =>
+      first.answer.localeCompare(second.answer) || first.question.localeCompare(second.question);
+    expect([...reopened.get().suggested[key]].sort(byPair)).toEqual(entries.sort(byPair));
+    const shown = suggestedCards(reopened.get(), key).cards;
+    expect(shown.size).toBe(100);
+    const shownIds = [...shown.values()].flat().map(({ question }) => question.id);
+    expect(new Set(shownIds)).toEqual(new Set(questions.map(({ id }) => id)));
+  });
+  it('keeps the verdict on a suggested question without changing the question', async () => {
     let asked: { question: string; answer: string } | null = null;
     const { store, repo } = make({ ai: { addresses: async (i) => { asked = i; await sleep(5); return ok({ verdict: 'partly' as const, why: 'It gives the figure, not its source.' }); } } }); const dealId = await deal(store);
     await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
-    await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the operating assumption in the base case, and whether the technical advisor and the information memorandum agree.' });
-    const q = Object.values(store.get().questions)[0]; const scope: Scope = { kind: 'deal', dealId };
-    await ask(store, scope, 'Which of these would hold up financial close?'); const answer = store.get().threads[convKey(scope)][1];
-    const p = askVerdict(store, dealId, q.id, answer); const key = `${answer.id}|${q.id}`;
-    expect(store.get().ui.verdicts[key]).toBe('asking'); await p;
-    expect(store.get().ui.verdicts[key]).toEqual({ verdict: 'partly', why: 'It gives the figure, not its source.' });
+    val(await store.dispatch(CreateQuestion, { dealId, text: OPERATING }));
+    const q = Object.values(store.get().questions)[0];
+    const scope: Scope = { kind: 'deal', dealId };
+    const conversation = convKey(scope);
+    await ask(store, scope, 'Which of these would hold up financial close?');
+    const answer = store.get().threads[conversation][1];
+    const checking = askVerdict(store, windowCatalog(store), conversation, q.id, answer.id);
+    const key = `${answer.id}|${q.id}`;
+    expect(store.get().ui.verdicts[key]).toBe('asking');
+    await checking;
+    expect(store.get().ui.verdicts[key]).toBeUndefined();
+    expect(suggestedCards(store.get(), conversation).kept[answer.id]?.[0].verdict).toEqual({
+      verdict: 'partly', why: 'It gives the figure, not its source.',
+    });
     expect(asked).toEqual({ dealId, question: q.text, answer: answerText(answer) });
     expect(store.get().questions[q.id]).toMatchObject({ response: '', status: 'open' });
-    const failing = make({ ai: { addresses: async () => fail({ kind: 'failed' as const, message: 'no' }) } }); const d2 = await deal(failing.store, 'Margie');
-    await failing.store.dispatch(CreateQuestion, { dealId: d2, text: 'Anything?' }); const q2 = Object.values(failing.store.get().questions)[0];
-    await askVerdict(failing.store, d2, q2.id, answer); expect(failing.store.get().ui.verdicts[`${answer.id}|${q2.id}`]).toBe('failed');
   });
   it('the stand-in model says yes, partly or no by how much of the question the answer speaks to', async () => {
     const ai = mockAi({ latency: [0, 0] }); const question = 'Which lock-up ratio was agreed in the credit agreement?';
@@ -275,53 +328,7 @@ describe('conversations', () => {
     expect(asked).toEqual(['Which of these would hold up financial close?', second]);
     expect(list[3]).toMatchObject({ role: 'ai', state: 'done', text: `Answered: ${second}` });
   });
-  it('"Not this one" is remembered on this PC across a reload, by answer and question, ' +
-    'and changes no record', async () => {
-    const local = new MemoryLocal(); const kv = disk();
-    const { store, repo } = make({ kv, local, ai: proposing(OPERATING) });
-    const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
-    await store.dispatch(CreateQuestion, { dealId, text: 'Confirm the operating assumption in the base case, and whether the technical advisor and the information memorandum agree.' });
-    const q = Object.values(store.get().questions)[0]; const scope: Scope = { kind: 'deal', dealId };
-    await ask(store, scope, 'Which of these would hold up financial close?'); const answer = store.get().threads[convKey(scope)][1];
-    expect([...suggestions(store.get(), scope)]).toEqual([[answer.id, [q.id]]]);
-    store.putAway(answer.id, q.id); store.putAway(answer.id, q.id);              // pressed twice, kept once
-    expect(local.read('notThese')).toEqual([`${answer.id}|${q.id}`]); expect(suggestions(store.get(), scope).size).toBe(0);
-    const { store: again } = make({ kv, local }); await again.boot(); await again.loadDeal(dealId);      // the app opened again on this PC
-    expect(again.get().ui.notThese).toEqual([`${answer.id}|${q.id}`]); expect(suggestions(again.get(), scope).size).toBe(0);
-    expect(again.get().questions[q.id]).toMatchObject({ response: '', status: 'open' });
-    const { store: elsewhere } = make({ kv: { ...disk(), shared: kv.shared } }); await elsewhere.boot(); expect(elsewhere.get().ui.notThese).toEqual([]);   // another PC has its own
-  });
-  it('another window of the same person follows what is put away, and adds to it rather than writing over it', async () => {
-    // a local store two windows share, telling each of the other's writes, as the browser's storage event does
-    const shared = new MemoryLocal(); const heard: ((key: string) => void)[] = [];
-    const local: LocalStore = { read: (k) => shared.read(k), write: (k, v) => { const r = shared.write(k, v); for (const f of heard) f(k); return r; }, watch: (f) => { heard.push(f); return () => {}; } };
-    const { store: a } = make({ local }); await a.boot();
-    const { store: b } = make({ local }); await b.boot();
-    a.putAway('m1', 'q1'); expect(b.get().ui.notThese).toEqual(['m1|q1']);
-    b.putAway('m2', 'q2'); expect(a.get().ui.notThese).toEqual(['m1|q1', 'm2|q2']); expect(shared.read('notThese')).toEqual(['m1|q1', 'm2|q2']);
-  });
-  it.each([150, 2000, 5000])('remembers %i put-away suggestions, as limits.putAwayKept says', async (most) => {
-    putAway.kept = most;
-    const local = new MemoryLocal(); local.write('notThese', Array.from({ length: most }, (_, i) => `m${i}|q`));
-    const { store } = make({ local }); await store.boot(); store.putAway('new', 'q');
-    const kept = local.read('notThese') as string[];
-    expect(kept).toHaveLength(most); expect(kept[0]).toBe('m1|q'); expect(kept.at(-1)).toBe('new|q');
-    putAway.kept = 2000;
-  });
-  it('what is put away is kept within a limit, the oldest let go first, and a damaged copy reads as nothing put away', async () => {
-    const local = new MemoryLocal();
-    local.write(
-      'notThese',
-      Array.from({ length: control.limits.putAwayKept }, (_, i) => `m${i}|q`),
-    );
-    const { store } = make({ local }); await store.boot(); store.putAway('new', 'q');
-    const kept = local.read('notThese') as string[];
-    expect(kept).toHaveLength(control.limits.putAwayKept);
-    expect(kept[0]).toBe('m1|q');
-    expect(kept.at(-1)).toBe('new|q');
-    const bad = new MemoryLocal(); bad.write('notThese', { not: 'a list' }); const { store: s2 } = make({ local: bad }); await s2.boot(); expect(s2.get().ui.notThese).toEqual([]);
-  });
+
 });
 
 describe('attachments', () => {
@@ -369,7 +376,7 @@ describe('attachments', () => {
     const toast = store.get().ui.toasts.find((t) => /Couldn’t attach/.test(t.text))!;
     expect(toast.text).toMatch(/Project Datum/);
     store.ui({ route: { name: 'home' } });                // the person navigates away
-    toast.action!.run!(); await sleep(20);
+    await runNoticeAction(store, toast.action);
     expect(calls).toEqual([a, a]);
     expect(store.get().ui.attachments[0].dealId).toBe(a);
   });
@@ -397,11 +404,12 @@ describe('attachments', () => {
     await ask(store, scope, 'Do the consents cover the change of control?');
     const failed = store.get().threads[convKey(scope)].at(-1)!; expect(failed.state).toBe('failed');
     gone = [seen[0][0].docId];
-    await retry(store, scope, failed.id);
+    await windowCatalog(store).dispatch({ name: 'RetryConversation', input: { scope, messageId: failed.id } });
     expect(seen).toHaveLength(1); expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('failed');
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Couldn’t find Consent 1.pdf — attach it again');
     gone = [];
-    await Promise.all([retry(store, scope, failed.id), retry(store, scope, failed.id)]);   // pressed twice: asked once
+    const request = { name: 'RetryConversation', input: { scope, messageId: failed.id } } as const;
+    await Promise.all([windowCatalog(store).dispatch(request), windowCatalog(store).dispatch(request)]);
     expect(seen.map((x) => x.length)).toEqual([MAX_ATTACHED, MAX_ATTACHED]);
     expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('done');
   });

@@ -8,6 +8,7 @@ import { useRef } from 'preact/hooks';
 import { useAppState, useStore } from './hooks';
 import { DropZone } from './fileDrop';
 import { EditField, ReadOnlyContext } from './editField';
+import { commitWindowField } from '../app/windowCatalog';
 import { readFolderLabel } from '../app/fieldDrafts';
 import { FolderCount, FolderRow, NameTip, RemoveX } from './folderRow';
 import { plural } from './counts';
@@ -90,8 +91,9 @@ function DealFolderRow({ deal, folder, indexed, locked, ask }: {
       <EditField keep={`${deal.id}:label:${folder.path}`} read={readFolderLabel(deal.id, folder.path)}
         label={`Label for ${folder.path}`} placeholder="Label" className="fdname" maxLength={FOLDER_LABEL_MAX}
         value={folder.label} rev={deal.rev}
-        commit={(v, over) => store.dispatch(EditDeal, { dealId: deal.id, folder: { path: folder.path, label: v } },
-          { quiet: true, over })} />
+        commit={(label, base) => commitWindowField(store, {
+          name: 'EditDeal', input: { dealId: deal.id, folder: { path: folder.path, label } }, base,
+        })} />
     </NameTip>
   );
   return (

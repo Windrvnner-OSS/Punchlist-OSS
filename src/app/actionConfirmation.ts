@@ -14,7 +14,13 @@ export type ConfirmationPreview = {
   stage: 'approve' | 'typeDealName' | 'deleteFinal' | 'placeKept';
   affected: AffectedRecord[];
   impact?: unknown;
+  checklistSwap?: { off: number; on: number };
 };
+
+export function sameConfirmationTarget(first: ConfirmationPreview, next: ConfirmationPreview): boolean {
+  return first.stage === next.stage && sameConfirmationValue(first.affected, next.affected)
+    && sameConfirmationValue(first.impact, next.impact);
+}
 
 export const ConfirmationAnswer = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('approve') }),
@@ -41,10 +47,10 @@ const stageAnswers = {
 } as const satisfies Record<ConfirmationPreview['stage'], ConfirmationAnswer['kind']>;
 
 // #1739: Each catalog peer keeps its own receipts and discards them with the peer or folder runtime.
-export function confirmationRegistry(signal?: AbortSignal) {
+export function confirmationRegistry(signal?: AbortSignal, available: () => boolean = () => true) {
   const pending = new Map<string, Continuation>();
   let disposed = false;
-  const live = () => !disposed && !signal?.aborted;
+  const live = () => !disposed && !signal?.aborted && available();
   function dispose() {
     disposed = true;
     const abandoned = [...pending.values()];
@@ -91,7 +97,8 @@ export function confirmationRegistry(signal?: AbortSignal) {
     return continuation.perform(answer);
   }
 
-  return { live, publish, confirm, dispose };
+  const hasReceipt = (receipt: string) => live() && pending.has(receipt);
+  return { live, publish, confirm, hasReceipt, dispose };
 }
 
 export type Observation = {
@@ -102,7 +109,12 @@ export type Observation = {
   tombstoneRevisions?: ReadonlyMap<string, number>;
 };
 
+export type GuardedOptions = Pick<
+  import('./store').ExecuteOptions, 'over' | 'quiet' | 'idempotencyKey' | 'retryApproved'
+>;
+
 type GuardedRequest<I> = {
+  options?: GuardedOptions;
   command: Command<I, any>;
   input: I;
   observe(state: State): Result<Observation>;
@@ -111,6 +123,7 @@ type GuardedRequest<I> = {
   affected?(observation: Observation, plan: Plan): AffectedRecord[];
   submissionId?: string;
   hostedRequest?: unknown;
+  staleMessage?: string;
 };
 
 function writeSet(plan: Plan) {
@@ -169,12 +182,14 @@ function currentRecord(state: State, { kind, id }: Base): { rev?: number } | und
   return bucketOf(state, kind)?.[id];
 }
 
-function observedConflict(state: State, before: Observation, plan?: Plan, after?: Observation) {
+function observedConflict(
+  state: State, before: Observation, plan?: Plan, after?: Observation,
+  message = 'Records changed since this request was prepared',
+) {
   const bases = observedBases(before, plan);
   const base = bases.find((record) => (currentRecord(state, record)?.rev ?? 0) !== (record.rev ?? 0))
     ?? after?.affected.find(({ id }) => !bases.some((record) => record.id === id))
     ?? before.affected[0];
-  const message = 'Records changed since this request was prepared';
   if (!base) return fail({ kind: 'conflict', message });
   const current = currentRecord(state, base);
   const conflict = state.conflicts[base.id];
@@ -213,7 +228,9 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
       if (current.user?.name !== actor) return fail({ kind: 'conflict', message: 'Sign-in changed' });
       const latest = observe(current);
       if (!latest.ok || !sameConfirmationValue(latest.value, observed)) {
-        return observedConflict(current, observed, preview.value, latest.ok ? latest.value : undefined);
+        return observedConflict(
+          current, observed, preview.value, latest.ok ? latest.value : undefined, request.staleMessage,
+        );
       }
       let next = 0;
       const planned = command.plan(current, canonical, {
@@ -222,12 +239,13 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
       if (!planned.ok) return planned;
       const keys = targetsOf(current, command, canonical, planned.value, latest.value);
       if (!matchesWriteSet(preview.value, planned.value, targets, keys)) {
-        return observedConflict(current, observed, preview.value);
+        return observedConflict(current, observed, preview.value, undefined, request.staleMessage);
       }
       return ok(withObservedReads(planned.value, observed));
     },
   };
   const confirms = shouldConfirm(observed, preview.value);
+  const retryApproved = confirms && request.options?.retryApproved;
   return ok({
     affected: request.affected?.(observed, preview.value) ?? observed.affected,
     impact: request.impact?.(preview.value) ?? observed.impact,
@@ -235,7 +253,10 @@ export function prepareGuardedCommand<I>(store: Store, request: GuardedRequest<I
     validate: () => guarded.plan(store.get(), input, context),
     async run(): Promise<Result<ActionOutcome>> {
       const result = await store.dispatchParsed(guarded, input, {
-        submissionId, ...(confirms ? { noRetry: true, hostedRequest: request.hostedRequest ?? input } : {}),
+        ...request.options, submissionId,
+        ...(confirms ? {
+          noRetry: !retryApproved, hostedRequest: retryApproved ? input : request.hostedRequest ?? input,
+        } : {}),
       });
       return result.ok ? ok({ kind: 'command', ...result.value }) : result;
     },

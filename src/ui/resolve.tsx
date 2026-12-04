@@ -6,7 +6,7 @@
  * version picks its fields too, and a merged response says per field which side it keeps.
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { lastQuestionEditor } from '../app/drafting';
+import { windowCatalog } from '../app/windowCatalog';
 import { fmtDateTime, type useStore } from './hooks';
 import { ChoiceHead } from './choiceCards';
 import {
@@ -22,8 +22,10 @@ function useLastQuestionEditor(store: ReturnType<typeof useStore>, questionId: s
   useEffect(() => {
     let live = true;
     setEditor('');
-    void lastQuestionEditor(store, questionId).then((actor) => {
-      if (live) setEditor(actor);
+    if (rev === undefined) return;
+    const request = windowCatalog(store).dispatch({ name: 'LoadLastQuestionEditor', input: { questionId, rev } });
+    void request.then((result) => {
+      if (live && result.ok && result.value.kind === 'questionEditor') setEditor(result.value.actor);
     });
     return () => { live = false; };
   }, [questionId, rev]);

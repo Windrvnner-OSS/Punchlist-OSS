@@ -87,22 +87,29 @@ A UI `import()` or `require()` call must name its module with a plain string, `r
 used only in such a call, and UI code reads `import.meta` only as `import.meta.env`; anything else counts as an import.
 Every match is listed line by line in `scripts/pane-of-glass-baseline.json`, a JSON array of allowances.
 The blocking `scripts/check-ui-operations.mjs` check follows TypeScript symbols from screens and shell
-composition into app workers. It reports the file, location and resolved symbol chain. The four groups in
+composition into app workers. It reports the file, location and resolved symbol chain. The remaining groups in
 `scripts/ui-operations-baseline.json` list existing paths that leave as the remaining catalog migrations land.
 The check follows approved display methods and class constructors to detect operations reached through them.
+The scanner recognizes the validated synchronous close entry by its declaration. It recognizes install dispatch,
+startup and mount at their shell composition sites. In the browser demo it also recognizes the named test
+globals, index fixture and peer controls. The scanner still follows operations reached through screen props,
+casts, aliases, wrappers, and form or lifecycle callbacks.
 Each temporary path has one owner. The earliest migration that moves a shared entry point owns its paths,
 including the shell composition, typed notice actions and indexing Resume in 4d-2 (#1739).
 A path is matched by its file, symbol chain and occurrence (its position among the file's hits of that chain), so
 editing a line that still reaches the same operation needs no new entry; the line's text and column do not matter.
 It rejects a chain with more hits than the baseline allows, reporting each line it is reached on, and stale entries,
-and the merge base caps each group's paths. It stops at validated catalog entry points. UI code renders
-projected state and sends operations through the catalog. Layout and focus stay in the renderer (#1384, #1619, #1739).
+and the merge base caps each group's paths. A group deleted by its own migration may hand each exact baseline entry
+once to a group that followed it in the merge base, with the same file, symbol chain, source text, column and occurrence
+in the prior baseline, current baseline and current source.
+The focused window catalog suites in `tests/app` cover record requests, deal operations, document reads, startup,
+and toast intents. The portfolio and host confirmation suites exercise the owning Store and both hosted transports.
+
 Use `node scripts/check-ui-operations.mjs --list` to inspect what the full tree still reaches.
 
 The merge sequence retires the record, lifecycle, draft, and file-workflow groups in order. The last
-file-workflow paths read the memo, issues-list, rewording, same-meaning, and Q&A log capabilities. After
-the sibling catalog migrations and capability projections (#1810) land, run the scanner on the combined
-tree. Remove the remaining allowances when their paths disappear, then make the script test require an
+file-workflow paths read the memo, issues-list, rewording, same-meaning, and Q&A log capabilities. The conversation and draft migration projects window capabilities through `state.can` (#1810).
+Run the scanner on the combined tree. Remove the remaining allowances when their paths disappear, then make the script test require an
 empty baseline and run `npm run check:ops` against the combined result (#1739).
 
 The vendor-name test and the skipped-test gate use the same format
@@ -176,7 +183,9 @@ Any other method, property, or construct is review's job, for example `.map`, `.
 logic on state, references that are not called (`const f = Date.now`, `rows.sort` passed as a value), and named
 constants.
 
-The GitHub Actions workflow also builds the Windows installer when it is started by hand.
+- `ci.yml` runs the repository checks and builds the Windows installer when started by hand.
+- `pr-body-attribution.yml` uses the shared attribution patterns on a pull request's title and description. It only
+  reads: the check fails and names each line to delete, and fails when the GitHub API read fails.
 
 A new browser suite needs an entry in `tests/browser/suite-times.json` (a unit test checks the file lists every suite).
 After `npm run check:all`, `npm run browser:times` rewrites the file from that run's suite times, scaled to CI speed,
@@ -350,6 +359,11 @@ Run `npx vitest run tests/app/actionConfirmation.test.ts tests/desktop/hostConfi
 catalog policy, receipts, operation controls, and both transports. The connector suite builds its own enabled
 and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
 passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
+
+Run `npx vitest run tests/scripts/uiOperationSymbols.test.ts` to verify catalog and shell recognition.
+Run `npm run desktop:test` for the built-window setup, Settings, folder replacement, and close cases.
+`npm run desktop:signin` exercises the provider sign-in window. Both desktop jobs run these checks and
+`tests/desktop/windowClose.test.ts`. Use Xvfb for the desktop runners on Linux without a display.
 
 Run
 `npx vitest run tests/app/hostReplica.test.ts tests/app/hostReplicaValidation.test.ts tests/desktop/hostEcho.test.ts`

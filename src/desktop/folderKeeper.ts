@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
+import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
 
 /**
  * How long quitting waits for the backend's writes in flight (#1739). A write cut off at quit is recovered at next
@@ -76,7 +77,6 @@ export function unusable(folder: string): string | null {
 }
 
 /** why a change of folder ended without one: the backend before it had not finished writing */
-const STILL_SAVING = 'The Punchlist folder wasn’t changed: the app is still saving to the folder it had';
 /** what the system's codes mean, in the words the screen uses: no error codes or system calls on screen (design.md) */
 const REASONS: Record<string, string> = {
   EACCES: 'you don’t have permission to it',
@@ -98,7 +98,7 @@ export function plainReason(e: unknown): string {
 }
 
 /** A switch is refused if the old backend is still saving at this deadline. */
-export const CHANGE_WAIT_MS = 60_000;
+export const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
 /** A failed folder is retried at this interval while the connect page is open. */
 export const REOPEN_EVERY_MS = 30_000;
 
@@ -106,6 +106,7 @@ type ClosableBackend = { close(): Promise<void> };
 type Starter<B, R = B> = (folder: string, from: B | null) => R;
 type KeeperOptions<B> = {
   localPath: string;
+  committed?: () => void;
   changed: (backend: B | null) => void;
   ready?: (backend: B) => Promise<void>;
   exists?: (folder: string) => boolean;
@@ -150,6 +151,7 @@ class FolderKeeper<B extends ClosableBackend> {
   private recovering = false;
   private recoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private draining: Promise<void> | undefined;
+  private readonly calls = new WeakMap<B, Set<Promise<unknown>>>();
 
   constructor(private readonly options: KeeperOptions<B>) {
     this.folder = savedFolder(options.localPath);
@@ -157,6 +159,17 @@ class FolderKeeper<B extends ClosableBackend> {
 
   backend = () => this.current;
   changing = () => this.busy || !!this.lingering || this.recovering;
+
+  /** #1739: Native calls already admitted must finish against the backend that accepted them. */
+  track<T>(work: Promise<T>): Promise<T> {
+    if (!this.current) return work;
+    const calls = this.calls.get(this.current) ?? new Set<Promise<unknown>>();
+    this.calls.set(this.current, calls);
+    calls.add(work);
+    const release = () => { calls.delete(work); };
+    void work.then(release, release);
+    return work;
+  }
 
   private now() {
     return (this.options.now ?? Date.now)();
@@ -252,9 +265,15 @@ class FolderKeeper<B extends ClosableBackend> {
     }
   }
 
+  private async closeAdmitted(backend: B) {
+    const calls = this.calls.get(backend);
+    if (calls?.size) await Promise.allSettled(calls);
+    await backend.close();
+  }
+
   private async closeForSwitch(before: B): Promise<boolean> {
     this.set(null);
-    const closing = before.close().catch(() => undefined);
+    const closing = this.closeAdmitted(before).catch(() => undefined);
     if (await closeWithin({ close: () => closing }, this.options.changeWait ?? CHANGE_WAIT_MS)) return true;
     // #1739: Keep intake closed while the old backend can still write and until a replacement is ready.
     this.lingering = closing;
@@ -285,6 +304,10 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       return fail({ kind: 'failed', message: STILL_SAVING });
     }
+    return this.finishSwitch(next, before, made, wasFailed);
+  }
+
+  private async finishSwitch(next: string, before: B | null, made: string | undefined, wasFailed: typeof this.failed) {
     let candidate: B | null = null;
     try {
       if (this.closed) throw new Error('The app is closing');
@@ -295,10 +318,11 @@ class FolderKeeper<B extends ClosableBackend> {
       await candidate?.close().catch(() => undefined);
       if (made) unmake(next, made);
       this.failed = wasFailed;
-      if (before) await this.open(before);
+      if (before && !await this.open(before)) void this.recover(before);
       return refusedFolder(this.closed ? 'the app is closing' : plainReason(error));
     }
     this.folder = next;
+    this.options.committed?.();
     this.publish(candidate);
     return ok(undefined);
   }
@@ -310,8 +334,10 @@ class FolderKeeper<B extends ClosableBackend> {
     if (this.closed || this.busy) {
       return fail({ kind: 'failed', message: 'The Punchlist folder is already being changed.' });
     }
-    if (this.current && this.folder && sameFolder(next, this.folder)) return ok(undefined);
-    if (this.lingering) return fail({ kind: 'failed', message: STILL_SAVING });
+    const same = this.folder !== null && sameFolder(next, this.folder);
+    if (same && this.current) return ok(undefined);
+    // #1739: Let rollback restore the original backend and its document tokens.
+    if (this.lingering || (same && this.recovering)) return fail({ kind: 'failed', message: STILL_SAVING });
     return this.transition(() => this.changeTo(next));
   };
 

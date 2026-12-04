@@ -6,8 +6,6 @@ import { displaySymbols, scanOperationSymbols } from './ui-operation-symbols.mjs
 
 const baselineFile = 'scripts/ui-operations-baseline.json';
 const groups = [
-  'Raw record commands, deal load/check/index and on-demand reads',
-  'Install, preferences and window lifecycle',
   'Conversations, diligence and durable drafts',
   'File workflows, imports, logs and exports outside the migrated recovery path',
 ];
@@ -47,7 +45,7 @@ if (process.argv.includes('--list')) {
 } else {
   const baseline = readJson(baselineFile);
   checkGroups(baseline);
-  const history = checkHistory(baseline, committedJson(baselineFile));
+  const history = checkHistory(baseline, committedJson(baselineFile), hits);
   const problems = [...checkDecisions(), ...history, ...compareHits(hits, baseline)];
   if (problems.length) {
     console.error(problems.join('\n'));

@@ -1,4 +1,4 @@
-import { createNoticeIntent } from './undoNotice';
+import { createNoticeIntent } from './noticeIntents';
 import { ok } from '../domain/result';
 import { withoutRetry } from './actions/updateQaLog';
 import type { QaLogUpdateOutcome } from './qaLog';
@@ -27,13 +27,13 @@ function showUpdated(store: Store, dealId: string, outcome: Extract<QaLogUpdateO
   const text = summary(filed(counts.unmerged), versions && `${count(versions)} in two versions`,
     clashed && `${count(clashed)} kept as in the file`, did);
   if (action?.kind === 'resolve') {
-    const resolve = createNoticeIntent(store, 'Resolve', async () => {
+    const resolve = createNoticeIntent(store, 'Resolve', 'local', async () => {
       openResolve(store, dealId);
       return empty();
     });
     store.toast(text, 'warn', resolve, true);
   } else if (action?.kind === 'show') {
-    const show = createNoticeIntent(store, 'Show', async () => {
+    const show = createNoticeIntent(store, 'Show', 'local', async () => {
       store.ui({ selectedQuestion: action.questionId });
       return empty();
     });
@@ -61,13 +61,13 @@ export function announceQaLogUpdate(store: Store, dealId: string, outcome: QaLog
     case 'retrying': {
       const message = outcome.by ? `${outcome.by} has the Q&A log open · retrying`
         : 'The Q&A log is in use elsewhere · retrying';
-      const retry = createNoticeIntent(store, 'Retry Now', async () => logUpdateResult(await outcome.retry()));
+      const retry = createNoticeIntent(store, 'Retry Now', 'local', async () => logUpdateResult(await outcome.retry()));
       const notice = store.toast(message, 'warn', retry, true);
       return () => { store.dismissToast(notice); };
     }
     case 'retryLimit': {
       const unit = outcome.minutes === 1 ? 'minute' : 'minutes';
-      const retry = createNoticeIntent(store, 'Retry', async () => logUpdateResult(await outcome.retry()));
+      const retry = createNoticeIntent(store, 'Retry', 'local', async () => logUpdateResult(await outcome.retry()));
       store.toast(`Q&A log not updated · in use elsewhere for ${outcome.minutes} ${unit}`, 'warn', retry, true);
       break;
     }

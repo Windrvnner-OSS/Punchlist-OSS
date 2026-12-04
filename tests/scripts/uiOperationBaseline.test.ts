@@ -8,10 +8,8 @@ import {
 } from '../../scripts/ui-operation-allowance.mjs';
 
 const baseline: AllowanceGroup[] = JSON.parse(readFileSync('scripts/ui-operations-baseline.json', 'utf8'));
-const records = 'Raw record commands, deal load/check/index and on-demand reads';
 const lifecycle = 'Install, preferences and window lifecycle';
 const drafts = 'Conversations, diligence and durable drafts';
-const files = 'File workflows, imports, logs and exports outside the migrated recovery path';
 
 function owners(file: string, symbol: string) {
   return baseline.filter((group) => group.files[file]?.some(({ chains }) =>
@@ -20,7 +18,7 @@ function owners(file: string, symbol: string) {
 }
 
 describe('temporary operation ownership (#1739)', () => {
-  const migrations = [records, lifecycle, drafts, files];
+  const migrations = [drafts];
 
   it.each(migrations)('can delete only the entry for %s at its merge turn', (group) => {
     const turn = migrations.indexOf(group);
@@ -37,47 +35,34 @@ describe('temporary operation ownership (#1739)', () => {
     expect(checkHistory(committed, baseline)).toEqual([]);
   });
 
-  it('rejects a path moved to a later group even when the path itself is unchanged', () => {
-    const [owner, later] = baseline;
-    const transferred = { ...owner, group: later.group };
-    expect(checkHistory([transferred], baseline)).toHaveLength(allowedPaths(owner).length);
+  it('lets a deleted group hand its paths to a later group without widening the union', () => {
+    const [retired] = baseline;
+    const later: AllowanceGroup = { ...retired, group: 'later', files: {} };
+    const handedOver = { ...retired, group: later.group };
+    expect(checkHistory([handedOver], [retired, later])).toEqual([]);
   });
 
-  it('pins the remaining temporary operation paths', () => {
-    const paths = baseline.flatMap((entry) => allowedPaths(entry)).map(entryKey).sort();
-    // Snapshot of the decoded union. Refresh as migrations remove allowances (#1739).
+  it('retires the lifecycle group and the old starter and pagehide paths', () => {
+    expect(baseline.map(({ group }) => group)).not.toContain(lifecycle);
+    expect(owners('src/shell/desktop.tsx', 'run')).toEqual([]);
+    expect(owners('src/shell/main.tsx', 'run')).toEqual([]);
+    expect(owners('src/ui/editField.tsx', 'flushFieldDrafts')).toEqual([]);
+  });
+
+  it('pins the remaining operation paths after the lifecycle migration', () => {
+    const paths = baseline.flatMap(allowedPaths).map(entryKey).sort();
+    // Refresh the decoded snapshot as later migrations remove allowances (#1739).
     const digest = createHash('sha256').update(paths.join('\n')).digest('hex');
-    expect(paths).toHaveLength(1114);
-    expect(digest).toBe('6e6fdb1bb31f4d9fa58825e3a18b13d8347f285aa483d79d68c6519f79a5b46b');
+    expect(paths).toHaveLength(92);
+    expect(digest).toBe('bd60ae40be74052e6af65eb4671a9cb3d22bac68b6e0e41b91c288126caac95b');
   });
 
   it.each([
-    ['src/ui/app.tsx', 'Toast.action.run', records],
-    ['src/ui/deal.tsx', 'resumeIndexing', records],
-    ['src/shell/common.tsx', 'startKeepingDrafts', records],
-    ['src/shell/common.tsx', 'followDealRoute', records],
-    ['src/shell/common.tsx', 'startUnattended', records],
-    ['src/shell/desktop.tsx', 'run', records],
-    ['src/shell/desktop.tsx', 'startApp', records],
-    ['src/shell/main.tsx', 'run', records],
-  ])('assigns all paths through %s %s to its first migration', (file, symbol, group) => {
-    expect(owners(file, symbol)).toEqual([group]);
-  });
-
-  it.each([
-    ['checklist.tsx', 'Store.loadAudit', records],
-    ['findings.tsx', 'SetFindingStatus', []],
-    ['docPanel.tsx', 'loadPage', records],
-    ['addUnresolved.tsx', 'remaining', drafts],
-    ['conversation.tsx', 'sendTyped', drafts],
-    ['conversationParts.tsx', 'retry', drafts],
-    ['composerParts.tsx', 'attachFiles', drafts],
-    ['composerParts.tsx', 'Store.setPrefs', lifecycle],
+    ['composerParts.tsx', 'Store.setPrefs', []],
     ['qa.tsx', 'keepOpenQuestion', drafts],
-    ['qa.tsx', 'draftAll', drafts],
     ['qa.tsx', 'markQaLogSeen', []],
     ['qa.tsx', 'UndoLastImport', []],
-    ['qa.tsx', 'Store.setPrefs', [lifecycle, drafts]],
+    ['qa.tsx', 'Store.setPrefs', drafts],
   ])('assigns %s %s to its migration', (file, symbol, expected) => {
     expect(owners('src/ui/' + file, symbol)).toEqual(Array.isArray(expected) ? expected : [expected]);
   });
@@ -121,12 +106,105 @@ describe('operation allowances ignore line text', () => {
     expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 1)], prior)).toEqual([]);
   });
 
+  // #1739: Only the route to a call changes; the group keeps one allowance for the line and the call.
+  const routed = (name: string, route: string, source = 'old text'): AllowanceGroup => ({
+    group: name, symbols: ['start', route, 'call'], files: { 'src/ui/screen.tsx': [{
+      source, column: 3, chains: [[1, 0, route === 'start' ? 2 : 1, 2]],
+    }] },
+  });
+
+  it('covers a new route to the same call on the same line by the route it replaces', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const current = [{ ...routed('first', 'new route'), symbols: ['start', 'new route', 'call'] }];
+    expect(checkHistory(current, prior)).toEqual([]);
+  });
+
+  it('refuses a new route when the line or the call differs from the removed one', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const otherLine = [{ ...routed('first', 'new route', 'other text'), symbols: ['start', 'new route', 'call'] }];
+    const otherCall = [{ ...routed('first', 'new route'), symbols: ['start', 'new route', 'other call'] }];
+    expect(checkHistory(otherLine, prior)).toHaveLength(1);
+    expect(checkHistory(otherCall, prior)).toHaveLength(1);
+  });
+
+  it('refuses a new route on a line other than the one whose chain was removed', () => {
+    const entries = (...sources: string[]) => sources.map((source) => ({ source, column: 3, chains: [[1, 0, 1, 2]] }));
+    const withRoute = (route: string, ...sources: string[]): AllowanceGroup => ({
+      group: 'first', symbols: ['start', route, 'call'], files: { 'src/ui/screen.tsx': entries(...sources) },
+    });
+    const prior = [withRoute('old route', 'line ten', 'line twenty')];
+    const moved = [{
+      group: 'first', symbols: ['start', 'old route', 'new route', 'call'],
+      files: { 'src/ui/screen.tsx': [
+        { source: 'line twenty', column: 3, chains: [[1, 0, 1, 3]] },
+        { source: 'line twenty', column: 3, chains: [[1, 0, 2, 3]] },
+      ] },
+    }];
+    expect(checkHistory(moved, prior)).toHaveLength(1);
+  });
+
+  it('covers only as many new routes as routes were removed', () => {
+    const prior = [{ ...routed('first', 'old route'), symbols: ['start', 'old route', 'call'] }];
+    const current = [{
+      group: 'first', symbols: ['start', 'new route', 'second route', 'call'],
+      files: { 'src/ui/screen.tsx': [{ source: 'old text', column: 3, chains: [[1, 0, 1, 3], [1, 0, 2, 3]] }] },
+    }];
+    expect(checkHistory(current, prior)).toHaveLength(1);
+  });
+
   it('refuses a group that gains a path of a chain it already holds', () => {
     const prior = [group('first', 'old text', 2), group('second')];
     expect(checkHistory([group('first', 'old text', 2), group('second', 'old text', 2)], prior)).toHaveLength(1);
   });
 
-  it('still refuses a path moved to a later group', () => {
-    expect(checkHistory([group('second')], [group('first')])).toHaveLength(1);
+  it('refuses a path added to a later group while the earlier group still exists', () => {
+    expect(checkHistory([group('first'), group('second')], [group('first')])).toHaveLength(1);
+  });
+
+  const empty = (name: string): AllowanceGroup => ({ ...group(name), files: {} });
+
+  it('lets a deleted group hand an exact entry to an existing later group once', () => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([group('second')], prior)).toEqual([]);
+    expect(checkHistory([group('second', 'old text', 2)], prior)).toHaveLength(1);
+  });
+
+  it('refuses new source text that reaches the same chain after the owning group is deleted', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second', 'new text')];
+    expect(compareHits([hit(4, 1)], current)).toEqual([]);
+    expect(checkHistory(current, prior)).toHaveLength(1);
+  });
+
+  it('refuses a replacement UI line even when the receiving group keeps the old baseline text', () => {
+    const prior = [group('first'), empty('second')];
+    const current = [group('second')];
+    const original = { ...hit(4, 1, 'old text'), column: 3 };
+    const replacement = { ...original, source: 'new text' };
+    expect(checkHistory(current, prior, [original])).toEqual([]);
+    expect(compareHits([replacement], current)).toEqual([]);
+    expect(checkHistory(current, prior, [replacement])).toHaveLength(1);
+  });
+
+  it('allows only one of two later groups competing for the same deleted entry', () => {
+    const prior = [group('first'), empty('second'), empty('third')];
+    expect(checkHistory([group('second'), group('third')], prior)).toHaveLength(1);
+  });
+
+  it.each([
+    ['file', { files: { 'src/ui/other.tsx': [entry('old text', 3, 1)] } }],
+    ['chain', { symbols: ['other chain'] }],
+    ['column', { files: { 'src/ui/screen.tsx': [entry('old text', 4, 1)] } }],
+  ])('refuses a handover with a different %s', (_field, change) => {
+    const prior = [group('first'), empty('second')];
+    expect(checkHistory([{ ...group('second'), ...change }], prior)).toHaveLength(1);
+  });
+
+  it('refuses a rename into a brand-new group', () => {
+    expect(checkHistory([group('renamed')], [group('first')])).toHaveLength(1);
+  });
+
+  it('refuses a handover to an earlier group in the prior baseline', () => {
+    expect(checkHistory([group('first')], [empty('first'), group('second')])).toHaveLength(1);
   });
 });

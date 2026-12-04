@@ -1,4 +1,3 @@
-import { createNoticeIntent } from './undoNotice';
 /**
  * Making the deal memo: one press, nothing marked by hand. The backend gives the model-written
  * parts (a summary, a rating of each open finding, and the findings grouped into risks, the key ones written up); the rest is taken from the records as they stand when it
@@ -6,6 +5,7 @@ import { createNoticeIntent } from './undoNotice';
  * first, where the person picks Word or PDF, so canceling it costs nothing; then the deal's button spins while the memo
  * is made and written. Nothing is changed by it.
  */
+import { createNoticeIntent, noticeEffect } from './noticeIntents';
 import { settled } from './settled';
 import type { Store } from './store';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
@@ -154,7 +154,7 @@ function savedMemo(store: Store, file: SavedFile, memo?: MemoWrite): SavedMemo {
 
 // #1739: saveMemo exposes the picked-file ID after the write succeeds.
 function memoSaved(store: Store, { open }: SavedMemo) {
-  const action = open ? createNoticeIntent(store, 'Open', async () => {
+  const action = open ? createNoticeIntent(store, 'Open', 'local', async () => {
     const result = await openMemo(store, open);
     if (!result.ok) store.toast(result.error.message, 'warn');
     return ok({ kind: 'action', data: null });
@@ -205,7 +205,6 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
   }
   let retrying = false;
   const retry = async () => {
-    if (retrying) return;
     retrying = true;
     store.dismissToast(notice);
     const result = await next.retry();
@@ -215,14 +214,10 @@ function showPendingMemo(store: Store, queue: PendingMemo[]) {
       queue.shift();
     }
     showPendingMemo(store, queue);
+    return ok({ kind: 'action' as const, data: null });
   };
   const label = next.error.kind === 'conflict' ? 'Save As…' : 'Retry';
-  // #1739: A pending write already has the converted bytes and only needs the local file service.
-  const requiresSignIn = false;
-  const action = createNoticeIntent(store, label, async () => {
-    await retry();
-    return ok({ kind: 'action', data: null });
-  }, requiresSignIn);
+  const action = createNoticeIntent(store, label, 'local', retry);
   const notice = store.toast(next.error.message, 'warn', action, 'stays');
   const stopWatching = store.subscribe(() => {
     if (store.get().ui.toasts.some((toast) => toast.id === notice)) return;
@@ -288,10 +283,7 @@ export async function runMemo(store: Store, dealId: string, live = () => true): 
     if (result.value.status === 'pending') memoNotSaved(store, result.value);
     return;
   }
-  const retry = createNoticeIntent(store, 'Retry', async () => {
-    await runMemo(store, dealId, live);
-    return ok({ kind: 'action', data: null });
-  });
+  const retry = noticeEffect(store, 'Retry', 'intelligence', () => runMemo(store, dealId, live));
   const why = result.error.kind === 'unreachable' ? `${SERVICE} could not be reached` : result.error.message;
   store.toast(`Couldn’t make the deal memo: ${why}`, 'warn', retry);
 }

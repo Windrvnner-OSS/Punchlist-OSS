@@ -58,23 +58,35 @@ function knownAsk(id: string, known: Known[]) {
   return `\n\nThese findings are already on the deal:\n${asData(listed)}\n${rule}`;
 }
 
-/** what an earlier draft of the report raised, so a new draft raises only what is new */
-function earlierAsk(id: string, before: ReadIssue[] | undefined) {
-  if (!before?.length) return '';
+/** Which of the other drafts raised which listed issues, an empty read included (#1802). */
+function draftResults(drafts: ReadLine[], before: ReadIssue[]) {
+  const labels = (draft: ReadLine) => draft.issues.map((issue) => {
+    const key = issue.finding ?? issue.covered;
+    return before.findIndex((x) => x === issue || (key !== undefined && (x.finding ?? x.covered) === key)) + 1;
+  }).filter((n) => n > 0).map((n) => `E${n}`);
+  return drafts.map((draft) => `${draft.doc}: ${labels(draft).join(', ') || 'no issues'}`).join('\n');
+}
+
+/** The issues seen so far in the family's other drafts, and what each draft raised. */
+function earlierAsk(id: string, before: ReadIssue[] | undefined, drafts: ReadLine[]) {
+  if (!drafts.length) return '';
+  const results = `\n\nWhat each other draft raised:\n${asData(draftResults(drafts, before ?? []))}`;
+  if (!before?.length) return results;
   // an earlier draft's issue is no saved record with an id of its own: it keeps its per-prompt label (#1162)
   const listed = before.map((x, i) => `E${i + 1}: ${x.title}`).join('\n');
   const rule = sentences(
-    'An issue it raised that this report still raises is given as {"still": "E2"}',
+    'An issue another draft raised that this report also raises is given as {"still": "E2"}',
     `with its "sources", the page of ${id} where it is raised now, and nothing else.`,
-    'Put in "dropped" the E numbers of those this report no longer raises.',
+    'Put in "dropped" the E numbers of those this report no longer raises only when this is the current draft.',
   );
-  return `\n\nAn earlier draft of this report raised these issues:\n${asData(listed)}\n${rule}`;
+  return `${results}\n\nOther drafts of this report raised these issues:\n${asData(listed)}\n${rule}`;
 }
 
 /** the reply's shape */
-function replyAsk(id: string, before: ReadIssue[] | undefined) {
+function replyAsk(id: string, before: ReadIssue[], family: boolean) {
   const source = (page: number) => `"sources": [{"doc": "${id}", "page": ${page}, "quote": "…"}]`;
-  const full = `{"title": "…", "workstream": "…", "body": ["…"], ${source(12)}}`;
+  const pastOnly = family ? ', "pastOnly": false' : '';
+  const full = `{"title": "…", "workstream": "…", "body": ["…"], ${source(12)}${pastOnly}}`;
   const still = before?.length ? `, {"still": "E1", ${source(8)}}` : '';
   const dropped = before?.length ? '"dropped": ["E1"], ' : '';
   const advisor = sentences(
@@ -82,20 +94,38 @@ function replyAsk(id: string, before: ReadIssue[] | undefined) {
     `If ${id} is not in fact a report by an outside advisor, reply {"report": false}.`,
   );
   const order = 'Give every issue, in the order the report raises them.';
-  const issues = `[${full}, {"covered": "<finding id>", ${source(30)}}${still}]`;
+  const issues = `[${full}, {"covered": "<finding id>", ${source(30)}${pastOnly}}${still}]`;
   const droppedPart = dropped ? `, ${dropped.replace(/, $/, '')}` : '';
-  const shape = `Reply as JSON: {"advisor": "…", "issues": ${issues}${droppedPart}}`;
+  const current = family ? ', "current": "the current draft document id, or null when unclear"' : '';
+  const shape = `Reply as JSON: {"advisor": "…", "issues": ${issues}${droppedPart}${current}}`;
   return `\n${advisor}\n${order}\n${shape}`;
 }
 
-/** where a read has got to, as the prompt needs it */
-interface ReadAt { k: ReportKit; s: SentDoc; before?: ReadLine }
+/** Where a read has got to, as the prompt needs it. */
+interface ReadAt { k: ReportKit; s: SentDoc; prior: ReadIssue[]; before: ReadLine[] }
 
-/** the prompt that reads a report's issues */
-export function readAsk(r: ReadAt, known: Known[]) {
-  const id = r.s.sent[0].rec.docId;
-  const body = issuesAsk(r.k, id) + knownAsk(id, known) + earlierAsk(id, r.before?.issues);
-  return `Documents:\n${r.s.listing}\n\n${body}${replyAsk(id, r.before?.issues)}`;
+/** The prompt that reads a report's issues. */
+export function readAsk({ k, s, prior, before }: ReadAt, known: Known[]) {
+  const id = s.sent[0].rec.docId;
+  const family = k.family?.(id);
+  const clues = family ? `${asData(family.text)}\nUse the chosen current draft when named. Otherwise decide which `
+    + 'draft is current from the family clues. State its document id as "current", or null when unclear. '
+    + 'When reading a different draft and prior results include the current draft, use "pastOnly": true on a '
+    + 'new or covered issue only if the current draft no longer raises it.\n\n' : '';
+  const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior, before);
+  return `Documents:\n${s.listing}\n\n${clues}${body}${replyAsk(id, prior, !!family)}`;
+}
+
+/** A finding raised in more than one draft is listed once. */
+function priorIssues(reads: ReadLine[]): ReadIssue[] {
+  const found = new Set<string>();
+  return reads.flatMap(({ issues }) => issues.filter((issue) => {
+    const id = issue.finding ?? issue.covered;
+    if (!id) return true;
+    if (found.has(id)) return false;
+    found.add(id);
+    return true;
+  }));
 }
 
 /** the title as the model wrote it; a blank one is none (#1215) */
@@ -107,6 +137,7 @@ class ReportRead {
   advisor = '';
   /** findings of the earlier draft's issues this draft no longer raises */
   dropped = new Set<string>();
+  current: string | null = null;
   /** issues given with no page that opens */
   unplaced = 0;
   /** pages that could not be added to a finding now: a later sweep adds them */
@@ -116,8 +147,12 @@ class ReportRead {
     readonly k: ReportKit,
     readonly rec: DocRecord,
     readonly s: SentDoc,
-    readonly before: ReadLine | undefined,
-  ) {}
+    readonly before: ReadLine[],
+  ) {
+    this.prior = priorIssues(before);
+  }
+
+  readonly prior: ReadIssue[];
 
   /** the places in the report a row cites, kept only where they open */
   async placed(row: Record<string, unknown>) {
@@ -136,6 +171,7 @@ class ReportRead {
     switch (issue.kind) {
       case 'still':
         await this.cite(issue.id, await this.placed(row));
+        this.issues.push(issue.raised);
         return true;
       case 'covered':
         await this.covered(row, issue.finding);
@@ -153,10 +189,10 @@ class ReportRead {
   /** Classify a reply row before fitting its sources or writing any changes. */
   issueOf(row: Record<string, unknown>, known: Known[]) {
     // an issue the earlier draft raised and this one still does: the report's page is added to its finding
-    const was = this.before?.issues[(tagNumber(row.still, 'E') ?? 0) - 1];
+    const was = this.prior[(tagNumber(row.still, 'E') ?? 0) - 1];
     const stillAt = was?.finding ?? was?.covered;
     if (stillAt) {
-      return { kind: 'still', id: stillAt } as const;
+      return { kind: 'still', id: stillAt, raised: was } as const;
     }
     const covering = known.find((f) => f.id === row.covered);
     const title = titleOf(row);
@@ -177,6 +213,8 @@ class ReportRead {
     // it marks it
     const own = f.report === this.rec.docId;
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
+    // an own finding from an earlier try of this read is older-only too, when the current draft does not raise it
+    if (own) this.markPastOnly(row, f.id);
   }
 
   /** A written issue needs text and a page of the report a person can open. */
@@ -211,7 +249,14 @@ class ReportRead {
     if (was?.closed && !was.deleted) issue.earlier = was.id;
     if (!(await k.raise(id, issue))) return false;
     this.issues.push({ title, finding: id });
+    this.markPastOnly(row, id);
     return true;
+  }
+
+  /** #1802: A current draft may have been read before the draft reporting an older issue. */
+  private markPastOnly(row: Record<string, unknown>, finding: string): void {
+    if (row.pastOnly !== true || this.current === this.rec.docId) return;
+    if (this.before.some((draft) => draft.doc === this.current)) this.dropped.add(finding);
   }
 
   /** each row of a reply, in order. False when a finding could not be written */
@@ -227,21 +272,25 @@ class ReportRead {
     const said = reply.advisor;
     const advisor = typeof said === 'string' && said.trim() ? said : '';
     if (advisor && !this.advisor) this.advisor = advisor;
+    const family = this.k.family?.(this.rec.docId);
+    const current = family?.selected ?? reply.current;
+    this.current = typeof current === 'string' ? current : null;
+    if (family && this.current !== this.rec.docId) return;
     for (const e of strings(reply.dropped)) {
-      const f = this.before?.issues[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
+      const f = this.prior[(tagNumber(e, 'E') ?? 0) - 1]?.finding;
       if (f) this.dropped.add(f);
     }
   }
 
-  /** the line to write. What the earlier draft raised and this one still does is carried over, for the next draft */
+  /** the line to write: only what this draft raises itself, so each draft's read says what that draft raised */
   line(): ReadLine {
-    const kept = (this.before?.issues ?? []).filter((x) => !(x.finding && this.dropped.has(x.finding)));
     const owe = [...this.owe].map(([finding, sources]) => ({ finding, sources }));
     return {
       doc: this.rec.docId,
-      advisor: this.advisor || this.before?.advisor || '',
-      issues: [...kept, ...this.issues],
-      ...(this.before ? { from: this.before.doc, dropped: [...this.dropped] } : {}),
+      ...(this.current ? { current: this.current } : {}),
+      advisor: this.advisor,
+      issues: this.issues,
+      ...(this.before.length ? { compared: this.before.map(({ doc }) => doc), dropped: [...this.dropped] } : {}),
       ...(this.unplaced ? { unplaced: this.unplaced } : {}),
       ...(owe.length ? { owe } : {}),
     };
@@ -331,9 +380,11 @@ async function ask(r: ReportRead, known: Known[]) {
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
-  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), r.s.listedHandles);
-  const named = knownUnusable(known, keys);
-  const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
+  // the family clues name the other drafts, so "current" may name one of them, though no citation may (#1802)
+  const named = [...r.s.listedHandles, ...(k.family?.(r.rec.docId)?.handles ?? [])];
+  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), named);
+  const knownIds = knownUnusable(known, keys);
+  const unusable = async (text: string) => (await cites(text)) || knownIds(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with
@@ -400,7 +451,7 @@ async function raiseBeforeCut(r: ReportRead, got: Awaited<ReturnType<typeof ask>
  * when the service fails.
  */
 export async function read(
-  k: ReportKit, rec: DocRecord, before: ReadLine | undefined, last: boolean,
+  k: ReportKit, rec: DocRecord, before: ReadLine[], last: boolean,
 ): Promise<ReadLine | 'not' | 'lost' | null> {
   const known = await k.findings();
   // refused as too long, it is sent again with fewer of its tracked changes listed, while any are (#1381)

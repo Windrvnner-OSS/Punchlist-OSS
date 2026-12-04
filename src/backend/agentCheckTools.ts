@@ -9,7 +9,7 @@ import type { ToolSpec } from './service';
 import type { AgentRun } from './agentRun';
 import type { DealDoc } from './agentKit';
 import type { TreeKit } from './agentTreeKit';
-import { openFolder, type DocLine, type FolderView } from './agentTree';
+import { familyNoteFor, openFolder, type DocLine, type FolderView } from './agentTree';
 import { findPage } from './agentBatches';
 import { noun, oneLine, quoted } from './agentPrompts';
 
@@ -116,16 +116,9 @@ export const checkToolSpecs = (width: number): ToolSpec[] => [
 /** a document as a listing shows it: its path, what is said of it, and its draft family */
 function lineOf(run: AgentRun, doc: DocLine, dealId: string): string {
   const said = doc.summary ?? doc.words?.join(' ');
-  const family = familyNote(run, doc.family, dealId);
+  const family = familyNoteFor(doc);
   const path = run.listedPath(doc.path, { dealId, rec: doc });
   return `${path}${said ? ` — ${oneLine(said)}` : ''}${family}`;
-}
-
-function familyNote(run: AgentRun, family: DocLine['family'], dealId: string): string {
-  if (!family) return '';
-  const newest = family.newest ? ', the newest'
-    : `; the newest is ${run.listedPath(family.newestPath, { dealId, rec: { docId: family.newestId } })}`;
-  return ` [one of ${family.drafts} drafts${newest}]`;
 }
 
 const documents = (count: number) => `${count} ${noun(count, 'document')}`;
@@ -144,7 +137,8 @@ function folderText(run: AgentRun, view: FolderView, dealId: string): string {
   }
   if (view.files.items.length) {
     const files = view.files.items.map((d) => `  ${lineOf(run, d, dealId)}`).join('\n');
-    out.push('Files:', asData(files));
+    const refs = view.files.items.map((rec) => ({ dealId, rec }));
+    out.push('Files:', asData(files) + run.familyBlocks(refs));
   }
   if (!view.folders.items.length && !view.files.items.length) out.push('Nothing is directly in it.');
   return out.join('\n');
@@ -164,6 +158,7 @@ export function openFolderTool(run: AgentRun, tree: TreeKit, path: string, pageA
   const step = run.step({ kind: 'search', text: `Opened ${wanted ? quoted(wanted) : 'the top level'}` });
   const view = 'root' in shown ? shown.root : shown;
   Object.assign(step, { result: `${documents(view.files.total)} directly in it`, done: true });
+  tree.describeFamilies?.(view.files.items.map(({ docId }) => docId));
   const listing = folderText(run, view, tree.dealId);
   if ('root' in shown) return declined(run, key, `No folder:\n${asData(shown.notFound)}\n${listing}`);
   const pastTheEnd = pageAsked > 1 && !view.files.items.length && !view.folders.items.length;
@@ -184,7 +179,6 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
       + 'words, read a document, or answer.';
   }
   run.searched.add(key);
-  const byId = new Map(tree.docs.map((d) => [d.docId, d]));
   const shown = findPage(tree.find(query), pageAsked, run.pages.width, run.kit.cleanDrafts);
   const closed = tree.closed(query);
   if (pageAsked === 1) run.finds.push({ q: oneLine(query), n: shown.total });
@@ -192,14 +186,14 @@ export function findTool(run: AgentRun, tree: TreeKit, query: string, pageAsked:
   const onPage = pageAsked > 1 ? ` · page ${pageAsked}` : '';
   const step = run.step({ kind: 'search', text: `Searched for ${quoted(query)}${onPage}` });
   Object.assign(step, { result: `${documents(shown.total)} found`, done: true });
-  const lineFor = (d: DealDoc) => lineOf(run, byId.get(d.rec.docId) ?? {
+  const lineFor = (d: DealDoc) => lineOf(run, tree.docsById.get(d.rec.docId) ?? {
     docId: d.rec.docId, path: run.kit.where(d.rec, d.dealId),
   }, d.dealId);
   const lines = shown.items.map((d) => `  ${lineFor(d)}`);
   const noSuchPage = pageAsked > 1 && !shown.items.length;
   const searched = noSuchPage ? `\n${asData(query)}\n` : quoted(query);
   const out = [`You searched for ${searched}: ${documents(shown.total)}.${pageNote(shown)}`];
-  if (lines.length) out.push(asData(lines.join('\n')));
+  if (lines.length) out.push(asData(lines.join('\n')) + run.familyBlocks(shown.items));
   if (!shown.total) out.push('No document answers to these words.');
   if (closed.length) out.push(`Folders you cannot open hold documents that answer to them: ${closed.join('; ')}.`);
   return noSuchPage ? declined(run, key, out.join('\n')) : out.join('\n');

@@ -1,5 +1,6 @@
 // The parts of a conversation's page: the trail at its top, what it is about, its exchanges, and what it says when
 // what it was about is gone.
+import type { SuggestionCard } from '../app/suggestedQuestion';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate } from './hooks';
 import type { Store } from '../app/store';
@@ -12,11 +13,10 @@ import { DocName } from './docName';
 import { ResearchView, SourceChips } from './research';
 import { closeDocument } from './nav';
 import { Answer } from './answer';
-import { retry, stopAnswer, type Scope } from '../app/conversations';
+import type { Scope } from '../app/conversations';
+import { windowCatalog } from '../app/windowCatalog';
 import { docKey, type Deal, type Question, type Source, type Tombstone } from '../domain/model';
 import { addToSources } from '../app/attachments';
-import { RestoreQuestion } from '../app/commands/questions';
-import { RestoreFinding } from '../app/commands/findings';
 import { dealHash, type Message, pageHash } from '../app/state';
 import { KeptAsk } from './findingAsk';
 import { editDrafts } from '../app/findingDrafts';
@@ -48,11 +48,11 @@ export function Trail({ scope, deal, backToList }: {
 
 /** Puts a deleted finding or question back. */
 function restoreRecord(store: Store, gone: Tombstone) {
-  const options = { idempotencyKey: 'restore-' + gone.id };
+  const { dealId, id } = gone;
   if (gone.kind === 'finding') {
-    void store.dispatch(RestoreFinding, { dealId: gone.dealId, findingId: gone.id }, options);
+    void windowCatalog(store).dispatch({ name: 'RestoreFinding', input: { dealId, findingId: id } });
   } else {
-    void store.dispatch(RestoreQuestion, { dealId: gone.dealId, questionId: gone.id }, options);
+    void windowCatalog(store).dispatch({ name: 'RestoreQuestion', input: { dealId, questionId: id } });
   }
 }
 
@@ -76,7 +76,9 @@ export function NotHere({ scope, deal, loading, trail }: {
   else if (deal && state.dealLoad[deal.id] === 'failed') {
     body = (
       <p class="loadfail">Couldn’t load this deal.{' '}
-        <button type="button" class="tundo" onClick={() => void store.retryDeal(deal.id)}>Retry</button>
+        <button type="button" class="tundo"
+          onClick={() => void windowCatalog(store).dispatch({ name: 'RetryDeal', input: { dealId: deal.id } })}
+        >Retry</button>
       </p>
     );
   } else body = <>
@@ -153,15 +155,17 @@ function Response({ question, onOpen }: { question: Question; onOpen: (src: Sour
 /** One exchange: what was asked, with any files sent with it, and the answer, or where it has got to. */
 export function Exchange({ scope, mine, reply, waiting, onOpen, suggest }: {
   scope: Scope; mine: Message; reply: Message | undefined; waiting: string | undefined;
-  onOpen: (src: Source, ask?: string) => void; suggest: string[] | undefined;
+  onOpen: (src: Source, ask?: string) => void; suggest: readonly SuggestionCard[] | undefined;
 }) {
   const store = useStore();
   let answer: ComponentChildren;
-  if (!reply || reply.state === 'pending') answer = <Pending reply={reply} waiting={waiting} />;
+  if (!reply || reply.state === 'pending') answer = <Pending scope={scope} reply={reply} waiting={waiting} />;
   else if (reply.state === 'failed') {
     answer = (
       <div class="ai failed" role="alert"><span>Couldn’t get an answer</span>
-        <button type="button" class="tundo" onClick={() => void retry(store, scope, reply.id)}>Retry</button>
+        <button type="button" class="tundo" onClick={() => void windowCatalog(store).dispatch({
+          name: 'RetryConversation', input: { scope, messageId: reply.id },
+        })}>Retry</button>
       </div>
     );
   } else answer = <Answer scope={scope} message={reply} asked={mine.text} onOpen={onOpen} suggest={suggest} />;
@@ -189,11 +193,15 @@ function SentFiles({ scope, files }: { scope: Scope; files: NonNullable<Message[
 }
 
 /** An answer under way: the research as it goes, where the backend shows it, else three dots. */
-function Pending({ reply, waiting }: { reply: Message | undefined; waiting: string | undefined }) {
+function Pending({ scope, reply, waiting }: {
+  scope: Scope; reply: Message | undefined; waiting: string | undefined;
+}) {
   const store = useStore();
   const state = useAppState();
   if (reply && state.can.research) {
-    const stop = state.can.stop ? { onStop: () => void stopAnswer(store, reply.id) } : {};
+    const stop = state.can.stop ? { onStop: () => void windowCatalog(store).dispatch({
+      name: 'StopConversation', input: { scope, messageId: reply.id },
+    }) } : {};
     return (
       <div class="ai pending rsching" role="status" aria-label={waiting ?? 'Researching'}>
         <ResearchView working since={reply.at} research={state.ui.researching[reply.id]} waiting={waiting} {...stop} />

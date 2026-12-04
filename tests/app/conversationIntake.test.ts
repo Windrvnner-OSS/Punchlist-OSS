@@ -3,8 +3,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
 import { MemoryLocal } from '../../src/adapters/local';
 import {
-  ask, composerScope, composerText, convKey, sendTyped, setComposerText, submitConversation,
+  ask, composerScope, composerText, convKey, setComposerText, submitConversation,
 } from '../../src/app/conversations';
+import { sendTyped } from '../../src/app/windowComposerSend';
 import { initializeKeptText, renameKept, saveKeptDrafts } from '../../src/app/keptText';
 import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
@@ -23,7 +24,7 @@ it('preserves the first edit to restored composer text while its submission is b
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async () => {
       entered();
@@ -66,7 +67,7 @@ it('accepts a locally kept question and preserves composer edits made while its 
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async (_key, messages) => {
       if (messages.at(-1)?.state === 'pending') {
@@ -103,7 +104,7 @@ it('preserves composer text moved to a recovered copy while chat intake is savin
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async (_key, messages) => {
       if (messages.at(-1)?.state === 'pending') {
@@ -196,7 +197,7 @@ it('keeps an accepted question retryable when sign-in is lost during its local s
   const saving = new Promise<void>((resolve) => { entered = resolve; });
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  const conversations: ConversationStore = {
+  const conversations: Pick<ConversationStore, 'load' | 'save'> = {
     load: async () => ok({}),
     save: async () => {
       entered();
@@ -320,4 +321,21 @@ it('keeps a follow-up in the composer until prior history can be restored', asyn
   } finally {
     await store.quiesce();
   }
+});
+
+it.each(['invalid scope', 'read-only'] as const)('returns silently from a send with %s', async (reason) => {
+  const { store, scope, asked, navigate } = await start();
+  const target = reason === 'invalid scope' ? { kind: 'deal' as const, dealId: 'missing' } : scope;
+  if (reason === 'read-only') vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
+  const key = convKey(target);
+  setComposerText(key, 'Keep this question');
+  const refused = vi.fn();
+  const textChanged = vi.fn();
+
+  await sendTyped(store, target, { navigate, refused, textChanged });
+
+  expect(refused).not.toHaveBeenCalled();
+  expect(textChanged).not.toHaveBeenCalled();
+  expect(asked).not.toHaveBeenCalled();
+  expect(composerText(key)).toBe('Keep this question');
 });

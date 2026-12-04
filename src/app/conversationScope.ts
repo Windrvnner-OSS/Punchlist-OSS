@@ -12,13 +12,27 @@ export type Scope =
   | { kind: 'finding'; dealId: string; findingId: string }
   | { kind: 'question'; dealId: string; questionId: string };
 
+/** The scope a stored conversation is about, from its key; null for a key this version does not know. */
+export function scopeOfKey(key: string): Scope | null {
+  if (key === 'all') return { kind: 'all' };
+  const across = /^all:(c[0-9a-z]{4,24})$/.exec(key);
+  if (across) return { kind: 'all', conv: across[1] };
+  const deal = /^deal:(d_[0-9A-Z]{26})(?::(c[0-9a-z]{4,24}))?$/.exec(key);
+  if (deal) return deal[2] ? { kind: 'deal', dealId: deal[1], conv: deal[2] } : { kind: 'deal', dealId: deal[1] };
+  const finding = /^f:(d_[0-9A-Z]{26}):(f_[0-9A-Z]{26})$/.exec(key);
+  if (finding) return { kind: 'finding', dealId: finding[1], findingId: finding[2] };
+  const question = /^q:(d_[0-9A-Z]{26}):(q_[0-9A-Z]{26})$/.exec(key);
+  if (question) return { kind: 'question', dealId: question[1], questionId: question[2] };
+  return null;
+}
+
 /** The deal a conversation is about; none for one across every deal. */
 export const dealIdOf = (scope: Scope) => (scope.kind === 'all' ? undefined : scope.dealId);
 
 /** Whether what a conversation is about is still there, or its deal has yet to load. */
 export function scopeValid(state: State, scope: Scope): boolean | 'loading' {
   if (scope.kind === 'all') return true;
-  if (!state.deals[scope.dealId]) return false;
+  if (!Object.hasOwn(state.deals, scope.dealId)) return false;
   if (scope.kind === 'deal') return true;
   const load = state.dealLoad[scope.dealId];
   if (load !== 'loaded') return load === 'failed' ? false : 'loading';

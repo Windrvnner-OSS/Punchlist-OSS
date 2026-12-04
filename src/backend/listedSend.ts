@@ -20,6 +20,6 @@ export function createListedSend({ records, where, send, docHandle }: ListingDep
       },
     );
     const result = await send(sent, spansDeals, share, (doc) => listed(where(doc.rec, doc.dealId), doc));
-    return { ...result, listedHandles };
+    return { ...result, listedHandles: [...new Set([...listedHandles, ...(result.listedHandles ?? [])])] };
   };
 }

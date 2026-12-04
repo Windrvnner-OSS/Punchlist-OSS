@@ -11,17 +11,20 @@ import { Icon } from './icons';
 import { FindingOpening } from './findings';
 import { SidePane } from './sidePane';
 import {
-  composerScope, composerText, convKey, dealIdOf, suggestions, conversationDocs, findDoc, filesDealOf, scopeValid,
-  sendTyped, setComposerText, type Scope,
+  composerScope, composerText, convKey, dealIdOf, conversationDocs, findDoc, filesDealOf, scopeValid,
+  setComposerText, type Scope,
 } from '../app/conversations';
+import { sendTyped } from '../app/windowComposerSend';
+import { suggestedCards } from '../app/suggestedQuestion';
 import { displayPairs } from '../app/threads';
 import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
-import { attachFiles, composerChips } from '../app/attachments';
+import { composerChips } from '../app/attachments';
 import { type Message, type State, isReading, askAbout, askAcross, myDeals } from '../app/state';
 import { DocPanel } from './docPanel';
 import { PastList } from './pastList';
 import { useRotatingExample } from './homeExamples';
-import { AttachButton, Chip, ModelPill, SendButton, type AttachTarget } from './composerParts';
+import { checkpointWindowDraft, windowCatalog, type WindowCatalog } from '../app/windowCatalog';
+import { AttachButton, Chip, ModelPill, SendButton } from './composerParts';
 import { Exchange, NotHere, QuestionOpening, Trail } from './conversationParts';
 
 /**
@@ -118,7 +121,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
   const dealId = dealIdOf(scope);
   const deal = dealId === undefined ? null : state.deals[dealId];
   useEffect(() => {
-    if (dealId !== undefined) void store.loadDeal(dealId);
+    if (dealId !== undefined) void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
   }, [dealId ?? '']);
   const thread = state.threads[convKey(scope)] ?? [];
   const { docs, open, readDeal, stale } = readingState(state, scope, deal);
@@ -147,7 +150,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
           <Messages scope={scope} thread={thread} onOpen={openDoc} />
         </div>
       </div>
-      {side && <SidePane onOpen={openDoc} thread={thread} />}
+      {side && <SidePane onOpen={openDoc} thread={thread} conversation={convKey(scope)} />}
       {open && readDeal && !stale && <DocPanel dealId={readDeal} docs={docs}
         index={state.ui.docAside ? null : state.ui.doc} aside={state.ui.docAside} headed={isAsking(scope)} />}
     </div>
@@ -191,14 +194,14 @@ function Messages({ scope, thread, onOpen }: {
 }) {
   const state = useAppState();
   const pairs = displayPairs(thread);
-  const suggested = suggestions(state, scope);
+  const { cards } = suggestedCards(state, convKey(scope));
   // an answer under way while nobody is signed in waits for the sign-in, and says so rather than "Researching";
   // it carries on after
   const waiting = state.signin?.out ? `Waiting for ${SERVICE} sign-in` : undefined;
   return (
     <div class="msgs">{pairs.map(([mine, reply]) => (
       <Exchange key={mine.id} scope={scope} mine={mine} reply={reply} waiting={waiting} onOpen={onOpen}
-        suggest={reply ? suggested.get(reply.id) : undefined} />
+        suggest={reply ? cards.get(reply.id) : undefined} />
     ))}</div>
   );
 }
@@ -209,14 +212,14 @@ type Launch = 'deal' | 'home' | undefined;
  * Text in progress lives in the per-conversation map and is read straight from it, so changing conversation shows
  * that conversation's text at once and nothing can overwrite what is being typed.
  */
-function useKeptText(key: string) {
+function useKeptText(store: Store, scope: Scope) {
   const [, bump] = useState(0);
   const textChanged = () => bump((n) => n + 1);
   const setText = (value: string) => {
-    setComposerText(key, value);
+    void checkpointWindowDraft(store, { kind: 'composer', scope, text: value });
     textChanged();
   };
-  return { text: composerText(key), setText, textChanged };
+  return { text: composerText(convKey(scope)), setText, textChanged };
 }
 
 /** The box grows with its text up to COMPOSER_LINES; the one-line ask box keeps the style sheet's height. */
@@ -279,16 +282,6 @@ function useComposerPlace(form: RefObject<HTMLFormElement | null>, launch: Launc
   });
 }
 
-/**
- * Where files attached in a conversation go. A file attached on Home is kept with the person's own conversations, in
- * no deal; with nobody signed in, Home attaches nothing.
- */
-function attachTarget(state: State, scope: Scope, key: string): AttachTarget | null {
-  const dealId = filesDealOf(state, scope);
-  if (!dealId) return null;
-  return { dealId, findingId: scope.kind === 'finding' ? scope.findingId : undefined, conv: key };
-}
-
 /** What the empty box says: what a follow-up would be on, or which deal or deals a question is asked about. */
 function placeholderFor(state: State, scope: Scope, deal: Deal | null | undefined) {
   if (scope.kind === 'question') return `Follow up on Q${state.questions[scope.questionId]?.n ?? ''}…`;
@@ -319,6 +312,7 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
   scope: Scope; launch?: 'deal' | 'home'; placeholder?: string; examples?: string[];
 }) {
   const store = useStore();
+  const catalog = windowCatalog(store);
   const state = useAppState();
   // read-only while nobody is signed in: nothing is sent and nothing attached; what was typed stays in the box
   const readOnly = useContext(ReadOnlyContext);
@@ -326,7 +320,7 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
   const key = convKey(scope);
   const currentKey = useRef(key);
   currentKey.current = key;
-  const { text, setText, textChanged } = useKeptText(key);
+  const { text, setText, textChanged } = useKeptText(store, scope);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const menu = menuFor === key;
   const setMenu = (open: boolean) => setMenuFor(open ? key : null);
@@ -343,15 +337,15 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
   // beside the side pane the conversation is narrower and no longer centered: the composer follows it
   const beside = !launch && !reading && !!state.ui.side && given.kind !== 'all';
   useComposerPlace(form, launch, reading, beside);
-  const target = attachTarget(state, scope, key);
-  const chips = target ? composerChips(state, key) : [];
+  const filesDeal = filesDealOf(state, scope);
+  const chips = filesDeal ? composerChips(state, key) : [];
   const send = () => sendTyped(store, scope, {
     launchSlot, textChanged,
     navigate: (hash) => { location.hash = hash; },
     sending: () => { if (launch && currentKey.current === key) box.current?.blur(); },
     refused: () => { if (currentKey.current === key) box.current?.focus(); },
-  });
-  const deal = target ? state.deals[target.dealId] : null;
+  }, catalog);
+  const deal = filesDeal ? state.deals[filesDeal] : null;
   const example = useRotatingExample(examples, box, !!text);   // Home's example questions (homeExamples.ts)
   const placeholder = readOnly ? 'Read-only' : example ?? placeholderGiven ?? placeholderFor(state, scope, deal);
   const { id, look } = composerLook(launch, oneLine, reading, beside, menu);
@@ -365,8 +359,8 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
     <form class={`${look} ${composerState(!!text.trim(), past, readOnly)}`} id={id} aria-label="Ask" ref={form}
       onSubmit={(e) => submit(e, send)} onFocusOut={focusOut}
       onFocusIn={(e) => { if (!inPastList(e.target as HTMLElement)) setActive(true); }}
-      onDragOver={(e) => { if (target && !readOnly) e.preventDefault(); }}
-      onDrop={(e) => dropFiles(e, store, readOnly ? null : target)}>
+      onDragOver={(e) => { if (filesDeal && !readOnly) e.preventDefault(); }}
+      onDrop={(e) => dropFiles(e, catalog, filesDeal && !readOnly ? scope : null)}>
       <div class="chips">{slash.chip}{chips.map((chip) => <Chip key={chip.id} chip={chip} scope={scope} />)}</div>
       <textarea id={launch ? 'hask' : 'pask'} ref={box} rows={1} dir="auto" placeholder={placeholder} aria-label="Ask"
         readOnly={!!readOnly} title={readOnly ?? undefined} value={text}
@@ -376,7 +370,7 @@ export function Composer({ scope: given, launch, placeholder: placeholderGiven, 
         onKeyDown={(e) => { if (!slash.onKey(e) && isSendKey(e)) submit(e, send); }} />
       {slash.menu}
       <div class="bar">
-        {target && <AttachButton target={target} count={chips.length} readOnly={readOnly} />}
+        {filesDeal && <AttachButton scope={scope} count={chips.length} readOnly={readOnly} />}
         <ModelPill open={menu} setOpen={setMenu} up={!launch} />
         <button type="button" class={`scopebtn pastbtn ${past ? 'on' : ''}`} id={pastId} aria-haspopup="dialog"
           aria-expanded={past} aria-label="Past conversations" title="Past conversations"
@@ -397,10 +391,12 @@ function submit(e: Event, send: () => Promise<void>) {
   void send();
 }
 
-/** Files dropped on the composer are attached; with nowhere to attach them (`target` null), the drop does nothing. */
-function dropFiles(e: DragEvent, store: Store, target: AttachTarget | null) {
-  if (!target) return;
+/** Files dropped on the composer are attached; with nowhere to attach them (`scope` null), the drop does nothing. */
+function dropFiles(e: DragEvent, catalog: WindowCatalog, scope: Scope | null) {
+  if (!scope) return;
   e.preventDefault();
   e.stopPropagation();
-  void attachFiles(store, target, [...(e.dataTransfer?.files ?? [])]);
+  void catalog.dispatch({
+    name: 'AttachConversationFiles', input: { scope, files: [...(e.dataTransfer?.files ?? [])] },
+  });
 }

@@ -7,7 +7,7 @@
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
 import {
-  type FieldDraft, type FieldValue, type ReadField, flushFieldDrafts, registerFieldExit,
+  type FieldDraft, type FieldValue, type ReadField, registerFieldExit,
   restoreFieldDraft, showFieldDraft, takeHandedText,
 } from '../app/fieldDrafts';
 import {
@@ -28,9 +28,6 @@ import { useContext, useLayoutEffect, useRef, useState } from 'preact/hooks';
 export const ReadOnlyContext = createContext<string | null>(null);
 /** the reason when nobody is signed in to the model service (app root): only that lock lets a field being typed in stay open */
 export const SignedOutContext = createContext<string | null>(null);
-
-// Collect the last input text before the shell's page-hide flush.
-if (typeof window !== 'undefined') window.addEventListener('pagehide', flushFieldDrafts);
 
 export interface EditFieldProps {
   value: string;                     // the record's current value
@@ -241,6 +238,7 @@ function useFieldSave(
   record: FieldValue, keep: string | undefined, kept: FieldDraft | undefined,
   input: LocalInput, locked: { current: string | null },
 ) {
+  const store = useContext(StoreContext);
   const [view, setView] = useState<FieldSaveView>();
   const saver = useRef<FieldSave | undefined>(undefined);
   const save = saver.current ??= new FieldSave(record, keep, kept, {
@@ -260,7 +258,7 @@ function useFieldSave(
       if (text === input.atFocus.current) input.notSavedAtFocus.current = null;
     },
     show: setView,
-  });
+  }, store ?? undefined);
   useLayoutEffect(() => save.receive(record), [record.value, record.rev]);
   return [save, view ?? save.view] as const;
 }

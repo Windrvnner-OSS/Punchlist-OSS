@@ -1,21 +1,42 @@
+import { z } from 'zod';
+import { keptDrafts } from './keptText';
 import type { UnresolvedPreview } from './addUnresolved';
-import type { Store } from './store';
 import { isApprovedLink, linkApproval, type ApprovedLinks, type UnresolvedLink } from './unresolvedLinks';
 
 type Choices = { off: ReadonlySet<string>; linked: ApprovedLinks };
-const choices = new WeakMap<Store, Map<string, Choices>>();
 
-export const unresolvedChoices = (store: Store, dealId: string): Choices =>
-  choices.get(store)?.get(dealId) ?? { off: new Set(), linked: new Map() };
+const id = z.string().min(1);
+export const unresolvedChoicesInput = z.strictObject({
+  off: z.array(id),
+  linked: z.array(z.tuple([id, z.strictObject({ questionId: id, fingerprint: id })])),
+});
 
-export function keepUnresolvedChoices(store: Store, dealId: string, selected: Choices): Choices {
-  const deals = choices.get(store) ?? new Map<string, Choices>();
-  deals.set(dealId, selected);
-  choices.set(store, deals);
-  return selected;
+type SavedChoices = z.infer<typeof unresolvedChoicesInput>;
+let keptChoices: Map<string, SavedChoices> | undefined;
+const choices = () => keptChoices ??= keptDrafts(
+  'unresolved-choices', (value): value is SavedChoices => unresolvedChoicesInput.safeParse(value).success,
+);
+
+export function unresolvedChoices(dealId: string): Choices {
+  const saved = choices().get(dealId);
+  return { off: new Set(saved?.off), linked: new Map(saved?.linked) };
 }
 
-export const clearUnresolvedChoices = (store: Store, dealId: string) => choices.get(store)?.delete(dealId);
+export const serializeUnresolvedChoices = ({ off, linked }: Choices): SavedChoices => ({
+  off: [...off], linked: [...linked],
+});
+
+export function keepUnresolvedChoices(dealId: string, selected: Choices) {
+  choices().set(dealId, serializeUnresolvedChoices(selected));
+}
+
+/** A successful Apply clears only the persisted choices it used. */
+export function clearAppliedUnresolvedChoices(dealId: string) {
+  const before = choices().get(dealId);
+  return () => {
+    if (choices().get(dealId) === before) choices().delete(dealId);
+  };
+}
 
 export function pruneUnresolvedChoices(preview: UnresolvedPreview, selected: Choices): Choices {
   const linked = new Map(preview.links.filter((link) => isApprovedLink(link, selected.linked.get(link.point.key)))

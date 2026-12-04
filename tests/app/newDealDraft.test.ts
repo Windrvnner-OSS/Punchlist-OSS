@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
+import type { NewDealDraftSession } from '../../src/app/newDealDraft';
+import type { Store } from '../../src/app/store';
 import { MemoryLocal } from '../../src/adapters/local';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 
@@ -22,13 +24,18 @@ async function restart(local: MemoryLocal) {
   vi.resetModules();
   const kept = await import('../../src/app/keptText');
   kept.initializeKeptText(local);
-  return { ...await import('../../src/app/newDealDraft'), save: kept.saveKeptDrafts };
+  const { checkpointWindowDraft } = await import('../../src/app/windowCatalog');
+  const store = {} as Store;
+  const checkpoint: Parameters<NewDealDraftSession['finished']>[2] = (draft) => {
+    void checkpointWindowDraft(store, { kind: 'newDeal', draft, durable: true });
+  };
+  return { ...await import('../../src/app/newDealDraft'), checkpoint, save: kept.saveKeptDrafts };
 }
 
 describe('a New deal draft outside the window', () => {
   it('retains a late read and the remaining selection across a restart', async () => {
     const local = new MemoryLocal();
-    const { NewDealDraftSession, keptNewDeal, save } = await restart(local);
+    const { NewDealDraftSession, keptNewDeal, checkpoint } = await restart(local);
     const session = new NewDealDraftSession(true, () => {});
     session.open(empty);
     const insurance = {
@@ -42,7 +49,7 @@ describe('a New deal draft outside the window', () => {
     const deferred = new Promise<typeof insurance>((resolve) => { finishRead = resolve; });
     const read = vi.fn(async (path: string) => {
       session.started(path);
-      expect(session.finished(path, await deferred)).toBe(false);
+      expect(session.finished(path, await deferred, checkpoint)).toBe(false);
     });
     const reading = session.readEach([insurance.path, permits], read);
     session.keep(form, 'D:/Transactions/Lender Consent');
@@ -56,8 +63,6 @@ describe('a New deal draft outside the window', () => {
       path: 'D:/Transactions/Lender Consent',
       reading: [permits],
     });
-    save();
-
     const resumed = await restart(local);
     const reopened = new resumed.NewDealDraftSession(true, () => {});
     expect(reopened.open(empty)).toEqual({
@@ -69,7 +74,7 @@ describe('a New deal draft outside the window', () => {
   });
 
   it('lets a reopened form reread a pending folder without the old result claiming it', async () => {
-    const { NewDealDraftSession, keptNewDeal, save } = await restart(new MemoryLocal());
+    const { NewDealDraftSession, keptNewDeal, checkpoint, save } = await restart(new MemoryLocal());
     const first = new NewDealDraftSession(true, () => {});
     const reopened = new NewDealDraftSession(true, () => {});
     const path = dataRoom + 'Financing Agreements';
@@ -80,7 +85,7 @@ describe('a New deal draft outside the window', () => {
 
     expect(reopened.open(empty)).toEqual({ fields: form, path: '', reading: [path] });
     const outdated = { path, label: 'Financing Agreements', files: 20, size: '0.1 GB' };
-    expect(first.finished(path, outdated)).toBe(false);
+    expect(first.finished(path, outdated, checkpoint)).toBe(false);
     expect(keptNewDeal()).toEqual({ ...form, path: path.toUpperCase(), reading: [path] });
     reopened.close();
     save();

@@ -1,14 +1,14 @@
 import { openFindingsDialog } from './findingsMenuActions';
+import { presentationScheduler } from '../app/presentationScheduler';
+import { checkpointWindowDraft, windowCatalog } from '../app/windowCatalog';
 import { briefParts, scopeHash } from '../app/conversations';
 import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
-import { watchCheck } from '../app/checking';
-import { showTip, hideTip } from './tip';
 import { ReadOnlyContext } from './editField';
-import { useAppState, useStore, fmtDate, whenText, whenInSentence, useDismiss, useMinuteTick } from './hooks';
+import { useAppState, useStore, fmtDate, whenText, whenInSentence, useDismiss } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
 import { Ref } from './ref';
@@ -17,13 +17,13 @@ import { AbsentText } from './quoteMarks';
 import { FindingsHead } from './findingsHead';
 import { NO_WORKSTREAM, workstreamChoices } from '../domain/order';
 import { versionsWord, type State } from '../app/state';
-import { checkLine } from '../app/dealCounts';
 import { findingsView, responseQuestions } from '../app/findingsView';
 import { ConflictView } from './conflict';
 import { AskFirst } from './dialogs';
+import { useWindowApproval } from './windowApproval';
 import { FindingLinks, askKept } from './findingAsk';
-import { ReviewFinding, DeleteFinding, TITLE_MAX } from '../app/commands/findings';
-import { findingHistory, reassess } from '../app/findings';
+import { TITLE_MAX } from '../app/commands/findings';
+import { findingHistory, type FindingHistoryEvent } from '../app/findings';
 import type { Deal, Finding, Source } from '../domain/model';
 import { localYmd, CHECK_REASON } from '../domain/model';
 import { SERVICE } from '../control';
@@ -35,6 +35,11 @@ import {
 } from '../app/findingDrafts';
 import { FindingCaption, FindingDetails } from './findingDetails';
 import { CitedEditor } from './citedEditor';
+
+function useFindingMinuteTick() {
+  const [, setMinute] = useState(0);
+  useEffect(() => presentationScheduler.repeat(60_000, () => setMinute((minute) => minute + 1)), []);
+}
 
 /** The mark on an open finding that something has happened since it was written: what it says, and why. */
 export const OUT_OF_DATE = 'May be out of date';
@@ -160,50 +165,6 @@ function StatusMenu({ status, choose }: { status: string; choose: (x: 'open' | '
     </button>))}</div>;
 }
 
-/**
- * Check again, shown on Overview under the three blocks only when a check is due: while one runs; when
- * the latest check did not finish, left something out, or its spot check disagreed with the quick results; and when
- * checklist items have not been checked yet. It names what a check covers (the checklist and the findings, not every
- * document). What the latest check left out stays until a later check clears it; after a spot check that disagreed,
- * the button runs the check in depth.
- */
-export function CheckLine({ deal: d }: { deal: Deal }) {
-  const store = useStore(); const s = useAppState(); const c = s.checks[d.id]; const ro = useContext(ReadOnlyContext);
-  useEffect(() => s.can.checkAll ? watchCheck(store, d.id) : undefined, [store, d.id, s.can.checkAll]);
-  const on = (iso: string) => fmtDate(localYmd(iso)); const n = (k: number, one: string, many: string) => `${k} ${k === 1 ? one : many}`;
-  const out = c?.left ? [c.left.items ? n(c.left.items, 'checklist item', 'checklist items') : '', c.left.findings ? n(c.left.findings, 'finding', 'findings') : ''].filter(Boolean).join(' and ') : '';
-  const line = checkLine(s, d.id);
-  const kind = line?.kind;
-  const shared = line?.shared;
-  // the names shown on hover go when the line no longer has them
-  // the names go in the same frame as the line that named them, not a frame after it (#695)
-  const lineRef = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    if (!shared?.who && lineRef.current) hideTip(lineRef.current);
-  }, [shared?.who]);
-  const checking = `Checking the checklist and findings${c?.busy === 'deep' ? ' in depth' : ''}`;
-  const spot = c?.at ? `${on(c.at)} spot` : 'Spot';
-  const said = kind === 'running' ? shared?.text ?? checking
-    : kind === 'failed' ? `The check on ${on(c!.failedAt!)} did not finish`
-    : kind === 'left' ? `${on(c!.left!.at)} check left out ${out}`
-    : kind === 'deep' ? `${spot} check disagreed with ${c!.offerDeep!.overturned} of its ${c!.offerDeep!.size} results`
-    : kind === 'unchecked' ? `${n(line!.unchecked, 'checklist item', 'checklist items')} not checked yet` : '';
-  // the line goes once nothing is due; if the focus was in it, it moves to the deal's ⋯, where Check again stays, not to the page
-  const had = useRef(false);
-  useEffect(() => { if (!said && had.current) { had.current = false; if (!document.activeElement || document.activeElement === document.body) document.getElementById('deal-more')?.focus(); } }, [!!said]);
-  if (!s.can.checkAll || !said) return null;
-  const { warn, deep, rest } = line!;
-  return <div class="ovcheck" id="ov-check" onFocusIn={() => { had.current = true; }} onFocusOut={(e) => { if (e.relatedTarget && !(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) had.current = false; }}>
-    {said && <span ref={lineRef} class={`when ${warn ? 'warn' : ''}`} id="f-checked" role="status" {...(shared?.who ? { tabIndex: 0, 'aria-description': shared.who, onMouseEnter: (e: MouseEvent) => showTip(e.currentTarget as HTMLElement, shared.who!), onMouseLeave: (e: MouseEvent) => hideTip(e.currentTarget as HTMLElement), onFocus: (e: FocusEvent) => showTip(e.currentTarget as HTMLElement, shared.who!, 0), onBlur: (e: FocusEvent) => hideTip(e.currentTarget as HTMLElement) } : {})}>{warn && <i class="dot" aria-hidden="true" />}{said}</span>}
-    {/* while a check runs the button is off but keeps the focus (aria-disabled, not disabled, which would drop the focus to the page) */}
-    <span class="needs" title={ro ?? undefined}><button type="button" class="btn sm"
-      id={deep ? 'f-check-deep' : rest ? 'f-check-left' : 'f-check'} disabled={!!ro}
-      aria-disabled={c?.busy ? true : undefined} title={ro ?? undefined}
-      onClick={() => { if (!c?.busy) void store.checkEverything(d.id, deep, !!rest); }}>{c?.busy ? 'Checking' : deep
-      ? 'Check Again in Depth' : rest ? `Check the ${rest} Left Out` : 'Check Again'}</button></span>
-  </div>;
-}
-
 /** A workstream's heading in the Findings list, styled as the Checklist's group headings; read out as "Legal, 12", not "Legal12". */
 const GroupHead = ({ name, n }: { name: string; n: number }) => <div class="ckgroup fgroup" role="heading" aria-level={3} aria-label={`${name}, ${n}`}>{name}<span class="n">{n}</span></div>;
 
@@ -238,7 +199,7 @@ function FindingListRow({ finding: f, questions, conflictVersions, showStatus }:
 
 export function FindingsSection({ deal: d }: { deal: Deal }) {
   const s = useAppState();
-  useMinuteTick();
+  useFindingMinuteTick();
   const [adding, setAdding] = useState(() => newFindingDrafts.has(d.id));   // a half-written new finding comes back open
   const view = findingsView(s, d.id);
   const { many, rows, counts } = view;
@@ -296,7 +257,7 @@ function EditFindingCard({ f, onDone }: { f: Finding; onDone: () => void }) {
   const keptBase = () => editDrafts.get(f.id)?.base ?? base.current;
   const remember = (patch: Partial<EditDraft>) => {
     draft.current = { ...draft.current, base: keptBase(), ...patch };
-    editDrafts.set(f.id, draft.current);
+    void checkpointWindowDraft(store, { kind: 'finding', findingId: f.id, draft: draft.current });
   };
   const setTitle = (v: string) => { setTitleState(v); remember({ title: v }); }; const setWs = (v: string) => { setWsState(v); remember({ ws: v }); };
   const setBody = (v: string) => {
@@ -313,7 +274,7 @@ function EditFindingCard({ f, onDone }: { f: Finding; onDone: () => void }) {
   const busy = out.busy;
   const cancel = () => {
     out.cancel();
-    editDrafts.delete(f.id);
+    void checkpointWindowDraft(store, { kind: 'finding', findingId: f.id, draft: null });
     onDone();
   };
   const wsOptions = workstreamChoices([f.workstream]);   // a name of its own (from an import) takes its place A to Z
@@ -356,7 +317,13 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
   const [body, setBodyState] = useState(kept?.body ?? '');
   // remembered as it is typed (not after the next draw), so leaving the page straight after typing keeps it
   const draft = useRef({ title: kept?.title ?? '', ws: kept?.ws ?? '', body: kept?.body ?? '' });
-  const remember = (patch: Partial<typeof draft.current>) => { const n = { ...draft.current, ...patch }; draft.current = n; if (n.title || n.ws || n.body) newFindingDrafts.set(d.id, n); else newFindingDrafts.delete(d.id); };
+  const remember = (patch: Partial<typeof draft.current>) => {
+    const next = { ...draft.current, ...patch };
+    draft.current = next;
+    void checkpointWindowDraft(store, {
+      kind: 'newFinding', dealId: d.id, draft: next.title || next.ws || next.body ? next : null,
+    });
+  };
   const setTitle = (v: string) => { setTitleState(v); remember({ title: v }); }; const setWs = (v: string) => { setWsState(v); remember({ ws: v }); }; const setBody = (v: string) => { setBodyState(v); remember({ body: v }); };
   // #771: once Create lands, the form on screen (this one, or one opened again since) closes when nothing typed is
   // kept, and opens the finding made when what was typed since went to it. Left alone (undefined) after a refusal,
@@ -370,7 +337,7 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
   const busy = out.busy;
   const cancel = () => {
     out.cancel();
-    newFindingDrafts.delete(d.id);
+    void checkpointWindowDraft(store, { kind: 'newFinding', dealId: d.id, draft: null });
     onDone();
   };
   const create = () => {
@@ -395,12 +362,13 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
 
 /** The finding as its page shows it. In the side pane beside a conversation (`pane`) it has no Edit or Delete: those are on its page. */
 export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: string; findingId: string; onOpen: (s: Source) => void; pane?: boolean }) {
-  const store = useStore(); const s = useAppState(); useMinuteTick();
+  const store = useStore(); const s = useAppState(); useFindingMinuteTick();
   const f = s.findings[findingId];
   const [menu, setMenu] = useState(false); const [note, setNoteState] = useState(() => noteDrafts.get(findingId) ?? null);
-  const [asking, setAsking] = useState(false);   // Delete asks first
+  const deletion = useWindowApproval(store, findingId);
   // a finding that comes into two versions while asked shows the choice instead, and the ask does not come back after it
-  const split = !!s.conflicts[findingId]; useLayoutEffect(() => { if (split) setAsking(false); }, [split]);
+  const split = !!s.conflicts[findingId];
+  useLayoutEffect(() => { if (split) deletion.cancel(); }, [split]);
   const [editing, setEditing] = useState(() => editDrafts.has(findingId));
   // the full list of sources, for a finding citing more documents than a pop shows: open, and focused when reached from "N more"
   const [srcOpen, setSrcOpen] = useState(true); const srcList = useRef<HTMLDetailsElement>(null);
@@ -411,7 +379,12 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
   const setNote = (n: null | { status: 'open' | 'closed'; text: string }) => { setNoteState(n); if (n) noteDrafts.set(findingId, n); else noteDrafts.delete(findingId); };
   // another finding opened in this page: its own half-done edit or note comes back, this one's stays remembered.
   // A layout effect, so it has run before the person can press anything: run after paint, it closed a menu opened at once
-  useLayoutEffect(() => { void store.loadAudit(findingId); setMenu(false); setAsking(false); setNoteState(noteDrafts.get(findingId) ?? null); setEditing(editDrafts.has(findingId)); }, [findingId]);
+  useLayoutEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadAudit', input: { recordId: findingId } });
+    setMenu(false);
+    setNoteState(noteDrafts.get(findingId) ?? null);
+    setEditing(editDrafts.has(findingId));
+  }, [findingId]);
   useDismiss(menu, () => setMenu(false), '.stwrap');
   if (!f) return null;
   if (s.conflicts[f.id]) {
@@ -423,13 +396,15 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
   }
   const history = findingHistory(s, f.id);
   const busy = s.ui.reassessing.includes(f.id);
+  const catalog = windowCatalog(store);
   const commit = async () => {
     if (await saveFindingNote(store, dealId, findingId)) setNote(null);
   };
   const del = async () => {
-    const result = await store.dispatch(DeleteFinding, { dealId, findingId }, { idempotencyKey: 'fdel-' + f.id });
-    // #763: the deleted page names the draft and can restore the finding with its edit.
-    if (result.ok && !editDrafts.has(f.id)) location.hash = store.afterDeletingFinding(dealId);
+    const result = await deletion.approve();
+    if (result?.ok && result.value.kind === 'command' && result.value.navigate && !editDrafts.has(f.id)) {
+      location.hash = result.value.navigate;
+    }
   };
   return (
       <div class="opening">
@@ -439,7 +414,10 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
           </FindingCaption>
           <span class="fctl">
             {/* each control keeps its place and its width whatever the finding's state, so the hand finds it without looking */}
-            <button type="button" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id="f-review" aria-pressed={!!f.reviewed} onClick={() => void store.dispatch(ReviewFinding, { dealId, findingId, reviewed: !f.reviewed }, { idempotencyKey: 'frev-' + f.id })}><Icon name={f.reviewed ? 'check' : 'checkbox'} size={14} /> Reviewed</button>
+            <button type="button" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id="f-review"
+              aria-pressed={!!f.reviewed} onClick={() => void catalog.dispatch({
+                name: 'ReviewFinding', input: { dealId, findingId, reviewed: !f.reviewed },
+              })}><Icon name={f.reviewed ? 'check' : 'checkbox'} size={14} /> Reviewed</button>
             <span class="stwrap"><button type="button" class="btn sm" id="f-status" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)}>{f.status === 'open' ? 'Open' : 'Closed'} <span class="chev"><Icon name="chev" size={13} /></span></button>
               {menu && <StatusMenu status={f.status} choose={(x) => {
                 setMenu(false);
@@ -447,12 +425,15 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
                 if (x !== f.status) setNote(kept?.status === x ? kept : { status: x, text: '' });
               }} />}</span>
             {!pane && <><button type="button" class="btn sm ico" id="f-edit" aria-label="Edit finding" title="Edit" aria-pressed={editing} disabled={busy} onClick={() => setEditing(true)}><Icon name="edit" size={15} /></button>
-            <button type="button" class="btn sm ico del" id="f-delete" aria-label="Delete finding" title="Delete" onClick={() => setAsking(true)}><Icon name="trash" size={15} /></button></>}
+            <button type="button" class="btn sm ico del" id="f-delete" aria-label="Delete finding" title="Delete"
+              onClick={() => void deletion.ask({ name: 'DeleteFinding', input: { dealId, findingId } })}
+            ><Icon name="trash" size={15} /></button></>}
           </span>
         </div>
         {f.updated && f.status === 'open' && <p class="fnotice" id="f-outdated" role="status"><span><i class="dot"
           aria-hidden="true" />{markText(f, s.questions)}</span><button type="button" class="btn sm" id="f-reassess"
-          disabled={busy} onClick={() => void reassess(store, dealId, findingId)}>{busy ? 'Updating'
+          disabled={busy}
+          onClick={() => void catalog.dispatch({ name: 'Reassess', input: { dealId, findingId } })}>{busy ? 'Updating'
           : 'Update from Documents'}</button></p>}
         {/* a closed finding the documents bring into question: one Reopen, through the same note as the status menu;
            doing nothing leaves it closed */}
@@ -467,7 +448,8 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
         </FindingDetails>}
         {/* drawn afresh for each finding, so a question still saving for one never touches the next one's */}
         <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />
-        {asking && <AskFirst ask="Delete this finding?" go="Delete" why="It can be restored from Deleted" onKeep={() => setAsking(false)} onGo={() => { setAsking(false); void del(); }} />}
+        {deletion.preview && <AskFirst ask="Delete this finding?" go="Delete" why="It can be restored from Deleted"
+          onKeep={deletion.cancel} onGo={() => void del()} />}
       </div>
   );
 }

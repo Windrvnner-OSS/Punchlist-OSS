@@ -118,11 +118,17 @@ export function jsonRepairPrompt(raw: string, keys: string[], shape?: string): s
 export function trackedChangesPrompt(
   id: string, passages: ChangeList['passages'], listed: number, complete: boolean,
 ): string {
-  const out = [`  The changes in ${id}, read from the file itself (these are fact, not a reading):`];
+  const shown = passages.slice(0, listed);
+  const hasComments = shown.some((passage) => passage.changes.some((change) => change.kind === 'comment'));
+  const hasChanges = !hasComments
+    || shown.some((passage) => passage.changes.some((change) => change.kind !== 'comment'));
+  const label = hasComments ? (hasChanges ? 'changes and comments' : 'comments') : 'changes';
+  const out = [`  The ${label} in ${id}, read from the file itself (these are fact, not a reading):`];
   const lines: string[] = [];
-  for (const passage of passages.slice(0, listed)) {
+  for (const passage of shown) {
     const who = passage.changes.map((change) => {
-      const text = change.text ? ` "${change.text.replace(/\s+/g, ' ').trim()}"` : '';
+      const wording = change.kind === 'comment' ? change.text : change.text.replace(/\s+/g, ' ').trim();
+      const text = wording ? ` "${wording}"` : '';
       const by = change.by ? ` by ${change.by}` : '';
       const date = change.at ? ` on ${change.at.slice(0, 10)}` : '';
       return `${change.kind}${text}${by}${date}`;
@@ -290,6 +296,9 @@ export function fencedArrivals(lines: string[]): string {
   return asData(lines.join('\n'));
 }
 
+/** Reply fields shared by the individual and batched description reads (#1799). */
+export const DESCRIPTION_SHAPE = '"summary": "…", "keywords": ["…"], "version": null, "date": null';
+
 /** the affects question: the lists every call of it repeats as `shared`, then the arrivals and the question */
 export function documentImpactPrompt(
   arrivals: string, findingLines: string[], hasClosed: boolean, itemLines: string[],
@@ -304,7 +313,7 @@ export function documentImpactPrompt(
   if (!attached) return { shared, prompt: `${documents}\n\n${question}\nReply as JSON: {${impact}}` };
   const describe = 'Describe each attached document, by its document id, in the same reply.\n'
     + attached.descriptionFields;
-  const row = '{"docId": "<document id>", "summary": "…", "keywords": ["…"]}';
+  const row = `{"docId": "<document id>", ${DESCRIPTION_SHAPE}}`;
   const prompt = [
     documents, `Attached documents:\n${attached.listing}`, describe, question,
     `Reply as JSON, the impact first: {${impact}, "descriptions": [${row}]}`,

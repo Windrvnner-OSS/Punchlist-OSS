@@ -4,14 +4,8 @@
 // closed, saying who deleted the original. Two Stores on two LogRepository installs, the change files carried across by
 // hand, at deal scale (2,000 questions, 120 findings, the firm's checklist).
 import { describe, it, expect } from 'vitest';
-import { LogRepository, DEAL_GONE, DEAL_DELETED, type Folder } from '../../src/backend/logRepository';
-import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
-import { csvCodec } from '../../src/adapters/spreadsheet';
-import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
-import { AddDealItems } from '../../src/app/commands/checklist';
-import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { DEAL_GONE, DEAL_DELETED } from '../../src/backend/logRepository';
+import { DeleteDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
   EditQuestionField,
@@ -19,66 +13,12 @@ import {
   DeleteQuestion,
   RestoreQuestion,
 } from '../../src/app/commands/questions';
-import { CreateFinding, EditFinding } from '../../src/app/commands/findings';
+import { EditFinding } from '../../src/app/commands/findings';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import { recoveredName, recoveredNotice } from '../../src/app/recovered';
 import { remap, recoveredId } from '../../src/domain/recovered';
 import { DEAL_NAME_MAX, EditDeal } from '../../src/app/commands/deals';
-import type { Source } from '../../src/domain/model';
-
-class Mem implements Folder {
-  files = new Map<string, string>();
-  list() { return [...this.files.keys()]; }
-  size(n: string) { const t = this.files.get(n); return t == null ? -1 : Buffer.byteLength(t); }
-  read(n: string) { return this.files.get(n) ?? null; }
-  append(n: string, t: string) { this.files.set(n, (this.files.get(n) ?? '') + t); }
-  write(n: string, t: string) { this.files.set(n, t); }
-}
-/** OneDrive between the PCs given: each file goes to the others, the longer copy winning (files only grow) */
-function carry(...fs: Mem[]) { for (const a of fs) for (const b of fs) if (a !== b) for (const [n, t] of a.files) { const have = b.files.get(n) ?? ''; if (t.length > have.length) b.files.set(n, t); } }
-let idn = 0;
-function pc(label: string, user: string, startMin = 0, disk?: { shared: Mem; local: Mem; id: string; win?: MemoryLocal }) {
-  const shared = disk?.shared ?? new Mem(), local = disk?.local ?? new Mem(), win = disk?.win ?? new MemoryLocal(); let tick = 0;
-  const now = () => new Date(Date.UTC(2026, 10, 17, 9, startMin, 0, 0) + (tick++) * 1000).toISOString();
-  const id = disk?.id ?? label.replace(/\W/g, '').toLowerCase();
-  const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => id });
-  const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec,
-    session: {
-      load: async () => ({ ok: true as const, value: {
-        user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
-      } }),
-    },
-    local: win,
-    clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
-  return { repo, shared, local, win, store, label, id, user };
-}
-type PC = ReturnType<typeof pc>;
-const settle = async () => { for (let i = 0; i < 12; i++) await new Promise((r) => setTimeout(r, 0)); };
-async function syncAll(...ps: PC[]) { carry(...ps.map((p) => p.shared)); for (const p of ps) await p.repo.sync(); await settle(); }
-/** wait until `ok` holds (the copy is made in the background, after the sync state is read) */
-async function until(ok: () => boolean, what: string) { for (let i = 0; i < 400 && !ok(); i++) await new Promise((r) => setTimeout(r, 5)); expect(ok(), what).toBe(true); }
-const run = async (p: PC, cmd: any, input: any) => { const r = await p.store.dispatch(cmd, input, { quiet: true }); expect(r.ok, JSON.stringify(!r.ok && r.error)).toBe(true); await p.store.settled((r as any).value.opId); return r as any; };
-const PARTIES = ['Lender A', 'Lender B', 'Bidder 1', 'Bidder 2'];
-const TOPICS = ['revenue by customer', 'EBITDA adjustments', 'change of control clauses', 'pending litigation', 'pension deficit', 'capex plan', 'working capital peg', 'key employee retention'];
-const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ n: i + 1, text: `Please provide ${TOPICS[i % TOPICS.length]} for entity ${Math.floor(i / TOPICS.length) + 1}, item ${i + 1}.`, askedBy: PARTIES[i % PARTIES.length],
-  received: '2026-11-02', workstream: i % 2 ? 'Legal' : 'Financial', priority: '' as const, response: i % 5 === 0 ? `See data room folder 3.${i}` : '', respondedBy: i % 5 === 0 ? 'Target' : '', responded: '', status: '' as const }));
-const EPC: Source = { doc: 'EPC contract.pdf', loc: 'p. 80', docId: 'doc_epc' };
-const ITEMS = ['Interconnection agreement signed', 'Land lease term covers the asset life', 'EPC liability cap at least 20% of contract price', 'O&M contract in place', 'Insurance program reviewed by advisor'];
-
-/** Two PCs with one deal of `questions` imported questions, `findings` findings and the checklist items, synced. B is the PC that goes offline. */
-async function world(o: { questions?: number; findings?: number } = {}) {
-  const A = pc('PC A', 'adoe'), B = pc('PC B', 'bdoe', 7); await A.store.boot(); await B.store.boot();
-  const r = await run(A, CreateDeal, { name: 'Proseware', folders: [{ path: 'X:\\Deals\\Proseware\\VDR', label: 'Data room', files: 412, size: '1.2 GB' }] });
-  const dealId = A.store.get().ops[r.value.opId].targets[0] ?? Object.values(A.store.get().deals)[0].id;
-  await A.store.loadDeal(dealId, { gaps: false });
-  await run(A, AddDealItems, { dealId, items: ITEMS.map((text) => ({ text, from: [{ layer: 'broad', value: '' }] })) });
-  if (o.questions) await run(A, ImportQuestions, { dealId, rows: rows(o.questions) });
-  for (let i = 0; i < (o.findings ?? 0); i++) await run(A, CreateFinding, { dealId, title: `${TOPICS[i % TOPICS.length]} ${i + 1}`, workstream: 'Legal', body: [`The ${TOPICS[i % TOPICS.length]} needs a closer look. [1]`], sources: [EPC], origin: 'chat' });
-  await syncAll(A, B); await A.store.loadDeal(dealId, { gaps: false }); await B.store.loadDeal(dealId, { gaps: false });
-  return { A, B, dealId };
-}
-const copyOf = (p: PC) => Object.values(p.store.get().deals).find((d) => d.name.endsWith('(recovered)'));
+import { world, pc, run, syncAll, until, copyOf, carry, settle, TOPICS, ITEMS } from './deletedElsewhereKit';
 
 describe('a deal deleted on one PC while another has changes to it that have not arrived', () => {
   it('the other PC keeps everything it had as "<name> (recovered)", says who deleted the original, and the delete stands everywhere else', async () => {
@@ -211,11 +151,12 @@ describe('a deal deleted on one PC while another has changes to it that have not
     const { A, B, dealId } = await world({ questions: 2000, findings: 120 });
     const qs = dealQuestions(B.store.get(), dealId);
     // the person on A opens the first pop-up: what A has taken in now is what they had in front of them
-    A.store.ui({ deleteDeal: { dealId, typed: '', error: '', seen: (await A.repo.seen() as any).value } });
+    const snapshot = await A.repo.seen();
+    if (!snapshot.ok) throw new Error(snapshot.error.message);
     await run(B, SetResponse, { dealId, questionId: qs[10].id, response: 'Arrived by the background look' });
     carry(A.shared, B.shared); await A.repo.sync(); await settle();               // A's look at the folder takes it in, and its window shows it
     expect(A.store.get().questions[qs[10].id].response).toBe('Arrived by the background look');
-    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: A.store.get().ui.deleteDeal!.seen });
+    await run(A, DeleteDeal, { dealId, typedName: 'Project Proseware', seen: snapshot.value });
     await syncAll(A, B); await until(() => !!copyOf(B), 'B has the copy');
     const copy = copyOf(B)!; await B.store.loadDeal(copy.id, { gaps: false });
     const cq = dealQuestions(B.store.get(), copy.id); expect(cq).toHaveLength(2000);

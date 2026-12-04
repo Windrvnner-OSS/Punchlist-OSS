@@ -22,6 +22,8 @@ export type DealForm = {
   /** A likely duplicate and the window receipt that can approve creation. */
   twin?: TwinFound;
   twinReceipt?: string;
+  /** The fields acknowledged by the deal creation. */
+  saved?: Pick<DealForm, 'name' | 'counterparty' | 'kinds' | 'folders'>;
 };
 
 export function dealFormNeedsName(form: DealForm) {
@@ -124,7 +126,8 @@ export async function readDealFolder(
   draft.started(path);
   const result = await settled(() => store.services.docs.scanFolder(path));
   const folder = result.ok ? { path, label: guessLabel(path), ...result.value } : null;
-  if (!draft.finished(path, folder) || !live()) return false;
+  const apply = draft.finished(path, folder, draft.late);
+  if (!apply || !live()) return false;
   if (!folder) {
     patchDealForm(store, { error: `Couldn’t read ${path}` });
     return false;

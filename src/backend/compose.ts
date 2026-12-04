@@ -1,3 +1,5 @@
+import { FamilyLink } from '../domain/familyLink';
+import type { LinkRead } from './familyLinks';
 /**
  * The real backend, put together in one place. The Windows shell uses this, and so do the end-to-end tests
  * (tests/e2e), so what the tests run is what ships: the change files on the shared folder, the documents on real folders,
@@ -101,6 +103,17 @@ async function dealFolders(repo: Repository, dealId: string): Promise<string[]> 
   return (deal?.folders ?? []).map((folder) => folder.path);
 }
 
+/** The repository supplies one current snapshot of the deal's link records and their clashes (#1802). */
+function familyLinksNow(repo: LogRepository, dealId: string): LinkRead[] | null {
+  const rows = repo.peekAll('familyLink', dealId);
+  if (rows === null) return null;
+  return rows.flatMap((row) => {
+    const data = row.envelope.data as object | undefined;
+    const parsed = FamilyLink.safeParse({ ...data, rev: row.rev });
+    return parsed.success ? [{ link: parsed.data, inConflict: !!row.conflict }] : [];
+  });
+}
+
 export function composeBackend(o: BackendOptions): Backend {
   assertControl();                                                                 // a value out of range in the control file stops the backend before it starts
   const clock = o.clock ?? (() => new Date().toISOString());
@@ -118,22 +131,24 @@ export function composeBackend(o: BackendOptions): Backend {
     const d = repo.peek('deal', dealId)?.envelope.data as { folders?: { path: string }[] } | undefined;
     return d ? (d.folders ?? []).map((f) => f.path) : null;
   };
+  const linksNow = (dealId: string) => familyLinksNow(repo, dealId);
   // eslint-disable-next-line prefer-const
   let ai: ReturnType<typeof nodeAi>;
   const index = wordIndex(local);                 // each PC's own, in its local folder
   const docs = nodeDocuments({
     index, shared, local, sharedPath: o.sharedPath, installId, keeper, clock, workPath: path.join(o.workPath, 'work'), convert: o.convert, folders, foldersNow,
-    settleMs: o.settleMs,
+    settleMs: o.settleMs, linksNow, describeSoon: (dealId, docIds) => ai.describeSoon(dealId, docIds),
     // a deal whose folders have all been indexed has its first pass, as the product does; one a check is about to read waits for it (below)
     onIndexed: (dealId, how) => (how?.forCheck ? owe(dealId) : track(ai.firstPass(dealId))),
   });
   ai = nodeAi({
-    service: o.service,
+    service: o.service, linksNow,
     docs: {
-      records: docs.records, attachedRoom: docs.attachedRoom, wanted: docs.wanted, away: docs.away, shut: docs.shut,
+      records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
+      wanted: docs.wanted, away: docs.away, shut: docs.shut,
       unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
       pageText: docs.pageText,
-      changes: docs.changes, indexing: docs.indexing,
+      changes: docs.changes, notes: docs.notes, deckComments: docs.deckComments, indexing: docs.indexing,
     },
     keeper, repo, shared, local, installId, clock,
     // a record the backend wrote itself (a finding raised or marked) is announced like one from another PC, so the window reads it again

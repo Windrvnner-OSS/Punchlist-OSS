@@ -178,15 +178,18 @@ describe('a document’s drafts', () => {
     expect(currentDraft(drafts, 'missing')).toBeUndefined();
   });
 
-  it('pairs an earlier citation’s draft with its newest draft only when it has one', () => {
-    expect(newerThan(drafts, 'd2')).toBe(drafts[0]);
+  it('uses a person’s chosen draft without treating array order as a choice', () => {
+    expect(newerThan(drafts, 'd2')).toBeNull();
+    const chosen = { ...drafts[2], current: true };
+    expect(newerThan([drafts[0], drafts[1], chosen], 'd2')).toBe(chosen);
+    expect(newerThan([drafts[0], drafts[1], { ...chosen, gone: true }], 'd2')).toBeNull();
   });
 
-  it('shows drafts only for a document with more than one, and names the newest for an earlier one', () => {
+  it('shows drafts only for a document with more than one', () => {
     expect(shownDrafts(undefined)).toEqual([]);
     expect(shownDrafts(drafts.slice(0, 1))).toEqual([]);
     expect(shownDrafts(drafts)).toBe(drafts);
-    expect(newerThan(drafts, 'd1')).toBe(drafts[0]);
+    expect(newerThan(drafts, 'd1')).toBeNull();
     expect(newerThan(drafts, 'd3')).toBeNull();
     expect(newerThan(drafts, 'not a draft')).toBeNull();
   });

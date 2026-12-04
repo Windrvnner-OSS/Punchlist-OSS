@@ -19,31 +19,56 @@ import { assertControl, SERVICE } from '../control';
 // A value out of range in the control file stops the app here, before anything starts, with the reason on screen.
 try { assertControl(); } catch (e) { document.body.style.cssText = 'white-space:pre-wrap;padding:24px;overflow:auto'; document.body.textContent = (e as Error).message; throw e; }
 
+const testWindow = window as Window & {
+  __down?: boolean;
+  __pdf?: Record<string, { url: string; pages?: number }>;
+  __fail?: Record<string, boolean>;
+  __folderWait?: number;
+  __sheets?: Record<string, Sheet[]>;
+  __oneDrive?: boolean;
+  __signin?: { signedIn?: boolean; sso?: boolean; apiKey?: boolean };
+};
+
 // Test hooks for the mocks: window.__down = true makes every service call unreachable; window.__fail = {draft:true} fails one call type.
-const mockOpts: MockOptions = { unreachable: () => !!(window as any).__down, failures: new Set(), latency: [120, 400], persistCache: true };
+const mockOpts: MockOptions = {
+  unreachable: () => !!testWindow.__down,
+  failures: new Set(),
+  latency: [120, 400],
+  persistCache: true,
+};
 // The accessor makes assignments such as window.__cacheLimit = 2 update the live mock store limit.
 Object.defineProperty(window, '__cacheLimit', { set(n: number) { mockOpts.cacheLimit = n; }, get() { return mockOpts.cacheLimit ?? 500; } });
 // window.__pdf = { '*': { url, pages } } or { 'Name.pdf': { url, pages } } shows a real PDF for a document (the demo holds no page images of its own).
-mockOpts.pdf = (doc) => { const m = (window as any).__pdf as Record<string, { url: string; pages?: number }> | undefined; return m ? m[doc] ?? m['*'] ?? null : null; };
-const presetFail = (window as any).__fail as Record<string, boolean> | undefined;     // a test may set it before the app starts, to fail a call made as the app opens
+mockOpts.pdf = (doc) => {
+  const documents = testWindow.__pdf;
+  return documents ? documents[doc] ?? documents['*'] ?? null : null;
+};
+// A test may set a failure before the app starts to refuse a call made as the app opens.
+const presetFail = testWindow.__fail;
 // The accessor converts later assignments to failure flags into the live set read by the mock services.
 Object.defineProperty(window, '__fail', { set(v: Record<string, boolean>) { mockOpts.failures = new Set(Object.keys(v || {}).filter((k) => v[k])); }, get() { return [...(mockOpts.failures ?? [])]; } });
-if (presetFail) (window as any).__fail = presetFail;
+if (presetFail) testWindow.__fail = presetFail;
 // window.__folderWait = ms shortens how long the app looks for deal folders as it opens before it says what is missing;
 // set it before the app starts. window.__away (in adapters/mocks.ts) says which folders are not on this PC.
-if (typeof (window as any).__folderWait === 'number') { FOLDER_TIMING.wait = (window as any).__folderWait; FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200); }
+if (typeof testWindow.__folderWait === 'number') {
+  FOLDER_TIMING.wait = testWindow.__folderWait;
+  FOLDER_TIMING.every = Math.min(FOLDER_TIMING.every, 200);
+}
 
 // The stand-in reads and writes CSV only. window.__sheets = { 'log.xlsx': [{ name, grid }] } stands in for LibreOffice reading that file.
 const sheets: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) {
-  const given = (window as any).__sheets?.[name] as Sheet[] | undefined; if (!given) return csvCodec.read(bytes, name, opts);
-  const t = tableFrom(given, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } };
+  const given = testWindow.__sheets?.[name];
+  if (!given) return csvCodec.read(bytes, name, opts);
+  const t = tableFrom(given, opts);
+  const invalid = { ok: false as const, error: { kind: 'invalid' as const, message: 'The file has no rows' } };
+  return t ? { ok: true, value: t } : invalid;
 },
 // stand-in for LibreOffice and PDF.js reading a document's text: the demo takes the file's bytes as its text
 async text(bytes) { return { ok: true, value: new TextDecoder().decode(bytes) }; } };
 // the person's name goes on each change, as on a PC: known once the session has loaded (records carried over as the store opens give their own)
 let person = '';
 // window.__oneDrive = false stands for OneDrive not running on this PC, as the desktop shell finds it, until it is set back to true
-const repo = await BrowserRepository.open(() => person, () => (window as any).__oneDrive !== false);
+const repo = await BrowserRepository.open(() => person, () => testWindow.__oneDrive !== false);
 // Stand-in for the backend's review agents: when a deal finishes indexing they write findings through the repository.
 mockOpts.onIndexed = (dealId) => {
   const deal = store.get().deals[dealId];
@@ -54,7 +79,7 @@ mockOpts.onIndexed = (dealId) => {
 };
 // window.__signin = { signedIn, sso, apiKey } set before the app starts gives the demo a sign-in as the desktop app has one; setting
 // window.__signin.signedIn = false later signs it out (the app goes read-only), and Single sign-on or the key 'good-key' signs in again
-const si = (window as any).__signin as { signedIn?: boolean; sso?: boolean; apiKey?: boolean } | undefined;
+const si = testWindow.__signin;
 const signin: AiSignIn | undefined = si ? {
   async status() { return ok({ signedIn: si.signedIn !== false, sso: si.sso ?? true, apiKey: si.apiKey ?? true }); },
   async signIn() { si.signedIn = true; return ok(undefined); },

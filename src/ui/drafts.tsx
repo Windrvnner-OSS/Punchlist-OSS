@@ -3,6 +3,7 @@
  * the bar beside the page and opens the list of drafts, newest first, each with its folder. An earlier draft is marked so
  * under its name, and a citation of one carries its date. Nothing is explained on screen: the newest is named in tooltips.
  */
+import { windowCatalog } from '../app/windowCatalog';
 import { useEffect } from 'preact/hooks';
 import type { DraftRef } from '../ports';
 import { useAppState, useStore } from './hooks';
@@ -13,7 +14,9 @@ import { currentDraft, draftDate, shownDrafts } from '../app/citations';
 /** the document's drafts, read the first time it is shown; none until then, and none when it has no family */
 export function useDrafts(dealId: string, docId: string): DraftRef[] {
   const store = useStore(); const s = useAppState();
-  useEffect(() => { void store.loadDrafts(dealId, docId); }, [dealId, docId]);
+  useEffect(() => {
+    void windowCatalog(store).dispatch({ name: 'LoadDocumentDrafts', input: { dealId, docId } });
+  }, [dealId, docId]);
   return shownDrafts(s.drafts[`${dealId}|${docId}`]);
 }
 

@@ -97,14 +97,19 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
   // what the helper opened was read by a model: it may be cited
   for (const s of sent) run.open(s.dealId, s.rec);
   const ids = run.idsOf(sources);
-  const lines = sources.map((s, i) => `${ids[i]} ${s.loc}${s.quote ? `: “${oneLine(s.quote)}”` : ''}`);
+  const lines = sources.map((s, i) => {
+    const note = s.dealId ? run.familyNote({ dealId: s.dealId, rec: s }) : '';
+    const quote = s.quote ? `: “${oneLine(s.quote)}”` : '';
+    return `${ids[i]} ${s.loc}${quote}${note}`;
+  });
   for (const s of sources) report.found.push(foundAt(s));
   const opens = sent.map((s) => run.idOf(run.open(s.dealId, s.rec)));
   const says = text ? ` It says:\n${asData(withPlaces(text, ids, sources))}` : ' They say nothing about it.';
   const passages = lines.length ? `\nPassages:\n${asData(lines.join('\n'))}` : '';
   const page = pageLine('documents', asked, shown);
   const unread = notOpened(run, shown.items, sent);
-  report.out.push(`Documents: the helper opened ${opens.join(', ')}.${says}${passages}${unread}\n${page}`);
+  const families = run.familyBlocks(shown.items);
+  report.out.push(`Documents: the helper opened ${opens.join(', ')}.${says}${passages}${unread}${families}\n${page}`);
   const passageCount = `${sources.length} ${noun(sources.length, 'passage')}`;
   report.said.push(`${shown.total} listed · ${sent.length} opened · ${passageCount}`);
 }

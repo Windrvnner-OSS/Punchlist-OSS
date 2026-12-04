@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { NewDealDraftSession } from '../app/newDealDraft';
-import type { UiState } from '../app/state';
+import { checkpointWindowDraft } from '../app/windowCatalog';
 import { useStore } from './hooks';
+import type { UiState } from '../app/state';
 
 type NewDeal = NonNullable<UiState['newDeal']>;
 
@@ -14,8 +15,13 @@ interface NewDealDraftOptions {
 
 export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions) {
   const store = useStore();
+  const checkpoint: NonNullable<Parameters<NewDealDraftSession['keep']>[2]> = (draft) => {
+    void checkpointWindowDraft(store, { kind: 'newDeal', draft });
+  };
   const [waiting, setWaiting] = useState<string[]>([]);
-  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting, store));
+  const [draft] = useState(() => new NewDealDraftSession(!nd.forDeal, setWaiting, store, (latest) => {
+    void checkpointWindowDraft(store, { kind: 'newDeal', draft: latest, durable: true });
+  }));
   useLayoutEffect(() => {
     const left = draft.open(nd);
     if (left) {
@@ -25,12 +31,15 @@ export function useNewDealDraft({ nd, path, restore, read }: NewDealDraftOptions
     return () => draft.close();
   }, []);
   const firstRun = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (firstRun.current) firstRun.current = false;
-    else draft.keep(nd, path);
+    else draft.keep(nd, path, checkpoint);
   }, [nd.name, nd.counterparty, nd.kinds, nd.folders, path, waiting]);
   return {
     waiting,
+    keepNow: (current: NewDeal, typed: string) => draft.keep(current, typed, checkpoint),
+    settle: (saved: Parameters<NewDealDraftSession['settle']>[0], current: NewDeal, typed: string) =>
+      draft.settle(saved, current, typed, checkpoint),
     draft,
   };
 }

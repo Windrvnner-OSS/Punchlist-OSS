@@ -1,10 +1,11 @@
 /**
- * Document families: drafts of one agreement, ordered by when they were prepared.
+ * Document families group drafts of the same document (#1801).
  *
- * Same-name files in two or more dated sibling folders form a family, ordered by folder date.
+ * Same-name files in two or more dated sibling folders form a family.
  * Undated siblings and distinct reporting periods stay independent.
- * Versions in one folder form a family when an explicit mark (v3, version 3, draft 3, rev 3, Rev A)
- * establishes the order. Byte-identical copies are already one document.
+ * Versions in one folder form a family when they have explicit marks (v3, version 3, draft 3, rev 3, Rev A).
+ * Byte-identical copies are already one document. Links can override the automatic grouping and choose a current
+ * draft. The order of the drafts carries no meaning.
  *
  * Dates are read month first, as en-US writes them (03-04-2026 is March 4); a date that is valid only day first
  * (13-04-2026) is read that way. Nothing here asks a model.
@@ -12,14 +13,30 @@
 import { control } from '../control';
 import { dateIn, dateInReportTitle, MONTH_NAME, monthOf, periodDate } from './documentDates';
 import { nameAlternatives, namedRelation } from './documentRelations';
+import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { fold, tokens } from './words';
 
 export { folderDate } from './documentDates';
 
-/** what families need of a document: its id, its path inside the data room (folders and name), and when the app first saw it */
-export interface Draft { docId: string; path: string; seen?: string }
-/** one family: its drafts, newest first, each with the date read from its folder, if any */
-export interface Family { name: string; drafts: { docId: string; date: string | null }[] }
+/** A document's id and path inside the data room, including documents the journal still holds after they are gone. */
+export interface Draft { docId: string; path: string; gone?: boolean }
+export interface FamilyDraft {
+  docId: string;
+  path: string;
+  name: string;
+  folder: string;
+  date: string | null;
+  gone: boolean;
+  current: boolean;
+}
+export interface Family {
+  name: string;
+  drafts: FamilyDraft[];
+  linked: boolean;
+  chosen: boolean;
+  /** The explicitly selected id, even when that draft is gone. */
+  selectedDocId: string | null;
+}
 
 const CADENCE = /\b(daily|weekly|monthly|quarterly|annual|yearly)\b/;
 const titleWords = (text: string) => tokens(text).map(fold).join(' ');
@@ -364,12 +381,28 @@ function datedReport(parts: string[], dated: NonNullable<ReturnType<typeof dateI
   };
 }
 
-/** Compare paths and identifiers the same way on every PC. */
-const compareText = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+export function familyDraft(doc: Draft, date: string | null = null): FamilyDraft {
+  const parts = doc.path.split(/[\\/]/).filter(Boolean);
+  const name = parts.pop() ?? '';
+  return { docId: doc.docId, path: doc.path, name, folder: parts.join('/'), date,
+    gone: doc.gone ?? false, current: false };
+}
 
-/** Families evidenced by dated sibling folders or explicit version marks. */
-export function families(docs: Draft[]): Family[] {
-  const groups = new Map<string, (Draft & { date: string; folder: string })[]>();
+interface DatedDraft { doc: Draft; date: string; parent: string }
+
+/** #1801: Replacements at one path keep their gone drafts and count as one sibling folder. */
+function inDistinctSiblings(drafts: readonly DatedDraft[]): boolean {
+  const byFolder = new Map<string, Draft>();
+  for (const { doc, parent } of drafts) {
+    const previous = byFolder.get(parent);
+    if (previous && (previous.path !== doc.path || (!previous.gone && !doc.gone))) return false;
+    if (!previous || !doc.gone) byFolder.set(parent, doc);
+  }
+  return byFolder.size >= 2;
+}
+
+function datedFamilies(docs: readonly Draft[]): Family[] {
+  const groups = new Map<string, DatedDraft[]>();
   for (const doc of docs) {
     const parts = doc.path.split(/[\\/]/).filter(Boolean);
     const folder = parts.at(-2) ?? '';
@@ -379,49 +412,66 @@ export function families(docs: Draft[]): Family[] {
     const name = `${parts.slice(0, -2).join('/')}\u0000${report?.draftName ?? parts.at(-1)}`;
     const key = (report ? `${name}\u0000${report.label}\u0000${report.period}` : name).toLowerCase();
     const siblings = groups.get(key) ?? [];
-    siblings.push({ ...doc, date: dated.date, folder: folder.toLowerCase() });
+    siblings.push({ doc, date: dated.date, parent: folder.toLowerCase() });
     groups.set(key, siblings);
   }
   const out: Family[] = [];
   for (const drafts of groups.values()) {
-    if (drafts.length < 2 || new Set(drafts.map((draft) => draft.folder)).size !== drafts.length) continue;
-    drafts.sort((a, b) => compareText(b.date, a.date) || compareText(b.path, a.path) || compareText(a.docId, b.docId));
-    const name = drafts[0].path.split(/[\\/]/).pop()!;
-    out.push({ name, drafts: drafts.map(({ docId, date }) => ({ docId, date })) });
+    if (!inDistinctSiblings(drafts)) continue;
+    const members = drafts.map(({ doc, date }) => familyDraft(doc, date));
+    out.push(automaticFamily(members[0].name, members));
   }
-  // versions in one folder: only an explicit mark counts, never a download copy "(1)" or a dated series
-  const inFamily = new Set(out.flatMap((f) => f.drafts.map((d) => d.docId)));
-  const marked = new Map<string, { d: Draft; mark: number[] }[]>();
-  for (const d of docs) {
-    if (inFamily.has(d.docId)) continue;
-    const parts = d.path.split(/[\\/]/).filter(Boolean); const v = versionOf(parts[parts.length - 1]); if (!v) continue;
-    const key = `${parts.slice(0, -1).join('/')}\u0000${v.base}`.toLowerCase();
-    const g = marked.get(key) ?? []; g.push({ d, mark: v.mark }); marked.set(key, g);
-  }
-  for (const g of marked.values()) {
-    if (g.length < 2) continue;
-    g.sort((a, b) => compareMarks(b.mark, a.mark) || ((a.d.seen ?? '') !== (b.d.seen ?? '') ? ((a.d.seen ?? '') < (b.d.seen ?? '') ? 1 : -1) : a.d.path < b.d.path ? 1 : -1));
-    out.push({ name: g[0].d.path.split(/[\\/]/).pop()!, drafts: g.map((x) => ({ docId: x.d.docId, date: null })) });
-  }
-  return out.sort((a, b) => (a.name < b.name ? -1 : 1));
+  return out;
 }
-/** an explicit version mark in a file name: v3, v.3, v3.1, version 3, draft 3, rev 3, Rev A (a letter only after "rev"; a number of one or two digits) */
+
+function automaticFamily(name: string, drafts: FamilyDraft[]): Family {
+  return { name, drafts, linked: false, chosen: false, selectedDocId: null };
+}
+
+/** Only an explicit mark groups versions in one folder. */
+function markedFamilies(docs: readonly Draft[], inDatedFamily: Set<string>): Family[] {
+  const marked = new Map<string, { name: string; drafts: FamilyDraft[] }>();
+  for (const doc of docs) {
+    if (inDatedFamily.has(doc.docId)) continue;
+    const draft = familyDraft(doc);
+    const version = versionOf(draft.name);
+    if (!version) continue;
+    const key = `${draft.folder}\u0000${version.base}`.toLowerCase();
+    const group = marked.get(key) ?? { name: version.base, drafts: [] };
+    group.drafts.push(draft);
+    marked.set(key, group);
+  }
+  return [...marked.values()].filter(({ drafts }) => drafts.length >= 2)
+    .map(({ name, drafts }) => automaticFamily(name, drafts));
+}
+
+/** Families evidenced by dated sibling folders or explicit version marks. */
+export function automaticFamilies(docs: readonly Draft[]): Family[] {
+  const dated = datedFamilies(docs);
+  const inDatedFamily = new Set(dated.flatMap(({ drafts }) => drafts.map(({ docId }) => docId)));
+  return [...dated, ...markedFamilies(docs, inDatedFamily)];
+}
+
+export function families(docs: readonly Draft[], links: readonly LinkRead[] = []): Family[] {
+  return applyFamilyLinks(automaticFamilies(docs), docs, links).families;
+}
+/** An explicit version mark in a file name, such as v3, v.3, v3.1, version 3, draft 3, rev 3 or Rev A. */
 export const MARK = /(?:^|[\s_(\[-])(?:(v|ver|version|draft|rev|revision)\.?[\s_-]?(\d+(?:\.\d+)*)|(rev|revision)\.?[\s_-]?([A-Z]))(?=$|[\s_)\].-])/;
 /**
- * A file name's version mark, as numbers to compare (a letter A is 1, B is 2), and the name with the mark taken off, or
- * null when it has none. The last mark in the name counts ("SPA v2 draft 3": draft 3).
+ * The base name with its last explicit version mark removed, or null when it has none.
  */
-export function versionOf(name: string): { base: string; mark: number[] } | null {
+export function versionOf(name: string): { base: string } | null {
   const stem = name.replace(/\.[a-z0-9]{1,5}$/i, '');
-  let m: RegExpExecArray | null = null; const re = new RegExp(MARK.source, 'gi');
-  for (let x = re.exec(stem); x; x = re.exec(stem)) { if ((x[4] && !/^[A-Z]$/.test(x[4])) || (x[2] && x[2].split('.')[0].length > 2)) { re.lastIndex = x.index + 1; continue; } m = x; re.lastIndex = x.index + 1; }   // a letter mark only in capitals ("Rev A", not "rev a"); a number of three digits or more is a model or a year ("V150", "Draft 2025"), not a version
-  if (!m) return null;
-  const mark = m[2] ? m[2].split('.').map(Number) : [m[4].charCodeAt(0) - 64];
-  const base = `${stem.slice(0, m.index)} ${stem.slice(m.index + m[0].length)}`.replace(/[\s_()[\].-]+/g, ' ').trim().toLowerCase();
-  return base ? { base, mark } : null;
-}
-/** order of two version marks: 10 after 9, 2.1 after 2 */
-function compareMarks(a: number[], b: number[]): number {
-  for (let i = 0; i < Math.max(a.length, b.length); i++) { const d = (a[i] ?? 0) - (b[i] ?? 0); if (d) return d; }
-  return 0;
+  const pattern = new RegExp(MARK.source, 'gi');
+  let mark: RegExpExecArray | undefined;
+  for (let match = pattern.exec(stem); match; match = pattern.exec(stem)) {
+    pattern.lastIndex = match.index + 1;
+    // A revision letter must be uppercase. Three or more leading digits can be a model number or a year.
+    if ((match[4] && !/^[A-Z]$/.test(match[4])) || (match[2] && match[2].split('.')[0].length > 2)) continue;
+    mark = match;
+  }
+  if (!mark) return null;
+  const base = `${stem.slice(0, mark.index)} ${stem.slice(mark.index + mark[0].length)}`
+    .replace(/[\s_()[\].-]+/g, ' ').trim().toLowerCase();
+  return base ? { base } : null;
 }
