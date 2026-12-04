@@ -1,6 +1,7 @@
 import { key } from './checklist';
 import { responseOrigin, STATUS_LABEL, type ImportRow } from './importExport';
 import type { Question } from './model';
+import { namesMatch } from './names';
 
 export const namesSomeone = (value: string): boolean => key(value) !== '';
 
@@ -21,7 +22,7 @@ export function withImportedCells(question: Question, row: ImportRow): Question 
   if (!row.askedBy.trim()) {
     const sender = question.importedCells?.askedBy;
     if (sender !== undefined) cells.askedBy = sender;
-  } else if (!namesSomeone(row.askedBy) && row.askedBy !== question.askedBy) {
+  } else if (!namesSomeone(row.askedBy) && !namesMatch(row.askedBy, question.askedBy)) {
     cells.askedBy = row.askedBy;
   }
   question = withImportedColumns(question, row);
