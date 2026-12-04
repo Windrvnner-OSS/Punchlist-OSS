@@ -1,0 +1,113 @@
+// @vitest-environment node
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { localMeaningEncoder } from '../../src/desktop/meaningEncoder';
+
+const runtime = vi.hoisted(() => ({
+  env: { allowRemoteModels: true, useFSCache: true },
+  load: vi.fn(),
+  tokenize: vi.fn(),
+  run: vi.fn(),
+  dispose: vi.fn(),
+}));
+vi.mock('@huggingface/transformers', () => ({
+  env: runtime.env,
+  AutoTokenizer: { from_pretrained: async () => ({ encode: runtime.tokenize, pad_token_id: 0 }) },
+  AutoModel: { from_pretrained: runtime.load },
+  Tensor: class {
+    constructor(readonly type: string, readonly data: BigInt64Array, readonly dims: number[]) {}
+  },
+}));
+
+let root: string;
+const fileNames = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
+beforeAll(async () => {
+  root = await mkdtemp(path.join(os.tmpdir(), 'meaning-encoder-'));
+  for (const model of ['small', 'medium']) {
+    await mkdir(path.join(root, model, 'onnx'), { recursive: true });
+    await Promise.all(fileNames.map((file) => writeFile(path.join(root, model, file), 'fixture')));
+  }
+  runtime.tokenize.mockImplementation((text: string, options?: { add_special_tokens?: boolean }) => {
+    const ids = text.trim().split(/\s+/).filter(Boolean).map((word) => Number(word) || word.length + 10);
+    return options?.add_special_tokens === false ? ids : [101, ...ids, 102];
+  });
+  runtime.load.mockImplementation(async (folder: string) => {
+    const dimensions = folder.endsWith('small') ? 384 : 768;
+    const run = (inputs: HiddenInput) => standInHidden(inputs, dimensions);
+    return Object.assign(run, { dispose: runtime.dispose });
+  });
+});
+afterAll(async () => {
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+type HiddenInput = { input_ids: { dims: number[] } };
+
+function standInHidden(inputs: HiddenInput, dimensions: number) {
+  runtime.run(inputs);
+  const [rows, width] = inputs.input_ids.dims;
+  const data = new Float32Array(rows * width * dimensions);
+  for (let row = 0; row < rows; row++) {
+    const start = row * width * dimensions;
+    data[start] = 3;
+    for (let token = 1; token < width; token++) data[start + token * dimensions + 1] = 4;
+  }
+  return { last_hidden_state: { data, dims: [rows, width, dimensions] } };
+}
+
+test('loads offline q8 CPU models and applies CLS and masked mean pooling', async () => {
+  const encoder = localMeaningEncoder(root);
+  const small = await encoder.encode('small', 'query', ['credit agreement']);
+  expect(runtime.tokenize).toHaveBeenCalledWith(
+    'Represent this sentence for searching relevant passages: credit agreement',
+  );
+  expect(small).toHaveLength(384);
+  expect(small[0]).toBe(1);
+  expect(small[1]).toBe(0);
+  await encoder.encode('small', 'passage', ['credit agreement']);
+  expect(runtime.tokenize).toHaveBeenCalledWith('credit agreement');
+  const medium = await encoder.encode('medium', 'passage', ['123', '123 124 125']);
+  expect(runtime.tokenize).toHaveBeenCalledWith('passage: 123');
+  expect(runtime.load).toHaveBeenLastCalledWith(path.join(root, 'medium'), {
+    device: 'cpu', dtype: 'q8', local_files_only: true,
+  });
+  expect(runtime.env).toMatchObject({ allowRemoteModels: false, useFSCache: false });
+  expect(medium).toHaveLength(2 * 768);
+  expect(medium[0]).toBeCloseTo(3 / Math.hypot(3, 12));
+  expect(medium[1]).toBeCloseTo(12 / Math.hypot(3, 12));
+  expect(Array.from(runtime.run.mock.lastCall?.[0].attention_mask.data, Number)).toEqual([
+    1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1,
+  ]);
+  await encoder.dispose();
+  expect(runtime.dispose).toHaveBeenCalledTimes(2);
+});
+
+test.each(['passage', 'query'] as const)('preserves every overlong %s token in order', async (kind) => {
+  const encoder = localMeaningEncoder(root);
+  runtime.run.mockClear();
+  const content = Array.from({ length: 1100 }, (_, index) => index + 200);
+  content.push(98_765);
+  const vectors = await encoder.encode('medium', kind, [content.join(' ')]);
+  expect(vectors).toHaveLength(3 * 768);
+  expect(runtime.tokenize).toHaveBeenCalledWith(`${kind}: ${content.join(' ')}`);
+  const actual = runtime.run.mock.calls.flatMap(([{ input_ids, attention_mask }]) => {
+    const [rows, width] = input_ids.dims;
+    expect(width).toBeLessThanOrEqual(512);
+    return Array.from({ length: rows }, (_, row) => {
+      const start = row * width;
+      return Array.from(input_ids.data.slice(start, start + width), Number)
+        .filter((_, index) => attention_mask.data[start + index] === 1n).slice(2, -1);
+    }).flat();
+  });
+  expect(actual).toEqual(content);
+  await encoder.dispose();
+});
+
+test('reports missing files for the requested size', async () => {
+  const encoder = localMeaningEncoder(path.join(root, 'unstaged'));
+  await expect(encoder.encode('small', 'query', ['credit'])).rejects.toThrow(
+    'The small meaning search model files are missing.',
+  );
+});
