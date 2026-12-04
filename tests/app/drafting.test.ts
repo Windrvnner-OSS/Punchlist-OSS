@@ -46,7 +46,7 @@ async function fixture(size = 312) {
   store.services.ai.draft = draft;
   const rows = QUESTIONS.slice(0, size).map((text, index) => [String(index + 1), text, '', 'Lender A']);
   const { rows: imported } = prepareImport(rows, MAPPING);
-  const result = await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: imported }, { quiet: true });
+  const result = await store.dispatch(ImportQuestions, { dealId, rows: imported }, { quiet: true });
   expect(result).toMatchObject({ ok: true });
   const questions = dealQuestions(store.get(), dealId);
   expect(questions).toHaveLength(size);

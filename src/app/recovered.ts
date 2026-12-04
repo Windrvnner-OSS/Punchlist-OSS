@@ -39,35 +39,50 @@ export function recoveredNotice(u: { name: string; by: string; from: string }, m
 
 /** Keep each deal the backend lists as deleted elsewhere with changes here it had not seen. Called whenever the sync state is read. */
 export async function keepUnseen(store: Store, unseen: NonNullable<SyncState['unseen']>): Promise<void> {
-  const s = store.get(); const recover = store.services.repo.recover?.bind(store.services.repo);
-  if (!recover || s.boot.stage !== 'ready' || !s.user) return;
-  const mine = busy.get(store) ?? new Set<string>(); busy.set(store, mine);
-  const when = tried.get(store) ?? new Map<string, number>(); tried.set(store, when);
-  for (const u of unseen) {
-    if (mine.has(u.dealId) || store.now() - (when.get(u.dealId) ?? -Infinity) < AGAIN_MS) continue;
-    mine.add(u.dealId);
-    when.set(u.dealId, store.now());
+  const state = store.get();
+  const recover = store.services.repo.recover?.bind(store.services.repo);
+  if (!recover || state.boot.stage !== 'ready' || !state.user) return;
+  const mine = busy.get(store) ?? new Set<string>();
+  busy.set(store, mine);
+  const when = tried.get(store) ?? new Map<string, number>();
+  tried.set(store, when);
+  for (const deal of unseen) {
+    if (mine.has(deal.dealId) || store.now() - (when.get(deal.dealId) ?? -Infinity) < AGAIN_MS) continue;
+    mine.add(deal.dealId);
+    when.set(deal.dealId, store.now());
     try {
-      const name = recoveredName(u.name);
-      const r = await recover(u.dealId, { name, person: s.user.name });
-      const notices = failedNotices.get(store) ?? new Map<string, number>(); failedNotices.set(store, notices);
-      const was = notices.get(u.dealId); if (r.ok && was !== undefined) { store.dismissToast(was); notices.delete(u.dealId); }
-      if (!r.ok) {
-        // nothing is lost meanwhile: the deleted deal's records stay in the shared folder, and the copy is tried again
-        // once, while it keeps trying by itself (the sync state may not change again to ask): no button, since nothing waits on the person
-        if (was === undefined) {
-          const text = `Couldn’t keep your changes to ${u.name || 'a deleted deal'} yet · trying again`;
-          notices.set(u.dealId, store.toast(text, 'warn', undefined, 'stays'));
-        }
+      const result = await recover(deal.dealId, { name: recoveredName(deal.name), person: state.user.name });
+      updateRecoveryNotice(store, deal, result.ok);
+      if (!result.ok) {
         store.after(AGAIN_MS, () => store.refreshSync(), true);
         continue;
       }
-      await store.tookCopy(u.dealId, r.value.dealId, r.value.ids);
-      const copy = store.get().deals[r.value.dealId];
-      // back after a restart too, until it is closed
-      store.toast(recoveredNotice(u, store.get().user?.name), 'warn', undefined, 'kept');
+      await store.tookCopy(deal.dealId, result.value.dealId, result.value.ids);
+      const copy = store.get().deals[result.value.dealId];
+      // #1739: Register the kept notice separately from its window presentation.
+      store.keepNotice({ text: recoveredNotice(deal, store.get().user?.name), glyph: 'warn' });
       if (copy?.folders.length) store.track(startIndexing(store, copy.id, copy.folders));
-    } finally { mine.delete(u.dealId); }
+    } finally {
+      mine.delete(deal.dealId);
+    }
+  }
+}
+
+function updateRecoveryNotice(store: Store, deal: NonNullable<SyncState['unseen']>[number], recovered: boolean) {
+  const notices = failedNotices.get(store) ?? new Map<string, number>();
+  failedNotices.set(store, notices);
+  const previous = notices.get(deal.dealId);
+  if (recovered) {
+    if (previous !== undefined) {
+      store.dismissToast(previous);
+      notices.delete(deal.dealId);
+    }
+    return;
+  }
+  // The records stay in the shared folder while recovery tries again.
+  if (previous === undefined) {
+    const text = `Couldn’t keep your changes to ${deal.name || 'a deleted deal'} yet · trying again`;
+    notices.set(deal.dealId, store.toast(text, 'warn', undefined, 'stays'));
   }
 }
 

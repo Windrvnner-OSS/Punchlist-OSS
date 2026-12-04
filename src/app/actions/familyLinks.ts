@@ -1,9 +1,10 @@
 import { z } from 'zod';
-import type { FamilyLink } from '../../domain/familyLink';
+import { familyLinkId, type FamilyLink } from '../../domain/familyLink';
 import { fail, notFound, ok, rejected, versionsOpen, type Result } from '../../domain/result';
 import type { DocListing, DraftFamily, FamilyLinkProblem } from '../../ports';
 import { defineAction } from '../action';
 import { autoLink, WriteFamilyLinks, type FamilyLinkFields } from '../commands/familyLinks';
+import { storedConflict } from '../state';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
 import { dealField, resolveDeal } from './reads';
@@ -68,7 +69,11 @@ async function changeFamilies(store: Store, dealName: string, references: string
   if (!docs.ok) return docs;
   const problems = new Map(families.value.problems.map(({ docId, reason }) => [docId, reason]));
   const conflict = docs.value.find((docId) => problems.get(docId) === 'conflict');
-  if (conflict) return fail(versionsOpen(`Document ${conflict} has two link versions. Choose one first`));
+  if (conflict) {
+    const recordId = familyLinkId(dealId, conflict);
+    const open = store.get().familyLinkConflicts[recordId] ?? { id: recordId, versions: [] };
+    return fail(versionsOpen(`Document ${conflict} has two link versions. Choose one first`, storedConflict(open)));
+  }
   const links = new Map(records.map((record) => [record.docId, record]));
   const changes = plan({ docs: docs.value, links, memberships, problems });
   if (!changes.ok) return changes;

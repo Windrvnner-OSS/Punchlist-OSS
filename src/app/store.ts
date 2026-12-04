@@ -9,26 +9,44 @@
  * while pending) are dropped. Every successful operation keeps its inverse so
  * Undo is itself an ordinary operation.
  */
+import { AuditHistory } from './auditHistory';
+import {
+  applyTarget, familyLinkDealsTouched, itemDealsTouched, settledTarget, targetTransaction,
+} from './applyTarget';
+import { activityKeys, type HostActivity } from './hostActivity';
+import { preferredModel } from './preferredModel';
 import { control, SERVICE } from '../control';
+import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
-import { releaseImportJournal, retireImportOperation } from './qaImportJournal';
+import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
+import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
 import { SharedFolderConnection, SignInConnection } from './connection';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
+import {
+  discardApproved, discardCandidate, interruptedOperations, isInterrupted,
+  pendingInLiveWindow, readJournalOperation, writeDiscard,
+} from './operationControls';
 import { planContextOf } from './planContext';
 import { overLimit, TOO_LONG } from '../domain/importExport';
-import type { Command, Plan, PlanCtx } from './command';
+import { commandParseFailure, type Command, type Plan, type PlanCtx } from './command';
+import { OperationRetry } from './operationRetry';
+import { operationFailureNotices } from './operationNotice';
+import {
+  keepsUnchangedReceipt, pendingAfterLostReply, pendingJournalWriter, settleUnchangedOperation,
+} from './operationJournal';
+import { admissionFailure, prepareHostedCommand, type BeforePlanning } from './hostAdmission';
 import { firstReadableVersionData } from '../domain/versions';
-import { noteWithCopies, resultsOf, schemaOfKind } from './storeRecords';
+import { noteWithCopies, schemaOfKind } from './storeRecords';
 import { settleChecklistFilter } from './checklistView';
-import { bucketOf, clearConflict, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
-import { PeerReloads, targetKind } from './peerReloads';
+import { bucketOf, conflictFor, putConflict, type ConflictBuckets } from './recordBuckets';
+import { PeerReloads } from './peerReloads';
 import {
   type State, type Message, type PageState, type RecordConflict,
-  initialState, FIRM, versionsWord, deleteWaits,
+  initialState, FIRM, versionsWord, deleteWaits, storedConflict,
 } from './state';
 import {
   aliveFrom, dismissedFrom, editLocal, localEditFailed, prefsFrom, removeWindow, stampWindow, updatedPrefs,
@@ -36,33 +54,38 @@ import {
 } from './localSettings';
 import { PageBeforeFinding } from './findingBack';
 import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
+import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
+import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreLifetime } from './storeLifetime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
-import type { Services, ConversationStore } from '../ports';
+import type { Services } from '../ports';
 import type { Transaction, Loaded, Version, CheckSummary } from '../ports';
-import { ok, fail, errorText, rejected, versionsOpen, signedOut, type Result, type Failure } from '../domain/result';
-import { Operation, AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS, memberId, type RecordKind, type Folder } from '../domain/model';
-import type { FamilyLink } from '../domain/familyLink';
+import { ok, fail, errorText, rejected, versionsOpen, type Result, type Failure } from '../domain/result';
+import {
+  Operation, type AuditEntry, Deal, Question, Finding, Tombstone, Member, CURRENT_SCHEMA, CLASH_KINDS,
+  memberId, type RecordKind, type Folder,
+} from '../domain/model';
 import { keepUnseen, movedRouteHash } from './recovered';
 import { scopeOfKey } from './conversations';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
 import { lastImport } from './commands/importQuestions';
-import { merged, localConversations } from './threads';
+import { ConversationThreads } from './storeConversations';
 import { seenSince } from './draftsSeen';
 import { checkIsRunning, runCheck } from './actions/checkEverything';
 import { ChecklistStanding } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
-import { keepUntilSignedIn } from './undoNotice';
+import { NoticeIntents, withdrawRemovedUndo } from './undoNotice';
 
 type Listener = (s: State) => void;
 
-type DispatchOptions = {
+export type DispatchOptions = {
   idempotencyKey?: string;
+  submissionId?: string;
   quiet?: boolean;
   /** The caller reports this failure itself. Success and recovery still use the normal paths. */
   quietRefusal?: (error: Failure) => boolean;
@@ -75,12 +98,21 @@ type DispatchOptions = {
   again?: Failure['kind'];
   /** An existing effect's follow-up may finish while signed out. */
   system?: boolean;
+  /** #1739: A retained submission must still own its step when the queue releases it. */
+  admit?: (operation?: Operation) => Result<never> | undefined;
 };
-type ExecuteOptions = DispatchOptions & {
+export type ExecuteOptions = DispatchOptions & {
   /** Internal Retry keeps the original journal identity. */
   opId?: string;
+  /** #1739: Revalidate the admitted interruption after waiting for the record queue. */
+  validateRetry?: (operation: Operation, revision: number) => Result<void> | undefined;
+  validateFreshRetry?: () => Promise<Result<void>>;
+  freshRetryId?: string;
+  retained?: Operation;
   landed?: number;
   watch?: FieldWait;
+  /** #1739: Retain the request for recovery without retaining the interactive approval. */
+  hostedRequest?: unknown;
 };
 
 
@@ -117,7 +149,6 @@ export function fieldValue(state: State, command: string, input: unknown): strin
   return undefined;
 }
 /** a Retry refused because what it would write has changed since (another PC's work, say): running it again would write over that */
-const CHANGED_SINCE = 'This was changed since, so retrying would write over newer work. Nothing was written';
 /** a field's save waiting its turn: the field's value and its record's rev as last seen, and whether it has moved since the save was sent */
 type FieldWait = { command: string; input: unknown; last: string | undefined; rev: number | undefined; clash: boolean; moved: boolean };
 /** the record a field save is of: the question, or the deal */
@@ -129,8 +160,6 @@ const fieldRecord = (input: unknown) => { const i = (input ?? {}) as { questionI
 const jumped = (was: number | undefined, now: number | undefined) => was !== undefined && now !== undefined && now !== was && now !== was + 1;
 /** failures in which nothing was wrong with the change itself: it could not be written, and can be once what was in the way is gone */
 const UNWRITTEN = new Set<Failure['kind']>(['unreachable', 'failed', 'storageFull']);
-/** what the app records for itself, which goes on while read-only: indexing progress and the Q&A log's file and exports */
-const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
 /** commands a field on screen saves through: when one fails, the field itself is marked "Not saved" */
 const FIELD_SAVES = new Set(['EditQuestionField', 'SetResponse', 'EditDeal', 'EditFinding']);
 /**
@@ -166,20 +195,14 @@ const MODEL_CALLS = new Set<PropertyKey>([
 const KEPT_REPLIES = new Set(['ApplyDraft']);
 /** a reply that carries work: a draft whose model call failed carries none, and shows as failed whether it is written or not */
 function keepsWork(command: string, input: unknown): boolean { return KEPT_REPLIES.has(command) && (input as { result?: { status?: unknown } } | null)?.result?.status !== 'failed'; }
-/** the key a kept reply's tries share, so the one that goes through settles every earlier one still waiting */
-const replyKey = (input: unknown) => `reply:${(input as { requestOpId?: unknown } | null)?.requestOpId}`;
 /** the deal a refused plan is for, which a refusal naming a deal names (#27) */
 const namedDeals = (plan: Plan): string[] | undefined => {
   const id = plan.purgeDeal ?? plan.dealId;
   return id ? [id] : undefined;
 };
 
-/** what keeps a reply from being written for now; any other refusal (the question deleted, in two versions) is the record's to settle */
-const NOT_YET = new Set<Failure['kind']>(['conflict', 'unreachable', 'failed', 'storageFull']);
 /** held replies said in one notice: those held within this long of the first */
 const HELD_GATHER = 300;
-/** a kept reply waiting to be written: its tries so far, when it is next due, and the gap after that */
-type WaitingReply = { cmd: Command<any>; input: unknown; last?: Failure['kind']; tries: number; due: number; gap: number };
 
 const CHECK_UNFINISHED = 'The check did not finish. Findings already marked stay marked';
 /** the notices kept on this PC until they are closed (Store.toast, 'kept') */
@@ -216,7 +239,7 @@ export class Store {
    * (the same idempotency key) settles the one it repeats. The value is that key, if any.
    */
   private unwritten = new Map<string, string | undefined>();
-  private pendingKeys = new Map<string, string>(); // idempotencyKey → opId
+  private readonly actionKeys = new ActionKeys();
   private probe: (() => void) | null = null;
   private toastSeq = 0;
   /** this window, as recorded on the operations it starts */
@@ -240,6 +263,9 @@ export class Store {
 
   quiesce(): Promise<void> {
     this.retainHeartbeat();
+    this.lifetime.stop();
+    // #1739: A canceled retry leaves its reply pending in the journal for the next host.
+    this.replyRound.deferWhenIdle();
     return this.lifetime.drain();
   }
 
@@ -250,14 +276,18 @@ export class Store {
   }
   readonly now = () => this.time.now();
 
+  private readonly auditHistory: AuditHistory;
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
     options: { schedule?: Schedule; time?: Time } = {}) {
+    this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
+      this.set({ ...this.state, audit });
+    });
     this.time = options.time ?? realTime;
     this.lifetime = new StoreLifetime(this.time);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     settleChecklistFilter(this);
-    this.conversations = services.conversations ?? localConversations(services.local);
+    this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = this.watchModel(services.ai);
     this.peerReloads = new PeerReloads({
@@ -311,11 +341,18 @@ export class Store {
       for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
     });
   }
+  activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
+    this.ui(typeof patch === 'function' ? patch(this.state.activity) : patch);
+  }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
     const docOpens = this.state.ui.docOpens + (opensDocument(p) ? 1 : 0);
-    this.set({ ...this.state, ui: { ...this.state.ui, ...p, docOpens } });
+    const activityPatch = Object.fromEntries(activityKeys.flatMap((key) =>
+      Object.hasOwn(p, key) ? [[key, p[key]]] : []));
+    const activity = Object.keys(activityPatch).length ? { ...this.state.activity, ...activityPatch }
+      : this.state.activity;
+    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p, docOpens } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
@@ -326,18 +363,18 @@ export class Store {
     this.toastTimers.set(id, this.after(Store.TOAST_MS, () => {
       this.toastTimers.delete(id);
       this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
+      this.noticeIntents.prune(this.state.ui.toasts);
     }));
   }
   /**
    * `sticky`: the notice stays until the person closes it or, unless it `'stays'`, until the next change is made. A `'kept'`
-   * notice stays too, and is kept on this PC with its glyph until it is closed, so it is back after the app is started
-   * again. The glyph is what the caller says happened: 'done' for completed work, 'warn' for a failure or refusal
+   * notice loaded from disk stays until dismissed. The glyph says what happened: 'done' for completed work and
+   * 'warn' for a failure or refusal
    * (#1114).
    */
   toast(text: string, glyph: ToastGlyph, action?: State['ui']['toasts'][number]['action'],
     sticky: ToastLinger = false, more?: string, cut?: string, dealIds?: string[]) {
     const id = ++this.toastSeq;
-    if (sticky === 'kept') this.keepNotice({ text, glyph });
     const list = [...this.state.ui.toasts.filter((t) => !t.sticky || t.text !== text), {
       id, text, action, sticky: !!sticky, more, cut, glyph, ...(dealIds ? { dealIds } : {}),
       ...(sticky === 'stays' || sticky === 'kept' ? { stays: true } : {}),
@@ -351,26 +388,36 @@ export class Store {
       this.stopToastTimer(old.id);
     }
     this.ui({ toasts: list });
+    this.noticeIntents.prune(this.state.ui.toasts);
     if (!sticky && !this.toastsHeld) this.armToast(id);
     return id;
   }
-  dismissToast(id: number) {
+  dismissToast(id: number): Result<void> {
     const t = this.state.ui.toasts.find((x) => x.id === id);
     if (t?.kept) {
-      editLocal(this.services.local, KEPT_NOTICES, (stored) =>
+      const saved = editLocal(this.services.local, KEPT_NOTICES, (stored) =>
         this.keptNotices(stored).filter((notice) => notice.text !== t.text));
+      if (!saved.ok) return saved;
     }
+    this.hideToast(id);
+    return ok(undefined);
+  }
+
+  /** #1739: Hiding a transient notice only updates its presentation. */
+  hideToast(id: number) {
     this.stopToastTimer(id);
     this.ui((ui) => ({ toasts: ui.toasts.filter((t) => t.id !== id) }));
   }
   private keptNotices(stored = this.services.local.read(KEPT_NOTICES)): KeptNotice[] {
     return Array.isArray(stored) ? stored.filter(isKeptNotice) : [];
   }
-  private keepNotice(notice: KeptNotice) {
+  // #1739: Only the app registers a durable notice. The window's toast method only presents it.
+  keepNotice(notice: KeptNotice) {
     editLocal(this.services.local, KEPT_NOTICES, (stored) => {
       const kept = this.keptNotices(stored);
       return kept.some((x) => x.text === notice.text) ? kept : [...kept, notice];
     });
+    this.toast(notice.text, notice.glyph, undefined, 'kept');
   }
   /** The pointer or keyboard focus is on the toasts: stop the clock so an Undo cannot vanish while someone is reaching for it. */
   holdToasts() {
@@ -386,88 +433,143 @@ export class Store {
   releaseToasts() { if (!this.toastsHeld) return; this.toastsHeld = false; for (const t of this.state.ui.toasts) if (!t.sticky) this.armToast(t.id); }
 
   // ---- dispatch -----------------------------------------------------------
-  dispatch<I, In>(command: Command<I, In>, rawInput: In, opts: DispatchOptions = {}) {
-    return this.dispatchAction(command, rawInput, opts);
+  /** #1739: A trusted draft action can resume a kept reply after admission and preparation. */
+  dispatch<I, In>(
+    command: Command<I, In>, rawInput: In, opts?: DispatchOptions, beforePlanning?: BeforePlanning<I>,
+    resume?: (input: I) => string | undefined,
+  ) {
+    return this.dispatchAction(command, rawInput, opts, beforePlanning, resume);
+  }
+
+  commandAdmission(name: string, opts: DispatchOptions = {}) {
+    const failure = admissionFailure(this.readOnly(), name, opts.system);
+    if (failure) return this.refuse(failure, opts);
   }
 
   private async dispatchAction<I, In>(
-    command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {},
+    command: Command<I, In>, rawInput: In, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
+    resume?: (input: I) => string | undefined,
   ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
-    // read-only while nobody is signed in to Intelligence: no new change is made. The screens show what cannot be used as
-    // off; this is the one place that holds for all of them. The app's own record keeping goes on (SIGNED_OUT_OK).
-    const ro = this.readOnly();
-    if (ro && !opts.system && !SIGNED_OUT_OK.has(command.name)) {
-      return this.refuse(signedOut(ro), opts);
-    }
+    const refused = this.commandAdmission(command.name, opts);
+    if (refused) return refused;
     const parsed = command.input.safeParse(rawInput);
-    if (!parsed.success) {
-      const fields: Record<string, string> = {};
-      for (const i of parsed.error.issues) fields[i.path.join('.')] = i.message;
-      return fail({ kind: 'invalid', message: parsed.error.issues[0]?.message ?? 'Invalid input', fields });
+    if (!parsed.success) return commandParseFailure(parsed.error);
+    return this.dispatchParsed(command, parsed.data, opts, beforePlanning, resume);
+  }
+
+  // #1739: A hosted request has already passed its narrower input schema.
+  dispatchParsed<I, In>(
+    command: Command<I, In>, input: I, opts: ExecuteOptions = {}, beforePlanning?: BeforePlanning<I>,
+    resume?: (input: I) => string | undefined,
+  ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
+    return this.actionKeys.run(command.name, input, opts, async (queued) => {
+      const prepared = beforePlanning && await prepareHostedCommand(input, beforePlanning,
+        () => this.commandAdmission(command.name, opts));
+      if (prepared) return prepared;
+      if (this.draftReplyIsWaiting(command.name, input)) return commandBusy();
+      const resumed = resume?.(input);
+      if (resumed) return ok({ opId: resumed });
+      const numbered = this.prepareNumberedCommand(command, input, opts);
+      if (numbered) {
+        const refused = await numbered;
+        if (refused) return refused;
+      }
+      return this.queueCommand(command, input, opts, queued);
+    }, (opId) => this.settled(opId));
+  }
+
+  /** #1739: A kept draft being written again occupies its question after the original model effect ends. */
+  private draftReplyIsWaiting(name: string, input: unknown): boolean {
+    if (name !== 'RequestDraft') return false;
+    const { dealId, questionId } = input as { dealId: string; questionId: string };
+    const question = this.state.questions[questionId];
+    const opId = question?.draft?.opId;
+    return question?.dealId === dealId && opId !== undefined && this.waitingReplies.has(opId);
+  }
+
+  /** A question gets its number only after the deal's existing questions are loaded. */
+  private prepareNumberedCommand<I, In>(command: Command<I, In>, input: I, opts: ExecuteOptions) {
+    let targets: string[] = [];
+    try {
+      targets = command.targets(this.state, input);
+    } catch {
+      // Target errors are reported when the queue takes the targets again.
     }
-    const input = parsed.data;
-    // A change that gives a question its number waits for the deal's questions to be loaded: numbered before then,
-    // it would take a number an existing question already holds. This comes before the in-progress check,
-    // so a second press while the deal loads is still turned away.
-    let first: string[] = [];
-    try { first = command.targets(this.state, input); } catch { /* reported below, where the targets are taken again */ }
-    const numbered = first.filter((t) => t.startsWith('numbers:')).map((t) => t.slice('numbers:'.length)).filter((d) => !!this.state.deals[d]);
-    if (numbered.length) {
-      await Promise.all(numbered.map((d) => this.loadDeal(d, { gaps: false })));
-      if (numbered.some((d) => this.state.dealLoad[d] !== 'loaded')) {
+    const numbered = targets.filter((target) => target.startsWith('numbers:'))
+      .map((target) => target.slice('numbers:'.length)).filter((dealId) => !!this.state.deals[dealId]);
+    if (!numbered.length) return;
+    return Promise.all(numbered.map((dealId) => this.loadDeal(dealId, { gaps: false }))).then(() => {
+      if (numbered.some((dealId) => this.state.dealLoad[dealId] !== 'loaded')) {
         const message = 'The deal’s questions could not be loaded, so no number can be given yet. Try again in a moment.';
         return this.refuse({ kind: 'rejected', message }, opts);
       }
-    }
-    if (opts.idempotencyKey && this.pendingKeys.has(opts.idempotencyKey)) return fail({ kind: 'rejected', message: 'Already in progress' });
+    });
+  }
 
+  private async queueCommand<I, In>(
+    command: Command<I, In>, input: I, opts: ExecuteOptions, queued?: (opId: string) => void,
+  ) {
     let targets: string[];
-    try { targets = command.targets(this.state, input); } catch (e) { return this.crashed(e, command.name, null, [], opts); }
-    const opId = opts.opId ?? this.services.ids.next('op');
-    if (opts.idempotencyKey) this.pendingKeys.set(opts.idempotencyKey, opId);
+    try {
+      targets = [...new Set([...command.targets(this.state, input), ...(opts.retained?.targets ?? [])])];
+    } catch (error) {
+      return this.crashed(error, command.name, null, [], opts);
+    }
+    const opId = opts.opId ?? opts.freshRetryId ?? this.services.ids.next('op');
+    queued?.(opId);
 
     // Sequence on every target: wait for whatever is in flight on those records.
     const prior = Promise.all(targets.map((t) => this.queues.get(t) ?? Promise.resolve()));
-    // A command that throws is a fault in the app or the backend adapter, not a refusal: it is caught here so the person is told and the caller still gets a Result.
-    // a field's save: how many of this window's saves of the field had landed when it was sent (see execute). If the record
-    // holds this window's last save of the field, that is what the text was typed over, even where the field could not tell
-    // (a save the Store trimmed does not come back as the text sent)
-    const fk = opts.over !== undefined ? fieldKey(command.name, input) : null;
-    const watch = fk ? { command: command.name, input, last: fieldValue(this.state, command.name, input), rev: this.revOf(fieldRecord(input)), clash: !!this.state.conflicts[fieldRecord(input)], moved: !!this.state.conflicts[fieldRecord(input)] } : undefined;   // sent during a clash: whatever settles it may put back the value shown
-    if (watch) this.fieldWaits.add(watch);
-    const sent = fk ? { ...opts, landed: this.fieldLanded.get(fk) ?? 0, over: this.fieldWrote.get(fk)?.value ?? opts.over, watch } : opts;
+    const sent = this.watchField(command.name, input, opts);
     const run = prior.then(() => this.live(() => this.executeRetained(command, input, opId, targets, sent)))
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     for (const t of targets) this.queues.set(t, run.catch(() => undefined));
     try {
       const r = await run;
-      if (r.ok && this.heldShown.size) for (const v of [...this.heldShown.keys()]) this.sayHeldCount(v);   // a held draft discarded, say: the held notice's count follows
+      if (r.ok) {
+        for (const version of [...this.heldShown.keys()]) this.sayHeldCount(version);
+      }
       return r;
-    } finally { if (opts.idempotencyKey) this.pendingKeys.delete(opts.idempotencyKey); if (watch) this.fieldWaits.delete(watch); }   // also when the command threw before its turn
+    } finally {
+      if (sent.watch) this.fieldWaits.delete(sent.watch);
+    }
+  }
+
+  /** #1739: Use the committed discard's Undo snapshot to release only the request it removed. */
+  private releaseDiscardedDraft(operation: Operation) {
+    if (operation.command !== 'DiscardDraft') return;
+    const undo = operation.inverse?.input as { snapshot?: Question } | undefined;
+    const snapshot = undo?.snapshot;
+    if (snapshot?.draft?.opId) {
+      this.actionKeys.discardDraft({ dealId: snapshot.dealId, questionId: snapshot.id }, snapshot.draft.opId);
+    }
+  }
+
+  /** Remember the field's base and how many of this window's saves had landed when it was sent. */
+  private watchField(command: string, input: unknown, opts: ExecuteOptions): ExecuteOptions {
+    const key = opts.over !== undefined ? fieldKey(command, input) : null;
+    if (!key) return opts;
+    const recordId = fieldRecord(input);
+    const clash = !!this.state.conflicts[recordId];
+    // A save sent during a clash can see its old value come back when the clash settles.
+    const watch = {
+      command, input, last: fieldValue(this.state, command, input),
+      rev: this.revOf(recordId), clash, moved: clash,
+    };
+    this.fieldWaits.add(watch);
+    return {
+      ...opts, landed: this.fieldLanded.get(key) ?? 0, over: this.fieldWrote.get(key)?.value ?? opts.over, watch,
+    };
   }
 
   private async execute<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
     previousRev: number | null = null,
   ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
-    // A field's save is planned from the record as it is now, when its turn in the queue comes. A change from another PC
-    // that synced in since the person typed would be its base and be written over without a word. So the field
-    // says what it typed over; anything else there, other than what this window's own last save of the field put there
-    // (an earlier save of the same typing, queued ahead of this one), is another person's change: nothing is written,
-    // and the field offers Keep mine / Take theirs.
+    const refused = opts.admit?.();
+    if (refused) return refused;
     const key = opts.over !== undefined ? fieldKey(command.name, input) : null;
-    if (key) {
-      const now = fieldValue(this.state, command.name, input);
-      // once a save of the field this window made after this one was sent has landed, what it was typed over is no base
-      // any more: that value there again is a change from elsewhere (another PC taking our save back)
-      // and a field that moved while the save waited, with no save of this window's landing, was changed elsewhere, even if
-      // it is back to what the text was typed over (one PC's change, then another's putting it back)
-      const own = this.fieldWrote.get(key)?.value; const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
-      const moved = !!opts.watch?.moved; if (opts.watch) this.fieldWaits.delete(opts.watch);
-      if (now !== undefined && now !== own && (since || moved || now !== opts.over)) {
-        return fail(changedElsewhere('conflict'));
-      }
-    }
+    if (key && this.fieldMovedBeforeWrite(key, command.name, input, opts)) return fail(changedElsewhere('conflict'));
     const context = this.planContext(opId);
     const { at, actor } = context;
     const planned = command.plan(this.state, input, context);
@@ -484,42 +586,76 @@ export class Store {
     const pending = await this.journalPending(command, input, opId, targets, plan, opts, at, previousRev);
     if (!pending.ok) return pending;
     const { operation: op, baseRevs, pendingRev } = pending.value;
-    const tx = this.toTransaction(plan, op, at, actor, pendingRev);
-    const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
-    if (!receipt.ok) return this.crashed(receipt.error.message, command.name, opId, targets, opts);
-    const res = receipt.value;
-    if (!res.ok) {
-      await this.recordFailedWrite(op, res.error, pendingRev, opts);
-      this.onFailure(res.error, command, input, opId, opts, baseRevs);
-      return res;
+    const tx = targetTransaction(plan, op, at, actor, pendingRev, (kind, id) => this.seenOf(kind, id));
+    const finishAudit = this.auditHistory.holdReceipt(opId, tx.audit);
+    let settled: Operation;
+    try {
+      const receipt = await settleResult(async () => ok(await this.services.repo.transaction(tx)));
+      if (!receipt.ok) return await this.crashed(receipt.error.message, command.name, opId, targets, opts);
+      const res = receipt.value;
+      if (!res.ok) {
+        await this.recordFailedWrite(op, res.error, pendingRev, opts);
+        this.onFailure(res.error, command, input, opId, opts, baseRevs);
+        return res;
+      }
+      settled = this.applyReceipt(plan, res.value, op, tx.audit ?? []);
+      if (key) this.noteFieldReceipt(key, command.name, input);
+    } finally {
+      finishAudit?.();
     }
-    const revs = res.value;
-    const settled: Operation = { ...op, ...(plan.settledInput !== undefined ? { input: plan.settledInput } : {}), state: 'succeeded', settledAt: this.services.clock.now(), inverse: plan.inverse, resultRevs: Object.fromEntries(plan.upserts.map((u) => [u.record.id, revs[u.record.id]])), resultAt: Object.fromEntries(plan.upserts.flatMap((u) => { const at = (u.record as { updatedAt?: unknown }).updatedAt; return typeof at === 'string' ? [[u.record.id, at]] : []; })), results: plan.undoesSafely ? {} : resultsOf(plan, revs) };
-    this.apply(plan, revs, settled);
-    if (key) { const v = fieldValue(this.state, command.name, input); if (v !== undefined) this.fieldWrote.set(key, { command: command.name, input, value: v, rev: this.revOf(fieldRecord(input)) }); this.fieldLanded.set(key, (this.fieldLanded.get(key) ?? 0) + 1); }
-    // a version brought back beside the record's own: read the record again, so the two show as two versions to choose between
-    for (const u of plan.upserts) if (u.beside) await this.reloadRecord(u.kind, u.record.id);
+    await this.finishTarget(plan, settled, command.name, input, opts);
+    return ok({ opId });
+  }
+
+  /** Compare what a field was typed over when its save reaches the head of the queue. */
+  private fieldMovedBeforeWrite(key: string, command: string, input: unknown, opts: ExecuteOptions): boolean {
+    const now = fieldValue(this.state, command, input);
+    const own = this.fieldWrote.get(key)?.value;
+    const since = (this.fieldLanded.get(key) ?? 0) > (opts.landed ?? 0);
+    const moved = !!opts.watch?.moved;
+    if (opts.watch) this.fieldWaits.delete(opts.watch);
+    // A field changed while queued still needs a choice when a peer changed it back to the typed-over value.
+    return now !== undefined && now !== own && (since || moved || now !== opts.over);
+  }
+
+  private async finishTarget(plan: Plan, settled: Operation, command: string, input: unknown, opts: ExecuteOptions) {
+    const opId = settled.id;
+    // An upsert brought back beside the record's own version is reloaded to show both.
+    for (const write of plan.upserts) {
+      if (write.beside) await this.reloadRecord(write.kind, write.record.id);
+    }
     await this.writeCompletedOperation(opId, settled);
-    if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
-    // the same action sent again from where its caller kept it: a key is shared by a caller's actions (one per deal), so the input must match too
-    if (opts.idempotencyKey) for (const [id, key] of [...this.unwritten]) { const o = this.state.ops[id]; if (key === opts.idempotencyKey && o?.command === command.name && JSON.stringify(o.input) === JSON.stringify(input)) await this.dropOp(id); }
-    this.appendAudit(tx.audit ?? []);
+    if (FIELD_SAVES.has(command)) await this.settleField(command, input);
+    await this.dropDuplicateReply(command, input, opts.idempotencyKey);
     this.scheduleRefreshesAfterCommit(plan);
-    if (this.state.ui.toasts.some((t) => t.sticky && !t.stays)) this.ui((ui) => ({ toasts: ui.toasts.filter((t) => !t.sticky || t.stays) }));
-    if (plan.message) { this.lastMessage.set(opId, plan.message); if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!); }
-    // An Undo offered earlier for a record this change has just removed, or for anything on a deal it has removed, can no
-    // longer apply: it is withdrawn, and its notice stays.
-    const removed = new Set((plan.removes ?? []).map((r) => r.id));
-    if (removed.size) this.ui((ui) => ({ toasts: ui.toasts.map((t) => { const o = t.action?.opId ? this.state.ops[t.action.opId] : undefined; return o && ([...o.targets, ...Object.keys(o.resultRevs ?? {})].some((id) => removed.has(id)) || removed.has((o.input as { dealId?: string } | undefined)?.dealId ?? '')) ? { ...t, action: undefined } : t; }) }));   // a deal deleted takes the Undos of everything done on it
-    if (plan.message && (!opts.quiet || plan.alwaysSay)) {
-      const action = plan.inverse ? { label: 'Undo', opId } : undefined;
-      // a command's message is completed work
-      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
-    }
+    this.notifyTarget(plan, opId, opts);
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.dealId && plan.indexFolders?.length) indexCommittedFolders(this, plan.dealId, plan.indexFolders);
     this.track(this.pruneJournal());
-    return ok({ opId });
+  }
+
+  private async dropDuplicateReply(command: string, input: unknown, idempotencyKey: string | undefined) {
+    // A caller's key can be shared by its actions on a deal, so verify the command and input as well.
+    if (idempotencyKey) {
+      for (const [id, key] of [...this.unwritten]) {
+        const previous = this.state.ops[id];
+        if (key === idempotencyKey && previous?.command === command
+          && JSON.stringify(previous.input) === JSON.stringify(input)) await this.dropOp(id);
+      }
+    }
+  }
+
+  private notifyTarget(plan: Plan, opId: string, opts: ExecuteOptions) {
+    if (this.state.ui.toasts.some((toast) => toast.sticky && !toast.stays)) {
+      this.ui((ui) => ({ toasts: ui.toasts.filter((toast) => !toast.sticky || toast.stays) }));
+    }
+    if (plan.message) this.rememberMessage(opId, plan.message);
+    const toasts = withdrawRemovedUndo(this.state, plan.removes);
+    if (toasts) this.ui({ toasts });
+    if (plan.message && (!opts.quiet || plan.alwaysSay)) {
+      const action = plan.inverse ? { label: 'Undo', opId } : undefined;
+      this.toast(plan.message, 'done', action, false, undefined, plan.messageCut, plan.dealIds);
+    }
   }
 
   /** Schedule follow-up checks once the command has committed. */
@@ -641,8 +777,7 @@ export class Store {
     if (command !== 'ImportQuestions' || !inverse || !results || undoneBy || this.lastMessage.has(id)) return;
     if (changedSince(this.state, results)?.length !== 0) return;
     const message = 'Import saved';
-    this.lastMessage.set(id, message);
-    if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!);
+    this.rememberMessage(id, message);
     this.toast(message, 'done', { label: 'Undo', opId: id });
   }
 
@@ -653,7 +788,9 @@ export class Store {
   }
 
   /** Retire an import correlation after completion, or discard its unfinished action when the file is cleared. */
-  async releaseImportResult(key: string, { abandon = false } = {}): Promise<Result<boolean>> {
+  async releaseImportResult(
+    key: string, { abandon = false, admit }: { abandon?: boolean; admit?: QaStepAdmission } = {},
+  ): Promise<Result<boolean>> {
     const journal = await releaseImportJournal(this.services.repo, key, abandon, {
       revise: (operation) => retireImportOperation(operation, abandon, {
         failedHere: this.unsettledHere.has(operation.id) || this.unwritten.has(operation.id),
@@ -662,7 +799,7 @@ export class Store {
         now: () => this.services.clock.now(),
       }),
       parse: (row) => this.parse('op', row) as Operation | null,
-    });
+    }, admit);
     if (!journal.ok) return journal;
     if (journal.value === null) return ok(false);
     const released = journal.value;
@@ -728,7 +865,7 @@ export class Store {
     const hit = touched.map((id) => conflictFor(s, id)).find(Boolean);
     if (!hit) return null;
     const message = `${conflictLabel(s, hit)} has ${versionsWord(hit.versions.length).toLowerCase()}. Choose one first`;
-    return versionsOpen(message);
+    return versionsOpen(message, storedConflict(hit));
   }
 
   private startEffect(effect: NonNullable<Plan['effect']>, opId: string) {
@@ -750,29 +887,55 @@ export class Store {
 
   /** Run a request's effect and write what it brings back; true when that is a kept reply still waiting to be written. */
   private async runEffect(effect: NonNullable<Plan['effect']>, opId: string): Promise<boolean> {
-    let follow: { command: string; input: unknown } | null = null;
-    try { follow = await effect(this.services, { opId }); } catch (e: any) { console.warn('effect threw', e); return false; }
+    const follow = await this.effectResult(effect, opId);
     if (!follow) return false;
-    const cmd = this.commands.get(follow.command); if (!cmd) return false;
-    const kept = keepsWork(cmd.name, follow.input);
-    // a draft whose model call failed is planned again on a conflict too, so other PCs see it failed, but is not kept
-    const r = KEPT_REPLIES.has(cmd.name) ? await this.tryReply(cmd, follow.input, { keep: kept }).catch(() => fail({ kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' })) : await this.dispatch(cmd, follow.input as any, { quiet: true, system: true });
-    // a kept reply is tried again on its own; a failed model call keeps its Retry
-    if (!r.ok && r.error.kind === 'failed') {
-      const text = kept ? 'Draft not saved ·' : `${r.error.message}`;
-      this.toast(text, 'warn', kept ? this.retryNow : this.retryOf(follow));
-    } else if (r.ok) {
-      const op = this.state.ops[r.value.opId];
-      const msg = this.lastMessage.get(r.value.opId);
-      if (msg && op?.inverse) this.toast(msg, 'done', { label: 'Undo', opId: r.value.opId });
-    }
-    if (kept && !r.ok && NOT_YET.has(r.error.kind)) { this.waitReply(opId, cmd, follow.input, r.error.kind); return true; }
-    if (kept && !r.ok && r.error.kind === 'rejected') {
-      await this.holdReply(opId, cmd, follow.input, r.error.kind);
-      this.sayHeld(opId, follow.input, r.error);   // said once held, so the notice counts it
+    const command = this.commands.get(follow.command);
+    if (!command) return false;
+    const kept = keepsWork(command.name, follow.input);
+    const result = await this.writeEffect(command, follow.input, kept);
+    this.showEffectResult(follow, kept, result);
+    if (!kept || result.ok) return false;
+    if (NOT_YET.has(result.error.kind)) {
+      this.waitReply(opId, command, follow.input, result.error.kind);
       return true;
     }
-    return false;
+    if (result.error.kind !== 'rejected') return false;
+    await this.holdReply(opId, command, follow.input, result.error.kind);
+    this.sayHeld(opId, follow.input, result.error); // Said once held, so the notice counts it.
+    return true;
+  }
+
+  private async effectResult(effect: NonNullable<Plan['effect']>, opId: string) {
+    try {
+      return await effect(this.services, { opId });
+    } catch (error) {
+      console.warn('effect threw', error);
+      return null;
+    }
+  }
+
+  private async writeEffect(command: Command<any>, input: unknown, kept: boolean) {
+    if (!KEPT_REPLIES.has(command.name)) return this.dispatch(command, input, { quiet: true, system: true });
+    // A refused draft write can be planned again after reloading the question.
+    try {
+      return await this.tryReply(command, input, { keep: kept });
+    } catch {
+      return fail({ kind: 'failed', message: 'That didn’t finish. Reload to see what was saved.' });
+    }
+  }
+
+  private showEffectResult(
+    follow: { command: string; input: unknown }, kept: boolean, result: Result<{ opId: string }>,
+  ) {
+    if (result.ok) {
+      const { opId } = result.value;
+      const message = this.lastMessage.get(opId);
+      if (message && this.state.ops[opId]?.inverse) this.toast(message, 'done', { label: 'Undo', opId });
+      return;
+    }
+    if (result.error.kind !== 'failed') return;
+    const text = kept ? 'Draft not saved ·' : result.error.message;
+    this.toast(text, 'warn', kept ? this.keptRetryNotice() : this.reassessmentRetryNotice(follow));
   }
 
   /**
@@ -799,7 +962,7 @@ export class Store {
     if (o.keep && (r.ok || (!NOT_YET.has(r.error.kind) && r.error.kind !== 'rejected'))) for (const [id, key] of [...this.unwritten]) if (key === replyKey(input)) await this.dropOp(id);
     return r;
   }
-  /** a notice's button for replies that are already tried again on their own (a held reply is left: only choosing a version helps it) */
+  /** The draft retry worker leaves held drafts for the person's version choice. */
   private readonly retryNow = {
     label: 'Retry Now',
     run: () => {
@@ -809,6 +972,14 @@ export class Store {
       this.track(this.tryWaiting(true));
     },
   };
+
+  // #1739: The worker can be invoked by an admitted notice without exposing its callback to the window.
+  private keptRetryNotice() {
+    return this.noticeIntents.create(this.retryNow.label, async () => {
+      this.retryNow.run();
+      return ok({ kind: 'action', data: null });
+    });
+  }
   /** how long a kept reply waits between tries (tests shorten it) */
   readonly replyWait = { first: control.timings.replyRetryFirst, max: control.timings.replyRetryMax };
   /** kept replies waiting to be written, by the request they answer, oldest first */
@@ -830,9 +1001,16 @@ export class Store {
     if (shown.length) this.set({ ...this.state, questions: { ...this.state.questions, ...Object.fromEntries(shown.map((q) => [q.id, { ...q, draft: { ...q.draft!, status: 'pending' as const } }])) } });
     this.waitReply(requestOpId, w.cmd, w.input, w.last, 0);                          // its five tries start again, the first at once
   }
-  private replyRound: { timer: (() => void) | null; busy: boolean; soon: boolean } = {
-    timer: null, busy: false, soon: false,
-  };
+  private readonly replyRound = new ReplyRound(this, {
+    waiting: this.waitingReplies,
+    attempt: (reply) => this.tryReply(reply.cmd, reply.input, { keep: true, again: reply.last }),
+    hold: (id, reply, error) => this.holdWaitingReply(id, reply, error),
+    end: (id) => this.endWait(id),
+    stop: (id) => this.stopReply(id),
+    keep: (cmd, input) => this.keepReply(cmd, input),
+    delay: (gap, resolve) => { this.time.after(gap, resolve); },
+  });
+
   /**
    * A kept reply that could not be written waits here, and its request stays live, so its draft keeps showing as being written
    * rather than failed (Retry there would pay for the model again) and is not given up on (`draftsNotEnded`). Its latest try
@@ -849,27 +1027,14 @@ export class Store {
     this.waitingReplies.set(requestOpId, { cmd, input, last, tries, due, gap });
     this.liveRequests.add(requestOpId); this.pulse();
     // a budget of one try is spent by the try that just failed: no second attempt is scheduled
-    if (tries >= control.limits.replyTries) {
+    if (!this.quiescing && tries >= control.limits.replyTries) {
       this.stopReply(requestOpId);
       return;
     }
-    this.nextRound();
+    this.replyRound.schedule();
   }
-  private cancelReplyTimer() {
-    this.replyRound.timer?.();
-    this.replyRound.timer = null;
-  }
-
-  /** the round's timer is set for the reply due first (a round under way sets it when it ends) */
-  private nextRound() {
-    const round = this.replyRound; if (round.busy) return;
-    this.cancelReplyTimer();
-    let due = Infinity; for (const w of this.waitingReplies.values()) if (w.due < due) due = w.due;
-    if (due === Infinity) return;
-    round.timer = this.after(Math.max(0, due - this.now()), () => {
-      round.timer = null;
-      return this.tryWaiting();
-    }, true);
+  private tryWaiting(all = false): Promise<void> {
+    return this.replyRound.run(all);
   }
   /** A reply's tries ran out: it stops waiting, and its draft shows as failed, with Retry writing the kept text. */
   private stopReply(requestOpId: string) {
@@ -883,58 +1048,6 @@ export class Store {
     this.waitingReplies.delete(requestOpId); this.pulse();
     if (this.heldShown.size && this.stoppedReplies.get(requestOpId)?.last !== 'rejected') for (const v of [...this.heldShown.keys()]) this.sayHeldCount(v);   // written or ended: no longer counted as held
     this.liveRequests.delete(requestOpId); this.endRequest(requestOpId); this.touchCached();
-  }
-  /**
-   * One round over the waiting replies that are due, one at a time (with `all`, every waiting reply: the app connected again, or
-   * Retry now). When the folder itself refuses one (out of reach, full, or failing), the rest wait rather than each paying a
-   * refused write, so thousands of waiting replies cost one try a round; that one goes to the back, so the next round starts with
-   * another. A reply due in the round counts a try whether it was tried or held back by that refusal; once a write goes
-   * through, the folder is taking writes again, and every waiting reply is tried in the same round.
-   */
-  private async tryWaiting(all = false): Promise<void> {
-    const round = this.replyRound;
-    if (round.busy) { if (all) round.soon = true; return; }                          // a reply falling due meanwhile is caught by `nextRound`
-    round.busy = true;
-    round.soon = false;
-    this.cancelReplyTimer();
-    const now = this.now();
-    // Replies due within a moment share this round.
-    const gather = this.replyWait.first / 5;
-    const counted: string[] = [];
-    let open = all, blocked = false;
-    try {
-      for (const [req, w] of [...this.waitingReplies]) {
-        if (!this.waitingReplies.has(req)) continue;
-        const due = w.due <= now + gather;
-        if (blocked) { if (due) counted.push(req); continue; }
-        if (!open && !due) continue;
-        counted.push(req);
-        const r = await this.tryReply(w.cmd, w.input, { keep: true, again: w.last }).catch(() => fail({ kind: 'failed' as const, message: 'threw' }));
-        if (r.ok) { open = true; this.endWait(req); continue; }
-        if (r.error.kind === 'rejected') {
-          await this.holdReply(req, w.cmd, w.input, r.error.kind);
-          this.sayHeld(req, w.input, r.error);
-          continue;
-        }
-        if (!NOT_YET.has(r.error.kind)) { this.endWait(req); continue; }
-        w.last = r.error.kind;
-        if (r.error.kind === 'conflict') continue;                                  // this question only: the others are tried
-        this.waitingReplies.delete(req); this.waitingReplies.set(req, w);            // to the back
-        blocked = true;
-      }
-    } finally { round.busy = false; }
-    const at = this.now();
-    for (const req of counted) {
-      const w = this.waitingReplies.get(req); if (!w) continue;
-      if (++w.tries >= control.limits.replyTries) {
-        this.stopReply(req);
-        continue;
-      }
-      w.due = at + w.gap; w.gap = Math.min(w.gap * 2, this.replyWait.max);
-    }
-    if (!this.waitingReplies.size) return;
-    if (round.soon) return this.tryWaiting(true);                                    // connected again during that round: once more now
-    this.nextRound();
   }
   /** held replies to be said in the next notice, by request: the question's number, and whether the cause is its versions */
   private heldToSay = new Map<string, { n?: number; versions: boolean; message: string }>();
@@ -1004,22 +1117,22 @@ export class Store {
    * (written here if no try of it got one).
    */
   private async holdReply(requestOpId: string, cmd: Command<any>, input: unknown, last: Failure['kind']) {
-    const key = replyKey(input);
-    if (![...this.unwritten.values()].includes(key)) {
-      const opId = this.services.ids.next('op'); const at = this.services.clock.now();
-      const op: Operation = { id: opId, command: cmd.name, input, targets: cmd.targets(this.state, input as any), baseRevs: {}, dealId: (input as { dealId?: string }).dealId, state: 'pending', window: this.windowId, startedAt: at };
-      const j = await settleResult(() => this.services.repo.transaction({
-        writes: [{ kind: 'op', id: opId, data: op, expectedRev: null }],
-      }));
-      if (j.ok) {
-        this.set({ ...this.state, ops: { ...this.state.ops, [opId]: op } });
-        this.unwritten.set(opId, key);
-      }
-    }
+    await this.keepReply(cmd, input);
     if (!this.waitingReplies.has(requestOpId)) this.waitingReplies.set(requestOpId, { cmd, input, last, tries: 0, due: Infinity, gap: 0 });
     else this.waitingReplies.get(requestOpId)!.last = last;
     this.stopReply(requestOpId);
   }
+  private async holdWaitingReply(id: string, reply: WaitingReply, error: Failure) {
+    await this.holdReply(id, reply.cmd, reply.input, error.kind);
+    this.sayHeld(id, reply.input, error);
+  }
+
+  private keepReply(cmd: Command<any>, input: unknown) {
+    return keepReplyInJournal(this, this.windowId, this.unwritten, cmd, input, (op) => {
+      this.set({ ...this.state, ops: { ...this.state.ops, [op.id]: op } });
+    });
+  }
+
   /**
    * Kept replies whose try was still pending in the journal when the window that made it went away (the app closed while it
    * waited): written now, from the entry's own input. The entry is settled by the try that goes through, or by a later one
@@ -1082,14 +1195,22 @@ export class Store {
     }
   }
   private lastMessage = new Map<string, string>();
+  private rememberMessage(id: string, message: string) {
+    this.lastMessage.set(id, message);
+    if (this.lastMessage.size > 50) this.lastMessage.delete(this.lastMessage.keys().next().value!);
+  }
   /**
    * Retry, on the notice of a model call that failed once its own quiet retries were used up (decisions: Retries). Only for
    * a call that failed: an update refused because the finding changed or closed meanwhile says so, and is run again from the finding.
    */
-  private retryOf(follow: { command: string; input: unknown }): State['ui']['toasts'][number]['action'] {
-    const i = follow.input as { dealId?: string; findingId?: string; result?: object };
-    if (follow.command === 'ApplyReassessment' && i.dealId && i.findingId && i.result && 'error' in i.result) { const { dealId, findingId } = i; return { label: 'Retry', run: () => void reassess(this, dealId, findingId) }; }
-    return undefined;
+  private reassessmentRetryNotice(follow: { command: string; input: unknown }) {
+    const { dealId, findingId, result } = follow.input as { dealId?: string; findingId?: string; result?: object };
+    if (follow.command !== 'ApplyReassessment' || !dealId || !findingId || !result || !('error' in result)) return;
+    // #1739: A Retry notice starts the reassessment through the window's admitted intent.
+    return this.noticeIntents.create('Retry', async () => {
+      await reassess(this, dealId, findingId);
+      return ok({ kind: 'action', data: null });
+    });
   }
 
   /** request operation ids whose effect has ended in this session, its follow-up written or not */
@@ -1120,98 +1241,29 @@ export class Store {
     return kind === 'op' || (CLASH_KINDS as readonly string[]).includes(kind) ? {} : { seen: this.versionsRead.get(`${kind}/${id}`) ?? [] };
   }
 
-  private toTransaction(plan: Plan, op: Operation, at: string, actor: string, pendingRev: number): Transaction {
-    const settled: Operation = { ...op, ...(plan.settledInput !== undefined ? { input: plan.settledInput } : {}), state: 'succeeded', settledAt: at, inverse: plan.inverse };
-    // Keep result identities in the first receipt, so losing its reply cannot lose Import Undo.
-    if (op.command === 'ImportQuestions' && op.idempotencyKey?.startsWith('qa-import:')) {
-      settled.results = resultsOf(plan, {});
-    }
-    return {
-      writes: [
-        ...plan.upserts.map((u) => ({ kind: u.kind, id: u.record.id, data: u.record, expectedRev: u.expectedRev, ...(u.resolves ? { resolves: u.resolves } : {}), ...(u.beside ? { beside: true } : {}), ...this.seenOf(u.kind, u.record.id) })),
-        { kind: 'op' as RecordKind, id: op.id, data: settled, expectedRev: pendingRev },
-      ],
-      deletes: (plan.removes ?? []).map((r) => ({ kind: r.kind, id: r.id, expectedRev: r.rev, ...(r.resolves ? { resolves: r.resolves } : {}), ...(r.undoesImport ? { undoesImport: true as const } : {}), ...this.seenOf(r.kind, r.id) })),
-      ...(plan.expects ? { expects: plan.expects } : {}),
-      ...(plan.expectsMembers ? { expectsMembers: plan.expectsMembers } : {}),
-      index: plan.index,
-      purgeDeal: plan.purgeDeal,
-      ...(plan.seen ? { seen: plan.seen } : {}),
-      ...(plan.reopen ? { reopen: plan.reopen } : {}),
-      audit: plan.audit.map((a) => AuditEntry.parse({ ...a, at, actor, opId: op.id })),
-    };
-  }
-
-  private apply(plan: Plan, revs: Record<string, number>, op: Operation) {
-    const s = {
-      ...this.state,
-      deals: { ...this.state.deals },
-      questions: { ...this.state.questions },
-      findings: { ...this.state.findings },
-      tombstones: { ...this.state.tombstones },
-      items: { ...this.state.items },
-      familyLinks: { ...this.state.familyLinks },
-      familyLinkConflicts: { ...this.state.familyLinkConflicts },
-      firmList: { ...this.state.firmList },
-      members: { ...this.state.members },
-      conflicts: { ...this.state.conflicts },
-      ops: { ...this.state.ops, [op.id]: op },
-    };
-    if (plan.purgeDeal) {
-      for (const bucket of [s.questions, s.findings, s.tombstones, s.items, s.familyLinks]) {
-        for (const [id, record] of Object.entries(bucket)) {
-          if (record.dealId === plan.purgeDeal && id !== plan.purgeDeal) delete bucket[id];
-        }
-      }
-      for (const bucket of [s.conflicts, s.familyLinkConflicts]) {
-        for (const [id, conflict] of Object.entries(bucket)) {
-          if (conflict.dealId === plan.purgeDeal) delete bucket[id];
-        }
-      }
-    }
-    const writes = plan.upserts.map(({ record, resolves }) => ({ id: record.id, resolves }));
-    for (const write of [...writes, ...(plan.removes ?? [])]) {
-      if (write.resolves) clearConflict(s, write.id);
-    }
-    for (const record of plan.reopen ?? []) {
-      const conflict = this.conflictOf(record.kind, record.id, revs[record.id] ?? 0, record.versions);
-      if (conflict) putConflict(s, conflict);
-    }
-    for (const u of plan.upserts) {
-      const rec: any = { ...u.record };
-      if ('rev' in rec) rec.rev = revs[u.record.id];
-      if (u.kind === 'op') {
-        s.ops[rec.id] = rec as Operation;
-        continue;
-      }
-      const bucket = bucketOf(s, u.kind);
-      if (bucket) bucket[rec.id] = u.kind === 'question' ? this.shownQuestion(rec as Question) : rec;
-    }
-    for (const record of plan.removes ?? []) {
-      const bucket = bucketOf(s, record.kind);
-      if (bucket) delete bucket[record.id];
-      if (record.kind === 'question' && s.ui.selectedQuestion === record.id) {
-        s.ui = { ...s.ui, selectedQuestion: null };
-      }
-    }
-    // a deal whose items changed (a list swap, an item turned off or on, and their Undo) lists and counts them afresh, with no check
-    const itemDeals = new Set([...plan.upserts.filter((u) => u.kind === 'item').map((u) => (u.record as Item).dealId), ...(plan.removes ?? []).filter((r) => r.kind === 'item').map((r) => this.state.items[r.id]?.dealId)]);
-    const linkDeals = this.dealsWithChangedFamilyLinks(plan);
-    this.set(s);
+  private applyReceipt(plan: Plan, revs: Record<string, number>, op: Operation, audit: AuditEntry[]): Operation {
+    const settled = settledTarget(plan, revs, op, this.services.clock.now());
+    this.releaseDiscardedDraft(settled);
+    const next = applyTarget(this.state, plan, revs, settled, audit, {
+      conflictOf: (kind, id, rev, versions) => this.conflictOf(kind, id, rev, versions),
+      shownQuestion: (question) => this.shownQuestion(question),
+    });
+    const itemDeals = itemDealsTouched(this.state, plan);
+    const linkDeals = familyLinkDealsTouched(this.state, plan);
+    this.set(next);
     for (const dealId of linkDeals) this.forgetDrafts(dealId);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
       this.refreshOpenChecklist(dealId);
     }
+    return settled;
   }
 
-  /** #1804: A deal whose family links changed (a write or Undo) reads its opened drafts afresh. */
-  private dealsWithChangedFamilyLinks(plan: Plan): Set<string> {
-    const written = plan.upserts.filter((u) => u.kind === 'familyLink').map((u) => (u.record as FamilyLink).dealId);
-    const removed = (plan.removes ?? []).filter((r) => r.kind === 'familyLink')
-      .map((r) => this.state.familyLinks[r.id]?.dealId);
-    return new Set([...written, ...removed].filter((dealId): dealId is string => !!dealId));
+  private noteFieldReceipt(key: string, command: string, input: unknown) {
+    const value = fieldValue(this.state, command, input);
+    if (value !== undefined) this.fieldWrote.set(key, { command, input, value, rev: this.revOf(fieldRecord(input)) });
+    this.fieldLanded.set(key, (this.fieldLanded.get(key) ?? 0) + 1);
   }
 
   /**
@@ -1228,9 +1280,18 @@ export class Store {
     const ids = [...new Set([...targets, ...op.targets])];
     const error = { kind: 'failed' as const, message: 'That didn’t finish. Reload to see what was saved.' };
     if (!opts.quiet && !opts.quietRefusal?.(error)) {
-      this.toast('That didn’t finish ·', 'warn', { label: 'Reload', run: () => void this.reloadTargets(ids) });
+      this.toast('That didn’t finish ·', 'warn', this.noticeIntents.create('Reload', async () => {
+        await this.reloadCrashedTargets(ids);
+        return ok({ kind: 'action', data: null });
+      }));
     }
     return fail(error);
+  }
+
+  // #1739: A lost receipt can leave history loaded before the committed edit reached the Store.
+  private async reloadCrashedTargets(ids: string[]) {
+    await this.reloadTargets(ids);
+    await Promise.all(ids.filter((id) => this.state.audit[id]).map((id) => this.auditHistory.load(id, true)));
   }
 
   /** A thrown write may have committed before the adapter could return its receipt. */
@@ -1252,8 +1313,6 @@ export class Store {
     return operation.state === 'pending' ? this.settleFailedWrite(failed, revision) : operation;
   }
 
-  /** whether any of these records now has another rev than the one given: a change from elsewhere (another PC, another window) has landed since */
-  private movedSince(baseRevs: Record<string, number>) { return Object.entries(baseRevs).some(([id, rev]) => { const now = this.revOf(id); return now !== undefined && now !== rev; }); }
   /**
    * A field's save has gone through, found nothing to change, or failed in its turn: it holds the person's latest text.
    * Every earlier save of the same field (or of the same input) that could not be written, in this run (failed) or an
@@ -1328,278 +1387,194 @@ export class Store {
     const ops = { ...this.state.ops }; delete ops[opId]; this.set({ ...this.state, ops });
   }
   /** Settle a waiting or interrupted operation as discarded: it is not offered again. */
-  private async dropOp(opId: string, revision: number | 'any' = 'any') {
-    const operation = this.state.ops[opId];
-    if (operation) {
-      const next = { ...operation, state: 'discarded' as const, settledAt: this.services.clock.now() };
-      const saved = await settleResult(() => this.services.repo.transaction({
-        writes: [{ kind: 'op', id: opId, data: next, expectedRev: revision }],
-      }));
-      if (!saved.ok) return saved;
-      this.set({ ...this.state, ops: { ...this.state.ops, [opId]: next } });
-    }
-    this.unwritten.delete(opId);
-    this.pulse();
-  }
-
-  private onFailure(
-    err: Failure, command: Command<any>, input: unknown, opId: string,
-    opts: DispatchOptions, baseRevs: Record<string, number>,
+  private async dropOp(
+    opId: string, revision: number | 'any' = 'any', operation = this.state.ops[opId],
   ) {
-    // a kept reply's later try failing as the last one did: said once, by the first (a try made as the model service answers the
-    // probe does not bring the offline bar back while only the folder is out). A new cause, such as a full disk, is said.
-    if (opts.again === err.kind) return;
-    // The offline bar says the backend is out of reach, but its Retry only reconnects: the action is also said not to have
-    // happened, with a Retry of its own, as any other failed action is. A quiet caller says it in its own way.
-    if (err.kind === 'unreachable') this.netDown();
-    if (opts.quietRefusal?.(err)) return;
-    // only a field's own save leaves a field marked "Not saved"; anything else is said plainly, short enough to show whole
-    // a waiting draft saves itself once there is room: the notice says only the cause, with Retry now (decisions: one name per thing)
-    if (err.kind === 'storageFull' && opts.keep) {
-      this.toast('Draft not saved: storage is full ·', 'warn', this.retryNow, true);
-      return;
+    if (operation) {
+      const saved = await writeDiscard(this.services, operation, revision);
+      if (!saved.ok) return saved;
+      this.reconcileOperation(opId, saved.value);
+    } else {
+      this.reconcileOperation(opId);
     }
-    if (err.kind === 'storageFull') {
-      const text = FIELD_SAVES.has(command.name)
-        ? 'Not saved: storage is full. Free some space, then retry the fields marked Not saved.'
-        : `${commandLabel(command.name, input)}: not saved, storage is full. Free some space, then try again.`;
-      this.toast(text, 'warn', undefined, true);
-      return;
-    }
-    if (opts.quiet) return;
-    if (opts.noRetry) {
-      const text = err.kind === 'conflict' ? 'Changed elsewhere — not saved' : `Couldn’t save: ${err.message}`;
-      this.toast(text, 'warn');
-      return;
-    }
-    const label = err.kind === 'conflict' ? 'Reload' : 'Retry';
-    // A durable action retries its own entry; one refused by the journal has no entry yet.
-    const run = err.kind === 'conflict'
-      ? () => void this.reloadTargets(command.targets(this.state, input))
-      : () => {
-        // signed out, nothing can run: the change is kept and its notice comes back, to be retried after sign-in
-        if (keepUntilSignedIn(this, text, 'warn', { label, run })) return;   // it stays until used or dismissed
-        if (this.state.ops[opId]) {
-          void this.retryOp(opId);
-          return;
-        }
-        if (this.rerun.has(opId)) return;
-        // Run again, the action is planned afresh from the records as they are now, so a change from another PC that landed
-        // since would be written over without a word. It is refused instead, as the interrupted-actions bar refuses it.
-        // Nothing is settled: the journal keeps the action, and the next start offers it with Discard. If the journal
-        // refused it (no entry), there is nothing to keep it in, and the person is told to make the change again.
-        if (this.movedSince(baseRevs)) {
-          this.toast(`${CHANGED_SINCE}; make the change again`, 'warn');
-          return;
-        }
-        this.rerun.add(opId);
-        void this.dispatch(command, input, { idempotencyKey: opts.idempotencyKey })
-          .finally(() => this.rerun.delete(opId));
-      };
-    const text = err.kind === 'conflict' ? 'Changed elsewhere — not saved ·' : `Couldn’t save ·`;
-    this.toast(text, 'warn', { label, run });
   }
 
-  private appendAudit(entries: AuditEntry[]) {
-    if (!entries.length) return;
-    const audit = { ...this.state.audit }; let changed = false;
-    for (const e of entries) if (audit[e.recordId]) { audit[e.recordId] = [...audit[e.recordId], e]; changed = true; }
-    if (changed) this.set({ ...this.state, audit });
-  }
-  /** History for one record, loaded on demand and kept current by appendAudit. */
-  async loadAudit(recordId: string) {
-    if (this.state.audit[recordId]) return;
-    const history = await settleResult(() => this.services.repo.audit(recordId));
-    if (history.ok) this.set({ ...this.state, audit: { ...this.state.audit, [recordId]: history.value } });
-  }
+  private readonly noticeIntents = new NoticeIntents(this);
+  runNotice: NoticeIntents['run'] = (...args) => this.noticeIntents.run(...args);
+  private readonly onFailure = operationFailureNotices(this, {
+    intents: this.noticeIntents, locks: this.rerun,
+    checkBases: (...args) => this.operationRetry.checkBases(...args),
+    reload: (ids) => this.reloadTargets(ids), offline: () => this.netDown(),
+    field: (name) => FIELD_SAVES.has(name), retryDraft: () => this.keptRetryNotice(),
+    recoverPending: (operation, attempted) => this.recoverPending(operation, attempted),
+  });
+
+  /** History for one record, loaded on demand. */
+  loadAudit(recordId: string) { return this.auditHistory.load(recordId); }
 
   /** Undo the operation named, as its own operation. */
   undo(opId: string) { return this.dispatch(Undo, { opId }); }
   commandNamed(name: string) { return this.commands.get(name); }
 
-  /** Hydrate from Home without dropping the durable action before Retry. */
-  async retryOp(opId: string, opts: Pick<DispatchOptions, 'quietRefusal'> = {}) {
-    const operation = this.state.ops[opId];
-    if (!operation || this.rerun.has(opId) || !['interrupted', 'failed'].includes(operation.state)) return;
-    const command = this.commands.get(operation.command);
-    if (!command) return;
-    const readOnly = this.readOnly();
-    if (readOnly) return this.refuse(signedOut(readOnly), opts);
-    this.rerun.add(opId);
-    try {
-      if (operation.dealId) {
-        await this.loadDeal(operation.dealId, { gaps: false });
-        if (this.state.dealLoad[operation.dealId] !== 'loaded') {
-          return this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
-        }
-      }
-      const result = await this.dispatchAction(command, operation.input as any, {
-        ...opts, opId, idempotencyKey: operation.idempotencyKey,
-      });
-      // A retry that leaves the journal pending must still have its Retry and Discard notices (#565).
-      const current = this.state.ops[opId];
-      if (operation.state === 'interrupted' && current?.state === 'failed' && this.unwritten.has(opId)) {
-        const interrupted = { ...current, state: 'interrupted' as const };
-        this.set({ ...this.state, ops: { ...this.state.ops, [opId]: interrupted } });
-      }
-      return result;
-    } finally {
-      this.rerun.delete(opId);
+  private readonly operationRetry = new OperationRetry(this, {
+    locks: this.rerun,
+    journal: (id) => this.readJournalOperation(id),
+    reconcile: (id, operation) => this.reconcileOperation(id, operation),
+    settledRevision: (operation) => this.reconcileRetainedRevision(operation),
+    discarded: (operation) => this.reconcileDiscarded(operation),
+    reload: (ids) => this.reloadTargets(ids),
+    revisionOf: (id) => this.revOf(id),
+    reconcileReceipt: (operation) => this.reconcileRetryReceipt(operation),
+    pendingElsewhere: (operation) => this.pendingInLiveWindow(operation),
+    unwritten: (id) => this.unwritten.has(id),
+    refuse: (failure, opts, message) => this.refuse(failure, opts, message),
+    replay: (command, operation, opts) => this.replayRetry(command, operation, opts),
+  });
+
+  retryOp: OperationRetry['run'] = (opId, opts, admit) => this.operationRetry.run(opId, opts, admit);
+
+  private async replayRetry(command: Command<any, any>, operation: Operation, opts: ExecuteOptions) {
+    const { id: opId, dealId, input, idempotencyKey } = operation;
+    const result = await this.dispatchAction(command, input, {
+      ...opts, opId, retained: operation, idempotencyKey,
+    }, dealId ? () => this.loadRetryDeal(dealId, opts) : undefined);
+    this.preserveUnwrittenInterruption(operation);
+    return result;
+  }
+
+  // #1739: An uncertain write can have committed even though the window still offers Retry.
+  private reconcileRetryReceipt(operation: Operation) {
+    if (!isInterrupted(this.state.ops[operation.id])) return;
+    const reconciled = this.reconcileRetainedRevision(operation);
+    if (reconciled) return reconciled.ok ? ok({ opId: operation.id }) : reconciled;
+  }
+
+  private async loadRetryDeal(dealId: string, opts: DispatchOptions): Promise<Result<void>> {
+    await this.loadDeal(dealId, { gaps: false, recordsOnly: true });
+    return this.state.dealLoad[dealId] === 'loaded' ? ok(undefined)
+      : this.refuse({ kind: 'unreachable', message: DEAL_LOAD_FAILED }, opts);
+  }
+
+  // #1739: A failed Retry marker still leaves the interruption available for Retry and Discard.
+  private preserveUnwrittenInterruption(operation: Operation) {
+    const current = this.state.ops[operation.id];
+    if (operation.state === 'interrupted' && current?.state === 'failed' && this.unwritten.has(operation.id)) {
+      const interrupted = { ...current, state: 'interrupted' as const };
+      this.set({ ...this.state, ops: { ...this.state.ops, [operation.id]: interrupted } });
     }
   }
 
-  /** A retained no-op import still needs a durable success before its log step can fail. */
   private async finishUnchanged<I, In>(
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
     at: string, previousRev: number | null,
   ): Promise<Result<{ opId: string; unchanged: true }>> {
-    if (plan.expects?.length) {
-      const checked = await settleResult(() => this.services.repo.transaction({ writes: [], expects: plan.expects }));
+    if (plan.expects?.length || plan.expectsMembers) {
+      const checked = await settleResult(() => this.services.repo.transaction({
+        writes: [], expects: plan.expects, expectsMembers: plan.expectsMembers,
+      }));
       if (!checked.ok) return this.refuse(checked.error, opts);
     }
-    if (command.name === 'ImportQuestions' && opts.idempotencyKey?.startsWith('qa-import:')) {
-      const operation: Operation = {
-        id: opId, command: command.name, input, targets: [], results: {},
-        dealId: (input as { dealId?: string }).dealId, state: 'succeeded',
-        startedAt: at, settledAt: at, window: this.windowId, idempotencyKey: opts.idempotencyKey,
-      };
-      const saved = await settleResult(() => this.services.repo.transaction({
-        writes: [{ kind: 'op', id: opId, data: operation, expectedRev: previousRev }],
-      }));
-      if (!saved.ok) {
+    const refused = opts.admit?.();
+    if (refused) return refused;
+    const saved = await settleUnchangedOperation(this.services.repo, {
+      command: command.name, input, opId, at, previousRev, retained: opts.retained,
+      windowId: this.windowId, idempotencyKey: opts.idempotencyKey,
+    }, this.services.clock);
+    if (!saved.ok) {
+      if (keepsUnchangedReceipt(command.name, opts.idempotencyKey)) {
         this.onFailure(saved.error, command, input, opId, opts, {});
-        return saved;
       }
-      this.unwritten.delete(opId);
-      this.set({ ...this.state, ops: { ...this.state.ops, [opId]: operation } });
+      return saved;
     }
+    if (saved.value) this.reconcileOperation(opId, saved.value);
     if (FIELD_SAVES.has(command.name)) await this.settleField(command.name, input);
     if (plan.effect) this.startEffect(plan.effect, opId);
     if (plan.message && !opts.quiet) this.toast(plan.message, 'done');
     return ok({ opId, unchanged: true });
   }
 
-  /** Save one operation before its records; Retry updates that same entry with its actual revision. */
-  private async journalPending<I, In>(
-    command: Command<I, In>, input: I, opId: string, targets: string[], plan: Plan,
-    opts: ExecuteOptions, startedAt: string, previousRev: number | null,
-  ): Promise<Result<{ operation: Operation; baseRevs: Record<string, number>; pendingRev: number }>> {
-    const opTargets = [...new Set([
-      ...targets, ...plan.upserts.map((upsert) => upsert.record.id), ...(plan.removes ?? []).map((remove) => remove.id),
-    ])];
-    const baseRevs: Record<string, number> = {};
-    for (const id of opTargets) {
-      const revision = this.revOf(id);
-      if (revision !== undefined) baseRevs[id] = revision;
-    }
-    const operation: Operation = {
-      id: opId, command: command.name, input, targets: opTargets, baseRevs, dealId: plan.dealId,
-      state: 'pending', window: this.windowId, startedAt, idempotencyKey: opts.idempotencyKey,
-    };
-    const result = await settleResult(() => this.services.repo.transaction({
-      writes: [{ kind: 'op', id: opId, data: operation, expectedRev: previousRev }],
-    }));
-    if (!result.ok) {
-      this.onFailure(result.error, command, input, opId, opts, baseRevs);
-      return result;
-    }
-    this.unwritten.delete(opId);
-    this.set({ ...this.state, ops: { ...this.state.ops, [opId]: operation } });
-    return ok({ operation, baseRevs, pendingRev: result.value[opId] });
+  private readonly journalPending = pendingJournalWriter(this, {
+    windowId: this.windowId, revisionOf: (id) => this.revOf(id), onFailure: this.onFailure,
+    recoverPending: (operation, attempted) => this.recoverPending(operation, attempted),
+    project: (id, operation) => {
+      this.unwritten.delete(id);
+      this.set({ ...this.state, ops: { ...this.state.ops, [id]: operation } });
+    },
+  });
+
+  private recoverPending(operation: Operation, attempted: Operation) {
+    if (!pendingAfterLostReply(operation, attempted) || this.state.ops[operation.id]?.state === 'pending') return;
+    this.set({ ...this.state, ops: { ...this.state.ops, [operation.id]: this.interruptWrite(operation) } });
   }
 
   /** Reuse the saved journal entry, checking its original bases after the target queue drains. */
   private async executeRetained<I, In>(
     command: Command<I, In>, input: I, opId: string, targets: string[], opts: ExecuteOptions,
   ): Promise<Result<{ opId: string; unchanged?: boolean }>> {
-    let revision: number | null = null;
-    if (opts.opId) {
-      const loaded = await this.readJournalOperation(opId);
-      if (!loaded.ok) return this.refuse(loaded.error, opts);
-      const operation = loaded.value?.operation;
-      if (!operation || operation.command !== command.name) {
-        return fail({ kind: 'rejected', message: 'This action has already finished' });
-      }
-      if (operation.state === 'succeeded' || operation.state === 'discarded') {
-        this.unwritten.delete(opId);
-        this.set({ ...this.state, ops: { ...this.state.ops, [opId]: operation } });
-        return operation.state === 'succeeded' ? ok({ opId })
-          : fail({ kind: 'rejected', message: 'This action has already finished' });
-      }
-      const recorded = command.input.safeParse(operation.input);
-      if (!recorded.success || JSON.stringify(recorded.data) !== JSON.stringify(input)) {
-        return fail({ kind: 'rejected', message: 'The saved action has different input' });
-      }
-      if (operation.state === 'pending' && operation.window !== this.windowId && this.isLive(operation)) {
-        return fail({ kind: 'rejected', message: 'This action is still running in another window' });
-      }
-      const bases = operation.baseRevs ?? {};
-      if (!(await this.reloadTargets(Object.keys(bases)))) {
-        const message = 'The saved records could not be loaded. Nothing was written.';
-        return this.refuse({ kind: 'unreachable', message }, opts);
-      }
-      if (Object.entries(bases).some(([id, rev]) => this.revOf(id) !== rev)) {
-        const message = `${CHANGED_SINCE}; Discard it, then make the change again`;
-        return this.refuse({ kind: 'rejected', message: opts.quietRefusal ? message : 'Changed since' }, opts, message);
-      }
-      revision = loaded.value!.revision;
+    const retained = opts.opId ? await this.operationRetry.revision(command, input, opId, opts) : ok(null);
+    if (!retained.ok) return retained;
+    const revision = retained.value;
+    // #1739: A caller may be recovering an uncertain commit whose final receipt already exists.
+    if (revision === 'succeeded') return ok({ opId });
+    const fresh = await opts.validateFreshRetry?.();
+    if (fresh && !fresh.ok) return fresh;
+    const refused = opts.admit?.();
+    if (refused) return refused;
+    if (command.prepare) {
+      await command.prepare(this, input, { retained: revision !== null });
+      const checked = opts.validateRetry && await this.operationRetry.recheck(opId, opts.validateRetry);
+      if (checked && !checked.ok) return checked;
     }
-    if (command.prepare) await command.prepare(this, input, { retained: revision !== null });
-    const result = await this.execute(command, input, opId, targets, opts, revision);
-    if (result.ok && result.value.unchanged && revision !== null && this.state.ops[opId]?.state !== 'succeeded') {
-      await this.dropOp(opId);
-    }
-    return result;
+    if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
+    return this.execute(command, input, opId, targets, opts, revision);
   }
+  private reconcileRetainedRevision(operation: Operation): Result<'succeeded'> | undefined {
+    if (operation.state !== 'succeeded' && operation.state !== 'discarded') return;
+    if (operation.state === 'discarded') return this.reconcileDiscarded(operation);
+    this.reconcileOperation(operation.id, operation);
+    return ok('succeeded');
+  }
+
+  private reconcileDiscarded(operation: Operation) {
+    this.reconcileOperation(operation.id, operation);
+    return fail(rejected('This action has already finished'));
+  }
+
   /** the rev of any record this window holds, by id */
   private revOf(id: string): number | undefined {
     const s = this.state;
     return (s.deals[id] ?? s.questions[id] ?? s.findings[id] ?? s.items[id]
       ?? s.familyLinks[id] ?? s.firmList[id] ?? s.members[id])?.rev;
   }
-  private async readJournalOperation(opId: string): Promise<Result<{ operation: Operation; revision: number } | null>> {
-    const read = await settleResult(() => this.services.repo.get('op', opId));
-    if (!read.ok) return read;
-    if (!read.value) return ok(null);
-    const operation = this.parse('op', read.value) as Operation | null;
-    return operation ? ok({ operation, revision: read.value.rev })
-      : fail({ kind: 'rejected', message: 'The saved action could not be read' });
-  }
+  private readJournalOperation = (opId: string) => readJournalOperation(this.services.repo, opId);
+  private pendingInLiveWindow = (op: Operation) => pendingInLiveWindow(op, this.windowId, (op) => this.isLive(op));
+  discardCandidate = (opId: string, revision?: number) =>
+    discardCandidate(this, opId, this.pendingInLiveWindow, this.readDiscardJournal, revision);
+  discardApproved = (opId: string, revision: number, actor: string | undefined) =>
+    discardApproved(this, opId, revision, actor, this.rerun, this.dropOp.bind(this));
 
-  /** A displayed interruption can have settled in another window before Discard (#565). */
-  private async discardRetained(opId: string): Promise<Result<void> | undefined> {
+  // #1739: Discard reconciles stale banners during preview and again when confirming.
+  private readDiscardJournal = async (opId: string) => {
     const read = await this.readJournalOperation(opId);
     if (!read.ok) return read;
-    const recorded = read.value?.operation;
-    if (!recorded || recorded.state === 'succeeded' || recorded.state === 'discarded') {
+    if (read.value) this.reconcileRetainedRevision(read.value.operation);
+    else this.reconcileOperation(opId);
+    return read;
+  };
+
+  private reconcileOperation(opId: string, operation?: Operation) {
+    if (this.state.ops[opId] !== operation) {
       const ops = { ...this.state.ops };
-      if (recorded) ops[opId] = recorded;
+      if (operation) ops[opId] = operation;
       else delete ops[opId];
       this.set({ ...this.state, ops });
-      this.unwritten.delete(opId);
-      this.pulse();
-      return;
     }
-    if (recorded.state === 'pending' && recorded.window !== this.windowId && this.isLive(recorded)) {
-      return fail({ kind: 'rejected', message: 'This action is still running in another window' });
-    }
-    return this.dropOp(opId, read.value!.revision);
+    this.unwritten.delete(opId);
+    this.unsettledHere.delete(opId);
+    this.pulse();
   }
 
-  async discardOp(opId: string) {
-    if (this.rerun.has(opId)) return;
-    this.rerun.add(opId);
-    try {
-      const discarded = await this.discardRetained(opId);
-      if (discarded && !discarded.ok) this.toast(`Couldn’t discard · ${discarded.error.message}`, 'warn');
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      this.toast(`Couldn’t discard · ${message}`, 'warn');
-    } finally {
-      this.rerun.delete(opId);
-    }
-  }
-  interruptedOps(): Operation[] { return Object.values(this.state.ops).filter((o) => o.state === 'interrupted' || o.state === 'failed').sort((a, b) => a.startedAt.localeCompare(b.startedAt)); }
+  interruptedOps = () => interruptedOperations(this.state.ops);
 
   // ---- loading ------------------------------------------------------------
   /** records skipped because what is stored could not be read; reported once per load so they do not vanish silently */
@@ -1629,13 +1604,11 @@ export class Store {
   ): RecordConflict | null {
     if (!versions || versions.length < 2 || !(CLASH_KINDS as readonly string[]).includes(kind)) return null;
     const schema = schemaOfKind(kind)!;
-    const read = versions.map((v) => {
-      const d = v.data ?? (v.deleted ? v.held : undefined);
+    const read = versions.map(({ data: raw, ...metadata }) => {
+      const d = raw ?? (metadata.deleted ? metadata.held : undefined);
       const r = d && typeof d === 'object' ? schema.safeParse({ ...(d as object), rev }) : null;
       const data = r?.success ? (r.data as RecordConflict['versions'][number]['data']) : null;
-      const marks = { ...(v.here ? { here: true } : {}), ...(v.deleted ? { deleted: true } : {}) };
-      const drafts = v.drafts ? { drafts: v.drafts } : {};
-      return { id: v.id, by: v.by, from: v.from, at: v.at, ...marks, data, raw: v.data, ...drafts };
+      return { ...metadata, data, raw };
     });
     const first = firstReadableVersionData(read) as { dealId?: string } | null;
     return {
@@ -1680,11 +1653,14 @@ export class Store {
       if (!sess.ok) return this.bootFailed(sess.error);
       const prefs = this.readPrefs();
       this.lifetime.own(this.services.local.watch?.((key) => this.localChanged(key)));
-      const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
-      this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, prefs, ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' } });
+      const sessionDefaultModel = sess.value.defaultModel;
+      const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+      this.set({
+        ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, prefs,
+        ui: { ...this.state.ui, notThese: this.readNotThese() }, boot: { stage: 'deals' },
+      });
       // the person's conversations, shown when they arrive, and again whenever another window or PC adds to them
-      this.track(this.loadConversations(true));
-      this.lifetime.own(this.conversations.watch?.(() => this.lifetime.run(() => this.loadConversations())));
+      this.watchConversations();
     }
     if (this.state.boot.stage === 'deals') {
       const [ds, fl, ms] = await Promise.all([
@@ -1733,6 +1709,11 @@ export class Store {
       this.track(this.refreshSync());
     }
     this.netUp();
+  }
+
+  private watchConversations() {
+    this.conversationThreads.startRestore();
+    this.lifetime.own(this.conversationThreads.watch(() => this.lifetime.run(() => this.loadConversations())));
   }
 
   private inFlight = 0;
@@ -1824,6 +1805,7 @@ export class Store {
   private bootRetry: (() => void) | null = null;
 
   private dealLoads = new Map<string, Promise<void>>();
+  private recoveryOwed = new Set<string>();
   private gapsAsked = new Set<string>();             // deals whose gaps and unread responses this session has asked for, so callers that come together ask once
   /** Load the deal and, where available, the checklist rows that can settle its questions. */
   async loadDealWithChecklist(dealId: string): Promise<void> {
@@ -1834,12 +1816,11 @@ export class Store {
    * Load a deal's records once. Concurrent callers share the same load. The gaps are fetched once a session, and only
    * for callers that show them (the deal pages), not for search across deals; asked once even when callers come together.
    */
-  async loadDeal(dealId: string, opts: { gaps?: boolean } = {}): Promise<void> {
-    if (this.state.dealLoad[dealId] !== 'loaded') {
-      let p = this.dealLoads.get(dealId);
-      if (!p) { p = this.loadDealRecords(dealId).finally(() => this.dealLoads.delete(dealId)); this.dealLoads.set(dealId, p); }
-      await p;
-    }
+  async loadDeal(dealId: string, opts: { gaps?: boolean; recordsOnly?: boolean } = {}): Promise<void> {
+    const loading = pendingDealLoad(this.dealLoads, dealId, this.state.dealLoad[dealId],
+      () => this.loadDealRecords(dealId, !!opts.recordsOnly));
+    if (loading) await loading;
+    if (!opts.recordsOnly && this.recoveryOwed.delete(dealId)) await this.recoverDrafts(dealId);
     if (opts.gaps !== false && this.state.dealLoad[dealId] === 'loaded' && !this.gapsAsked.has(dealId)) {
       this.gapsAsked.add(dealId);
       this.track(this.refreshGaps(dealId));
@@ -1851,13 +1832,14 @@ export class Store {
     if (work) this.track(work);
   }
 
-  private async loadDealRecords(dealId: string): Promise<void> {
+  private async loadDealRecords(dealId: string, recordsOnly = false): Promise<void> {
     this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'loading' } });
-    const records = await listDealRecords(this.services.repo, dealId);
-    const failed = records.find((result) => !result.ok);
-    if (failed) {
+    const [qs, fs, ts, is, links] = await listDealRecords(this.services.repo, dealId);
+    if (!qs.ok || !fs.ok || !ts.ok || !is.ok || !links.ok) {
+      const e = (!qs.ok && qs.error) || (!fs.ok && fs.error) || (!ts.ok && ts.error) || (!is.ok && is.error)
+        || (!links.ok && links.error) as Failure;
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
-      if (failed.error.kind === 'unreachable') this.netDown();
+      if (e.kind === 'unreachable') this.netDown();
       return;
     }
     const into = {
@@ -1871,10 +1853,11 @@ export class Store {
       conflicts: { ...this.state.conflicts },
     };
     try {
-      for (const result of records) {
-        if (!result.ok) continue;
-        for (const row of result.value) this.take(row.kind, row, into);
-      }
+      takeQuestionSnapshot(this, qs.value, (row) => this.take('question', row, into));
+      for (const row of fs.value) this.take('finding', row, into);
+      for (const row of ts.value) this.take('tombstone', row, into);
+      for (const row of is.value) this.take('item', row, into);
+      for (const row of links.value) this.take('familyLink', row, into);
     } catch (error) {
       this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: 'failed' } });
       this.toast(`The deal records could not be loaded. ${errorText(error)}`, 'warn');
@@ -1882,7 +1865,9 @@ export class Store {
     }
     this.set({ ...into, dealLoad: { ...into.dealLoad, [dealId]: 'loaded' } });
     this.reportUnreadable();
-    await this.recoverDrafts(dealId);
+    // #1739: A cold Retry can prepare its record checks without recovering unrelated drafts.
+    if (recordsOnly) this.recoveryOwed.add(dealId);
+    else await this.recoverDrafts(dealId);
   }
   /**
    * The pending drafts on a deal that may still be running somewhere, so must not be marked failed: this
@@ -1986,7 +1971,12 @@ export class Store {
     // a check asked for on this PC that ended while it was out of sync with the shared folder: told now, as it would have been then
     // asked for while out of sync and taken up by no round: started now, as the person asked
     if (ended?.restart) { void this.checkEverything(dealId, ended.restart === 'deep', ended.restart === 'rest'); return; }
-    if (ended) this.checkEnded(dealId, ended.summary ? { ok: true, value: ended.summary } : { ok: false, error: { kind: 'failed', message: ended.failed ?? '' } }, this.state.checks[dealId] ?? { at: null, offerDeep: null });
+    if (ended) {
+      const result: Result<CheckSummary> = ended.summary
+        ? ok(ended.summary)
+        : fail({ kind: 'failed', message: ended.failed ?? '' });
+      this.checkEnded(dealId, result, 'recovered');
+    }
   }
   /**
    * A person asks for everything on the deal to be checked again. It changes nothing a person set: findings that may no
@@ -1995,25 +1985,26 @@ export class Store {
   async checkEverything(dealId: string, deep = false, onlyLeft = false) {
     // the window starts nothing, and says nothing, when there is no check or one is running; the action says why
     if (!this.services.ai.checkAll || checkIsRunning(this.state, dealId)) return;
-    const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     // the running mark ends in the state change that shows the result (`checkEnded`), so no state shows neither
     const r = await runCheck(this, { dealId, deep, onlyLeft });
-    this.checkEnded(dealId, r, was);
+    this.checkEnded(dealId, r);
   }
   /** The window shows the deal's check as running; the check says so before it starts. */
   markCheckRunning(dealId: string, busy: 'quick' | 'deep') {
     const was = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: { ...was, busy } } });
   }
-  /** Record the result and clear the running mark in the same state change. */
-  recordCheckResult(dealId: string, result: Result<CheckSummary>, was?: State['checks'][string]) {
-    const before = this.state.checks[dealId] ?? was ?? { at: null, offerDeep: null };
+  /** Record the result and release the reservation if this is the check that owns it. */
+  recordCheckResult(dealId: string, result: Result<CheckSummary>, source?: 'recovered') {
+    const before = this.state.checks[dealId] ?? { at: null, offerDeep: null };
     const check = checkRecordAfter(before, result, this.services.clock.now());
+    // #1739: Recovery can report an earlier round while a new check holds the reservation.
+    if (source === 'recovered' && before.busy) check.busy = before.busy;
     this.set({ ...this.state, checks: { ...this.state.checks, [dealId]: check } });
   }
   /** The window records the check and tells the person what happened. */
-  private checkEnded(dealId: string, r: Result<CheckSummary>, was: State['checks'][string]) {
-    this.recordCheckResult(dealId, r, was);
+  private checkEnded(dealId: string, r: Result<CheckSummary>, source?: 'recovered') {
+    this.recordCheckResult(dealId, r, source);
     if (!r.ok) {
       if (r.error.kind === 'unreachable') this.netDown();
       else this.toast(r.error.kind === 'rejected' ? r.error.message : CHECK_UNFINISHED, 'warn');
@@ -2048,27 +2039,22 @@ export class Store {
   private effects = new Map<string, Promise<void>>();
   /** resolves when the operation's effect (and its follow-up) has settled; immediately if there is none */
   settled(opId: string): Promise<void> { return this.effects.get(opId) ?? Promise.resolve(); }
-  retryDeal(dealId: string) { this.set({ ...this.state, dealLoad: { ...this.state.dealLoad, [dealId]: undefined as any } }); return this.loadDeal(dealId); }
+  retryDeal(dealId: string) {
+    const dealLoad = { ...this.state.dealLoad };
+    delete dealLoad[dealId];
+    this.set({ ...this.state, dealLoad });
+    return this.loadDeal(dealId);
+  }
 
   private reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
     return this.peerReloads.reloadRecord(kind, id);
   }
 
-  /** Read these records again; false when any could not be read. */
-  private async reloadTargets(ids: string[]): Promise<boolean> {
-    let all = true;
-    for (const id of ids) {
-      const kind = targetKind(id);
-      if (!(await this.reloadRecord(kind, id))) all = false;
-      // its deletion note, which shares its id: only where one is listed or the record has gone, so a long list of targets is not read twice
-      if ((kind === 'question' || kind === 'finding' || kind === 'deal') && (this.state.tombstones[id] || !bucketOf(this.state, kind)?.[id]) && !(await this.reloadRecord('tombstone', id))) all = false;
-    }
-    return all;
-  }
+  private reloadTargets(ids: string[]) { return this.peerReloads.reloadTargets(ids); }
 
   // ---- per-person data: conversations and preferences (never part of a record transaction) ----
   /** where the person's conversations are kept: the ConversationStore given, or else this window's local store */
-  private readonly conversations: ConversationStore;
+  private readonly conversationThreads: ConversationThreads;
   private readPrefs() { return prefsFrom(this.services.local.read('prefs')); }
   private readNotThese() { return dismissedFrom(this.services.local.read('notThese')); }
   /**
@@ -2077,55 +2063,30 @@ export class Store {
    * changes the others make.
    */
   setThread(key: string, messages: Message[]) {
-    this.set({ ...this.state, threads: { ...this.state.threads, [key]: messages } });
-    this.track(this.keep(key, messages));
+    this.publishThread(key, messages);
+    this.track(this.conversationThreads.keep(key, messages));
   }
-  /**
-   * Keep a conversation. A message the shared folder refused is in this PC's own copy, which shares it at its next look at
-   * the folder: said once. One that could not be kept at all (the window's own storage, or this PC's copy, refused it) is
-   * only in this window: said every time, plainly, with Retry, and it stays on screen to copy; it is also kept again with
-   * the next change to that conversation.
-   */
-  private async keep(key: string, messages: Message[]) {
-    const r = await settleResult(() => this.conversations.save(key, messages));
-    if (r.ok) { this.keepFailed = false; return; }
-    const retry = { label: 'Retry', run: () => void this.keep(key, this.state.threads[key] ?? messages) };
-    if (!this.services.conversations) {
-      this.toast('Conversation not saved — browser storage is full.', 'warn', retry, true);
-      return;
-    }
-    if (r.error.kind === 'failed') {
-      const why = r.error.reason === 'diskFull' ? 'the disk is full' : 'this PC’s copy can’t be written';
-      const text = `Conversation not saved — ${why}. Your message is still here to copy or retry.`;
-      this.toast(text, 'warn', retry, true);
-      return;
-    }
-    if (!this.keepFailed) {
-      const where = r.error.kind === 'storageFull'
-        ? 'Conversation not saved for your other PCs — the disk is full. It is kept on this PC.'
-        : 'Conversation not saved for your other PCs — the Punchlist folder can’t be reached. '
-          + 'It is kept on this PC and saved when the folder is back.';
-      this.toast(where, 'warn', undefined, true);
-    }
-    this.keepFailed = true;
+
+  publishThread(key: string, messages: Message[]) {
+    this.publishThreads({ ...this.state.threads, [key]: messages });
   }
-  private keepFailed = false;
-  /**
-   * The person's conversations as kept, merged with what this window holds (see `merged`); what only this window holds
-   * is kept now. `resume` is for start-up only: an answer left waiting by a session that ended is shown as failed, to be retried.
-   */
-  async loadConversations(resume = false) {
-    const r = await settleResult(() => this.conversations.load());
-    if (!r.ok) return;
-    const threads: Record<string, Message[]> = {}; const unkept: string[] = [];
-    for (const key of new Set([...Object.keys(this.state.threads), ...Object.keys(r.value)])) {
-      const kept = (r.value[key] ?? []).map((m) => (resume && m.state === 'pending' ? { ...m, state: 'failed' as const } : m));
-      const m = merged(kept, this.state.threads[key] ?? []); threads[key] = m.list;
-      if (m.unkept) unkept.push(key);
-    }
+
+  publishThreads(threads: Record<string, Message[]>) {
     this.set({ ...this.state, threads });
-    for (const key of unkept) this.track(this.keep(key, threads[key]));
   }
+
+  conversationsRestored(): Promise<Result<void>> {
+    return this.conversationThreads.restored();
+  }
+
+  saveConversationIntake(key: string, messages: Message[]): Promise<Result<void>> {
+    return this.track(this.conversationThreads.keep(key, messages, true));
+  }
+
+  loadConversations() {
+    return this.conversationThreads.load();
+  }
+
   setPrefs(change: PrefsChange) {
     const saved = editLocal(this.services.local, 'prefs', (value) => updatedPrefs(value, change));
     if (!saved.ok) {
@@ -2298,8 +2259,13 @@ export class Store {
     const sess = await settleResult(() => this.services.session.load());
     if (!sess.ok || !sess.value.models.length) return;
     const prefs = this.state.prefs;
-    const model = prefs.model && sess.value.models.some((m) => m.id === prefs.model) ? prefs.model : sess.value.defaultModel;
-    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model });
+    const sessionDefaultModel = sess.value.defaultModel;
+    const model = preferredModel(prefs, sess.value.models, sessionDefaultModel);
+    // #1739: Restored history and in-flight answers belong to the account that loaded them.
+    const changedPerson = sess.value.user.name !== this.state.user?.name;
+    const threads = changedPerson ? {} : this.state.threads;
+    this.set({ ...this.state, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel, threads });
+    if (changedPerson) this.conversationThreads.startRestore();
   }
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */
   readOnly(): string | null { return this.state.signin?.out ? `Sign in to ${SERVICE} to make changes` : null; }

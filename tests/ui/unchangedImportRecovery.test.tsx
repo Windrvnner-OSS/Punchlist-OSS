@@ -32,7 +32,7 @@ it('finishes an unchanged import without replaying rows over a later edit or hid
     if (!read.ok) throw new Error(read.error.message);
     const mapping = read.value.mapping;
     const rows = prepareImport(read.value.rows, mapping).rows;
-    expect((await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows })).ok).toBe(true);
+    expect((await app.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
     const question = Object.values(app.store.get().questions)[0];
     const audit = await app.repo.audit(question.id);
     const undo = lastImport(app.store.get(), dealId)!.id;
@@ -40,7 +40,7 @@ it('finishes an unchanged import without replaying rows over a later edit or hid
     keepImport(importKey.qa(dealId), {
       table: read.value,
       choices: {
-        mapping, path: '/outside/Original.csv', mode: 'merge',
+        mapping, path: '/outside/Original.csv',
         answered: false, makeLog: true, touched: true,
       },
     });
@@ -80,7 +80,7 @@ it('keeps earlier Undo hidden when a real committed import restarts without its 
     const dealId = await recoveryDeal(app);
     const rows = (text: string) => prepareImport([[text]], suggestMapping(['Question'])).rows;
     expect((await app.store.dispatch(ImportQuestions, {
-      dealId, mode: 'append', rows: rows('First real import'),
+      dealId, rows: rows('First real import'),
     })).ok).toBe(true);
     expect(lastImport(app.store.get(), dealId)).toBeDefined();
     const write = app.saved.local.write.bind(app.saved.local);
@@ -96,7 +96,7 @@ it('keeps earlier Undo hidden when a real committed import restarts without its 
       write(name, text);
     };
     expect((await app.store.dispatch(ImportQuestions, {
-      dealId, mode: 'append', rows: rows('Later real import'),
+      dealId, rows: rows('Later real import'),
     }, { idempotencyKey: 'qa-import:lost-metadata' })).ok).toBe(true);
     expect(refusals).toBe(2);
     next = recoveryApp(copyRecoveryDisk(app.saved));
@@ -130,7 +130,7 @@ async function openPortfolioImport(app: ReturnType<typeof recoveryApp>, dealId: 
   keepImport(importKey.qa(dealId), {
     table: read.value,
     choices: {
-      mapping: { ...read.value.mapping, response: 1 }, path: '/synthetic/Portfolio.csv', mode: 'append',
+      mapping: { ...read.value.mapping, response: 1 }, path: '/synthetic/Portfolio.csv',
       answered: true, makeLog: true, touched: true,
     },
   });

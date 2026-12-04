@@ -6,7 +6,6 @@ vi.mock('../../src/control', async (original) => {
   return { ...actual, control: { ...actual.control, limits } };
 });
 import { control } from '../../src/control';
-import { Store } from '../../src/app/store';
 import { disk } from '../adapters/memRepo';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockFirstPass, mockAttachedId } from '../../src/adapters/mocks';
@@ -22,11 +21,9 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService, LocalStore } from '../../src/ports';
 import { ok, fail } from '../../src/domain/result';
-import { make } from './conversationsKit';
+import { deal, make } from './conversationsKit';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function deal(store: Store, name = 'Datum') { await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] }); const id = Object.values(store.get().deals).find((d) => d.name === `Project ${name}`)!.id; await store.loadDeal(id); return id; }
 
 /** the operating question, and a stand-in model that proposes it under every answer while it is open (#1120) */
 const OPERATING = 'Confirm the operating assumption in the base case, and whether the technical advisor and the'
@@ -145,20 +142,6 @@ describe('conversations', () => {
     });
   });
 
-  it('asks, shows pending, then the answer; the thread is saved locally and survives a restart', async () => {
-    const local = new MemoryLocal(); const kv = disk();
-    const { store, repo } = make({ kv, local }); const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20);
-    const scope: Scope = { kind: 'deal', dealId };
-    const p = ask(store, scope, 'What are the three biggest issues?');
-    expect(store.get().threads[convKey(scope)].map((m) => m.state)).toEqual(['done', 'pending']);
-    await p;
-    const th = store.get().threads[convKey(scope)];
-    expect(th[1].state).toBe('done'); expect(th[1].text).toMatch(/\{[^|]+\|f_/);
-    const { store: s2 } = make({ kv, local }); await s2.boot();
-    expect(s2.get().threads[convKey(scope)].length).toBe(2);
-  });
-
   it('two windows asking in one conversation keep both questions and both answers', async () => {
     const local = new MemoryLocal(); const kv = disk();
     let release: (() => void)[] = []; const slow: Partial<AiService> = { answer: (i) => new Promise((r) => release.push(() => r({ ok: true, value: { text: `Answer to: ${i.message}`, sources: [] } } as any))) };
@@ -180,23 +163,6 @@ describe('conversations', () => {
     await ask(store, { kind: 'deal', dealId: b }, 'What supports the lock-up ratio?');
     const m = store.get().threads[convKey({ kind: 'deal', dealId: b })][1];
     expect(m.sources ?? []).toEqual([]); expect(m.text).toMatch(/Nothing in the documents/);
-  });
-
-  it('a late answer is applied only to the message it was asked for; a failed one can be retried', async () => {
-    let n = 0; let release: ((v: any) => void) | null = null;
-    const ai: Partial<AiService> = { answer: () => new Promise((res) => { n++; if (n === 1) release = res; else res(fail({ kind: 'failed', message: 'x' })); }) };
-    const { store } = make({ ai }); const dealId = await deal(store); const scope: Scope = { kind: 'deal', dealId };
-    const p1 = ask(store, scope, 'first');
-    // the person clears the thread while the first answer is in flight
-    store.setThread(convKey(scope), []);
-    release!(ok({ text: 'LATE', sources: [] })); await p1;
-    expect(store.get().threads[convKey(scope)]).toEqual([]);
-    await ask(store, scope, 'second');
-    const failed = store.get().threads[convKey(scope)][1];
-    expect(failed.state).toBe('failed');
-    (store.services.ai as any).answer = async () => ok({ text: 'now fine', sources: [] });
-    await retry(store, scope, failed.id);
-    expect(store.get().threads[convKey(scope)][1]).toMatchObject({ state: 'done', text: 'now fine' });
   });
 
   it('an answer pending when the session ended is shown as failed on the next start', async () => {

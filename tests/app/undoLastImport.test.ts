@@ -47,20 +47,20 @@ const run = async (store: Store, cmd: any, input: any) => { const r = await stor
 async function deal2000(d?: Disk) {
   const { store } = make(d); await store.boot(); await run(store, CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId, { gaps: false });
-  await run(store, ImportQuestions, { dealId, mode: 'merge', rows: rows(2000) });
+  await run(store, ImportQuestions, { dealId, rows: rows(2000) });
   return { store, dealId };
 }
 const qs = (store: Store, dealId: string) => dealQuestions(store.get(), dealId);
 const byN = (store: Store, dealId: string, n: number) => qs(store, dealId).find((q) => q.n === n)!;
-/** The same rows from another asker: an Append adds them, where it leaves out rows the deal already has (#1676). */
+/** The same rows from another asker: matching keeps them separate from the first asker’s questions. */
 const fromAnother = (list: ReturnType<typeof rows>) => list.map((row) => ({ ...row, askedBy: 'Lender B' }));
 const lastToast = (store: Store) => store.get().ui.toasts.at(-1)?.text ?? '';
 
 describe('Undo last import', () => {
-  it('a wrong Append of 2,000 rows is taken back long after its notice: the 2,000 copies go to Deleted, the log is as it was', async () => {
+  it('takes back all 2,000 questions imported from another sender after their notice has gone', async () => {
     const { store, dealId } = await deal2000();
     const before = qs(store, dealId).map((q) => JSON.stringify(q));
-    await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2000)) });
+    await run(store, ImportQuestions, { dealId, rows: fromAnother(rows(2000)) });
     expect(qs(store, dealId)).toHaveLength(4000);
     store.ui({ toasts: [] });                                                   // the notice and its Undo are long gone
     await run(store, UndoLastImport, { dealId });
@@ -77,16 +77,22 @@ describe('Undo last import', () => {
     const { store, dealId } = await deal2000();
     const was = Object.fromEntries(qs(store, dealId).map((q) => [q.n, q.response]));
     const wrong = rows(2000, (i) => (i < 500 ? `Superseded answer from the other deal, ${i}` : i % 5 === 0 ? `See data room folder 3.${i}` : ''));
-    const imp = await run(store, ImportQuestions, { dealId, mode: 'merge', rows: [...wrong, ...rows(30).map((r, i) => ({ ...r, n: 3000 + i, text: `Confirm the escrow release mechanics, point ${i + 1}.` }))] });
+    const newRows = rows(30).map((row, index) => ({
+      ...row, n: 3000 + index, text: `Confirm the escrow release mechanics, point ${index + 1}.`,
+    }));
+    const imp = await run(store, ImportQuestions, { dealId, rows: [...wrong, ...newRows] });
     expect(lastToast(store)).toBe('Imported · 30 new · 500 updated');
     // since: a response typed over one the import wrote, a status set on another, and one of the import's new questions reworded
     await run(store, SetResponse, { dealId, questionId: byN(store, dealId, 3).id, response: 'Typed by the deal team' });
     await run(store, SetQuestionStatus, { dealId, questionId: byN(store, dealId, 250).id, status: 'answered' });
-    await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 3004).id, field: 'text', value: 'Confirm the escrow release mechanics and timing.' });
+    await run(store, EditQuestionField, {
+      dealId, questionId: byN(store, dealId, 2005).id, field: 'text',
+      value: 'Confirm the escrow release mechanics and timing.',
+    });
     // the notice's Undo refuses, as before: something changed since
     const u = await store.undo(imp.value.opId); expect(!u.ok && u.error.message).toMatch(/Changed since/);
     await run(store, UndoLastImport, { dealId });
-    expect(lastToast(store)).toBe('Import undone, except 3 changed since: Q3, Q250, Q3004');
+    expect(lastToast(store)).toBe('Import undone, except 3 changed since: Q3, Q250, Q2005');
     const actual = qs(store, dealId);
     const byNumber = new Map(actual.map((q) => [q.n, q]));
     expect(byNumber.size).toBe(actual.length);
@@ -95,7 +101,7 @@ describe('Undo last import', () => {
     }
     expect(byN(store, dealId, 3).response).toBe('Typed by the deal team');
     expect(byN(store, dealId, 250)).toMatchObject({ response: 'Superseded answer from the other deal, 249', status: 'answered' });
-    expect(byN(store, dealId, 3004).text).toBe('Confirm the escrow release mechanics and timing.');
+    expect(byN(store, dealId, 2005).text).toBe('Confirm the escrow release mechanics and timing.');
     expect(qs(store, dealId)).toHaveLength(2001);
     expect(deletedOf(store.get(), dealId, 'question')).toHaveLength(29);
     expect(lastImport(store.get(), dealId)).toBeUndefined();
@@ -105,7 +111,10 @@ describe('Undo last import', () => {
     const { store, dealId } = await deal2000();
     const before = qs(store, dealId).map((q) => JSON.stringify({ ...q, rev: 0, updatedAt: '' }));
     const wrong = rows(2000, (i) => (i < 500 ? `Superseded answer from the other deal, ${i}` : i % 5 === 0 ? `See data room folder 3.${i}` : ''));
-    await run(store, ImportQuestions, { dealId, mode: 'merge', rows: [...wrong, ...rows(30).map((r, i) => ({ ...r, n: 3000 + i, text: `Confirm the escrow release mechanics, point ${i + 1}.` }))] });
+    const newRows = rows(30).map((row, index) => ({
+      ...row, n: 3000 + index, text: `Confirm the escrow release mechanics, point ${index + 1}.`,
+    }));
+    await run(store, ImportQuestions, { dealId, rows: [...wrong, ...newRows] });
     await run(store, UndoLastImport, { dealId });
     expect(lastToast(store)).toBe('Import undone · 30 to Deleted · 500 back as they were');
     expect(qs(store, dealId).map((q) => JSON.stringify({ ...q, rev: 0, updatedAt: '' }))).toEqual(before);
@@ -113,7 +122,7 @@ describe('Undo last import', () => {
 
   it('names at most 50 changed questions, then how many more; a new question deleted since is already gone and not named', async () => {
     const { store, dealId } = await deal2000();
-    await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2000)) });
+    await run(store, ImportQuestions, { dealId, rows: fromAnother(rows(2000)) });
     const edited = Array.from({ length: 60 }, (_, i) => 2001 + i * 33);
     for (const n of edited) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, n).id, field: 'workstream', value: 'Tax' });
     await run(store, DeleteQuestion, { dealId, questionId: byN(store, dealId, 2010).id });
@@ -125,7 +134,8 @@ describe('Undo last import', () => {
 
   it('when everything the import wrote has changed since, nothing is written and the import stays offered', async () => {
     const { store, dealId } = await deal2000();
-    await run(store, ImportQuestions, { dealId, mode: 'merge', rows: rows(2).map((r) => ({ ...r, response: 'From the wrong file' })) });
+    const wrong = rows(2).map((row) => ({ ...row, response: 'From the wrong file' }));
+    await run(store, ImportQuestions, { dealId, rows: wrong });
     for (const n of [1, 2]) await run(store, SetResponse, { dealId, questionId: byN(store, dealId, n).id, response: `Typed ${n}` });
     const r = await store.dispatch(UndoLastImport, { dealId });
     expect(!r.ok && r.error.message).toBe('Nothing to undo: all of the import changed since');
@@ -136,7 +146,7 @@ describe('Undo last import', () => {
   it('a deleted question the import brought back is deleted again, and one it brought back that was edited since stays', async () => {
     const { store, dealId } = await deal2000();
     for (const n of [7, 8]) await run(store, DeleteQuestion, { dealId, questionId: byN(store, dealId, n).id });
-    await run(store, ImportQuestions, { dealId, mode: 'merge', rows: rows(2000) });
+    await run(store, ImportQuestions, { dealId, rows: rows(2000) });
     expect(lastToast(store)).toBe('Imported · 0 new · 0 updated · 2 restored');
     await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 8).id, field: 'workstream', value: 'Tax' });
     await run(store, UndoLastImport, { dealId });
@@ -150,7 +160,12 @@ describe('Undo last import', () => {
     await run(store, CreateFinding, { dealId, title: 'Change of control in the main supply contract', workstream: 'Legal' });
     const f = dealFindings(store.get(), dealId)[0];
     await run(store, CreateQuestion, { dealId, text: 'Does the supply contract allow assignment on a change of control?', linkedFinding: f.id });   // Q2001
-    await run(store, ImportQuestions, { dealId, mode: 'merge', rows: [{ ...rows(1)[0], n: 2001, askedBy: '', /* the reply names no party: the question is the firm's own */ text: 'Does the supply contract allow assignment on a change of control?', response: 'Consent needed from the supplier' }, { ...rows(2)[1], response: 'Wrong file' }] });
+    // The reply names no party. The question is the firm's own.
+    const supplier = {
+      ...rows(1)[0], n: 2001, askedBy: '', text: 'Does the supply contract allow assignment on a change of control?',
+      response: 'Consent needed from the supplier',
+    };
+    await run(store, ImportQuestions, { dealId, rows: [supplier, { ...rows(2)[1], response: 'Wrong file' }] });
     expect(store.get().findings[f.id].updated).toBe(true);
     const ff = store.get().findings[f.id];
     await run(store, EditFinding, { dealId, findingId: f.id, title: 'Change of control: supplier consent', workstream: ff.workstream, body: ff.body, next: ff.next });
@@ -172,7 +187,7 @@ describe('Undo last import', () => {
     const before = qs(store, dealId).map((q) => q.response);
     const linkedRow = { ...rows(1)[0], n: 2001, askedBy: '', text, response: 'Consent needed from the supplier' };
     const changed = rows(500, () => 'Changed');
-    const imp = await run(store, ImportQuestions, { dealId, mode: 'merge', rows: [linkedRow, ...changed] });
+    const imp = await run(store, ImportQuestions, { dealId, rows: [linkedRow, ...changed] });
     const ff = store.get().findings[f.id];
     const edited = { title: 'Change of control: supplier consent', body: ['Consent is needed from the supplier.'] };
     await run(store, EditFinding, { dealId, findingId: f.id, workstream: ff.workstream, ...edited });
@@ -185,9 +200,9 @@ describe('Undo last import', () => {
 
   it('stays on offer after a restart and after 300 later actions, which prune the journal', async () => {
     const d = disk(); const { store, dealId } = await deal2000(d);
-    await run(store, ImportQuestions, { dealId, mode: 'append', rows: fromAnother(rows(2000)) });
+    await run(store, ImportQuestions, { dealId, rows: fromAnother(rows(2000)) });
     const imp = lastImport(store.get(), dealId)!.id;
-    expect(store.get().ops[imp].input).toEqual({ dealId, mode: 'append' });      // kept without the file's 2,000 rows
+    expect(store.get().ops[imp].input).toEqual({ dealId });      // kept without the file's 2,000 rows
     for (let i = 0; i < 300; i++) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 1 + (i % 50)).id, field: 'workstream', value: i % 2 ? 'Tax' : 'Legal' });
     expect(Object.keys(store.get().ops).length).toBeLessThanOrEqual(260);       // the journal was pruned
     expect(lastImport(store.get(), dealId)?.id).toBe(imp);
@@ -213,7 +228,7 @@ describe('Undo last import', () => {
     const d = disk(); const { store } = make(d); await store.boot(); await run(store, CreateDeal, { name: 'Proseware', folders: [] });
     const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId, { gaps: false });
     const back = refuse(d.shared, (x) => x.includes('"kind":"question"'), quota, 1);
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rows(2000) })).ok).toBe(false);
+    expect((await store.dispatch(ImportQuestions, { dealId, rows: rows(2000) })).ok).toBe(false);
     back();
     const failed = Object.values(store.get().ops).find((o) => o.command === 'ImportQuestions')!;
     expect((failed.input as { rows: unknown[] }).rows).toHaveLength(2000);
@@ -221,13 +236,17 @@ describe('Undo last import', () => {
     expect((again.get().ops[failed.id].input as { rows: unknown[] }).rows).toHaveLength(2000);
     await again.retryOp(failed.id);
     expect(qs(again, dealId)).toHaveLength(2000);
-    expect(lastImport(again.get(), dealId)?.input).toEqual({ dealId, mode: 'merge' });
+    expect(lastImport(again.get(), dealId)?.input).toEqual({ dealId });
   }, 120_000);
 
   it('the last import stays in the journal while a newer one is still being written', async () => {
     const { store, dealId } = await deal2000();
     const imp = lastImport(store.get(), dealId)!.id;
-    const s = store.get(); const pend = { id: 'op_01HZZZZZZZZZZZZZZZZPENDING0', command: 'ImportQuestions', input: { dealId, mode: 'append', rows: rows(5) }, targets: [], baseRevs: {}, dealId, state: 'pending' as const, window: 'w', startedAt: clock.now() };
+    const s = store.get();
+    const pend = {
+      id: 'op_01HZZZZZZZZZZZZZZZZPENDING0', command: 'ImportQuestions', input: { dealId, rows: rows(5) },
+      targets: [], baseRevs: {}, dealId, state: 'pending' as const, window: 'w', startedAt: clock.now(),
+    };
     (store as unknown as { set(s: unknown): void }).set({ ...s, ops: { ...s.ops, [pend.id]: pend } });
     for (let i = 0; i < 300; i++) await run(store, EditQuestionField, { dealId, questionId: byN(store, dealId, 1 + (i % 50)).id, field: 'workstream', value: i % 2 ? 'Tax' : 'Legal' });
     expect(store.get().ops[imp]).toBeDefined();

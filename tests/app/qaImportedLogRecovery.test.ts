@@ -23,7 +23,7 @@ it.each([false, true])('keeps a newer conflict resolution after log retry (resto
     const { mapping, sheet, headerRow } = table;
     const { rows } = prepareImport(table.rows, mapping);
     const initialRows = [{ ...rows[0], response: 'Initial response' }];
-    expect((await app.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: initialRows })).ok).toBe(true);
+    expect((await app.store.dispatch(ImportQuestions, { dealId, rows: initialRows })).ok).toBe(true);
     const question = Object.values(app.store.get().questions)[0];
     const name = 'Lender Q&A';
     const log = { name, file, folder, sheet, headerRow, mapping, headers: logHeaders(table) };
@@ -34,7 +34,7 @@ it.each([false, true])('keeps a newer conflict resolution after log retry (resto
       kept: { [question.id]: { response: 'From file' } }, changed: {},
     };
     expect((await app.store.dispatch(RecordQaLogExport, { dealId, name, last })).ok).toBe(true);
-    const choices = { mapping, path: folder + '/' + file, mode: 'merge' as const, answered: false, makeLog: true };
+    const choices = { mapping, path: folder + '/' + file, answered: false, makeLog: true };
     const newerFile = Uint8Array.from(new TextEncoder().encode('Question,Submitted by\nReview insurance,Contoso'));
     const other = await readImportBytes(app.store, file, newerFile);
     if (!other.ok) throw new Error(other.error.message);

@@ -22,7 +22,7 @@ requireOffice();
 const gateDir = path.resolve('out/gate', new Date().toISOString().replace(/[:.]/g, '-'));
 fs.mkdirSync(gateDir, { recursive: true });
 env.PUNCHLIST_GATE_DIR = gateDir;
-const desktopSuites = process.platform === 'linux' ? ['signin', 'qaLogRecovery'] : ['signin'];
+const desktopSuites = process.platform === 'linux' ? ['signin', 'qaLogRecovery', 'hostPaint'] : ['signin', 'hostPaint'];
 const steps = [
   ['node', ['scripts/socket-test-build.mjs']],
   ['node', ['scripts/host-build.mjs']],

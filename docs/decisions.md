@@ -106,9 +106,23 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Marking imported questions that have a response as Answered is optional and off by default.
-- Merge, its preview, and Update Q&A Log find each row's question with one lookup, like an XLOOKUP: the question with the same number, exact text and sender (Submitted by), else the one with the exact text and sender; a row or question naming no sender matches any sender, the same sender first; a row that matches neither is a new question. Text is compared as the file holds it (below). Update Q&A Log also finds a question's row by the sender it last wrote there. The preview's counts come only from the import's own plan (#1080). This lookup never matches by similar words; for a row that matches neither way, the preview suggests a question with the same words apart from capitals, spacing and punctuation, used only once the person accepts it. A row that matches a deleted question brings it back. "Will overwrite" is shown field by field first.
+- Q&A import, its preview, and Update Q&A Log find each row’s question by number, exact text and sender, then by
+  exact text and sender. A blank sender matches any sender, the same sender first. A matched deleted question
+  is restored. Update Q&A Log also checks the last sender it wrote. Counts and field changes come from the import plan
+  (#1080). For unmatched rows, the preview can suggest a question with the same words after setting aside capitals,
+  spacing and punctuation. Suggestions apply only when accepted. An unmatched row becomes a new question.
+- New imported questions take the next main-log numbers in file order, after every live and deleted number (#1770).
+- A row's number is preferred, as in an XLOOKUP, and rows the number does not settle match in file order. A lender
+  file's own numbers can differ from the log's, so a row with a number matches the question of the same words and sender that holds it (#1770).
+- A question number is read one way, by the import and by Update Q&A Log: digits with an optional prefix and a closing
+  dot or parenthesis, such as 4, Q4, #004, A-4 and 4. (#1770).
+- A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full
+  preview as the window, one list at a time and a page at a time: every row with its outcome (updated with each field
+  from and to, unchanged, restored, new with the number it takes, or unmatched with its suggested question) and the rows
+  skipped, dates not read and values not known. Applying returns one confirmation and runs only when approved;
+  canceling, or a confirmation that is out of date, writes nothing. Undo Last Import and Close Settled Questions work the
+  same way (#1771, #1772, #1773, #1774, #1775).
 - The same list imported on two PCs makes one set of questions, with ids derived from the deal, number, party, and wording.
-- When an "Append as New" import contains a row that is a real duplicate of an existing question (the same question text and submitter, with no fuzzy matching), the row is raised to the person instead of being added silently: it is left out and listed with the question it repeats, and added only when the person chooses **Add Anyway** (#1676). The preview and `ApplyQaImport` list those rows too; a caller adds one by passing an `accepted` entry for its line and text.
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
@@ -159,6 +173,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An abandoned first pass over fewer documents than the deal now holds is finished like any left round,
   not started afresh.
 - The master checklist has four layers: general, structure, sector, and technology. There is always a general list.
+- The app ships with default checklists (#1754).
 - The Checklist page is a list grouped by list, section, and subsection, with the open item in a pane beside it and a
   filter for each status. The filters sit on the line of the list's first heading, with no label beside them; the
   seldom-used ones move into a menu when the row runs short of space.
@@ -331,13 +346,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
 - "Read" means given to the model in a check that came to a result.
-- Synonyms and abbreviations come from a library in the control file (`lists.synonyms`).
+- Built-in synonyms (`lists.synonyms`) and initials learned from file names expand a search. Decision: built-in
+  synonyms are on by default; `search.builtInSynonyms` switches them off (#1587).
+- A document's description keeps every search term the model gives (#1587).
+- Only documents that are read get a description, which is tried at most `limits.describeTries` times (default 3, at
+  least 1), resting `timings.describeRest` (default 1 minute) before the first retry; later rests grow fivefold.
 - Reading a document or listing its draft family queues the existing description, with the page and exact quote for
   any version or date the model reads inside it (#1799).
 - A file's nonzero creation and modification times are kept for each place and PC. Office property parts and PDF
   properties read from the original file are supporting clues (#1800).
-- A description is tried at most `limits.describeTries` times (default 3, at least 1), resting `timings.describeRest`
-  (default 1 minute) before the first retry; later rests grow fivefold.
 - Each call carries at most `limits.docsPerCall` documents, a control-file setting (default 8, at least 1).
 - Every limit on what the app or model reads at once, retries, writes or keeps is a setting in the control file, with its
   default and least there (a most only for a percentage, a file name length, or a time: a timer holds
@@ -348,9 +365,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
-  `limits.whyWords`, `keywordsKept`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`, `putAwayKept`,
-  `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes (the memo's 12 rows, a tag's
-  30 characters), ranking weights, file-format limits and timers that only poll stay in the code.
+  `limits.whyWords`, `titleMax`, `dealNameMax`, `folderLabelMax`); and what is kept (`undoKept`, `auditEntries`,
+  `putAwayKept`, `folderChatsKept`, `openPdfsKept`, `historyTurns`, `titleWords`, `pagesCounted`). Layout sizes
+  (the memo's 12 rows, a tag's 30 characters), ranking weights, file-format limits and timers that only poll
+  stay in the code.
 - The app's own unpacking of a Word, PowerPoint or Excel file stops at `limits.unzippedMB` (default 100 MB, at least
   1). A file over it is named as unread, is read again on the next run, and is never saved as having no text. The
   converter's own unpacking is not capped.
@@ -505,14 +523,21 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `src/ui` (#1384).
 - The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
   display work stays in the window (#1619).
+- The current UI is being replaced; its code, its browser tests and the code that only serves it are removed once the
+  command-line program can do everything the current screens do (#1735).
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Command-line sign-in accepts a pasted API key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - The window and command line share one backend per PC install (#1739).
+- The host view candidate passes when its p95 update-to-first-changed-frame time is at most the current window's p95
+  plus one display frame in both ordinary and focused-editor runs (#1739).
 - Outside access is off by default (#1739).
+- The only actions come from the command line; the frontend is a pane of glass and the command line is the app (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket (#1739).
   Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+- Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
+  coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 
 ## Deal screen
 

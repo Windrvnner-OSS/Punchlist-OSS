@@ -4,16 +4,15 @@ import { control } from '../../control';
 import type { Deal } from '../../domain/model';
 import { type Page, pageOfList } from '../../domain/page';
 import { fail, notFound, rejected, type Result } from '../../domain/result';
+import { blankDealReferenceMessage, dealLine, nonblankDealReference } from '../dealReference';
 import { dealsNamed, myDeals } from '../dealUi';
 import { DEAL_LOAD_FAILED } from '../dealLoadFailed';
 import type { Store } from '../store';
 
-export const dealField = z.string().min(1).describe("A deal's id or its name");
+export const dealField = z.string().regex(nonblankDealReference, blankDealReferenceMessage)
+  .describe("A deal's id or its name");
 
 export const pageField = z.number().int().min(1).optional().describe('The page to read, from 1');
-
-/** a deal as a person tells two of one name apart: its name, its counterparty and its id */
-const dealLine = (deal: Deal) => `${deal.name} (${deal.counterparty}) [${deal.id}]`;
 
 /**
  * The deal a caller means: an id first, else the one deal on the person's list whose name is exactly that (#1054).

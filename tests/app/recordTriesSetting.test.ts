@@ -3,6 +3,8 @@
 // writes its counts to the deal again after the write was refused.
 import { expect, it, vi } from 'vitest';
 import { freshen } from '../../src/app/folderWatch';
+import { StoreLifetime } from '../../src/app/storeLifetime';
+import { realTime } from '../../src/app/storeTime';
 import type { Store } from '../../src/app/store';
 
 const setting = vi.hoisted(() => ({ tries: 3, wait: 1 }));
@@ -17,7 +19,9 @@ vi.mock('../../src/control', async (original) => {
 function refusedWrites() {
   const folder = { path: 'vdr', files: 5, size: 50, indexed: 5, reviewed: 5 };
   const dispatch = vi.fn(async () => ({ ok: false }));
+  const lifetime = new StoreLifetime(realTime);
   const store = {
+    track: lifetime.track.bind(lifetime), wait: lifetime.wait.bind(lifetime), now: realTime.now,
     get: () => ({ deals: { d1: { id: 'd1', stage: 'ready', folders: [folder], log: [] } }, ui: {} }),
     services: { docs: {
       freshen: async () => ({ ok: true, value: 'running' }),
@@ -38,9 +42,23 @@ it.each([1, 3, 7])('tries the write %i times', async (tries) => {
 it('rests the set time between tries', async () => {
   setting.tries = 2;
   setting.wait = 150;
-  const { store } = refusedWrites();
-  const started = Date.now();
-  await freshen(store, 'd1');
-  expect(Date.now() - started).toBeGreaterThanOrEqual(300 - 20);
-  setting.wait = 1;
+  const { store, dispatch } = refusedWrites();
+  vi.useFakeTimers();
+  try {
+    const refreshing = freshen(store, 'd1');
+    await vi.advanceTimersByTimeAsync(149);
+    expect(dispatch).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    const finished = vi.fn();
+    void refreshing.then(finished);
+    await vi.advanceTimersByTimeAsync(149);
+    expect(finished).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await refreshing;
+    expect(finished).toHaveBeenCalledOnce();
+  } finally {
+    setting.wait = 1;
+    vi.useRealTimers();
+  }
 });

@@ -17,7 +17,7 @@ const dealId = await page.evaluate(async (N) => {
   await run('CreateDeal', { name: 'Proseware', folders: [] }); const dealId = Object.values(store.get().deals).find((d) => d.name.endsWith('Proseware')).id;
   // two questions in three have a response; the rest are open and can be drafted
   const rows = Array.from({ length: N }, (_, k) => ({ line: k + 2, n: k + 1, text: `Question ${k + 1}: please confirm the lock-up ratio for item ${(k * 7919) % 10007}.`, response: k % 3 ? `Answer ${k + 1}` : '', askedBy: 'Lender A', received: '', workstream: '', priority: 'High', respondedBy: '', responded: '', status: '' }));
-  await run('ImportQuestions', { dealId, mode: 'append', rows }); store.ui({ toasts: [] }); return dealId;
+  await run('ImportQuestions', { dealId, rows }); store.ui({ toasts: [] }); return dealId;
 }, N);
 const qid = (n) => page.evaluate((n) => Object.values(store.get().questions).find((q) => q.n === n).id, n);
 const open = async (id) => {

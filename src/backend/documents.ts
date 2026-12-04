@@ -7,7 +7,7 @@
  *
  * PDFs go in as they are. Spreadsheets stay as they are and are shown as cells. Everything else is converted to PDF: that
  * PDF is what the model service is given and what the app shows, so a cited page and the page shown are the same page.
- * A file that will not convert is reported and is not indexed. Nothing converted is kept, beyond the few a person has open.
+ * A file that will not convert is reported and is not indexed. Local source reads retain their PDFs until startup.
  *
  * Shared folder   docs-<install id>-<deal id>.jsonl          one line per thing learned about a document; every copy reads all of them
  *                 attachments/<deal id>/<install id>/<id>.<ext> files a person attached in the app, which are in no deal folder;
@@ -35,6 +35,8 @@ import { BUSY_WAITS } from './nodeFolder';
 import type { StoreKeeper, WantedDoc } from './storeKeeper';
 import { pdfLook, pdfPages, shortExt, type Converter, type ConvertInfo, type ChangeList } from './convert';
 import { pageTextReader } from './pageText';
+import { openSheet, selectSheetRectangle } from './sheetRead';
+import { documentFileView, retainDocumentPdf } from './documentFile';
 import { parseCsv, sheetPart, windowsPath, type Sheet } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import { countInto, mostUsed, topWords } from './words';
@@ -278,6 +280,24 @@ export function listingPrint(files: Pick<Listed, 'rel' | 'size' | 'mtimeMs' | 'b
   return createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 32);
 }
 export const hashBytes = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+
+async function readIndexedBytes(file: string, record: DocRecord): Promise<Result<Buffer>> {
+  const bytes = await fs.promises.readFile(file);
+  if (hashBytes(bytes) !== record.hash) {
+    return fail({ kind: 'conflict', message: `${record.name} changed since it was indexed.` });
+  }
+  return ok(bytes);
+}
+
+/** #1766: the verified bytes saved beside the original's name, so a conversion cannot read a later save of the file. */
+async function stageVerifiedBytes(directory: string, file: string, bytes: Buffer) {
+  fs.mkdirSync(directory, { recursive: true });
+  const stage = fs.mkdtempSync(path.join(directory, 'snapshot-'));
+  const staged = path.join(stage, path.basename(file));
+  await fs.promises.writeFile(staged, bytes);
+  return { staged, remove: () => fs.rmSync(stage, { recursive: true, force: true }) };
+}
+
 export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
@@ -382,28 +402,47 @@ export function nodeDocuments(o: DocumentsOptions) {
   // the converter works on one file at a time: a second conversion asked for meanwhile (a document opened while indexing runs) waits its turn
   let converting: Promise<unknown> = Promise.resolve();
   const oneConversion = <T>(fn: () => Promise<T>): Promise<T> => { const p = converting.then(fn, fn); converting = p.catch(() => undefined); return p; };
-  // files brought across for indexing are never left behind: whatever an earlier session left is cleared before anything runs
+  // Sweep indexing files and retained source PDFs left by the previous session.
   const inbox = o.workPath ? path.join(o.workPath, 'in') : null;
-  if (inbox) fs.rmSync(inbox, { recursive: true, force: true });
+  const sourcePdfs = o.workPath ? path.join(o.workPath, 'source-pdfs') : null;
+  for (const directory of [inbox, sourcePdfs]) {
+    if (directory) fs.rmSync(directory, { recursive: true, force: true });
+  }
   let asked = o.atOnce; if (asked === undefined) { try { const n = JSON.parse(o.local.read('settings.json') ?? '{}').indexAtOnce; if (typeof n === 'number') asked = n; } catch { /* not set */ } }
   const atOnce = Math.max(1, Math.min(16, Math.floor(asked ?? 3)));
-  async function asPdf(d: { docId: string; name: string; via?: string }, at: string, info?: ConvertInfo): Promise<string> {
+  async function asPdf(
+    d: { docId: string; name: string; via?: string }, at: string, info?: ConvertInfo, retained = false,
+  ): Promise<string> {
     if (PDF.test(d.name)) return at;
     if (!o.convert || !o.workPath) throw new Error('no converter');
-    // pages made by one converter are not shown or sent from another: they may break in different places
-    if (d.via !== undefined && d.via !== o.convert.id) throw new Error(`${d.name} was indexed with a different converter (${d.via}) than this PC has (${o.convert.id})`);
-    fs.mkdirSync(o.workPath, { recursive: true });
-    const out = pageFile(d.docId);
-    if (out === null) throw new Error(`${d.name} has an id that is not a file name`);
+    // Pages must use the converter that indexed the document.
+    if (d.via !== undefined && d.via !== o.convert.id) {
+      throw new Error(`${d.name} was indexed with a different converter (${d.via}) than this PC has (${o.convert.id})`);
+    }
+    const convert = o.convert;
+    const make = (directory: string) => convert(at, directory, `${d.docId}.pdf`, info, d.name);
+    return convertDocumentPdf(d, o.workPath, make, retained, info);
+  }
+
+  async function convertDocumentPdf(
+    d: { docId: string; name: string }, workPath: string, make: (directory: string) => Promise<string>,
+    retained: boolean, info?: ConvertInfo,
+  ): Promise<string> {
+    const work = retained ? sourcePdfs : workPath;
+    const out = pageFile(d.docId, work);
+    if (!work || !out) throw new Error(`${d.name} has an id that is not a file name`);
+    // #1766: The conversion and publication run in one queue, using a staging path discard cannot reach.
+    if (retained) return oneConversion(() => retainDocumentPdf(out, make));
+    fs.mkdirSync(work, { recursive: true });
     if (fs.existsSync(out) && !info) return out;
-    const convert = o.convert, work = o.workPath;
-    return oneConversion(() => convert(at, work, `${d.docId}.pdf`, info, d.name));
+    return oneConversion(() => make(work));
   }
   /**
    * The PDF a document is shown and sent as. A Word or PowerPoint file indexed from its text has no pages yet: the first
    * time it is converted, its page count (and the converter, and its count of tracked changes) is recorded for every PC.
    */
-  async function pdfOf(dealId: string, d: DocRecord, at: string): Promise<string> {
+  async function pdfOf(dealId: string, d: DocRecord, at: string, retained = false): Promise<string> {
+    if (retained) return asPdf(d, at, undefined, true);
     if (d.pages !== undefined || PDF.test(d.name)) return asPdf(d, at);
     const info: ConvertInfo = {}; const pdf = await asPdf(d, at, info);
     try { const pages = await pdfPages(fs.readFileSync(pdf)); say(dealId, { docId: d.docId, pages, ...(o.convert ? { via: o.convert.id } : {}), ...(info.tracked ? { tracked: info.tracked } : {}) }); }
@@ -411,7 +450,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     return pdf;
   }
   /** where a document's pages are made, or null for an id of a record that leads out of the work folder (#1156) */
-  const pageFile = (docId: string) => (o.workPath ? insideRoot(o.workPath, `${docId}.pdf`) : null);
+  const pageFile = (docId: string, directory: string | null | undefined = o.workPath) =>
+    directory ? insideRoot(directory, `${docId}.pdf`) : null;
   const discard = (docId: string) => {
     const file = pageFile(docId);
     if (file !== null && !open.includes(docId)) fs.rmSync(file, { force: true });
@@ -755,7 +795,24 @@ export function nodeDocuments(o: DocumentsOptions) {
     }
     resting.set(abs, Date.now() + REST_MS); return null;
   }
-  async function locate(dealId: string, d: DocRecord): Promise<string | null> {
+  async function recordMove(dealId: string, d: DocRecord, folder: string, file: Listed, updateRecord: boolean) {
+    if (!updateRecord) return;
+    try {
+      const name = path.basename(file.abs);
+      const properties = d.properties ?? await fileProperties(name, () => fs.readFileSync(file.abs));
+      say(dealId, {
+        docId: d.docId, hash: d.hash, size: d.size, name, folder, rel: file.rel,
+        ...timesOf(file), ...fileReadingFields({ ...d, words: undefined, properties }),
+      });
+    } catch { /* found all the same */ }
+  }
+  function recordDeparture(dealId: string, d: DocRecord, state: ReturnType<typeof spot>, updateRecord: boolean) {
+    if (!updateRecord || state !== 'left' || !seenHereAt(dealId, d.docId, d.folder, d.rel)) return;
+    try {
+      say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } });
+    } catch { /* said at the next indexing */ }
+  }
+  async function locate(dealId: string, d: DocRecord, updateRecord = true): Promise<string | null> {
     const at = placeOf(dealId, d);
     if (at !== null && fs.existsSync(at) && (await hashWaiting(at)) === d.hash) return at;
     // It is not where it was. It is said to have left that place (it may be at a copy's place, or moved) only when this PC
@@ -763,7 +820,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     let shut = false;                                                           // in a folder this person may not open
     if (d.folder !== ATTACHED) {
       const now = spot(dealId, d, d.hash); if (now === 'there') return at;      // the folder came back between the two looks
-      if (now === 'left' && seenHereAt(dealId, d.docId, d.folder, d.rel)) { try { say(dealId, { docId: d.docId, left: { folder: d.folder, rel: d.rel } }); } catch { /* said at the next indexing */ } }
+      recordDeparture(dealId, d, now, updateRecord);
       shut = now === 'shut';
     }
     for (const c of d.copies ?? []) {
@@ -777,14 +834,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
-      try {
-        const name = path.basename(f.abs);
-        const properties = d.properties ?? await fileProperties(name, () => fs.readFileSync(f.abs));
-        say(dealId, {
-          docId: d.docId, hash: d.hash, name, folder, rel: f.rel, size: f.size,
-          ...timesOf(f), ...fileReadingFields({ ...d, words: undefined, properties }),
-        });
-      } catch { /* found all the same */ }
+      await recordMove(dealId, d, folder, f, updateRecord);
       saveHashes(true); return f.abs;
     }
     saveHashes(true); return null;
@@ -1445,6 +1495,38 @@ export function nodeDocuments(o: DocumentsOptions) {
       const quiet = typeof opts?.quietUntil === 'number' ? opts.quietUntil : undefined;
       const was = looking.get(dealId); if (was) return was;
       const p = lookAgain(dealId, quiet).finally(() => looking.delete(dealId)); looking.set(dealId, p); return p;
+    }),
+    readSheet: safe(async (dealId, ref, options) => {
+      const record = records(dealId).get(ref.docId);
+      const file = record ? await locate(dealId, record) : null;
+      if (!record || !file) {
+        return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
+      }
+      const bytes = await readIndexedBytes(file, record);
+      if (!bytes.ok) return bytes;
+      const data = await openSheet(bytes.value, record.name, options, o.convert);
+      return data.ok ? selectSheetRectangle(data.value, options) : data;
+    }),
+    readDocumentFile: safe(async (dealId, ref, page = 1) => {
+      const record = records(dealId).get(ref.docId);
+      const file = record ? await locate(dealId, record, false) : null;
+      if (!record || !file) {
+        return fail({ kind: 'notFound', message: `${ref.doc} could not be found in the deal’s folders` });
+      }
+      if (!paged(record.name)) return fail({ kind: 'invalid', message: `${ref.doc} is a spreadsheet` });
+      if (!Number.isInteger(page) || page < 1) {
+        return fail({ kind: 'invalid', message: 'The PDF page must be a positive integer' });
+      }
+      const bytes = await readIndexedBytes(file, record);
+      if (!bytes.ok) return bytes;
+      const differs = record.via !== undefined && !!o.convert && o.convert.id !== record.via;
+      const snapshot = PDF.test(record.name) || !inbox ? null : await stageVerifiedBytes(inbox, file, bytes.value);
+      try {
+        const shown = await pdfFor(ref.doc, differs, () => pdfOf(dealId, record, snapshot?.staged ?? file, true));
+        return shown.ok ? documentFileView(shown.value, page) : shown;
+      } finally {
+        snapshot?.remove();
+      }
     }),
     page: safe(async (dealId, ref: DocumentRef, loc): Promise<Result<PageView>> => {
       const d = records(dealId).get(ref.docId);

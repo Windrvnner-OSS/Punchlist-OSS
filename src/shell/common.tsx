@@ -4,12 +4,12 @@
  */
 import { installPopups } from '../ui/popups';
 import { render } from 'preact';
+import { retireWindowCatalog, windowCatalog } from '../app/windowCatalog';
 import type { Store } from '../app/store';
 import type { Schedule } from '../app/storeSeams';
 import { CONNECTED } from '../app/connection';
-import { pickUpIndexing } from '../app/indexing';
-import { lookForFolders } from '../app/relink';
-import { watchFolders } from '../app/folderWatch';
+import { startUnattended } from '../app/unattended';
+import { followDealRoute } from './dealRoute';
 import { guardWindowClose, startKeptText } from './keptText';
 import { initializeKeptImports } from '../app/keptImports';
 import type { KeptImports } from '../ports';
@@ -46,16 +46,18 @@ export async function run(store: Store, imports: KeptImports, desktop = false) {
   // the store rotates while the window is in the background: ask again when the person comes back
   window.addEventListener('focus', () => { store.touchCached(); void store.refreshSync(); });
   // a window closing stops counting as alive at once, so one opened next does not wait on its drafts
-  window.addEventListener('pagehide', () => store.closing());
+  window.addEventListener('pagehide', (event) => {
+    retireWindowCatalog(store, event.persisted);
+    if (!event.persisted) store.closing();
+  });
 
   // editField.tsx listens to this event: a field sends its own text again once the app is connected
   store.onNavigate((hash) => { location.hash = hash; });
   store.onConnected(() => window.dispatchEvent(new Event(CONNECTED)));
   store.watchSignIn();     // read-only while nobody is signed in to Intelligence (desktop)
-  render(<App store={store} />, document.getElementById('root')!);
+  render(<App store={store} catalog={windowCatalog(store)} />, document.getElementById('root')!);
   installPopups();         // menus and popovers in the top layer, in popup glass over their backdrop (popups.ts)
-  pickUpIndexing(store);   // unfinished indexing is picked up again once the app has started, by a later start too if this one cannot connect
-  lookForFolders(store);   // deal folders not where their deals record them are looked for quietly, then said
-  watchFolders(store);     // documents added to a data room after it was indexed are read: the folders are listed now and then, and when a deal opens
+  startUnattended(store);
+  followDealRoute(store);
   void store.boot();
 }

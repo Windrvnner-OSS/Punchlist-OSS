@@ -1,3 +1,4 @@
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Store, STALE_MS } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type MemRepo } from '../adapters/memRepo';
@@ -102,8 +103,9 @@ describe('Store', () => {
     const said = store.get().ui.toasts.find((t) => t.text === 'Couldn’t save ·');   // and the delete is said not to have happened, as any other failed action is
     expect(said?.action?.label).toBe('Retry');
     back();
-    said!.action!.run!();
-    await new Promise((res) => setTimeout(res, 20));
+    await expect(windowCatalog(store).dispatch({
+      name: 'RunNotice', input: { intentId: said?.action?.intentId },
+    })).resolves.toMatchObject({ ok: true });
     expect(store.get().questions[qid]).toBeUndefined();
     expect(store.get().tombstones[qid]).toBeDefined();
   });
@@ -163,7 +165,9 @@ describe('Store', () => {
     const b = store.dispatch(CreateDeal, { name: 'Double', folders: [] }, { idempotencyKey: 'nd-create' });
     const [ra, rb] = await Promise.all([a, b]);
     expect(ra.ok).toBe(true);
-    expect(!rb.ok && rb.error.message).toMatch(/Already in progress/);
+    expect(rb).toMatchObject({
+      ok: false, error: { kind: 'rejected', reason: 'busy', message: 'Already in progress' },
+    });
     expect(Object.keys(store.get().deals).length).toBe(1);
   });
 

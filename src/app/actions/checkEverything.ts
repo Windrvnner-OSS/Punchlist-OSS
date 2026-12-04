@@ -2,7 +2,7 @@
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
-import { fail, rejected, type Result } from '../../domain/result';
+import { fail, unavailable, type Result } from '../../domain/result';
 import type { CheckSummary } from '../../ports';
 import { freshen, FOLDER_CHECK } from '../folderWatch';
 import type { State } from '../state';
@@ -35,7 +35,7 @@ type Input = { dealId: string; deep?: boolean; onlyLeft?: boolean };
  */
 export async function runCheck(store: Store, input: Input): Promise<Result<CheckSummary>> {
   const check = store.services.ai.checkAll;
-  if (!check) return fail(rejected('Checking is not available'));
+  if (!check) return unavailable('Checking is not available');
   store.markCheckRunning(input.dealId, input.deep ? 'deep' : 'quick');
   return settled(async () => {
     await waitForFolders(store, input.dealId);
@@ -58,7 +58,9 @@ export const CheckEverything = defineAction({
   async run(store, input) {
     const missing = dealMissing(store, input.dealId);
     if (missing) return missing;
-    if (checkIsRunning(store.get(), input.dealId)) return fail(rejected(CHECK_RUNNING));
+    if (checkIsRunning(store.get(), input.dealId)) {
+      return fail({ kind: 'rejected', reason: 'busy', message: CHECK_RUNNING });
+    }
     const result = await runCheck(store, input);
     store.recordCheckResult(input.dealId, result);
     return result;

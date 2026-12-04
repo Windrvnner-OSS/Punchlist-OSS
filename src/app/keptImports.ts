@@ -190,6 +190,7 @@ export const importKey = {
 } as const;
 
 interface SubmissionActions<Submission> {
+  admit?: () => Result<never> | undefined;
   importRows: (submission: Submission) => Promise<Result<unknown>>;
   keepLog: (submission: Submission) => Promise<Result<unknown>>;
   release: (correlation: string) => Promise<Result<boolean>>;
@@ -211,6 +212,9 @@ export async function finishKeptSubmission<Submission extends { key: string; don
   if (!log.ok) {
     return fail({ ...log.error, message: `Imported, but the Q&A log could not be kept: ${log.error.message}` });
   }
+  // #1739: Completion cannot replace or clear a submission that has since been retired.
+  const completionRefused = actions.admit?.();
+  if (completionRefused) return completionRefused;
   if (!(await saveImport(key, { submission: { ...submission, done: true } }))) {
     const message = 'Imported, but completion could not be kept on this PC. Retry to finish.';
     return fail({ kind: 'storageFull', message });
@@ -220,6 +224,8 @@ export async function finishKeptSubmission<Submission extends { key: string; don
   if (!released.value) {
     return fail({ kind: 'rejected', message: 'Imported, but completion could not be recorded. Retry to finish.' });
   }
+  const removalRefused = actions.admit?.();
+  if (removalRefused) return removalRefused;
   dropImport(key);
   return ok(undefined);
 }

@@ -1,4 +1,4 @@
-import { resultValue } from '../domain/result';
+import { fail, rejected, resultValue } from '../domain/result';
 import { settled } from './settled';
 import { CreateDeal } from './commands/deals';
 import { createdRecord } from './createdRecord';
@@ -101,11 +101,22 @@ async function takeTypedPath({ form, existing, typed, addPath, typedTaken }: Dea
   return true;
 }
 
+// #1739: Capture the repository's observation once, when the first confirmation starts.
+function readDeleteObservation(store: Store, dealId?: string) {
+  const repo = store.services.repo;
+  return repo.seen ? settled(() => repo.seen!(dealId)) : undefined;
+}
+
+export async function requireDeleteObservation(store: Store, dealId: string) {
+  const read = await readDeleteObservation(store, dealId);
+  return read ?? fail(rejected('This folder cannot observe the deal before deleting it'));
+}
+
 /** Keep the snapshot taken at the first confirmation, while later edits can still land on another PC. */
 export async function openDeleteDeal(store: Store, dealId: string) {
   const repo = store.services.repo;
   store.ui({ deleteDeal: { dealId, typed: '', error: '', ...(repo.seen ? { reading: true } : {}) } });
-  const result = repo.seen && await settled(() => repo.seen!());
+  const result = await readDeleteObservation(store);
   const dialog = store.get().ui.deleteDeal;
   if (!result || dialog?.dealId !== dealId || dialog.seen) return;
   if (!result.ok) {

@@ -114,6 +114,24 @@ export class PeerReloads {
     return true;
   }
 
+  /** Read these records again; false when any could not be read. */
+  async reloadTargets(ids: string[]): Promise<boolean> {
+    let all = true;
+    for (const id of ids) {
+      const kind = targetKind(id);
+      if (!(await this.reloadRecord(kind, id))) all = false;
+      if (this.needsTombstone(kind, id) && !(await this.reloadRecord('tombstone', id))) all = false;
+    }
+    return all;
+  }
+
+  private needsTombstone(kind: RecordKind, id: string) {
+    const state = this.context.getState();
+    if (kind !== 'question' && kind !== 'finding' && kind !== 'deal') return false;
+    // A deletion note shares the record's ID. Read only when one is listed or the record has gone.
+    return !!state.tombstones[id] || !state[bucketKey(kind)!][id];
+  }
+
   /** Copy each touched bucket at most once per batch. */
   private prepareReloadBucket(
     state: State, key: NonNullable<ReturnType<typeof bucketKey>> | keyof ConflictBuckets, id: string, present: boolean,

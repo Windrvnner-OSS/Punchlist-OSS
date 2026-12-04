@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CATALOG } from '../../src/app/catalog';
+import { admittedPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
 import { COMMANDS } from '../../src/app/commands/all';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
@@ -353,7 +354,8 @@ it("plans against the deal's stored links when called through the hosted catalog
 
 it('keeps WriteFamilyLinks private to the host', () => {
   expect(COMMANDS.some(({ name }) => name === 'WriteFamilyLinks')).toBe(true);
-  expect(CATALOG.some(({ name }) => name === 'WriteFamilyLinks')).toBe(false);
+  expect(hostedPolicy('WriteFamilyLinks')).toBeUndefined();
+  expect(admittedPolicy('WriteFamilyLinks', 'desktop')).toBeUndefined();
 });
 
 async function twoPcs() {

@@ -1,9 +1,13 @@
+import { randomUUID } from 'node:crypto';
+import { createHostChanges, type ViewChange, type ViewSnapshot } from '../app/hostChanges';
 import { Store } from '../app/store';
+import { startUnattended } from '../app/unattended';
 import { StoreLifetime } from '../app/storeLifetime';
 import { realTime, type Time } from '../app/storeTime';
 import { systemClock, ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../adapters/spreadsheet';
 import type { Backend } from '../backend/compose';
+import { readFileAtPath } from '../backend/importFile';
 import { fail, ok, unavailable, type Result } from '../domain/result';
 import { serve, startTrim } from '../desktop/host';
 import type { Services } from '../ports';
@@ -19,7 +23,13 @@ export function hostServices(backend: Backend): StoreServices {
     qaLogs: backend.qaLogs,
     session: backend.session,
     conversations: backend.conversations,
-    fs: { pickFolders: null, pathFor: null, save: async () => unavailable('Native file operations are unavailable.') },
+    fs: {
+      pickFolders: null,
+      pathFor: null,
+      // a spreadsheet path given to a command-line or MCP caller is read here, as the desktop window reads one
+      readPath: readFileAtPath,
+      save: async () => unavailable('Native file operations are unavailable.'),
+    },
     clock: systemClock,
     ids: ulidIds,
   };
@@ -29,7 +39,10 @@ export interface FolderRuntime {
   folder: string;
   backend: Backend;
   store: Store;
+  retired: AbortSignal;
   bridge: ReturnType<typeof serve>;
+  attachView(send: (change: ViewChange) => void): { snapshot: ViewSnapshot; dispose(): void };
+  snapshot(): ViewSnapshot;
   ready(): Promise<Result<void>>;
   accept<T>(work: () => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -39,9 +52,12 @@ export function createFolderRuntime(
   folder: string, backend: Backend, services: Services, time: Time = realTime,
 ): FolderRuntime {
   const store = new Store({ ...services }, undefined, { time });
+  const view = createHostChanges(store, randomUUID());
   const work = new StoreLifetime(time);
+  const retirement = new AbortController();
   let readiness: Promise<Result<void>> | undefined;
   let closing: Promise<void> | undefined;
+  const stopUnattended = startUnattended(store);
   let stopTrim: (() => void) | undefined;
 
   // #1739: Register admitted work before it can invoke a service or enter a Store queue.
@@ -56,11 +72,17 @@ export function createFolderRuntime(
   }
 
   async function teardown() {
+    retirement.abort();
+    view.dispose();
     store.retainHeartbeat();
     try {
       await readiness?.catch(() => undefined);
       stopTrim?.();
+      stopUnattended();
+      const quiescing = store.quiesce();
       await work.drain();
+      await quiescing;
+      // #1739: Admitted work can track a final write after the first Store drain completes.
       await store.quiesce();
       await backend.drain();
     } finally {
@@ -76,13 +98,16 @@ export function createFolderRuntime(
   const { repo, ai, docs, sheets, qaLogs, session, conversations } = backend;
   try {
     return {
-      folder, backend, store, accept,
+      folder, backend, store, accept, retired: retirement.signal,
+      attachView: view.attachView, snapshot: view.snapshot,
       bridge: serve({ repo, ai, docs, sheets, qaLogs, session, conversations }),
       ready: () => readiness ??= boot(),
       close: () => closing ??= teardown(),
     };
   } catch (error) {
     // #1739: Store construction has already subscribed to repository changes.
+    view.dispose();
+    stopUnattended();
     store.dispose();
     throw error;
   }

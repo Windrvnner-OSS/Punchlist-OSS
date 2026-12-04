@@ -3,6 +3,7 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CATALOG } from '../../src/app/catalog';
+import { Undo } from '../../src/app/commands/undo';
 import { composeBackend } from '../../src/backend/compose';
 import { docIdFor, hashBytes, type DocRecord } from '../../src/backend/documents';
 import { StandInService } from '../../src/backend/service';
@@ -19,7 +20,7 @@ const changed = 'Renegotiated Terms.pdf';
 const stated = 'Execution Version';
 
 function catalog(runtime: FolderRuntime, name: string, input: object) {
-  const entry = CATALOG.find((candidate) => candidate.name === name);
+  const entry = name === 'Undo' ? Undo : CATALOG.find((candidate) => candidate.name === name);
   if (!entry) throw new Error(`${name} is missing from the catalog`);
   return runtime.accept(async () => resultValue(await (entry.kind === 'action'
     ? entry.run(runtime.store, input)

@@ -40,7 +40,7 @@ test('owned host boots one Store before serving private requests', async () => {
   } finally {
     clean();
   }
-});
+}, processTimeout);
 
 test('failed host boot closes the partial runtime', async () => {
   const { clean, ...options } = fixture();
@@ -63,7 +63,7 @@ test('failed host boot closes the partial runtime', async () => {
   } finally {
     clean();
   }
-});
+}, processTimeout);
 
 test('abort before accept leaves no journal or target write', async () => {
   const { clean, ...options } = fixture();
@@ -79,7 +79,7 @@ test('abort before accept leaves no journal or target write', async () => {
     await host.close();
     clean();
   }
-});
+}, processTimeout);
 
 function holdQuestionWrites(backend: ReturnType<typeof composeBackend>, pending: () => void, gate: Promise<void>) {
   const transaction = backend.repo.transaction.bind(backend.repo);
@@ -176,7 +176,7 @@ test('close refuses new work in the same turn', async () => {
     await closing;
     clean();
   }
-});
+}, processTimeout);
 
 test('quiesce waits for a draft effect to write its reply', async () => {
   const options = fixture();
@@ -215,7 +215,7 @@ test('quiesce waits for a draft effect to write its reply', async () => {
     await backend.close();
     options.clean();
   }
-});
+}, processTimeout);
 
 test('quiesce wakes an existing indexing watcher without another read', async () => {
   const options = fixture();
@@ -241,7 +241,7 @@ test('quiesce wakes an existing indexing watcher without another read', async ()
     await backend.close();
     options.clean();
   }
-});
+}, processTimeout);
 
 test('host close waits for an indexing job launched by an accepted call', async () => {
   const options = fixture();
@@ -319,7 +319,7 @@ test('host trim runs while open and stops before admitted work drains (#1739)', 
     await running?.close();
     vi.useRealTimers();
   }
-});
+}, processTimeout);
 
 async function editHostedQuestion(store: Store, input: Awaited<ReturnType<typeof seed>>) {
   await store.loadDeal(input.dealId, { gaps: false });
@@ -371,7 +371,7 @@ test('host shares one heartbeat adapter through a failed candidate and rollback 
     adapter.mockRestore();
     folderSpy.mockRestore();
   }
-});
+}, processTimeout);
 
 test('failed bridge setup releases the Store repository watch (#1739)', async () => {
   const options = fixture();
@@ -391,4 +391,65 @@ test('failed bridge setup releases the Store repository watch (#1739)', async ()
     serve.mockRestore();
     await backend.close();
   }
-});
+}, processTimeout);
+
+test.each(['shutdown', 'switch', 'rollback'])('retirement drains late Store work during %s (#1739)', async (mode) => {
+  const options = fixture();
+  const input = await seed(options);
+  const candidate = path.join(options.home, 'candidate');
+  mkdirSync(candidate);
+  const held = latch();
+  const late = latch();
+  const finished = latch();
+  const closed = vi.fn();
+  const host = resultValue(await startHost({
+    ...options,
+    storeServices(backend) {
+      const folder = options.backendOptions.mock.lastCall![0];
+      const close = backend.close.bind(backend);
+      backend.close = async () => {
+        closed(folder);
+        await close();
+      };
+      if (mode === 'rollback' && folder === candidate) {
+        const list = backend.repo.list.bind(backend.repo);
+        backend.repo.list = (...args) => args[0] === 'op'
+          ? Promise.resolve(fail({ kind: 'failed', message: 'Candidate journal refused' }))
+          : list(...args);
+      }
+      return hostServices(backend);
+    },
+  }));
+  try {
+    const store = host.active()!.store;
+    await store.loadDeal(input.dealId, { gaps: false });
+    const quiesce = store.quiesce.bind(store);
+    vi.spyOn(store, 'quiesce').mockImplementation(() => quiesce().then(finished.release));
+    const admitted = host.accept(async ({ store: original }) => {
+      await held.promise;
+      original.track(late.promise.then(() => editHostedQuestion(original, input)));
+      return ok(undefined);
+    });
+    const retirement = mode === 'shutdown' ? host.close() : host.changeFolder(candidate);
+    await finished.promise;
+    held.release();
+    await admitted;
+    expect(closed).not.toHaveBeenCalled();
+    late.release();
+    const outcome = await retirement;
+    if (outcome) expect(outcome.ok).toBe(mode === 'switch');
+    expect(closed.mock.calls[0]).toEqual([options.folder]);
+    expect((await readDurable(options, input.questionId)).text).toBe(input.value);
+    if (mode === 'switch') expect(resultValue(await host.active()!.backend.repo.list('question'))).toEqual([]);
+  } finally {
+    held.release();
+    late.release();
+    await host.close();
+  }
+}, processTimeout);
+
+function latch() {
+  let release!: () => void;
+  const promise = new Promise<void>((resolve) => { release = resolve; });
+  return { promise, release };
+}

@@ -26,17 +26,21 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { ApplyIssuesList, PreviewIssuesList } from '../../src/app/actions/issuesList';
 import { ApplyQaImport, PreviewQaImport } from '../../src/app/actions/qaImport';
+import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from '../../src/app/actions/qaMaintenance';
 import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unresolved';
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
+import { ReadSheet } from '../../src/app/actions/readSheet';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
 import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
+import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
@@ -44,7 +48,8 @@ import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
-import type { Failure } from '../../src/domain/result';
+import { Operation } from '../../src/domain/model';
+import { type Failure, resultValue } from '../../src/domain/result';
 import type { DocumentService } from '../../src/ports';
 import { failDealLoads, largeDeal, make, QUESTIONS, refusal, twoDealsOfOneName, withTwinQuestion } from './dealKit';
 
@@ -63,6 +68,7 @@ const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
 /** a document service that cannot list the data room */
 const NO_LIST = { list: undefined };
+const NO_RANK = { rankDocuments: undefined };
 const SIGNED_OUT = { kind: 'rejected', reason: 'signedOut' } as const;
 
 /** The deal the rows share: 2,000 questions and 150 findings, built once. */
@@ -100,6 +106,8 @@ const noDeal = (action: Action<any, any, any>, input: object): Row => ({
 
 /** The rows of the document and indexing actions: a cited page, indexing, new documents, search (#1629). */
 const documentRows = (): Row[] => [
+  noDeal(ReadDocumentFile, { ...gone, doc: 'Escrow.pdf', docId: 'doc_escrow' }),
+  noDeal(ReadSheet, { ...gone, doc: 'Escrow.xlsx', docId: 'doc_escrow' }),
   noDeal(ReadCitedPage, { ...gone, doc: 'Escrow.pdf', docId: mockDocId('nope', 'Escrow.pdf'), loc: 'p. 1' }),
   noDeal(IndexingProgress, gone),
   noDeal(IndexDeal, gone),
@@ -164,6 +172,9 @@ const rows = (): Row[] => {
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
     noReadDeal(ListDocuments),
+    noReadDeal(RankDocuments, { query: 'q' }),
+    onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
+      refusal(await RankDocuments.run(made.store, { deal: dealId, query: 'q' })), NO_RANK),
     noReadDeal(GetDocument, { document: 'd' }),
     noReadDeal(ListFamilies),
     onDeal(ListFamilies, 'a backend that does not list draft families', NOT_OFFERED, async ({ made, dealId }) =>
@@ -206,8 +217,10 @@ const rows = (): Row[] => {
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
-    noDeal(PreviewQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
-    noDeal(ApplyQaImport, { ...gone, mode: 'merge', rows: [QA_ROW] }),
+    noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
+    noDeal(PreviewCloseSettledQuestions, gone),
+    noDeal(PreviewUndoLastImport, gone),
     noDeal(PreviewIssuesList, { ...gone, text: 'Change of control' }),
     noDeal(ApplyIssuesList, { ...gone, doc: { doc: 'List.txt', docId: 'doc' }, points: [ISSUE_POINT] }),
     noDeal(PreviewUnresolved, gone),
@@ -262,18 +275,19 @@ const rows = (): Row[] => {
       expect(other).not.toBe(dealId);
       return refusal(await RequestQuestionDraft.run(made.store, { dealId: other, questionId }));
     }),
-    onDeal(CheckEverything, 'checking is not offered', NOT_OFFERED, async ({ made, dealId }) =>
-      refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
+    onDeal(CheckEverything, 'checking is not offered', { kind: 'rejected', reason: 'unavailable' },
+      async ({ made, dealId }) => refusal(await CheckEverything.run(made.store, { dealId })), { checkAll: undefined }),
     onDeal(ChecklistStanding, 'the checklist is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ChecklistStanding.run(made.store, { dealId })), { checklist: undefined }),
     onDeal(CheckAnswer, 'checking an answer is not offered', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await CheckAnswer.run(made.store, { dealId, question: 'Q', answer: 'A' })), { addresses: undefined }),
-    onDeal(CheckEverything, 'a check already running', NOT_OFFERED, async ({ made, dealId }) => {
-      const first = CheckEverything.run(made.store, { dealId });
-      const second = refusal(await CheckEverything.run(made.store, { dealId }));
-      await first;
-      return second;
-    }),
+    onDeal(CheckEverything, 'a check already running', { kind: 'rejected', reason: 'busy' },
+      async ({ made, dealId }) => {
+        const first = CheckEverything.run(made.store, { dealId });
+        const second = refusal(await CheckEverything.run(made.store, { dealId }));
+        await first;
+        return second;
+      }),
     onDeal(RequestQuestionDraft, 'nobody signed in', SIGNED_OUT, async ({ made, dealId, questionId }) => {
       (made.store as any).set({ ...made.store.get(), signin: { out: true, sso: true, apiKey: false } });
       return refusal(await RequestQuestionDraft.run(made.store, { dealId, questionId }));
@@ -301,9 +315,14 @@ describe('the refusals of the actions', () => {
   it('refuses a retry of an interrupted change while nobody is signed in', async () => {
     const { made, dealId, questionId } = await sharedDeal();
     const state = made.store.get();
-    const op = {
-      id: 'op_retry', command: 'RequestDraft', dealId, state: 'interrupted', input: { dealId, questionId },
-    };
+    const op = Operation.parse({
+      id: made.store.services.ids.next('op'), command: 'RequestDraft', dealId,
+      state: 'interrupted', input: { dealId, questionId },
+      startedAt: made.store.services.clock.now(), targets: [questionId],
+    });
+    resultValue(await made.store.services.repo.transaction({
+      writes: [{ kind: 'op', id: op.id, data: op, expectedRev: null }],
+    }));
     (made.store as any).set({
       ...state, ops: { ...state.ops, [op.id]: op }, signin: { out: true, sso: true, apiKey: false },
     });

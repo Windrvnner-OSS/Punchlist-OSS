@@ -1,11 +1,13 @@
 // @vitest-environment node
 // The desktop bridge: the window's services (src/shell/bridge.ts) over the main process's end (src/desktop/host.ts),
 // on the real backend. The channel copies every value with structuredClone, as Electron's IPC does.
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { processTimeout } from './hostLifecycleHarness';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
+import { submitConversation } from '../../src/app/conversations';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ulidIds, mockAi } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -72,7 +74,7 @@ describe('desktop bridge', () => {
     b.close(); made.length = 0;
     const again = backendAt(root); const listed = await again.repo.list('question', dealId);
     expect(listed.ok && listed.value.map((l) => (l.envelope.data as { text: string }).text)).toEqual(['Line one\nLine two']);
-  });
+  }, processTimeout);
 
   it('Settings > Change to another shared folder puts nothing from the last one in it: no records, no conversations', async () => {
     const root = tmp(); const at = (shared: string) => { const b = composeBackend({ sharedPath: path.join(root, shared), localPath: path.join(root, 'local'), workPath: path.join(root, 'work'), label: 'PC', user: () => 'jdoe', service: new StandInService(() => '', '') }); made.push(b); return b; };
@@ -87,7 +89,7 @@ describe('desktop bridge', () => {
     await b.close(); made.length = 0;
     const back = at('team');                                                                           // changed back: all there, conversation included
     expect(val(await back.repo.get('question', 'q_secret'))).not.toBe(null); expect(Object.keys(val(await back.conversations.load()))).toEqual(['d_1']);
-  });
+  }, processTimeout);
 
   it('passes the document listing to the window: every document of a deal, as the backend lists it', async () => {
     const b = backendAt(tmp());
@@ -95,15 +97,22 @@ describe('desktop bridge', () => {
     const window = bridged(api, await api.describe());
     expect(typeof window.docs.list).toBe('function');
     expect(await window.docs.list!('d_1')).toEqual({ ok: true, value: [] });
-  });
+  }, processTimeout);
 
   it('passes every model call the backend has to the window: one left off the list hides its feature in the desktop app', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, ai: b.ai, docs: b.docs, session: b.session });
     const window = bridged(api, await api.describe()).ai as unknown as Record<string, unknown>; const backend = b.ai as unknown as Record<string, unknown>;
-    // the port's methods are the stand-in's: each one the backend has must reach the window
-    const port = Object.keys(mockAi()).filter((m) => typeof backend[m] === 'function');
-    expect(port).toEqual(expect.arrayContaining(['sameMeaning', 'reword', 'issuesList']));
+    // Include the optional read that the browser stand-in does not offer.
+    const port = [...Object.keys(mockAi()), 'rankDocuments'].filter((method) => typeof backend[method] === 'function');
+    expect(port).toEqual(expect.arrayContaining(['sameMeaning', 'reword', 'issuesList', 'rankDocuments']));
     expect(port.filter((m) => typeof window[m] !== 'function')).toEqual([]);
+  }, processTimeout);
+
+  it('reads an empty deal through the ranked documents bridge', async () => {
+    const backend = backendAt(tmp());
+    const { api } = channel({ repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session });
+    const services = bridged(api, await api.describe());
+    expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual(ok([]));
   });
 
   it('passes changes from the backend to the window', async () => {
@@ -111,7 +120,7 @@ describe('desktop bridge', () => {
     const s = bridged(api, await api.describe()); const seen: unknown[] = [];
     const stop = s.repo.watch((c) => seen.push(c)); emit('repo', { kind: 'question', id: 'q_1' }); stop(); emit('repo', { kind: 'question', id: 'q_2' });
     expect(seen).toEqual([{ kind: 'question', id: 'q_1' }]);
-  });
+  }, processTimeout);
 
   it('answers "unreachable" when the main process cannot be reached, never a rejection', async () => {
     const b = backendAt(tmp()); let down = true; const { api } = channel({ repo: b.repo, session: b.session }, { down: () => down });
@@ -120,7 +129,31 @@ describe('desktop bridge', () => {
     expect(await s.repo.list('deal')).toEqual({ ok: false, error: { kind: 'unreachable', message } });
     expect(await s.session.load()).toEqual({ ok: false, error: { kind: 'unreachable', message } });
     down = false; expect((await s.repo.list('deal')).ok).toBe(true);
-  });
+  }, processTimeout);
+
+  it('refuses chat intake when the conversation save could not reach the backend', async () => {
+    const backend = backendAt(tmp());
+    const answer = vi.fn(async () => ok({ text: 'Answer', sources: [] }));
+    let down = false;
+    const { api } = channel({
+      repo: backend.repo, ai: { ...backend.ai, answer }, docs: backend.docs,
+      session: backend.session, conversations: backend.conversations,
+    }, { down: () => down });
+    const store = storeOn(bridged(api, await api.describe()));
+    try {
+      await store.boot();
+      await store.conversationsRestored();
+      down = true;
+      const submitted = await submitConversation(store, { scope: { kind: 'all' }, text: 'Where is the agreement?' });
+      expect(submitted.ok).toBe(false);
+      expect(store.get().threads.all).toBeUndefined();
+      expect(answer).not.toHaveBeenCalled();
+    } finally {
+      await store.quiesce();
+      store.closing();
+      store.dispose();
+    }
+  }, processTimeout);
 
   it('turns a method that throws, and an answer that is not a Result, into failures', async () => {
     const { api } = channel({ docs: { cached: () => { throw new Error('disk gone'); }, poll: async () => 'nonsense' } as never });
@@ -136,7 +169,7 @@ describe('desktop bridge', () => {
     const { api } = channel({ repo: b.repo, signin: north }); const s = bridged(api, await api.describe());
     expect(await s.signin!.status()).toEqual(ok({ signedIn: false, sso: false, apiKey: true }));
     await s.signin!.paste('a-token'); expect(await s.signin!.status()).toEqual(ok({ signedIn: true, sso: false, apiKey: true }));
-  });
+  }, processTimeout);
 
   it('keeps a deal deleted on another PC as a recovered copy, every step through the bridge, at deal scale', async () => {
     const root = tmp();
@@ -150,7 +183,7 @@ describe('desktop bridge', () => {
     expect((await A.dispatch(CreateDeal, { name: 'Proseware', folders: [] })).ok).toBe(true);
     const dealId = Object.values(A.get().deals)[0].id; await A.loadDeal(dealId, { gaps: false });
     const rows = Array.from({ length: 2000 }, (_, i) => ({ n: i + 1, text: `Please provide the revenue by customer for entity ${i + 1}.`, askedBy: 'Lender A', received: '2026-11-02', workstream: 'Financial', priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const }));
-    expect((await A.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+    expect((await A.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
     await B.refreshSync(); await B.loadDeal(dealId, { gaps: false });
     const q = Object.values(B.get().questions).find((x) => x.dealId === dealId && x.n === 1234)!;
     // the person on the first PC opens the first delete pop-up; what that PC has taken in comes back over the bridge
@@ -177,7 +210,7 @@ describe('desktop bridge', () => {
     expect(await end.call('repo', 'close', [])).toMatchObject({ ok: false, error: { kind: 'failed' } });
     expect(await end.call('constructor', 'name', [])).toMatchObject({ ok: false });
     expect(await end.call('repo', 'list', 'deal')).toMatchObject({ ok: false });
-  });
+  }, processTimeout);
 });
 
 describe('desktop host', () => {
@@ -195,14 +228,14 @@ describe('desktop host', () => {
     saveSharedFolder(path.join(base, 'local'), '/team/Punchlist');
     const p = placesFor(base, { OneDrive: '/od' }, () => false);
     expect(p).toEqual({ localPath: path.join(base, 'local'), workPath: path.join(base, 'work'), libreOfficeProfile: path.join(base, 'libreoffice'), sharedPath: '/team/Punchlist', suggested: null });
-  });
+  }, processTimeout);
 
   it('keeps the other settings when the shared folder is saved', () => {
     const local = path.join(tmp(), 'local'); fs.mkdirSync(local, { recursive: true });
     fs.writeFileSync(path.join(local, 'settings.json'), JSON.stringify({ indexAtOnce: 5 }));
     saveSharedFolder(local, '/a'); saveSharedFolder(local, '/b');
     expect(JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8'))).toEqual({ indexAtOnce: 5, sharedFolder: '/b' });
-  });
+  }, processTimeout);
 
   it('tells a folder OneDrive syncs from one it does not', () => {
     const env = { OneDriveCommercial: '/home/x/OneDrive - Firm', OneDrive: '/home/x/OneDrive' };
@@ -230,7 +263,7 @@ describe('desktop host', () => {
     const env = { OneDriveCommercial: at('OneDrive - Firm'), OneDrive: at('OneDrive') };
     expect(await teamFolders([at('Team', 'Punchlist'), at('Team', 'Library'), at('Gone')], env)).toEqual([at('OneDrive - Firm', 'Punchlist'), at('Team', 'Punchlist')]);
     expect(await teamFolders([], {})).toEqual([]);
-  });
+  }, processTimeout);
 
   it('reads the Windows machine id and user SID, and gives nothing rather than fail', () => {
     const run = (file: string) => file === 'reg' ? '\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    1b2c-33\r\n' : '"pc\\jdoe","S-1-5-21-1-2-3-1001"\r\n';
@@ -245,7 +278,7 @@ describe('desktop host', () => {
     expect(touch()).toBe(true); running = false; expect(touch()).toBe(true); expect(asked).toBe(1);
     t = 30_000; expect(touch()).toBe(false);
     expect(inTouchWith(path.join(shared, 'gone'), 'linux')()).toBe(false);
-  });
+  }, processTimeout);
 
   it('prefers the LibreOffice shipped in the app to an installed one', () => {
     const shipped = path.join('/res', 'libreoffice', 'program', 'soffice.exe');
@@ -295,5 +328,5 @@ describe('desktop host', () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, qaLogs: b.qaLogs }); const s = bridged(api, await api.describe());
     expect(Object.keys(s.qaLogs!).sort()).toEqual(Object.keys(b.qaLogs!).sort());
     expect(await s.qaLogs!.settle!({ folder: tmp(), file: 'Log.csv', kept: [] })).toEqual(ok({ gone: [] }));
-  });
+  }, processTimeout);
 });

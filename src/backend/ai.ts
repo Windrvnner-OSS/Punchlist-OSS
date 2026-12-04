@@ -48,7 +48,9 @@ import { keepsPlaces, keepsSourcePlaces, draftCitationStart, withoutMarkers } fr
 import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
-import type { AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem } from '../ports';
+import type {
+  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocument,
+} from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
@@ -84,7 +86,7 @@ import {
   answerProblem, checkPassageCitations, completePassages, confirming, placesNamed, quoteFields, type CitationCheck,
 } from './quoteCheck';
 import { families, type Family } from './families';
-import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownPath } from './roomPath';
+import { ATTACHED, folderReadDeals, foldersNamed, roomPath, shownFolder, shownPath } from './roomPath';
 import { cleanDrafts, againstOf, type Against } from './blacklines';
 import { shortNamesIn } from './shortNames';
 import { sweep as sweepReports, ADVISOR_REPORTS, NOT_ADVISOR_REPORTS, type ReportLine } from './reports';
@@ -604,7 +606,7 @@ function inWorkers(most: number, parts: number, work: () => Promise<void>) {
 
 /** what a description holds, as the model is asked for it */
 const describeFields = () => '"summary": two or three sentences: what it is, the parties, its date, what it covers.\n'
-  + `"keywords": up to ${control.limits.keywordsKept} terms someone would search for to find it. Include the other `
+  + '"keywords": the terms someone would search for to find it. Include the other '
   + 'words people use for the same things (for a permit: consent, license, licence, approval), since it is found by '
   + 'these words.\n'
   + '"version" and "date": the version and date written inside the document, each as an object with numeric '
@@ -731,6 +733,8 @@ export function nodeAi(o: AiOptions) {
   const shorts = new Map<string, { from: string; map: Map<string, string[]> }>();
 
   function shortNamesFor(dealId: string): void {
+    // #1587: built-in synonyms and learned initials expand a search only when the control file switches them on
+    if (!control.search.builtInSynonyms) return;
     const path = whereIn(dealId);
     const paths = o.docs.records(dealId).map((rec) => path(rec));
     const from = JSON.stringify(paths);
@@ -1184,11 +1188,7 @@ export function nodeAi(o: AiOptions) {
     if (!reply || typeof reply.summary !== 'string' || !reply.summary.trim()) return null;
     const keywords = typeof reply.keywords === 'string' ? reply.keywords.split(/[,;\n]/) : reply.keywords;
     const stated = statedOf(reply);
-    return {
-      summary: reply.summary,
-      keywords: strings(keywords).slice(0, control.limits.keywordsKept),
-      ...(stated ? { stated } : {}),
-    };
+    return { summary: reply.summary, keywords: strings(keywords), ...(stated ? { stated } : {}) };
   }
   /**
    * What a document is, said by the fast model from the document itself. Null when its reply cannot be used. Throws
@@ -1468,6 +1468,17 @@ export function nodeAi(o: AiOptions) {
       return top(dealId, query, new Set(), Infinity).map((rec) => ({ dealId, rec }));
     });
     return interleave(per);
+  }
+  /** the keyword ranking before chat batching, as rows for a caller outside the chat: id, name, folder, position */
+  async function rankedDocuments(dealId: string, query: string): Promise<RankedDocument[]> {
+    const ranked = await searchRanking([dealId], query);
+    let attachedRoom: string | undefined;
+    return ranked.map(({ rec }, index) => ({
+      docId: rec.docId,
+      name: rec.name,
+      folder: shownFolder(rec, rec.folder === ATTACHED ? (attachedRoom ??= o.docs.attachedRoom(dealId)) : ''),
+      rank: index + 1,
+    }));
   }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
@@ -2561,6 +2572,10 @@ export function nodeAi(o: AiOptions) {
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: AiService = {
+    rankDocuments: (dealId, query) => attempt(
+      'The ranked documents could not be read',
+      () => rankedDocuments(dealId, query),
+    ),
     async answer(i) {
       const deals = i.dealId ? [i.dealId] : [...(i.dealIds ?? await dealIds())]; const must: Record<string, string[]> = {}; let about = '';
       // on Home, the person's own attached files are searched beside their deals, and what goes with this message is read from the first turn

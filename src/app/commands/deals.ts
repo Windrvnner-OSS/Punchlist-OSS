@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { control } from '../../control';
-import { define } from '../command';
+import { define, type PlanCtx } from '../command';
 import { Deal, DealGroup, DealId, Folder, Tombstone, memberId } from '../../domain/model';
 import { firstMember } from './members';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { ItemId, key, leftBehind, turnedOffIn } from '../../domain/checklist';
 import { windowsPath } from '../../domain/sheets';
 import { addItems, missingItems, setOff, usableFirm } from './checklist';
+import type { State } from '../state';
 
 /** the longest a folder's label can be, on a new deal, on folders added later and when it is changed */
 export const FOLDER_LABEL_MAX = control.limits.folderLabelMax;
@@ -292,6 +293,40 @@ export const GROUP_LABEL: Record<Deal['group'], string> = { live: 'Live', monito
 /** the same statuses as the list on the left names its sections, the deals under each: "Pitches". One name, in the number the place needs. */
 export const GROUP_HEADING: Record<Deal['group'], string> = { live: 'Live', monitor: 'Monitoring', pitch: 'Pitches', closed: 'Closed' };
 
+const DealEditInput = z.object({
+  dealId: DealId,
+  name: z
+    .string()
+    .transform(cleanName)
+    .pipe(z.string().min(1, 'A deal needs a name'))
+    .transform(withProject)
+    .pipe(z.string().max(DEAL_NAME_MAX, `Keep the name under ${DEAL_NAME_MAX} characters`))
+    .optional()
+    .describe('The new name; "Project " is put in front when missing'),
+  group: DealGroup.optional().describe('The group the deal sits under: live, monitor, pitch or closed'),
+  counterparty: z.string().trim().optional().describe('The other party to the deal'),
+  product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
+  sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
+  technology: z.string().trim().optional()
+    .describe('The deal\'s technology, as named in the firm\'s checklist lists'),
+  /** relabel one folder, named by its path */
+  folder: z.object({
+    path: z.string().min(1).describe('The path of the folder to relabel'),
+    label: LabelText,
+  }).optional().describe('The folder to relabel and its new label'),
+  /**
+   * checklist items turned off or on in the same change: how Undo takes back the items a new structure,
+   * sector or technology added
+   */
+  itemsOff: z.array(ItemId).optional().describe('Checklist items to turn off in the same change'),
+  itemsOn: z.array(ItemId).optional().describe('Checklist items to turn on in the same change'),
+  /** a person picked another list for a layer: the old list's items go off and the new list's come back on */
+  swap: z.boolean().optional()
+    .describe('True when another list is picked for a layer: its items come on and the old list\'s go off'),
+  /** of itemsOff, those to mark as turned off by a swap: how Undo and Redo keep a swap's mark */
+  offBySwap: z.array(ItemId).optional().describe('Of the items turned off, those that a swap turned off'),
+});
+
 /**
  * A person changes what the deal is called, which group it sits under, or which way new questions run.
  * A rename gets "Project " in front when it doesn't start with it, as a new deal does.
@@ -301,95 +336,133 @@ export const EditDeal = define({
   description: 'Change a deal\'s name, group, parties, structure, sector, technology or a folder\'s label',
   // The window asks first when picking another list takes checklist items off (src/ui/overview.tsx); other edits do not
   confirms: true,
-  input: z.object({
-    dealId: DealId,
-    name: z
-      .string()
-      .transform(cleanName)
-      .pipe(z.string().min(1, 'A deal needs a name'))
-      .transform(withProject)
-      .pipe(z.string().max(DEAL_NAME_MAX, `Keep the name under ${DEAL_NAME_MAX} characters`))
-      .optional()
-      .describe('The new name; "Project " is put in front when missing'),
-    group: DealGroup.optional().describe('The group the deal sits under: live, monitor, pitch or closed'),
-    counterparty: z.string().trim().optional().describe('The other party to the deal'),
-    product: z.string().trim().optional().describe('The deal\'s structure, as named in the firm\'s checklist lists'),
-    sector: z.string().trim().optional().describe('The deal\'s sector, as named in the firm\'s checklist lists'),
-    technology: z.string().trim().optional()
-      .describe('The deal\'s technology, as named in the firm\'s checklist lists'),
-    /** relabel one folder, named by its path */
-    folder: z.object({
-      path: z.string().min(1).describe('The path of the folder to relabel'),
-      label: LabelText,
-    }).optional().describe('The folder to relabel and its new label'),
-    /**
-     * checklist items turned off or on in the same change: how Undo takes back the items a new structure,
-     * sector or technology added
-     */
-    itemsOff: z.array(ItemId).optional().describe('Checklist items to turn off in the same change'),
-    itemsOn: z.array(ItemId).optional().describe('Checklist items to turn on in the same change'),
-    /** a person picked another list for a layer: the old list's items go off and the new list's come back on */
-    swap: z.boolean().optional()
-      .describe('True when another list is picked for a layer: its items come on and the old list\'s go off'),
-    /** of itemsOff, those to mark as turned off by a swap: how Undo and Redo keep a swap's mark */
-    offBySwap: z.array(ItemId).optional().describe('Of the items turned off, those that a swap turned off'),
-  }),
+  input: DealEditInput,
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
-    const next = { ...d };
-    const before: { name?: string; group?: Deal['group']; counterparty?: string; product?: string; sector?: string; technology?: string; folder?: { path: string; label: string } } = {};
-    const said: string[] = [];
-    if (input.name !== undefined && input.name !== d.name) {
-      before.name = d.name; next.name = input.name; said.push(`Renamed to ${input.name}`);
-    }
-    if (input.group !== undefined && input.group !== d.group) { before.group = d.group; next.group = input.group; said.push(`${next.name} moved to ${GROUP_HEADING[input.group]}`); }
-    if (input.counterparty !== undefined && input.counterparty !== d.counterparty) { before.counterparty = d.counterparty; next.counterparty = input.counterparty; said.push(input.counterparty ? `Counterparty set to ${input.counterparty}` : 'Counterparty cleared'); }
-    if (input.product !== undefined && input.product !== d.product) { before.product = d.product; next.product = input.product; said.push(input.product ? `Structure set to ${input.product}` : 'Structure cleared'); }   // the page calls the kind of financing the deal's structure
-    if (input.sector !== undefined && input.sector !== d.sector) { before.sector = d.sector; next.sector = input.sector; said.push(input.sector ? `Sector set to ${input.sector}` : 'Sector cleared'); }
-    if (input.technology !== undefined && input.technology !== d.technology) { before.technology = d.technology; next.technology = input.technology; said.push(input.technology ? `Technology set to ${input.technology}` : 'Technology cleared'); }
-    if (input.folder) {
-      const f = d.folders.find((x) => x.path === input.folder!.path);
-      if (!f) return fail(notFound('That folder is not on this deal'));
-      if (f.label !== input.folder.label) { before.folder = { path: f.path, label: f.label }; next.folders = d.folders.map((x) => (x.path === f.path ? { ...x, label: input.folder!.label } : x)); said.push(input.folder.label ? `Folder labeled ${input.folder.label}` : 'Folder label cleared'); }
-    }
+    const header = editDealHeader(d, input, ctx.at);
+    if (!header.ok) return header;
+    const { next, before, said } = header.value;
+    const checklist = editChecklist(state, d, next, before, input, ctx);
+    if (!checklist.ok) return checklist;
+    const { added, on, off } = checklist.value;
+    if (off.changed.length) said.push(`${off.changed.length} ${off.changed.length === 1 ? 'item' : 'items'} off`);
+    const turnedOn = added.ids.length + on.changed.length;
+    if (turnedOn) said.push(checklistAddedNotice(turnedOn, input.swap));
     if (!said.length) return ok({ dealId: d.id, upserts: [], audit: [] });
-    next.updatedAt = ctx.at;
-    // A new structure, sector or technology adds the items of its list that the deal does not hold, in the same change
-    // (linking design, section 5). Nothing is taken off. Only on a deal whose items this window holds: on one it does not,
-    // the Checklist page offers "Add them" once it is opened.
-    const layerChanged = (['product', 'sector', 'technology'] as const).some((k) => k in before && key(next[k]) !== key(d[k]));
-    const add = layerChanged && state.dealLoad[d.id] === 'loaded' ? addItems(state, d.id, missingItems(state, next), ctx) : { upserts: [], ids: [] };
-    // A swap (a person picking another list): the items only the old list brought go off, and the new list's items that
-    // are on the deal but off come back on (domain/checklist leftBehind, turnedOffIn). Undo's inverse names them all.
-    const autoOff: string[] = []; const autoOn: string[] = [];
-    if (input.swap && layerChanged && state.dealLoad[d.id] === 'loaded') {
-      const firm = usableFirm(state); const anyVersion = usableFirm(state, true); const mine = Object.values(state.items).filter((i) => i.dealId === d.id);
-      for (const k of ['product', 'sector', 'technology'] as const) {
-        if (!(k in before)) continue;
-        const gone = leftBehind(anyVersion, mine, d, k, next[k]).map((i) => i.id); autoOff.push(...gone);
-        autoOn.push(...turnedOffIn(firm, mine, d, k, next[k]).map((i) => i.id));
-      }
-    }
-    const off = setOff(state, [...new Set([...(input.itemsOff ?? []), ...autoOff])], true, ctx, new Set([...(input.offBySwap ?? []), ...autoOff])); if (!off.ok) return off;
-    const on = setOff(state, [...new Set([...(input.itemsOn ?? []), ...autoOn])], false, ctx); if (!on.ok) return on;
-    if (autoOff.length) said.push(`${autoOff.length} ${autoOff.length === 1 ? 'item' : 'items'} off`);   // short: a toast is one line
-    const added = add.ids.length + autoOn.length;   // added, or back on: either way now on the deal's checklist
-    if (added) said.push(input.swap ? `${added} added` : `${added} checklist ${added === 1 ? 'item' : 'items'} added`);
     return ok({
       dealId: d.id,
-      upserts: [{ kind: 'deal', record: next, expectedRev: d.rev }, ...add.upserts, ...off.value.upserts, ...on.value.upserts],
-      ...(add.ids.length ? { index: { dealId: d.id, add: add.ids.map((id) => ({ kind: 'item' as const, id })) } } : {}),
+      upserts: [
+        { kind: 'deal', record: next, expectedRev: d.rev }, ...added.upserts, ...off.upserts, ...on.upserts,
+      ],
+      ...(added.ids.length ? {
+        index: { dealId: d.id, add: added.ids.map((id) => ({ kind: 'item' as const, id })) },
+      } : {}),
       audit: [{ kind: 'edited', recordId: d.id, dealId: d.id, text: said.join('; ') }],
-      // Undo turns off what this added or turned on; those a swap brought, or that were off by a swap before, keep that mark
-      inverse: { command: 'EditDeal', input: { dealId: d.id, ...before, itemsOff: [...add.ids, ...on.value.changed], itemsOn: off.value.changed,
-        offBySwap: [...(input.swap ? add.ids : []), ...on.value.changed.filter((id) => state.items[id]?.offBySwap)] } },
+      // Undo keeps the swap mark on items the swap brought or that were already off by a swap.
+      inverse: { command: 'EditDeal', input: {
+        dealId: d.id, ...before, itemsOff: [...added.ids, ...on.changed], itemsOn: off.changed,
+        offBySwap: [...(input.swap ? added.ids : []), ...on.changed.filter((id) => state.items[id]?.offBySwap)],
+      } },
       message: said.join(' · '),
       dealIds: [d.id],
     });
   },
 });
+
+function checklistAddedNotice(count: number, swap?: boolean): string {
+  return swap ? `${count} added` : `${count} checklist ${count === 1 ? 'item' : 'items'} added`;
+}
+
+type DealEdit = z.output<typeof DealEditInput>;
+type DealHeader = Partial<Pick<Deal, 'name' | 'group' | 'counterparty' | 'product' | 'sector' | 'technology'>>
+  & Pick<DealEdit, 'folder'>;
+
+const checklistLayers = ['product', 'sector', 'technology'] as const;
+const layerLabels = { product: 'Structure', sector: 'Sector', technology: 'Technology' };
+function editDealHeader(deal: Deal, input: DealEdit, at: string) {
+  const next = { ...deal, updatedAt: at };
+  const before: DealHeader = {};
+  const said: string[] = [];
+  if (input.name !== undefined && input.name !== deal.name) {
+    before.name = deal.name;
+    next.name = input.name;
+    said.push(`Renamed to ${input.name}`);
+  }
+  if (input.group !== undefined && input.group !== deal.group) {
+    before.group = deal.group;
+    next.group = input.group;
+    said.push(`${next.name} moved to ${GROUP_HEADING[input.group]}`);
+  }
+  if (input.counterparty !== undefined && input.counterparty !== deal.counterparty) {
+    before.counterparty = deal.counterparty;
+    next.counterparty = input.counterparty;
+    said.push(input.counterparty ? `Counterparty set to ${input.counterparty}` : 'Counterparty cleared');
+  }
+  editDealLayers(input, next, before, said);
+  const relabeled = relabelDealFolder(deal, input.folder);
+  if (!relabeled.ok) return relabeled;
+  if (relabeled.value) {
+    const { old, folders, notice } = relabeled.value;
+    before.folder = old;
+    next.folders = folders;
+    said.push(notice);
+  }
+  return ok({ next, before, said });
+}
+function editDealLayers(input: DealEdit, next: Deal, before: DealHeader, said: string[]) {
+  for (const layer of checklistLayers) {
+    const value = input[layer];
+    if (value === undefined || value === next[layer]) continue;
+    before[layer] = next[layer];
+    next[layer] = value;
+    const label = layerLabels[layer];
+    said.push(value ? `${label} set to ${value}` : `${label} cleared`);
+  }
+}
+
+function relabelDealFolder(deal: Deal, input?: DealEdit['folder']) {
+  if (!input) return ok(null);
+  const { path, label } = input;
+  const folder = deal.folders.find((entry) => entry.path === path);
+  if (!folder) return fail(notFound('That folder is not on this deal'));
+  if (folder.label === label) return ok(null);
+  return ok({
+    old: { path, label: folder.label },
+    folders: deal.folders.map((entry) => entry.path === path ? { ...entry, label } : entry),
+    notice: label ? `Folder labeled ${label}` : 'Folder label cleared',
+  });
+}
+
+// #1739: Explicit toggles and a swap both contribute to the same prospective checklist writes.
+function editChecklist(state: State, deal: Deal, next: Deal, before: DealHeader, input: DealEdit, ctx: PlanCtx) {
+  const changed = checklistLayers.some((layer) => layer in before && key(next[layer]) !== key(deal[layer]));
+  const layerChanged = changed && state.dealLoad[deal.id] === 'loaded';
+  const added = layerChanged ? addItems(state, deal.id, missingItems(state, next), ctx) : { upserts: [], ids: [] };
+  const swap = input.swap && layerChanged ? swapItems(state, deal, next, before) : { off: [], on: [] };
+  const offIds = [...new Set([...(input.itemsOff ?? []), ...swap.off])];
+  const onIds = [...new Set([...(input.itemsOn ?? []), ...swap.on])];
+  const off = setOff(state, offIds, true, ctx, new Set([...(input.offBySwap ?? []), ...swap.off]));
+  if (!off.ok) return off;
+  const on = setOff(state, onIds, false, ctx);
+  if (!on.ok) return on;
+  return ok({ added, off: off.value, on: on.value });
+}
+
+function swapItems(state: State, deal: Deal, next: Deal, before: DealHeader) {
+  const firm = usableFirm(state);
+  const anyVersion = usableFirm(state, true);
+  const items = Object.values(state.items).filter((item) => item.dealId === deal.id);
+  const off: string[] = [];
+  const on: string[] = [];
+  for (const layer of checklistLayers) {
+    if (!(layer in before)) continue;
+    off.push(...leftBehind(anyVersion, items, deal, layer, next[layer]).map(({ id }) => id));
+    on.push(...turnedOffIn(firm, items, deal, layer, next[layer]).map(({ id }) => id));
+  }
+  return { off, on };
+}
 
 export const matchesDealName = (typed: string, name: string) => sameName(typed) === sameName(name);
 

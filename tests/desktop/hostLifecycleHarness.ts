@@ -17,17 +17,25 @@ import type { Operation, Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
 import { hostServices } from '../../src/host/runtime';
-import { normalizeFixtureSource } from './fixtureSource';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
 // @ts-expect-error The caller and control fixture run as standalone JavaScript.
-import { messages, socketMessages } from './hostLifecycleProcess.mjs';
+import { messages, socketMessages } from './hostFixturePeers.mjs';
+import { normalizeFixtureSource, replaceFixtureSource as replace } from './fixtureSource';
 
 const resources: (() => void | Promise<unknown>)[] = [];
 
 afterEach(async () => {
   for (const clean of resources.splice(0).reverse()) await clean();
 });
+
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
 
 export function fixture() {
   const home = mkdtempSync(path.join(tmpdir(), 'punchlist-lifetime-'));
@@ -50,15 +58,33 @@ export const base = Date.UTC(2026, 11, 3);
 export const processTimeout = 30_000;
 export let output: string;
 
-function replace(source: string, anchor: string, replacement: string) {
-  expect(source.split(anchor)).toHaveLength(2);
-  return source.replace(anchor, replacement);
-}
+// @ts-expect-error The injected clock runs as standalone JavaScript.
+export { fakeTime } from './hostLifecycleProcess.mjs';
+export { gate } from '../fixtures/gate';
 
 const fixtureImports = `
-        import { setup, instrumentBackend, storeRequest } from '../../tests/desktop/hostLifecycleProcess.mjs';
+        import {
+          setup, instrumentBackend, storeRequest, setupEchoPeer, holdViewReply,
+        } from '../../tests/desktop/hostLifecycleProcess.mjs';
+        import { unattendedRequest } from '../../tests/desktop/hostWorkActions.ts';
+        import { createPrivateViewPeer as createEchoPeer } from './privateView';
+        const fixtureRequest = (runtime, args) => unattendedRequest(runtime, args) ?? storeRequest(runtime, args);
         let fixture;
-        const pendingGate = async (request, peer, host) => {
+        const catalogGate = async (method, payload, accept) => {
+          if (method === 'catalog.dispatch' && process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER === 'throw') {
+            throw new Error('Fixture catalog failure');
+          }
+          if (method !== 'catalog.dispatch' || payload?.name !== 'EditQuestionField'
+            || process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER !== 'before') {
+            return accept();
+          }
+          fixture.control.send('catalog preaccept');
+          await fixture.control.next('release catalog');
+          const result = await accept();
+          fixture.control.send('catalog preaccept finished', result);
+          return result;
+        };
+        const pendingGate = async (request, peer, host, respond) => {
           if (request.payload?.service === 'fixture') {
             if (request.payload.args[0] === 'preaccept') {
               fixture.control.send('preaccept');
@@ -71,7 +97,7 @@ const fixtureImports = `
                 await fixture.control.next('release before Store');
                 request.payload.args[0] = 'edit';
               }
-              return storeRequest(runtime, request.payload.args);
+              return fixtureRequest(runtime, request.payload.args);
             }, peer.signal);
             fixture.control.send('private admitted');
             const result = await admitted;
@@ -81,24 +107,31 @@ const fixtureImports = `
             }
             return { ok: true, value: result };
           }
-          return host.accept(async (runtime) => ok(await privateReply(runtime, request)), peer.signal);
+          return catalogGate(request.method, request.payload,
+            () => host.accept(async (runtime) => ok(await respond(runtime, request)), peer.signal));
         };
       `;
 
 function instrumentRequests(source: string) {
   source = replace(source, 'assertControl();', 'assertControl(); fixture = await setup();');
-  source = replace(source, 'await writeFrame(peer, { kind:', `
+  source = replace(source, 'await writeFrame(socket, { kind:', `
     if (process.env.PUNCHLIST_FIXTURE_HOLD_PUBLIC) {
       fixture.control.send('public request');
       await fixture.control.next('release public');
     }
-    await writeFrame(peer, { kind:
+    await writeFrame(socket, { kind:
   `);
-  source = replace(source, 'peer.destroy();\n  }\n}', `peer.destroy();
+  source = replace(source, 'socket.destroy();\n  }\n}', `socket.destroy();
     fixture.control.send('public retired');
   }
   }`);
-  source = replace(source, 'peer.abort();', "peer.abort(); fixture.control.send('detach');");
+  source = replace(source, '    peer.abort();', "    peer.abort(); fixture.control.send('detach');");
+  source = replace(source, '    send: (frame) => new Promise<void>((resolve, reject) => {', `
+    send: async (frame) => {
+      await holdViewReply(fixture, frame);
+      return new Promise<void>((resolve, reject) => {
+  `);
+  source = replace(source, '    }),\n  });\n  const stopRuntime', '    });\n    },\n  });\n  const stopRuntime');
   source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
     backendOptions(sharedPath, person) {
       fixture.folder = sharedPath;
@@ -114,8 +147,16 @@ function instrumentRequests(source: string) {
       return { ...hostServices(backend), clock };
     },
   `);
-  const admit = 'const reply = host.accept(async (runtime) => ok(await privateReply(runtime, request.data)),';
-  source = replace(source, admit + ' peer.signal)', 'const reply = pendingGate(request.data, peer, host)');
+  const outside = 'await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })),';
+  const publicAccept = outside + ' peer.signal)';
+  source = replace(source, publicAccept, `await catalogGate(method, payload, () => ${publicAccept.slice(6)})`);
+  source = replace(source, 'const detach = () => peer.abort();', `const detach = () => {
+    if (peer.signal.aborted) return;
+    peer.abort();
+    if (process.env.PUNCHLIST_FIXTURE_CATALOG_BARRIER) fixture.control.send('public detach');
+  };`);
+  const admit = 'const reply = host.accept(async (runtime) => ok(await respond(runtime, request.data)),';
+  source = replace(source, admit + ' peer.signal)', 'const reply = pendingGate(request.data, peer, host, respond)');
   return source;
 }
 
@@ -130,6 +171,7 @@ function instrumentShutdown(source: string) {
   source = replace(source, 'await owner.close();', 'await owner.close(); fixture.control.stream.end();');
   source = replace(source, '    privatePeer(local, host, shutdown);', `
     const receive = privatePeer(local, host, shutdown);
+    setupEchoPeer(fixture.control, host, createEchoPeer);
     fixture.control.send('ready', local.epoch);
     (async () => {
       for (;;) {
@@ -155,9 +197,14 @@ function instrumentShutdown(source: string) {
           }));
           else process.emit('disconnect');
         }
+        else if (kind === 'hold view response') {
+          fixture.holdViewResponse = true;
+          fixture.control.send('fixture result', { ok: true, value: true });
+        }
         else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
+        else if (kind === 'work calls') fixture.control.send('fixture result', ok(fixture.workCalls));
         else {
-          const result = await host.accept((runtime) => storeRequest(runtime, [kind, value]));
+          const result = await host.accept((runtime) => fixtureRequest(runtime, [kind, value]));
           fixture.control.send('fixture result', result);
         }
         fixture.control.send('ack');
@@ -167,22 +214,48 @@ function instrumentShutdown(source: string) {
   return source;
 }
 
-export function instrumentHostLifecycle() {
+function instrumentConnector(source: string) {
+  source = replace(source, 'child.unref();', `
+    child.unref();
+    if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
+      process.send({ kind: 'host pid', value: child.pid });
+      child.once('exit', (code, signal) => process.send({ kind: 'host exit', value: { code, signal } }));
+    }
+  `);
+  source = replace(source, '  return bridge(remote, {\n    send: (request) => send(child, request),', `
+    const fixtureView = fixtureViewBridge((request) => {
+      void send(child, request).catch((error) => fixtureView.lost(error));
+    });
+    child.on('message', (frame) => fixtureView.frame(frame));
+    child.once('disconnect', () => fixtureView.lost(new Error('Fixture host IPC closed.')));
+    child.once('error', (error) => fixtureView.lost(error));
+    return { fixtureView, ...bridge(remote, {
+      send: (request) => send(child, request),
+  `);
+  source = replace(source, 'if (child.connected) child.disconnect();\n    },\n  });',
+    'if (child.connected) child.disconnect();\n    },\n  }) };');
+  return `
+    import { fixtureViewBridge } from '../../tests/desktop/hostFixturePeers.mjs';
+    export { connectHostView } from '../shell/hostBridge';
+  ` + source;
+}
+
+export function instrumentHostLifecycle(outside = true) {
   return {
     name: 'host-lifecycle-fixture',
     enforce: 'pre',
     transform(this: void, source, id) {
-      if (id.endsWith('/src/control.ts')) {
-        return replace(source, 'outsideAccess = flag(false', 'outsideAccess = flag(true');
+      if (outside && id.endsWith('/src/control.ts')) {
+        return replace(normalizeFixtureSource(source), 'outsideAccess = flag(false', 'outsideAccess = flag(true');
       }
       if (id.endsWith('/src/host/connect.ts')) {
-        return replace(source, 'child.unref();', `
-          child.unref();
-          if (process.env.PUNCHLIST_FIXTURE_PORT && process.send) {
-            process.send({ kind: 'host pid', value: child.pid });
-            child.once('exit', (code, signal) => process.send({ kind: 'host exit', value: { code, signal } }));
-          }
+        return instrumentConnector(source);
+      }
+      if (id.endsWith('/src/host/runtime.ts')) {
+        const instrumented = replace(source, 'attachView: view.attachView,', `
+          attachView: (send) => countAttachment(store, view.attachView, send),
         `);
+        return `import { countAttachment } from '../../tests/desktop/hostLifecycleProcess.mjs';\n` + instrumented;
       }
       if (!id.endsWith('/src/host/main.ts')) return;
       return fixtureImports + instrumentShutdown(instrumentRequests(normalizeFixtureSource(source)));
@@ -190,10 +263,10 @@ export function instrumentHostLifecycle() {
   } satisfies Plugin;
 }
 
-export async function buildFixture() {
+export async function buildFixture(outside = true) {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-lifecycle-'));
-  const plugins = [instrumentHostLifecycle()];
+  const plugins = [instrumentHostLifecycle(outside)];
   await buildHost(output, plugins);
   await build({
     configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,
@@ -202,15 +275,16 @@ export async function buildFixture() {
       rollupOptions: { output: { entryFileNames: 'connect.mjs' } },
     },
   });
+  return output;
 }
 
-export function cleanFixture() {
-  if (output) rmSync(output, { recursive: true, force: true });
+export function cleanFixture(directory = output) {
+  if (directory) rmSync(directory, { recursive: true, force: true });
 }
 
 async function launchFixtureCaller(
   options: ReturnType<typeof fixture>, time = base,
-  extra: NodeJS.ProcessEnv = {},
+  extra: NodeJS.ProcessEnv = {}, directory = output,
 ) {
   const server = createServer();
   resources.push(() => { server.close(); });
@@ -218,8 +292,9 @@ async function launchFixtureCaller(
   await once(server, 'listening');
   const connected = once(server, 'connection');
   const port = (server.address() as { port: number }).port;
-  const caller = fork(fixtureModule, [path.join(output, 'connect.mjs'), options.home], {
+  const caller = fork(fixtureModule, [path.join(directory, 'connect.mjs'), options.home], {
     execArgv: [],
+    serialization: 'advanced',
     env: {
       ...process.env, PUNCHLIST_FIXTURE_PORT: String(port), PUNCHLIST_FIXTURE_TIME: String(time),
       PUNCHLIST_FIXTURE_SHARED: options.folder, ...extra,
@@ -238,8 +313,9 @@ async function launchFixtureCaller(
 export async function processHost(
   options: ReturnType<typeof fixture>, time = base,
   extra: NodeJS.ProcessEnv = {}, beforeHello?: (control: ReturnType<typeof socketMessages>) => Promise<void>,
+  directory = output,
 ) {
-  const { server, connected, caller, ipc, callerExit } = await launchFixtureCaller(options, time, extra);
+  const { server, connected, caller, ipc, callerExit } = await launchFixtureCaller(options, time, extra, directory);
   const hostExit = ipc.next('host exit');
   const died = () => { throw new Error('Fixture host exited before opening its control channel'); };
   const pid = await Promise.race([ipc.next('host pid'), callerExit.then(died)]) as number;
@@ -276,6 +352,11 @@ export async function processHost(
         control.send('release before Store');
         control.send('release cached');
         control.send('release public');
+        control.send('release catalog');
+        control.send('release answer');
+        control.send('release suggestion');
+        control.send('release all drafts');
+        control.send('release busy log');
         await command('close');
         await eof;
       }
@@ -285,16 +366,27 @@ export async function processHost(
   };
 }
 
-export async function seed(options: ReturnType<typeof fixture>) {
+export async function seed(
+  options: ReturnType<typeof fixture>,
+  dealFields: { technology?: string } = {},
+  beforeCreate?: (store: Store) => Promise<void>,
+  moreQuestions: string[] = [],
+) {
   const backend = composeBackend(options.backendOptions(options.folder));
   const local = windowLocal(nodeFolder(options.install.windowPath), () => undefined);
   const store = new Store({ ...hostServices(backend), local });
   try {
     await store.boot();
-    resultValue(await store.dispatch(store.commandNamed('CreateDeal')!, { name: 'Journal fixture', folders: [] }));
+    await beforeCreate?.(store);
+    resultValue(await store.dispatch(store.commandNamed('CreateDeal')!, {
+      name: 'Journal fixture', folders: [], ...dealFields,
+    }));
     const dealId = Object.keys(store.get().deals)[0];
     resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Original' }));
     const questionId = Object.keys(store.get().questions)[0];
+    for (const text of moreQuestions) {
+      resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text }));
+    }
     return { dealId, questionId, field: 'text', value: 'Edited' };
   } finally {
     await store.quiesce();

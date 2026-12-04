@@ -6,6 +6,8 @@ import type { Store } from './store';
 
 export const CANNOT_CLEAR_IMPORT = 'Couldn’t clear the previous import.';
 
+export type QaStepAdmission = () => Result<never> | undefined;
+
 export const dialogReportsFailure = { quietRefusal: () => true };
 
 export async function findQaImportStep(store: Store, key: string, command: string) {
@@ -22,16 +24,27 @@ export async function findQaImportStep(store: Store, key: string, command: strin
 /** All writes in a retained import resume their own journal entry and original revisions (#270). */
 export async function resumeQaImportStep(
   store: Store, key: string | undefined, command: string, fresh: () => Promise<Result<unknown>>,
+  admit?: QaStepAdmission,
 ): Promise<Result<void>> {
   const found = key ? await findQaImportStep(store, key, command) : ok(undefined);
   if (!found.ok) return found;
+  // #1739: A journal lookup can outlast the actor, session or submission that requested it.
+  const refused = admit?.();
+  if (refused) return refused;
   const operation = found.value;
   if (operation?.state === 'succeeded') return settled(() => store.refreshCommittedImportStep(operation));
   if (operation?.state === 'discarded') {
     return fail({ kind: 'rejected', message: 'This import was discarded. Start over or choose another file.' });
   }
   const result = await settled(async () => {
-    const sent = operation ? await store.retryOp(operation.id, dialogReportsFailure) : await fresh();
+    const checkStep = (current?: Operation) => {
+      if (current && (current.idempotencyKey !== key || current.command !== command)) {
+        return fail({ kind: 'conflict', message: 'The saved import action changed' });
+      }
+      return admit?.();
+    };
+    const sent = operation ? await store.retryOp(operation.id, { ...dialogReportsFailure, admit: checkStep })
+      : await fresh();
     return sent ?? stillRunningImport();
   });
   if (!result.ok) return result;
@@ -67,6 +80,7 @@ export async function releaseImportJournal(
     parse(loaded: Loaded): Operation | null;
     revise(operation: Operation): Operation | undefined;
   },
+  admit?: QaStepAdmission,
 ): Promise<Result<Record<string, Operation> | null>> {
   const read = await settled(() => repo.list('op'));
   if (!read.ok) return read;
@@ -82,6 +96,8 @@ export async function releaseImportJournal(
     writes.push({ kind: 'op', id: operation.id, data: next, expectedRev: loaded.rev });
     released[operation.id] = next;
   }
+  const refused = admit?.();
+  if (refused) return refused;
   if (!writes.length) return ok(released);
   const result = await settled(() => repo.transaction({ writes }));
   if (result.ok) return ok(released);
