@@ -180,6 +180,7 @@ export interface UiState extends HostActivity {
 
 export interface State {
   activity: HostActivity;
+  /** Availability projected by the host. */
   can: Capabilities;
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */

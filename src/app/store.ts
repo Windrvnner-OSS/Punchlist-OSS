@@ -18,6 +18,7 @@ import { ActionKeys, commandBusy } from './actionKeys';
 import { commandLabel } from './commandLabels';
 import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { capabilities } from './capabilities';
+import { projectCapabilities, watchServiceChanges } from './serviceCapabilities';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { askOnce, listDealRecords, settled as settleResult } from './settled';
@@ -275,7 +276,8 @@ export class Store {
   readonly now = () => this.time.now();
 
   private readonly auditHistory: AuditHistory;
-  constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
+  readonly services: Services;
+  constructor(services: Services, commands: Command<any>[] = COMMANDS,
     options: { schedule?: Schedule; time?: Time } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
       this.set({ ...this.state, audit });
@@ -284,10 +286,11 @@ export class Store {
     this.lifetime = new StoreLifetime(this.time);
     this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
+    services.ai = this.watchModel(services.ai);
+    this.services = new Proxy<Services>(services, watchServiceChanges(this.refreshCapabilities));
     settleChecklistFilter(this);
     this.conversationThreads = new ConversationThreads(this);
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
-    services.ai = this.watchModel(services.ai);
     this.peerReloads = new PeerReloads({
       getState: () => this.state,
       setState: (state, peer) => this.set(state, peer),
@@ -1626,7 +1629,10 @@ export class Store {
 
   /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
   async boot(o: { retry?: boolean } = {}): Promise<void> {
-    try { await this.bootSteps(o); }
+    try {
+      this.refreshCapabilities();
+      await this.bootSteps(o);
+    }
     catch (e) { this.bootFailed({ kind: 'failed', message: e instanceof Error && e.message ? e.message : 'Something went wrong while starting' }); }
   }
   /** Try starting again after a failure, from the step that failed. A closed sign-in window opens again only here. */
@@ -2185,8 +2191,23 @@ export class Store {
       const down = !(r as { ok: boolean }).ok && (r as { error?: Failure }).error?.kind === 'unreachable';
       if (!!this.state.net.model !== down) this.set({ ...this.state, net: { ...this.state.net, model: down } });
     };
-    return new Proxy(ai, { get: (t, k) => { const f = Reflect.get(t, k); return typeof f !== 'function' || !MODEL_CALLS.has(k) ? f : (...a: unknown[]) => { const r = f.apply(t, a); if (r instanceof Promise) void r.then(seen(++asked), () => undefined); return r; }; } });
+    return new Proxy<Services['ai']>(ai, {
+      ...watchServiceChanges(this.refreshCapabilities),
+      get(target, key) {
+        const method = Reflect.get(target, key);
+        if (typeof method !== 'function' || !MODEL_CALLS.has(key)) return method;
+        return (...args: unknown[]) => {
+          const result = method.apply(target, args);
+          if (result instanceof Promise) void result.then(seen(++asked), () => undefined);
+          return result;
+        };
+      },
+    });
   }
+  private refreshCapabilities = () => {
+    const can = projectCapabilities(this.services, this.state.can);
+    if (can !== this.state.can) this.set({ ...this.state, can });
+  };
   settingsSignIn() {
     const { signin } = this.services;
     return signin ? new SignInConnection(signin) : null;
