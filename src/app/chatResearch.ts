@@ -33,9 +33,10 @@ export function setResearchSteps(store: Store, messageId: string, research: Rese
 }
 
 /** The person stops an answer being worked on and gets back what was found so far. */
-export async function stopAnswer(store: Store, messageId: string) {
+export async function stopAnswer(store: Store, messageId: string, current = () => true) {
   const ai = store.services.ai;
   if (!ai.stop) return;
   const result = await settled(() => ai.stop!(messageId));
-  if (!result.ok) store.toast(result.error.message, 'warn');
+  if (!result.ok && current()) store.toast(result.error.message, 'warn');
+  return result;
 }

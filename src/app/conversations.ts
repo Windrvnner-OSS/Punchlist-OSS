@@ -6,7 +6,7 @@
  */
 import { CheckAnswer } from './actions/checkAnswer';
 import type { Store } from './store';
-import { answer, answeredTexts, answerText, withoutFindingLinks } from './conversationAnswer';
+import { answeredTexts, answerText, withoutFindingLinks } from './conversationAnswer';
 import { conversationIntakePending, queueConversation } from './conversationIntake';
 import { convKey, filesDealOf, scopeHash, scopeValid, type Scope } from './conversationScope';
 
@@ -24,7 +24,7 @@ import { wordStartMatcher } from '../domain/words';
 import { suggestedFor } from './suggestedQuestion';
 import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
-import { chipsSendable, dealCopied, filesSendable } from './attachments';
+import { chipsSendable, dealCopied } from './attachments';
 import { isText, keptDrafts, moveKey } from './keptText';
 import {
   boxWithRefused, initializeRefusedCommands, interruptedNow, keptForRetry, setLogQuestion, showsLogQuestion,
@@ -243,34 +243,6 @@ export async function ask(store: Store, scope: Scope, text: string) {
   if (!result.ok) return;
   store.ui((ui) => ({ attachments: ui.attachments.filter((chip) => !chips.includes(chip)) }));
   await result.value.done;
-}
-
-/** A reply that failed, with the conversation as it is now; null when it no longer is (retried meanwhile, or gone). */
-function failedReply(store: Store, key: string, messageId: string) {
-  const list = store.get().threads[key] ?? [];
-  const i = list.findIndex((m) => m.id === messageId);
-  return i >= 1 && list[i].role === 'ai' && list[i].state === 'failed' ? { list, i } : null;
-}
-
-export async function retry(store: Store, scope: Scope, messageId: string) {
-  const ro = store.readOnly();
-  if (ro) {
-    store.toast(ro, 'warn');
-    return;
-  }
-  const key = convKey(scope);
-  const before = failedReply(store, key, messageId);
-  if (!before) return;
-  // the files that went with the question go again, or nothing is asked (#671)
-  const files = before.list[before.i - 1].attached ?? [];
-  const filesDeal = filesDealOf(store.get(), scope);
-  if (filesDeal && files.length && !(await filesSendable(store, filesDeal, files))) return;
-  const now = failedReply(store, key, messageId);
-  if (!now) return;
-  const { list, i } = now;
-  store.setThread(key, list.map((m) => (m.id === messageId ? { ...m, state: 'pending' as const } : m)));
-  const question = list[i - 1];
-  await store.track(answer(store, scope, messageId, question.text, list.slice(0, i - 1), question.attached ?? []));
 }
 
 /** The open question each answer may address, on a deal's or a finding's conversation (a question's is its own). */
