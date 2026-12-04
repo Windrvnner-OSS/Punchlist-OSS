@@ -45,7 +45,8 @@ export function draftClues(draft: FamilyDraft, record?: DocRecord, room = 'Attac
 function missingDraft(draft: FamilyDraft, selected: string | null): string {
   if (!draft.gone) return '';
   if (draft.docId === selected) {
-    return `the current draft ${draft.name} is no longer in the room; work out the most recent of the drafts that remain`;
+    return `the current draft ${draft.name} is no longer in the room; `
+      + 'work out the most recent of the drafts that remain';
   }
   return `${draft.name} was in this family and is no longer in the room`;
 }
