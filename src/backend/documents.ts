@@ -49,7 +49,7 @@ import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { familyDraftRefs, familyListing } from './familyClues';
 import { copyPlace, takeDescription, takeTimes, timesOf } from './placeTimes';
-import { roomCache, roomPath, shownFolder, shownPath, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { documentTokens } from './documentTokens';
@@ -62,7 +62,8 @@ import { fileProperties, supportsFileProperties, type FileProperties } from './f
  * indexed (absent for none). The PDF shows the changes as markup. `comments` counts document comments. `notes`
  * counts PowerPoint slides with notes. `words` holds the most-used words counted during indexing on this PC. A scan can
  * have an empty list. Records made before the app kept words omit the field. The model writes `summary` and
- * `keywords` when first asked to describe a document; most documents never have them. All three are what a document is found by.
+ * `keywords` when first asked to describe a document; most documents never have them. All three are what a document
+ * is found by.
  * `undescribed` is there only while a document has no summary and the model has failed to give one: how many times,
  * and when last. It is shared, so that every PC counts the same tries and none starts again from nothing.
  *
@@ -1452,10 +1453,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED)!;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       // what is known of the file goes with it, so the copy need not read it again
-      for (const key of ['pages', 'via', 'tracked', 'comments', 'notes', 'words'] as const) {
-        if (d[key] !== undefined) Object.assign(line, { [key]: d[key] });
-      }
-      say(toDealId, line);
+      say(toDealId, { ...line, ...fileReadingFields(d) });
       written++;
     }
     // nothing written: the first check still stands, so the files are not checked again
