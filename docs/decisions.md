@@ -546,6 +546,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   on a pull request's latest commit, with its adversarial review, gate its merge; a local `npm run check:all` is
   optional (#710, #718).
 - Built work is shown with a short screen recording and single, distinctly named screenshots.
+- The Windows x64 installer ships both checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on
+  Windows on Arm are outside the supported and tested target (#1823).
+- The opt-in seed-1 release test requires exact hit@8 of at least 99% and partial/paraphrase within two percentage
+  points of 89.4%/70.9% for medium and 82.3%/60.9% for small (#1823).
+- The Windows x64 release target allows at most 1.2 GiB incremental peak RSS above packaged idle on the
+  reference room (#1823).
 - Before building the installer, set the organization name, model provider, and other shared settings in
   `src/control.ts`. Each person signs in after installation.
 

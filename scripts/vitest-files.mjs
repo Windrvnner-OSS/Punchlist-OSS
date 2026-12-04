@@ -22,3 +22,6 @@ export function liveExclude(env) {
     ...(isLive(env) ? [] : ['tests/e2e/live*.test.ts']),
   ];
 }
+
+// Release measurements require staged artifacts and run outside the ordinary gate (#1823).
+export const releaseTests = ['tests/backend/searchRelevance/meaningReal.test.ts'];
