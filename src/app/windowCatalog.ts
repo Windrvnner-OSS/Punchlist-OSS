@@ -29,7 +29,7 @@ export type WindowCatalog = {
 const windows = new WeakMap<Store, Session>();
 
 // #1739: The browser and Electron windows use an install-local session on their owning Store.
-export function windowCatalog(store: Store): WindowCatalog {
+export function windowCatalog(store: Store): WindowCatalog & Pick<Session, 'hasReceipt'> {
   let session = windows.get(store);
   if (!session) {
     session = createCatalogSession(store, { kind: 'desktop', window: true });

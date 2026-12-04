@@ -212,7 +212,7 @@ export function createCatalogSession(
 
   return {
     describe: () => describeCatalog(context.kind, mode),
-    dispatch, confirm: confirmations.confirm, dispose,
+    dispatch, confirm: confirmations.confirm, hasReceipt: confirmations.hasReceipt, dispose,
   };
 }
 

@@ -77,7 +77,8 @@ export function confirmationRegistry(signal?: AbortSignal) {
     return continuation.perform();
   }
 
-  return { live, publish, confirm, dispose };
+  const hasReceipt = (receipt: string) => live() && pending.has(receipt);
+  return { live, publish, confirm, hasReceipt, dispose };
 }
 
 export type Observation = {

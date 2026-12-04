@@ -15,7 +15,7 @@ import {
   chosenDealFolder, droppedFolderPaths, folderName, guessLabel, pickDealFolders, readDealFolder,
   removeWaitingFolder, restoreDealFolder, type DealForm,
 } from '../app/dealFolders';
-import { createdDealFor, headerOnlyDeal, submitDealForm } from '../app/dealSetup';
+import { confirmDeleteDeal, createdDealFor, headerOnlyDeal, submitDealForm } from '../app/dealSetup';
 import { windowCatalog } from '../app/windowCatalog';
 import { useWindowApproval } from './windowApproval';
 import { checklistListCounts } from '../app/dealCounts';
@@ -372,34 +372,13 @@ export function DeleteDealDialog() {
   };
   if (!dd || !d) return null;
   const label = dealLabel(s, d);
-  const named = !!dd.receipt && matchesDealName(dd.typed, d.name);
+  const named = !!dd.receipt && !dd.busy && matchesDealName(dd.typed, d.name);
   const next = async () => {
     if (!named || !dd.receipt) return;
-    const result = await catalog.confirm(dd.receipt, { kind: 'typeName', name: dd.typed });
-    const current = store.get().ui.deleteDeal;
-    if (current?.receipt !== dd.receipt) {
-      if (result.ok && result.value.kind === 'confirmation') {
-        await catalog.confirm(result.value.receipt, { kind: 'cancel' });
-      }
-      return;
-    }
-    if (!result.ok) {
-      store.ui({ deleteDeal: { ...current, error: result.error.message } });
-    } else if (result.value.kind === 'confirmation' && result.value.stage === 'deleteFinal') {
-      store.ui({ deleteDeal: { ...current, receipt: result.value.receipt, sure: true, error: '' } });
-    }
+    await confirmDeleteDeal(store, dd.receipt, { kind: 'typeName', name: dd.typed });
   };
   const go = async () => {
-    if (!dd.receipt) return;
-    const result = await catalog.confirm(dd.receipt, { kind: 'approve' });
-    if (!result.ok) {
-      if (store.get().ui.deleteDeal?.receipt === dd.receipt) {
-        store.ui({ deleteDeal: { ...dd, error: result.error.message } });
-      }
-      return;
-    }
-    if (result.value.kind !== 'command') return;
-    close();
+    if (!dd.receipt || !(await confirmDeleteDeal(store, dd.receipt, { kind: 'approve' }))) return;
     store.toast(`${label} deleted`, 'done', undefined, false, undefined, label === d.name ? undefined : label);
     location.hash = 'deals';
   };
@@ -410,7 +389,7 @@ export function DeleteDealDialog() {
       <p class="ddtext">Its findings and its Q&amp;A will be deleted. This cannot be undone.</p>
       {dd.error && <p class="emptyline err" id="dd-err" role="alert">{dd.error}</p>}
       <div class="xfoot"><span class="grow" /><button type="button" class="btn sm" id="dd-keep" data-autofocus
-        onClick={close}>Keep the Deal</button><button type="button" class="btn sm pri" id="dd-go"
+        onClick={close}>Keep the Deal</button><button type="button" class="btn sm pri" id="dd-go" disabled={dd.busy}
         onClick={() => void go()}>Delete for Good</button></div>
     </Modal>
   );
@@ -427,6 +406,7 @@ export function DeleteDealDialog() {
           event.preventDefault();
           void next();
         }} />
+      {dd.error && <p class="emptyline err" id="dd-err" role="alert">{dd.error}</p>}
       <div class="xfoot"><span class="grow" /><button type="button" class="btn sm pri" id="dd-next"
         disabled={!named} onClick={() => void next()}>Continue</button></div>
     </Modal>
