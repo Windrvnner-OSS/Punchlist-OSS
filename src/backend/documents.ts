@@ -50,10 +50,10 @@ import { sameRoomAs, type RoomMatch } from './sameRoom';
 /**
  * What is kept about a document. `pages` is set for everything shown as pages, and `via` names the converter that made
  * those pages when the file is not itself a PDF. `tracked` is how many tracked changes a Word file had when it was
- * indexed (absent for none): its pages show it with all of them accepted. `words` are the words it uses most, counted
- * on this PC when it is indexed, with no model: an empty list for a file no words could be read from (a scan), absent
- * for a record made before words were kept. `summary` and `keywords` are written once, by the model, the first time
- * the document is among those a call reads; most documents never have them. All three are what a document is found by.
+ * indexed (absent for none). The PDF shows the changes as markup. `comments` and `notes` count Word comments and
+ * PowerPoint slides with notes. `words` holds the most-used words counted during indexing on this PC. A scan can
+ * have an empty list. Records made before the app kept words omit the field. The model writes `summary` and
+ * `keywords` when first asked to describe a document; most documents never have them. All three are what a document is found by.
  * `undescribed` is there only while a document has no summary and the model has failed to give one: how many times,
  * and when last. It is shared, so that every PC counts the same tries and none starts again from nothing.
  *
@@ -77,6 +77,8 @@ export interface DocRecord extends DocPlace {
   pages?: number;
   via?: string;
   tracked?: number;
+  comments?: number;
+  notes?: number;
   words?: string[];
   summary?: string;
   keywords?: string[];
@@ -86,7 +88,8 @@ export interface DocRecord extends DocPlace {
 }
 export interface Review { summary: string; keywords: string[] }
 interface DocLine extends Partial<Pick<DocRecord,
-  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'words' | 'summary' | 'keywords'
+  'hash' | 'name' | 'folder' | 'rel' | 'size' | 'pages' | 'via' | 'tracked' | 'comments' | 'notes'
+  | 'words' | 'summary' | 'keywords'
 >> {
   v: 1;
   pc: string;
@@ -237,6 +240,15 @@ const folderFailure = (error: unknown) => ((error as { code?: string }).code ===
 
 type Serially = <T>(run: () => Promise<T>) => Promise<T>;
 
+/** The content counts carried by a document journal entry. */
+function contentCounts(record: Pick<DocRecord, 'tracked' | 'comments' | 'notes'>) {
+  return {
+    ...(record.tracked !== undefined ? { tracked: record.tracked } : {}),
+    ...(record.comments ? { comments: record.comments } : {}),
+    ...(record.notes ? { notes: record.notes } : {}),
+  };
+}
+
 /** A document's tracked changes as `read` lists them, kept by its id; a listing that throws keeps its text (#1646). */
 async function listChanges(
   kept: Map<string, ChangeList>,
@@ -356,7 +368,14 @@ export function nodeDocuments(o: DocumentsOptions) {
   async function pdfOf(dealId: string, d: DocRecord, at: string): Promise<string> {
     if (d.pages !== undefined || PDF.test(d.name)) return asPdf(d, at);
     const info: ConvertInfo = {}; const pdf = await asPdf(d, at, info);
-    try { const pages = await pdfPages(fs.readFileSync(pdf)); say(dealId, { docId: d.docId, pages, ...(o.convert ? { via: o.convert.id } : {}), ...(info.tracked ? { tracked: info.tracked } : {}) }); }
+    try {
+      const pages = await pdfPages(fs.readFileSync(pdf));
+      const via = o.convert?.id;
+      say(dealId, {
+        docId: d.docId, pages, via,
+        ...contentCounts({ tracked: info.tracked || undefined, comments: d.comments || info.comments }),
+      });
+    }
     catch (e) { if (pdf !== at) discard(d.docId); throw e; }
     return pdf;
   }
@@ -462,12 +481,14 @@ export function nodeDocuments(o: DocumentsOptions) {
         size: l.size ?? d.size,
         ...(l.pages !== undefined ? { pages: l.pages } : {}),
         ...(l.via !== undefined ? { via: l.via } : {}),
-        ...(l.tracked !== undefined ? { tracked: l.tracked } : {}),
+        ...contentCounts(l),
         ...(l.words !== undefined ? { words: l.words } : {}),
       });
     }
     // its pages, made when it was first converted after indexing (a Word or PowerPoint file is indexed from its text): said with no place, since it is not about where it is
-    else if (l.pages !== undefined) Object.assign(d, { pages: l.pages, ...(l.via !== undefined ? { via: l.via } : {}), ...(l.tracked !== undefined ? { tracked: l.tracked } : {}) });
+    else if (l.pages !== undefined) Object.assign(d, {
+      pages: l.pages, ...(l.via !== undefined ? { via: l.via } : {}), ...contentCounts(l),
+    });
     // where it is: its first place still seen, and the others as copies; with none seen, the last place it was seen at
     const seen = [...sg.places.values()].filter((p) => p.by.size).sort((a, b) => (a.first < b.first ? -1 : a.first > b.first ? 1 : placeKey(a.folder, a.rel) < placeKey(b.folder, b.rel) ? -1 : 1));
     const main = seen[0] ?? (l.rel !== undefined && l.folder !== undefined ? sg.places.get(placeKey(l.folder, l.rel)) : undefined);
@@ -627,7 +648,11 @@ export function nodeDocuments(o: DocumentsOptions) {
     let folders: string[] = []; try { folders = await o.folders(dealId); } catch { /* none to look in */ }
     for (const folder of folders) for (const f of await walk(localOf(dealId, folder))) {
       if (f.unreadable || f.size !== d.size || hashOf(f.abs, f) !== d.hash) continue;
-      try { say(dealId, { docId: d.docId, hash: d.hash, name: path.basename(f.abs), folder, rel: f.rel, size: f.size, ...(d.pages !== undefined ? { pages: d.pages } : {}), ...(d.via !== undefined ? { via: d.via } : {}), ...(d.tracked !== undefined ? { tracked: d.tracked } : {}) }); } catch { /* found all the same */ }
+      try {
+        say(dealId, {
+          docId: d.docId, hash: d.hash, name: path.basename(f.abs), folder, rel: f.rel, size: f.size, ...readOf(d),
+        });
+      } catch { /* found all the same */ }
       saveHashes(true); return f.abs;
     }
     saveHashes(true); return null;
@@ -712,9 +737,12 @@ export function nodeDocuments(o: DocumentsOptions) {
     sheetsOf: (at) => sheetsOf(at, true),
     wordTextOf: o.convert?.text?.bind(o.convert),
   });
-  /** a converted document's converter, and its tracked changes when the conversion counted any */
-  const convertedBy = (info: ConvertInfo, tracked: number | undefined) =>
-    ({ via: o.convert?.id, tracked: info.tracked || tracked });
+  /** Keep the converter and the counts the conversion supplied. */
+  function convertedBy(read: FileRead, info: ConvertInfo): void {
+    read.via = o.convert?.id;
+    read.tracked = info.tracked || read.tracked;
+    read.comments = read.comments || info.comments;
+  }
   /**
    * The words a spreadsheet uses most; undefined when it could not be read, which is not the same as having none (it is
    * read again). A .csv is read a piece at a time, so the file is never held whole. Its words are counted twice, as
@@ -792,13 +820,18 @@ export function nodeDocuments(o: DocumentsOptions) {
 
   /** what reading a file gave; `stuck`: it did not turn into pages; `unpageable`: it would not this time */
   interface FileRead {
-    pages?: number; via?: string; tracked?: number; words?: string[];
+    pages?: number;
+    via?: string;
+    tracked?: number;
+    comments?: number;
+    notes?: number;
+    words?: string[];
     stuck: boolean; unpageable: boolean; textUnread: boolean;
   }
   /** what a record line says of a file read: the pages and words it has */
-  const readOf = (r: FileRead) => ({
+  const readOf = (r: Pick<FileRead, 'pages' | 'via' | 'tracked' | 'comments' | 'notes' | 'words'>) => ({
     ...(r.pages !== undefined ? { pages: r.pages } : {}), ...(r.via !== undefined ? { via: r.via } : {}),
-    ...(r.tracked !== undefined ? { tracked: r.tracked } : {}), ...(r.words !== undefined ? { words: r.words } : {}),
+    ...contentCounts(r), ...(r.words !== undefined ? { words: r.words } : {}),
   });
   /**
    * A file's pages and words, read from the PDF made of it (or itself) into `r`; throws for one that won't convert.
@@ -808,7 +841,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     dealId: string, docId: string, name: string, src: string, via: string | undefined, r: FileRead,
   ) {
     const read = await readAsPdf(dealId, { docId, name, ...(via !== undefined ? { via } : {}) }, src);
-    if (read.converted) ({ via: r.via, tracked: r.tracked } = convertedBy(read.converted, r.tracked));
+    if (read.converted) convertedBy(r, read.converted);
     r.pages = read.pages;
     r.words = read.words;
     r.textUnread = read.words === undefined;
@@ -822,7 +855,8 @@ export function nodeDocuments(o: DocumentsOptions) {
     dealId: string, docId: string, name: string, src: string,
     had: DocRecord | undefined, failed: boolean,
   ): Promise<FileRead> {
-    const r: FileRead = { pages: had?.pages, via: had?.via, tracked: had?.tracked, words: had?.words,
+    const r: FileRead = {
+      pages: had?.pages, via: had?.via, ...contentCounts(had ?? {}), words: had?.words,
       stuck: false, unpageable: false, textUnread: false };
     // this PC keeps its own index, so it reads the words of every file in its copy once
     const unindexed = !!o.index && !o.index.has(dealId, docId);
@@ -877,7 +911,8 @@ export function nodeDocuments(o: DocumentsOptions) {
         unreadCount++;
         namedCount++;
       }
-      if (!wordsChanged(d.words, read.words) && read.pages === d.pages) continue;
+      if (!wordsChanged(d.words, read.words) && read.pages === d.pages
+        && read.comments === d.comments && read.notes === d.notes) continue;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       say(dealId, { ...line, ...readOf(read) });
     }
@@ -999,6 +1034,7 @@ export function nodeDocuments(o: DocumentsOptions) {
             if (asPages) {
               // said once per place: a copy of a file already known is a second place for the same document, not a new one, and is not said again each run
               const changed = !had || had.pages !== pages || had.size !== bytesRead || wordsChanged(had.words, words)
+                || had.comments !== fileRead.comments || had.notes !== fileRead.notes
                 || !seenHereAt(dealId, docId, folder.path, f.rel);
               if (changed) {
                 told.add(folder.path);
@@ -1205,7 +1241,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const place = [d, ...(d.copies ?? [])].find((p) => p.folder === ATTACHED)!;
       const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
       // what is known of the file goes with it, so the copy need not read it again
-      for (const key of ['pages', 'via', 'tracked', 'words'] as const) {
+      for (const key of ['pages', 'via', 'tracked', 'comments', 'notes', 'words'] as const) {
         if (d[key] !== undefined) Object.assign(line, { [key]: d[key] });
       }
       say(toDealId, line);
@@ -1296,18 +1332,18 @@ export function nodeDocuments(o: DocumentsOptions) {
         // document's id, since a name of any length would not fit beside it (the name it was attached under is in its record)
         const rel = `${dealId}/${o.installId}/${docId}${shortExt(file.name)}`; const at = path.join(attachments, rel);
         fs.mkdirSync(path.dirname(at), { recursive: true }); fs.writeFileSync(at, file.bytes);
-        let pages: number | undefined; let via: string | undefined; let tracked: number | undefined; let words: string[] | undefined;
+        const read: FileRead = { stuck: false, unpageable: false, textUnread: false };
         if (paged(file.name)) {
           try {
-            const read = await readAsPdf(dealId, { docId, name: file.name }, at);
-            if (read.converted) ({ via, tracked } = convertedBy(read.converted, tracked));
-            pages = read.pages;
-            words = read.words;
+            await readPages(dealId, docId, file.name, at, undefined, read);
+            if (DIRECT.test(file.name)) readDirect(o.index, dealId, docId, file.name, at, read);
+          } catch (error) {
+            return notAttached(at, file.name, error);
           }
-          catch (error) { return notAttached(at, file.name, error); }
-        }
-        else words = await sheetWords(at, dealId, docId);
-        say(dealId, { docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length, ...(pages !== undefined ? { pages } : {}), ...(via !== undefined ? { via } : {}), ...(tracked !== undefined ? { tracked } : {}), ...(words !== undefined ? { words } : {}) });
+        } else read.words = await sheetWords(at, dealId, docId);
+        say(dealId, {
+          docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length, ...readOf(read),
+        });
       }
       const unloaded = `${file.name} could not be loaded`;
       try {
