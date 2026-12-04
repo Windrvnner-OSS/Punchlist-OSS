@@ -47,4 +47,3 @@ export async function notesLines(
   if (notes.length < count) lines.push('  Some speaker notes could not be read.');
   return lines;
 }
-

@@ -134,13 +134,14 @@ describe('answers', () => {
     expect(test.calls[0].prompt.match(/Review marker \d+\./g)).toEqual(comments.map((comment) => comment.text));
   });
 
-  it('fences the notes from a 300-slide deck, labeled with the slide they belong to', async () => {
-    const deck = doc(52, 'Presentation.pptx', { notes: 150 });
-    const notes: AiDocs['notes'] = async () => ({ ok: true, value: officeNotes(deckWithNotes(300, 2)) });
+  it.each([150, 300])('fences %i notes from a 300-slide deck and retains their slide numbers', async (count) => {
+    const deck = doc(52, 'Presentation.pptx', { notes: count });
+    const interval = 300 / count;
+    const notes: AiDocs['notes'] = async () => ({ ok: true, value: officeNotes(deckWithNotes(300, interval)) });
     const test = searching(() => ({ text: 'ok', sources: [] }), 'Presentation', { d1: [deck] }, { notes });
     val(await test.ai.answer(ask('Read the Presentation')));
-    const expected = Array.from({ length: 150 }, (_, index) => {
-      const slide = 2 * (index + 1);
+    const expected = Array.from({ length: count }, (_, index) => {
+      const slide = interval * (index + 1);
       return `slide ${slide}: Speakermarker${slide}`;
     }).join('\n');
     expectFencedEvidence(test.calls[0].prompt, 'Speakermarker300', expected);
