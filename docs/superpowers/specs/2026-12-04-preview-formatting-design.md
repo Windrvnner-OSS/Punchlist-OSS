@@ -1,67 +1,90 @@
-# File preview formatting design
+# Document and spreadsheet source data design
 
-The batch decision (#1766) is to show a source with its file formatting and keep its display text and coordinates.
-A spreadsheet opens at its citation and scrolls through its entire used and formatted extent. Ship in order
-#1764, #1763, #1765. Record the batch decision in `docs/decisions.md` before implementation.
+## Scope and recorded calls
 
-## Whole sheet
+Expose original PDF and converted Word and PowerPoint pages, plus spreadsheet display text and supported
+formatting, through the same-PC CLI and app catalog. Add hosted read-only actions `ReadDocumentFile` and
+`ReadSheet`, backed by separate document-service methods. Keep `PageView`, `DocumentService.page`, the
+current viewer, conversation and citation caches, and import dialogs as they are. Record the #1766
+decision in `docs/decisions.md` before implementation under #1735 and #1739. The
+[follow-up issue draft](../follow-up-ui-formatting-draft.md) covers the rebuilt viewer.
 
-`src/domain/sheets.ts:120–133` currently returns at most 12 columns and 17 rows around a citation, or the first
-40 rows without one. Keep the sheet selection and cell coordinates. Remove the preview window and expose the
-whole sheet extent, including a cited blank. CSV uses the existing decoder and parser and a plain grid.
+## Approach
 
-Use `DocumentService.page` (`src/ports/index.ts:375`) with an optional inclusive source row range. The initial call
-returns sheet dimensions, geometry when available, and the first or cited row. Repeat the same call for visible
-rows as needed. Keep parsed data on the backend keyed by the content-derived document ID and selected sheet.
-Reuse the bounded page-cache pattern in `src/backend/pageText.ts:33–40,62–80`; its current sheet entries are for
-quote checks and carry plain values. Extend that mechanism for preview data and keep shown and plain reads distinct.
-Share in-flight reads and drop failed entries for retry. The current converted-PDF cache and app citation cache
-are at `src/backend/documents.ts:1274–1288` and `src/app/conversations.ts:425–432`.
+The current page path uses LibreOffice's display CSV and crops the grid around the citation. Retain its
+display strings and use the workbook package for formatting and coordinates. The new read returns data and
+can page in both axes. Extending the current page path would couple the result to the retiring viewer.
+Exporting spreadsheets to PDF would lose addressable cells and sheet geometry. Re-exporting native workbook
+packages would also substitute translated formatting for the formatting stored in the file.
 
-Call: use row ranges from the start. At 85,000 × 20 cells averaging 10 ASCII characters, strings and JSON
-separators alone are about 22 MB before metadata, parse allocations, or bridge copies. This is an estimate.
-Ranges transfer the visible rows and all their columns, with no cap on reachable content. Parse once per cached
-open, including when scrolling across ranges or reopening the same content. Use native scrolling, plain row
-heights and a virtualized table. At 24 px per row, 85,000 rows occupy about 2.04 million CSS pixels. Introduce
-scroll mapping only if the scale test fails because of the browser scroll limit. The app chooses the visible row
-range and citation position. The UI reports the viewport and draws the prepared table. #444 is related.
+## Read contract
 
-## Workbook formatting
+`ReadSheet` takes `dealId`, `doc`, `docId`, optional `sheet`, `rows`, `columns`, and `loc`. Ranges are
+one-based and inclusive. A named sheet must exist. A sheet-bearing citation selects its sheet when no sheet
+is supplied, and a conflicting explicit sheet is rejected. Otherwise the default is the first sheet in file
+order. Reuse the existing sheet citation syntax and suffix handling. A bare address uses the selected sheet.
+A citation is independent of the requested rectangle. A non-cell or out-of-extent citation returns a typed
+`invalid` refusal. An in-extent blank returns an empty cell at that coordinate. A hidden citation returns
+the cell and `hidden: true` if either its row or column is hidden.
 
-The first formatting test gates the coordinate join with real LibreOffice. Compare its display CSV with the
-coordinate-bearing worksheet XML across hidden rows and columns, leading empty rows and columns, and merges.
-If coordinates disagree, use a coordinate-bearing display export read from the converted file, preserving empty
-positions and merge anchors. Prove that join before applying styles.
+The result includes sheet names, selected sheet, row and column counts, requested rectangle, styles, cells,
+optional file defaults, sparse non-default sizes, merges and hidden tracks. Counts cover the used and
+formatted extent. Preserve leading blanks, styled blanks and absolute coordinates. Omitted cells inside
+the rectangle are ordinary blanks. Include an intersecting merge's anchor separately if it lies outside
+the rectangle. Both bounds of each supplied axis are one-based inclusive positive integers. Refuse
+reversed or out-of-extent ranges. An omitted axis covers its full extent, and omitting both axes returns
+the whole sheet. An empty sheet has a null rectangle and no cells. Callers page by requesting ranges.
+Store sparse coordinates without allocating the Cartesian product of the sheet extent.
 
-For .xlsx and .xlsm, read formatting from the original package. For .xls, .xlsb and .ods, LibreOffice re-exports
-to .xlsx. Formatting comes from that re-export, which can change alignment, indent, wrap, fonts, fills, borders,
-widths, heights, merges and visibility during translation. Join against the same converted workbook revision.
-Reuse package and relationship resolution from `src/backend/xlsxEdit.ts:72–125` and `zipParts.ts`, and display
-strings from `src/backend/convert.ts:472–488`. ExcelJS (MIT) reads alignment as stored and adds no default.
+The local socket uses newline-delimited JSON and inherited IPC uses the same JSON values. The checked
+host code defines no application-level payload ceiling (`src/host/socketFrames.ts:11,46,90`,
+`src/host/catalogPeer.ts:55`, `src/host/main.ts:43,153`).
 
-Support explicit alignment and default alignment by stored cell type, indent, wrap, font family, size, bold,
-italic, underline, strike and color, solid and pattern foreground fills, four border sides, column widths,
-row heights, merges and hidden rows and columns. Use CSS ch units in the workbook's default font for column
-widths and points for row heights. Retain authored text, styled blanks and the anchor of any merge intersecting
-the viewport. Replace the display-text numeric guess in `src/ui/docPanel.tsx:444–453` and its CSS rule.
+## Text, formatting and storage
 
-Call: apply explicit alignment wherever plain CSS represents the file value. Left-align horizontal
-centerContinuous, distributed, fill and justify when CSS cannot represent their spreadsheet behavior. Record
-those unsupported behaviors in the PR because CSS cannot reproduce their placement, repetition or spacing
-semantics. Call: rich text runs, conditional formats and drawings are outside the batch and listed in the PR.
-Gradient fills, rotation, reading order, shrink-to-fit and diagonal borders are outside the batch.
+Call. The first test uses real LibreOffice and checks that its existing display CSV lines up cell for cell
+with worksheet XML on a fixture with leading empty rows and columns, hidden rows and columns, and merged cells.
+If it fails, record the coordinate discrepancy and use a coordinate-bearing LibreOffice display export keyed
+by original row and column. Gate that export against the same fixtures and against existing display CSV strings.
+Proceed with the style join only after one of these tests proves alignment and text fidelity.
 
-Call: for a hidden citation, scroll to the hidden coordinate's position, preserve visibility of every row and
-column, mark the neighboring visible heading edge and show none of the hidden cell content.
+Call. For .xlsx and .xlsm, read formatting from the original parts via `xlsxParts.ts` and `xlsxPreview.ts`.
+Extract package and relationship helpers and the existing `numFmt` and `cellXfs` reader from
+`xlsxEdit.ts` into `xlsxParts.ts`. Both consumers use that style table.
+For .xls, .xlsb and .ods, `Converter.previewWorkbook` re-exports to .xlsx. Formatting comes from that
+re-export and can differ from the original. Read display text and coordinates from the same re-export
+revision. For .csv use the existing decoder and parser, plain strings.
 
-## Paged documents and audit
+Call. Keep explicit horizontal and vertical alignment, indent, wrap, font family and size, bold, italic,
+underline, strike, font color, solid and pattern foreground fills, and all four border sides. Resolve
+workbook styles and color references from the file. Store cell type from the XML cell's `t` and its style.
+The default horizontal alignment is right for numbers and dates, left for strings and blanks, and centered
+for booleans and errors. Preserve explicit alignment values in the style table for the caller. Read row
+heights in points and column widths in workbook character units. Return the workbook default font when
+present. Read `defaultRowHeight` and
+`defaultColWidth` from the file. Omit either field when absent, including both for CSV.
 
-PDF.js renders the LibreOffice-generated PDF for Word and PowerPoint and the original PDF for PDF files.
-Formatting for converted documents is the converter's output. The repository documents that pagination can
-differ across converters, that tracked changes are printed as markup, and that the app supplies the original
-file name for file-name fields (`src/backend/documents.ts:340–350`, `src/backend/convert.ts:54–56`,
-`docs/decisions.md:313`). The audit checks rendered output for styled .docx and .pptx fixtures, original PDF
-bytes and tracked-change markup through the normal preview path.
+Call. Gradient fills, rotation, reading order, shrink-to-fit, diagonal borders, rich text runs, conditional
+formats, drawings and text overflow into empty neighbors are outside this slice. List these in the PR.
 
-Call: preserve import dialogs. If the audit reproduces a discrepancy, record it in the PR and stop for a
-decision before changing the dialog. The audit inventory and cap trace are in the plan.
+Verify the bytes against the recorded full content hash on every read. Parse or convert those verified
+bytes. Start without a parsed-sheet cache. Task 1 records real LibreOffice paging measurements before
+a cache can be added. If the measured rereads justify retention, retain only the most recent successful
+parsed sheet keyed by verified content hash and canonical sheet name. A regression test changes bytes
+without changing the locator's answer and fails when the explicit hash check is removed.
+
+## Paged documents
+
+`ReadDocumentFile` takes `dealId`, `doc`, `docId`, and optional one-based integer `page` (default 1).
+Return `{ path: string; pages: number; page: number }`. Resolve the deal and indexed document using
+the existing lookup and locator. Invalid pages and unsupported document types receive typed refusals.
+Use `pdfOf` and `pdfFor` for the same PDF the viewer uses, including the converter mismatch refusal.
+The read returns page count from the PDF and leaves saved deal records alone. PDF sources return their
+original local path and bytes. Converted files are exposed as a per-document copy in app-owned work
+storage that survives preview eviction and indexing cleanup. Its lifetime ends at the next startup
+sweep of that work area. The same-PC caller opens the returned path directly.
+
+Both actions are listed and dispatched through the hosted catalog as `both` with reference `dealId`.
+Real .docx and .pptx fixtures verify rendered style and placement. Verify tracked-change markup, byte-for-byte
+PDF passthrough, retained path lifetime, and hosted discovery and dispatch. Keep screen changes in the
+follow-up issue.
