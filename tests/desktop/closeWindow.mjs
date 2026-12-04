@@ -41,7 +41,10 @@ async function holdQuestionWrite(page, dealId) {
     };
     const command = store.commandNamed('CreateQuestion');
     const work = store.dispatch(command, { dealId: id, text: 'Already saving at close' });
-    window.finishCloseTestWrite = async () => { release(); return (await work).ok; };
+    window.finishCloseTestWrite = async () => {
+      release();
+      return (await work).ok;
+    };
     await ready;
     return typeof local.read('alive')?.[store.windowId] === 'string';
   }, dealId);

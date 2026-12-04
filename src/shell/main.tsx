@@ -39,7 +39,10 @@ const mockOpts: MockOptions = {
 // The accessor makes assignments such as window.__cacheLimit = 2 update the live mock store limit.
 Object.defineProperty(window, '__cacheLimit', { set(n: number) { mockOpts.cacheLimit = n; }, get() { return mockOpts.cacheLimit ?? 500; } });
 // window.__pdf = { '*': { url, pages } } or { 'Name.pdf': { url, pages } } shows a real PDF for a document (the demo holds no page images of its own).
-mockOpts.pdf = (doc) => { const m = testWindow.__pdf; return m ? m[doc] ?? m['*'] ?? null : null; };
+mockOpts.pdf = (doc) => {
+  const documents = testWindow.__pdf;
+  return documents ? documents[doc] ?? documents['*'] ?? null : null;
+};
 // A test may set a failure before the app starts to refuse a call made as the app opens.
 const presetFail = testWindow.__fail;
 // The accessor converts later assignments to failure flags into the live set read by the mock services.
@@ -54,8 +57,11 @@ if (typeof testWindow.__folderWait === 'number') {
 
 // The stand-in reads and writes CSV only. window.__sheets = { 'log.xlsx': [{ name, grid }] } stands in for LibreOffice reading that file.
 const sheets: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) {
-  const given = testWindow.__sheets?.[name]; if (!given) return csvCodec.read(bytes, name, opts);
-  const t = tableFrom(given, opts); return t ? { ok: true, value: t } : { ok: false, error: { kind: 'invalid', message: 'The file has no rows' } };
+  const given = testWindow.__sheets?.[name];
+  if (!given) return csvCodec.read(bytes, name, opts);
+  const t = tableFrom(given, opts);
+  const invalid = { ok: false as const, error: { kind: 'invalid' as const, message: 'The file has no rows' } };
+  return t ? { ok: true, value: t } : invalid;
 },
 // stand-in for LibreOffice and PDF.js reading a document's text: the demo takes the file's bytes as its text
 async text(bytes) { return { ok: true, value: new TextDecoder().decode(bytes) }; } };

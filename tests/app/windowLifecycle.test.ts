@@ -58,7 +58,10 @@ it('refuses an issued receipt and a visible notice while held and after the same
   const approve = () => session.confirm(token, { kind: 'approve' });
   const runNotice = () => session.dispatch({ name: 'RunNotice', input: { intentId: notice.intentId } });
   const reply = deferred<void>();
-  const switching = replaceWindowFolder(store, async () => { await reply.promise; return ok(undefined); });
+  const switching = replaceWindowFolder(store, async () => {
+    await reply.promise;
+    return ok(undefined);
+  });
   expect(await approve()).toMatchObject({ ok: false, error: { kind: 'failed' } });
   expect(await runNotice()).toMatchObject({ ok: false, error: { kind: 'failed' } });
   generation += 2;
@@ -120,7 +123,10 @@ async function holdBootStage(stage: 'session' | 'deals' | 'journal' | 'repair') 
   const watch = store.services.local.watch = vi.fn(() => () => {});
   const gate = deferred<void>();
   const held = deferred<void>();
-  const hold = async () => { held.resolve(); await gate.promise; };
+  const hold = async () => {
+    held.resolve();
+    await gate.promise;
+  };
   if (stage === 'session') {
     session.mockResolvedValueOnce(refused).mockImplementationOnce(async () => { await hold(); return load(); });
   } else if (stage === 'repair') {

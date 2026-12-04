@@ -73,7 +73,10 @@ const fixtureImports = `
         const fixtureRequest = (runtime, args) => {
           const [name, input] = args;
           if (name === 'window confirmation') {
-            const touched = async () => { setupCalls++; return ok(undefined); };
+            const touched = async () => {
+              setupCalls++;
+              return ok(undefined);
+            };
             runtime.store.services.signin = { status: touched, signIn: touched, paste: touched };
             runtime.store.services.place = { get: touched, pick: touched, use: touched };
             fixture.window = windowSession(runtime.store, { kind: 'desktop', window: true });
