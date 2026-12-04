@@ -28,7 +28,7 @@ import {
 import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
-import { dispatchLateWindowCheckpoint } from './lateWindowCheckpoint';
+import { dispatchLateWindowCheckpoint, dispatchReplacementCheckpoint } from './lateWindowCheckpoint';
 import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
 import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
@@ -217,7 +217,9 @@ export function createCatalogSession(
   }
   // #1739: A late durable draft checkpoint still reaches the keeper after its window closed or the Store is quiescing.
   function lateCheckpoint(request: CatalogRequest) {
-    if (isWindow && mode === 'hosted' && !live()) return dispatchLateWindowCheckpoint(store, request);
+    if (!isWindow || mode !== 'hosted') return undefined;
+    if (refusal()) return dispatchReplacementCheckpoint(store, request);
+    if (!live()) return dispatchLateWindowCheckpoint(store, request);
   }
   const cleanup = new Set<() => void>();
   function dispose() {

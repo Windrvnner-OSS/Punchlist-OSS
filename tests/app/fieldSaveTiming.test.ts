@@ -23,7 +23,7 @@ beforeEach(async () => {
 });
 afterEach(() => vi.useRealTimers());
 
-async function field(keep?: string, withStore = true) {
+async function field(keep?: string, withStore = true, given?: Store) {
   const { FieldSave } = await import('../../src/app/fieldSave');
   const { restoreFieldDraft } = await import('../../src/app/fieldDrafts');
   const restored = restoreFieldDraft(keep, original);
@@ -43,7 +43,7 @@ async function field(keep?: string, withStore = true) {
     show: () => {},
   };
   const toast = vi.fn();
-  const store = withStore ? { toast } as unknown as Store : undefined;
+  const store = withStore ? given ?? { toast } as unknown as Store : undefined;
   const save = new FieldSave({ value: original, rev: 1 }, keep, restored, input, store);
   const sent: string[] = [];
   const commit: FieldCommit = async (value) => {
@@ -55,7 +55,8 @@ async function field(keep?: string, withStore = true) {
     save.typed(value, commit, DEBOUNCE);
   };
   const compose = (next: FieldComposition) => { composition = next; };
-  return { save, sent, commit, type, compose, restored, toast };
+  const edit = (value: string) => { text = value; };   // a change no typing event has reported yet
+  return { save, sent, commit, type, compose, restored, toast, edit };
 }
 
 describe('typing in a field', () => {
@@ -258,6 +259,31 @@ it.each([false, true])('only writes a mounted field checkpoint again when the dr
   }
 });
 
+it('keeps a mounted field changed without typing when the folder is being replaced', async () => {
+  const { bindFolderRuntime, replaceWindowFolder } = await import('../../src/app/folderReplacement');
+  const { flushFieldDrafts, registerFieldExit } = await import('../../src/app/fieldDrafts');
+  const { make } = await import('./dealKit');
+  const { ok } = await import('../../src/domain/result');
+  const { store } = make();
+  const key = 'q_test:response';
+  const { save, edit } = await field(key, true, store);
+  const stop = registerFieldExit(() => save.keepCurrent());
+  bindFolderRuntime(store, {
+    active: () => true, freeze: () => {}, checkpoint: flushFieldDrafts, pendingFields: () => [],
+  });
+  try {
+    edit('Changed before the folder moved');
+    const { readKeptDraft, flushKeptDrafts } = await import('../../src/app/keptText');
+    expect(await replaceWindowFolder(store, async () => ok(undefined))).toMatchObject({ ok: true });
+    flushKeptDrafts();
+    expect(readKeptDraft(storage.read(KEPT_TEXT_KEY), 'edit-field', key)).toEqual({
+      text: 'Changed before the folder moved', base: original, rev: 1,
+    });
+  } finally {
+    stop();
+  }
+});
+
 it('refuses replacement before native publication if a completing field changes the saved checkpoint', async () => {
   const { bindFolderRuntime, replaceWindowFolder } = await import('../../src/app/folderReplacement');
   const { flushFieldDrafts, pendingFieldSaves, registerFieldExit } = await import('../../src/app/fieldDrafts');
@@ -265,7 +291,7 @@ it('refuses replacement before native publication if a completing field changes 
   const { fail, ok } = await import('../../src/domain/result');
   const { gate } = await import('../fixtures/gate');
   const { store } = make();
-  const { save, type } = await field('deal-name:checkpoint', false);
+  const { save, type } = await field('deal-name:checkpoint', true, store);
   const receipt = gate<{ ok: true }>();
   const stop = registerFieldExit(() => save.keepCurrent());
   const freeze = vi.fn();
