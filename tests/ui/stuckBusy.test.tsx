@@ -10,6 +10,7 @@ import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
+import { windowCatalog } from '../../src/app/windowCatalog';
 import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
@@ -40,8 +41,6 @@ const swapped = vi.hoisted(() => {
 const { plan } = swapped;
 vi.mock('../../src/app/addUnresolved', async (original) =>
   swapped.wrap(await original(), ['prepareUnresolved', 'retryUnresolved', 'submitUnresolved']));
-vi.mock('../../src/app/commands/closeSettled', async (original) =>
-  swapped.wrap(await original(), ['closeSettledQuestions']));
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
 vi.mock('../../src/app/drafting', async (original) => swapped.wrap(await original(), ['keepResponseVersion']));
@@ -55,9 +54,8 @@ vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await origina
 
 const screens: HTMLDivElement[] = [];
 // Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
-// ignored here, not asserted: 'Close settled' (closeSettledQuestions), 'Resolve two versions' (keepResponseVersion)
-// end in Store.dispatch, which turns a throw into a failed result
-// and 'Start-up failure' (retryBoot) ends in StoreBoot, which catches its own failures.
+// ignored here, not asserted: 'Close settled' rejects the catalog request, 'Resolve two versions' rejects
+// keepResponseVersion, and 'Start-up failure' rejects retryBoot.
 // Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
 beforeAll(() => {
@@ -181,15 +179,23 @@ describe('Close settled questions', () => {
     plan.settledChecklistAvailable = () => true;
     plan.settledPreview = () => ({ close, out: [], pickedIds: questions.map((q) => q.id) });
     const calls = { count: 0 };
-    plan.closeSettledQuestions = reject(calls, 'closeSettledQuestions');
-    const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
-    await click(button(host, '#cs-go'));
-    expect(calls.count).toBe(1);
-    expect(button(host, '#cs-go').disabled).toBe(false);
-    await click(button(host, '#cs-go'));
-    expect(calls.count).toBe(2);
-    expect(button(host, '#cs-go').disabled).toBe(false);
+    const catalog = windowCatalog(store);
+    const dispatch = catalog.dispatch;
+    const rejectClose = reject(calls, 'CloseSettledQuestions');
+    const mock = vi.spyOn(catalog, 'dispatch').mockImplementation((request) =>
+      request.name === 'CloseSettledQuestions' ? rejectClose() : dispatch(request));
+    try {
+      const host = await mount(store, <CloseSettledDialog dealId={dealId} />);
+      await vi.waitFor(() => expect(button(host, '#cs-go').disabled).toBe(false));
+      await click(button(host, '#cs-go'));
+      expect(calls.count).toBe(1);
+      expect(button(host, '#cs-go').disabled).toBe(false);
+      await click(button(host, '#cs-go'));
+      expect(calls.count).toBe(2);
+      expect(button(host, '#cs-go').disabled).toBe(false);
+    } finally {
+      mock.mockRestore();
+    }
   });
 });
 
