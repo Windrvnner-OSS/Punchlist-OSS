@@ -83,7 +83,8 @@ export const ImportQuestionsInput = z.object({
   skippedRows: z.array(z.object({
     line: z.number().int().positive().describe('The skipped row’s line in the file'),
     cells: z.array(ImportedColumn).describe('All non-blank cells in file column order'),
-  })).optional().describe('Rows with no question text and their original cells, in file order; left out, none are kept'),
+  })).optional()
+    .describe('Rows with no question text and their original cells, in file order; left out, none are kept'),
   /** the person checked "Mark questions that have a response as Answered" */
   answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
   /** the lines of the rows an append was told it leaves out as repeats: it refuses if others are left out now */
