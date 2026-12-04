@@ -64,7 +64,7 @@ async function linkedLog(columns: string[], rows: string[][], selected: Partial<
     const loaded = value(await loadQaImport(store, dealId, new File([bytes], name)));
     const mapping = { ...loaded.table.mapping, ...picks };
     const choices = {
-      mapping, mode: 'merge' as const, path: loaded.path, answered: false, makeLog: true, touched: true,
+      mapping, path: loaded.path, answered: false, makeLog: true, touched: true,
     };
     const prepared = prepareImport(loaded.table.rows, mapping);
     value(await submitQaImport(store, dealId, { table: loaded.table, choices }, prepared.rows));

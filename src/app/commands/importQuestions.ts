@@ -1,22 +1,21 @@
 /**
  * Import a prepared table into a deal's Q&A log as one transaction: every row
- * lands or none does. Merge matches each row to a question like an XLOOKUP (`importMatches`): the same number, text and
- * sender, else the text and sender alone; it brings back a deleted question a row matches, and takes only the
+ * lands or none does. The import matches each row like an XLOOKUP (`importMatches`): the same number, text and
+ * sender, then the text and sender alone; it brings back a deleted question a row matches, and takes only the
  * non-empty incoming fields; a row that matches nothing, unless the person accepted a suggestion for it, is a new
- * question. Append adds every row except one that repeats a question (same text and sender), which it leaves out unless
- * the person adds it (#1676).
+ * question.
  * Status comes only from a mapped Status column. Undo restores each touched question to exactly what it
  * was before the batch — once, however many rows named it — and removes the
  * ones the batch created.
  */
 import { z } from 'zod';
-import { define, type Upsert, type AuditDraft } from '../command';
+import { define, type Upsert, type AuditDraft, type Plan, type PlanCtx } from '../command';
 import { Question, Finding, Tombstone, DealId, QuestionId, FindingId, QuestionStatus, isRealDate } from '../../domain/model';
 import { setResponse, setQuestionStatus, checkQuestion } from '../../domain/transitions';
 import { numbering } from './questions';
-import { existingDuplicates, lineOf, matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
+import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
-import { ok, fail, notFound, rejected } from '../../domain/result';
+import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { derivedId } from '../../domain/derivedId';
 import { key } from '../../domain/checklist';
@@ -51,14 +50,12 @@ function deletedQuestions(state: State, dealId: string) {
 }
 
 /**
- * Which question each row is, by row index, for the import and its preview alike. Merge looks each row up
- * (`matchQuestions`) among the live questions, then the deleted ones, and adds the suggestions the person accepted;
- * Append matches nothing.
+ * Which question each row is, by row index. Look up each row among the live questions, then the deleted ones,
+ * and add the suggestions the person accepted.
  */
-export function importMatches(
-  state: State, dealId: string, mode: 'merge' | 'append', rows: ImportRow[], accepted: AcceptedMatch[],
+function importMatches(
+  state: State, dealId: string, rows: ImportRow[], accepted: AcceptedMatch[],
 ): Map<number, string> {
-  if (mode !== 'merge') return new Map();
   const pools = [dealQuestions(state, dealId), [...deletedQuestions(state, dealId).gone.values()]];
   const known = new Set(pools.flat().map((q) => q.id));
   return withAccepted(matchQuestions(rows, pools), rows, accepted, known);
@@ -70,47 +67,16 @@ export const NOTHING_TO_IMPORT = 'Nothing to import';
 /** The input of the import, shared with the actions that preview and apply it. */
 export const ImportQuestionsInput = z.object({
   dealId: DealId,
-  mode: z.enum(['merge', 'append'])
-    .describe('Merge matches rows to existing questions; append adds every row as new but a row that repeats one'),
   rows: z.array(ImportRowSchema).min(1, NOTHING_TO_IMPORT).describe('The rows of the log'),
   /** the person checked "Mark questions that have a response as Answered" */
   answerResponded: z.boolean().default(false).describe('True to mark the questions that have a response as answered'),
-  /** the lines of the rows an append was told it leaves out as repeats: it refuses if others are left out now */
-  leftOut: z.array(z.number().int()).optional()
-    .describe('The lines of the rows reported as left out as repeats; the import writes nothing if they changed'),
   /** suggestions the person accepted, for rows that matched nothing */
   accepted: z.array(AcceptedMatch).default([])
-    .describe('Rows the person chose: in a merge a row matched to a question; in an append a repeat to add anyway'),
-});
+    .describe('Rows the person chose to match to an existing question'),
+}).strict();
 
-/**
- * In append mode, the rows that repeat a live question (same text and sender) and that the person has not chosen to
- * add: row index to the question it repeats (#1676). The import leaves them out; its preview and the actions list them.
- * A choice is an `accepted` entry for the row's line with the row's own text. Merge matches such rows itself.
- */
-export function duplicateRows(
-  state: State, dealId: string, mode: 'merge' | 'append', rows: ImportRow[], accepted: AcceptedMatch[],
-): Map<number, string> {
-  if (mode !== 'append') return new Map();
-  const chosen = new Set(accepted.map((a) => `${a.line}\u0000${a.text}`));
-  const found = existingDuplicates(rows, dealQuestions(state, dealId));
-  for (const idx of [...found.keys()]) {
-    if (chosen.has(`${lineOf(rows[idx], idx)}\u0000${rows[idx].text}`)) found.delete(idx);
-  }
-  return found;
-}
-
-/** What an import says of the rows it left out as repeats, to put after its counts. */
-const leftOutNote = (count: number) => (count ? ` · ${count} left out` : '');
-
-/** What an import that wrote nothing says: the file matches the log, or every row it held was left out as a repeat. */
-const unchangedMessage = (leftOut: number) => (
-  leftOut ? `Nothing added${leftOutNote(leftOut)}` : 'Nothing in the file differs from the log'
-);
-
-/** What an import that wrote something says, with the rows it left out as repeats last. */
-const importedMessage = (created: number, updated: number, restored: number, leftOut: number) => (
-  `Imported · ${created} new · ${updated} updated${restored ? ` · ${restored} restored` : ''}${leftOutNote(leftOut)}`
+const importedMessage = (created: number, updated: number, restored: number) => (
+  `Imported · ${created} new · ${updated} updated${restored ? ` · ${restored} restored` : ''}`
 );
 
 /** The inverse of an import: what Undo takes back (the questions it added, the ones it changed and brought back). */
@@ -118,25 +84,26 @@ const revertOf = (
   dealId: string, created: string[], restore: Question[], findings: Finding[], buried: unknown,
 ) => ({ command: 'RevertImport', input: { dealId, created, restore, findings, buried } });
 
-/** The refusal when the rows left out as repeats are not the ones the caller was told of (#1676). */
-export const LEFT_OUT_CHANGED = 'The rows left out as repeats changed since, so nothing was added';
+export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
-/** True when the caller named the lines it was told are left out and they are not the lines left out now. */
-function leftOutMoved(told: number[] | undefined, repeats: Map<number, string>, rows: ImportRow[]): boolean {
-  if (!told) return false;
-  const now = new Set([...repeats.keys()].map((idx) => lineOf(rows[idx], idx)));
-  return told.length !== now.size || told.some((line) => !now.has(line));
+export interface ImportPlan extends Plan {
+  /** Preview metadata lives only on the in-memory plan (#1771). */
+  rowIds: Map<number, string>;
+  matches: Map<number, string>;
 }
 
 export const ImportQuestions = define({
   name: 'ImportQuestions',
-  description:
-    'Bring in the rows of a Q&A log as questions, merging them with existing ones or adding them as new '
-    + 'but for repeats',
+  description: 'Bring in a Q&A log, updating matched questions and adding new ones',
   confirms: false,
   input: ImportQuestionsInput,
-  targets: (s, i) => [...dealQuestions(s, i.dealId).map((q) => q.id), ...Object.values(s.tombstones).filter((t) => t.kind === 'question' && t.dealId === i.dealId).map((t) => t.id), numbering(i.dealId)],
-  plan(state, input, ctx) {
+  targets(state: State, { dealId }: ImportInput) {
+    const live = dealQuestions(state, dealId).map(({ id }) => id);
+    const deleted = Object.values(state.tombstones)
+      .filter((note) => note.kind === 'question' && note.dealId === dealId);
+    return [...live, ...deleted.map(({ id }) => id), numbering(dealId)];
+  },
+  plan(state: State, input: ImportInput, ctx: PlanCtx): Result<ImportPlan> {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
     const c = { at: ctx.at, actor: ctx.actor };
@@ -147,21 +114,14 @@ export const ImportQuestions = define({
     // number -> question id, kept up to date as rows apply (rebuilding it per row made large files take minutes)
     const numbers = new Map([...work.values()].map((q) => [q.n, q.id])); const editedNoted = new Set<string>();
     let maxN = nextQuestionNumber(state, d.id) - 1;                    // deleted questions keep their numbers
-    // a number the file itself gives is never handed to a row without one: a later row with that number would be read as a change to it, and the first question lost
-    const fileNumbers = new Set(input.rows.map((r) => r.n).filter((n): n is number => n != null));
-    const nextFree = () => { let n = maxN + 1; while (fileNumbers.has(n)) n++; return n; };
     // a deleted question a row matches is brought back rather than copied
     const { buried, gone } = deletedQuestions(state, d.id);
-    // a deleted question's number is never handed to another question, so it can always be restored under it
-    const deadNumbers = new Set([...gone.values()].map((q) => q.n));
-    const matchOf = importMatches(state, d.id, input.mode, input.rows, input.accepted);
-    const repeats = duplicateRows(state, d.id, input.mode, input.rows, input.accepted);
-    if (leftOutMoved(input.leftOut, repeats, input.rows)) return fail(rejected(LEFT_OUT_CHANGED));
+    const matchOf = importMatches(state, d.id, input.rows, input.accepted);
     // A new question's id is made from the deal, the file's own number, the party and the wording, so the same list imported
     // on two PCs before they meet makes the same records, and the change files hold one of each. The id is fixed at
     // creation: an edit or renumbering later never changes it. The k-th row of the file with the same four makes its own
     // question (k is part of the id), and an id the deal already holds, live, deleted or in two versions, passes to the next k,
-    // so a question already made, or a row added again by Append, is never a write over another record.
+    // so a new row cannot write over another record.
     const held = (qid: string) => !!(state.questions[qid] || state.tombstones[qid] || state.conflicts[qid] || work.has(qid));
     const nth = new Map<string, number>();
     const importedId = (row: ImportRow) => {
@@ -170,22 +130,21 @@ export const ImportQuestions = define({
       while (held(qid)) { k++; qid = derivedId('q', [...parts, String(k)]); }
       nth.set(base, k + 1); return qid;
     };
-    // numbers rows of this file took as the file gave them, new or matched
-    const took = new Set<number>(); const restored: Tombstone[] = [];
+    const restored: Tombstone[] = [];
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
+    const rowIds = new Map<number, string>();
     for (const [idx, row] of input.rows.entries()) {
-      if (repeats.has(idx)) continue;                                   // raised to the person (#1676)
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
       const id = matchOf.get(idx); let existing = id ? work.get(id) : undefined;
       if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
-        const was = gone.get(id)!; const n = numbers.has(was.n) ? nextFree() : was.n; maxN = Math.max(maxN, n);
+        const was = gone.get(id)!;
+        const n = numbers.has(was.n) ? ++maxN : was.n;
         existing = { ...was, n }; numbers.set(n, id); restored.push(buried.find((t) => t.id === id)!);
         audit.push({ kind: 'restored', recordId: id, dealId: d.id, text: 'Brought back by import' });
       }
       let q: Question;
       if (existing) {
-        if (existing.n === row.n) took.add(row.n);                       // a later new row with this number is kept under it too
         q = { ...existing };
         // a cell of only spaces is as good as empty here: it never overwrites what the log holds. Any other value is
         // compared character for character, as the file holds it (decision: the log's edit wins, exactly as written).
@@ -196,9 +155,8 @@ export const ImportQuestions = define({
           if (given(k, row[k]) && !sameText(row[k], (q as any)[k])) (q as any)[k] = row[k];
         }
       } else {
-        // the file's own number when no question holds it, live or deleted, or when an earlier row of this file took it (both are kept under it,
-        // marked so a person renumbers one); otherwise the next free number
-        const n = row.n != null && ((!numbers.has(row.n) && !deadNumbers.has(row.n)) || (input.mode === 'merge' && took.has(row.n))) ? row.n : nextFree(); maxN = Math.max(maxN, n); if (n === row.n) took.add(n);
+        // #1770: The file number is a matching key, never the main-log number for a new question.
+        const n = ++maxN;
         const id = importedId(row);
         q = Question.parse({
           id,
@@ -242,6 +200,7 @@ export const ImportQuestions = define({
       q.updatedAt = ctx.at;
       if (existing && !gone.has(q.id) && !editedNoted.has(q.id) && JSON.stringify({ ...existing, updatedAt: '' }) !== JSON.stringify({ ...q, updatedAt: '' })) { editedNoted.add(q.id); audit.push({ kind: 'edited', recordId: q.id, dealId: d.id, text: 'Updated by import' }); }
       work.set(q.id, q);
+      rowIds.set(idx, q.id);
     }
 
     const upserts: Upsert[] = []; const restore: Question[] = [];
@@ -254,18 +213,21 @@ export const ImportQuestions = define({
     for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
-    if (!upserts.length) return ok({ upserts: [], audit: [], message: unchangedMessage(repeats.size) });
+    const preview = { rowIds, matches: matchOf };
+    if (!upserts.length) {
+      return ok({ ...preview, upserts, audit: [], message: 'Nothing in the file differs from the log' });
+    }
     const add = [...created, ...back].map((id) => ({ kind: 'question' as const, id }));
     return ok({
-      dealId: d.id, upserts, audit,
+      ...preview, dealId: d.id, upserts, audit,
       removes: back.map((id) => ({ kind: 'tombstone' as const, id, rev: null })),
       index: add.length ? { dealId: d.id, add, remove: back.map((id) => ({ kind: 'tombstone' as const, id })) } : undefined,
       // only findings this import wrote: a finding it left alone is never put back (#50)
       inverse: revertOf(d.id, created, restore, wroteFindings, restored),
       // the file's rows are needed only to run the import again after an interruption: a done import is kept without them, as
       // its last one is kept for "Undo last import" however long ago, and Undo needs only the inverse and results
-      settledInput: { dealId: d.id, mode: input.mode },
-      message: importedMessage(created.length, updated, back.length, repeats.size),
+      settledInput: { dealId: d.id },
+      message: importedMessage(created.length, updated, back.length),
     });
   },
 });
@@ -334,7 +296,7 @@ const NAMED = 50;
  * What "Undo last import" would do now, worked out without writing anything: the confirmation shows it before the person
  * goes ahead, and the command does it. `named` are the numbers of the questions changed since, which stay as they are.
  */
-export function undoLastImportPlan(state: State, dealId: string) {
+export function undoLastImportPlan(state: State, dealId: string, includeUnchanged = false) {
   const op = lastImport(state, dealId);
   if (!op) return fail(notFound('No import to undo'));
   const parsed = RevertImport.input.safeParse(op.inverse!.input);
@@ -353,10 +315,12 @@ export function undoLastImportPlan(state: State, dealId: string) {
   const keep = { dealId: inv.dealId, created: inv.created.filter((id) => !left.has(id)), restore: inv.restore.filter((q) => !left.has(q.id)), buried: inv.buried.filter((t) => !left.has(t.id)), findings: inv.findings.filter((f) => !changed.has(f.id) && !held.has(f.id)) };
   // named: what is still there to see, and a question the import updated that has been deleted since (it is in Deleted as the import left it)
   const named = [...left].filter((id) => state.questions[id] || inv.restore.some((q) => q.id === id)).map((id) => state.questions[id]?.n ?? inv.restore.find((q) => q.id === id)!.n).sort((a, b) => a - b);
-  if (!keep.created.length && !keep.restore.length && !keep.buried.length) return fail(rejected('Nothing to undo: all of the import changed since'));
+  if (!includeUnchanged && !keep.created.length && !keep.restore.length && !keep.buried.length) {
+    return fail(rejected('Nothing to undo: all of the import changed since'));
+  }
   // what goes to Deleted: the questions it added, and the deleted ones it brought back, that are still there
   const removed = keep.created.filter((id) => state.questions[id]).length + keep.buried.filter((t) => state.questions[t.id]).length;
-  return ok({ op, keep, named, removed, restored: keep.restore.length });
+  return ok({ op, keep, named, left, removed, restored: keep.restore.length });
 }
 
 /**

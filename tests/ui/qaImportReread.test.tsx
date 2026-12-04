@@ -77,8 +77,8 @@ function holdSheetReads(app: RecoveryApp, csv: string, otherSheet: boolean, alte
 }
 
 /** The import dialog on a kept import of the file at heading row 1. */
-async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternateCsv, merge = false }: {
-  legacy?: boolean; otherSheet?: boolean; alternateCsv?: string[]; merge?: boolean;
+async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternateCsv }: {
+  legacy?: boolean; otherSheet?: boolean; alternateCsv?: string[];
 } = {}) {
   const app = recoveryApp();
   const dealId = await recoveryDeal(app);
@@ -87,7 +87,7 @@ async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternate
   const read = await readImportBytes(app.store, 'Lender Q&A.csv', Uint8Array.from(new TextEncoder().encode(csv)));
   if (!read.ok) throw new Error(read.error.message);
   const choices = {
-    mapping: read.value.mapping, path: null, mode: merge ? 'merge' : 'append',
+    mapping: read.value.mapping, path: null,
     answered: false, makeLog: false, touched: true,
   };
   const { cols: _cols, ...withoutPositions } = read.value;
@@ -129,13 +129,13 @@ async function dialog(csv = CSV, { legacy = false, otherSheet = false, alternate
 
 it('matches only a row the person accepted on the selected sheet, through reopening and Undo (#1210)', async () => {
   const { app, dealId, screen, get, choose, letGo, reopen, done } =
-    await dialog(LENDER_A, { otherSheet: true, alternateCsv: LENDER_B, merge: true });
+    await dialog(LENDER_A, { otherSheet: true, alternateCsv: LENDER_B });
   try {
     const grid = [EPC_HEADINGS.split(','), ['Who is the EPC contractor?', 'Lender A', 'Awaiting confirmation']];
     const prepared = prepareImport(grid.slice(1), suggestMapping(grid[0]));
     await act(async () => {
       expect(await app.store.dispatch(ImportQuestions, {
-        dealId, mode: 'append', rows: prepared.rows, answerResponded: false,
+        dealId, rows: prepared.rows, answerResponded: false,
       })).toMatchObject({ ok: true });
     });
     const [original] = dealQuestions(app.store.get(), dealId);
@@ -165,6 +165,11 @@ it('matches only a row the person accepted on the selected sheet, through reopen
   }
 });
 
+const ONE_NEW = 'Import 1 question · 1 new · 0 existing will change';
+const THIRTY_NEW = 'Import 30 questions · 30 new · 0 existing will change';
+const THIRTY_TWO_NEW = 'Import 32 questions · 32 new · 0 existing will change';
+const PORTFOLIO_NEW = 'Import 2,000 questions · 2,000 new · 0 existing will change';
+
 describe('a heading row read again in the Q&A import (#63)', () => {
   it('keeps a response column explicitly left out during the read (#741)', async () => {
     const { get, heading, letGo, pickResponse, done } = await dialog();
@@ -173,7 +178,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await pickResponse('');
       expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('');
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 30 questions · 30 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(THIRTY_NEW));
       expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('');
     } finally {
       await done();
@@ -186,7 +191,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await heading(3);
       await pickResponse('2');
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 1 question · 1 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(ONE_NEW));
       expect(get<HTMLSelectElement>('[data-immap="response"]').selectedOptions[0].text).toBe('Final Notes');
       await clickAndWaitForImportIdle(screen, '#im-go');
       expect(dealQuestions(app.store.get(), dealId)[0]?.response)
@@ -227,7 +232,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await pickResponse('2');
       await letGo('Updated review');
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 1 question · 1 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(ONE_NEW));
       expect(get<HTMLSelectElement>('[data-immap="response"]').selectedOptions[0].text).toBe('Final Notes');
       await clickAndWaitForImportIdle(screen, '#im-go');
       expect(dealQuestions(app.store.get(), dealId)[0]?.response)
@@ -243,7 +248,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await heading(3);
       await pickResponse('2');
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 1 question · 1 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(ONE_NEW));
       expect(get<HTMLSelectElement>('[data-immap="response"]').selectedOptions[0].text).toBe('Final Notes');
     } finally {
       await done();
@@ -262,7 +267,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await heading(1);
       await heading(3);
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 30 questions · 30 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(THIRTY_NEW));
       expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('');
     } finally {
       await done();
@@ -289,7 +294,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await act(async () => propose());
       await vi.waitFor(() => expect(get<HTMLButtonElement>('#im-ask').textContent).not.toContain('Asking'));
       expect(get<HTMLSelectElement>('[data-immap="response"]').value).toBe('1');
-      expect(get('#im-line').textContent).toBe('Import 2,000 questions · 2,000 new');
+      expect(get('#im-line').textContent).toBe(PORTFOLIO_NEW);
     } finally {
       await done();
     }
@@ -305,7 +310,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await act(() => get<HTMLButtonElement>('#im-go').click());
       expect(dealQuestions(app.store.get(), dealId)).toHaveLength(0);
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 30 questions · 30 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(THIRTY_NEW));
       await clickAndWaitForImportIdle(screen, '#im-go');
       expect(dealQuestions(app.store.get(), dealId)).toHaveLength(30);
       expect(dealQuestions(app.store.get(), dealId).filter((q) => q.text === 'Question')).toEqual([]);
@@ -321,13 +326,13 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       await heading(3);
       expect(get<HTMLButtonElement>('#im-go').disabled).toBe(true);
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 30 questions · 30 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(THIRTY_NEW));
       const go = get<HTMLButtonElement>('#im-go');
       expect([get<HTMLInputElement>('#im-header').value, go.disabled]).toEqual(['3', false]);
       await letGo(2);
       await new Promise((settled) => setTimeout(settled, 50));
       expect([get<HTMLInputElement>('#im-header').value, get('#im-line').textContent])
-        .toEqual(['3', 'Import 30 questions · 30 new']);
+        .toEqual(['3', THIRTY_NEW]);
     } finally {
       await done();
     }
@@ -338,11 +343,11 @@ describe('a heading row read again in the Q&A import (#63)', () => {
     try {
       await heading(3);
       await heading(1);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 32 questions · 32 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(THIRTY_TWO_NEW));
       await letGo(3);
       await new Promise((settled) => setTimeout(settled, 50));
       expect([get<HTMLInputElement>('#im-header').value, get('#im-line').textContent])
-        .toEqual(['1', 'Import 32 questions · 32 new']);
+        .toEqual(['1', THIRTY_TWO_NEW]);
     } finally {
       await done();
     }
@@ -362,7 +367,7 @@ describe('a heading row read again in the Q&A import (#63)', () => {
       expect(get('#im-header-unused').getAttribute('title')).toBe('The preview uses row 1');
       await heading(3);
       await letGo(3);
-      await vi.waitFor(() => expect(get('#im-line').textContent).toBe('Import 30 questions · 30 new'));
+      await vi.waitFor(() => expect(get('#im-line').textContent).toBe(THIRTY_NEW));
       expect(dealQuestions(app.store.get(), dealId)).toHaveLength(0);
     } finally {
       await done();

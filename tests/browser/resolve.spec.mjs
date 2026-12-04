@@ -121,7 +121,7 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   await page.evaluate(async ([d, N, TWO, CHANGED, APP, LOG]) => {
     const run = (n, i) => store.dispatch(store.commandNamed(n), i, { quiet: true }); const both = (n) => n % 19 === 5 && Math.floor(n / 19) < TWO;
     const rows = Array.from({ length: N }, (_, k) => ({ line: k + 2, n: k + 1, text: `Has any party served notice under PPA ${k + 1}?`, response: both(k + 1) ? APP : '', askedBy: 'Lender A', received: '', workstream: 'Legal', priority: 'High', respondedBy: '', responded: '', status: both(k + 1) ? 'answered' : 'open' }));
-    await run('ImportQuestions', { dealId: d, mode: 'append', rows });
+    await run('ImportQuestions', { dealId: d, rows });
     const kept = {}, changed = {}, sent = {}; let two = 0, chg = 0;
     for (const q of Object.values(store.get().questions).filter((x) => x.dealId === d).sort((a, b) => a.n - b.n)) {
       // what the update wrote, for every row, as a real update leaves it: the log's record is then the size of the whole log

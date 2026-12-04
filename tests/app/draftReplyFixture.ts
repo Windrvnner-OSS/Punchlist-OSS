@@ -98,7 +98,7 @@ export async function world(openOnes?: (i: number) => boolean, putQuestions = im
 export type World = Awaited<ReturnType<typeof world>>;
 
 async function importQuestions(store: Store, dealId: string, rows: DraftRows) {
-  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
 }
 
 /** Every line in the shared folder that writes this question with the draft found. */

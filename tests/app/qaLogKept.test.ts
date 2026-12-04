@@ -51,7 +51,7 @@ async function setup() {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
   // Only the complete log is setup; every save and race below still uses the real files.
   const imported = prepareImport(rows, suggestMapping(columns)).rows.map((row) => ({ ...row, askedBy: FIRM }));
-  const seeded = await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: imported }, { quiet: true });
+  const seeded = await store.dispatch(ImportQuestions, { dealId, rows: imported }, { quiet: true });
   expect(seeded.ok).toBe(true);
   expect((await keepImportedLog(store, dealId, {
     path: path.join(folder, FILE), sheet: 'Sheet1', headerRow: 1, columns, mapping: suggestMapping(columns),

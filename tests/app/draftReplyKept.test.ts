@@ -29,7 +29,7 @@ const gone = () => Object.assign(new Error('EIO: i/o error, write'), { code: 'EI
 
 /** Give the draft restart test the same saved questions without a separate import in its journal. */
 async function seedQuestions(store: Store, dealId: string, rows: DraftRows) {
-  const input = ImportQuestions.input.parse({ dealId, mode: 'append', rows });
+  const input = ImportQuestions.input.parse({ dealId, rows });
   const opId = ids.next('op');
   const at = clock.now();
   const actor = store.get().user?.name ?? 'Unknown';

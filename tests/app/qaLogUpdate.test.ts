@@ -44,7 +44,7 @@ async function fixture(size = 216, linked = true) {
   const save = vi.fn<QaLogFiles['save']>().mockResolvedValue(WRITTEN);
   store.services.qaLogs = { ...store.services.qaLogs!, read, save };
   const imported = prepareImport(rows, MAPPING);
-  expect(await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: imported.rows }, { quiet: true }))
+  expect(await store.dispatch(ImportQuestions, { dealId, rows: imported.rows }, { quiet: true }))
     .toMatchObject({ ok: true });
   if (linked) expect(await keepImportedLog(store, dealId, {
     path: `X:\\Deals\\Portfolio\\${NAME}`, sheet: 'Log', headerRow: 1, columns: COLUMNS,

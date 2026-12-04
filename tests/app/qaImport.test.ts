@@ -36,7 +36,7 @@ async function csvFile(rows: string[][]) {
 }
 
 function choicesFor(table: ImportTable, path: string | null, makeLog = false): QaChoices {
-  return { mapping: table.mapping, path, mode: 'append', answered: true, makeLog, touched: true };
+  return { mapping: table.mapping, path, answered: true, makeLog, touched: true };
 }
 
 function questionsGrid(questions: string[]) {
@@ -126,7 +126,7 @@ it('finds the proposed layout, shares the prepared rows with the preview, and im
     expect(previewRows.map((row) => row.cells)).toEqual(grid.slice(0, 5));
     expect(previewRows.map((row) => row.dates.received))
       .toEqual(['2026-09-30', '2026-10-01', '2026-10-15', '', '2026-10-15']);
-    const dry = previewImport(app.store, dealId, choices.mode, prepared.rows, choices.answered);
+    const dry = previewImport(app.store, dealId, prepared.rows, choices.answered);
     const plan = summarizeQaImport(importKey.qa(dealId), prepared, dry);
     expect(plan).toMatchObject({ total: 2_000, preview: { created: 2_000 } });
     const submitted = await submitQaImport(app.store, dealId, { table: layout.value, choices }, prepared.rows);
@@ -141,7 +141,7 @@ it('finds the proposed layout, shares the prepared rows with the preview, and im
   }
 });
 
-it('reopens the kept choices after a committed Append loses its reply, without appending twice', async () => {
+it('reopens the kept choices after a committed import loses its reply, without adding rows twice', async () => {
   const port = await useKeptPort();
   const app = recoveryApp();
   const dealId = await recoveryDeal(app);
@@ -341,13 +341,13 @@ it('keeps 120 accepted matches off the other sheet of a 2,000-question workbook 
     const baseline = await read('Consolidated');
     const originalRows = prepareQaImport(baseline, baseline.mapping).prepared.rows;
     expect((await app.store.dispatch(ImportQuestions, {
-      dealId, mode: 'append', rows: originalRows, answerResponded: false,
+      dealId, rows: originalRows, answerResponded: false,
     })).ok).toBe(true);
     const original = dealQuestions(app.store.get(), dealId);
     expect(original).toHaveLength(2_000);
     const first = await read('Lender A');
     const layout = new QaImportLayout(app.store, first, first.mapping, () => {});
-    const preview = (table: ImportTable) => previewImport(app.store, dealId, 'merge',
+    const preview = (table: ImportTable) => previewImport(app.store, dealId,
       prepareQaImport(table, table.mapping).prepared.rows, false, layout.view.accepted);
     const dry = preview(first);
     if (!dry.ok) throw new Error(dry.error.message);
@@ -361,7 +361,7 @@ it('keeps 120 accepted matches off the other sheet of a 2,000-question workbook 
     const { prepared } = prepareQaImport(table, mapping);
     expect(prepared.rows).toHaveLength(2_000);
     expect(preview(table)).toMatchObject({ ok: true, value: { created: 120, updated: 0, suggestions: [] } });
-    const choices: QaChoices = { ...choicesFor(table, null), mode: 'merge', answered: false, accepted };
+    const choices: QaChoices = { ...choicesFor(table, null), answered: false, accepted };
     expect(await submitQaImport(app.store, dealId, { table, choices }, prepared.rows)).toEqual(ok(undefined));
     expect(dealQuestions(app.store.get(), dealId)).toHaveLength(2_120);
     expect(original.map(({ id }) => app.store.get().questions[id])).toEqual(original);
@@ -471,7 +471,7 @@ it('keeps both exact responses in 120 conflicts on a 2,376-question log', async 
   }
 });
 
-it('refuses an Append whose repeats changed after the window listed them, and writes nothing (#1676)', async () => {
+it('matches a question added between the window preview and the import write', async () => {
   await useKeptPort();
   const app = recoveryApp();
   const dealId = await recoveryDeal(app);
@@ -484,20 +484,20 @@ it('refuses an Append whose repeats changed after the window listed them, and wr
   const { table, path } = picked.value;
   const choices = choicesFor(table, path);
   const { prepared } = prepareQaImport(table, choices.mapping);
-  // another import adds the first row's question between the preview (no repeats) and the write
+  // another import adds the first row's question before this import writes
   const dispatch = app.store.dispatch.bind(app.store);
   let raced = false;
   app.store.dispatch = ((command: { name: string }, input: object, options?: object) => {
     const send = () => dispatch(command as never, input as never, options as never);
     if (command.name !== 'ImportQuestions' || raced) return send();
     raced = true;
-    const first = { dealId, mode: 'append' as const, rows: prepared.rows.slice(0, 1), answerResponded: false };
+    const first = { dealId, rows: prepared.rows.slice(0, 1), answerResponded: false };
     return dispatch(ImportQuestions, first).then(send);
   }) as typeof app.store.dispatch;
   try {
     const sent = await submitQaImport(app.store, dealId, { table, choices }, prepared.rows);
-    expect(sent.ok).toBe(false);
-    expect(dealQuestions(app.store.get(), dealId)).toHaveLength(1);
+    expect(sent.ok).toBe(true);
+    expect(dealQuestions(app.store.get(), dealId).map(({ text }) => text)).toEqual(questions);
   } finally {
     app.store.closing();
     await app.repo.close();

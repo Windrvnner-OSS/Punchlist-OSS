@@ -79,7 +79,9 @@ describe('a record deleted on two PCs', () => {
   it('a merge import that matches it brings it back', async () => {
     const { A, B, dealId, qid } = await twoPcs();
     okd(await A.store.dispatch(DeleteQuestion, { dealId, questionId: qid })); okd(await B.store.dispatch(DeleteQuestion, { dealId, questionId: qid })); await syncAll(A, B);
-    const imp = okd(await B.store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: [row(1, 'Is there a decommissioning bond?', 'Yes, issued March 3.')] })); await syncAll(A, B);
+    const rows = [row(1, 'Is there a decommissioning bond?', 'Yes, issued March 3.')];
+    const imp = okd(await B.store.dispatch(ImportQuestions, { dealId, rows }));
+    await syncAll(A, B);
     for (const X of [A, B]) { expect(X.store.get().questions[qid]?.response).toBe('Yes, issued March 3.'); expect(X.store.get().tombstones[qid]).toBeUndefined(); }
     okd(await B.store.dispatch(Undo, { opId: imp.value.opId })); await syncAll(A, B);                                   // and Undo of the import deletes it again
     for (const X of [A, B]) { expect(X.store.get().questions[qid]).toBeUndefined(); expect(X.store.get().tombstones[qid]).toBeDefined(); }
@@ -111,7 +113,7 @@ describe('a window that has not yet read the other PC\'s deletion note', () => {
   for (const how of ['Restore', 'Undo', 'merge import'] as const) it(`${how} is refused as changed elsewhere, then brings back what the other PC typed`, async () => {
     const { A, B, dealId, qid, a } = await race();
     const go = () => how === 'Restore' ? A.store.dispatch(RestoreQuestion, { dealId, questionId: qid }) : how === 'Undo' ? A.store.dispatch(Undo, { opId: a.value.opId })
-      : A.store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: [row(1, 'Is there a decommissioning bond?')] });
+      : A.store.dispatch(ImportQuestions, { dealId, rows: [row(1, 'Is there a decommissioning bond?')] });
     const first = await go();
     expect(!first.ok && first.error.kind).toBe('conflict');
     await settle();                                                                  // the window has now read B's note
@@ -213,7 +215,9 @@ describe('at deal scale', () => {
   it('2,000 questions, 120 deleted on both PCs and 120 deleted on one and answered on the other: every one restores or is chosen', async () => {
     const A = pc('PC A', 'adoe'), B = pc('PC B', 'sroe', -4000);
     await A.store.boot(); await A.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const dealId = Object.keys(A.store.get().deals)[0]; await A.store.loadDeal(dealId, { gaps: false });
-    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: Array.from({ length: 2000 }, (_, i) => row(i + 1, `Question ${i + 1}: provide the executed agreement for facility ${i + 1}.`)) }));
+    const rows = Array.from({ length: 2000 }, (_, index) =>
+      row(index + 1, `Question ${index + 1}: provide the executed agreement for facility ${index + 1}.`));
+    okd(await A.store.dispatch(ImportQuestions, { dealId, rows }));
     carry(A.shared, B.shared); await B.store.boot(); await B.store.loadDeal(dealId, { gaps: false }); await settle();
     const qs = dealQuestions(A.store.get(), dealId); expect(qs.length).toBe(2000);
     const twice = qs.slice(100, 220).map((q) => q.id), split = qs.slice(900, 1020).map((q) => q.id);

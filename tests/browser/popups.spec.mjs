@@ -49,7 +49,13 @@ say('source-popover-on-top-without-backdrop', popOk, JSON.stringify(pop));
 await page.mouse.move(700, 700);
 // Q&A: the More menu and a question's Workstream list
 await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-add');
-await page.evaluate((dealId) => store.dispatch(store.commandNamed('ImportQuestions'), { dealId, mode: 'append', rows: Array.from({ length: 6 }, (_, i) => ({ n: null, text: `Question ${i + 1}`, askedBy: 'Lender A', received: '2026-11-02', workstream: 'Legal', priority: 'High', response: '', respondedBy: '', responded: '', status: '' })) }, { quiet: true }), id);
+await page.evaluate((dealId) => {
+  const rows = Array.from({ length: 6 }, (_, index) => ({
+    n: null, text: `Question ${index + 1}`, askedBy: 'Lender A', received: '2026-11-02', workstream: 'Legal',
+    priority: 'High', response: '', respondedBy: '', responded: '', status: '',
+  }));
+  return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
+}, id);
 await page.waitForSelector('.md .li');
 await menu('more-menu', () => page.click('#qa-cols'), '#colmenu', '#qa-add');
 await page.click('.md .li >> nth=0'); await page.waitForSelector('.qpanel .qph'); await page.mouse.move(5, 730);

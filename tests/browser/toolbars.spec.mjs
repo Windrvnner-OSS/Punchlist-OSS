@@ -23,7 +23,7 @@ const id = await page.evaluate(async (WS) => {
     text: `Provide the executed version of schedule ${(k * 7919) % 10007} and confirm any amendments since signing.`,
     received: '', workstream: WS[k % WS.length], priority: k % 4 ? 'Medium' : 'High', respondedBy: '', responded: '',
     response: k % 3 === 2 ? 'Uploaded to the data room.' : '', status: k % 3 === 2 ? 'answered' : 'open' }));
-  await run('ImportQuestions', { dealId, mode: 'append', rows });
+  await run('ImportQuestions', { dealId, rows });
   for (let k = 0; k < 120; k++) {
     const workstream = WS[k % WS.length] || 'Legal';
     await run('CreateFinding',

@@ -20,7 +20,7 @@ const id = await page.evaluate(async (N) => {
   await run('CreateDeal', { name: 'Long', folders: [] }); const dealId = Object.values(store.get().deals).find((d) => d.name.endsWith('Long')).id;
   // one row in five wraps onto a second line, and one party has a long name, as a real log has
   const rows = Array.from({ length: N }, (_, k) => ({ line: k + 2, n: k + 1, text: k % 5 ? `Question ${k + 1}: what is the position on item ${(k * 7919) % 10007}?` : `Question ${k + 1}: a longer question that wraps onto a second line in the table, about item ${(k * 7919) % 10007} of the legal review and its conditions precedent?`, response: k % 3 ? `Answer ${k + 1}` : '', askedBy: k === 1500 ? 'A party with a much longer name' : k % 2 ? 'Lender A' : 'Bidder C', received: '', workstream: '', priority: 'High', respondedBy: '', responded: '', status: '' }));
-  await run('ImportQuestions', { dealId, mode: 'append', rows }); store.ui({ toasts: [] }); return dealId;
+  await run('ImportQuestions', { dealId, rows }); store.ui({ toasts: [] }); return dealId;
 }, N);
 await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li'); await page.evaluate(() => store.ui({ qaFilter: { status: 'all', workstream: '', text: '' } })); await page.waitForTimeout(400);
 const drawn = () => page.$$eval('.md .li:not(.vsize)', (l) => l.length);

@@ -35,7 +35,8 @@ function start(kv: Disk = disk(), local = new MemoryLocal(), shared?: ReturnType
 const rows = (from: number, n: number) => { const csv = ['No.,Question,Response', ...Array.from({ length: n }, (_, k) => `${from + k},"Question ${from + k}.",`)].join('\n'); const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv'); return prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows; };
 async function deal(store: Store, size = 20) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
-  const r = await store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows: rows(1, size) }, { quiet: true }); expect(r.ok).toBe(true);
+  const r = await store.dispatch(ImportQuestions, { dealId: id, rows: rows(1, size) }, { quiet: true });
+  expect(r.ok).toBe(true);
   return id;
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;
@@ -80,9 +81,12 @@ describe('a save that could not be written, at the edges', () => {
   it('a second import into the same deal leaves an import that could not be written waiting', async () => {
     const { store, kv } = start(); const dealId = await deal(store);
     const back = away(kv);
-    await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rows(100, 5) }, { idempotencyKey: 'import-' + dealId });
+    await store.dispatch(ImportQuestions, { dealId, rows: rows(100, 5) }, { idempotencyKey: 'import-' + dealId });
     back();
-    expect((await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows: rows(200, 5) }, { idempotencyKey: 'import-' + dealId })).ok).toBe(true);
+    const imported = await store.dispatch(ImportQuestions, { dealId, rows: rows(200, 5) }, {
+      idempotencyKey: 'import-' + dealId,
+    });
+    expect(imported.ok).toBe(true);
     expect(store.interruptedOps().map((o) => o.command)).toEqual(['ImportQuestions']);
   });
 

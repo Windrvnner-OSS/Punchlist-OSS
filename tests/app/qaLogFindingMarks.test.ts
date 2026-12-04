@@ -47,7 +47,7 @@ describe('marks from one Q&A log update', () => {
       store, repo, dealId, reserveFinding, insuranceFinding, fundingQuestion, balanceQuestion, coverageQuestion,
     } = await setup();
     const rows = dealList().items.map((text, index) => row(index + 4, text));
-    expect((await store.dispatch(ImportQuestions, { dealId, rows, mode: 'append' })).ok).toBe(true);
+    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
     expect(dealQuestions(store.get(), dealId)).toHaveLength(2_403);
     const writes = vi.spyOn(repo, 'transaction');
     const taken = await store.dispatch(TakeFromQaLog, { dealId, set: {

@@ -68,7 +68,7 @@ export class OperationRetry {
     if (refused && !refused.ok) return refused;
     const settled = this.runtime.settledRevision(operation);
     if (settled) return settled;
-    const recorded = command.input.safeParse(operation.input);
+    const recorded = command.input.safeParse(retryInput(operation));
     if (!recorded.success || JSON.stringify(recorded.data) !== JSON.stringify(input)) {
       return fail(rejected('The saved action has different input'));
     }
@@ -118,7 +118,8 @@ export class OperationRetry {
     }
     const selected = await retryCommand(this.store, command, input, opId, actor);
     if (!selected.ok) return selected;
-    return this.runtime.replay(selected.value, operation, { ...opts, validateRetry });
+    const replayable = { ...operation, input: retryInput(operation) };
+    return this.runtime.replay(selected.value, replayable, { ...opts, validateRetry });
   }
 
   private admission(operation: Operation, opts: RetryOptions, actor: string | undefined, authorize?: Authorize) {
@@ -134,12 +135,23 @@ export class OperationRetry {
   }
 }
 
+// #1775: Strip retired import choices only when reading an operation written by an older build.
+function retryInput({ command, input }: Operation): unknown {
+  if (command !== 'ImportQuestions' || !input || typeof input !== 'object') return input;
+  const { mode: _mode, leftOut: _leftOut, ...current } = input as Record<string, unknown>;
+  return current;
+}
+
 export async function retryCommand(
   store: Store, name: string, input: unknown, opId: string, actor: string | undefined,
 ): Promise<Result<Command<any, any>>> {
   // #1739: Legacy Undo entries have no original journal CAS, and keep their original record checks.
   if (name === Undo.name && input && typeof input === 'object' && 'originalRevision' in input) {
     return retainedUndo(store, input, actor);
+  }
+  // #1775: An interrupted append did not approve overwriting a match. Keep it available for review.
+  if (name === 'ImportQuestions' && (input as { mode?: unknown } | undefined)?.mode === 'append') {
+    return fail(rejected('This saved append needs a new import preview'));
   }
   const command = store.commandNamed(name);
   return command ? ok(command) : originalMissing(opId);

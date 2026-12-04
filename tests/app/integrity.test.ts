@@ -204,7 +204,7 @@ describe('data integrity follow-ups', () => {
     const m = make(); const a = await deal(m, 'Proseware');
     const tb = readCsv(new TextEncoder().encode('Number,Question,Status\n20,Fine,Open\n,,\n,,\n21,Answered without a response,Answered\n')); if (!tb.ok) throw new Error('csv');
     const rows = prepareImport(tb.value.rows, suggestMapping(tb.value.columns), tb.value.lines).rows;
-    const r = await m.store.dispatch(ImportQuestions, { dealId: a, mode: 'merge', rows }, { quiet: true });
+    const r = await m.store.dispatch(ImportQuestions, { dealId: a, rows }, { quiet: true });
     expect(r.ok).toBe(false); expect((r as any).error.message).toMatch(/^Row 5:/);
   });
 

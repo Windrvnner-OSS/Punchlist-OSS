@@ -46,7 +46,7 @@ async function findingPage(scheme = 'light', questionCount = N) {
   await page.click('#nd-create');
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
-  await run(page, 'ImportQuestions', { dealId: id, mode: 'append', rows: logRows(questionCount) });
+  await run(page, 'ImportQuestions', { dealId: id, rows: logRows(questionCount) });
   await page.evaluate(() => store.ui({ toasts: [] }));
   const f = await page.evaluate((t) => Object.values(store.get().findings).find((x) => x.title === t), LOCKUP);
   await page.goto(`${URL}#finding-${id}-${f.id}`);

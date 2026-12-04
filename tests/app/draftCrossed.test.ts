@@ -50,7 +50,7 @@ async function world() {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
   const dealId = Object.values(store.get().deals)[0].id; await store.loadDeal(dealId);
   const rows = rowsFrom(['No.,Question', ...Array.from({ length: 2000 }, (_, i) => `${i + 1},"Question ${i + 1}: what is the position on item ${i * 7919 % 10007}?"`)].join('\n'));
-  expect((await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows }, { quiet: true })).ok).toBe(true);
+  expect((await store.dispatch(ImportQuestions, { dealId, rows }, { quiet: true })).ok).toBe(true);
   const qs = () => Object.values(store.get().questions).filter((q) => q.dealId === dealId).sort((a, b) => a.n - b.n);
   expect(qs().length).toBe(2000);
   /** The coworker's PC changes the question as it stood before the draft was asked for: the pending draft has not reached it. */

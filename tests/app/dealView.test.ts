@@ -51,7 +51,7 @@ it('retains each dismissed and overflowed action through recovery with 104 unres
   const dealId = await recoveryDeal(before);
   const texts = portfolioQuestions().slice(0, 104);
   const { rows } = prepareImport(texts.map((text) => [text]), suggestMapping(['Question']));
-  expect(await before.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows })).toMatchObject({ ok: true });
+  expect(await before.store.dispatch(ImportQuestions, { dealId, rows })).toMatchObject({ ok: true });
   for (const q of Object.values(before.store.get().questions)) {
     const peer = { ...q, response: 'Counsel is confirming the executed instrument.' };
     before.repo.peer.edit('question', q.id, peer, ELSEWHERE);

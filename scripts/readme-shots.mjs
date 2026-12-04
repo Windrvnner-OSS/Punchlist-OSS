@@ -102,7 +102,11 @@ for (const scheme of ['dark', 'light']) {
   await page.click('.msgs .ai :text("Credit agreement (blackline).pdf") >> nth=0'); await page.waitForSelector('.docpanel');
   await page.waitForSelector('.docbody .page.pdf.ready', { timeout: 20000 }); await page.waitForTimeout(800); await snap('reading');
   await page.keyboard.press('Escape'); await page.waitForSelector('.docpanel', { state: 'detached' });
-  await page.evaluate(async ([dealId, rows]) => { await store.dispatch(store.commandNamed('ImportQuestions'), { dealId, mode: 'append', rows, answerResponded: true }, { quiet: true }); store.ui({ toasts: [] }); }, [id, questions(2000)]);
+  await page.evaluate(async ([dealId, rows]) => {
+    const input = { dealId, rows, answerResponded: true };
+    await store.dispatch(store.commandNamed('ImportQuestions'), input, { quiet: true });
+    store.ui({ toasts: [] });
+  }, [id, questions(2000)]);
   await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 20000 }).catch(() => {});
   await page.goto(URL + '#overview-' + id); await page.waitForSelector('#ov-docs .dcrow'); await page.waitForTimeout(1500); await snap('overview');
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await snap('findings');

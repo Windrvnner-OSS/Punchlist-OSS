@@ -39,7 +39,9 @@ async function deal(store: Store, size = N) {
   await store.boot(); await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }); const id = Object.keys(store.get().deals)[0]; await store.loadDeal(id);
   const csv = ['No.,Question,Response', ...Array.from({ length: size }, (_, k) => `${k + 1},"Question ${k + 1}: please confirm item ${k + 1}.",`)].join('\n');
   const tbl = readCsv(new TextEncoder().encode(csv)); if (!tbl.ok) throw new Error('csv');
-  const r = await store.dispatch(ImportQuestions, { dealId: id, mode: 'merge', rows: prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns)).rows }, { quiet: true }); expect(r.ok).toBe(true);
+  const { rows } = prepareImport(tbl.value.rows, suggestMapping(tbl.value.columns));
+  const r = await store.dispatch(ImportQuestions, { dealId: id, rows }, { quiet: true });
+  expect(r.ok).toBe(true);
   return id;
 }
 const q = (store: Store, dealId: string, n: number) => dealQuestions(store.get(), dealId).find((x) => String(x.n) === String(n))!;

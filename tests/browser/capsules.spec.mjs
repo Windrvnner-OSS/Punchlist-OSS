@@ -17,7 +17,20 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   await page.goto(URL); await page.waitForSelector('#fr-new');
   await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
-  await page.evaluate(([dealId, L]) => store.dispatch(store.commandNamed('ImportQuestions'), { dealId, mode: 'append', rows: [{ n: null, text: 'Confirm whether the conditions precedent in clause 1 of the credit agreement have been satisfied or waived, and by whom.', askedBy: L.askedBy, received: '2026-11-03', workstream: L.workstream, priority: 'Medium', response: 'The sponsor confirms all conditions precedent were satisfied on signing.', respondedBy: L.respondedBy, responded: '2026-11-12', status: 'answered' }, { n: null, text: 'Second question', askedBy: 'Lender A', received: '2026-11-03', workstream: 'Legal', priority: 'High', response: '', respondedBy: '', responded: '', status: '' }] }, { quiet: true }), [id, LONG]);
+  await page.evaluate(([dealId, labels]) => {
+    const rows = [{
+      n: null,
+      text: 'Confirm whether the conditions precedent in clause 1 of the credit agreement '
+        + 'have been satisfied or waived, and by whom.',
+      askedBy: labels.askedBy, received: '2026-11-03', workstream: labels.workstream, priority: 'Medium',
+      response: 'The sponsor confirms all conditions precedent were satisfied on signing.',
+      respondedBy: labels.respondedBy, responded: '2026-11-12', status: 'answered',
+    }, {
+      n: null, text: 'Second question', askedBy: 'Lender A', received: '2026-11-03', workstream: 'Legal',
+      priority: 'High', response: '', respondedBy: '', responded: '', status: '',
+    }];
+    return store.dispatch(store.commandNamed('ImportQuestions'), { dealId, rows }, { quiet: true });
+  }, [id, LONG]);
   await page.evaluate(([dealId, L]) => store.dispatch(store.commandNamed('EditDeal'), { dealId, counterparty: L.counterparty }, { quiet: true }), [id, LONG]);
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-add'); await page.evaluate(() => store.ui({ qaFilter: { status: 'all', workstream: '', text: '' } }));
   await page.waitForSelector('.md .li'); await page.click('.md .li >> nth=0'); await page.waitForSelector('.qpanel .qph'); await page.mouse.move(5, h - 5); await page.waitForTimeout(400);

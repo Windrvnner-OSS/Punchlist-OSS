@@ -248,7 +248,7 @@ try {
       ([d, rows]) =>
         store.dispatch(
           store.commandNamed('ImportQuestions'),
-          { dealId: d, mode: 'append', rows },
+          { dealId: d, rows },
           { quiet: true },
         ),
       [id, rows],

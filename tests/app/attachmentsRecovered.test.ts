@@ -149,7 +149,7 @@ it('keeps every imported question and the offline edit when recovering a deal at
     previous = next;
   });
   try {
-    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: ROWS }));
+    okd(await A.store.dispatch(ImportQuestions, { dealId, rows: ROWS }));
     // B catches up to the import and deletion together after editing its original question offline.
     await deleteUnseen(A, B, dealId, qid);
     expect(B.store.get().questions[qid]).toBeUndefined();
@@ -171,7 +171,7 @@ it('keeps every imported question and the offline edit when recovering a deal at
 describe('files attached and not yet sent on a deal another PC deletes (#117)', () => {
   it('follow their conversations to the copy, at deal scale, and go with the next message there', async () => {
     const { A, B, dealId, qid, fid } = await twoPcs();
-    okd(await A.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: ROWS }));
+    okd(await A.store.dispatch(ImportQuestions, { dealId, rows: ROWS }));
     const original = B.store.get().questions[qid].text;
     let publications = 0;
     const unsubscribe = B.store.subscribe(() => {

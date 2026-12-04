@@ -275,20 +275,24 @@ describe('deleted findings and questions can be put back, and numbers are not ha
     expect(m.store.get().tombstones[q3.id]).toBeUndefined();
   });
 
-  it('two rows of one file with the same number are both kept, as two questions marked with the same number', async () => {
+  it('rows repeating file numbers keep all their wording under successive main-log numbers', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(CreateQuestion, { dealId: a, text: 'Already here' });                                          // Q1 exists
-    await m.store.dispatch(ImportQuestions, { dealId: a, mode: 'merge', rows: rowsFrom('Number,Question,Response\n5,First five,Answer one\n5,Second five,\n1,Merged into one,\n1,Also one,\n') });
+    const csv = 'Number,Question,Response\n5,First five,Answer one\n5,Second five,\n1,Merged into one,\n1,Also one,\n';
+    await m.store.dispatch(ImportQuestions, { dealId: a, rows: rowsFrom(csv) });
     const qs = dealQuestions(m.store.get(), a).map((q) => `${q.n}: ${q.text} | ${q.response}`).sort();
     // the file's 1s read as neither Q1 nor each other: questions of their own, never written over Q1
-    expect(qs).toEqual(['1: Already here | ', '5: First five | Answer one', '5: Second five | ', '6: Merged into one | ', '7: Also one | ']);
+    expect(qs).toEqual([
+      '1: Already here | ', '2: First five | Answer one', '3: Second five | ',
+      '4: Merged into one | ', '5: Also one | ',
+    ]);
   });
 
   it('an import never gives a deleted question\'s number to another question, so the deleted one can still be restored', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(CreateQuestion, { dealId: a, text: 'one' }); const q1 = dealQuestions(m.store.get(), a)[0];
     await m.store.dispatch(DeleteQuestion, { dealId: a, questionId: q1.id });
-    await m.store.dispatch(ImportQuestions, { dealId: a, mode: 'merge', rows: rowsFrom('Number,Question\n1,From the file\n') });
+    await m.store.dispatch(ImportQuestions, { dealId: a, rows: rowsFrom('Number,Question\n1,From the file\n') });
     expect(dealQuestions(m.store.get(), a).map((q) => `${q.n}: ${q.text}`)).toEqual(['2: From the file']);
     expect((await m.store.dispatch(RestoreQuestion, { dealId: a, questionId: q1.id }, { quiet: true })).ok).toBe(true);
     expect(dealQuestions(m.store.get(), a).map((q) => `${q.n}: ${q.text}`)).toEqual(['1: one', '2: From the file']);
@@ -306,32 +310,41 @@ describe('deleted findings and questions can be put back, and numbers are not ha
 describe('an import says what it will overwrite before it writes anything', () => {
   it('lists each existing question a merge changes, field by field, and matches what the import then does', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
-    await m.store.dispatch(ImportQuestions, { dealId: a, mode: 'append', rows: rowsFrom('Number,Question,Response,Workstream\n1,First,Old answer,Legal\n2,Second,,Tax\n') });
+    await m.store.dispatch(ImportQuestions, { dealId: a, rows: rowsFrom(
+      'Number,Question,Response,Workstream\n'
+      + '1,First,Old answer,Legal\n'
+      + '2,Second,,Tax\n',
+    ) });
     const before = JSON.stringify(m.store.get().questions);
     const rows = rowsFrom('Number,Question,Response,Workstream,Status\n1,First,New answer,Legal,Answered\n2,Second,,Tax,\n2,Second again,,,\n9,Brand new,,,\n');
-    const p = previewImport(m.store, a, 'merge', rows);
+    const p = previewImport(m.store, a, rows);
     expect(p.ok).toBe(true); if (!p.ok) return;
     expect(JSON.stringify(m.store.get().questions)).toBe(before);              // a preview writes nothing
-    // a number repeated in the file is a second question under that number, not a change to the first
+    // a row with different wording takes the next main-log number
     expect({ created: p.value.created, updated: p.value.updated }).toEqual({ created: 2, updated: 1 });
     expect(p.value.changes).toEqual([
       { n: 1, field: 'Status', from: 'open', to: 'answered' },
       { n: 1, field: 'Response', from: 'Old answer', to: 'New answer' },
     ].sort((x, y) => x.n - y.n));
-    await m.store.dispatch(ImportQuestions, { dealId: a, mode: 'merge', rows });
+    await m.store.dispatch(ImportQuestions, { dealId: a, rows });
     expect(m.store.get().ui.toasts.at(-1)?.text).toBe('Imported · 2 new · 1 updated');
     const q = dealQuestions(m.store.get(), a);
     expect(q.find((x) => x.n === 1)).toMatchObject({ response: 'New answer', status: 'answered' });
-    expect(q.filter((x) => x.n === 2).map((x) => x.text).sort()).toEqual(['Second', 'Second again']);
-    // every row is now a question, so an Append leaves them all out and lists them, rather than adding them (#1676)
-    const again = previewImport(m.store, a, 'append', rows);
+    expect(q.slice(1).map(({ n, text }) => [n, text])).toEqual([
+      [2, 'Second'], [3, 'Second again'], [4, 'Brand new'],
+    ]);
+    const again = previewImport(m.store, a, rows);
     expect(again).toMatchObject({ ok: true, value: { created: 0, updated: 0, changes: [] } });
-    expect(again.ok && again.value.duplicates).toHaveLength(4);
+    expect(again.ok && again.value.rows.map(({ outcome }) => outcome)).toEqual(Array(4).fill('unchanged'));
   });
 
   it('reports a row that breaks a rule up front', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
-    const p = previewImport(m.store, a, 'merge', rowsFrom('Number,Question,Status\n20,Fine,Open\n21,Answered without a response,Answered\n'));
+    const p = previewImport(m.store, a, rowsFrom(
+      'Number,Question,Status\n'
+      + '20,Fine,Open\n'
+      + '21,Answered without a response,Answered\n',
+    ));
     expect(p.ok).toBe(false); expect((p as any).error.message).toMatch(/^Row 3:/);
     expect(dealQuestions(m.store.get(), a)).toEqual([]);
   });
@@ -339,9 +352,9 @@ describe('an import says what it will overwrite before it writes anything', () =
   it('a large merge is planned in well under a second', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     const csv = 'Number,Question,Response\n' + Array.from({ length: 3000 }, (_, i) => `${i + 1},Question ${i + 1},`).join('\n') + '\n';
-    await m.store.dispatch(ImportQuestions, { dealId: a, mode: 'append', rows: rowsFrom(csv) }, { quiet: true });
+    await m.store.dispatch(ImportQuestions, { dealId: a, rows: rowsFrom(csv) }, { quiet: true });
     const again = rowsFrom(csv.replace(/Question (\d+),/g, 'Question $1,Answer $1'));
-    const t0 = performance.now(); const p = previewImport(m.store, a, 'merge', again); const ms = performance.now() - t0;
+    const t0 = performance.now(); const p = previewImport(m.store, a, again); const ms = performance.now() - t0;
     expect(p.ok && p.value.updated).toBe(3000);
     expect(ms).toBeLessThan(1500);
   }, 60000);
@@ -531,11 +544,11 @@ describe('more decisions', () => {
   it('an imported response marks a question Answered only when the person checked the box, the file gives no status, and the question is Open', async () => {
     const csv = 'Number,Question,Response,Status\n1,Has a response,Yes,\n2,No response,,\n3,File says closed,Done,Closed\n';
     const off = make(); const a = await deal(off, 'Proseware');
-    await off.store.dispatch(ImportQuestions, { dealId: a, mode: 'merge', rows: rowsFrom(csv) });
+    await off.store.dispatch(ImportQuestions, { dealId: a, rows: rowsFrom(csv) });
     expect(dealQuestions(off.store.get(), a).map((q) => q.status)).toEqual(['open', 'open', 'closed']);
     const on = make(); const b = await deal(on, 'Proseware');
-    const p = previewImport(on.store, b, 'merge', rowsFrom(csv), true); expect(p.ok && p.value.created).toBe(3);
-    await on.store.dispatch(ImportQuestions, { dealId: b, mode: 'merge', rows: rowsFrom(csv), answerResponded: true });
+    const p = previewImport(on.store, b, rowsFrom(csv), true); expect(p.ok && p.value.created).toBe(3);
+    await on.store.dispatch(ImportQuestions, { dealId: b, rows: rowsFrom(csv), answerResponded: true });
     expect(dealQuestions(on.store.get(), b).map((q) => q.status)).toEqual(['answered', 'open', 'closed']);
   });
 });

@@ -41,7 +41,7 @@ async function exportDeal(answer: 'saved' | 'canceled' = 'saved') {
     responded: '',
     status: '',
   } as const));
-  const imported = await made.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows });
+  const imported = await made.store.dispatch(ImportQuestions, { dealId, rows });
   expect(imported.ok).toBe(true);
   return { ...made, dealId, saved };
 }

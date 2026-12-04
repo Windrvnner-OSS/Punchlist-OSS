@@ -61,11 +61,11 @@ describe('commands keep content as given', () => {
     const questionId = Object.keys(store.get().questions)[0];
     await store.dispatch(SetResponse, { dealId, questionId, response: 'Yes.' });
     const rows = rowsFrom('Number,Question,Response\n1,One,"Yes. "\n');
-    const preview = previewImport(store, dealId, 'merge', rows);
+    const preview = previewImport(store, dealId, rows);
     const change = { field: 'Response', from: 'Yes.', to: 'Yes. ' };
     expect(preview).toMatchObject({ ok: true, value: { updated: 1, changes: [change] } });
-    await store.dispatch(ImportQuestions, { dealId, mode: 'merge', rows });
+    await store.dispatch(ImportQuestions, { dealId, rows });
     expect(store.get().questions[questionId].response).toBe('Yes. ');
-    expect(previewImport(store, dealId, 'merge', rows)).toMatchObject({ ok: true, value: { updated: 0, changes: [] } });
+    expect(previewImport(store, dealId, rows)).toMatchObject({ ok: true, value: { updated: 0, changes: [] } });
   });
 });

@@ -7082,7 +7082,7 @@
           ]
         },
         {
-          "source": "() => (prepared?.rows.length ? previewImport(store, dealId, mode, prepared.rows, answered, accepted) : null),",
+          "source": "() => (prepared?.rows.length ? previewImport(store, dealId, prepared.rows, answered, accepted) : null),",
           "column": 36,
           "chains": [
             [1, 208, 82],
@@ -7106,7 +7106,7 @@
           ]
         },
         {
-          "source": "keepQaImport(key, table, { mapping, path, mode, answered, makeLog, touched: touched.current, accepted });",
+          "source": "keepQaImport(key, table, { mapping, path, answered, makeLog, touched: touched.current, accepted });",
           "column": 7,
           "chains": [
             [1, 148, 125, 120, 121, 119, 252]

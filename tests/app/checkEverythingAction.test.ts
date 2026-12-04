@@ -68,7 +68,7 @@ async function largeDeal(made: ReturnType<typeof make>) {
     const input = { dealId, title: `Finding ${i}`, workstream: 'Legal' };
     await made.store.dispatch(CreateFinding, input, { quiet: true });
   }
-  const imported = await made.store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: questionRows() });
+  const imported = await made.store.dispatch(ImportQuestions, { dealId, rows: questionRows() });
   expect(imported.ok).toBe(true);
   return dealId;
 }

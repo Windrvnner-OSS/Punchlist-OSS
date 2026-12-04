@@ -79,7 +79,7 @@ async function largeDeal(store: Store, count = QUESTIONS, name = 'Proseware') {
   for (let i = 0; i < FINDINGS; i++) {
     await store.dispatch(CreateFinding, { dealId, title: `Finding ${i}`, workstream: 'Legal' }, { quiet: true });
   }
-  const imported = await store.dispatch(ImportQuestions, { dealId, mode: 'append', rows: questionRows(count) });
+  const imported = await store.dispatch(ImportQuestions, { dealId, rows: questionRows(count) });
   expect(imported.ok).toBe(true);
   return dealId;
 }
