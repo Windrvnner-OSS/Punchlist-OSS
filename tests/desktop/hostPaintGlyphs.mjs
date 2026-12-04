@@ -67,21 +67,21 @@ export async function tracedGlyphReferences(page, selector, values) {
     const end = index + 1 === labels.length ? Infinity : trace.marks[`view:reference:${labels[index + 1]}`];
     const frame = trace.screenshots.findLast(({ at }) => at >= start && at < end);
     assert.ok(frame, `Missing a reference compositor frame for ${value}.`);
-    return { value, data: frame.data };
+    return { value, data: frame.data, at: frame.at };
   });
-  return { clip, references, traced: true };
+  const referenceFrames = references.map(({ value, at }) => ({ value, at }));
+  return { clip, references, referenceFrames, traced: true };
 }
 
-export async function identifyGlyphs(page, screenshots, { clip, references, traced = false }) {
-  return page.evaluate(async ({ screenshots, clip, references, traced }) => {
-    if (!screenshots.length) return [];
+async function withGlyphScores(page, screenshots, { clip, references, traced = false }, summarize) {
+  const glyphs = await page.evaluateHandle(async ({ screenshots, clip, references, traced }) => {
     const load = async (data, format) => {
       const image = new Image();
       image.src = `data:image/${format};base64,${data}`;
       await image.decode();
       return image;
     };
-    const first = await load(screenshots[0].data, 'jpeg');
+    const first = await load(screenshots[0]?.data ?? references[0].data, 'jpeg');
     const scaleX = first.width / innerWidth;
     const scaleY = first.height / innerHeight;
     const left = Math.round(clip.x * scaleX);
@@ -106,15 +106,50 @@ export async function identifyGlyphs(page, screenshots, { clip, references, trac
     const templates = await Promise.all(references.map(async ({ value, data }) => ({
       value, pixels: await decode(data, !traced),
     })));
+    async function* scoreFrames() {
+      for (const { at, data } of screenshots) {
+        const pixels = await decode(data, false);
+        yield { at, score: (template) => distance(pixels, template.pixels) };
+      }
+    }
+    return { templates, scoreFrames };
+  }, { screenshots, clip, references, traced });
+  try {
+    return await glyphs.evaluate(summarize, references);
+  } finally {
+    await glyphs.dispose();
+  }
+}
+
+export async function identifyGlyphs(page, screenshots, reference) {
+  if (!screenshots.length) return [];
+  return withGlyphScores(page, screenshots, reference, async ({ templates, scoreFrames }) => {
     const frames = [];
-    for (const { at, data } of screenshots) {
-      const pixels = await decode(data, false);
+    for await (const { at, score } of scoreFrames()) {
       const best = templates.reduce((best, template) => {
-        const score = distance(pixels, template.pixels);
-        return score < best.score ? { value: template.value, score } : best;
+        const candidate = score(template);
+        return candidate < best.score ? { value: template.value, score: candidate } : best;
       }, { value: null, score: Infinity });
       if (best.value !== null) frames.push({ at, value: best.value });
     }
     return frames;
-  }, { screenshots, clip, references, traced });
+  });
+}
+
+// #1739: Rank the same scores on failure, preserving the original reference order for equal scores.
+export async function rankGlyphs(page, screenshots, reference) {
+  return withGlyphScores(page, screenshots, reference, async ({ templates, scoreFrames }, references) => {
+    const frames = [];
+    for await (const { at, score } of scoreFrames()) {
+      const scores = templates.map((template) => ({ value: template.value, score: score(template) }));
+      scores.sort((first, second) => first.score - second.score);
+      const [winner, runnerUp = null] = scores;
+      const ties = scores.filter(({ score }) => score === winner.score).map(({ value }) => value);
+      frames.push({ at, value: winner.value, winner, runnerUp, ties: ties.length > 1 ? ties : [] });
+    }
+    return {
+      frames,
+      references: templates.map(({ pixels }, index) => ({ ...references[index], pixels: Array.from(pixels) })),
+    };
+  });
 }
