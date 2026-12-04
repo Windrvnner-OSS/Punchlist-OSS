@@ -5,11 +5,10 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ACTIONS } from '../../src/app/actions/all';
 import { CATALOG } from '../../src/app/catalog';
-import { Undo } from '../../src/app/commands/undo';
 import { inputSchemaOf } from '../../src/app/commandSchema';
 import { VENDOR } from './vendorNamesKit';
 
-const ALL = [...CATALOG, Undo];
+const ALL = CATALOG;
 
 type Entry = { path: string; node: any };
 const entry = (path: string, node: any): Entry => ({ path, node });
