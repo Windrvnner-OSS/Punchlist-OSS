@@ -94,7 +94,7 @@ function replyAsk(id: string, before: ReadIssue[], family: boolean) {
     `If ${id} is not in fact a report by an outside advisor, reply {"report": false}.`,
   );
   const order = 'Give every issue, in the order the report raises them.';
-  const issues = `[${full}, {"covered": "<finding id>", ${source(30)}}${still}]`;
+  const issues = `[${full}, {"covered": "<finding id>", ${source(30)}${pastOnly}}${still}]`;
   const droppedPart = dropped ? `, ${dropped.replace(/, $/, '')}` : '';
   const current = family ? ', "current": "the current draft document id, or null when unclear"' : '';
   const shape = `Reply as JSON: {"advisor": "…", "issues": ${issues}${droppedPart}${current}}`;
@@ -111,7 +111,7 @@ export function readAsk({ k, s, prior, before }: ReadAt, known: Known[]) {
   const clues = family ? `${asData(family.text)}\nUse the chosen current draft when named. Otherwise decide which `
     + 'draft is current from the family clues. State its document id as "current", or null when unclear. '
     + 'When reading a different draft and prior results include the current draft, use "pastOnly": true on a '
-    + 'new issue only if the current draft no longer raises it.\n\n' : '';
+    + 'new or covered issue only if the current draft no longer raises it.\n\n' : '';
   const body = issuesAsk(k, id) + knownAsk(id, known) + earlierAsk(id, prior, before);
   return `Documents:\n${s.listing}\n\n${clues}${body}${replyAsk(id, prior, !!family)}`;
 }
@@ -213,6 +213,8 @@ class ReportRead {
     // it marks it
     const own = f.report === this.rec.docId;
     this.issues.push(own ? { title: f.title, finding: f.id } : { title: f.title, covered: f.id });
+    // an own finding from an earlier try of this read is older-only too, when the current draft does not raise it
+    if (own) this.markPastOnly(row, f.id);
   }
 
   /** A written issue needs text and a page of the report a person can open. */
@@ -378,9 +380,11 @@ async function ask(r: ReportRead, known: Known[]) {
   const keys = ['issues', 'report'];
   // a reply citing a document other than the report, naming a finding it was not shown, or with a text over the
   // target for a cell, is asked again (#1162)
-  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), r.s.listedHandles);
-  const named = knownUnusable(known, keys);
-  const unusable = async (text: string) => (await cites(text)) || named(text) || overlongText(text);
+  // the family clues name the other drafts, so "current" may name one of them, though no citation may (#1802)
+  const named = [...r.s.listedHandles, ...(k.family?.(r.rec.docId)?.handles ?? [])];
+  const cites = k.unusable(r.s.sent, keys, known.map((f) => f.id), named);
+  const knownIds = knownUnusable(known, keys);
+  const unusable = async (text: string) => (await cites(text)) || knownIds(text) || overlongText(text);
   const input = { kind: 'report', split: true, model: k.models.standard, system: k.system, files: r.s.files, prompt,
     unusable };
   // a reply with no issues list is sent back with what is wrong, once (#1212); "advisor" is a key too, so a reply with

@@ -7,6 +7,7 @@ import type { nodeAi } from '../../src/backend/ai';
 import { composeBackend } from '../../src/backend/compose';
 import * as blacklines from '../../src/backend/blacklines';
 import { hashBytes } from '../../src/backend/documents';
+import { docsUnusable } from '../../src/backend/recordIds';
 import type { LinkRead } from '../../src/backend/familyLinks';
 import { reportCandidates } from '../../src/backend/reportsKit';
 import { sweep, type ReportLine } from '../../src/backend/reports';
@@ -316,9 +317,15 @@ it('marks an older-only finding when the chosen current is read first', async ()
       }], current: fresh.docId };
     },
   });
-  fixture.k.family = () => ({ text: 'Draft family: Independent Engineer Report.pdf', selected: fresh.docId });
+  fixture.k.family = () => ({
+    text: 'Draft family: Independent Engineer Report.pdf', selected: fresh.docId, handles: reports.map((x) => x.docId),
+  });
+  fixture.k.unusable = (sent, keys, shown, listed) => docsUnusable(sent, false, keys, () => '', shown, [], listed);
   await sweep(fixture.k);
   expect(fixture.calls.filter((call) => call.kind === 'report')).toHaveLength(2);
+  // naming the current draft, which is shown only in the family clues, is not an id the model was not given
+  const namesCurrent = JSON.stringify({ issues: [], current: fresh.docId });
+  expect(await fixture.calls[1].unusable!(namesCurrent)).toBe(false);
   expect(fixture.calls[1].prompt).toContain('Draft family: Independent Engineer Report.pdf');
   // the current draft's read raised nothing: that is told, so "pastOnly" can be judged against it
   expect(fixture.calls[1].prompt).toContain(`${fresh.docId}: no issues`);
@@ -326,6 +333,35 @@ it('marks an older-only finding when the chosen current is read first', async ()
   expect(fixture.marks).toEqual([{
     id: finding.id, why: 'No longer raised in Independent Engineer Report.pdf',
   }]);
+});
+
+it('marks an older-only finding the older report raised in an earlier try, when it is covered on retry', async () => {
+  const fresh = shown(25, 'Reports/2026-03-01', 'Independent Engineer Report.pdf');
+  const previous = shown(26, 'Reports/2026-01-01', 'Independent Engineer Report.pdf');
+  const reports = [fresh, previous];
+  const docs = [...reports, ...baseRoom()];
+  const ids = docs.map(({ docId }) => docId);
+  const log: ReportLine[] = [
+    { sorted: { docs: ids, reports: reports.map(({ docId }) => docId), unsure: [] } },
+    { read: { doc: fresh.docId, advisor: 'Independent engineer', issues: [], current: fresh.docId } },
+  ];
+  const findings = new Map([['f1', { id: 'f1', title: 'Substation timetable', report: previous.docId }]]);
+  const fixture = kit(docs, {
+    log,
+    findings,
+    earlier: new Map([[fresh.docId, [previous.docId]], [previous.docId, [fresh.docId]]]),
+    answer: ({ kind }) => (kind === 'report' ? {
+      issues: [{ covered: 'f1', sources: [{ doc: previous.docId, page: 1, quote: 'after energization' }],
+        pastOnly: true }],
+      current: fresh.docId,
+    } : undefined),
+  });
+  fixture.k.family = () => ({
+    text: 'Draft family: Independent Engineer Report.pdf', selected: fresh.docId,
+    handles: [fresh.docId, previous.docId],
+  });
+  await sweep(fixture.k);
+  expect(fixture.marks).toEqual([{ id: 'f1', why: 'No longer raised in Independent Engineer Report.pdf' }]);
 });
 
 it('tells each draft only the issues it raised itself, not those carried from others', async () => {
@@ -346,7 +382,9 @@ it('tells each draft only the issues it raised itself, not those carried from ot
     ]),
     answer: ({ kind }) => (kind === 'report' ? { issues: [], current: v3.docId } : undefined),
   });
-  fixture.k.family = () => ({ text: `Draft family: ${name}`, selected: v3.docId });
+  fixture.k.family = () => ({
+    text: `Draft family: ${name}`, selected: v3.docId, handles: [v1.docId, v2.docId, v3.docId],
+  });
   await sweep(fixture.k);
   const thirdPrompt = fixture.calls.filter((call) => call.kind === 'report')
     .map(({ prompt }) => prompt).find((prompt) => prompt.includes(`Documents:\n${v3.docId}:`))!;

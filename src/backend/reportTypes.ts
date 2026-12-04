@@ -107,7 +107,7 @@ export interface ReportKit {
   /** The other drafts of a document, by id. */
   earlier: Map<string, string[]>;
   /** The shared family clues for the report read. */
-  family?: (docId: string) => { text: string; selected: string | null } | undefined;
+  family?: (docId: string) => { text: string; selected: string | null; handles: string[] } | undefined;
   /** the deal's check log, as written so far */
   lines: () => Promise<ReportLine[]>;
   say: (line: ReportLine) => Promise<void>;

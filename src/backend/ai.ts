@@ -1303,6 +1303,7 @@ export function nodeAi(o: AiOptions) {
         return family ? {
           text: familyBlock(family, records, (docId) => docId, o.docs.attachedRoom(dealId)),
           selected: family.chosen ? family.selectedDocId : null,
+          handles: family.drafts.map((draft) => draft.docId),
         } : undefined;
       },
       where: whereIn(dealId), system: BASE_RULES, models: { fast: m.fast, standard: m.standard },
