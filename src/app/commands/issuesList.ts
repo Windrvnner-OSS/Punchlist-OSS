@@ -13,6 +13,7 @@ import { ok, fail, notFound, rejected } from '../../domain/result';
 import { derivedId } from '../../domain/derivedId';
 import { key as wording, sha256Hex } from '../../domain/checklist';
 import { issuesListDestinations } from '../issuesListJoins';
+import { conflictFor } from '../recordBuckets';
 import { NOTHING_TO_IMPORT } from './importQuestions';
 
 /** what a finding's history says when an import marks it: its page leaves it out of the last change, as the mark itself says it */
@@ -81,6 +82,10 @@ export const ImportIssuesList = define({
       const { text, goes } = destinations[k];
       const mark: ListPoint = { doc: input.doc, list: input.list, n: p.n, text, at: ctx.at };
       const id = typeof goes === 'number' ? of[goes] : goes?.id;
+      if (id && conflictFor(state, id)) {                               // #1739: waits on its conflict, as an import row does
+        of.push(id);
+        continue;
+      }
       if (id) {
         const f = work.get(id) ?? state.findings[id];
         if (!(f.onLists ?? []).some((m) => sameMark(m, mark))) work.set(id, { ...f, onLists: [...(f.onLists ?? []), mark], updatedAt: ctx.at });
