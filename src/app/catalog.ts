@@ -6,4 +6,4 @@ import { COMMANDS } from './commands/all';
 
 export type CatalogEntry = Command<any, any> | Action<any, any, any>;
 
-export const CATALOG: CatalogEntry[] = [...COMMANDS, ...ACTIONS];
+export const CATALOG: CatalogEntry[] = [...COMMANDS.filter(({ name }) => name !== 'WriteFamilyLinks'), ...ACTIONS];

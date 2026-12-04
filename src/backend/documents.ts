@@ -25,7 +25,9 @@ import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
-import type { DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing } from '../ports';
+import type {
+  DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing, DraftFamily,
+} from '../ports';
 import { candidates, profileCandidate, ruleFrom, rewrite, topsOf, key, deeper, type Rule, type DealFolder as MissingFolder } from '../domain/relink';
 import type { Folder as DealFolder } from '../domain/model';
 import type { Folder } from './logRepository';
@@ -43,7 +45,7 @@ import { readDirect } from './directRead';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
 import { draftClues } from './familyClues';
-import { roomCache, roomPath, shownFolder, ATTACHED } from './roomPath';
+import { roomCache, roomPath, shownFolder, shownPath, ATTACHED } from './roomPath';
 import { insideRoot } from './insideRoot';
 import { appendOwn, dealFiles, healOwn, wholeLines } from './ownFile';
 import { documentTokens } from './documentTokens';
@@ -1428,6 +1430,25 @@ export function nodeDocuments(o: DocumentsOptions) {
     unsendable: safe(async (dealId, docIds) => ok(await unsendable(dealId, docIds))),
     cached: safe(async () => ok(o.keeper.loaded())),
     list: safe(async (dealId) => ok(listOnDeal(dealId))),
+    families: safe(async (dealId) => {
+      const { families, problems, byId } = familyRecords(dealId);
+      const room = roomOf(dealId);
+      const keptPlace = keptPlaceOf(dealId);
+      return ok({
+        families: families.map<DraftFamily>(({ name, linked, drafts }) => ({
+          name, mode: linked ? 'linked' : 'auto',
+          drafts: drafts.map((draft) => {
+            const record = byId.get(draft.docId)!;
+            return {
+              docId: draft.docId, path: shownPath(keptPlace(record) ?? record, room),
+              current: draft.current, gone: draft.gone,
+              clues: draftClues(draft, record, room),
+            };
+          }),
+        })),
+        problems,
+      });
+    }),
     drafts: safe(async (dealId, docId) => {
       const { families, byId } = familyRecords(dealId);
       const family = families.find((entry) => entry.drafts.some((draft) => draft.docId === docId));

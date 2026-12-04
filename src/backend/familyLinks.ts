@@ -1,8 +1,9 @@
 import type { FamilyLink } from '../domain/familyLink';
+import type { FamilyLinkProblem } from '../ports';
 import { automaticFamilies, type Draft, type Family, familyDraft, type FamilyDraft } from './families';
 
 export interface LinkRead { link: FamilyLink; inConflict: boolean }
-export interface LinkProblem { docId: string; reason: 'conflict' | 'severalCurrent' }
+export type LinkProblem = FamilyLinkProblem;
 
 function usableLinks(reads: readonly LinkRead[], problems: LinkProblem[]): Map<string, FamilyLink> {
   const links = new Map<string, FamilyLink>();

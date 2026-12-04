@@ -452,6 +452,8 @@ export interface DocumentService {
    * `folder` inside the data room (as `places` gives it) and its pages when it has them. Read-only.
    */
   list?(dealId: string): Promise<Result<DocListing[]>>;
+  /** Draft families and the stored links that need review. */
+  families?(dealId: string): Promise<Result<{ families: DraftFamily[]; problems: FamilyLinkProblem[] }>>;
   /**
    * The unranked drafts of the document's family, the document itself among them; empty when it is
    * in no family. `date` is the one read from its folder's name, if any; `folder` is its folder inside the data room.
@@ -492,6 +494,12 @@ export interface DocumentRef { doc: string; docId: string }
 /** One point of an issues list, as `issuesList` reads it. `same`: the finding (`finding`, by id) or the earlier point (`point`, its place in the list) it repeats. */
 export interface IssuePoint { n: string; text: string; title: string; workstream: string; same?: { finding: string } | { point: number } }
 export interface DocListing { docId: string; name: string; folder: string; pages?: number }
+export interface DraftFamily {
+  name: string;
+  mode: 'auto' | 'linked';
+  drafts: { docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[] }[];
+}
+export interface FamilyLinkProblem { docId: string; reason: 'conflict' | 'severalCurrent' }
 export interface DocPlaceRef { folder: string; name: string }
 export interface DraftRef {
   doc: string;
