@@ -33,7 +33,7 @@ async function mount(store: ReturnType<typeof make>['store'], view: preact.Compo
   return host;
 }
 
-it('offers Retry when the session retires while a mounted review awaits its receipt', async () => {
+it('keeps refusing, with Retry shown, once the session retires while a mounted review awaits its receipt', async () => {
   const { store, dealId } = await bigDeal();
   store.ui({ dialog: { kind: 'closeSettled', dealId } });
   const refresh = deferred<void>();
@@ -43,8 +43,9 @@ it('offers Retry when the session retires while a mounted review awaits its rece
   await inAct(() => refresh.resolve());
   await vi.waitFor(() => expect(host.querySelector('#cs-failed')?.textContent).toMatch(/no longer available/));
   await inAct(() => button(host, '#cs-retry').click());
-  await vi.waitFor(() => expect(host.querySelector('.phrow')).toBeNull());
-  expect(host.querySelector('#cs-failed')?.textContent ?? '').not.toContain('no longer available');
+  // #1739: A retired window never gets a fresh session, so Retry is refused again and nothing is written.
+  await vi.waitFor(() => expect(host.querySelector('#cs-failed')?.textContent).toMatch(/no longer available/));
+  expect(host.querySelector('.phrow')).toBeNull();
 });
 it('keeps a replacement dialog when a Close Settled write is already admitted', async () => {
   const { store, dealId } = await bigDeal();

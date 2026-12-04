@@ -398,7 +398,7 @@ it('has no editor name, and does not reject, when the audit read rejects', async
 });
 
 it('hands off newer merged text and retains newer sides when Keep finishes during close', async () => {
-  const { store, dealId, q } = await mergeFixture();
+  const { store, dealId, q, seen } = await mergeFixture();
   expect(await store.dispatch(EditQuestionField, {
     dealId, questionId: q.id, field: 'priority', value: 'Low',
   })).toMatchObject({ ok: true });
@@ -417,7 +417,7 @@ it('hands off newer merged text and retains newer sides when Keep finishes durin
   try {
     editResponseMerge(q.id, MERGED);
     const fields = setResponseMergeSide(q.id, {}, 'priority', 'log');
-    const kept = keepResponseVersion(store, dealId, q.id, 'merged', { merged: MERGED, fields, seen: LOG_DATE });
+    const kept = keepResponseVersion(store, dealId, q.id, 'merged', { merged: MERGED, fields, seen });
     await visible;
     const catalog = windowCatalog(store);
     await expect(catalog.dispatch({
