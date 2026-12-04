@@ -1,0 +1,71 @@
+import { bindFolderRuntime } from './folderReplacement';
+import { initializeKeptImports } from './keptImports';
+import { initializeKeptText, saveKeptDrafts } from './keptText';
+import type { Store } from './store';
+import { checkpointWindow, checkpointWindowDrafts } from './windowCheckpoint';
+import { bindWindowLifecycle, watchConnectionClock } from './windowLifecycle';
+import { retireWindowCatalog } from './windowCatalog';
+import { startUnattended } from './unattended';
+import type { KeptImports } from '../ports';
+
+export interface RetainedWindowReads {
+  localError?: string;
+  warnings(): Promise<readonly string[]>;
+  reload(): void;
+}
+
+interface RuntimeOptions {
+  imports: KeptImports;
+  retained?: RetainedWindowReads;
+  followRoute(): () => void;
+  desktop?: { active(): boolean; freeze(frozen: boolean): void };
+}
+
+export function prepareWindowRuntime(store: Store, options: RuntimeOptions) {
+  const stops: (() => void)[] = [];
+  let flushFields: () => boolean;
+  let initialization: Promise<void> | undefined;
+  let unattended = false;
+  const checkpoint = () => checkpointWindowDrafts(flushFields);
+  const acknowledge = () => checkpointWindow(flushFields);
+  const pagehide = (persisted: boolean) => {
+    // IndexedDB can still be committing when the browser leaves the event.
+    void checkpoint().imports;
+    if (persisted) return;
+    store.closing();
+    retireWindowCatalog(store);
+    for (const stop of stops.splice(0)) stop();
+  };
+  bindWindowLifecycle(store, {
+    initialize: () => initialization ??= initialize(),
+    beforeBoot() {
+      if (unattended) return;
+      unattended = true;
+      stops.push(startUnattended(store), options.followRoute());
+    },
+    hidden: saveKeptDrafts,
+    pagehide,
+    checkpoint: acknowledge,
+  });
+
+  async function initialize() {
+    initializeKeptText(store.services.local);
+    const { imports, retained, desktop } = options;
+    initializeKeptImports(retained ? await readRetained(store, imports, retained) : imports);
+    const [fields, drafts] = await Promise.all([import('./fieldDrafts'), import('./startKeepingDrafts')]);
+    flushFields = fields.flushFieldDrafts;
+    if (desktop) bindFolderRuntime(store, { ...desktop, checkpoint: acknowledge });
+    stops.push(drafts.startKeepingDrafts(store), store.watchSignIn(), watchConnectionClock(store));
+  }
+
+  return (...stop: (() => void)[]) => { stops.push(...stop); };
+}
+
+async function readRetained(store: Store, imports: KeptImports, retained: RetainedWindowReads): Promise<KeptImports> {
+  const parts = await imports.read(() => {});
+  const reload = { label: 'Reload', run: retained.reload };
+  if (retained.localError) store.toast(retained.localError, 'warn', reload, 'stays');
+  if (typeof parts === 'string') store.toast('The kept imports could not be read', 'warn', reload, 'stays');
+  for (const warning of await retained.warnings()) store.toast(warning, 'warn', undefined, 'stays');
+  return { ...imports, read: async () => parts };
+}

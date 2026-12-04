@@ -122,6 +122,7 @@ export interface Toast {
 export type DealKinds = { product?: string; sector?: string; technology?: string };
 
 export interface UiState extends HostActivity {
+  connectionNow?: number;
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
     | { name: 'chat'; dealId?: DealId; /** which conversation; none for the first one */ conv?: string } | { name: 'question'; dealId: DealId; questionId: QuestionId };
   /** index into the open conversation's document list; null = reading mode closed */

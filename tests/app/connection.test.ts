@@ -201,3 +201,72 @@ it('lets an admitted write finish and refuses a queued continuation after replac
   });
   store.dispose();
 });
+
+it.each(['session', 'deals', 'journal', 'repair'] as const)(
+  'mounted Boot Retry resumes %s once while duplicate signals wait',
+  async (stage) => {
+    const { make, ids } = await import('./dealKit');
+    const { deferred } = await import('../desktop/hostLifecycleHarness');
+    const { windowCatalog } = await import('../../src/app/windowCatalog');
+    const { store, repo } = make();
+    const refused = { ok: false, error: { kind: 'failed', message: 'Read refused' } } as const;
+    const load = store.services.session.load.bind(store.services.session);
+    const read = repo.list.bind(repo);
+    const transaction = repo.transaction.bind(repo);
+    const session = vi.spyOn(store.services.session, 'load');
+    const list = vi.spyOn(repo, 'list');
+    const write = vi.spyOn(repo, 'transaction');
+    const watch = store.services.local.watch = vi.fn(() => () => {});
+    const gate = deferred<void>();
+    const held = deferred<void>();
+    const hold = async () => { held.resolve(); await gate.promise; };
+    if (stage === 'session') {
+      session.mockResolvedValueOnce(refused).mockImplementationOnce(async () => { await hold(); return load(); });
+    } else if (stage === 'repair') {
+      const id = ids.next('op');
+      await repo.transaction({ writes: [{ kind: 'op', id, expectedRev: null, data: {
+        id, command: 'EditDeal', input: {}, state: 'pending', targets: [], baseRevs: {},
+        startedAt: store.services.clock.now(),
+      } }] });
+      write.mockClear();
+      write.mockResolvedValueOnce(refused).mockImplementationOnce(async (tx) => {
+        await hold();
+        return transaction(tx);
+      });
+    } else {
+      const kind = stage === 'deals' ? 'deal' : 'op';
+      let attempts = 0;
+      list.mockImplementation(async (...args) => {
+        if (args[0] === kind && ++attempts === 1) return refused;
+        if (args[0] === kind && attempts === 2) await hold();
+        return read(...args);
+      });
+    }
+
+    const send = (name: string) => windowCatalog(store).dispatch({ name, input: {} } as never);
+    try {
+      await store.boot();
+      expect(store.get().boot.error).toBe('Read refused');
+      const retry = send('RetryWindowBoot');
+      // Missing admission returns before the retry reaches the held port.
+      expect(await Promise.race([retry, held.promise.then(() => 'resuming failed stage')]))
+        .toBe('resuming failed stage');
+      const duplicate = send('RetryWindowBoot');
+      const probe = send('ProbeWindow');
+      gate.resolve();
+      for (const result of await Promise.all([retry, duplicate, probe])) expect(result.ok).toBe(true);
+      expect(store.get().boot.stage).toBe('ready');
+      expect(watch).toHaveBeenCalledOnce();
+      expect(session).toHaveBeenCalledTimes(stage === 'session' ? 2 : 1);
+      if (stage === 'deals') expect(list.mock.calls.filter(([kind]) => kind === 'deal')).toHaveLength(2);
+      if (stage === 'journal') expect(list.mock.calls.filter(([kind]) => kind === 'op')).toHaveLength(2);
+      if (stage === 'repair') {
+        expect(write).toHaveBeenCalledTimes(2);
+        expect(Object.values(store.get().ops)).toMatchObject([{ state: 'interrupted' }]);
+      }
+    } finally {
+      gate.resolve();
+      store.dispose();
+    }
+  },
+);

@@ -1625,13 +1625,25 @@ export class Store {
     if (c && rec) s.conflicts[l.id] = c; else delete s.conflicts[l.id];
   }
 
-  /** Start the app. Anything that goes wrong is shown on the start screen with Retry; nothing is left loading for ever. */
-  async boot(o: { retry?: boolean } = {}): Promise<void> {
-    try { await this.bootSteps(o); }
-    catch (e) { this.bootFailed({ kind: 'failed', message: e instanceof Error && e.message ? e.message : 'Something went wrong while starting' }); }
+  private booting?: Promise<void>;
+
+  /** Boot, Retry and the connection probe share the current attempt (#1739). */
+  boot(o: { retry?: boolean } = {}): Promise<void> {
+    if (this.booting) return this.booting;
+    this.booting = Promise.resolve().then(async () => {
+      if (o.retry) this.set({ ...this.state, boot: { stage: this.state.boot.stage } });
+      try {
+        await this.bootSteps(o);
+      } catch (e) {
+        const message = e instanceof Error && e.message ? e.message : 'Something went wrong while starting';
+        this.bootFailed({ kind: 'failed', message });
+      }
+    }).finally(() => { this.booting = undefined; });
+    return this.booting;
   }
-  /** Try starting again after a failure, from the step that failed. A closed sign-in window opens again only here. */
-  async retryBoot(): Promise<void> { this.set({ ...this.state, boot: { stage: this.state.boot.stage } }); await this.boot({ retry: true }); }
+
+  /** A closed sign-in window opens again only on mounted Retry. */
+  retryBoot(): Promise<void> { return this.boot({ retry: true }); }
   private async bootSteps(o: { retry?: boolean }): Promise<void> {
     const s0 = this.state;
     if (s0.boot.stage === 'session' || !s0.user) {
@@ -2272,6 +2284,7 @@ export class Store {
     if (this.waitingReplies.size) this.track(this.tryWaiting(true));
   }
   async probeOnce() {
+    if (this.booting) return this.booting;
     // past the session step start-up needs only the shared folder, not the model service: it carries on from there, signed in or not
     if (this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal') return this.boot();
     const r = await settleResult(() => this.services.session.load());

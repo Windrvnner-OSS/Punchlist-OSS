@@ -1,3 +1,4 @@
+import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
@@ -188,8 +189,12 @@ export function createCatalogSession(
   const isWindow = context.kind === 'desktop' && context.window;
   const refusal = () => isWindow ? folderAdmission(store) : undefined;
   const confirmations = confirmationRegistry(signal, () => !refusal());
+  let disposed = false;
   const live = () => confirmations.live() && !store.quiescing;
   async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+    // #1739: Checkpoint local drafts even after a replacement has retired folder admission.
+    const exit = isWindow && !disposed && !signal?.aborted ? dispatchLocalExit(store, request) : undefined;
+    if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
     if (!confirmations.live()) return staleWindow();
@@ -204,7 +209,7 @@ export function createCatalogSession(
 
   return {
     describe: () => describeCatalog(context.kind, mode),
-    dispatch, dispose: confirmations.dispose,
+    dispatch, dispose: () => { disposed = true; confirmations.dispose(); },
     confirm: async (receipt: string, answer: unknown) => refusal() ?? confirmations.confirm(receipt, answer),
   };
 }
@@ -218,6 +223,8 @@ function dispatchWindowAction(
   store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
   live: () => boolean,
 ) {
+  const lifecycle = dispatchLifecycle('window', store, request);
+  if (lifecycle) return lifecycle;
   const setup = dispatchSetup('window', { services: store.services, store, dispatch }, request);
   if (setup) return setup;
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {

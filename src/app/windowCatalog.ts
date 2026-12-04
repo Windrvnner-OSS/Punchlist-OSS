@@ -1,3 +1,4 @@
+import type { LifecycleRequest } from './windowLifecycle';
 import type { ConfirmationAnswer } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import { importKey } from './keptImports';
@@ -9,6 +10,7 @@ import type { Store } from './store';
 
 type Session = ReturnType<typeof createCatalogSession>;
 type WindowRequest =
+  | LifecycleRequest
   | { name: 'SignInFromNotice'; input: Record<string, never> }
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
