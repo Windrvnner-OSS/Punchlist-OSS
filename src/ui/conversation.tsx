@@ -1,5 +1,6 @@
 // A conversation with the model: the page (what it is about, the exchanges, and reading mode's document or the side
 // pane beside them) and the composer, which is also the ask box at the top of a deal's pages and on Home.
+import { windowCatalog } from '../app/windowCatalog';
 import type { RefObject } from 'preact';
 import { useSlashCommands } from './slashMenu';
 import { SERVICE } from '../control';
@@ -118,7 +119,7 @@ export function ConversationPage({ scope }: { scope: Scope }) {
   const dealId = dealIdOf(scope);
   const deal = dealId === undefined ? null : state.deals[dealId];
   useEffect(() => {
-    if (dealId !== undefined) void store.loadDeal(dealId);
+    if (dealId !== undefined) void windowCatalog(store).dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
   }, [dealId ?? '']);
   const thread = state.threads[convKey(scope)] ?? [];
   const { docs, open, readDeal, stale } = readingState(state, scope, deal);

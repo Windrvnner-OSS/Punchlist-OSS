@@ -48,7 +48,7 @@ describe('Update from documents fails after its retries', () => {
     const notice = store.get().ui.toasts.at(-1)!;
     expect(notice.text).toBe('Couldn’t update the finding. Nothing was changed.');
     expect(notice.action).toMatchObject({ label: 'Retry', intentId: expect.any(String) });
-    expect(notice.action?.run).toBeUndefined();
+    expect(notice.action).not.toHaveProperty('run');
     expect(f().body).toEqual(['The cap is not stated.']);                         // nothing was changed by the failure
 
     const result = await windowCatalog(store).dispatch({

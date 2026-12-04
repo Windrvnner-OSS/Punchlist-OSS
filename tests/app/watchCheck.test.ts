@@ -17,7 +17,7 @@ function checkStore(check = idle) {
   const refreshChecked = vi.fn(async () => {});
   const store = {
     get: () => state,
-    refreshChecked,
+    poll: refreshChecked,
     subscribe(update: (state: State) => void) {
       listener = update;
       return () => { listener = undefined; };
