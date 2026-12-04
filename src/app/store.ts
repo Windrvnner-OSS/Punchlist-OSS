@@ -308,7 +308,7 @@ export class Store {
     this.byName = new Map([...commands, Undo].map((command) => [command.name, command]));
     services.ai = observeServices(watchModel(services.ai, (model) => {
       if (!!this.state.net.model !== model) this.set({ ...this.state, net: { ...this.state.net, model } });
-    }, (dealCapabilities) => this.set({ ...this.state, dealCapabilities })), () => this.refreshCapabilities());
+    }), () => this.refreshCapabilities());
     this.services = observeServices(services, () => this.refreshCapabilities());
     this.peerReloads = new PeerReloads({
       getState: () => this.state,

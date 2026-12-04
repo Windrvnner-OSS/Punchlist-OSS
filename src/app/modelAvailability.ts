@@ -1,6 +1,5 @@
 import type { Failure } from '../domain/result';
 import type { AiService } from '../ports';
-import type { State } from './state';
 
 /** the AI service's calls that go to the model service (the others only read what is recorded) */
 const MODEL_CALLS = new Set<PropertyKey>([
@@ -8,11 +7,8 @@ const MODEL_CALLS = new Set<PropertyKey>([
   'sameMeaning', 'issuesList', 'phrase', 'checkAll', 'responses', 'readList', 'memo', 'covers',
 ]);
 
-/** Follow the latest model answer and publish changes to deal operation availability. */
-export function watchModel(
-  ai: AiService, status: (down: boolean) => void,
-  availability: (next: State['dealCapabilities']) => void,
-): AiService {
+/** Follow the latest model answer and publish changes to model connectivity. */
+export function watchModel(ai: AiService, status: (down: boolean) => void): AiService {
   let asked = 0;
   let taken = 0;
   const seen = (call: number) => (result: unknown) => {
@@ -32,14 +28,6 @@ export function watchModel(
         if (result instanceof Promise) void result.then(seen(++asked), () => undefined);
         return result;
       };
-    },
-    set(target, key, value) {
-      const was = (key === 'checkAll' || key === 'checklist') && !!target[key];
-      const applied = Reflect.set(target, key, value);
-      if (applied && (key === 'checkAll' || key === 'checklist') && was !== !!target[key]) {
-        availability({ checkAll: !!target.checkAll, checklist: !!target.checklist });
-      }
-      return applied;
     },
   });
 }
