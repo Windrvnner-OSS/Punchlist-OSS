@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { officeNotes, officeText } from '../../src/backend/officeText';
-import { zipOf } from './fixtures/zipOf';
+import { DIRECT, officeNotes, officeText } from '../../src/backend/officeText';
+import { deckWithNotes, zipOf } from './fixtures/zipOf';
 
 vi.mock('../../src/control', async (original) => {
   const { control } = await original<typeof import('../../src/control')>();
@@ -91,4 +91,10 @@ it('keeps reading slide text and notes when the two reads separately fit the unp
     'ppt/notesSlides/notesSlide1.xml': `<p:sp><p:ph type="body"/><a:p><a:t>Speaker</a:t></a:p></p:sp>${fill}`,
   });
   expect(officeText(bytes, 'Deck.pptx')).toMatchObject({ text: 'Body\n', extra: 'Speaker', notes: 1 });
+});
+
+it.each(['.ppsx', '.ppsm'])('reads notes directly from a %s show', (extension) => {
+  const name = `Deck${extension}`;
+  expect(DIRECT.test(name)).toBe(true);
+  expect(officeText(deckWithNotes(2, 2), name)).toMatchObject({ notes: 1, extra: 'Speakermarker2' });
 });

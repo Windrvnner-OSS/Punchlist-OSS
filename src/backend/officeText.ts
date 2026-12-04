@@ -1,5 +1,5 @@
 /**
- * The text of a Word (.docx, .docm) or PowerPoint (.pptx, .pptm) file, read straight from the file with no converter.
+ * The text of a Word (.docx, .docm) or PowerPoint (.pptx, .pptm, .ppsx, .ppsm) file, read straight from the file with no converter.
  * Such a file is a zip of XML parts: Word's text is in word/document.xml and its header, footer, footnote and endnote
  * parts, PowerPoint's in one part per slide. Indexing uses this text, and Word quote checks can use it too.
  * Quotes from .doc and .rtf use the converter's text when Word quotes are checked against the document.
@@ -20,7 +20,8 @@ export const usesWordQuoteText = (name: string): boolean =>
   (WORD_XML.test(name) || WORD_OLD.test(name)) && control.quotes.wordText === 'document';
 
 /** the files whose text is read this way; older formats (.doc, .ppt, .rtf) are still converted at indexing */
-export const DIRECT = /\.(docx|docm|pptx|pptm)$/i;
+export const DIRECT = /\.(doc[xm]|pp[ts][xm])$/i;
+export const DIRECT_DECK = /\.pp[ts][xm]$/i;
 
 /**
  * The parts of a zip file whose names pass `want`, by name. Throws on a file that is not a zip it can read, and
@@ -98,7 +99,7 @@ export function officeNotes(bytes: Uint8Array): SpeakerNote[] {
 
 /** Read the text of a .docx or .pptx file. Throws when the file cannot be read (damaged, or locked with a password, which makes it no zip). */
 export function officeText(bytes: Uint8Array, name: string, requireCompleteWord = false): OfficeText {
-  if (/\.ppt[xm]$/i.test(name)) {
+  if (DIRECT_DECK.test(name)) {
     const slidePart = /^ppt\/slides\/slide(\d+)\.xml$/;
     const slides = [...unzip(bytes, (n) => slidePart.test(n))]
       .sort(([left], [right]) => Number(slidePart.exec(left)?.[1]) - Number(slidePart.exec(right)?.[1]))

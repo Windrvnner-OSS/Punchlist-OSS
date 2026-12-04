@@ -60,7 +60,9 @@ function looksRight(file: string): boolean {
   const ext = path.extname(file).toLowerCase(); const head = Buffer.alloc(8); let n = 0;
   try { const fd = fs.openSync(file, 'r'); try { n = fs.readSync(fd, head, 0, 8, 0); } finally { fs.closeSync(fd); } } catch { return false; }
   const starts = (...bytes: number[]) => n >= bytes.length && bytes.every((b, i) => head[i] === b);
-  if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.pptm', '.odt', '.odp'].includes(ext)) return starts(0x50, 0x4b, 0x03, 0x04);
+  if (['.docx', '.docm', '.dotx', '.pptx', '.ppsx', '.ppsm', '.pptm', '.odt', '.odp'].includes(ext)) {
+    return starts(0x50, 0x4b, 0x03, 0x04);
+  }
   if (['.doc', '.dot', '.ppt', '.pps'].includes(ext)) return starts(0xd0, 0xcf, 0x11, 0xe0);
   if (ext === '.rtf') return starts(0x7b, 0x5c, 0x72, 0x74, 0x66);
   return true;
