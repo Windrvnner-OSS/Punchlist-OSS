@@ -5,7 +5,7 @@ import type { Finding } from '../domain/model';
 import type { Failure, Result } from '../domain/result';
 import { CreateFinding, EditFinding, trimmedFindingTitle } from './commands/findings';
 import { findingEditCheckpoints, newFindingCheckpoints } from './draftCheckpointKeepers';
-import { flushKeptDrafts } from './keptText';
+import { checkpointWindowDraft } from './windowCatalog';
 import { createdRecord } from './createdRecord';
 import type { Store } from './store';
 
@@ -38,7 +38,8 @@ export async function saveFindingEdit(
   const result = await store.dispatch(EditFinding, edit, { idempotencyKey: 'f-edit-' + id })
     .finally(() => editsOut.delete(id));
   const refusal = landEdit(id, sent, result, cancelled());
-  flushKeptDrafts();
+  const draft = editDrafts.get(id) ?? null;
+  void checkpointWindowDraft(store, { kind: 'finding', findingId: id, draft, durable: true });
   return refusal;
 }
 
@@ -49,7 +50,8 @@ export async function saveNewFinding(
   const result = await store.dispatch(CreateFinding, input, { idempotencyKey: 'f-create-' + dealId });
   if (!result.ok || cancelled()) return undefined;
   const made = landCreated(dealId, sent, createdRecord(store.get(), result.value.opId, 'findings'));
-  flushKeptDrafts();
+  const draft = newFindingDrafts.get(dealId) ?? null;
+  void checkpointWindowDraft(store, { kind: 'newFinding', dealId, draft, durable: true });
   return made;
 }
 

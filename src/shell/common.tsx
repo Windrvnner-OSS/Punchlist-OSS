@@ -31,6 +31,8 @@ export async function run(store: Store, imports: KeptImports, desktop = false) {
     import('../app/startKeepingDrafts'),
     import('../app/fieldDrafts'),
   ]);
+  // Capture fields and flush their drafts before the window catalog retires.
+  window.addEventListener('pagehide', flushFieldDrafts);
   if (desktop) {
     guardWindowClose(window, flushFieldDrafts, () => {
       store.toast('Your changes couldn’t be saved on this PC. Try closing again.', 'warn', undefined, 'stays');

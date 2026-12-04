@@ -1,6 +1,5 @@
 import { checkpointWindowDraft } from './windowCatalog';
 import { retainDraft } from './draftCheckpointKeepers';
-import { flushKeptDrafts } from './keptText';
 import type { Store } from './store';
 import { isChangedElsewhere } from './changedElsewhere';
 import { type FieldDraft, type FieldValue, joinHandedText, unsavedFields } from './fieldDrafts';
@@ -111,25 +110,21 @@ export class FieldSave {
     this.input.adoptBase(value);
   }
 
-  private keepText(text: string) {
+  private keepText(text: string, durable = false) {
     if (this.keep === undefined || this.input.partial()) return;
     // After unmount the off-screen watch owns the kept revision unless a save moves its base.
     const kept = this.gone ? unsavedFields.get(this.keep) : undefined;
     const rev = kept?.base === this.base ? kept.rev : this.baseRev;
-    this.checkpoint(this.keep, { text, base: this.base, rev: this.view.external ? -1 : rev });
+    this.checkpoint(this.keep, { text, base: this.base, rev: this.view.external ? -1 : rev }, durable);
   }
 
-  private forgetText() {
-    if (this.keep !== undefined) this.checkpoint(this.keep, null);
+  private forgetText(durable = false) {
+    if (this.keep !== undefined) this.checkpoint(this.keep, null, durable);
   }
 
-  private checkpoint(key: string, draft: FieldDraft | null) {
-    if (this.store) {
-      void checkpointWindowDraft(this.store, { kind: 'field', key, draft });
-      return;
-    }
-    retainDraft(unsavedFields, key, draft);
-    flushKeptDrafts();
+  private checkpoint(key: string, draft: FieldDraft | null, durable = false) {
+    if (this.store) void checkpointWindowDraft(this.store, { kind: 'field', key, draft, durable });
+    else retainDraft(unsavedFields, key, draft);
   }
 
   keepCurrent() {
@@ -294,13 +289,13 @@ export class FieldSave {
     if (outcome.kind === 'saved') {
       // The record's layout effect observes the write before a normalized value is matched to this attempt.
       setTimeout(() => this.settleAttempt(text, true, outcome.written, commit), 0);
-      if (this.keep !== undefined && unsavedFields.get(this.keep) === snapshot) this.forgetText();
+      if (this.keep !== undefined && unsavedFields.get(this.keep) === snapshot) this.forgetText(true);
       this.waits = false;
       if (!this.saving) this.show({ status: 'idle' });
       return;
     }
     this.settleAttempt(text, false, false, commit);
-    if (!this.gone) this.keepText(this.input.text());
+    if (!this.gone) this.keepText(this.input.text(), true);
     if (outcome.kind === 'refused') this.show({ reason: outcome.reason, status: 'refused' });
     else {
       this.waits = true;

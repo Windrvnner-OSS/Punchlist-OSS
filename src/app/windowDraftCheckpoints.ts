@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fail, ok } from '../domain/result';
+import { checkpointOutcome, durableInput } from './windowCheckpointOutcome';
 import { actionParseFailure } from './action';
 import { setComposerText } from './composerDrafts';
 import { convKey } from './conversationScope';
@@ -15,12 +15,12 @@ import { scopeInput } from './windowConversationScope';
 
 const id = z.string().min(1);
 const checkpoint = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('field'), key: id, draft: fieldDraftInput.nullable() }),
-  z.strictObject({ kind: z.literal('rename'), dealId: id, draft: nameDraftInput.nullable() }),
-  z.strictObject({ kind: z.literal('finding'), findingId: id, draft: findingEditInput.nullable() }),
-  z.strictObject({ kind: z.literal('newFinding'), dealId: id, draft: findingDraftInput.nullable() }),
-  z.strictObject({ kind: z.literal('newDeal'), draft: newDealDraftInput.nullable() }),
-  z.strictObject({ kind: z.literal('composer'), scope: scopeInput, text: z.string() }),
+  z.strictObject({ ...durableInput, kind: z.literal('field'), key: id, draft: fieldDraftInput.nullable() }),
+  z.strictObject({ ...durableInput, kind: z.literal('rename'), dealId: id, draft: nameDraftInput.nullable() }),
+  z.strictObject({ ...durableInput, kind: z.literal('finding'), findingId: id, draft: findingEditInput.nullable() }),
+  z.strictObject({ ...durableInput, kind: z.literal('newFinding'), dealId: id, draft: findingDraftInput.nullable() }),
+  z.strictObject({ ...durableInput, kind: z.literal('newDeal'), draft: newDealDraftInput.nullable() }),
+  z.strictObject({ ...durableInput, kind: z.literal('composer'), scope: scopeInput, text: z.string() }),
 ]);
 
 export type DraftCheckpoint = z.input<typeof checkpoint>;
@@ -51,6 +51,5 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
       setComposerText(convKey(input.scope), input.text);
       break;
   }
-  // #1739: The kept-text keeper saves after its short delay and on close, as before.
-  return ok({ kind: 'action' as const, data: null });
+  return checkpointOutcome(input.durable, null);
 }

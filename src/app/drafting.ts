@@ -12,7 +12,8 @@ import { SetResponse } from './commands/questions';
 import { isChangedElsewhere } from './changedElsewhere';
 import { qaKept, type State } from './state';
 import { chooseVersion, type VersionPick } from './qaLog';
-import { hasTexts, keptDrafts, flushKeptDrafts } from './keptText';
+import { hasTexts, keptDrafts } from './keptText';
+import { windowCatalog } from './windowCatalog';
 import {
   clearResolvedSides, mergeFields, mergeSides, settleMergeSides, type MergeFields, type MergeSide,
 } from './mergeSideDrafts';
@@ -193,7 +194,7 @@ let settledFrom: State | undefined;
  * Words the person typed in it go to the question's response box as unsaved text, with "Changed elsewhere", so they
  * stay until the person uses or discards them (#939). Field sides are choices between versions that no longer exist.
  */
-function settleResolvedMerges(state: State) {
+export function settleResolvedMerges(state: State) {
   if (!handText) return;
   settledFrom = state;
   for (const [questionId, draft] of [...mergeDrafts()]) {
@@ -254,8 +255,7 @@ export async function keepResponseVersion(
   } finally {
     choosing.delete(questionId);
     // A choice refused because the question was resolved meanwhile leaves the merge to settle like any other.
-    settleResolvedMerges(store.get());
-    flushKeptDrafts();
+    void windowCatalog(store).dispatch({ name: 'CheckpointMerge', input: { kind: 'settle', durable: true } });
   }
 }
 
