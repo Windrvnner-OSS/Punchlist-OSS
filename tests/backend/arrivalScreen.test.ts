@@ -174,7 +174,8 @@ describe('descriptions during arrival screening (#1442)', () => {
     val(await s.ai.firstPass('d1'));
     const names = ['Merger Agreement v3.pdf', 'Merger Agreement v4.pdf'];
     expect(s.affectCalls.map((c) => sentNames(c))).toEqual([names]);
-    expect(recs.d1.filter((r) => names.includes(r.name)).map(({ summary }) => summary)).toEqual(['A draft.', 'A draft.']);
+    const summaries = recs.d1.filter((r) => names.includes(r.name)).map(({ summary }) => summary);
+    expect(summaries).toEqual(['A draft.', 'A draft.']);
   });
 
   it('does not count a failed try against a document when the service could not be reached', async () => {

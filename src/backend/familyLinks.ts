@@ -1,6 +1,6 @@
 import type { FamilyLink } from '../domain/familyLink';
 import type { FamilyLinkProblem } from '../ports';
-import { automaticFamilies, type Draft, type Family, familyDraft, type FamilyDraft } from './families';
+import { type Draft, type Family, familyDraft, type FamilyDraft } from './families';
 
 export interface LinkRead { link: FamilyLink; inConflict: boolean }
 export type LinkProblem = FamilyLinkProblem;
@@ -70,6 +70,16 @@ function linkedFamilies(
 }
 
 /** #1801: Alone and successfully linked documents leave their automatic groups. */
+// A stable order for paging: name, then the smallest document id when names tie. It orders families, not drafts.
+function byNameThenSmallestDocId(a: Family, b: Family): number {
+  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
+  return smallestDocId(a) < smallestDocId(b) ? -1 : 1;
+}
+
+function smallestDocId(family: Family): string {
+  return family.drafts.map(({ docId }) => docId).reduce((low, id) => (id < low ? id : low));
+}
+
 export function applyFamilyLinks(auto: readonly Family[], docs: readonly Draft[], reads: readonly LinkRead[]) {
   const problems: LinkProblem[] = [];
   const links = usableLinks(reads, problems);
@@ -84,10 +94,6 @@ export function applyFamilyLinks(auto: readonly Family[], docs: readonly Draft[]
     if (!isFamily(drafts)) continue;
     automatic.push(chooseCurrent({ ...family, drafts }, competing ? null : selected[0] ?? null));
   }
-  const families = [...automatic, ...linked].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const families = [...automatic, ...linked].sort(byNameThenSmallestDocId);
   return { families, problems };
-}
-
-export function linkProblems(docs: readonly Draft[], links: readonly LinkRead[]): LinkProblem[] {
-  return links.length ? applyFamilyLinks(automaticFamilies(docs), docs, links).problems : [];
 }

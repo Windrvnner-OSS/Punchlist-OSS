@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { families, type Draft } from '../../src/backend/families';
-import { linkProblems, type LinkRead } from '../../src/backend/familyLinks';
+import { automaticFamilies, families, type Draft } from '../../src/backend/families';
+import { applyFamilyLinks, type LinkRead } from '../../src/backend/familyLinks';
 import { familyLinkId, type FamilyLink } from '../../src/domain/familyLink';
 
 const dealId = 'd_00000000000000000000000000';
@@ -33,7 +33,8 @@ function targetFamilies(docs: Draft[], links: LinkRead[] = []) {
 }
 
 function roomProblems(docs: Draft[], links: LinkRead[]) {
-  return linkProblems([...roomDocs, ...docs], [...roomLinks, ...links]);
+  const all = [...roomDocs, ...docs];
+  return applyFamilyLinks(automaticFamilies(all), all, [...roomLinks, ...links]).problems;
 }
 
 it('removes an alone document and dissolves a family of one', () => {
@@ -161,4 +162,15 @@ it('groups 2,000 documents, 120 automatic families and 150 links in under a seco
   expect(first.filter(({ linked }) => linked)).toHaveLength(75);
   expect(first.flatMap(({ drafts }) => drafts).filter(({ current }) => current)).toHaveLength(75);
   expect(families(roomDocs, roomLinks)).toEqual(first);
+});
+
+it('lists families with the same name in the same order whatever order the documents arrive in', () => {
+  const same = Array.from({ length: 120 }, (_, index) => [
+    { docId: `s${index}a`, path: `Group ${index}/2026-01-01/SPA.pdf` },
+    { docId: `s${index}b`, path: `Group ${index}/2026-02-01/SPA.pdf` },
+  ]).flat();
+  const forward = families(same, []).map(({ drafts }) => drafts.map(({ docId }) => docId).sort());
+  const backward = families([...same].reverse(), []).map(({ drafts }) => drafts.map(({ docId }) => docId).sort());
+  expect(forward).toHaveLength(120);
+  expect(backward).toEqual(forward);
 });
