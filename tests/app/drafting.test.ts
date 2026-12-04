@@ -72,7 +72,8 @@ it('requests a draft on a full portfolio, saves confirmed typing, and restores t
   await store.settled(requested.value.opId);
   expect(draft).toHaveBeenCalledExactlyOnceWith({ dealId, questionId: q.id, questionText: q.text });
   expect(question(1034).draft).toMatchObject({ status: 'found', text: DRAFT });
-  const accepted = await useQuestionDraft(store, store.get().questions[q.id], { typed: TYPED, over: '', elsewhere: false });
+  const shown = store.get().questions[q.id];
+  const accepted = await useQuestionDraft(store, shown, { typed: TYPED, over: '', elsewhere: false });
   if (accepted.kind !== 'accepted') throw new Error('Expected the draft to become the response');
   expect(question(1034)).toMatchObject({ response: DRAFT, status: 'answered', provenance: { origin: 'ai' } });
   expect(await store.undo(accepted.opId)).toMatchObject({ ok: true });
@@ -111,7 +112,8 @@ it('preserves typed text and the draft when a colleague’s response prevents re
   repo.peer.change('question', q.id, { ...question(81), response: theirs, updatedAt: coworker.at }, coworker);
   await repo.sync();
   await vi.waitFor(() => expect(question(81).response).toBe(theirs));
-  const accepted = await useQuestionDraft(store, store.get().questions[q.id], { typed: TYPED, over: '', elsewhere: false });
+  const shown = store.get().questions[q.id];
+  const accepted = await useQuestionDraft(store, shown, { typed: TYPED, over: '', elsewhere: false });
   expect(accepted).toEqual({ kind: 'responseChanged' });
   expect(question(81)).toMatchObject({ response: theirs, draft: { status: 'found', text: DRAFT } });
   expect(unsavedFields.get(`${q.id}:response`)).toEqual(entry);

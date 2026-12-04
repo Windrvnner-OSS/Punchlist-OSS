@@ -128,3 +128,45 @@ test('reports a catalog parse refusal from the draft control exactly once', asyn
     await store.quiesce();
   }
 });
+
+test.each(['SetResponse', 'AcceptDraft'])('keeps a draft and reports a refused %s write', async (command) => {
+  const { SetResponse } = await import('../../src/app/commands/questions');
+  const { Operation } = await import('../../src/domain/model');
+  const { store, repo } = make({ ai: { draft: async () => successfulDraft() } });
+  try {
+    const dealId = await deal(store);
+    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What is the agreement?' }));
+    const [questionId] = Object.keys(store.get().questions);
+    const input = { dealId, questionId };
+    resultValue(await store.dispatch(SetResponse, { ...input, response: 'Prior response' }));
+    const catalog = windowCatalog(store);
+    const request = resultValue(await catalog.dispatch({ name: 'RequestQuestionDraft', input }));
+    if (request.kind !== 'command') throw new Error('Expected a started draft');
+    await store.settled(request.opId);
+    const shown = store.get().questions[questionId];
+    if (!shown.draft) throw new Error('Expected a ready draft');
+    const base = { rev: shown.rev, response: shown.response, draft: shown.draft, linkedFinding: null };
+    const transact = repo.transaction.bind(repo);
+    vi.spyOn(repo, 'transaction').mockImplementation((tx) => {
+      const refused = tx.writes.some((write) => {
+        if (write.kind !== 'op') return false;
+        const operation = Operation.safeParse(write.data);
+        return operation.success && operation.data.command === command && operation.data.state === 'succeeded';
+      });
+      return refused ? Promise.resolve(fail({ kind: 'storageFull', message: 'Refused write' })) : transact(tx);
+    });
+    const typed = '  The signed agreement is in the room.  ';
+    const result = resultValue(await catalog.dispatch({
+      name: 'AcceptDraft', input: { ...input, replacement: { typed, over: shown.response } }, base,
+    }));
+    const savingFailed = command === 'SetResponse';
+    expect(result).toMatchObject({
+      kind: 'draftAcceptanceRefused', refusal: savingFailed ? 'textNotSaved' : 'refused',
+    });
+    expect(store.get().questions[questionId]).toMatchObject({
+      response: savingFailed ? shown.response : typed, draft: shown.draft,
+    });
+  } finally {
+    await store.quiesce();
+  }
+});

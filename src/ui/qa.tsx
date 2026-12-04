@@ -759,7 +759,7 @@ function DraftActions({ q, typed, over, elsewhere = false }: {
   const ro = useContext(ReadOnlyContext);
   // what the box held, and what it was typed over, when the person was asked: the confirm replaces that and nothing else, so a
   // coworker's change that syncs in while it waits is never written over. A change to the question takes the ask back.
-  const [ask, setAsk] = useState<null | { typed: string; over: string; base?: ReturnType<typeof shownDraftBase> }>(null);
+  const [ask, setAsk] = useState<{ typed: string; over: string; base: ReturnType<typeof shownDraftBase> } | null>(null);
   useEffect(() => { if (ask && ask.base?.rev !== q.rev) setAsk(null); }, [q.rev]);
   const d = q.draft!;
   const redraft = () => requestDraft(store, q);

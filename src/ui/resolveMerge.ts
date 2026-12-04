@@ -6,6 +6,11 @@ import { windowCatalog } from '../app/windowCatalog';
 import type { MergeSelection } from '../app/windowResponseMerge';
 
 type ShownMerge = Omit<MergeSelection, 'again' | 'rev'> & { rev?: number; canMerge: boolean };
+type ShownConflict = Pick<ShownMerge, 'questionId' | 'seen' | 'rev'>;
+
+function sameConflict(first: ShownConflict, second: ShownConflict) {
+  return first.questionId === second.questionId && first.seen === second.seen && first.rev === second.rev;
+}
 
 export function useResolveMerge(store: Store, { dealId, questionId, seen, rev, canMerge }: ShownMerge) {
   const [pick, select] = useState<VersionPick | null>(null);
@@ -48,8 +53,7 @@ export function useResolveMerge(store: Store, { dealId, questionId, seen, rev, c
     const result = await windowCatalog(store).dispatch({
       name: 'SelectResponseMerge', input: { dealId, questionId, seen, rev, again },
     });
-    const current = conflict.current;
-    if (current.questionId !== questionId || current.seen !== seen || current.rev !== rev) return;
+    if (!sameConflict(conflict.current, { questionId, seen, rev })) return;
     if (!result.ok) {
       setMerged((previous) => ({ ...previous, busy: false }));
       return;

@@ -62,9 +62,10 @@ describe('temporary operation ownership (#1739)', () => {
     expect(retained.group).toBe(drafts);
     expect(Object.keys(retained.files)).toEqual(['src/ui/qa.tsx']);
     const sites = retained.files['src/ui/qa.tsx'];
-    const byLine = Map.groupBy(sites, ({ source }) => source);
-    expect(byLine.size).toBe(5);
-    for (const [source, columns] of byLine) {
+    const lines = new Set(sites.map(({ source }) => source));
+    expect(lines.size).toBe(5);
+    for (const source of lines) {
+      const columns = sites.filter((site) => site.source === source);
       expect(source).toMatch(/[Dd]iscard/);
       expect(columns.flatMap(({ chains }) => chains)).toHaveLength(2);
     }

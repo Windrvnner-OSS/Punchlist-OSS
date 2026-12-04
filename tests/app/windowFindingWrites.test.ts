@@ -71,7 +71,8 @@ test('new finding hands newer typing to the record it created', async () => {
     release.resolve();
     const made = await saving;
     expect(dispatch).toHaveBeenCalledWith({
-      name: 'CreateFinding', input: { dealId, title: submitted.title, workstream: submitted.ws, body: ['Original body'] },
+      name: 'CreateFinding',
+      input: { dealId, title: submitted.title, workstream: submitted.ws, body: ['Original body'] },
     });
     expect(made?.title).toBe(submitted.title);
     expect(editDrafts.get(made!.id)).toEqual({
