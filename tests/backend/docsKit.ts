@@ -143,8 +143,8 @@ export const val = <T,>(r: { ok: boolean; value?: T }) => {
   return r.value as T;
 };
 /** the shared log of the PC called office, holding only these lines */
-export const keepLines = (root: string, lines: object[]) => {
+export const keepLines = (root: string, lines: object[], dealId = 'd1') => {
   fs.mkdirSync(path.join(root, 'shared'), { recursive: true });
   const text = lines.map((l) => `${JSON.stringify(l)}\n`).join('');
-  fs.writeFileSync(path.join(root, 'shared', 'docs-office-d1.jsonl'), text);
+  fs.writeFileSync(path.join(root, 'shared', `docs-office-${dealId}.jsonl`), text);
 };

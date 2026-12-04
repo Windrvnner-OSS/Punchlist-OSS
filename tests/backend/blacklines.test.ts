@@ -17,18 +17,18 @@ describe('blacklines', () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ fac: 'fa', epc: 'e', valrl: 'val' });
   });
-  it('takes "A vs B" of two drafts of one name as a blackline, with A, the newer, as its clean draft', () => {
+  it('takes "A vs B" of two drafts of one name as a blackline, considering each named draft', () => {
     const m = cleanDrafts([
       doc('vs', 'Legal/Credit Agreement v4 vs Credit Agreement v3.pdf'), doc('v4', 'Legal/Credit Agreement v4.docx'),
-      doc('both', 'Legal/EPC execution vs EPC draft.pdf'), doc('ex', 'Legal/EPC execution.docx'), doc('dr', 'Legal/EPC draft.docx'),   // both there: A
-      doc('old', 'Deal/SPA v4 vs SPA v3.pdf'), doc('s3', 'Deal/SPA v3.docx'),                               // only the older there: unclear, not read against it
+      doc('both', 'Legal/EPC execution vs EPC draft.pdf'), doc('ex', 'Legal/EPC execution.docx'), doc('dr', 'Legal/EPC draft.docx'),   // both are candidates
+      doc('old', 'Deal/SPA v4 vs SPA v3.pdf'), doc('s3', 'Deal/SPA v3.docx'),                               // only one candidate is present
       // two names, not two drafts: an ordinary document
       doc('case', 'Legal/Doe vs Roe judgment.pdf'), doc('sm', 'Legal/Doe.pdf'),
       doc('lt', 'Leases/Landlord vs Tenant dispute summary.pdf'), doc('ll', 'Leases/Landlord.pdf'),
       doc('us', 'Tax/Tax_Model_v2_vs_Tax_Model_v1.pdf'), doc('tm', 'Tax/Tax Model v2.xlsx'),                    // underscores for spaces
       doc('none', 'Leases/Lease v2 vs Lease v1.pdf'),                                                       // no draft of either name: an ordinary document
     ]);
-    expect(Object.fromEntries(m)).toEqual({ vs: 'v4', both: 'ex', old: null, us: 'tm' });
+    expect(Object.fromEntries(m)).toEqual({ vs: 'v4', both: false, old: 's3', us: 'tm' });
   });
   it('compares the first index word of "A vs B", so a number or a short token in it counts (#1224)', () => {
     const m = cleanDrafts([
@@ -60,21 +60,21 @@ describe('blacklines', () => {
     ]);
     expect(Object.fromEntries(m)).toEqual({ a: 'pa', b: 's3', c: 'al', ex: false });
   });
-  it('pairs each with its clean draft: its own name without the blackline word or the newest of that family', () => {
+  it('pairs an exact nearby draft and keeps a family without a chosen draft as candidates', () => {
     const m = cleanDrafts([
       doc('nm', 'Finance/Credit agreement (blackline).pdf'), doc('fa', 'Finance/Credit agreement.pdf'), doc('fa2', 'Other/Credit agreement.pdf'),
-      doc('ts', 'Legal/Term sheet (signed) blackline.pdf'), doc('t', 'Legal/Term sheet (signed).pdf'), doc('fam', 'EPC/EPC contract - redline.pdf'), doc('e1', 'EPC/Drafts/2026-03-01/EPC contract.docx', { seen: '2026-03-02' }), doc('e2', 'EPC/Drafts/2026-04-15/EPC contract.docx', { seen: '2026-04-16' }),
+      doc('ts', 'Legal/Term sheet (signed) blackline.pdf'), doc('t', 'Legal/Term sheet (signed).pdf'), doc('fam', 'EPC/EPC contract - redline.pdf'), doc('e1', 'EPC/Drafts/2026-03-01/EPC contract.docx'), doc('e2', 'EPC/Drafts/2026-04-15/EPC contract.docx'),
     ]);
-    expect(Object.fromEntries(m)).toEqual({ nm: 'fa', ts: 't', fam: 'e2' });
+    expect(Object.fromEntries(m)).toEqual({ nm: 'fa', ts: 't', fam: false });
   });
   it('leaves the family fallback unclear when a same-name undated sibling remains plausible', () => {
     const docs = [
-      doc('march', 'Drafts/2026-03-01/PPA.docx', { seen: '2026-03-02' }),
-      doc('april', 'Drafts/2026-04-15/PPA.docx', { seen: '2026-04-16' }),
+      doc('march', 'Drafts/2026-03-01/PPA.docx'),
+      doc('april', 'Drafts/2026-04-15/PPA.docx'),
       doc('b', 'Legal/PPA blackline.pdf'),
     ];
-    expect(cleanDrafts(docs).get('b')).toBe('april');
-    docs.push(doc('sponsor', 'Drafts/From Sponsor/PPA.docx', { seen: '2026-05-02' }));
+    expect(cleanDrafts(docs).get('b')).toBe(false);
+    docs.push(doc('sponsor', 'Drafts/From Sponsor/PPA.docx'));
     expect(cleanDrafts(docs).get('b')).toBeNull();
   });
   it('leaves the clean draft unclear when it matches two families', () => {

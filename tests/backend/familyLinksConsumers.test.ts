@@ -1,0 +1,302 @@
+// @vitest-environment node
+import path from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { treeKit } from '../../src/backend/agentTreeKit';
+import { composeBackend } from '../../src/backend/compose';
+import * as blacklines from '../../src/backend/blacklines';
+import type { LinkRead } from '../../src/backend/familyLinks';
+import { reportCandidates } from '../../src/backend/reportsKit';
+import { sweep, type ReportLine } from '../../src/backend/reports';
+import { roomPath } from '../../src/backend/roomPath';
+import { StandInService } from '../../src/backend/service';
+import { familyLinkId } from '../../src/domain/familyLink';
+import { ask, isFirstTurn, searching, setup as chat } from './aiKit';
+import { clock, keepLines, tmp } from './docsKit';
+import { kit } from './reportsFixtures';
+import { deal, doc, sentNames, setup, val } from './reviewKit';
+
+const DEAL = 'd_00000000000000000000000000';
+const at = '2026-01-01T00:00:00.000Z';
+const baseRoom = () => [
+  ...Array.from({ length: 120 }, (_, index) => [1, 2].map((draft) => {
+    const name = `Collateral Schedule ${index} v${draft}.pdf`;
+    return doc(100 + index * 2 + draft, name, { rel: `Collateral/Facility ${index}/${name}` });
+  })).flat(),
+  ...Array.from({ length: 1_760 }, (_, index) => doc(1_000 + index, `Property schedule for tract ${index}.pdf`)),
+];
+const shown = (number: number, folder: string, name: string) => doc(number, name, { rel: `${folder}/${name}` });
+const first = shown(1, 'Finance', 'Facility Agreement.pdf');
+const current = shown(2, 'Finance', 'Renegotiated Loan.pdf');
+const comparison = shown(3, 'Finance', 'Facility Agreement blackline.pdf');
+const linked = (docId: string, family: string, current: boolean, rev = 1): LinkRead => ({
+  inConflict: false,
+  link: { id: familyLinkId(DEAL, docId), dealId: DEAL, docId, family, current,
+    mode: 'linked', rev, createdAt: at, updatedAt: at },
+});
+const backgroundLinks = () => baseRoom().slice(0, 150).map(({ docId }) => {
+  const read = linked(docId, '', false);
+  return { ...read, link: { ...read.link, mode: 'auto' as const, family: null } };
+});
+const withChoice = (chosen = current.docId, rev = 1) => [
+  ...backgroundLinks(),
+  ...[first.docId, current.docId].map((id) => linked(id, first.docId, id === chosen, rev)),
+];
+
+it('lists a linked family in the check agent listing with the chosen current marked as the person’s choice', async () => {
+  const fixture = setup(() => ({}), { d1: [first, current, ...baseRoom()] }, {
+    linksNow: () => withChoice(),
+    checklist: () => ({ broad: [{ id: 'b1', text: 'Review the facility.' }], product: [], sector: [] }),
+    agent: (call) => isFirstTurn(call)
+      ? { tool: 'open_folder', folder: 'vdr/Finance' }
+      : { items: [{ id: 'b1', result: 'gap', need: 'Facility guarantee' }] },
+  });
+  await deal(fixture.repo);
+  val(await fixture.ai.checkAll({ dealId: 'd1', deep: true }));
+  const listing = fixture.agentCalls[1].prompt;
+  expect(listing).toContain('Renegotiated Loan.pdf');
+  expect(listing).toContain('(current chosen)');
+  expect(listing).not.toContain('the newest is');
+});
+
+it('keeps a family’s drafts together in the read order without ranking them', async () => {
+  const name = 'EPC contract.pdf';
+  const old = shown(4, 'Drafts/2026-02-01', name);
+  const revised = shown(5, 'Drafts/2026-03-01', name);
+  const newest = shown(6, 'Drafts/2026-04-01', name);
+  const guarantee = shown(7, 'Other', 'EPC guarantee.pdf');
+  const fixture = searching(() => ({ text: 'OK', sources: [] }), 'EPC contract guarantee',
+    { d1: [newest, revised, guarantee, old, ...baseRoom()] }, { width: 4, linksNow: backgroundLinks });
+  val(await fixture.ai.answer(ask('What does the EPC contract and guarantee say?')));
+  expect(fixture.calls[0].prompt.indexOf(old.rel)).toBeLessThan(fixture.calls[0].prompt.indexOf(newest.rel));
+  expect(fixture.calls[0].prompt.indexOf(revised.rel)).toBeLessThan(fixture.calls[0].prompt.indexOf(newest.rel));
+});
+
+it('pairs a blackline with the chosen current of a linked family named differently', () => {
+  const docs = [first, current, comparison, ...baseRoom()];
+  expect(blacklines.cleanDrafts(docs, withChoice()).get(comparison.docId)).toBe(current.docId);
+});
+
+it('reads a blackline on its own when its name matches several drafts and none is chosen, and lists the candidates with their clues', async () => {
+  const left = shown(8, 'Drafts/2026-02-01', first.name);
+  const right = shown(9, 'Drafts/2026-03-01', first.name);
+  right.stated = { version: { page: 1, quote: 'Execution Version' } };
+  const fixture = searching(() => ({ text: 'OK', sources: [] }), 'Facility Agreement blackline',
+    { d1: [comparison, left, right, ...baseRoom()] }, { width: 1, linksNow: backgroundLinks });
+  val(await fixture.ai.answer(ask('What does the facility agreement blackline show?')));
+  const read = fixture.calls.find((call) => sentNames(call).includes(comparison.name))!;
+  expect(sentNames(read)).toEqual([comparison.name]);
+  expect(read.prompt).toContain('its name fits several drafts');
+  expect(read.prompt).toContain('Execution Version');
+  expect(read.prompt).toContain(left.rel);
+});
+
+it('reads every draft of a report family and passes the other drafts’ earlier results', async () => {
+  const name = 'Independent Engineer Report.pdf';
+  const drafts = [1, 2, 3].map((month) => shown(9 + month, `Reports/2026-0${month}-01`, name));
+  const all = [...drafts, ...baseRoom()];
+  const candidates = reportCandidates(all, { where: roomPath, shut: new Map(), blacklines: new Map() });
+  expect(candidates.docs.map(({ docId }) => docId)).toEqual(all.map(({ docId }) => docId));
+  const [first, second, last] = drafts;
+  const log: ReportLine[] = [
+    { sorted: { docs: all.map(({ docId }) => docId), reports: drafts.map(({ docId }) => docId), unsure: [] } },
+    { read: { doc: first.docId, advisor: 'Independent engineer', issues: [{ title: 'Inverter warranty' }] } },
+    { read: { doc: second.docId, advisor: 'Independent engineer', issues: [{ title: 'Substation timetable' }] } },
+  ];
+  const fixture = kit(candidates.docs, {
+    log, earlier: candidates.earlier,
+    answer: ({ kind }) => kind === 'report' ? { advisor: 'Independent engineer', issues: [] } : undefined,
+  });
+  await sweep(fixture.k);
+  const reportRead = fixture.calls.find((call) => call.kind === 'report')!;
+  expect(reportRead.prompt).toContain(last.docId);
+  expect(reportRead.prompt).toContain('Inverter warranty');
+  expect(reportRead.prompt).toContain('Substation timetable');
+});
+
+it('keeps the blackline chain when a family is linked', () => {
+  const line = shown(16, 'Finance', 'Facility Agreement Redline to Renegotiated Loan.pdf');
+  const docs = [first, current, line, ...baseRoom()];
+  const links = withChoice(first.docId);
+  const pairs = blacklines.cleanDrafts(docs, links);
+  expect(blacklines.againstOf(docs, pairs, links).get(line.docId)).toBe('own');
+});
+
+async function askAboutComparison(linksNow: () => LinkRead[] | null) {
+  const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: [first, current, comparison, ...baseRoom()] }, {
+    linksNow,
+    turn: () => ({ text: 'OK', sources: [] }),
+  });
+  const run = async () => {
+    val(await fixture.ai.answer(ask('Read the blackline', {
+      attachments: [{ doc: comparison.name, docId: comparison.docId }],
+    })));
+  };
+  return { ...fixture, run };
+}
+
+it('recomputes blacklines once after a link changes, at 2,000 documents and 150 links', async () => {
+  let links = withChoice();
+  const fixture = await askAboutComparison(() => links);
+  const pair = vi.spyOn(blacklines, 'cleanDrafts');
+  try {
+    await fixture.run();
+    await fixture.run();
+    expect(sentNames(fixture.turns.at(-1)!)).toContain(current.name);
+    const before = pair.mock.calls.length;
+    links = withChoice(first.docId, 2);
+    await fixture.run();
+    await fixture.run();
+    expect(pair.mock.calls.length - before).toBe(1);
+    expect(sentNames(fixture.turns.at(-1)!)).toContain(first.name);
+  } finally {
+    pair.mockRestore();
+  }
+});
+
+it('does not cache blacklines computed from an unreadable deal', async () => {
+  let links: LinkRead[] | null = null;
+  const fixture = await askAboutComparison(() => links);
+  await fixture.run();
+  links = withChoice();
+  await fixture.run();
+  expect(sentNames(fixture.turns[0])).toContain(first.name);
+  expect(sentNames(fixture.turns.at(-1)!)).toContain(current.name);
+});
+
+function backendOn(root: string, label: string) {
+  return composeBackend({
+    sharedPath: path.join(root, 'shared'), localPath: path.join(root, label), workPath: path.join(root, 'work', label),
+    label, user: () => 'Tester', service: new StandInService(),
+  });
+}
+
+async function indexedDeal() {
+  const root = tmp();
+  const backend = backendOn(root, 'Office');
+  const dealWrite = {
+    kind: 'deal' as const, id: DEAL, data: { id: DEAL, folders: [{ path: 'vdr' }] }, expectedRev: null,
+  };
+  val(await backend.repo.transaction({ writes: [dealWrite], index: { dealId: '_', add: [dealWrite] } }));
+  const lines = [first, current, ...baseRoom()].map((record) => ({ v: 1, at: clock(), pc: 'office', ...record }));
+  keepLines(root, lines, DEAL);
+  return { root, backend };
+}
+
+async function writeLinks(backend: ReturnType<typeof backendOn>) {
+  const writes = withChoice().map(({ link }) => ({
+    kind: 'familyLink' as const, id: link.id, data: link, expectedRev: null,
+  }));
+  const add = writes.map(({ kind, id }) => ({ kind, id }));
+  val(await backend.repo.transaction({ writes, index: { dealId: DEAL, add } }));
+}
+
+it('reads a link written a moment ago', async () => {
+  const { backend } = await indexedDeal();
+  try {
+    expect(val(await backend.docs.drafts(DEAL, first.docId))).toEqual([]);
+    await writeLinks(backend);
+    const drafts = val(await backend.docs.drafts(DEAL, first.docId));
+    expect(drafts.map(({ docId }) => docId)).toEqual([first.docId, current.docId]);
+  } finally {
+    await backend.close();
+  }
+});
+
+it("reads another PC's link after sync", async () => {
+  const { root, backend } = await indexedDeal();
+  const peer = backendOn(root, 'Home');
+  try {
+    expect(val(await peer.docs.drafts(DEAL, first.docId))).toEqual([]);
+    await writeLinks(backend);
+    await peer.repo.sync?.();
+    const drafts = val(await peer.docs.drafts(DEAL, current.docId));
+    expect(drafts.map(({ docId }) => docId)).toEqual([first.docId, current.docId]);
+  } finally {
+    await Promise.all([peer.close(), backend.close()]);
+  }
+});
+
+it('keeps closed draft names out of an ambiguous blackline’s family clues', async () => {
+  const closed = shown(17, 'Restricted', 'Confidential Signed Facility.pdf');
+  const line = shown(18, 'Legal', comparison.name);
+  const records = [first, current, closed, line, ...baseRoom()];
+  const links = [...backgroundLinks(), ...[first, current, closed]
+    .map(({ docId }) => linked(docId, first.docId, false))];
+  const fixture = chat(() => ({ text: 'OK', sources: [] }), { d1: records }, {
+    linksNow: () => links,
+    docs: {
+      records: () => records,
+      attachedRoom: () => 'Attachments',
+      wanted: async (_dealId, ids) => records.filter(({ docId }) => ids.includes(docId)).map(({ docId, name }) => ({
+        docId, name, read: () => new TextEncoder().encode(name),
+      })),
+      shut: () => new Map([[closed.docId, 'vdr/Restricted']]),
+    },
+    turn: () => ({ text: 'OK', sources: [] }),
+  });
+  val(await fixture.ai.answer(ask('Read the blackline', { attachments: [{ doc: line.name, docId: line.docId }] })));
+  const prompt = fixture.turns[0].prompt;
+  expect(prompt).toContain(first.name);
+  expect(prompt).toContain(current.name);
+  expect(prompt).not.toContain(closed.name);
+  expect(prompt).not.toContain(closed.docId);
+});
+
+it('uses the person’s choice when both names of a versus comparison belong to an automatic family', () => {
+  const previous = shown(19, 'Legal', 'Facility Agreement v1.pdf');
+  const selected = shown(20, 'Legal', 'Facility Agreement v2.pdf');
+  const line = shown(21, 'Legal', 'Facility Agreement v1 vs Facility Agreement v2.pdf');
+  const choice = linked(selected.docId, '', true);
+  const links = [...backgroundLinks(), { ...choice, link: { ...choice.link, mode: 'auto' as const, family: null } }];
+  expect(blacklines.cleanDrafts([previous, selected, line, ...baseRoom()], links).get(line.docId)).toBe(selected.docId);
+});
+
+it('keeps the link review state when the other selected draft is in a closed folder', () => {
+  const closed = shown(22, 'Restricted', 'Restricted Facility Terms.pdf');
+  const options = {
+    dealId: DEAL,
+    records: [first, current, closed, ...baseRoom()],
+    clean: new Map(),
+    shut: new Map([[closed.docId, 'vdr/Restricted']]),
+    rank: () => [],
+    where: roomPath,
+    links: [
+      ...withChoice(),
+      linked(closed.docId, first.docId, true),
+    ],
+  };
+  const tree = treeKit(options);
+  expect(tree.docs.find(({ docId }) => docId === current.docId)).toMatchObject({ review: true });
+  expect(tree.docs.find(({ docId }) => docId === closed.docId)).toBeUndefined();
+});
+
+it('marks an older-only finding when the chosen current is read first', async () => {
+  const fresh = shown(25, 'Reports/2026-03-01', 'Independent Engineer Report.pdf');
+  const previous = shown(26, 'Reports/2026-01-01', 'Independent Engineer Report.pdf');
+  const reports = [fresh, previous];
+  const docs = [...reports, ...baseRoom()];
+  const ids = docs.map(({ docId }) => docId);
+  const log: ReportLine[] = [{ sorted: { docs: ids, reports: reports.map(({ docId }) => docId), unsure: [] } }];
+  const fixture = kit(docs, {
+    log,
+    earlier: new Map([[fresh.docId, [previous.docId]], [previous.docId, [fresh.docId]]]),
+    answer: ({ kind, prompt }) => {
+      if (kind !== 'report') return undefined;
+      if (prompt.includes(`Documents:\n${fresh.docId}:`)) return { issues: [], current: fresh.docId };
+      return { issues: [{
+        title: 'Substation timetable',
+        body: ['The substation delivery falls after energization. [1]'],
+        sources: [{ doc: previous.docId, page: 1, quote: 'after energization' }],
+        pastOnly: true,
+      }], current: fresh.docId };
+    },
+  });
+  fixture.k.family = () => ({ text: 'Draft family: Independent Engineer Report.pdf', selected: fresh.docId });
+  await sweep(fixture.k);
+  expect(fixture.calls.filter((call) => call.kind === 'report')).toHaveLength(2);
+  expect(fixture.calls[1].prompt).toContain('Draft family: Independent Engineer Report.pdf');
+  const finding = [...fixture.findings.values()].find(({ title }) => title === 'Substation timetable')!;
+  expect(fixture.marks).toEqual([{
+    id: finding.id, why: 'No longer raised in Independent Engineer Report.pdf',
+  }]);
+});

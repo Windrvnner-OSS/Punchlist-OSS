@@ -17,4 +17,3 @@ export function notesWithProperties(text = 'Facility terms') {
   setPart(zip, docPart, `<w:document><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`);
   return writeZip(zip);
 }
-
