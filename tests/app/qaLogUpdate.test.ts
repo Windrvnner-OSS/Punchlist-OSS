@@ -1,11 +1,12 @@
 // @vitest-environment node
+import { exportQaLog } from './qaLogWriteFixture';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport, SetQaLogFolder } from '../../src/app/commands/qaLogs';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
-  exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
+  keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
 } from '../../src/app/qaLog';
 import { initializeKeptText } from '../../src/app/keptText';
 import { dealQuestions, qaChanged, qaKept } from '../../src/app/state';

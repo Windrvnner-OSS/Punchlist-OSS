@@ -240,14 +240,6 @@ function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
   return sameContent(currentLink, capturedLink);
 }
 
-export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
-  return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
-    async () => {
-      const { retryLink: _, ...result } = await writeQaLogSettled(store, dealId, place, logOf(store, dealId));
-      return result;
-    });
-}
-
 /** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
 async function writeQaLogSettled(
   store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined, live = () => true,
@@ -324,7 +316,11 @@ type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number; dismiss
 type LogUpdates = { running: Map<string, Promise<void>>; waiting: Map<string, WaitingUpdate> };
 const logUpdates = new WeakMap<Store, LogUpdates>();
 
-async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (updates: LogUpdates) => Promise<T>) {
+type WriteLog = (place: PlaceKept | undefined, linked: QaLog | undefined, live?: () => boolean) => Promise<WriteResult>;
+
+export async function runLogUpdate<T>(
+  store: Store, dealId: string, busy: T, run: (updates: LogUpdates, write: WriteLog) => Promise<T>,
+) {
   let updates = logUpdates.get(store);
   if (!updates) {
     updates = { running: new Map(), waiting: new Map() };
@@ -334,7 +330,8 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
   let finished!: () => void;
   updates.running.set(dealId, new Promise((resolve) => { finished = resolve; }));
   try {
-    return await store.track(run(updates));
+    const write: WriteLog = (place, linked, live) => writeQaLogSettled(store, dealId, place, linked, live);
+    return await store.track(run(updates, write));
   } finally {
     updates.running.delete(dealId);
     finished();
@@ -392,7 +389,7 @@ async function retryWhenIdle(store: Store, dealId: string, options: UpdateOption
 async function attemptQaLog(
   store: Store, dealId: string, options: UpdateOptions, automatic: boolean, original?: QaLog,
 ) {
-  const result = await runLogUpdate<QaLogUpdateOutcome>(store, dealId, { kind: 'busy' }, async (updates) => {
+  const result = await runLogUpdate<QaLogUpdateOutcome>(store, dealId, { kind: 'busy' }, async (updates, write) => {
     const queued = updates.waiting.get(dealId);
     // #1739: A stale notice cannot cancel the replacement association's queued update.
     const stale = original && !sameLogLink(logOf(store, dealId), original);
@@ -402,7 +399,7 @@ async function attemptQaLog(
       queued.dismiss?.();
     }
     const linked = original ?? logOf(store, dealId);
-    const result = await writeUpdate(store, dealId, options, linked, stale);
+    const result = await writeUpdate(store, options, linked, stale, write);
     const outcome = updateOutcome(store, dealId, options, updates, result, queued?.tries ?? 0);
     const dismiss = options.live?.() === false ? undefined : options.announce?.(outcome);
     const next = updates.waiting.get(dealId);
@@ -413,12 +410,12 @@ async function attemptQaLog(
   return result;
 }
 
-function writeUpdate(store: Store, dealId: string, options: UpdateOptions, linked: QaLog | undefined,
-  stale: boolean | undefined): Promise<WriteResult> {
+function writeUpdate(store: Store, options: UpdateOptions, linked: QaLog | undefined,
+  stale: boolean | undefined, write: WriteLog): Promise<WriteResult> {
   if (stale) return Promise.resolve(ok(changedLog));
   const live = () => !store.quiescing && options.live?.() !== false;
   if (!live()) return Promise.resolve(ok({ status: 'canceled' }));
-  return writeQaLogSettled(store, dealId, options.place, linked, live);
+  return write(options.place, linked, live);
 }
 
 function updateOutcome(

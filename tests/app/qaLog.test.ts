@@ -1,4 +1,5 @@
 // The deal's Q&A log as the team's own file where it lives, read and updated there; the app keeps no copy.
+import { exportQaLog } from './qaLogWriteFixture';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
@@ -12,7 +13,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaKept, qaVersions, qaChanged } from '../../src/app/state';
 import { RestoreVersion, entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, chooseLogFolder, chooseVersion, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, chooseLogFolder, chooseVersion, updateQaLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';

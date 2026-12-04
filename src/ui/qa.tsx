@@ -70,6 +70,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   // A long list draws only the rows in view and a margin around them (deals run to 2,000 questions, and
   // drawing every row made opening one take a quarter of a second). Space above and below stands in for the rest, sized by
   // the rows' measured height, and one hidden row holds each column's widest value, so the columns keep their widths as it scrolls.
+  const listRef = useRef<HTMLDivElement>(null);
   const LONG = 200, MARGIN = 30; const big = list.length > LONG;
   const rowH = useRef(58); const [win, setWin] = useState({ from: 0, to: 80 });
   const span = (top: number, height: number) => { const from = Math.max(0, Math.floor(top / rowH.current) - MARGIN); return { from, to: from + Math.ceil(height / rowH.current) + 2 * MARGIN }; };
@@ -98,9 +99,7 @@ export function QaPage({ dealId }: { dealId: string }) {
     if (!ready) return;
     keepOpenQuestion(store, dealId, sel?.id ?? null);
   }, [ready, sel?.id, dealId]);
-  useEffect(() => {
-    if (sel) void windowCatalog(store).dispatch({ name: 'MarkQaLogSeen', input: { questionId: sel.id } });
-  }, [sel?.id]);
+  useMarkSelectedLogSeen(store, sel?.id);
   const twice = sharedNumbers(s, dealId);                 // numbers two questions hold: both rows are marked
   const mark = (r: Question) => qaRowMark(s, r, twice, outsideFilter);
   const tip = (r: Question) => {
@@ -121,7 +120,6 @@ export function QaPage({ dealId }: { dealId: string }) {
   // event to say so: the rows to draw are worked out again from where the list now is, or it could show nothing.
   useLayoutEffect(() => { const l = listRef.current; if (big && l) setWin(span(l.scrollTop, l.clientHeight)); }, [list.length, F.status, F.workstream, F.text, big]);
   useLayoutEffect(() => { if (sel) reveal(list.findIndex((r) => r.id === sel.id)); }, [sel?.id, big]);
-  const listRef = useRef<HTMLDivElement>(null);
   // Scrolling down the list tucks the deal's header row (name, tabs, deal buttons) away so more rows fit; scrolling up, or
   // reaching the top, brings it back. The trail, the ask box, the controls and the column heads stay (#593, design C).
   // `tuck` is the height the header row gives back, which the list takes; 0 is not tucked.
@@ -153,6 +151,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   useLayoutEffect(() => { if (!tuck) dispatchEvent(new Event('qa:fit')); }, [tuck]);
   // a filter can shorten the list until it no longer scrolls, with no scroll event to say so: the header comes back
   useLayoutEffect(() => { const l = listRef.current; if (tuck && l && l.scrollTop < 24) setTuck(0); }, [list.length, tuck]);
+
 
   const select = (id: string) => store.ui({ selectedQuestion: id });
   const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor, s.ui.searchFocus);
@@ -251,6 +250,12 @@ export function QaPage({ dealId }: { dealId: string }) {
 }
 
 const ACTIVE_QA_FILTER = '.trk-tools [data-qaf][aria-pressed="true"]';
+
+function useMarkSelectedLogSeen(store: ReturnType<typeof useStore>, questionId?: string) {
+  useEffect(() => {
+    if (questionId) void windowCatalog(store).dispatch({ name: 'MarkQaLogSeen', input: { questionId } });
+  }, [questionId]);
+}
 
 function focusQaRow(list: RefObject<HTMLDivElement | null>, id: string, afterClose: boolean) {
   requestAnimationFrame(() => {

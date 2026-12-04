@@ -1,6 +1,7 @@
 // A Q&A log update whose working files are held by another program as it tidies up (a sync client uploading the new
 // version, say) is still a save: it says so, records what it wrote, and the files left behind go at a later update.
 // The app's Store on the real log files code, a CSV log of 2,000 questions in a temporary folder; the lock is a stand-in.
+import { exportQaLog } from './qaLogWriteFixture';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { Store } from '../../src/app/store';
@@ -12,7 +13,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, FIRM } from '../../src/app/state';
-import { keepImportedLog, exportQaLog, logOf } from '../../src/app/qaLog';
+import { keepImportedLog, logOf } from '../../src/app/qaLog';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { temporaryFixtureName } from '../backend/qaLogWorkingFiles';

@@ -116,6 +116,31 @@ function useDisplayedMerge(questionId: string) {
   return [merged, setMerged] as const;
 }
 
+function mergedResponseReady({ busy, text }: { busy: boolean; text: string }) {
+  return !busy && !!text.trim();
+}
+
+type KeepInput = Extract<import('../app/windowQaLog').WindowQaLogRequest, { name: 'KeepQaLogVersion' }>['input'];
+
+async function keepShownVersion(
+  store: ReturnType<typeof useStore>, input: KeepInput, number: number,
+  setBusy: (busy: boolean) => void, advance: () => void,
+) {
+  setBusy(true);
+  const result = await windowCatalog(store).dispatch({ name: 'KeepQaLogVersion', input })
+    .finally(() => setBusy(false));
+  if (!result.ok) {
+    store.toast(result.error.message, 'warn');
+    return;
+  }
+  if (result.value.kind !== 'command') return;
+  const description = {
+    app: 'the app’s version kept', log: 'the log’s version taken', merged: 'merged response used',
+  }[input.pick];
+  store.toast(`Q${number}: ${description}`, 'done', { label: 'Undo', opId: result.value.opId });
+  advance();
+}
+
 export function ResolveDialog({ dealId, questionId }: { dealId: string; questionId: string }) {
   const store = useStore(); const s = useAppState();
   const close = () => store.ui({ dialog: null });
@@ -154,26 +179,16 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
     setMerged((m) => ({ text: choice.busy ? m.text : choice.text, busy: choice.busy, error: '' }));
   };
   const mergeRef = useRef(mergeIt); mergeRef.current = mergeIt;
-  const keep = async () => {
-    if (!q || !pick || busy || (pick === 'merged' && (merged.busy || !merged.text.trim()))) return;
-    setBusy(true);
-    const r = await windowCatalog(store).dispatch({
-      name: 'KeepQaLogVersion',
-      input: { dealId, questionId: q.id, pick, merged: merged.text, fields, seen: seen.current },
-    }).finally(() => setBusy(false));
-    if (!r.ok) {
-      store.toast(r.error.message, 'warn');
-      return;
-    }
-    if (r.value.kind !== 'command') return;
-    const did = pick === 'log' ? 'the log’s version taken' : pick === 'merged' ? 'merged response used' : 'the app’s version kept';
-    store.toast(`Q${q.n}: ${did}`, 'done', { label: 'Undo', opId: r.value.opId });
-    // on to the next, with the focus on its first version, so 1, 2 and 3 go on working from the keyboard
-    const next = nextLogVersion(store.get(), queue, at);
-    if (next) {
+  const keep = () => {
+    if (!q || !pick || busy || (pick === 'merged' && !mergedResponseReady(merged))) return;
+    const input = { dealId, questionId: q.id, pick, merged: merged.text, fields, seen: seen.current };
+    return keepShownVersion(store, input, q.n, setBusy, () => {
+      // Focus the next question's first version so the same shortcuts keep working.
+      const next = nextLogVersion(store.get(), queue, at);
+      if (!next) return close();
       go(next);
       requestAnimationFrame(() => document.querySelector<HTMLElement>('.rsvdlg [data-pick="app"]')?.focus());
-    } else close();
+    });
   };
   // 1 and 2 pick a version and 3 merges them, outside the merged text
   useEffect(() => {
@@ -211,7 +226,7 @@ export function ResolveDialog({ dealId, questionId }: { dealId: string; question
   const edited = !!draft?.ai && draft.text !== draft.ai;
   const by = merged.busy ? 'Drafting' : !has ? '' : `Drafted by ${AI_LABEL}${edited ? ', edited' : ''}`;
   const side = (k: string) => fields[k] ?? (pick === 'log' ? 'log' : 'app');
-  const mergedReady = pick !== 'merged' || (!merged.busy && !!merged.text.trim());
+  const mergedReady = pick !== 'merged' || mergedResponseReady(merged);
   const canKeep = !!pick && !busy && mergedReady && Object.keys(kept).length > 0;
   const appWhen = [editor, fmtDateTime(q.updatedAt)].filter(Boolean).join(' · ');
   const version = (which: 'app' | 'log') => {

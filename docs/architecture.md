@@ -211,18 +211,33 @@ The hosted catalog uses the same discovery, dispatch, and confirmation methods o
 enabled public socket (#1739). Correlated replies carry the command's Store operation ID or the action's data.
 The public socket exposes the hosted catalog only. Inherited IPC also offers the separate private bridge.
 Hosted input schemas accept a deal ID or name and omit fields supplied by confirmation or internal follow-ups.
-The window session admits Q&A and findings exports and memo generation through the local catalog.
-These actions use the existing file pickers and save workers. The window and hosted peers each have a catalog session
-and share the dispatcher for Retry, Undo and Discard by operation ID. Retry reads the original journal
-entry and bases again before writing. Hosted Undo also checks the original operation's journal revision in the inverse
-transaction. Retry for an interrupted Q&A import restores the saved worksheet and choices. The window sends
-a separate Import request to replay its unfinished steps.
+The window catalog accepts local file and folder selections. New Deal and Folders reuse the kept draft, folder
+scan, overlap checks, and folder commands. New Deal checks for a likely duplicate against the accepted creation
+fields and folders. Create Anyway uses a receipt bound to those fields and checks them again in the write queue.
+Locate Folders reuses the folder location and relink workflow.
 
-Operation failure notices carry an opaque local intent ID for Reload, Retry or Retry Now. The owning Store checks retained input
-and record bases before replaying a write, including the original journal revision for hosted Undo. The window
-dismisses kept notices through the catalog session. A memo's Retry and Save As intents hold the pending attempt,
-and its Open intent holds the picked-file ID after a successful write. During a folder change, the old window’s
-backend calls stay bound to the folder it opened until the replacement window loads.
+Checklist, issues-list, and Q&A imports mount app-owned forms through the window catalog. The forms project the
+current source, choices, and review, and reuse the existing file readers, kept drafts, and import commands.
+A Q&A heading edit identifies its mounted source and worksheet. Accepting a proposed match and submitting use
+the rendered preview version. Desktop file intake uses the selected-file capability. Retry for an interrupted Q&A
+import restores its saved worksheet and choices. The window sends a separate Import request to finish the
+retained submission.
+
+Q&A log controls use the existing linked-workbook update, folder picker, and response version commands. The
+window catalog issues receipts for placing retained workbook edits and undoing the latest Q&A import. Canceling
+placement leaves the workbook and retained edits available for the next update. Undo rechecks its import and
+affected questions before writing.
+
+The window session runs Q&A and findings exports and memo generation through the existing conversion and save
+workers. The native picker returns an opaque destination ID. A retired session cannot start a write with a
+late picker result. Memo Retry and Save As carry the pending attempt, and Open carries the written-file ID only
+after the save succeeds.
+
+Window and hosted peers each have a catalog session and share the dispatcher for Retry, Undo, and Discard by
+operation ID. Operation failure notices carry an opaque local intent ID for Reload, Retry, or Retry Now.
+The Store checks retained inputs, record bases, and the original journal revision where required. The window
+runs and dismisses notices through its catalog. During a folder change, the old window’s backend calls stay
+bound to the folder it opened until the replacement window loads.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
