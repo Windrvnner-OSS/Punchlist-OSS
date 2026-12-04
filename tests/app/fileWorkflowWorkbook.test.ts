@@ -57,7 +57,7 @@ it('exports the selected findings in workbook order with their headings and sour
 
 it('keeps exact workbook choices and refuses stale or repeated submission without writes', async () => {
   await workbookPortfolio(async (fixture) => {
-    const { store, file, before, snapshot } = fixture;
+    const { store, file, before, snapshot, questions } = fixture;
     const finalText = 'Does the final agreement need a new consent?';
     const source = await writeSource(fixture, (rows) => {
       rows[rows.length - 1][3] = 'Pending lender review';
@@ -66,7 +66,10 @@ it('keeps exact workbook choices and refuses stale or repeated submission withou
     const table = resultValue(await readImportFile(store, file, { sheet: SHEET, headerRow: 2 }));
     const { rows, unread } = prepareImport(table.rows, table.mapping, table.lines);
     expect(table.lastRow).toBe(QUESTIONS + 3);
-    expect(rows).toHaveLength(QUESTIONS + 1);
+    expect(rows.map(({ line, n, text }) => ({ line, n, text }))).toEqual([
+      ...questions.map(({ n, text }, index) => ({ line: index + 3, n, text })),
+      { line: QUESTIONS + 3, n: QUESTIONS + 1, text: finalText },
+    ]);
     expect(rows.at(-1)).toMatchObject({ line: QUESTIONS + 3, text: finalText });
     expect(unread).toEqual([`Row ${QUESTIONS + 2} Status: Pending lender review`]);
     expect(readFileSync(file)).toEqual(source);
@@ -90,17 +93,7 @@ it('submits the current workbook form once and refuses an older mapping', async 
     const { form } = opened;
     await checkOutsideRefusal(store, dealId, form.id);
     const send = (change: unknown) => dispatch({ name: 'QaImportForm', input: { id: form.id, change } });
-    const selection = pickedImports();
-    const file = new File([], 'Portfolio Q&A.xlsx');
-    store.services.fs.pathFor = (picked) => picked === file ? fixture.file : '';
-    store.services.fs.readPath = selection.read;
-    const load = () => send({ kind: 'load', file, version: form.current.version });
-    await load();
-    expect(form.current.view.table).toBeNull();
-    selection.add(fixture.file);
-    expect((await load()).ok).toBe(true);
-    expect((await selection.read(fixture.file)).ok).toBe(false);
-    expect((await send({ kind: 'sheet', sheet: SHEET, version: form.current.version })).ok).toBe(true);
+    await loadPickedWorkbook(fixture, form, send);
     expect((await send({ kind: 'heading', text: '2', source: form.current.view.headingSource })).ok).toBe(true);
     expect(form.current.view.plan).toMatchObject({
       total: QUESTIONS + 1, unread: `Row ${QUESTIONS + 2} Status: Pending lender review`,
@@ -127,11 +120,35 @@ it('submits the current workbook form once and refuses an older mapping', async 
     expect((await dispatch(submit)).ok).toBe(false);
     const after = await snapshot();
     expect(after).toHaveLength(QUESTIONS + 1);
-    expect(dealQuestions(store.get(), dealId).at(-1)?.text).toBe(added);
+    expect(dealQuestions(store.get(), dealId).map(({ n, text }) => ({ n, text }))).toEqual([
+      ...fixture.questions.map(({ n, text }) => ({ n, text })),
+      { n: QUESTIONS + 1, text: added },
+    ]);
     expect(after.filter(({ conflict }) => conflict)).toEqual(before.filter(({ conflict }) => conflict));
     expect(readFileSync(fixture.file)).toEqual(bytes);
   });
 }, processTimeout);
+
+async function loadPickedWorkbook(
+  { store, file: filePath }: WorkbookFixture, form: import('../../src/app/windowQaImport').QaImportFormOutcome['form'],
+  send: (change: unknown) => ReturnType<WorkbookFixture['dispatch']>,
+) {
+  const selection = pickedImports();
+  const file = new File([], 'Portfolio Q&A.xlsx');
+  store.services.fs.pathFor = (picked) => picked === file ? filePath : '';
+  store.services.fs.readPath = selection.read;
+  const load = () => send({ kind: 'load', file, version: form.current.version });
+  await load();
+  expect(form.current.view.table).toBeNull();
+  selection.add(filePath);
+  expect((await load()).ok).toBe(true);
+  expect((await selection.read(filePath)).ok).toBe(false);
+  const coverVersion = form.current.version;
+  expect((await send({ kind: 'sheet', sheet: SHEET, version: coverVersion })).ok).toBe(true);
+  expect((await send({ kind: 'sheet', sheet: 'Cover', version: coverVersion })).ok).toBe(false);
+  expect((await send({ kind: 'load', file, version: coverVersion })).ok).toBe(false);
+  expect(form.current.view.table?.sheet).toBe(SHEET);
+}
 
 async function checkPreparedRouteRefusal({ dealId, dispatch }: WorkbookFixture) {
   await expect(dispatch({ name: 'PreviewQaImport', input: { dealId, mode: 'merge', rows: [] } }))

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import fs, { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { SetResponse } from '../../src/app/commands/questions';
@@ -28,7 +28,16 @@ it('updates the linked workbook in place with the saved worksheet, formula and p
     const questionId = questions.at(-1)!.id;
     resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: LAST_RESPONSE }));
     const before = await snapshot();
-    const outcome = resultValue(await dispatch({ name: 'UpdateQaLog', input: { dealId } }));
+    const lock = path.join(output, `.~lock.${path.basename(file)}#`);
+    writeFileSync(lock, ',Lender,host,01.12.2026 10:00,file:///profile;');
+    const locked = resultValue(await dispatch({ name: 'UpdateQaLog', input: { dealId } }));
+    expect(locked).toMatchObject({ data: { kind: 'retrying' } });
+    expect(readFileSync(file)).toEqual(source);
+    expect(await snapshot()).toEqual(before);
+    const action = store.get().ui.toasts.at(-1)?.action;
+    expect(action?.label).toBe('Retry Now');
+    unlinkSync(lock);
+    const outcome = resultValue(await dispatch({ name: 'RunNotice', input: { intentId: action!.intentId } }));
     expect(outcome).toMatchObject({ kind: 'action', data: { kind: 'updated', path: file } });
     const archived = path.join(output, '01. Archive');
     const archives = readdirSync(archived);
@@ -73,7 +82,7 @@ async function ambiguousKeptLog(fixture: WorkbookFixture) {
   return { base, saved, aside, archive };
 }
 
-it('cancels real kept-row placement without changing the workbook, archive, or conflicting questions', async () => {
+it.each(['cancel', 'place'] as const)('settles real kept-row placement by %s', async (finish) => {
   await workbookPortfolio(async (fixture) => {
     const { store, dealId, file, dispatch, snapshot, before } = fixture;
     const { base, saved, aside, archive } = await ambiguousKeptLog(fixture);
@@ -99,10 +108,18 @@ it('cancels real kept-row placement without changing the workbook, archive, or c
         expect(dialog.asks[0].question).toBe(SHARED_QUESTION);
         expect(dialog.asks[0].rows.map(({ line }) => line)).toEqual([102, 902]);
       } finally {
-        resultValue(await catalog.confirm(dialog.receipt, { kind: 'cancel' }));
+        resultValue(await catalog.confirm(dialog.receipt,
+          finish === 'cancel' ? { kind: 'cancel' } : { kind: 'placeKept', choices: [1] }));
       }
-      expect(resultValue(await update)).toMatchObject({ data: { kind: 'canceled' } });
+      const kind = finish === 'cancel' ? 'canceled' : 'updated';
+      expect(resultValue(await update)).toMatchObject({ data: { kind } });
       expect((await catalog.confirm(dialog.receipt, { kind: 'placeKept', choices: [0] })).ok).toBe(false);
+      if (finish === 'place') {
+        const result = resultValue(await readImportFile(store, file, { sheet: SHEET, headerRow: 2 }));
+        expect(result.rows[99].slice(1, 3)).toEqual([SHARED_QUESTION, '']);
+        expect(result.rows[899].slice(1, 3)).toEqual([SHARED_QUESTION, 'Kept lender answer']);
+        return;
+      }
       expect(readFileSync(file)).toEqual(base);
       expect(readFileSync(aside)).toEqual(saved);
       expect(readdirSync(archive)).toEqual(archives);

@@ -161,7 +161,7 @@ async function memoRefusalLayout(toast) {
   });
 }
 
-async function checkPickedMemoRetry(scheme, width, height) {
+async function checkPickedMemoRetry(scheme, width, height, openOutcome = 'success') {
   const { ctx, page } = await fresh(scheme, width, height);
   try {
     const id = await page.evaluate(async () => {
@@ -171,6 +171,7 @@ async function checkPickedMemoRetry(scheme, width, height) {
     await page.goto(`${URL}#overview-${id}`);
     await page.evaluate((theme) => store.setPrefs({ theme }), scheme);
     await refusePickedMemoWrite(page);
+    const refusal = await setMemoOpenOutcome(page, openOutcome);
     await openDealMenu(page);
     await page.click('#deal-memo');
     const toast = page.locator('#toast');
@@ -183,9 +184,10 @@ async function checkPickedMemoRetry(scheme, width, height) {
       && layout.offsets.every((offset) => Math.abs(offset) <= 0.5);
     await retry.click();
     await toast.getByRole('button', { name: 'Open', exact: true }).click();
+    if (refusal) await toast.getByText(refusal, { exact: true }).waitFor();
     const calls = await page.evaluate(() => window.memoSaveCalls.join('|'));
     const retried = calls === 'pick|model|convert|picked/2|picked/2|open picked';
-    say(`locked-memo-${scheme}-${width}x${height}`, fits && retried, JSON.stringify({ layout, calls }));
+    say(`locked-memo-${openOutcome}-${scheme}-${width}x${height}`, fits && retried, JSON.stringify({ layout, calls }));
   } finally {
     await ctx.close();
   }
@@ -195,5 +197,20 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
   for (const scheme of ['dark', 'light']) await checkPickedMemoRetry(scheme, width, height);
 }
 
+async function setMemoOpenOutcome(page, outcome) {
+  if (outcome === 'success') return '';
+  const message = outcome === 'refused' ? 'That file can no longer be opened' : 'No viewer available';
+  await page.evaluate(({ outcome, message }) => {
+    store.services.fs.openPicked = async (id) => {
+      window.memoSaveCalls.push(`open ${id}`);
+      if (outcome === 'failed') throw new Error(message);
+      return { ok: false, error: { kind: 'rejected', message } };
+    };
+  }, { outcome, message });
+  return message;
+}
+
+await checkPickedMemoRetry('light', 1280, 736, 'refused');
+await checkPickedMemoRetry('light', 1280, 736, 'failed');
 await browser.close();
 const failed = results.filter(([, ok]) => !ok).length; console.log(`\n${results.length - failed}/${results.length} passed`); process.exit(failed ? 1 : 0);
