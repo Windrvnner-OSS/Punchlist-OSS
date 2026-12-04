@@ -117,7 +117,7 @@ The Windows installer applies those settings to each PC. Personal options such a
 **Settings** inside the app.
 
 To change a control file setting, edit `src/control.ts` and build a new installer. A PC keeps the settings it was
-installed with until it gets the new build. In-place updates are still to be decided (#84).
+installed with until the first launch of the new installed build. In-place updates are still to be decided (#84).
 
 1. Create and share the Punchlist folder, as described in [Create and share the Punchlist folder](#create-and-share-the-punchlist-folder).
 2. Fill in the control file (`src/control.ts`) with the organization name, model provider, and models. If using

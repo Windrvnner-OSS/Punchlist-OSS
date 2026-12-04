@@ -23,6 +23,14 @@ npm ci                  # install dependencies and the pre-commit hook (lint-sta
 cp .env.example .env    # for live runs only: put the model key in .env, which git ignores
 ```
 
+### Meaning search controls
+
+Control edits in `src/control.ts` take effect on the first launch of the installed build that carries them. When the
+desktop meaning search route is enabled, an unstaged build reports missing model files with index status. To build
+locally without model files, set `search.meaningSearch` to `false` before building. Tests can inject a deterministic
+encoder or turn meaning search off in their control override. Browser mock builds use deterministic fixtures and
+require no native inference imports.
+
 ## Run
 
 ```sh
