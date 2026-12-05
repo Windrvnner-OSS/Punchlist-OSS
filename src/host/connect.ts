@@ -10,6 +10,7 @@ import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
 import type { Available, BridgeApi } from '../shell/bridge';
+import type { FileGrant } from './fileGrants';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
@@ -18,7 +19,9 @@ import {
 } from './socketFrames';
 
 type Client = 'desktop' | 'outside';
-type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload' | 'bytes'> & { payload: unknown };
+type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload'> & { payload: unknown };
+
+type StageFile = (file: { name: string; bytes: Uint8Array }) => Promise<Result<{ fileGrant: FileGrant }>>;
 
 export interface HostConnection {
   installId: string;
@@ -27,6 +30,7 @@ export interface HostConnection {
   call: BridgeApi['call'];
   catalog: {
     describe(): Promise<Result<CatalogDescription[]>>;
+    stageFile: StageFile;
     dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>>;
     confirm(receipt: string, answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
   };
@@ -34,6 +38,7 @@ export interface HostConnection {
 }
 
 type Channel = {
+  binary?: true;
   send(request: Request): Promise<void>;
   receive(response: (message: unknown) => void, lost: () => void): void;
   close(): void;
@@ -58,7 +63,7 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
     pending.get(response.id)?.(response.payload);
     pending.delete(response.id);
   }, close);
-  const request = (method: Request['method'], payload: unknown): Promise<unknown> => {
+  const request = (method: Request['method'], payload: unknown, bytes?: Uint8Array): Promise<unknown> => {
     if (closed) return Promise.resolve(unreachable());
     if (method.startsWith('catalog.') && !wirePayload.safeParse(payload).success) {
       return Promise.resolve(fail(invalid('Invalid catalog payload')));
@@ -66,7 +71,8 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
     const id = randomUUID();
     return new Promise((resolve) => {
       pending.set(id, resolve);
-      void channel.send({ kind: 'request', id, method, payload }).catch(close);
+      const frame = { kind: 'request' as const, id, method, payload, ...(bytes === undefined ? {} : { bytes }) };
+      void channel.send(frame).catch(close);
     });
   };
   return {
@@ -76,6 +82,8 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
     call: (service, method, args) => request('call', { service, method, args }),
     catalog: {
       describe: () => request('catalog.describe', null) as Promise<Result<CatalogDescription[]>>,
+      stageFile: ({ name, bytes }) =>
+        request('catalog.stageFile', { name }, channel.binary ? bytes : undefined) as ReturnType<StageFile>,
       dispatch: (input) => request('catalog.dispatch', input) as Promise<Result<ActionOutcome>>,
       confirm: (receipt, answer) => request('catalog.confirm', { receipt, answer }) as Promise<Result<ActionOutcome>>,
     },
@@ -102,6 +110,7 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
       return unavailable('The desktop test bridge requires inherited IPC.');
     }
     return ok(bridge(remote, {
+      binary: true,
       // #1739: The public endpoint refuses these methods without needing any private arguments.
       send: async (request) => writeFrame(peer, {
         ...request, payload: request.method.startsWith('catalog.') ? wirePayload.parse(request.payload) : null,
