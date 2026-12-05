@@ -19,7 +19,7 @@ test('failed draft write releases intake and Retry keeps the original operation'
     const { store, backend } = host.active()!;
     const draft = vi.fn(async () => ok({ status: 'none' as const, text: '', sources: [] }));
     store.services.ai.draft = draft;
-    expect(await call(store, 'RequestDraft', input)).toEqual({
+    expect(await call(store, 'RequestQuestionDraft', input)).toEqual({
       ok: false, error: { kind: 'failed', message: 'Draft write refused' },
     });
     const operation = Object.values(store.get().ops).find((op) => op.command === 'RequestDraft')!;
@@ -34,5 +34,27 @@ test('failed draft write releases intake and Retry keeps the original operation'
     expect(saved?.envelope.data).toMatchObject({
       id: operation.id, state: 'succeeded', baseRevs: operation.baseRevs,
     });
+  }, async (options) => { input = await seed(options); }, repo.services);
+}, processTimeout);
+
+test('an outside caller retries the write behind a public wrapper', async () => {
+  let input: Awaited<ReturnType<typeof seed>>;
+  let refuse = true;
+  const repo = transactions(async ({ writes }) => {
+    if (refuse && writes.some((write) => write.id === input.questionId)) {
+      refuse = false;
+      return fail({ kind: 'failed', message: 'Draft write refused' });
+    }
+  });
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    store.services.ai.draft = vi.fn(async () => ok({ status: 'none' as const, text: '', sources: [] }));
+    await call(store, 'RequestQuestionDraft', input);
+    const operation = Object.values(store.get().ops).find((op) => op.command === 'RequestDraft')!;
+    const outside = createCatalogSession(store, { kind: 'outside' });
+    expect(await outside.dispatch({ name: 'RequestDraft', input })).toMatchObject({ ok: false });
+    expect(outside.describe().map(({ name }) => name)).not.toContain('RequestDraft');
+    expect(await outside.dispatch({ name: 'Retry', input: { opId: operation.id } }))
+      .toEqual(ok({ kind: 'command', opId: operation.id }));
   }, async (options) => { input = await seed(options); }, repo.services);
 }, processTimeout);

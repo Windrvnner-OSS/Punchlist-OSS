@@ -20,7 +20,8 @@ import { prepareHostedQaImport } from './actions/qaImport';
 import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
-import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
+import { admittedPolicy, hostedPolicy, publicRetry, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
+import { parseBase, staleBaseAdmission } from './staleBase';
 import { dispatchSetup } from './installCatalog';
 import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
@@ -117,11 +118,15 @@ function parseCatalogRequest(store: Store, request: CatalogRequest, selection: C
   // #1739: Folder selection belongs to the separate file intake workflow.
   const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
   if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
+  const base = parseBase(name, request.base);
+  if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy, hosted);
   if (refused) return refused;
   const input = creation ? creation.input : request.input;
   const parsed = parseCatalogInput(store, entry, input, policy.reference, hosted);
-  return parsed.ok ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId }) : parsed;
+  return parsed.ok
+    ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
+    : parsed;
 }
 
 function parseCatalogInput(
@@ -423,7 +428,7 @@ async function retryOperation(
 ): Promise<Result<ActionOutcome>> {
   const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-    if (context.kind === 'outside' && !hostedPolicy(operation.command) && !isCorrelatedQaImport(operation)) {
+    if (context.kind === 'outside' && !publicRetry(operation.command) && !isCorrelatedQaImport(operation)) {
       return fail(notFound('Catalog entry not found', operation.command));
     }
   });
@@ -460,14 +465,16 @@ async function guardHostedRequest(
   return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
-async function executeHostedRequest(store: Store, { entry, policy, input, submissionId }: ParsedRequest) {
+async function executeHostedRequest(store: Store, { entry, policy, input, submissionId, base }: ParsedRequest) {
   if (entry.kind === 'action' && 'runParsed' in entry) {
     const result = await entry.runParsed(store, input, 'hosted');
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
   const prepare = recordsLoader(policy.loadRecords);
-  const result = await store.dispatchParsed(entry, input, { submissionId }, policy.loadRecords
+  // #1739: A caller's base is compared inside the record queue, right before planning.
+  const admit = base === undefined ? undefined : staleBaseAdmission(store, entry.name, input, base);
+  const result = await store.dispatchParsed(entry, input, { submissionId, admit }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);
   return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
