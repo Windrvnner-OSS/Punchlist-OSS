@@ -46,11 +46,10 @@ test('staging requires a name and a bytes frame', async () => {
 async function workbook(options: ReturnType<typeof fixture>, soffice: string) {
   const convert = libreOfficeConverter({ soffice, profile: path.join(options.home, 'workbook-profile') });
   const questions = pastedRows();
-  // The unmapped cells make this a multi-megabyte workbook without changing the expected questions.
+  // An unmapped Notes column keeps unread cells in the file; the 450 MiB test covers file size.
   const grid = [['No.', 'Question', 'Submitted by', 'Notes'], ...questions.map(({ n, text, askedBy }) =>
-    [String(n), text, askedBy, randomBytes(1536).toString('hex')])];
+    [String(n), text, askedBy, randomBytes(24).toString('hex')])];
   const { bytes } = resultValue(await libreOfficeSheets(convert).write('Q&A', grid));
-  expect(bytes.byteLength).toBeGreaterThan(3 * 1024 * 1024);
   const file = path.join(options.home, 'Questions été.xlsx');
   writeFileSync(file, bytes);
   return { file, questions };

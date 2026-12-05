@@ -5,7 +5,7 @@ import type { Action } from './action';
 import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
 import { hostedChecklistImportInput } from './actions/checklistImportHeld';
-import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
+import { admittedPolicy, hostedPolicy, mcpEnabled, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
@@ -66,6 +66,8 @@ export interface CatalogDescription {
   description: string;
   inputSchema: object;
   confirms: boolean;
+  /** Whether the MCP server may offer the command (#1739). */
+  mcp: boolean;
 }
 
 type Schema = {
@@ -106,6 +108,6 @@ export function describeCatalog(client: ClientKind, mode: 'hosted' | 'inProcess'
     if (policy.reference) widenReference(schema, policy.reference);
     // #1739: The host presents the conflict alternatives before accepting a selection.
     const confirms = entry.confirms || (hosted && name === 'ResolveConflict');
-    return [{ name, kind, description, confirms, inputSchema: schema }];
+    return [{ name, kind, description, confirms, mcp: mcpEnabled(name), inputSchema: schema }];
   });
 }
