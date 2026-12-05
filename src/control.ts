@@ -488,7 +488,8 @@ const SPEC = {
       10 * MINUTE,
       'How long one request to the model service may take, reply included, before it counts as the ' +
       'service not being reached (the check then carries on later). No connector streams, so a ' +
-      'long reply on a slow model must arrive whole within it.',
+      'long reply on a slow model must arrive whole within it. This is also the local meaning search ' +
+      'worker’s inactivity window while it has work it can run.',
       2 * MINUTE,
     ),
     modelRetryEvery: time(5 * MINUTE, 'After that, how often the check tries again in the background.', 30 * SECOND),
