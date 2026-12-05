@@ -100,12 +100,22 @@ function decode(parts: Buffer[]): WireFrame {
   return frame as WireFrame;
 }
 
+type FrameName = 'hello' | 'frame';
+
+/** Check each segment before retaining it, including when a frame spans multiple chunks (#1884). */
+function afterSegment(remaining: number | undefined, size: number, name: FrameName): number | undefined {
+  if (remaining === undefined) return undefined;
+  const left = remaining - size;
+  if (left < 0) throw new Error(`Socket ${name} exceeds the byte allowance`);
+  return left;
+}
+
 /** Frame allowances count bytes before LF (#1884). */
 export async function* readFrames(
   peer: Duplex, firstFrameBytes?: number, frameBytes?: number,
 ): AsyncGenerator<WireFrame> {
   let parts: Buffer[] = [];
-  let readingHello = firstFrameBytes !== undefined;
+  let name: FrameName = firstFrameBytes === undefined ? 'frame' : 'hello';
   let remaining = firstFrameBytes ?? frameBytes;
   for await (const chunk of peer) {
     const bytes: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
@@ -113,16 +123,10 @@ export async function* readFrames(
     while (start < bytes.length) {
       const lf = bytes.indexOf(10, start);
       const end = lf === -1 ? bytes.length : lf;
-      if (remaining !== undefined) {
-        remaining -= end - start;
-        if (remaining < 0) {
-          const name = readingHello ? 'hello' : 'frame';
-          throw new Error(`Socket ${name} exceeds the byte allowance`);
-        }
-      }
+      remaining = afterSegment(remaining, end - start, name);
       parts.push(bytes.subarray(start, end));
       if (lf === -1) break;
-      readingHello = false;
+      name = 'frame';
       remaining = frameBytes;
       yield decode(parts);
       parts = [];
