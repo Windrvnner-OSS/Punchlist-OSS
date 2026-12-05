@@ -32,6 +32,15 @@ function writeAll(fd: number, text: string) {
   }
 }
 
+/** Diagnostic: report a disk step that took 100 ms or more, or a busy retry. */
+const timed = <T,>(label: string, step: () => T): T => {
+  const began = performance.now();
+  try { return step(); } finally {
+    const ms = Math.round(performance.now() - began);
+    if (ms >= 100) process.stderr.write(`[disk-trace] ${label} ${ms} ms\n`);
+  }
+};
+
 export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Required<Pick<LockableFolder, 'move'>> {
   fs.mkdirSync(dir, { recursive: true });
   const resting = new Map<string, number>();                                // file name → until when it is tried once per write
@@ -40,9 +49,10 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Re
   /** Do `step` on file `name`, using up `left`; `step` must have changed nothing when it throws. A busy file is tried again after each wait. */
   const whenFree = <T,>(name: string, left: number[], step: () => T): T => {
     for (;;) {
-      try { const r = step(); resting.delete(name); return r; }
+      try { const r = timed(`step ${name}`, step); resting.delete(name); return r; }
       catch (e) {
         if (!busy(e)) throw e;
+        process.stderr.write(`[disk-trace] busy ${(e as any).code} ${name} waits left ${left.length}\n`);
         const ms = left.shift();
         if (ms === undefined) { if (Date.now() >= (resting.get(name) ?? 0) && waits.length) resting.set(name, Date.now() + REST_MS); throw e; }   // the rest starts after a full wait, not again during it
         pause(ms);
@@ -82,7 +92,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Re
       const fd = whenFree(name, budget(name), () => fs.openSync(at(name), 'a'));
       try {
         writeAll(fd, text);
-        fs.fsyncSync(fd);
+        timed(`fsync append ${name}`, () => fs.fsyncSync(fd));
       } finally {
         fs.closeSync(fd);
       }
