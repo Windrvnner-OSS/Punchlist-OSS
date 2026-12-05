@@ -56,15 +56,15 @@ it('resumes waiting calls with a fresh cloud credential and restores its kind an
   }
 }, processTimeout);
 
-it('reads an existing pasted key even if the key begins with a brace', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-legacy-auth-'));
-  const key = '{"legacy":"key"}';
-  fs.writeFileSync(path.join(dir, 'openai-token.bin'), Buffer.from(key).reverse());
+it('ignores an unprefixed token file without counting it as completed setup', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-unprefixed-auth-'));
+  fs.writeFileSync(path.join(dir, 'openai-token.bin'), Buffer.from('unprefixed-token').reverse());
   const signIn = aiSignIn({
     provider: 'openai', address: '', ssoSite: '', sso: false, apiKey: true, dir, parent: () => null,
   });
   try {
-    await expect(signIn.holder.get(1000)).resolves.toBe(key);
+    expect(await signIn.service.status()).toMatchObject({ ok: true, value: { signedIn: false, firstSetup: true } });
+    await expect(signIn.holder.credential(0)).rejects.toMatchObject({ signedOut: true });
   } finally {
     signIn.close();
     fs.rmSync(dir, { recursive: true, force: true });

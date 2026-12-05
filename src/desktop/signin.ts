@@ -19,7 +19,7 @@
  */
 import { type BrowserWindow, safeStorage } from 'electron';
 import { ok, fail } from '../domain/result';
-import { tokenHolder, jwtExpiry, type Credential } from '../backend/signInToken';
+import { tokenHolder, jwtExpiry, type Credential, type TokenHolder } from '../backend/signInToken';
 import type { AiSignIn } from '../ports';
 import type { ModelProvider } from '../control';
 import { pastedKey, validateKey, type KeyProbe } from '../backend/keyCheck';
@@ -65,13 +65,18 @@ export function aiSignIn(o: SignInOptions) {
     use(credential);
     return true;
   }, { account: o.provider === 'chatgpt', rearm: () => holder.tryAgain() });
-  const open = () => { if (sso) (o.browserSignIn ? browser : north).open(); };
+  const open = () => {
+    if (sso) (o.browserSignIn ? browser : north).open();
+  };
   const holder = tokenHolder({ token: current?.token, details: current, needed: () => {
     current = undefined;
     if (ever) kept.clear();
     if (firstSetup() || browser.recovering()) return;
     if (tries.signedOut()) open();
-    else { north.close(); holder.giveUp(); }
+    else {
+      north.close();
+      holder.giveUp();
+    }
   } });
   const firstSetup = () => !ever && !holder.signedIn();
 
@@ -86,7 +91,40 @@ export function aiSignIn(o: SignInOptions) {
     });
   }
 
-  const service: AiSignIn = {
+  return {
+    holder, sso, service: signInService(o, { holder, firstSetup, use }, { browser, north, tries, open, sso }),
+    start() {
+      if (current && holder.signedIn()) use(current, false);
+      else if (!firstSetup()) open();
+    },
+    prompting: () => browser.active() || north.active(),
+    close() {
+      browser.close();
+      clearTimeout(expiry);
+      north.destroy();
+    },
+  };
+}
+
+interface SignInState {
+  holder: TokenHolder;
+  firstSetup: () => boolean;
+  use: (credential: Credential) => void;
+}
+
+interface SignInPrompts {
+  browser: ReturnType<typeof browserSignInPrompt>;
+  north: ReturnType<typeof northSignInPrompt>;
+  tries: ReturnType<typeof ssoTries>;
+  open: () => void;
+  sso: boolean;
+}
+
+/** The same per-instance credentials and prompts are shared by the service, startup and renewal. */
+function signInService(o: SignInOptions, state: SignInState, prompts: SignInPrompts): AiSignIn {
+  const { holder, firstSetup, use } = state;
+  const { browser, north, tries, open, sso } = prompts;
+  return {
     async status() {
       const signedIn = holder.signedIn();
       const failed = !signedIn && sso && (tries.gaveUp() || browser.failed());
@@ -112,19 +150,6 @@ export function aiSignIn(o: SignInOptions) {
       tries.reset();
       use({ token: key.value, kind: 'apiKey' });
       return ok(undefined);
-    },
-  };
-  return {
-    holder, service, sso,
-    start() {
-      if (current && holder.signedIn()) use(current, false);
-      else if (!firstSetup()) open();
-    },
-    prompting: () => browser.active() || north.active(),
-    close() {
-      browser.close();
-      clearTimeout(expiry);
-      north.destroy();
     },
   };
 }
@@ -162,13 +187,7 @@ function keptSignIn(o: SignInOptions) {
 interface SavedSignIn { completed: boolean; credential?: Credential }
 
 function readSignIn(saved: string, o: SignInOptions): SavedSignIn {
-  if (!saved) return { completed: false };
-  // Existing installs stored just the token. North used the same format for both sign-in methods.
-  if (!saved.startsWith(CREDENTIAL_FILE_PREFIX)) {
-    const enabled = !o.binding && (o.apiKey || (o.provider === 'north' && o.sso));
-    const credential = enabled ? { token: saved, kind: o.apiKey ? 'apiKey' as const : 'sso' as const } : undefined;
-    return { completed: true, credential };
-  }
+  if (!saved.startsWith(CREDENTIAL_FILE_PREFIX)) return { completed: false };
   const record = storedSignIn(saved.slice(CREDENTIAL_FILE_PREFIX.length));
   if (!record) return { completed: false };
   // A settings change can invalidate the credential while the person still needs read-only access to the records.
