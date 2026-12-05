@@ -50,7 +50,7 @@ function listedApartFromStatus(state: State, dealId: string, filter: QuestionFil
   ));
 }
 
-/** The rows the filter lists, in the Q&A list's order, and the deal's status counts (the tabs', whatever the filter). */
+/** The rows the filter lists, in the Q&A list's order, and the deal's status counts (the tabs' counts). */
 export function questionRows(state: State, dealId: string, filter: QuestionFilter) {
   const apart = listedApartFromStatus(state, dealId, filter);
   const status = filter.status ?? 'all';
