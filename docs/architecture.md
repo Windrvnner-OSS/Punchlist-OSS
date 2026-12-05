@@ -93,6 +93,7 @@ updates to the next animation frame (#359).
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
+  `ExportItems` (written path and item count, excluding the template's padding rows),
   `RetryQaLog` (retry the linked log immediately), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
@@ -685,6 +686,9 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
   (`src/app/listRead.ts`, `src/domain/listRead.ts`). A worksheet can be read with an explicit sheet, heading
   row, and column mapping. Manual mapping prepares the selected columns in code without a model read.
+  Without explicit worksheet options, `import items` recognizes the exact headings written by `export items`.
+  It reads request and group cells as written without a model, counts padding as skipped without listing it
+  as omitted, and keeps the saved earlier wording for requests that still match exactly.
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
