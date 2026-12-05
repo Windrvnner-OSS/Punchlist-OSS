@@ -59,7 +59,7 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
     }
     if (method === 'catalog.dispatch') {
       const parsed = dispatchPayload.safeParse(payload);
-      return parsed.success ? active.dispatch(parsed.data) : fail(invalid('Invalid catalog request'));
+      return parsed.success ? active.dispatch(parsed.data, peer) : fail(invalid('Invalid catalog request'));
     }
     const parsed = confirmPayload.safeParse(payload);
     return parsed.success

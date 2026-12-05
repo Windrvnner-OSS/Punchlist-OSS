@@ -244,19 +244,20 @@ export function createCatalogSession(
       return keepSuggestionProposal('window', store, request.input);
     }
   }
-  async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+  // #1739: A request may carry the signal of its own connection, for a session shared by several outside connections.
+  async function dispatch(request: CatalogRequest, connection?: AbortSignal): Promise<Result<ActionOutcome>> {
     const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
-    if (!admitted()) return staleWindow();
+    if (!admitted() || connection?.aborted) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (isWindow) {
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, confirmations, context);
+    return runHostedRequest(store, parsed.value, ownedBy(confirmations, connection), context);
   }
 
   return {
@@ -347,6 +348,12 @@ async function dispatchWindowAction(
   }
   const parsed = parseHostedRequest(store, request);
   return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
+}
+
+/** The registry as one connection sees it: shared receipts, but never live once that connection has closed. */
+function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal): ConfirmationRegistry {
+  if (!connection) return confirmations;
+  return { ...confirmations, live: () => confirmations.live() && !connection.aborted };
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
