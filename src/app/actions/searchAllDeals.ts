@@ -1,0 +1,43 @@
+/** A search of every deal the person has, a page of hits at a time, each hit naming its deal. */
+import { z } from 'zod';
+import { fail, ok } from '../../domain/result';
+import { defineAction } from '../action';
+import { myDeals } from '../dealUi';
+import { allHits, GROUP_PAGE, loadAllForSearch, type Hit, type HitKind } from '../search';
+import type { Store } from '../store';
+import { foundHit, unreadFailure } from './searchDeal';
+
+/** The window's search lists deals first, then findings, checklist items, questions and documents (`searchGroups`). */
+const KIND_ORDER: HitKind[] = ['deal', 'finding', 'item', 'question', 'document'];
+
+/** Hits grouped by kind in the window's order, each kind keeping its own best-first order; none when it has no hits. */
+const inWindowOrder = (hits: Hit[]): Hit[] => (
+  KIND_ORDER.flatMap((kind) => hits.filter((hit) => hit.kind === kind))
+);
+
+export const SearchAllDeals = defineAction({
+  name: 'SearchAllDeals',
+  description: "Search every deal's findings, checklist, Q&A and cited documents, a page of hits at a time "
+    + '(with no words, the deals)',
+  confirms: false,
+  input: z.object({
+    query: z.string().describe('The words to look for, whatever their case or accents'),
+    page: z.number().int().min(1).optional().describe('Which page of hits, counted from 1; the first when left out'),
+  }),
+  async run(store, input) {
+    await loadAllForSearch(store);
+    for (const deal of myDeals(store.get())) {
+      const unread = unreadFailure(store, deal.id);
+      if (unread) return fail(unread);
+    }
+    const page = input.page ?? 1;
+    const hits = inWindowOrder(allHits(store.get(), input.query));
+    const first = (page - 1) * GROUP_PAGE;
+    const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => ({
+      dealId: hit.dealId,
+      deal: store.get().deals[hit.dealId]?.name ?? '',
+      ...foundHit(hit),
+    }));
+    return ok({ total: hits.length, page, pageSize: GROUP_PAGE, hits: shown });
+  },
+});

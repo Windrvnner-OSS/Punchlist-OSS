@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
+import manifest from '../package.json' with { type: 'json' };
 
 /** @param {string} outDir @param {import('vite').Plugin[]} plugins */
 export async function buildHost(outDir, plugins = []) {
@@ -9,6 +10,7 @@ export async function buildHost(outDir, plugins = []) {
     envDir: false,
     logLevel: 'warn',
     publicDir: false,
+    define: { __APP_VERSION__: JSON.stringify(manifest.version) },
     plugins,
     build: {
       outDir,

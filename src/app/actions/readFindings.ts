@@ -3,19 +3,28 @@ import { z } from 'zod';
 import { fail, notFound } from '../../domain/result';
 import { defineAction } from '../action';
 import { numberedIssuesLists } from '../issuesList';
+import { findingRows } from '../findingRows';
 import { dealFindings } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
 export const ListFindings = defineAction({
   name: 'ListFindings',
-  description: "List a deal's findings, a page at a time",
+  description: "List a deal's findings in the screen's order, a page at a time, with each row's marks and the counts",
   confirms: false,
-  input: z.object({ deal: dealField, page: pageField }),
+  input: z.object({
+    deal: dealField,
+    page: pageField,
+    status: z.enum(['open', 'reassess', 'closed', 'all']).optional()
+      .describe('Which findings: open, reassess (open and out of date), closed or all'),
+    workstream: z.string().optional().describe('Only this workstream (capitals and accents ignored)'),
+    reviewed: z.enum(['yes', 'no']).optional().describe('Only findings a person has reviewed (yes) or not (no)'),
+  }),
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    const rows = dealFindings(store.get(), deal.value.id);
-    return { ok: true, value: { ...paged(rows, input.page), issuesLists: numberedIssuesLists(rows) } };
+    const { rows, counts } = findingRows(store.get(), deal.value.id, input);
+    const issuesLists = numberedIssuesLists(dealFindings(store.get(), deal.value.id));
+    return { ok: true, value: { ...paged(rows, input.page), counts, issuesLists } };
   },
 });
 

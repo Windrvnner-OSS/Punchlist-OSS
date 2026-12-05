@@ -29,6 +29,8 @@ export function isWholeSearchPlace(place: string): boolean {
 
 export interface Hit {
   key: string;
+  /** the deal the match is in (the deal itself, for a deal hit) */
+  dealId: string;
   kind: HitKind;
   title: string;
   where: string;
@@ -160,7 +162,7 @@ const dealsToWalk = (s: State, dealId?: string) => myDeals(s).filter((deal) => !
 function documentHit(
   key: string,
   src: { doc: string; docId: string; loc?: string },
-  shown: Pick<Hit, 'where' | 'place'>,
+  shown: Pick<Hit, 'dealId' | 'where' | 'place'>,
   hash: string,
   ui: Partial<UiState>,
 ): Hit {
@@ -194,7 +196,7 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
     if (!l || has(d.name, d.target, d.counterparty, d.product, d.sector, d.technology)) {
       const focus = twinOf(d, 'focus');
       out.push({
-        key: d.id, kind: 'deal', title: d.name, where: twinOf(d, true) || d.sector,
+        key: d.id, dealId: d.id, kind: 'deal', title: d.name, where: twinOf(d, true) || d.sector,
         tip: twinOf(d) || d.sector, ...(focus && { twinFocus: focus }), hash: dealHash(s.prefs, d.id),
       });
     }
@@ -203,10 +205,11 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
     // whole in `where` (the hover); the row, short of room, shows only what differs, as the sidebar does
     // Work out the labels only for deals with a match.
     let twins: [string, string, TwinFocus?] | undefined;
-    const inDeal = (place = ''): Pick<Hit, 'where' | 'place'> => {
+    const inDeal = (place = ''): Pick<Hit, 'dealId' | 'where' | 'place'> => {
       const [twin, short, focus] = twins ??= [twinOf(d), twinOf(d, true), twinOf(d, 'focus')];
       const at = place.replace(/\s+/g, ' ').trim();
       return {
+        dealId: d.id,
         where: [d.name, twin, at].filter(Boolean).join(' · '),
         place: { deal: d.name, twin: short, ...(focus && { focus }), at },
       };

@@ -3,7 +3,7 @@ import type { Deal } from '../domain/model';
 import { checkingSays } from './checking';
 import { checklistRows } from './checklistView';
 import { folderIndexCounts, liveFolders } from './indexing';
-import { offFindingCount, type State } from './state';
+import { offFindingCount, versionsWord, type State } from './state';
 
 /** Overview keeps the progress report while the Checklist's filter counts are unavailable. */
 export function checklistStandingCounts(state: State, dealId: string) {
@@ -49,6 +49,15 @@ export function questionCounts(state: Pick<State, 'questions'>, dealId: string) 
     counts[question.status]++;
   }
   return counts;
+}
+
+/** Why a deal cannot be changed: two versions, else the reason that holds for every deal (`inherited`), or null. */
+export function dealLockReason(
+  state: Pick<State, 'conflicts'>, deal: Pick<Deal, 'id' | 'name'>, inherited: string | null,
+): string | null {
+  const versions = conflictVersionCount(state, deal.id);
+  if (versions === undefined) return inherited;
+  return `${deal.name} has ${versionsWord(versions).toLowerCase()}. Choose one first`;
 }
 
 export function conflictVersionCount(state: Pick<State, 'conflicts'>, recordId: string) {

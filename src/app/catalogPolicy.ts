@@ -58,7 +58,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'KeepQaLog', 'ReadCitedPage',
+    'KeepQaLog',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
@@ -89,21 +89,25 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
     'MissingFolders', 'LocateDealFolder',
-    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
+    'ReadDocumentFile', 'ReadSheet', 'ReadCitedPage', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
+    'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
     'QaLogStatus', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',
-    'ListChecklistItems', 'GetChecklistItem',
-    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
+    'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
+    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
+    'Conflicts', 'Deleted', 'DealStatus',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
   ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion', 'DismissSuggestion']),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions']),
+  ...policyEntries({ disposition: 'both' }, [
+    'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
+  ]),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');

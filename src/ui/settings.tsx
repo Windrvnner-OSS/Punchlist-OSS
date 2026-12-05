@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../app/appVersion';
 import { windowCatalog, windowSetupForms } from '../app/windowCatalog';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
@@ -12,7 +13,6 @@ import { checklistTotals } from '../app/checklistImport';
 import { SignInRow } from './signin';
 import { plural } from './counts';
 
-declare const __APP_VERSION__: string | undefined;
 /** the app's keys: the key, its short name shown beside it in Settings, and what it does (the tooltip) */
 const KEYS: [string, string, string][] = [
   ['Ctrl K', 'Search All Deals', 'Search deals, findings, checklist items, questions and documents'],
@@ -27,7 +27,7 @@ const KEYS: [string, string, string][] = [
   ['Esc', 'Close a Dialog or Panel', 'Close a dialog, menu or the document'],
 ];
 /** The build's version, from package.json; empty where the bundler has not set it (unit tests). */
-const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
+const VERSION = APP_VERSION;
 
 /** The firm's checklist in a line: "General and 5 lists · 237 items" */
 function checklistLine({ lists, general, others, items }: ReturnType<typeof checklistTotals>): string {

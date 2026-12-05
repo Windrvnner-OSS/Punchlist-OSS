@@ -608,11 +608,8 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 .fnotice{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:10px 0 12px;font-size:13.5px;color:var(--ink)}
 .fnotice .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--high);margin-right:8px;vertical-align:1px}
 .fnotice .btn.sm{height:26px;font-size:12px;padding:0 10px;flex:none}
-/* the heading stays on one line; a long check line wraps under itself instead */
+/* the heading stays on one line */
 .brieflet .lbl.flagsl>[role="heading"]{white-space:nowrap;flex:none}.brieflet .lbl.flagsl{gap:16px}
-/* Check again on Overview, only when due: under the three blocks, after a rule */
-.ovcheck{display:flex;align-items:center;gap:10px;margin:14px 0 4px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--ink-2)}
-.ovcheck .when{min-width:0}.ovcheck .when .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--high);margin-right:8px;vertical-align:1px}
 /* Q&A: the tools start as close under the ask box as the Findings heading does, with no rule and no empty band between; the list and the open question use the height that frees */
 .home.top .tracker{margin-top:0}.home.top .trk-head{border-top:0;padding-top:8px}
 .md .list,.md .det{max-height:calc(100vh - 296px)}

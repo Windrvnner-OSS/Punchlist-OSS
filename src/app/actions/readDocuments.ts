@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { docKey } from '../../domain/model';
 import { byName } from '../../domain/order';
 import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
-import type { DocListing } from '../../ports';
+import type { DocListing, DocPlaceRef, DraftRef } from '../../ports';
 import { defineAction } from '../action';
 import { settled } from '../settled';
 import { dealFindings } from '../state';
@@ -52,6 +52,24 @@ async function dealDocuments(store: Store, dealId: string): Promise<Result<Docum
   return listed.ok ? ok(mergeDocuments(store, dealId, listed.value)) : listed;
 }
 
+/** a document row with every place it sits in and whether this PC's store holds its file */
+export type PlacedDocument = DocumentRow & { places: DocPlaceRef[]; cached: boolean };
+
+/** The rows with their places and cached state; a read that fails is a failed read, not a document with no places. */
+async function placed(store: Store, dealId: string, rows: DocumentRow[]): Promise<Result<PlacedDocument[]>> {
+  const docs = store.services.docs;
+  const cached = await settled(() => docs.cached());
+  if (!cached.ok) return cached;
+  const inStore = new Set(cached.value);
+  const out: PlacedDocument[] = [];
+  for (const row of rows) {
+    const places = await settled(() => docs.places(dealId, row.docId));
+    if (!places.ok) return places;
+    out.push({ ...row, places: places.value, cached: inStore.has(row.docId) });
+  }
+  return ok(out);
+}
+
 export const ListDocuments = defineAction({
   name: 'ListDocuments',
   description: "List every document in a deal's data room, a page at a time, with the findings that cite each",
@@ -61,7 +79,10 @@ export const ListDocuments = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const documents = await dealDocuments(store, deal.value.id);
-    return documents.ok ? ok(paged(documents.value, input.page)) : documents;
+    if (!documents.ok) return documents;
+    const page = paged(documents.value, input.page);
+    const items = await placed(store, deal.value.id, page.items);
+    return items.ok ? ok({ ...page, items: items.value }) : items;
   },
 });
 
@@ -76,6 +97,10 @@ export const GetDocument = defineAction({
     const documents = await dealDocuments(store, deal.value.id);
     if (!documents.ok) return documents;
     const found = documents.value.find((row) => row.docId === input.document);
-    return found ? { ok: true, value: found } : fail(notFound('Document not found', input.document));
+    if (!found) return fail(notFound('Document not found', input.document));
+    const row = await placed(store, deal.value.id, [found]);
+    if (!row.ok) return row;
+    const drafts = await settled(() => store.services.docs.drafts(deal.value.id, found.docId));
+    return drafts.ok ? ok<PlacedDocument & { drafts: DraftRef[] }>({ ...row.value[0], drafts: drafts.value }) : drafts;
   },
 });

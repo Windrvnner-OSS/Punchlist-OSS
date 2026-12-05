@@ -347,10 +347,21 @@ export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
   groupedWorkstreams([...WORKSTREAMS, ...rows.map(qaWorkstream), NO_WORKSTREAM]);
 /** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
+/** The words for a question that two PCs each changed, or '' when it has one version. */
+export function qaVersions(s: Pick<State, 'conflicts'>, q: Question): string {
+  const conflict = s.conflicts[q.id];
+  return conflict ? versionsWord(conflict.versions.length) : '';
+}
+/** The Q&A statuses a list can be asked for: the screen's tabs, and the questions in two versions. */
+export type QaListStatus = State['ui']['qaFilter']['status'] | 'versions';
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
-export function qaListed(s: Pick<State, 'conflicts' | 'deals' | 'prefs'>, r: Question, F: State['ui']['qaFilter']): boolean {
-  const st = F.status === 'all' || (F.status === 'changed'
-    ? qaChanged(s, r).length > 0 : statusesOf(s, r).includes(F.status));
+export function qaListed(
+  s: Pick<State, 'conflicts' | 'deals' | 'prefs'>,
+  r: Question,
+  F: Omit<State['ui']['qaFilter'], 'status'> & { status: QaListStatus },
+): boolean {
+  const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0
+    : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
   const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
   return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
