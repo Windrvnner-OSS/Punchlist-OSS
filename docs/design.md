@@ -254,13 +254,23 @@ See reference screenshots 02, 11, and 12.
 See reference screenshot 13.
 
 - **Placement:** The notices sit at the top center of the page column. Up to three toasts form one deck, up to 400px wide: the newest is in front, with the older notices peeking behind it. Pointing at or tabbing into the deck spreads the notices out. Standing notices can wrap onto separate lines around the deck as needed.
-- **Layout:** Every notice is one base, `Notice` in `src/ui/notice.tsx`: the toasts, the offline notice, Read-only, and an interrupted action alike, differing only in words and glyph. Inside the capsule, 6px from every side, on one 24px line: a 16px glyph in `--ink-2` in a 24px slot (`check` for something done, `warn`, a triangle, for something that did not happen), the title 13px/600 `--ink`, then the detail 13px `--ink-2` (the words after " · ", which stays in the text for screen readers but is not shown), its first letter capitalized; then optional actions such as Undo, Open, Retry, Retry Now, or Sign In, as 24px capsules at least 60px wide (`--card` fill, 1px `--line` edge, 12px/500 `--ink`); then the ✕, 24px, `--ink-3`, when the notice can be dismissed. No color marks a notice. The detail gives way to an ellipsis before the title does; the whole text shows on hover. A deal named with its twin line, as "Project Kestrel (Wingtip)", gives way before the verb, after its notice's detail, which is drawn not at all rather than as a stub (it is still read aloud); the label gives way at whole words: its name first, down to "Project" and one more word, then its twin line; where no whole word fits, the name is cut at a letter and the twin line's first word stays.
+- **Layout:** Every notice is one base, `Notice` in `src/ui/notice.tsx`: the toasts, the offline notice, Read-only, and
+  an interrupted action alike, differing only in words and glyph. Inside the capsule, 6px from every side, on one 24px
+  line: a 16px glyph in `--ink-2` in a 24px slot (`check` for something done, `warn`, a triangle, for something that did
+  not happen), the title 13px/600 `--ink`, then the detail 13px `--ink-2` (the words after " · ", which stays in the
+  text for screen readers but is not shown), its first letter capitalized; then optional actions such as Undo, Open,
+  Retry, Retry Now, as 24px capsules at least 60px wide (`--card` fill, 1px `--line` edge, 12px/500 `--ink`); then the
+  ✕, 24px, `--ink-3`, when the notice can be dismissed. No color marks a notice. The detail gives way to an ellipsis
+  before the title does; the whole text shows on hover. A deal named with its twin line, as "Project Kestrel (Wingtip)",
+  gives way before the verb, after its notice's detail, which is drawn not at all rather than as a stub (it is still
+  read aloud); the label gives way at whole words: its name first, down to "Project" and one more word, then its twin
+  line; where no whole word fits, the name is cut at a letter and the twin line's first word stays.
 - **Glyph:** The code that raises a notice picks its glyph, never its wording, and a kept notice stores
   the glyph with its text (#1114).
 - **Material:** The capsule is popup glass, the same material as every menu (see Glass, radii, and shadows: new elements are Liquid Glass).
 - **Timing and closing:** Toasts stay 8 seconds, paused while the pointer or focus is on them. Ctrl Z does what the showing Undo does. ✕ closes a toast; on the offline, Read-only, and interrupted notices it only hides that notice until it shows again (the account row still says Read-only, and an interrupted action keeps its Retry and Discard).
 - **Standing notices:** Offline reads "**Not connected** Retrying" with Retry Now; while nobody is signed in to
-  Intelligence, "**Read-only** Not signed in to Intelligence" with Sign In; an interrupted action, "**<action>
+  Intelligence, "**Read-only** Not signed in to Intelligence"; an interrupted action, "**<action>
   interrupted** <where>" with Retry and Discard, which asks first in the confirm dialog (#1055).
 - **Interrupted actions out of view:** Up to three interrupted actions show. The summary counts dismissed and
   overflowed actions. **Show** brings another group into view and focuses its first Retry. The summary stays while any

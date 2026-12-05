@@ -414,17 +414,8 @@ await checkStaleReviewKeyboard(start, say);
     // measured with no notice showing: while one shows, a dialog sits below it and may scroll (polish.spec checks that case)
     await page.waitForFunction(() => !document.querySelector('.toasts .toast'), null, { timeout: 15000 });
     await page.click('#u-menu'); await page.waitForSelector('#s-checklist');
-    // the desktop app adds a Punchlist folder row (connect.tsx) and a sign-in row (signin.tsx); they are put in as rendered there, so Settings is checked with them too
-    const settings = await page.evaluate(() => { const fits = () => { const d = document.querySelector('.setdlg'); return d.scrollHeight <= d.clientHeight + 1; }; const browser = fits();
-      document.querySelector('#s-theme').closest('.srow').insertAdjacentHTML('beforebegin',
-        '<div class="srow top" id="s-shared"><div class="k">Punchlist Folder</div>'
-        + '<div class="cf-set"><div class="cf-line"><span class="cf-now">C:\\Deals\\Shared</span>'
-        + '<button type="button" class="btn sm">Change…</button></div></div></div>');
-      document.querySelector('.setdlg .srow').insertAdjacentHTML('afterend',
-        '<div class="srow top" id="s-signin"><div class="k">Intelligence Sign-In</div>'
-        + '<div class="cf-set"><div class="cf-line"><span class="cf-now">Signed in</span>'
-        + '<button type="button" class="btn sm">Sign Out</button></div></div></div>');
-      const desktop = fits(); document.querySelector('#s-shared').remove(); document.querySelector('#s-signin').remove(); return browser && desktop; });
+    const settings = await page.locator('.setdlg').evaluate((dialog) =>
+      dialog.scrollHeight <= dialog.clientHeight + 1);
     await page.click('#s-checklist-open');
     await page.click('#fl-import');
     await page.setInputFiles('#cl-file', solar);

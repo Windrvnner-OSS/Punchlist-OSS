@@ -1106,27 +1106,6 @@ body{--sidew:clamp(360px,34vw,460px)}
 .qcheck .qused:focus{outline:none}.qcheck .qused:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .qcheck .card.confirm p{margin:0 0 10px}
 
-/* The shared folder (desktop): the connect page and its row in Settings (connect.tsx). The page stands alone: no sidebar before there is a folder to read deals from */
-#app.connect{grid-template-columns:minmax(0,1fr)}
-.cf-path{display:flex;align-items:center;gap:9px;margin:0 0 18px;padding:10px 16px;border-radius:var(--r-ctl);background:var(--glass);border:1px solid var(--glass-edge);color:var(--ink);font-size:13.5px;max-width:min(520px,100%)}
-.cf-path svg{flex:none;color:var(--ink-3)}.cf-path span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.cf-row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
-.cf-opts{display:flex;flex-direction:column;align-items:center;gap:8px;margin:0 0 18px;width:min(520px,100%)}.cf-opts .cf-path{margin:0;width:100%;font:inherit;font-size:13.5px;text-align:left;cursor:pointer}
-.cf-opt[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}.home.firstrun h1+.cf-opts{margin-top:10px}
-.home.firstrun h1+.cf-path,.home.firstrun h1+.cf-row{margin-top:10px}   /* no line under the heading: the same space it used to leave */
-.cf-warn{margin:-6px 0 18px;max-width:46ch;font-size:13px;line-height:1.5;color:var(--high)}
-.cf-set{min-width:0}.cf-line{display:flex;align-items:center;gap:8px}
-.cf-now{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--ink-2)}
-.cf-note{margin:8px 0 0;font-size:12.5px;line-height:1.5;color:var(--ink-3)}.cf-note.warn{color:var(--high)}
-/* the sign-in page (first setup): the key field sits in the row with its buttons, as tall as them, in the folder page's glass box; the line under the row keeps its room when empty, so nothing moves when it shows */
-.si-key{flex-wrap:nowrap;align-items:center}.home.firstrun h1+.si-key,.home.firstrun h1+.si-ways{margin-top:10px}
-/* first setup's sign-in: the app's mark over the heading, single sign-on over the key's link */
-.si-mark{width:56px;height:56px;border-radius:14px;margin-bottom:22px}
-.si-ways{display:flex;flex-direction:column;align-items:center;gap:14px}
-.si-ways .fr-new{min-width:240px;justify-content:center}
-.si-field{height:40px;width:340px;max-width:100%;padding:0 14px;border-radius:var(--r-ctl);background:var(--glass);border:1px solid var(--glass-edge);font-size:14px}
-.cf-warn.si-line{margin:14px 0 0;min-height:20px}.cf-warn.si-line.hold{visibility:hidden}
-.field.sm{height:28px;font-size:12.5px}
 .ronm{display:flex;flex-direction:column;line-height:1.2;min-width:0}.ronm small{font-size:12px;color:var(--high);font-weight:500}
 .netdot.out{background:var(--high)}
 /* the ask box while read-only: flat and off, its "Read-only" legible; the send arrow a faint ring, as turned-off icon buttons are; the send keeps its place beside a wrapper that carries the reason on hover */
@@ -1219,7 +1198,6 @@ div.rv-row{cursor:default}
 .ndpicks button.field{text-align:left;cursor:pointer;font:inherit;font-size:14px;color:var(--ink);padding-right:28px;background-image:var(--select-arrow);background-repeat:no-repeat;background-position:right 9px center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ndpicks button.field.none{color:var(--ink-3)}
 .pk-menu .mnone{padding:7px 10px;font-size:13px;color:var(--ink-3)}
-.cf-now.warn{color:var(--high)}
 /* the Q&A workstream button with a name stays its usual size whatever workstreams were imported; in a narrow
    window it is about as wide as "All workstreams", so the filter keeps the rest of the row (#430) */
 @container (max-width: 940px){.trk-tools #qa-ws.named{max-width:150px}}

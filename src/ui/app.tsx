@@ -202,15 +202,12 @@ function windowTitleDetail(state: State) {
   return '';
 }
 
-function SignInBar() {
-  const store = useStore();
-  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
+function ReadOnlyBar() {
   const [hidden, setHidden] = useState(false);   // until it shows again: the account row still says Read-only
   if (hidden) return null;
-  const signIn = async () => { await catalog.dispatch({ name: 'SignInFromNotice', input: {} }); };
   return (
-    <Notice class="robar" id="signin-bar" role="alert" glyph="warn" onClose={() => setHidden(true)}
-      actions={[{ label: 'Sign In', run: signIn, id: 'signin-bar-go' }]}>
+    <Notice class="robar" id="signin-bar" role="alert" glyph="warn"
+      onClose={() => setHidden(true)}>
       <NoticeWords text={`Read-only · Not signed in to ${SERVICE}`} />
     </Notice>
   );
@@ -376,7 +373,7 @@ export function Notices({ catalog: supplied, reload }: { catalog?: WindowCatalog
   return (
     <div class="notices" ref={root}>
       {s.net.down && <NetBar catalog={catalog} />}
-      {s.signin?.out && <SignInBar />}
+      {s.signin?.out && <ReadOnlyBar />}
       <InterruptedBar catalog={catalog} />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
         {shown.map((t) => {

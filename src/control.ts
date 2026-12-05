@@ -686,7 +686,6 @@ page pages www http https com`.split(/\s+/),
   desktop: {
     outsideAccess,
     sharedFolder: text('Punchlist', "The folder inside the person's OneDrive that holds the team's shared records; every PC must use the same name.", 1, 64, folderName),
-    teamFolderLink: link('', "The share link of the team's Punchlist folder (Share > Copy link in OneDrive). When set, a PC with no Punchlist folder offers to open it, so the person can choose Add shortcut to My files. Empty until set."),
     trimEvery: time(
       10 * MINUTE,
       "How often each PC checks the model service's file store and removes the least recently used " +

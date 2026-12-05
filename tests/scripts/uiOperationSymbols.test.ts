@@ -138,31 +138,19 @@ const fixture = {
       (window as any).__peer = { arbitrary: () => peer.edit(store), remove() { peer.edit(store); } };
       (window as any).store = store;
       window.addEventListener('click', () => (window as any).store);`,
-    'src/app/installCatalog.ts': `import type { Store } from './store';
-      export function startInstall(store: Store, _repo: boolean, _ready: () => void) { store.retryOp('install'); }`,
     'src/shell/desktop.tsx': `import { Store } from '../app/store';
-      import { startInstall } from '../app/installCatalog';
       import { run } from './common.tsx';
-      declare const stage: string, services: Store, available: { repo: boolean };
       declare const imports: object, api: { active?(): boolean };
-      declare function resultValue(value: unknown): unknown;
       async function startApp() {
         const store = new Store();
         (window as unknown as { store: Store }).store = store;
         await run(store, imports, () => api.active?.() === true, { localError: undefined, warnings() {} });
       }
-      function showStartup() {
-        if (stage === 'signin') return;
-        else void startApp();
-      }
-      showStartup(resultValue(await startInstall(services, !!available.repo, showStartup)));
-      window.addEventListener('focus', showStartup);`,
+      await startApp();
+      window.addEventListener('focus', startApp);`,
     'src/app/fixtures.ts': `import type { Store } from './store';
       import { prepareWindowRuntime } from './windowRuntime';
       export function wrapRuntime(store: Store) { prepareWindowRuntime(store, {}); }`,
-    'src/ui/install.ts': `import type { Store } from '../app/store';
-      import { startInstall } from '../app/installCatalog';
-      export function mount(store: Store) { return { onSubmit: () => startInstall(store, false, () => {}) }; }`,
     'src/ui/lifecycle.ts': `import type { Store } from '../app/store';
       import { dispatch } from '../app/dispatchCatalog';
       import { dispatchWindowClose, flushWindowClose } from '../app/windowLifecycle';
@@ -284,15 +272,7 @@ it('accepts initial browser mount but follows a mount wrapper used as an event c
 it('accepts desktop Store composition and startup handoff at their installation sites', () => {
   withFixture((hits) => {
     const shell = hits.filter(({ file }) => file === 'src/shell/desktop.tsx');
-    expect([...new Set(shell.map(({ line }) => line))]).toEqual([17]);
-  });
-});
-
-it('keeps pre-Store install composition out of screen callbacks', () => {
-  withFixture((hits) => {
-    expect(hits).toContainEqual(expect.objectContaining({
-      file: 'src/ui/install.ts', line: 3, chain: expect.stringContaining('startInstall'),
-    }));
+    expect([...new Set(shell.map(({ line }) => line))]).toEqual([10]);
   });
 });
 
@@ -314,11 +294,6 @@ it('blocks extra fixture callbacks, mismatched peer methods and reads of the pub
     const browser = hits.filter(({ file, line }) => file === 'src/shell/main.tsx' && line >= 17);
     expect(browser.map(({ line }) => line)).toEqual([17, 18, 18, 20, 20]);
   });
-});
-
-it('keeps the mounted SSO form behind the validated setup entry', () => {
-  const hits = scanOperationSymbols(process.cwd(), ['src/ui/signin.tsx']);
-  expect(hits.filter(({ chain }) => chain.includes('AiSignIn.signIn'))).toEqual([]);
 });
 
 it('rejects raw SSO through form props, aliases and wrappers', () => {
@@ -383,14 +358,14 @@ it('rejects a duplicate cleanup registration even when it copies the exact shell
 it('rejects other calls to the desktop startup workers', () => {
   const desktop = fixture['src/shell/desktop.tsx']
     .replace('warnings() {} });', 'warnings() {} });\n        await run(store, { extra: true });')
-    .replace('window.addEventListener', "startInstall(services, false, () => {});\n      window.addEventListener");
+    .replace('await startApp();', 'void Promise.resolve().then(() => startApp());');
   withFixture((hits) => {
     const rejected = hits.filter(({ file }) => file === 'src/shell/desktop.tsx');
     expect(rejected).toEqual(expect.arrayContaining([
       expect.objectContaining({ source: 'await run(store, { extra: true });',
         chain: expect.stringContaining('src/shell/common.tsx#run') }),
-      expect.objectContaining({ source: 'startInstall(services, false, () => {});',
-        chain: expect.stringContaining('startInstall') }),
+      expect.objectContaining({ source: 'void Promise.resolve().then(() => startApp());',
+        chain: expect.stringContaining('startApp') }),
     ]));
   }, { ...fixture, 'src/shell/desktop.tsx': desktop });
 });

@@ -28,9 +28,6 @@ export function hostPlace(
       const found = await install.findTeamFolders();
       return ok({ ...status(), found, suggested: install.places().suggested });
     },
-    async pick() {
-      return ok(null);
-    },
     async use(folder) {
       if (!path.isAbsolute(folder)) return fail(invalid('Choose a folder on this PC.'));
       const current = status().path;

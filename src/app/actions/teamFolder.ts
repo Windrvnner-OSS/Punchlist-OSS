@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fail, notFound } from '../../domain/result';
+import { fail, notFound, ok } from '../../domain/result';
 import { defineAction } from '../action';
 import { replaceWindowFolder } from '../folderReplacement';
 
@@ -19,6 +19,7 @@ export const TeamFolder = defineAction({
         if (result.error.kind !== 'invalid') return result;
         return fail({ ...result.error, message: `${result.error.message} Pass the path of a Punchlist folder.` });
       }
+      if (result.value) return ok(result.value);
     }
     return place.get();
   },

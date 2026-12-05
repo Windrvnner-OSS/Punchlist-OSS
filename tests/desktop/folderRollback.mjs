@@ -16,10 +16,10 @@ export async function checkDelayedFolderRollback(page, { root, shared }, say) {
     const result = await page.evaluate((target) => window.punchlist.call('place', 'use', [target]), candidate);
     if (result.ok) throw new Error('Expected the broken replacement to be refused');
     await page.reload();
-    await page.waitForSelector('#connect');
+    await page.waitForSelector('#boot-error');
   } finally {
     fs.unlinkSync(originalPoison);
   }
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 45000 });
-  say('delayed-rollback-restarts-a-document-that-opened-on-connect', true);
+  say('delayed-rollback-restarts-a-window-without-a-backend', true);
 }

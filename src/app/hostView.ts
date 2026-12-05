@@ -65,7 +65,7 @@ export function sourceStatus(state: State): ViewStatus {
   return {
     ...pickFields(state, stateStatus),
     ...pickFields(state.activity, activityStatus),
-    signin: state.signin ?? null,
+    signin: state.signin ? { out: state.signin.out } : null,
   };
 }
 

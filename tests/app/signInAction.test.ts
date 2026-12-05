@@ -121,6 +121,23 @@ test('an API key cannot be used when the control file turns it off', async () =>
   }
 });
 
+test('the window uses public settings entries and refuses retired setup requests', async () => {
+  await withSignIn(headlessSignIn(), async (_session, { store }) => {
+    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    try {
+      expect(await window.dispatch({ name: 'SignIn', input: { status: true } })).toEqual(action(signedOut));
+      expect(await window.dispatch({ name: 'TeamFolder', input: {} })).toMatchObject({ ok: true });
+      expect(await window.dispatch({ name: 'Model', input: {} })).toMatchObject({ ok: true });
+      for (const name of ['StartInstall', 'SignInStatus', 'StartSso', 'UseApiKey', 'SharedFolderStatus',
+        'PickSharedFolder', 'UseSharedFolder', 'SignInFromNotice']) {
+        expect(await window.dispatch({ name, input: {} })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+      }
+    } finally {
+      window.dispose();
+    }
+  });
+});
+
 test('a malformed status field never exposes the key in public or window status', async () => {
   const signin: AiSignIn = {
     ...headlessSignIn(),
@@ -130,7 +147,7 @@ test('a malformed status field never exposes the key in public or window status'
     const window = createCatalogSession(store, { kind: 'desktop', window: true });
     try {
       const publicStatus = await session.dispatch(request({ status: true }));
-      const windowStatus = await window.dispatch({ name: 'SignInStatus', input: {} });
+      const windowStatus = await window.dispatch({ name: 'SignIn', input: { status: true } });
       expect(JSON.stringify([publicStatus, windowStatus])).not.toContain(key);
       for (const result of [publicStatus, windowStatus]) {
         expect(result).toEqual(refusal('failed', 'Sign-in status could not be read.'));
@@ -145,7 +162,7 @@ async function signInView(runtime: FolderRuntime) {
   const stop = runtime.store.watchSignIn();
   try {
     await vi.waitFor(() => expect(runtime.snapshot().view.status.signin).toEqual({
-      out: false, sso: true, apiKey: true,
+      out: false,
     }));
     return runtime.snapshot().view;
   } finally {

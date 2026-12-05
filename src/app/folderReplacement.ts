@@ -70,7 +70,7 @@ async function checkpointBeforeReplacement(runtime: Runtime) {
   if (!runtime.checkpoint()) return refusedCheckpoint();
 }
 
-export async function replaceWindowFolder(store: Store | undefined, use: () => Promise<Result<void>>) {
+export async function replaceWindowFolder<T>(store: Store | undefined, use: () => Promise<Result<T>>) {
   const runtime = store && runtimes.get(store);
   if (!runtime) return settled(use);
   let release!: () => void;

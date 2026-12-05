@@ -107,11 +107,6 @@ export function placesFor(base: string, env: NodeJS.ProcessEnv = process.env, ex
 
 /** the person's OneDrive folders as Windows names them, the work account's first */
 const oneDrives = (env: NodeJS.ProcessEnv) => [env.OneDriveCommercial, env.OneDrive, env.OneDriveConsumer].filter((d): d is string => !!d);
-/** whether a folder is inside one of the person's OneDrive folders, which is what keeps it in sync with the other PCs */
-export function inOneDrive(folder: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const norm = (p: string) => path.resolve(p).toLowerCase() + path.sep;
-  return oneDrives(env).some((d) => norm(folder).startsWith(norm(d)));
-}
 /**
  * The folders OneDrive syncs on this PC besides the person's own OneDrive: each team site library or folder they chose
  * to sync, as Windows keeps them under HKCU\Software\SyncEngines\Providers\OneDrive (a MountPoint for each). Empty
@@ -154,7 +149,7 @@ export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = pro
   return out;
 }
 
-/** as `quiet`, without holding up the main process (and so the window) while it runs: for what the connect page asks every few seconds */
+/** Run a command quietly without holding up the main process. */
 const quietly = (file: string, args: string[]) => new Promise<string>((done, failed) => { execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (e, out) => e ? failed(e) : done(out)); });
 const quiet = (file: string, args: string[]) => execFileSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
 

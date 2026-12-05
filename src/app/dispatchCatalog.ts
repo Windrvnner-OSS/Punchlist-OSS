@@ -18,7 +18,6 @@ import { prepareHostedQaImport } from './actions/qaImport';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
-import { dispatchSetup } from './installCatalog';
 import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
@@ -326,8 +325,6 @@ async function dispatchWindowAction(
   if (!envelope.success) return actionParseFailure(envelope.error);
   const lifecycle = dispatchLifecycle('window', store, request);
   if (lifecycle) return lifecycle;
-  const setup = dispatchSetup('window', { services: store.services, store, dispatch }, request);
-  if (setup) return setup;
   const preferences = dispatchPreferences(store, request);
   if (preferences) return preferences;
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
@@ -339,7 +336,10 @@ async function dispatchWindowAction(
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
     ?? dispatchWindowConversation(store, request, live);
   if (windowOutcome) return windowOutcome;
-  if (!['Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion'].includes(request.name)) {
+  const windowEntries = [
+    'Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion', 'SignIn', 'TeamFolder', 'Model',
+  ];
+  if (!windowEntries.includes(request.name)) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);

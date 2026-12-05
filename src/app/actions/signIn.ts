@@ -47,7 +47,7 @@ function keyFailure(kind: Failure['kind']) {
   return `${SERVICE} couldn’t check that key.`;
 }
 
-export async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promise<Result<void>> {
+async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promise<Result<void>> {
   if (!signin) return missingSignIn();
   if (!control.signIn.apiKey) return fail({ kind: 'failed', message: 'Signing in with an API key is turned off.' });
   const result = await safeSignIn(() => signin.paste(key), ({ kind }) => fail({ kind, message: keyFailure(kind) }));
@@ -61,7 +61,7 @@ function ssoFailure(error: Failure) {
   return fail({ kind: error.kind, message: 'Single sign-on did not work.' });
 }
 
-export async function startSignInSso(signin: AiSignIn | undefined): Promise<Result<void>> {
+async function startSignInSso(signin: AiSignIn | undefined): Promise<Result<void>> {
   if (!signin) return missingSignIn();
   const result = await safeSignIn(() => signin.signIn(), ssoFailure);
   return result.ok ? ok(undefined) : result;

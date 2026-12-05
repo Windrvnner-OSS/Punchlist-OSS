@@ -27,7 +27,7 @@ import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
-import { windowSetupServices } from './windowCatalog';
+import { readSignIn } from './actions/signIn';
 import { listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -2152,16 +2152,16 @@ export class Store {
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
   watchSignIn(every = 2000) {
-    const { signin } = windowSetupServices(this);
+    const { signin } = this.services;
     if (!signin) return () => undefined;
     let busy = false, reloading = false;
     const look = async () => {
       if (busy) return; busy = true;
       try {
-        const r = await settleResult(() => signin.status());
+        const r = await readSignIn(signin);
         if (!r.ok) return;
-        const next = { out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey }; const was = this.state.signin;
-        if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) this.set({ ...this.state, signin: next });
+        const next = { out: !r.value.signedIn };
+        if (this.state.signin?.out !== next.out) this.set({ ...this.state, signin: next });
         // the reload can wait a long time on the service: it runs beside the look, so a sign-out meanwhile still makes the app read-only
         if (!next.out && this.state.user && !this.state.models.length && !reloading) { reloading = true; void this.reloadSession().catch(() => undefined).finally(() => { reloading = false; }); }
       } catch { /* looked at again on the next round */ } finally { busy = false; }

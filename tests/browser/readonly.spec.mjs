@@ -25,7 +25,8 @@ await page.evaluate(() => { window.__signin.signedIn = false; }); await page.wai
 await page.evaluate((opId) => store.toast('Question added', 'done', { label: 'Undo', opId }), undoOp);   // its notice, as the app posts it, still showing
 await page.click('.toast:has-text("Question added") .tundo'); await page.mouse.move(5, 700); await page.waitForTimeout(9000);   // past the 8 seconds a notice stays
 say('undo-pressed-signed-out-stays-on-offer', !!(await page.$('.toast:has-text("Question added") .tundo')) && await page.evaluate(() => Object.values(store.get().questions).some((q) => q.text === 'Undo me later')));
-say('the-bar-says-read-only-with-sign-in', await page.evaluate(() => { const b = document.querySelector('#signin-bar'); return /Read-only/.test(b.textContent) && /Not signed in to Intelligence/.test(b.textContent) && !!b.querySelector('#signin-bar-go'); }));
+say('the-bar-says-read-only', await page.locator('#signin-bar').evaluate((bar) =>
+  bar.textContent.includes('Read-only · Not signed in to Intelligence') && !bar.querySelector('#signin-bar-go')));
 say('the-account-row-says-read-only', (await page.textContent('#u-ro')) === 'Read-only' && !!(await page.$('#u-dot.out')));
 await page.click('#u-menu');
 const landing = page.locator('[data-landing="qa"]');
@@ -69,17 +70,9 @@ await page.keyboard.press('Enter'); await page.waitForTimeout(300);
 say('enter-sends-nothing-and-keeps-the-text', (await page.inputValue('#hask')) === 'Which consents are outstanding?' && (await page.evaluate(() => location.hash)).startsWith('#qa-'));
 const refused = await page.evaluate((d) => store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'Blocked?' }, { quiet: true }), id);
 say('the-store-refuses-a-change', !refused.ok && refused.error.message === 'Sign in to Intelligence to make changes');
-// Sign in on the bar opens Settings at its sign-in row; a refused key stays; a good one signs in and everything comes back
-await page.click('#signin-bar-go'); await page.waitForSelector('.setdlg #s-signin');
-await page.click('#s-key-open'); await page.fill('#s-key', 'not-it'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-error');
-say('a-refused-key-stays-in-the-field', (await page.inputValue('#s-key')) === 'not-it' && /didn’t accept that key/.test(await page.textContent('#s-signin-error')));
-say('settings-key-stays-out-of-notices-and-journal', await page.evaluate(async () => {
-  const journal = await store.services.repo.list('op');
-  return !JSON.stringify([store.get().ui.toasts, journal]).includes(document.querySelector('#s-key').value);
-}));
-await page.fill('#s-key', 'good-key'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-change');
+// The host's sign-in status changes without a renderer form.
+await page.evaluate(() => { window.__signin.signedIn = true; });
 await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
-await page.keyboard.press('Escape');
 const undoId = await page.evaluate(() => Object.values(store.get().questions)
   .find((question) => question.text === 'Undo me later').id);
 await page.click('.toast:has-text("Question added") .tundo');

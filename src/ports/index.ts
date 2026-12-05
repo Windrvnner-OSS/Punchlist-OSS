@@ -536,12 +536,7 @@ export interface SharedFolderStatus {
   missing?: string;
 }
 
-export interface SharedFolderChoice { path: string; inOneDrive: boolean }
-
-/**
- * The team's shared folder on this PC. The desktop app also offers a folder picker and uses this port in Connect
- * and in Settings.
- */
+/** The team's shared folder on this PC. */
 export interface SharedPlace {
   /**
    * The folder in use (null until one is connected), the Punchlist folders on this PC that already hold the team's
@@ -549,10 +544,11 @@ export interface SharedPlace {
    * without OneDrive), and why the folder in use cannot be opened, if it cannot.
    */
   get(): Promise<Result<SharedFolderStatus>>;
-  /** the folder picker; null when the person cancels. `inOneDrive` is false for a folder OneDrive does not sync. */
-  pick(): Promise<Result<SharedFolderChoice | null>>;
-  /** Use this folder on this PC. Within a host catalog request, success reserves the switch until after the reply. */
-  use(path: string): Promise<Result<void>>;
+  /**
+   * Use this folder on this PC. The desktop returns its status before reload.
+   * Within a host catalog request, success reserves the switch until after the reply.
+   */
+  use(path: string): Promise<Result<SharedFolderStatus | void>>;
 }
 
 export interface SignInStatus {
@@ -568,9 +564,7 @@ export interface SignInStatus {
  * from the control file (signIn.sso, signIn.apiKey); `status` reports which are available.
  */
 export interface AiSignIn {
-  /** Methods advertised by the desktop bridge before the first status reply. */
-  methods?: Pick<SignInStatus, 'sso' | 'apiKey'>;
-  /** Current credentials, available methods and any SSO problem. First setup shows only the sign-in page. */
+  /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
   /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
   signIn(): Promise<Result<void>>;

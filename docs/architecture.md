@@ -246,14 +246,14 @@ The route observer sends `LoadDeal` to load records and check folders. Retiremen
 Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
 checks retained input and record bases. Backend calls stay bound to the original folder until reload.
 
-Desktop setup runs in install scope before Store creation, even with outside access off, and shares validation with
-Settings. Both sign-in forms use `StartSso`. Sign-in polling starts first and a usable status shows Sign In or advances
-to Connect or the app. The port holds credentials and returns safe errors. The catalog initializes retained fields and
+The desktop window mounts the normal app shell without a setup form. It reports startup failure if no folder is
+available.
+The sign-in port holds credentials and returns safe errors. The catalog initializes retained fields and
 imports before mounting. The window session handles boot, retry, focus, visibility and pagehide. Pagehide checkpoints
 drafts and keeps the session. Synchronous close awaits both saves or keeps the window and heartbeat active. Folder
 replacement checkpoints both stores and drains executing writes before calling the keeper. It holds admission, restores
-it on refusal and retires it on commit. If the original backend recovers after the new document reaches Connect,
-publication restarts that document. Preference patches project after acknowledgment. Opening addresses preserve explicit
+it on refusal and retires it on commit. If the original backend recovers after a new window opens without it,
+publication restarts that window. Preference patches project after acknowledgment. Opening addresses preserve explicit
 folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
@@ -331,7 +331,9 @@ a fixture adapter that applies snapshots and patches at the Store seam and sends
   The app sets damaged window files aside and shows a warning when it finds them. If a kept import part is missing or
   unreadable, the app sets aside the manifest, preserves its parts, and starts with empty saved imports.
   While a damaged manifest backup exists, cleanup preserves all complete import part files for recovery.
-- Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder is the one connected on this PC, recorded in `settings.json`. A PC that has never signed in shows the sign-in page first. Then, until a folder is connected, it shows only the connect page (`src/ui/connect.tsx`), which finds the team's Punchlist folders in OneDrive by itself (`teamFolders` in `src/desktop/host.ts`).
+- Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder in use on this PC is
+  recorded in `settings.json`. Folder status includes discovered OneDrive folders (`teamFolders` in
+  `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
 - Sign-in (`src/desktop/signin.ts`) accepts an API key or single sign-on, as the control file allows. The token is stored encrypted with Electron's `safeStorage`. While nobody is signed in, the app is read-only (`Store.readOnly`), and calls already under way wait for a sign-in.
 

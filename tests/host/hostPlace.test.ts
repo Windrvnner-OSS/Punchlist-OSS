@@ -21,7 +21,6 @@ test('the host reports its folder and the Punchlist folders found in OneDrive', 
     const place = host.active()?.store.services.place;
     expect(place).toBeDefined();
     expect(await place!.get()).toEqual(ok({ path: folder, found: [suggested], suggested }));
-    expect(await place!.pick()).toEqual(ok(null));
   }, async (options) => {
     const oneDrive = path.join(options.home, 'OneDrive');
     suggested = teamFolder(oneDrive, SHARED_FOLDER);

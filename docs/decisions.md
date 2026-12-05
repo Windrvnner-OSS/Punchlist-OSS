@@ -451,8 +451,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
   coordination layer, such as a database backend, and nothing built now may block them (#834).
 - Records are stored as change files in the team's shared folder, and each PC writes only its own. OneDrive
-  provides automatic discovery and sync. The folder picker also accepts folders outside OneDrive (#111).
-- A PC connects through the team folder's share link in the control file (`desktop.teamFolderLink`). On screen, the folder is called the "Punchlist folder", and its name defaults to Punchlist (`desktop.sharedFolder`).
+  provides folder discovery and sync (#111).
+- The `TeamFolder` action reports and changes the shared folder on this PC. Its name defaults to Punchlist
+  (`desktop.sharedFolder`) (#1739).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - An import in progress (Q&A, an issues list, or the master checklist) is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
@@ -533,7 +534,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
-- Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.
+- Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. With nobody
+  signed in, the app is read-only and keeps everything typed.
 - North, custom model gateways, Azure OpenAI, Amazon Bedrock and Google Vertex AI offer single sign-on.
 - A cloud service's saved sign-in holds while its service, address and sign-in fields stay the same; changing a model ID keeps everyone signed in (#1018).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).

@@ -6,7 +6,6 @@ import { once } from 'node:events';
 import { insideGate } from '../../scripts/gate-dir.mjs';
 import { checkFolderControlHandoff, checkOperationControls, useFolder } from './operationControlWindow.mjs';
 import { checkDescribeFailure, checkFirstFolder } from './setupWindow.mjs';
-import { checkSettingsReplacement } from './folderReplacement.mjs';
 import { checkDelayedFolderRollback } from './folderRollback.mjs';
 import { checkWindowClose, openQuestionResponse, responseBox } from './closeWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
@@ -118,7 +117,7 @@ async function forceDesktopExit(app) {
 
 let app = await launch();
 let page = await app.firstWindow();
-await checkFirstFolder({ app, page, home, shared, shots, shown, say });
+await checkFirstFolder({ app, page, home, shared, say });
 await checkDescribeFailure(await started(), say);
 
 // 1 the window opens on the real backend, with the PC's user and nothing of Node in reach
@@ -297,19 +296,6 @@ let dealId;
   say('normal-launch-reload-keeps-renderer-store', actual.fresh && actual.name === 'Project Desktop');
 }
 
-// Settings shows the shared folder with Change
-{
-  await page.evaluate(() => store.ui({ settings: true })); await page.waitForSelector('#s-shared .cf-now');
-  const shown = await page.textContent('#s-shared .cf-now');
-  say('settings-shows-folder', shown === shared && !!(await page.$('#s-shared-change')), shown);
-  await page.evaluate(() => store.ui({ settings: false }));
-}
-
-if (!await checkSettingsReplacement(app, page, { root, home, shared, dealId }, say)) {
-  await app.close();
-  process.exit(1);
-}
-
 // Change to another folder: the app starts again there with none of this PC's records from the last one, and changing back finds them
 {
   const other = path.join(root, 'Elsewhere');
@@ -379,45 +365,45 @@ fs.writeFileSync(closeCsv, 'Number,Question,Submitted by,Other contact\n'
   + '1,What consents are outstanding?,Counsel,Analyst');
 await checkWindowClose(started, { dealId, csv: closeCsv }, say);
 
-// 6 a connected folder that has gone (OneDrive unlinked) brings back the connect page, saying which folder, and nothing is written
+// A missing saved folder is reported without writing to it.
 {
   fs.renameSync(shared, shared + '-away');
   ({ app, page } = await (async () => { const a = await launch(); return { app: a, page: await a.firstWindow() }; })());
-  await page.waitForSelector('#connect #cf-choose');
-  const line = await page.textContent('#connect .fr-line');
-  say('missing-folder-asks-again', line.includes(shared) && !fs.existsSync(shared), line);
+  await page.waitForSelector('#boot-error');
+  const line = await page.textContent('#boot-error');
+  say('missing-folder-is-reported', line.includes(shared) && !fs.existsSync(shared), line);
   await app.close(); fs.renameSync(shared + '-away', shared);
 }
 // a folder that was away at the start is connected as soon as it is back, with no click
 {
   fs.renameSync(shared, shared + '-away');
   app = await launch(); page = await app.firstWindow();
-  await page.waitForSelector('#connect #cf-choose');
+  await page.waitForSelector('#boot-error');
   fs.renameSync(shared + '-away', shared);
-  // the page looks again every 5 seconds; the window then starts again on the app
   const back = await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 20000 }).then(() => true, () => false);
   const deals = back ? await page.evaluate(() => Object.values(store.get().deals).map((d) => d.name).join()) : '';
   say('returned-folder-connects-on-its-own', back && deals === 'Project Desktop', deals);
   await app.close();
 }
-// a connected folder the backend cannot start on shows the connect page, saying why, rather than a box and no app;
-// once it can be started on, the app carries on by itself
+// An unusable saved folder is reported and recovers when it is restored.
 {
   fs.renameSync(shared, shared + '-kept'); fs.writeFileSync(shared, '');           // a file where the folder was: the backend throws on it
   app = await launch();
   const opened = await Promise.race([app.firstWindow().then((w) => w, () => null), new Promise((r) => setTimeout(() => r(null), 15000))]);
-  const line = opened ? await opened.waitForSelector('#connect .fr-line', { timeout: 10000 }).then((el) => el.textContent(), () => '') : '';
-  say('unusable-folder-shows-connect-page', !!opened && line === `${shared} can’t be used: a file has that name` && !!(await opened.$('#cf-choose')), line);
+  const line = opened
+    ? await opened.locator('#boot-error').textContent({ timeout: 10000 }).catch(() => '')
+    : '';
+  say('unusable-folder-is-reported', line?.includes(`${shared} can’t be used: a file has that name`), line);
   if (opened) {
     await shown(app);
     for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
       await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
       await opened.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await opened.waitForTimeout(600);
-      await opened.screenshot({ path: path.join(shots, `desktop-connect-unusable-${theme}-${w}x${h}.png`) });
+      await opened.screenshot({ path: path.join(shots, `desktop-folder-unavailable-${theme}-${w}x${h}.png`) });
     }
   }
   fs.rmSync(shared); fs.renameSync(shared + '-kept', shared);
-  // tried again 30 seconds after the failed start (REOPEN_EVERY_MS), at the page's next look. The main process's clock
+  // tried again 30 seconds after the failed start (REOPEN_EVERY_MS), at the next host check. The main process's clock
   // is moved on those 30 seconds rather than waited out; the real poll, call and start-up follow, and the clock is put
   // back. tests/desktop/folder.test.ts holds the exact boundary: no reopen at 29,999 ms, a reopen at 30,000 ms (#99).
   const ready = () => window.store?.get().boot.stage === 'ready';
@@ -436,58 +422,6 @@ await checkWindowClose(started, { dealId, csv: closeCsv }, say);
   await app.evaluate(() => globalThis.restoreNow()).catch(() => undefined);
   say('unusable-folder-recovers-on-its-own', back);
   await app.close().catch(() => undefined);
-}
-// 7 another PC whose OneDrive already has the team's Punchlist folder (a shortcut added to My files) connects to it without asking
-{
-  const other = path.join(root, 'other PC'); fs.mkdirSync(path.join(other, 'local'), { recursive: true });
-  ({ app, page } = await started(other));
-  const saved = JSON.parse(fs.readFileSync(path.join(other, 'local', 'settings.json'), 'utf8')).sharedFolder;
-  const deals = await page.evaluate(() => Object.values(store.get().deals).map((d) => d.name).join());
-  say('finds-team-folder-on-its-own', saved === shared && deals === 'Project Desktop', `${saved} ${deals}`);
-  await app.close();
-}
-// Sign-in comes first (decisions: "Intelligence sign-in"): a PC that has never signed in shows only the sign-in
-// page, before the folder page. Keys are checked against a stand-in of the model service's key check on this PC (never a
-// real service): it takes 'good-key' and refuses any other; while it is down, the page says it can't be reached.
-{
-  const http = await import('node:http');
-  let up = false;
-  const server = http.createServer((req, res) => {
-    if (!up) { req.socket.destroy(); return; }
-    const key = req.headers['x-api-key'] ?? String(req.headers.authorization ?? '').replace(/^Bearer /, '');   // the SDK sends it either way
-    if (req.url?.startsWith('/v1/models')) { res.writeHead(key === 'good-key' ? 200 : 401, { 'content-type': 'application/json' }); res.end(key === 'good-key' ? '{"data":[],"has_more":false,"first_id":null,"last_id":null}' : '{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}'); return; }
-    res.writeHead(503); res.end();                     // every other call: busy, so it waits and tries again rather than answering
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`;
-  const fresh = path.join(root, 'fresh'); fs.mkdirSync(path.join(fresh, 'local'), { recursive: true }); fs.mkdirSync(path.join(fresh, 'OneDrive'));   // an empty OneDrive, so the folder page follows
-  const app = await electron.launch(desktopFixtureLaunch(appDir, fresh, {
-    ANTHROPIC_BASE_URL: base, OneDrive: path.join(fresh, 'OneDrive'), OneDriveCommercial: '',
-  }));
-  const page = await app.firstWindow(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.waitForSelector('#signin #si-key'); await shown(app);
-  const heading = await page.textContent('#signin h1');
-  const noStore = await page.evaluate(() => !window.store);
-  say('first-start-signs-in-before-the-folder', noStore && !(await page.$('#connect'))
-    && heading === 'Sign In to Intelligence');
-  say('no-sign-in-window-pops-up', await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length) === 1);
-  const snap = async (name) => { for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme); await page.waitForTimeout(500);
-    await page.screenshot({ path: path.join(shots, `desktop-signin-${name}-${theme}-${w}x${h}.png`) });
-  } };
-  await snap('first-start');
-  await page.fill('#si-key', 'good-key'); await page.click('#si-key-use'); await page.waitForSelector('#si-retry');
-  say('unreachable-says-so-and-keeps-the-key', /can’t be reached/.test(await page.textContent('#si-error')) && (await page.inputValue('#si-key')) === 'good-key');
-  await snap('cannot-reach');
-  up = true;
-  await page.fill('#si-key', 'not-the-key'); await page.click('#si-key-use'); await page.waitForFunction(() => /didn’t accept/.test(document.querySelector('#si-error')?.textContent ?? ''));
-  say('refused-key-stays-with-the-reason', (await page.inputValue('#si-key')) === 'not-the-key');
-  await snap('refused');
-  await page.fill('#si-key', 'good-key'); await page.click('#si-key-use');
-  await page.waitForSelector('#connect', { timeout: 20000 });
-  say('signed-in-the-folder-page-follows', !!(await page.$('#connect')) && !(await page.$('#signin')));
-  say('no-sign-in-page-errors', !page.errors.length, page.errors.join(' | '));
-  await app.close(); server.close();
 }
 fs.rmSync(root, { recursive: true, force: true });
 

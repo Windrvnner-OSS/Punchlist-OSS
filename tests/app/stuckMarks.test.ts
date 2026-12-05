@@ -5,7 +5,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ChecklistImportSession } from '../../src/app/checklistImportSession';
-import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
@@ -342,31 +341,6 @@ describe('Locate and Use these folders', () => {
     docs.placeFolders = async () => ok(1);
     await useLocated(made.store);
     expect(made.store.get().ui.locate).toBeNull();
-  });
-});
-
-describe('the sign-in and shared-folder forms', () => {
-  it('the key form stops being busy with an error, and takes the key on the next press', async () => {
-    const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
-    const status = async () => ok({ signedIn: false } as never);
-    const form = new SignInConnection({ status, startSso: async () => ok(undefined), paste });
-    form.setKey('sk-test-key');
-    await form.useKey();
-    expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });
-    await form.useKey();
-    expect(paste).toHaveBeenCalledTimes(2);
-    expect(form.get()).toMatchObject({ busy: false, key: '', error: null });
-  });
-
-  it('the folder form stops being busy with an error, and tries again on the next press', async () => {
-    const use = vi.fn()
-      .mockRejectedValueOnce(new Error('use rejected'))
-      .mockResolvedValue(fail({ kind: 'failed', message: 'x' }));
-    const form = new SharedFolderConnection({ get: async () => ok({} as never), pick: async () => ok(null), use });
-    await form.useFolder('C:/OneDrive/Punchlist');
-    expect(form.get()).toMatchObject({ busy: false, error: 'use rejected' });
-    await form.useFolder('C:/OneDrive/Punchlist');
-    expect(use).toHaveBeenCalledTimes(2);
   });
 });
 

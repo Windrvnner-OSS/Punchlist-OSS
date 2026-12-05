@@ -100,8 +100,8 @@ export function hostedPolicy(name: string): EntryPolicy | undefined {
   if (entry?.disposition === 'both' || entry?.hosted) return entry;
 }
 
-// #1739: Install and window authority come from composition, never from a request.
-export type CatalogScope = 'install' | 'window';
+// #1739: Window authority comes from composition, never from a request.
+export type CatalogScope = 'window';
 
 export const windowActionEnvelope = z.strictObject({ name: z.string(), input: z.unknown() });
 

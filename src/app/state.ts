@@ -217,7 +217,7 @@ export interface State {
   net: { down: boolean; model?: boolean };
   /** Intelligence sign-in, in the desktop app: `out` while nobody is signed in, when the app is read-only (decisions:
    *  "Intelligence sign-in"); which ways of signing in are offered. Absent where there is no sign-in (the browser demo). */
-  signin?: { out: boolean; sso: boolean; apiKey: boolean };
+  signin?: { out: boolean };
   user: { name: string; initials: string } | null;
   models: { id: string; name: string }[];
   model: string;

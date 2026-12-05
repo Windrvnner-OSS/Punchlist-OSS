@@ -91,7 +91,7 @@ const REASONS: Record<string, string> = {
   EIO: 'the drive can’t be read',
   ETIMEDOUT: 'it took too long to answer',
 };
-/** Explain a folder refusal in the language shown by the connect page. */
+/** Explain why the shared folder cannot be opened. */
 export function plainReason(e: unknown): string {
   const code = (e as { code?: unknown } | null)?.code;
   return typeof code === 'string' && REASONS[code] ? REASONS[code] : 'the records in it can’t be read';
@@ -99,7 +99,7 @@ export function plainReason(e: unknown): string {
 
 /** A switch is refused if the old backend is still saving at this deadline. */
 export const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
-/** A failed folder is retried at this interval while the connect page is open. */
+/** Wait this long before reopening a folder that failed to start. */
 export const REOPEN_EVERY_MS = 30_000;
 
 type ClosableBackend = { close(): Promise<void> };
@@ -122,9 +122,8 @@ type KeeperOptions<B> = {
  * - `use` refuses a folder that cannot be listed or written to before changing anything. If the new backend fails
  *   to start, the previous one is restarted. The setting is saved only once the new backend runs.
  * - `reopen` never throws. An absent folder or failed backend leaves a reason in `state().missing` for the
- *   connect page.
- * - The connect page asks `reopen` on each check. A folder that returns is connected at once, and a failed start
- *   is retried every 30 seconds.
+ *   folder status.
+ * - The desktop host checks whether an unavailable folder can reopen. Failed starts are retried after 30 seconds.
  * The starter creates the backend, and `changed` reports the running backend or null.
  */
 export function folderKeeper<B extends ClosableBackend>(options: KeeperOptions<B>) {

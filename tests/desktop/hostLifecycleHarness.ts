@@ -85,7 +85,7 @@ const fixtureImports = `
               return ok(undefined);
             };
             runtime.store.services.signin = { status: touched, signIn: touched, paste: touched };
-            runtime.store.services.place = { get: touched, pick: touched, use: touched };
+            runtime.store.services.place = { get: touched, use: touched };
             fixture.window = windowSession(runtime.store, { kind: 'desktop', window: true });
             return fixture.window.dispatch({ name: 'DeleteQuestion', input });
           }

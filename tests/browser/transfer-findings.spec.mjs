@@ -80,7 +80,6 @@ try {
       name: document.getElementById('s-name').textContent,
       on: document.querySelector('#s-theme .on').textContent,
       theme: document.documentElement.dataset.theme,
-      models: document.querySelectorAll('#s-model button').length,
       keys: document.querySelectorAll('.keylist dt').length,
     }));
     say(
@@ -88,7 +87,6 @@ try {
       s0.name === 'jdoe' &&
         s0.on === 'Match Windows' &&
         s0.theme === 'dark' &&
-        s0.models === 3 &&
         s0.keys === 8,
       JSON.stringify(s0),
     );
@@ -97,7 +95,6 @@ try {
       'theme-light-applies',
       (await page.evaluate(() => document.documentElement.dataset.theme)) === 'light',
     );
-    await page.click('#s-model button:has-text("Thorough")');
     await page.keyboard.press('Control+k');
     await page.waitForTimeout(150);
     say(
@@ -117,9 +114,8 @@ try {
     await page.waitForSelector('.flagrow');
     const s1 = await page.evaluate(() => ({
       theme: document.documentElement.dataset.theme,
-      model: store.get().model,
     }));
-    say('settings-persist', s1.theme === 'light' && s1.model === 'thorough', JSON.stringify(s1));
+    say('settings-persist', s1.theme === 'light', JSON.stringify(s1));
     await page.click('#u-menu');
     await page.click('[data-theme-pick="system"]');
     await page.keyboard.press('Escape');
