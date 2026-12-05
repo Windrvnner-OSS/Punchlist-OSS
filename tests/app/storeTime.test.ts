@@ -9,7 +9,7 @@ import { memRepo, disk } from '../adapters/memRepo';
 
 const clock = { now: () => '2026-11-19T10:00:00.000Z' };
 const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ0000000` };
-const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+const fsStub = { pickFolders: null, pathFor: null };
 
 function headlessStore(): Store {
   const options = { latency: [0, 0] as [number, number] };

@@ -21,7 +21,7 @@ import { Mem, memRepo, disk } from '../adapters/memRepo';
 const clock = { now: () => '2026-11-19T10:00:00.000Z' };
 let sequence = 0;
 const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(sequence++).padStart(7, '0')}` };
-const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+const fsStub = { pickFolders: null, pathFor: null };
 
 describe('a Store with no browser globals', () => {
   it('a copy taken after a deleted deal moves the selected question and tells onNavigate the new address', async () => {

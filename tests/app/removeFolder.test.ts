@@ -29,7 +29,8 @@ async function setup() {
   let tick = 0; const now = () => new Date(Date.UTC(2026, 10, 15, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
   const repo = new LogRepository({ shared: new Mem(), local: new Mem(), label: 'Office', user: () => 'sroe', clock: now, newId: () => 'office' });
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec,
+  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null }, sheets: csvCodec,
     session: {
       load: async () => ({ ok: true as const, value: {
         user: { name: 'sroe', initials: 'SA' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',

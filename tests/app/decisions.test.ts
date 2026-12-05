@@ -47,7 +47,7 @@ function make(local = new MemoryLocal(), ai: Record<string, unknown> = {}) {
     repo,
     ai: { ...mockAi(opts, repo), ...ai } as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: codec,
     session: mockSession(opts),
     local,

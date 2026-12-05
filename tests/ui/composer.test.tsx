@@ -25,7 +25,7 @@ async function mount(name: string, docs: Partial<DocumentService> = {}, underCon
   const kv = disk(); const repo = memRepo(clock.now, kv); const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({
     repo, ai: mockAi(opts, repo), docs: { ...mockDocuments(opts), ...docs }, sheets: csvCodec,
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   });
   await store.boot(); await store.dispatch(CreateDeal, { name, folders: [] });
