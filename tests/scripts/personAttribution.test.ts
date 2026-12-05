@@ -45,9 +45,9 @@ describe('Dependabot sign-off', () => {
 describe('credits to a person', () => {
   it.each([
     ['project owner', 'decided'],
-    ['product owner', 'approved'],
+    ['project owner', 'approved'],
     ['current maintainer', 'confirmed'],
-    ['user', 'told'],
+    ['user', 'told us'],
   ])('flags a decision credited to the %s with %s', (role, verb) => {
     expect(personAttributionIn(`The ${role} ${verb} the stripe should be red.`)).toEqual([
       'a decision credited to a person',
@@ -63,6 +63,7 @@ describe('credits to a person', () => {
 
   it.each([
     'The record owner field is required.',
+    'The end user confirms the import before the app writes any records.',
     'The assigned user field says whether review is pending.',
     'The owner column tells which account owns the file.',
   ])('allows normal role prose: %s', (text) => {

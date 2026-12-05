@@ -2,7 +2,7 @@
 // and headers, and links to AI chat sessions. A coding tool's plain "Generated with" footer is allowed: the tool's
 // name, with at most a link to its product page (#729). The repository check (check-attribution.mjs) and other
 // checks use this list. Patterns work as JavaScript regular expressions and as `git grep -E` (extended) patterns,
-// matched ignoring case. Some are written in pieces so this file does not match its own check.
+// Match case only where the pattern asks for it. Some are written in pieces so this file does not match itself.
 const NAMES = 'Cla' + 'ude|Anthropic|ChatGPT|Copilot|Gemini|Cursor|Sonnet|Opus|Haiku|' + 'Cod' + 'ex';
 // Every path on the chat site except the product page itself: `code`, then only closing punctuation (or a slash),
 // then the end of the line, a space, a tab, or a carriage return. Spelled out letter by letter because `git grep -E`
@@ -14,9 +14,9 @@ const NOT_PRODUCT_PAGE =
   AFTER_PRODUCT_PAGE + '])';
 
 const LINK_START = '(^|[^A-Za-z0-9.-])(www\\.)?';
-// Undelimited headers match only the standalone form with two words after the label. Other prose is not a header.
 const REQUEST_HEADER = '^[ >_*<]*(<sub>[ >_*<]*)?Requested[ -]by';
-const REQUEST_HEADER_FORM = '( +\\*\\*|\\*\\*|[ \t]*:|[ \t]+[a-z]+[ \t]+[a-z]+[ \t\r]*$)';
+const REQUEST_KIND = 'a "requested by" header';
+const TITLE_WORD = '[A-Z][a-z]+';
 
 export const AI_ATTRIBUTION_PATTERNS = [
   {
@@ -29,7 +29,13 @@ export const AI_ATTRIBUTION_PATTERNS = [
       '(chatgpt\\.com/(share|c|codex/tasks)/|chat\\.openai\\.com/(share|c)/|gemini\\.google\\.com/(share|app)/)',
   },
   { name: 'a hidden attribution comment', pattern: 'claude-projects-' + 'attribution' },
-  { name: 'a "requested by" header', pattern: REQUEST_HEADER + REQUEST_HEADER_FORM },
+  { name: REQUEST_KIND, pattern: REQUEST_HEADER + '( +\\*\\*|\\*\\*|[ \t]*:)' },
+  {
+    // Without a delimiter, require the standalone title form rather than matching ordinary channel prose.
+    name: REQUEST_KIND,
+    pattern: REQUEST_HEADER + `[ \t]+${TITLE_WORD}[ \t]+${TITLE_WORD}[ \t\r]*$`,
+    ignoreCase: false,
+  },
   {
     name: 'an AI co-author trailer',
     pattern:
@@ -37,7 +43,10 @@ export const AI_ATTRIBUTION_PATTERNS = [
   },
   { name: 'an AI session trailer', pattern: '^[ >]*(' + 'Cla' + 'ude|Cod' + 'ex|AI)-Session *:' },
 ];
-const COMPILED = AI_ATTRIBUTION_PATTERNS.map(({ name, pattern }) => ({ name, regex: new RegExp(pattern, 'i') }));
+const COMPILED = AI_ATTRIBUTION_PATTERNS.map(({ name, pattern, ignoreCase = true }) => ({
+  name,
+  regex: new RegExp(pattern, ignoreCase ? 'i' : ''),
+}));
 
 /**
  * The kinds of AI attribution a text holds, by name; empty when it holds none. Each line is matched on its own, as
@@ -45,5 +54,6 @@ const COMPILED = AI_ATTRIBUTION_PATTERNS.map(({ name, pattern }) => ({ name, reg
  */
 export function aiAttributionIn(text) {
   const lines = text.split('\n');
-  return COMPILED.filter(({ regex }) => lines.some((line) => regex.test(line))).map(({ name }) => name);
+  const kinds = COMPILED.filter(({ regex }) => lines.some((line) => regex.test(line))).map(({ name }) => name);
+  return [...new Set(kinds)];
 }

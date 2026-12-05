@@ -17,6 +17,7 @@ const chatSite = ['chatgpt', '.com'].join('');
 const taskPath = '/codex/tasks/task_e_fixture';
 const refused = [
   `${request}: Tessa Quinn`,
+  `${request.toLowerCase()}: Tessa Quinn and notes`,
   `${request} Tessa Quinn`,
   `${request.replace(' ', '-')}: Tessa Quinn`,
   `https://${chatSite}${taskPath}`,
@@ -80,6 +81,7 @@ const allowed = [
   `sub>${request} is ordinary text`,
   `${request} default, the app opens`,
   `${request} default`,
+  `${request} email only`,
   `${request} someone on the team`,
   `Documentation was ${request.toLowerCase()} Tessa Quinn`,
   `https://${chatSite}/codex`,
@@ -103,19 +105,27 @@ const allowed = [
   `See https://${site}/code\tthen more`,
 ];
 
-/** What `git grep -E` says about a text, line by line, for every pattern together. */
+function grepPatternGroup(cwd: string, ignoreCase: boolean): boolean {
+  const patterns = AI_ATTRIBUTION_PATTERNS
+    .filter((rule) => (rule.ignoreCase ?? true) === ignoreCase)
+    .flatMap(({ pattern }) => ['-e', pattern]);
+  const caseFlags = ignoreCase ? ['-i'] : [];
+  const result = spawnSync('git', ['grep', '--no-index', '-E', '-q', ...caseFlags, ...patterns, 'f.txt'], {
+    cwd,
+    stdio: 'ignore',
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0 && result.status !== 1) throw new Error(`git grep exited ${result.status}`);
+  return result.status === 0;
+}
+
+/** What `git grep -E` says about a text, using the case flags declared by the shared rules. */
 function grepMatches(text: string): boolean {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai-grep-'));
-  fs.writeFileSync(path.join(dir, 'f.txt'), `${text}\n`);
-  const patterns = AI_ATTRIBUTION_PATTERNS.flatMap(({ pattern }) => ['-e', pattern]);
   try {
+    fs.writeFileSync(path.join(dir, 'f.txt'), `${text}\n`);
     execFileSync('git', ['init', '-q'], { cwd: dir, stdio: 'ignore' });
-    const result = spawnSync('git', ['grep', '--no-index', '-i', '-E', '-q', ...patterns, 'f.txt'], {
-      cwd: dir,
-      stdio: 'ignore',
-    });
-    if (result.error) throw result.error;
-    return result.status === 0;
+    return grepPatternGroup(dir, true) || grepPatternGroup(dir, false);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -126,6 +136,11 @@ describe('the attribution patterns', () => {
     expect(aiAttributionIn(text)).not.toEqual([]);
     expect(aiAttributionIn(`Title\r\n\r\n${text}\r\nNext line\r\n`)).not.toEqual([]);
     expect(grepMatches(text)).toBe(true);
+  });
+
+  it('reports the requested header category once when both forms occur', () => {
+    const text = `${request} Tessa Quinn\n**${request}** Tessa Quinn`;
+    expect(aiAttributionIn(text)).toEqual(['a "requested by" header']);
   });
 
   it.each(allowed)('pass %s, in JavaScript and in git grep', (text) => {

@@ -139,6 +139,13 @@ it('passes a clean pull request with ordinary role prose and allowed addresses',
   expect(await checkPullRequest('Fix it', body)).toEqual({ status: 0, output: '' });
 });
 
+it.each([
+  'The end user confirms the import before the app writes any records.',
+  `${request} email only`,
+])('allows ordinary workflow wording in a pull request: %s', async (body) => {
+  expect(await checkPullRequest('Fix it', body)).toEqual({ status: 0, output: '' });
+});
+
 it('fails closed when the API read fails', async () => {
   const result = await runCli(
     { 'event.json': event },
