@@ -1,55 +1,12 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { meaningWindows } from '../../src/backend/meaningChunks';
-import { openMeaningIndex } from '../../src/backend/meaningIndex';
-import { meaningModelSpec } from '../../src/backend/meaningModels';
-import type { MeaningEncoder, MeaningSearch } from '../../src/backend/meaningSearch';
 import type { MeaningModel } from '../../src/domain/meaningSearch';
 import { deferred } from '../fixtures/deferred';
 import { buildEnglishRoom } from './searchRelevance/englishRoom';
 
-let localPath: string;
-const opened: MeaningSearch[] = [];
-const dealId = 'acquisition';
-const ids = ['credit-agreement', 'disclosure-schedule'];
-
-beforeEach(() => {
-  localPath = fs.mkdtempSync(path.join(os.tmpdir(), 'meaning-index-'));
-});
-afterEach(async () => {
-  for (const index of opened.splice(0)) await index.close();
-  fs.rmSync(localPath, { recursive: true, force: true });
-});
-
-function unit(model: MeaningModel) {
-  const vector = new Float32Array(meaningModelSpec(model).dimensions);
-  vector[0] = 1;
-  return vector;
-}
-
-function fakeEncoder() {
-  return {
-    encode: vi.fn(async (model: MeaningModel, _kind: 'query' | 'passage', _texts: readonly string[]) => unit(model)),
-    dispose: vi.fn(async () => {}),
-  };
-}
-
-function start(model: MeaningModel = 'medium', encoder: MeaningEncoder = fakeEncoder(), idleMs = 60_000) {
-  const index = openMeaningIndex({ localPath, model, encoder, idleMs, retry: { waitMs: 0 } });
-  opened.push(index);
-  return index;
-}
-
-async function* passages() {
-  yield ['Borrowings mature five years from closing.'];
-}
-
-async function fill(index: MeaningSearch) {
-  for (const docId of ids) await index.put(dealId, docId, passages());
-  await index.cover(dealId, { docIds: ids, completeListing: true });
-}
+import { dealId, fakeEncoder, fill, ids, localPath, passages, start, unit } from './meaningIndexKit';
 
 it('serves partial requested-model coverage on the first build', async () => {
   const index = start();
@@ -270,14 +227,16 @@ it('serves the published generation while an old file cannot be deleted', async 
   expect((await small.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('small');
   await small.close();
   const switchBack = start();
-  expect(await switchBack.needs(dealId, ids[0])).toBe(true);
-  expect((await switchBack.rank(dealId, 'Loan maturity', ids)).status).toEqual({
-    serving: 'small', indexed: 0, total: 2, unembedded: 0,
+  const changed = 'restated-credit-agreement';
+  const current = [changed, ids[1]];
+  expect(await switchBack.needs(dealId, changed)).toBe(true);
+  expect((await switchBack.rank(dealId, 'Loan maturity', current)).status?.serving).toBe('small');
+  await switchBack.put(dealId, changed, passages());
+  await switchBack.cover(dealId, { docIds: current, completeListing: true });
+  expect((await switchBack.rank(dealId, 'Loan maturity', current)).status).toEqual({
+    serving: 'medium', indexed: 2, total: 2, unembedded: 0,
   });
-  await expect(switchBack.put(dealId, ids[0], passages())).rejects.toThrow('retirement');
   held.mockRestore();
-  await switchBack.put(dealId, ids[0], passages());
-  expect(await switchBack.needs(dealId, ids[0])).toBe(false);
 });
 
 it('returns the inventory counts when a pinned vector file cannot be loaded', async () => {

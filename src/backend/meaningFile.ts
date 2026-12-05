@@ -1,32 +1,36 @@
 import fs from 'node:fs';
 import { endianness } from 'node:os';
 import path from 'node:path';
+import { BLOCK_BYTES, type Frame, readAll, scanFrames, writeAll, writeFrame } from './meaningFrames';
 import { BUSY_WAITS, nodeFolder, pause } from './nodeFolder';
 import { temporaryFileName } from './temporaryFile.mjs';
 
-export interface MeaningSnapshot {
-  vectors: Float32Array;
-  /** Start is the offset in floats, and count is the number of rows. */
-  spans: ReadonlyMap<string, { start: number; count: number }>;
-}
+type Rows = { docId: string; vectors: Float32Array };
 
 export interface MeaningFile {
   has(docId: string): boolean;
   rowCount(docId: string): number | undefined;
-  put(docId: string, vectors: Float32Array): Promise<void>;
-  load(): Promise<MeaningSnapshot>;
+  begin(docId: string): { append(vectors: Float32Array): void; commit(): void; cancel(): void };
+  rows(ids: ReadonlySet<string>): Iterable<Rows>;
+  releaseRows(): void;
   compact(liveIds: ReadonlySet<string>): Promise<boolean>;
-  close(): Promise<void>;
+  generation(): number;
+  markComplete(generation: number): void;
 }
 
-interface Frame {
-  header: number;
-  payload: number;
+interface RecordFrames {
+  parts: Frame[];
+  start: number;
+  end: number;
   count: number;
 }
 
 const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
 const LITTLE_ENDIAN = endianness() === 'LE';
+const EMPTY = Buffer.alloc(0);
+// #1823: Keep the reference-room vectors warm. Read larger documents in blocks without caching their rows.
+const CACHE_BYTES = 384 * 1024 * 1024;
+const CACHED_DOCUMENT_BYTES = 8 * 1024 * 1024;
 
 function open(file: string, flags: string): number {
   for (let attempt = 0; ; attempt++) {
@@ -50,77 +54,57 @@ function usingFile<T>(file: string, flags: string, run: (fd: number) => T): T {
   }
 }
 
-function readAll(fd: number, bytes: Buffer, length: number, position: number): void {
-  for (let offset = 0; offset < length;) {
-    const read = fs.readSync(fd, bytes, offset, length - offset, position + offset);
-    if (!read) throw new Error('Unexpected end of meaning index.');
-    offset += read;
-  }
-}
-
-function writeAll(fd: number, bytes: Buffer): void {
-  for (let offset = 0; offset < bytes.length;) {
-    const written = fs.writeSync(fd, bytes, offset, bytes.length - offset);
-    if (!written) throw new Error('Could not write meaning index.');
-    offset += written;
-  }
-}
-
-function frameHeader(fd: number, start: number, length: number, scratch: Buffer) {
-  // Keep bytes intact across reads, including multibyte ids.
-  const chunks: Buffer[] = [];
-  for (let offset = start; offset < length;) {
-    const count = Math.min(scratch.length, length - offset);
-    readAll(fd, scratch, count, offset);
-    const newline = scratch.subarray(0, count).indexOf(10);
-    if (newline >= 0) {
-      const tail = scratch.subarray(0, newline);
-      const header = chunks.length ? Buffer.concat([...chunks, tail]) : tail;
-      return { data: JSON.parse(header.toString('utf8')) as { id: unknown; count: number },
-        payload: offset + newline + 1 };
-    }
-    chunks.push(Buffer.from(scratch.subarray(0, count)));
-    offset += count;
-  }
-  return null;
-}
-
 function scan(fd: number, rowBytes: number) {
-  const length = fs.fstatSync(fd).size;
-  const frames = new Map<string, Frame>();
-  const scratch = Buffer.allocUnsafe(4096);
+  const docs = new Map<string, RecordFrames>();
+  let parts: Frame[] = [];
   let end = 0;
-  while (end < length) {
-    const header = frameHeader(fd, end, length, scratch);
-    if (!header) break;
-    const { data, payload } = header;
-    if (!data || typeof data.id !== 'string' || !Number.isSafeInteger(data.count) || data.count < 0) {
-      throw new Error('Invalid meaning index frame.');
+  let sealBytes = 0;
+  let generation = 0;
+  let settled = 0;
+  let damaged = false;
+  for (const frame of scanFrames(fd, rowBytes)) {
+    if (frame.start !== end) {
+      damaged = true;
+      parts = [];
     }
-    if (data.count > Math.floor((length - payload) / rowBytes)) break;
-    frames.set(data.id, { header: end, payload, count: data.count });
-    end = payload + data.count * rowBytes;
+    end = frame.end;
+    const { header } = frame;
+    if (header.kind === 'batch') {
+      parts.push(frame);
+      continue;
+    }
+    settled = end;
+    if (header.kind === 'complete') {
+      sealBytes += frame.end - frame.start;
+      generation = header.generation;
+    }
+    if (header.kind === 'commit' && header.parts === parts.length &&
+      parts.every((part) => part.header.kind === 'batch' && part.header.id === header.id)) {
+      const bytes = parts.reduce((size, part) => size + part.end - part.payload, 0);
+      docs.set(header.id, { parts, start: parts[0]?.start ?? frame.start, end, count: bytes / rowBytes });
+    }
+    parts = [];
   }
-  return { frames, end };
+  return { docs, end: settled, sealBytes: damaged ? 0 : sealBytes, generation: damaged ? 0 : generation };
 }
 
-function compact(file: string, rowBytes: number, frames: Map<string, Frame>, liveIds: ReadonlySet<string>) {
+function copyRecord(source: number, target: number, record: RecordFrames, block: Buffer): void {
+  for (let offset = record.start; offset < record.end;) {
+    const size = Math.min(record.end - offset, block.length);
+    readAll(source, block, size, offset);
+    writeAll(target, block.subarray(0, size));
+    offset += size;
+  }
+}
+
+function compact(file: string, records: Iterable<RecordFrames>): void {
   const folder = nodeFolder(path.dirname(file));
   const name = path.basename(file);
   const temporary = temporaryFileName(name);
   try {
     usingFile(file, 'r', (source) => usingFile(path.join(path.dirname(file), temporary), 'wx', (target) => {
-      const block = Buffer.allocUnsafe(64 * 1024);
-      for (const [id, frame] of frames) {
-        if (!liveIds.has(id)) continue;
-        const end = frame.payload + frame.count * rowBytes;
-        for (let offset = frame.header; offset < end;) {
-          const length = Math.min(end - offset, block.length);
-          readAll(source, block, length, offset);
-          writeAll(target, block.subarray(0, length));
-          offset += length;
-        }
-      }
+      const block = Buffer.allocUnsafe(BLOCK_BYTES);
+      for (const record of records) copyRecord(source, target, record, block);
       fs.fsyncSync(target);
     }));
     folder.move(temporary, name);
@@ -134,81 +118,179 @@ function compact(file: string, rowBytes: number, frames: Map<string, Frame>, liv
   }
 }
 
-function loadSnapshot(file: string, frames: ReadonlyMap<string, Frame>, dimensions: number): MeaningSnapshot {
-  let rows = 0;
-  for (const frame of frames.values()) rows += frame.count;
-  const vectors = new Float32Array(rows * dimensions);
-  const spans = new Map<string, { start: number; count: number }>();
-  if (!frames.size) return { vectors, spans };
-  usingFile(file, 'r', (fd) => {
-    let start = 0;
-    for (const [id, frame] of frames) {
-      const size = frame.count * dimensions;
-      const bytes = Buffer.from(vectors.buffer, start * FLOAT_BYTES, size * FLOAT_BYTES);
-      readAll(fd, bytes, bytes.length, frame.payload);
-      if (!LITTLE_ENDIAN) bytes.swap32();
-      spans.set(id, { start, count: frame.count });
-      start += size;
-    }
-  });
-  return { vectors, spans };
+function readVectors(fd: number, record: RecordFrames, vectors: Float32Array): void {
+  let offset = vectors.byteOffset;
+  for (const part of record.parts) {
+    const bytes = Buffer.from(vectors.buffer, offset, part.end - part.payload);
+    readAll(fd, bytes, bytes.length, part.payload);
+    if (!LITTLE_ENDIAN) bytes.swap32();
+    offset += bytes.length;
+  }
 }
 
-export async function openMeaningFile(
-  file: string,
-  dimensions: number,
-  liveIds?: ReadonlySet<string>,
-): Promise<MeaningFile> {
-  if (!Number.isSafeInteger(dimensions) || dimensions < 1) throw new Error('Invalid meaning index dimensions.');
-  const folder = nodeFolder(path.dirname(file));
-  const rowBytes = dimensions * FLOAT_BYTES;
-  const read = () => usingFile(file, 'r', (fd) => scan(fd, rowBytes));
-  let records = folder.list().includes(path.basename(file)) ? read() : { frames: new Map<string, Frame>(), end: 0 };
-  async function compactLive(ids: ReadonlySet<string>): Promise<boolean> {
-    let liveBytes = 0;
-    for (const [id, frame] of records.frames) {
-      if (ids.has(id)) liveBytes += frame.payload - frame.header + frame.count * rowBytes;
-    }
-    if (liveBytes === folder.size(path.basename(file))) return false;
-    if (!folder.list().includes(path.basename(file))) return false;
-    compact(file, rowBytes, records.frames, ids);
-    records = read();
+class VectorFile implements MeaningFile {
+  private readonly rowBytes: number;
+  private records: ReturnType<typeof scan>;
+  private readonly cached = new Map<string, Float32Array>();
+  private cachedBytes = 0;
+  private writing = false;
+
+  constructor(private readonly file: string, private readonly dimensions: number) {
+    this.rowBytes = dimensions * FLOAT_BYTES;
+    this.records = fs.existsSync(file) ? this.read() : { docs: new Map(), end: 0, sealBytes: 0, generation: 0 };
+  }
+
+  private read() {
+    return usingFile(this.file, 'r', (fd) => scan(fd, this.rowBytes));
+  }
+
+  has(id: string): boolean { return this.records.docs.has(id); }
+  rowCount(id: string): number | undefined { return this.records.docs.get(id)?.count; }
+  generation(): number { return this.records.generation; }
+  releaseRows(): void {
+    this.cached.clear();
+    this.cachedBytes = 0;
+  }
+
+  private forget(id: string): void {
+    this.cachedBytes -= this.cached.get(id)?.byteLength ?? 0;
+    this.cached.delete(id);
+  }
+
+  begin(id: string) {
+    if (this.writing) throw new Error('A meaning document is already being written.');
+    const parts: Frame[] = [];
+    const start = this.records.end;
+    let end = start;
+    let count = 0;
+    let done = false;
+    this.writing = true;
+    return {
+      append: (vectors: Float32Array) => {
+        if (done || vectors.length % this.dimensions) throw new Error('Invalid meaning index row length.');
+        if (!vectors.length) return;
+        const view = Buffer.from(vectors.buffer, vectors.byteOffset, vectors.byteLength);
+        const frameBytes = this.blockRows() * this.rowBytes;
+        for (let offset = 0; offset < view.length; offset += frameBytes) {
+          const slice = view.subarray(offset, offset + frameBytes);
+          const bytes = LITTLE_ENDIAN ? slice : Buffer.from(slice).swap32();
+          const frame = this.append(end, { id, kind: 'batch' }, bytes);
+          parts.push(frame);
+          end = frame.end;
+        }
+        count += vectors.length / this.dimensions;
+      },
+      commit: () => {
+        if (done) throw new Error('The meaning document writer is closed.');
+        end = this.append(end, { id, kind: 'commit', parts: parts.length }, EMPTY, true).end;
+        this.records.docs.set(id, { parts, start, end, count });
+        this.records.end = end;
+        this.forget(id);
+        done = true;
+        this.writing = false;
+      },
+      cancel: () => {
+        if (done) return;
+        done = true;
+        this.writing = false;
+      },
+    };
+  }
+
+  private append(start: number, header: Frame['header'], bytes: Buffer, flush = false): Frame {
+    return usingFile(this.file, 'a+', (fd) => {
+      if (fs.fstatSync(fd).size !== start) fs.ftruncateSync(fd, start);
+      try {
+        const frame = writeFrame(fd, start, header, bytes);
+        if (flush) fs.fsyncSync(fd);
+        return frame;
+      } catch (error) {
+        fs.ftruncateSync(fd, start);
+        throw error;
+      }
+    });
+  }
+
+  markComplete(generation: number): void {
+    if (this.writing) throw new Error('A meaning document is being written.');
+    const frame = this.append(this.records.end, { kind: 'complete', generation }, EMPTY, true);
+    this.records.end = frame.end;
+    this.records.sealBytes += frame.end - frame.start;
+    this.records.generation = generation;
+  }
+
+  async compact(liveIds: ReadonlySet<string>): Promise<boolean> {
+    if (this.writing || !fs.existsSync(this.file)) return false;
+    const live = [...this.records.docs].filter(([id]) => liveIds.has(id));
+    const bytes = live.reduce((size, [, record]) => size + record.end - record.start, 0);
+    if (bytes + this.records.sealBytes === fs.statSync(this.file).size) return false;
+    compact(this.file, live.map(([, record]) => record));
+    this.records = this.read();
+    for (const id of this.cached.keys()) if (!liveIds.has(id)) this.forget(id);
     return true;
   }
 
-  if (liveIds) await compactLive(liveIds);
+  rows(ids: ReadonlySet<string>): Iterable<Rows> {
+    const documents = [...ids].flatMap((docId) => {
+      const record = this.records.docs.get(docId);
+      return record?.count ? [{ docId, record, cached: this.cached.get(docId) }] : [];
+    });
+    return this.scanRows(documents);
+  }
 
-  // The worker owns this file. Synchronous operations cannot interleave, including tail recovery and snapshot load.
-  return {
-    has: (id) => records.frames.has(id),
-    rowCount: (id) => records.frames.get(id)?.count,
-    async put(id, vectors) {
-      if (vectors.length % dimensions !== 0) throw new Error('Invalid meaning index row length.');
-      const count = vectors.length / dimensions;
-      const header = Buffer.from(`${JSON.stringify({ id, count })}\n`);
-      const view = Buffer.from(vectors.buffer, vectors.byteOffset, vectors.byteLength);
-      const bytes = LITTLE_ENDIAN ? view : Buffer.from(view).swap32();
-      usingFile(file, 'a+', (fd) => {
-        if (fs.fstatSync(fd).size !== records.end) fs.ftruncateSync(fd, records.end);
-        try {
-          writeAll(fd, header);
-          writeAll(fd, bytes);
-          fs.fsyncSync(fd);
-        } catch (error) {
-          fs.ftruncateSync(fd, records.end);
-          fs.fsyncSync(fd);
-          throw error;
+  private *scanRows(documents: { docId: string; record: RecordFrames; cached?: Float32Array }[]): Iterable<Rows> {
+    let fd: number | undefined;
+    try {
+      for (const { docId, record, cached } of documents) {
+        if (cached) {
+          yield { docId, vectors: cached };
+          continue;
         }
-      });
-      const payload = records.end + header.length;
-      records.frames.set(id, { header: records.end, payload, count });
-      records.end = payload + bytes.length;
-    },
-    compact: compactLive,
-    async load() {
-      return loadSnapshot(file, records.frames, dimensions);
-    },
-    // Each operation closes its own descriptor before returning.
-    async close() {},
-  };
+        fd ??= open(this.file, 'r');
+        const byteLength = record.count * this.rowBytes;
+        if (byteLength > CACHED_DOCUMENT_BYTES || byteLength + this.cachedBytes > CACHE_BYTES) {
+          yield* this.streamRows(fd, docId, record);
+          continue;
+        }
+        const vectors = new Float32Array(record.count * this.dimensions);
+        readVectors(fd, record, vectors);
+        // A put between pin and scan can replace the same id. Cache only the current records.
+        if (this.records.docs.get(docId) === record) {
+          this.cached.set(docId, vectors);
+          this.cachedBytes += byteLength;
+        }
+        yield { docId, vectors };
+      }
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
+  }
+
+  private blockRows(): number {
+    return Math.max(1, Math.floor(BLOCK_BYTES / this.rowBytes));
+  }
+
+  private *streamRows(fd: number, docId: string, record: RecordFrames): Iterable<Rows> {
+    const vectors = new Float32Array(this.blockRows() * this.dimensions);
+    for (const part of record.parts) {
+      for (let offset = part.payload; offset < part.end;) {
+        const size = Math.min(vectors.byteLength, part.end - offset);
+        const bytes = Buffer.from(vectors.buffer, 0, size);
+        readAll(fd, bytes, size, offset);
+        if (!LITTLE_ENDIAN) bytes.swap32();
+        yield { docId, vectors: vectors.subarray(0, size / FLOAT_BYTES) };
+        offset += size;
+      }
+    }
+  }
+
+}
+
+export async function openMeaningFile(
+  file: string, dimensions: number, liveIds?: ReadonlySet<string>,
+): Promise<MeaningFile> {
+  if (!Number.isSafeInteger(dimensions) || dimensions < 1) throw new Error('Invalid meaning index dimensions.');
+  const storage = new VectorFile(file, dimensions);
+  if (liveIds) await storage.compact(liveIds);
+  return storage;
 }

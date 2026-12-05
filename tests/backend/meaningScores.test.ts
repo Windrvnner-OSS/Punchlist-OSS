@@ -33,3 +33,12 @@ it('agrees with reference cosine over a generated matrix', () => {
     expect(scores.get(String(index))).toBeCloseTo(expected, 6);
   }
 });
+
+it('keeps the best score across successive batches for the same document', () => {
+  const query = [Float32Array.of(1, 0)];
+  const batches = [
+    { docId: 'agreement', vectors: Float32Array.of(1, 0) },
+    { docId: 'agreement', vectors: Float32Array.of(-1, 0) },
+  ];
+  expect(scoreMeaning(query, batches, 2)).toEqual(new Map([['agreement', 1]]));
+});

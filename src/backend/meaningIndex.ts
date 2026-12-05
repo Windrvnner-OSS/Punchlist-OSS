@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { MeaningIndexStatus, MeaningModel } from '../domain/meaningSearch';
 import { errorText, fail, ok } from '../domain/result';
-import { type MeaningFile, type MeaningSnapshot, openMeaningFile } from './meaningFile';
+import { type MeaningFile, openMeaningFile } from './meaningFile';
 import { meaningModelSpec } from './meaningModels';
 import { scoreMeaning } from './meaningScores';
 import { meaningSession, type MeaningCoverage, type MeaningEncoder, type MeaningRanking } from './meaningSearch';
@@ -37,38 +37,24 @@ function serialQueue() {
   };
 }
 
-function readManifest(folder: ReturnType<typeof nodeFolder>, dealId: string): Manifest | null {
-  const text = folder.read(manifestName(dealId));
-  if (text === null) return null;
-  const manifest = JSON.parse(text) as Manifest | null;
-  if (manifest?.version !== MEANING_MANIFEST_VERSION || !['small', 'medium'].includes(manifest.model)) {
-    throw new Error('Unsupported meaning index manifest.');
+function readManifest(folder: ReturnType<typeof nodeFolder>, dealId: string): Manifest | null | undefined {
+  try {
+    const text = folder.read(manifestName(dealId));
+    if (text === null) return null;
+    const manifest = JSON.parse(text) as Manifest | null;
+    if (manifest?.version !== MEANING_MANIFEST_VERSION || !isModel(manifest.model)) return;
+    if (manifest.superseded === undefined ||
+      (isModel(manifest.superseded) && manifest.superseded !== manifest.model)) return manifest;
+  } catch {
+    // Recover a published generation from its verified seal when the manifest cannot be read.
   }
-  if (manifest.superseded !== undefined &&
-    (!['small', 'medium'].includes(manifest.superseded) || manifest.superseded === manifest.model)) {
-    throw new Error('Invalid superseded meaning index model.');
-  }
-  return manifest;
 }
 
-function assemble(parts: readonly Float32Array[]): Float32Array {
-  const vectors = new Float32Array(parts.reduce((size, part) => size + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    vectors.set(part, offset);
-    offset += part.length;
-  }
-  return vectors;
+function isModel(model: unknown): model is MeaningModel {
+  return model === 'small' || model === 'medium';
 }
 
-function* eligibleRows(snapshot: MeaningSnapshot, ids: ReadonlySet<string>, dimensions: number) {
-  for (const docId of ids) {
-    const span = snapshot.spans.get(docId);
-    if (span?.count) {
-      yield { docId, vectors: snapshot.vectors.subarray(span.start, span.start + span.count * dimensions) };
-    }
-  }
-}
+const otherModel = (model: MeaningModel): MeaningModel => model === 'small' ? 'medium' : 'small';
 
 function* splitRows(vectors: Float32Array, dimensions: number) {
   for (let start = 0; start < vectors.length; start += dimensions) {
@@ -88,7 +74,7 @@ class LocalMeaningIndex implements MeaningSearch {
   private idle?: ReturnType<typeof setTimeout>;
   private closing?: Promise<void>;
   private pinned?: string;
-  private cached?: { file: MeaningFile; snapshot: MeaningSnapshot };
+  private cached?: MeaningFile;
 
   constructor(private readonly options: Options) {
     this.folder = nodeFolder(options.localPath);
@@ -118,7 +104,7 @@ class LocalMeaningIndex implements MeaningSearch {
 
   private async releaseIdle(): Promise<void> {
     const releaseRows = this.state(async () => {
-      this.cached = undefined;
+      this.releaseRows();
     });
     await Promise.all([releaseRows, this.encodes(() => this.session.dispose())]);
   }
@@ -132,19 +118,21 @@ class LocalMeaningIndex implements MeaningSearch {
     return file;
   }
 
+  private releaseRows(): void {
+    this.cached?.releaseRows();
+    this.cached = undefined;
+  }
+
   private async retire(dealId: string, manifest: Manifest): Promise<Manifest> {
     if (!manifest.superseded) return manifest;
     const name = fileName(dealId, manifest.superseded);
-    if (this.pinned === name) return manifest;
-    const file = this.files.get(name);
-    if (file) {
-      if (this.cached?.file === file) this.cached = undefined;
-      await file.close();
-      this.files.delete(name);
-    }
+    if (this.pinned === name || !(await this.file(dealId, manifest.model)).generation()) return manifest;
     const active = { version: manifest.version, model: manifest.model };
     try {
       this.folder.remove(name, true);
+      const file = this.files.get(name);
+      if (file && this.cached === file) this.releaseRows();
+      this.files.delete(name);
       this.saveManifest(dealId, active);
       return active;
     } catch {
@@ -157,17 +145,31 @@ class LocalMeaningIndex implements MeaningSearch {
     this.folder.write(manifestName(dealId), JSON.stringify(manifest));
   }
 
-  private async manifest(dealId: string): Promise<Manifest | null> {
+  private async manifest(dealId: string): Promise<Manifest | null | undefined> {
     const manifest = readManifest(this.folder, dealId);
-    return manifest && this.retire(dealId, manifest);
+    if (manifest) return this.retire(dealId, manifest);
+    const requested = this.options.model;
+    const other = otherModel(requested);
+    const requestedGeneration = (await this.file(dealId, requested)).generation();
+    const otherGeneration = (await this.file(dealId, other)).generation();
+    if (!requestedGeneration && !otherGeneration) return manifest;
+    const model = requestedGeneration >= otherGeneration ? requested : other;
+    const recovered = { version: MEANING_MANIFEST_VERSION, model } as const;
+    try {
+      this.saveManifest(dealId, recovered);
+    } catch {
+      // The verified generation can still serve if the manifest cannot be rewritten yet.
+    }
+    return recovered;
   }
 
   async needs(dealId: string, docId: string): Promise<boolean> {
     return this.state(async () => {
       this.checkOpen();
       const { model } = this.options;
-      const manifest = await this.manifest(dealId);
-      return manifest?.superseded === model || !(await this.file(dealId, model)).has(docId);
+      if (this.session.missing(model)) return false;
+      await this.manifest(dealId);
+      return !(await this.file(dealId, model)).has(docId);
     });
   }
 
@@ -178,66 +180,90 @@ class LocalMeaningIndex implements MeaningSearch {
   private async ingest(dealId: string, docId: string, batches: AsyncIterable<readonly string[]>): Promise<void> {
     this.checkOpen();
     const { model } = this.options;
-    const vectors: Float32Array[] = [];
-    for await (const batch of batches) {
-      this.checkOpen();
-      if (batch.length) {
-        vectors.push(await this.encodes(() => this.session.encode(model, 'passage', batch, () => this.checkOpen())));
+    const writer = await this.state(async () => {
+      const current = await this.manifest(dealId);
+      if (current?.superseded === model) {
+        // This model is requested again. Keep any readable rows while its replacement is built.
+        this.saveManifest(dealId, { version: current.version, model: current.model });
       }
-    }
-    await this.state(async () => {
-      this.checkOpen();
-      const manifest = await this.manifest(dealId);
-      if (manifest?.superseded === model) throw new Error('Meaning index retirement is pending.');
-      const file = await this.file(dealId, model);
-      this.checkOpen();
-      await file.put(docId, assemble(vectors));
-      if (this.cached?.file === file) this.cached = undefined;
+      return (await this.file(dealId, model)).begin(docId);
     });
+    try {
+      for await (const batch of batches) {
+        this.checkOpen();
+        if (!batch.length) continue;
+        const vectors = await this.encodes(() => this.session.encode(model, 'passage', batch, () => this.checkOpen()));
+        this.checkOpen();
+        writer.append(vectors);
+      }
+      this.checkOpen();
+      writer.commit();
+    } finally {
+      writer.cancel();
+    }
   }
 
   async cover(dealId: string, coverage: MeaningCoverage): Promise<void> {
+    this.checkOpen();
+    if (!coverage.completeListing) return;
     const liveIds = new Set(coverage.docIds);
-    await this.state(async () => {
+    const unreadable = new Set(coverage.unreadableIds);
+    await this.ingests(() => this.state(async () => {
       this.checkOpen();
       const { model } = this.options;
-      if (!coverage.completeListing) return;
+      // A pinned scan uses stable frame offsets until its query has been scored.
+      if (this.pinned === fileName(dealId, model)) return;
       const current = await this.manifest(dealId);
-      if (current?.superseded === model) return;
       const file = await this.file(dealId, model);
-      if (await file.compact(liveIds) && this.cached?.file === file) this.cached = undefined;
-      if (current?.model === model || ![...liveIds].every((id) => file.has(id))) return;
-      const manifest = { version: MEANING_MANIFEST_VERSION, model, superseded: current?.model } as const;
-      this.saveManifest(dealId, manifest);
-      await this.retire(dealId, manifest);
-    });
+      const complete = [...liveIds].every((id) => file.has(id) || unreadable.has(id));
+      // Keep the serving generation and candidate until the replacement covers the inventory.
+      if (!complete && current?.model !== model) return;
+      if (!complete) {
+        await file.compact(liveIds);
+        return;
+      }
+      if (current?.model !== model && !await this.session.available(model)) return;
+      await this.publish(dealId, model, file, liveIds, current?.model);
+    }));
+  }
+
+  private async publish(
+    dealId: string, model: MeaningModel, file: MeaningFile, liveIds: ReadonlySet<string>, serving?: MeaningModel,
+  ): Promise<void> {
+    const other = otherModel(model);
+    const generation = Math.max(file.generation(), (await this.file(dealId, other)).generation());
+    await file.compact(liveIds);
+    if (serving !== model || !file.generation()) file.markComplete(generation + 1);
+    const superseded = this.folder.list().includes(fileName(dealId, other)) ? other : undefined;
+    const manifest = { version: MEANING_MANIFEST_VERSION, model, superseded } as const;
+    if (serving !== model || superseded) this.saveManifest(dealId, manifest);
+    await this.retire(dealId, manifest);
   }
 
   private async pin(dealId: string, ids: ReadonlySet<string>, report: (status: MeaningIndexStatus) => void) {
     const manifest = await this.manifest(dealId);
     const model = manifest?.model ?? this.options.model;
     const file = await this.file(dealId, model);
-    const candidate = manifest?.superseded === this.options.model
-      ? undefined
-      : await this.file(dealId, this.options.model);
+    const candidate = await this.file(dealId, this.options.model);
     let indexed = 0;
     let embedded = 0;
     for (const id of ids) {
-      if (candidate?.has(id)) indexed++;
-      if (file.rowCount(id)) embedded++;
+      if (candidate.has(id)) indexed++;
+      if (manifest !== undefined && file.rowCount(id)) embedded++;
     }
     report({
-      serving: manifest?.model ?? (indexed ? model : null),
+      serving: manifest?.model ?? (manifest === null && indexed ? model : null),
       indexed,
       total: ids.size,
       unembedded: ids.size - embedded,
     });
-    if (this.cached?.file !== file) {
-      this.cached = undefined;
-      this.cached = { file, snapshot: await file.load() };
+    if (manifest === undefined) return { model, rows: [] };
+    if (this.cached !== file) {
+      this.releaseRows();
+      this.cached = file;
     }
     this.pinned = fileName(dealId, model);
-    return { model, snapshot: this.cached.snapshot };
+    return { model, rows: file.rows(ids) };
   }
 
   async rank(dealId: string, query: string, docIds: readonly string[]): Promise<MeaningRanking> {
@@ -248,12 +274,11 @@ class LocalMeaningIndex implements MeaningSearch {
   private async rankPinned(dealId: string, query: string, ids: ReadonlySet<string>): Promise<MeaningRanking> {
     let status: MeaningIndexStatus = { serving: null, indexed: 0, total: ids.size, unembedded: ids.size };
     try {
-      const { model, snapshot } = await this.state(() => this.pin(dealId, ids, (counts) => {
+      const { model, rows } = await this.state(() => this.pin(dealId, ids, (counts) => {
         status = counts;
       }));
       const vectors = await this.encodes(() => this.session.encode(model, 'query', [query]));
       const { dimensions } = meaningModelSpec(model);
-      const rows = eligibleRows(snapshot, ids, dimensions);
       const scores = scoreMeaning([...splitRows(vectors, dimensions)], rows, dimensions);
       return { result: ok(scores), status };
     } catch (error) {
@@ -289,7 +314,6 @@ class LocalMeaningIndex implements MeaningSearch {
     await Promise.all([this.endIngestion(), this.ranks(async () => {})]);
     await this.releaseIdle();
     await this.state(async () => {
-      for (const file of this.files.values()) await file.close();
       this.files.clear();
     });
   }
