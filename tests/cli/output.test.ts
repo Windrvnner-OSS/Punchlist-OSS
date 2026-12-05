@@ -21,6 +21,34 @@ test('a write returns the Undo handle inside data', () => {
   });
 });
 
+test('no Undo handle is offered for a write that has none or changed nothing', () => {
+  const written = ok({ kind: 'command' as const, opId: 'op_1' });
+  const body = JSON.parse(render('delete deals', deal, written, 'json', { undoable: false }).text);
+  expect(body.data).toEqual({ opId: 'op_1' });
+  const unchanged = ok({ kind: 'command' as const, opId: 'op_2', unchanged: true });
+  expect(json(unchanged).data).toEqual({ opId: 'op_2', unchanged: true });
+});
+
+test('text keeps nested values of a row as JSON instead of dropping them', () => {
+  const data = { items: [{ id: 'c_1', alternatives: [{ by: 'A' }, { by: 'B' }] }], page: 1, pages: 1, total: 1 };
+  const text = render('conflicts', deal, ok({ kind: 'action' as const, data }), 'text').text;
+  expect(text).toContain('alternatives=[{"by":"A"},{"by":"B"}]');
+});
+
+test('a fix given by the caller replaces the table fix', () => {
+  const failure = fail(notFound('Confirmation is no longer available'));
+  const text = render('delete questions', deal, failure, 'text', { fix: 'Run the command again.' }).text;
+  expect(text).toContain('Run the command again.');
+});
+
+test('a usage failure is an error envelope with exit 2', () => {
+  const rendered = render('questions', null, fail({ kind: 'invalid', message: 'Unknown flag --x' }), 'json', {
+    code: 2,
+  });
+  expect(rendered.code).toBe(2);
+  expect(JSON.parse(rendered.text)).toMatchObject({ ok: false, error: { code: 'invalid' } });
+});
+
 test('a confirmation carries the receipt, every affected record and how to approve, and needs exit 3', () => {
   const affected = [{ kind: 'question' as const, id: 'q_1', label: 'Q1', rev: 1 }];
   const preview = { kind: 'confirmation' as const, receipt: 'R1', stage: 'approve' as const, affected };

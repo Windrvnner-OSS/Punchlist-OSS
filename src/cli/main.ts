@@ -1,18 +1,18 @@
 import type { Readable, Writable } from 'node:stream';
-import type { EntryDescription } from './help';
-import type { ConfirmationAnswer } from '../app/actionConfirmation';
+import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { Page } from '../domain/page';
-import { fail, invalid, ok, type Result } from '../domain/result';
+import { fail, ok, rejected, type Result } from '../domain/result';
 import { parseArgv, type Parsed } from './argv';
 import { confirmHere } from './confirm';
 import {
-  allDeals, openedDeal, openTarget, resolveDealArg, saveOpenedDeal, type DealRow, type NumberedDeal,
+  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, type DealRow, type NumberedDeal,
 } from './current';
-import { commandHelp, topHelp } from './help';
-import { booleanFlagNames, chooseRequest } from './input';
-import { EXIT, render, type DealLabel, type Format } from './output';
+import { commandHelp, topHelp, type EntryDescription } from './help';
+import { allowedFlagNames, booleanFlagNames, chooseRequest } from './input';
+import { EXIT, type DealLabel } from './output';
 import { readSecret } from './prompt';
+import { reporter, wantsJson, type Reporter } from './report';
 import { indexRows, resolveWords, type TypedRow } from './resolve';
 
 export interface CatalogClient {
@@ -33,156 +33,203 @@ export interface Deps {
 }
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'session' };
-const GLOBAL_FLAGS = ['deal', 'format', 'approve'];
+const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'help'];
 const DEAL_SLOTS = ['deal', 'dealId'];
+/** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
+const TERMINAL_ONLY = ['DeleteDeal'];
 
-interface Globals { deal?: string; approve?: string }
-type Chosen = { id?: string; label: DealLabel | null; deals: NumberedDeal[] };
-
-function usageFailure(deps: Deps, message: string, format: Format): number {
-  const body = format === 'json'
-    ? JSON.stringify({ ok: false, error: { code: 'usage', message, fix: 'Run `punchlist --help`.' } })
-    : message;
-  (format === 'json' ? deps.io.stdout : deps.io.stderr).write(`${body}\n`);
-  return EXIT.usage;
+interface Command {
+  row: TypedRow;
+  args: Parsed;
+  preset: Record<string, string>;
+  deal?: string;
+  approve?: string;
 }
 
-function print(deps: Deps, label: DealLabel | null, command: string, outcome: Result<ActionOutcome>, format: Format) {
-  const { text, code } = render(command, label, outcome, format);
-  (outcome.ok || format === 'json' ? deps.io.stdout : deps.io.stderr).write(`${text}\n`);
-  return code;
+interface Context extends Command {
+  deps: Deps;
+  report: Reporter;
+  client: CatalogClient;
 }
 
 const flag = (parsed: Parsed, name: string) => parsed.flags.get(name)?.at(-1);
-
-function schemaOf(deps: Deps, name: string): object | undefined {
-  return deps.descriptions.find((entry) => entry.name === name)?.inputSchema;
-}
-
-/** The deal a command runs on: `--deal`, else the one `open` chose, as the id the host takes (#1739). */
-async function chosenDeal(
-  deps: Deps, client: CatalogClient, asked: string | undefined,
-): Promise<Result<Chosen & { deals: NumberedDeal[] }>> {
-  const opened = asked === undefined ? openedDeal(deps.home) : ok(undefined);
-  if (!opened.ok) return opened;
-  const arg = asked ?? opened.value;
-  const read = async (page: number) => {
-    const result = await client.dispatch({ name: 'ListDeals', input: { page } });
-    if (!result.ok) return result;
-    return ok((result.value as unknown as { data: Page<DealRow> }).data);
-  };
-  const deals = await allDeals(read);
-  if (!deals.ok) return deals;
-  if (arg === undefined) return ok({ label: null, deals: deals.value });
-  const resolved = resolveDealArg(arg, deals.value);
-  return resolved.ok ? ok({ ...resolved.value, deals: deals.value }) : resolved;
-}
-
-/** `login`: the key comes from a hidden prompt or a pipe, never an argument (#1739). */
-async function login(deps: Deps, client: CatalogClient, entry: string): Promise<Result<ActionOutcome>> {
-  const key = await readSecret(deps.io.stdin, deps.io.stdout, 'API key: ');
-  return key.ok ? client.dispatch({ name: entry, input: { key: key.value } }) : key;
-}
-
-async function finish(
-  deps: Deps, client: CatalogClient, outcome: Result<ActionOutcome>, format: Format,
-): Promise<Result<ActionOutcome>> {
-  const needsAnswer = outcome.ok && outcome.value.kind === 'confirmation' && format === 'text' && deps.io.stdin.isTTY;
-  return needsAnswer ? confirmHere(client, outcome.value as never, deps.io.stdin, deps.io.stdout) : outcome;
-}
-
-const asPage = (deals: NumberedDeal[]): Result<ActionOutcome> =>
-  ok({ kind: 'action', data: { items: deals, page: 1, pages: 1, total: deals.length } });
-
-/** `open`: the deal later commands in this program use, saved as an id alone. */
-type Opened = { label: DealLabel; outcome: Result<ActionOutcome> };
-
-function openRow(deps: Deps, parsed: Parsed, deals: NumberedDeal[]): Opened | Result<never> {
-  const target = openTarget(parsed.words[0] ?? '', deals);
-  if (!target.ok) return target;
-  saveOpenedDeal(deps.home, target.value.id);
-  const label = { number: target.value.number, name: target.value.name, id: target.value.id };
-  return { label, outcome: ok({ kind: 'action', data: { opened: label } }) };
-}
-
-async function execute(
-  deps: Deps, row: TypedRow, parsed: Parsed, globals: Globals, format: Format,
-  preset: Record<string, string>,
-): Promise<number> {
-  const connected = await deps.connect();
-  if (!connected.ok) return print(deps, null, row.name, connected, format);
-  const client = connected.value;
-  const chosen = await chosenDeal(deps, client, globals.deal);
-  if (!chosen.ok) return print(deps, null, row.name, chosen, format);
-  const { label, deals } = chosen.value;
-  const show = (outcome: Result<ActionOutcome>, on = label) => print(deps, on, row.name, outcome, format);
-  const { approve } = globals;
-  if (approve) return show(await client.confirm(approve, { kind: 'approve' }));
-  if (row.name === 'login') return show(await login(deps, client, row.entries[0]), null);
-  if (row.name === 'deals' && parsed.words.length === 0) return show(asPage(deals), null);
-  if (row.name === 'open') {
-    const opened = openRow(deps, parsed, deals);
-    return 'ok' in opened ? show(opened, null) : show(opened.outcome, opened.label);
-  }
-  return runEntry(deps, client, row, { parsed, preset }, chosen.value, format);
-}
-
-function noDealChosen(deps: Deps, row: TypedRow, format: Format) {
-  const message = 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.';
-  return print(deps, null, row.name, fail(invalid(message)), format);
-}
-
-async function runEntry(
-  deps: Deps, client: CatalogClient, row: TypedRow, typed: { parsed: Parsed; preset: Record<string, string> },
-  chosen: Chosen, format: Format,
-): Promise<number> {
-  const { parsed, preset } = typed;
-  const entries = row.entries.map((name) => ({ name, inputSchema: schemaOf(deps, name) ?? {} }));
-  const dealWord = entries.some(({ name }) => deps.positionals[name]?.some((word) => DEAL_SLOTS.includes(word)));
-  const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
-  if (scoped && chosen.id === undefined && !dealWord) return noDealChosen(deps, row, format);
-  const built = chooseRequest(entries, parsed, deps.positionals, preset, chosen.id);
-  if (!built.ok) return print(deps, chosen.label, row.name, built, format);
-  const { name, input } = built.value;
-  let label = chosen.label;
-  const word = deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
-  if (word) {
-    const resolved = resolveDealArg(String(input[word]), chosen.deals);
-    if (!resolved.ok) return print(deps, null, row.name, resolved, format);
-    input[word] = resolved.value.id;
-    label = resolved.value.label;
-  }
-  const outcome = await finish(deps, client, await client.dispatch({ name, input }), format);
-  return print(deps, label, row.name, outcome, format);
-}
-
+const schemaOf = (deps: Deps, name: string): object =>
+  deps.descriptions.find((entry) => entry.name === name)?.inputSchema ?? {};
 const dealSlot = (schema: object) =>
   DEAL_SLOTS.find((property) => property in ((schema as { properties?: object }).properties ?? {}));
+const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name, id });
+
+function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
+  const allowed = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name)));
+  const typed = [...parsed.flags.keys(), ...parsed.booleans];
+  return typed.find((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name));
+}
+
+type Understood = { kind: 'topHelp' } | { kind: 'help' | 'run'; command: Command };
+
+/** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
+function understand(deps: Deps, report: Reporter): Understood | number {
+  const booleans = new Set([...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)), 'help']);
+  const parsed = parseArgv(deps.argv, { booleans, short: SHORT });
+  if (!parsed.ok) return report.usage('', parsed.error.message);
+  const given = flag(parsed.value, 'format');
+  if (given !== undefined && given !== 'text' && given !== 'json') {
+    return report.usage('', `--format is text or json, not "${given}"`);
+  }
+  const words = parsed.value.words[0] === 'help' ? parsed.value.words.slice(1) : parsed.value.words;
+  const asked = parsed.value.words[0] === 'help' || parsed.value.booleans.has('help');
+  if (words.length === 0) return { kind: 'topHelp' };
+  const resolved = resolveWords(indexRows(deps.rows), words);
+  if (!resolved.ok) return report.usage(words[0], resolved.error.message);
+  const { row, rest, preset } = resolved.value;
+  const stray = unknownFlag(deps, row, parsed.value);
+  if (stray) {
+    return report.usage(row.name, `Unknown flag --${stray}. Run \`punchlist ${row.name} --help\` for its flags.`);
+  }
+  const args: Parsed = {
+    words: rest,
+    flags: new Map([...parsed.value.flags].filter(([name]) => !GLOBAL_FLAGS.includes(name))),
+    booleans: new Set([...parsed.value.booleans].filter((name) => name !== 'help')),
+  };
+  const { value } = parsed;
+  const command = { row, args, preset, deal: flag(value, 'deal'), approve: flag(value, 'approve') };
+  return { kind: asked ? 'help' : 'run', command };
+}
+
+async function loadDeals(client: CatalogClient): Promise<Result<NumberedDeal[]>> {
+  return allDeals(async (page) => {
+    const result = await client.dispatch({ name: 'ListDeals', input: { page } });
+    return result.ok ? ok((result.value as unknown as { data: Page<DealRow> }).data) : result;
+  });
+}
+
+/** `login`: the key comes from a hidden prompt or a pipe, never an argument, and is never printed back (#1739). */
+async function login(context: Context): Promise<number> {
+  const { deps, client, report, row } = context;
+  const key = await readSecret(deps.io.stdin, deps.io.stderr, 'API key: ');
+  if (!key.ok) return report.show(row.name, null, key);
+  const result = await client.dispatch({ name: row.entries[0], input: { key: key.value } });
+  if (result.ok) return report.show(row.name, null, result);
+  const scrubbed = { ...result.error, message: result.error.message.split(key.value).join('***') };
+  return report.show(row.name, null, fail(scrubbed));
+}
+
+/** `open`: a list number, or a name or id the host resolves, then saved as the deal later commands use. */
+async function openDeal(context: Context): Promise<number> {
+  const { client, report, args, deps, row } = context;
+  const word = args.words[0];
+  if (word === undefined) return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
+  let opened: NumberedDeal | { id: string; name: string } | undefined;
+  if (/^\d+$/.test(word)) {
+    const deals = await loadDeals(client);
+    if (!deals.ok) return report.show(row.name, null, deals);
+    const found = resolveDealArg(word, deals.value);
+    if (!found.ok) return report.show(row.name, null, found);
+    opened = deals.value[Number(word) - 1];
+  } else {
+    const found = await client.dispatch({ name: 'GetDeal', input: { deal: word } });
+    if (!found.ok) return report.show(row.name, null, found);
+    opened = (found.value as unknown as { data: { id: string; name: string } }).data;
+  }
+  const saved = saveOpenedDeal(deps.home, opened.id);
+  if (!saved.ok) return report.show(row.name, null, saved);
+  const shown = 'number' in opened ? label(opened) : { name: opened.name, id: opened.id };
+  return report.show(row.name, shown, ok({ kind: 'action', data: { opened: shown } }));
+}
+
+const staleFix = 'Run the command again without --approve to get a new receipt.';
+
+async function approve(context: Context, receipt: string): Promise<number> {
+  const { client, report, row } = context;
+  const result = await client.confirm(receipt, { kind: 'approve' });
+  const gone = !result.ok && result.error.kind === 'notFound';
+  return report.show(row.name, null, result, gone ? { fix: staleFix } : undefined);
+}
+
+/** The deal a command runs on: `--deal`, else the one `open` chose; a number is a place in `deals` (#1739). */
+function chosenDeal(
+  context: Context, deals: readonly NumberedDeal[], scoped: boolean,
+): Result<{ id?: string; label: DealLabel | null }> {
+  const { deal, deps } = context;
+  const opened = scoped && deal === undefined ? openedDeal(deps.home) : ok(undefined);
+  if (!opened.ok) return opened;
+  const arg = deal ?? opened.value;
+  if (arg === undefined) return ok({ label: null });
+  return resolveDealArg(arg, deals);
+}
+
+const interactive = (context: Context) => Boolean(context.deps.io.stdin.isTTY) && context.report.format === 'text';
+
+async function finish(context: Context, outcome: Result<ActionOutcome>): Promise<Result<ActionOutcome>> {
+  if (!outcome.ok || outcome.value.kind !== 'confirmation' || !interactive(context)) return outcome;
+  const { client, deps } = context;
+  return confirmHere(client, outcome.value as ConfirmationPreview, deps.io.stdin, deps.io.stdout);
+}
+
+/** Each deal in a page of `deals` carries its number in the whole list, so it can be typed as `--deal <number>`. */
+function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]): Result<ActionOutcome> {
+  if (!outcome.ok || outcome.value.kind !== 'action') return outcome;
+  const data = outcome.value.data as Page<DealRow>;
+  const items = data.items.map((row) => ({ number: deals.find((deal) => deal.id === row.id)?.number, ...row }));
+  return ok({ kind: 'action', data: { ...data, items } });
+}
+
+async function runEntry(context: Context): Promise<number> {
+  const { deps, client, report, row, args } = context;
+  const entries = row.entries.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
+  const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
+  const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
+  const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
+  const deals = scoped || dealWord || row.name === 'deals' ? await loadDeals(client) : ok<NumberedDeal[]>([]);
+  if (!deals.ok) return report.show(row.name, null, deals);
+  const chosen = chosenDeal(context, deals.value, scoped && !dealWord);
+  if (!chosen.ok) return report.show(row.name, null, chosen);
+  if (scoped && !dealWord && chosen.value.id === undefined) {
+    return report.usage(row.name, 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.');
+  }
+  const built = chooseRequest(entries, args, deps.positionals, context.preset, chosen.value.id);
+  if (!built.ok) return report.usage(row.name, built.error.message);
+  const { name, input } = built.value;
+  let shown = chosen.value.label;
+  const word = wordOf(name);
+  if (word) {
+    const resolved = resolveDealArg(String(input[word]), deals.value);
+    if (!resolved.ok) return report.show(row.name, null, resolved);
+    input[word] = resolved.value.id;
+    shown = resolved.value.label;
+  }
+  if (TERMINAL_ONLY.includes(name) && !interactive(context)) {
+    const message = 'Deleting a deal needs you at a terminal: run this command there and type the deal\'s name.';
+    return report.show(row.name, shown, fail(rejected(message)));
+  }
+  const sent = await finish(context, await client.dispatch({ name, input }));
+  const outcome = name === 'ListDeals' ? numbered(sent, deals.value) : sent;
+  return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
+}
+
+async function execute(deps: Deps, command: Command, report: Reporter): Promise<number> {
+  const connected = await deps.connect();
+  if (!connected.ok) return report.show(command.row.name, null, connected);
+  const context: Context = { ...command, deps, report, client: connected.value };
+  if (command.approve) return approve(context, command.approve);
+  if (command.row.name === 'login') return login(context);
+  if (command.row.name === 'open') return openDeal(context);
+  return runEntry(context);
+}
 
 /** The program: words and flags in, one catalog request out, the result printed with its exit code (#1739). */
 export async function run(deps: Deps): Promise<number> {
-  const booleans = new Set([...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)), 'help']);
-  const parsed = parseArgv(deps.argv, { booleans, short: SHORT });
-  if (!parsed.ok) return usageFailure(deps, parsed.error.message, 'text');
-  const format: Format = flag(parsed.value, 'format') === 'json' ? 'json' : 'text';
-  const help = parsed.value.booleans.has('help');
-  if (parsed.value.words.length === 0 || parsed.value.words[0] === 'help') {
+  const report = reporter(deps.io, wantsJson(deps.argv) ? 'json' : 'text');
+  const understood = understand(deps, report);
+  if (typeof understood === 'number') return understood;
+  if (understood.kind === 'topHelp') {
     deps.io.stdout.write(`${topHelp(deps.rows, deps.descriptions)}\n`);
     return EXIT.done;
   }
-  const resolved = resolveWords(indexRows(deps.rows), parsed.value.words);
-  if (!resolved.ok) return usageFailure(deps, resolved.error.message, format);
-  if (help) {
-    deps.io.stdout.write(`${commandHelp(resolved.value.row, deps.descriptions, deps.positionals, deps.pageSize)}\n`);
+  if (understood.kind === 'help') {
+    const { row } = understood.command;
+    deps.io.stdout.write(`${commandHelp(row, deps.descriptions, deps.positionals, deps.pageSize)}\n`);
     return EXIT.done;
   }
-  // the flags every command takes are read here; what is left belongs to the entry's own input
-  const { words, flags } = { words: resolved.value.rest, flags: parsed.value.flags };
-  const args: Parsed = {
-    words,
-    flags: new Map([...flags].filter(([name]) => !GLOBAL_FLAGS.includes(name))),
-    booleans: new Set([...parsed.value.booleans].filter((name) => name !== 'help')),
-  };
-  const globals = { deal: flag(parsed.value, 'deal'), approve: flag(parsed.value, 'approve') };
-  return execute(deps, resolved.value.row, args, globals, format, resolved.value.preset);
+  return execute(deps, understood.command, report);
 }

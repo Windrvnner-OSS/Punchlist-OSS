@@ -2,7 +2,9 @@
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { parseArgv } from '../../src/cli/argv';
-import { booleanFlagNames, buildInput, chooseRequest, type InputSpec } from '../../src/cli/input';
+import {
+  allowedFlagNames, booleanFlagNames, buildInput, chooseRequest, type InputSpec,
+} from '../../src/cli/input';
 
 const schemas = new Map(describeCatalog('outside').map((entry) => [entry.name, entry.inputSchema]));
 const schemaOf = (name: string) => schemas.get(name)!;
@@ -95,4 +97,16 @@ test('with no word the list entry is chosen and with an id the read of one is ch
 
 test('when no entry takes the words the last refusal is returned', () => {
   expect(choose(['1', '2'])).toMatchObject({ ok: false, error: { message: expect.stringContaining('"2"') } });
+});
+
+test('a secret property is never a flag, so a key cannot be typed into the command line', () => {
+  const login = { properties: { key: text }, required: ['key'] };
+  expect(allowedFlagNames([login])).toEqual(new Set());
+  expect(build(login, ['--key', 'sk-secret'])).toMatchObject({ ok: false });
+});
+
+test('the allowed flags are the properties of the entries, kebab-cased, without the deal slot', () => {
+  expect(allowedFlagNames([filtered, schemaOf('SearchDeal')])).toEqual(
+    new Set(['status', 'workstream', 'from', 'page', 'preview', 'ids', 'query']),
+  );
 });

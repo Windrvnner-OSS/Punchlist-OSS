@@ -1,40 +1,57 @@
 // @vitest-environment node
-import { mkdtempSync, readFileSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { expect, test } from 'vitest';
+import type { ConfirmationAnswer } from '../../src/app/actionConfirmation';
+import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import type { EntryDescription } from '../../src/cli/help';
-import type { ActionOutcome } from '../../src/app/dispatchCatalog';
 import { run, type CatalogClient } from '../../src/cli/main';
 import type { TypedRow } from '../../src/cli/resolve';
-import { ok, unavailable, type Result } from '../../src/domain/result';
+import { fail, invalid, notFound, ok, unavailable, type Failure, type Result } from '../../src/domain/result';
 
 const text = { type: 'string' };
-const describe_ = (name: string, properties: object, required: string[] = []): EntryDescription => ({
-  name, description: `${name} does its work`,
-  inputSchema: { type: 'object', properties, required },
+const entry = (name: string, properties: object, required: string[] = []): EntryDescription => ({
+  name, description: `${name} does its work`, inputSchema: { type: 'object', properties, required },
 });
 const descriptions = [
-  describe_('ListDeals', { page: { type: 'integer' } }),
-  describe_('ListQuestions', { deal: text, page: { type: 'integer' } }, ['deal']),
-  describe_('DeleteDeal', { dealId: text }, ['dealId']),
-  describe_('SignIn', { key: text }, ['key']),
+  entry('ListDeals', { page: { type: 'integer' } }),
+  entry('GetDeal', { deal: text }, ['deal']),
+  entry('ListQuestions', { deal: text, page: { type: 'integer' }, from: text }, ['deal']),
+  entry('DeleteQuestion', { dealId: text, questionId: text }, ['dealId', 'questionId']),
+  entry('DeleteDeal', { dealId: text }, ['dealId']),
+  entry('SignIn', { key: text }, ['key']),
 ];
 const rows: TypedRow[] = [
-  { name: 'deals', aliases: ['deal'], entries: ['ListDeals'] },
+  { name: 'deals', aliases: ['deal'], entries: ['ListDeals', 'GetDeal'] },
   { name: 'questions', aliases: ['question'], entries: ['ListQuestions'] },
+  { name: 'delete questions', aliases: ['delete question'], entries: ['DeleteQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
   { name: 'login', aliases: [], entries: ['SignIn'] },
-  { name: 'open', aliases: [], entries: ['ListDeals'] },
+  { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
 ];
-const positionals = { DeleteDeal: ['dealId'] };
-const deals = [{ id: 'd_a', name: 'Project Atlas' }, { id: 'd_b', name: 'Project Atlas Holdings' }];
+const positionals = { GetDeal: ['deal'], DeleteDeal: ['dealId'], DeleteQuestion: ['questionId'] };
+const deals = [
+  { id: 'd_a', name: 'Project Atlas' }, { id: 'd_b', name: 'Project Atlas Holdings' },
+  ...Array.from({ length: 58 }, (_, at) => ({ id: `d_${at}`, name: `Project ${at}` })),
+];
 const action = (data: unknown): Result<ActionOutcome> => ok({ kind: 'action', data });
+const emptyPage = action({ items: [], page: 1, pages: 1, total: 0 });
+const dealPage = (page: number) => action({
+  items: deals.slice((page - 1) * 25, page * 25), page, pages: 3, total: deals.length,
+});
 
-function setup(options: { tty?: boolean; stdin?: string; reply?: (name: string) => Result<ActionOutcome> } = {}) {
-  const calls: { name: string; input: unknown }[] = [];
-  const confirms: unknown[] = [];
+interface Options {
+  tty?: boolean;
+  stdin?: string;
+  reply?: (request: CatalogRequest) => Result<ActionOutcome> | undefined;
+  confirm?: (receipt: string, answer: ConfirmationAnswer) => Result<ActionOutcome>;
+}
+
+function setup(options: Options = {}) {
+  const calls: CatalogRequest[] = [];
+  const confirms: { receipt: string; answer: ConfirmationAnswer }[] = [];
   const stdin = Object.assign(new PassThrough(), { isTTY: options.tty ?? false, setRawMode: () => stdin });
   if (options.stdin !== undefined) stdin.end(options.stdin);
   const out: string[] = [];
@@ -43,13 +60,15 @@ function setup(options: { tty?: boolean; stdin?: string; reply?: (name: string) 
   const stderr = new PassThrough().on('data', (chunk) => err.push(String(chunk)));
   const client: CatalogClient = {
     async dispatch(request) {
-      calls.push({ name: request.name, input: request.input });
-      if (request.name === 'ListDeals') return action({ items: deals, page: 1, pages: 1, total: 2 });
-      return options.reply?.(request.name) ?? action({ items: [], page: 1, pages: 1, total: 0 });
+      calls.push(request);
+      const given = options.reply?.(request);
+      if (given) return given;
+      if (request.name === 'ListDeals') return dealPage((request.input as { page: number }).page);
+      return emptyPage;
     },
     async confirm(receipt, answer) {
       confirms.push({ receipt, answer });
-      return ok({ kind: 'command', opId: 'op_1' });
+      return options.confirm?.(receipt, answer) ?? ok({ kind: 'command', opId: 'op_1' });
     },
   };
   const home = mkdtempSync(path.join(tmpdir(), 'cli-main-'));
@@ -57,7 +76,8 @@ function setup(options: { tty?: boolean; stdin?: string; reply?: (name: string) 
     argv, home, pageSize: 25, rows, descriptions, positionals,
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
-  return { go, calls, confirms, out, err, home };
+  const wrote = (name: string) => calls.filter((call) => call.name === name);
+  return { go, calls, confirms, out, err, home, wrote };
 }
 
 test('a list runs against the deal named by number and prints the envelope with its label', async () => {
@@ -70,13 +90,22 @@ test('a list runs against the deal named by number and prints the envelope with 
 });
 
 test('a deal-scoped command with no deal says how to choose one and sends nothing', async () => {
-  const { go, calls, err } = setup();
-  expect(await go('questions')).toBe(1);
+  const { go, err, wrote } = setup();
+  expect(await go('questions')).toBe(2);
   expect(err.join('')).toContain('pass --deal <number or name> or run `punchlist open <deal>`');
-  expect(calls.filter(({ name }) => name === 'ListQuestions')).toHaveLength(0);
+  expect(wrote('ListQuestions')).toHaveLength(0);
 });
 
-test('open saves the deal for later commands in this program', async () => {
+test('deals pages like any list, with each deal numbered by its place in the whole list', async () => {
+  const { go, out, wrote } = setup();
+  expect(await go('deals', '--page', '2')).toBe(0);
+  expect(wrote('ListDeals').at(-1)?.input).toEqual({ page: 2 });
+  const text = out.join('');
+  expect(text).toContain('number=26 id=d_23');
+  expect(text).toContain('Page 2 of 3 (60 in all)');
+});
+
+test('open takes a list number, saves the id, and later commands use it', async () => {
   const { go, calls, home } = setup();
   expect(await go('open', '2')).toBe(0);
   expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toEqual({ deal: 'd_b' });
@@ -84,56 +113,143 @@ test('open saves the deal for later commands in this program', async () => {
   expect(calls.at(-1)).toEqual({ name: 'ListQuestions', input: { deal: 'd_b' } });
 });
 
-test('deals prints every deal with its number', async () => {
-  const { go, out } = setup();
-  expect(await go('deals')).toBe(0);
-  expect(out.join('')).toContain('number=2 id=d_b name=Project Atlas Holdings');
+test('open takes a name through the host resolver, so a shared name is refused with its matches', async () => {
+  const ambiguous: Failure = {
+    kind: 'rejected', reason: 'ambiguous', message: 'More than one deal', matches: [{ id: 'd_a', name: 'A' }],
+  };
+  const reply = (request: CatalogRequest) => request.name === 'GetDeal' ? fail(ambiguous) : undefined;
+  const { go, err, home } = setup({ reply });
+  expect(await go('open', 'Project Atlas')).toBe(1);
+  expect(err.join('')).toContain('More than one deal');
+  expect(readdirSync(home)).toEqual([]);
 });
 
-test('--approve confirms the receipt it names and dispatches nothing else', async () => {
-  const { go, confirms, calls } = setup();
-  expect(await go('delete', 'deals', '1', '--approve', 'R1')).toBe(0);
+test('open with a number outside the list is refused and is never read as a name', async () => {
+  const { go, err, wrote } = setup();
+  expect(await go('open', '99')).toBe(1);
+  expect(err.join('')).toContain('no deal number 99');
+  expect(wrote('GetDeal')).toHaveLength(0);
+});
+
+test('open replaces a damaged state file and a failed save is reported', async () => {
+  const { go, home } = setup();
+  writeFileSync(path.join(home, 'cli.json'), '{"deal":17}');
+  expect(await go('questions')).toBe(1);
+  expect(await go('open', '1')).toBe(0);
+  expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toEqual({ deal: 'd_a' });
+  const blocked = setup();
+  mkdirSync(path.join(blocked.home, 'cli.json'));
+  expect(await blocked.go('open', '1')).toBe(1);
+  expect(blocked.err.join('')).toContain('cli.json could not be saved');
+});
+
+test('a damaged state file does not block commands that need no deal', async () => {
+  const { go, home, confirms } = setup({ stdin: 'sk-1\n' });
+  writeFileSync(path.join(home, 'cli.json'), '{nope');
+  expect(await go('login')).toBe(0);
+  expect(await go('delete', 'questions', '1', '--deal', '1', '--approve', 'R1')).toBe(0);
+  expect(confirms).toHaveLength(1);
+});
+
+test('--approve confirms the receipt it names, and says what to do when the receipt is gone', async () => {
+  const { go, confirms, wrote } = setup();
+  expect(await go('delete', 'questions', '1', '--approve', 'R1')).toBe(0);
   expect(confirms).toEqual([{ receipt: 'R1', answer: { kind: 'approve' } }]);
-  expect(calls.filter(({ name }) => name === 'DeleteDeal')).toHaveLength(0);
+  expect(wrote('DeleteQuestion')).toHaveLength(0);
+  const stale = setup({ confirm: () => fail(notFound('Confirmation is no longer available')) });
+  expect(await stale.go('delete', 'questions', '1', '--approve', 'R1')).toBe(1);
+  expect(stale.err.join('')).toContain('without --approve');
 });
 
 test('a big action with no terminal prints the receipt and exits 3', async () => {
-  const preview = (name: string): Result<ActionOutcome> => name === 'DeleteDeal'
-    ? ok({ kind: 'confirmation', receipt: 'R9', stage: 'typeDealName', affected: [] }) : action({});
-  const { go, calls, out } = setup({ reply: preview });
-  expect(await go('delete', 'deals', '2', '--format', 'json')).toBe(3);
-  expect(calls.at(-1)).toEqual({ name: 'DeleteDeal', input: { dealId: 'd_b' } });
+  const preview = (request: CatalogRequest): Result<ActionOutcome> | undefined => request.name === 'DeleteQuestion'
+    ? ok({ kind: 'confirmation', receipt: 'R9', stage: 'approve', affected: [] }) : undefined;
+  const { go, wrote, out } = setup({ reply: preview });
+  expect(await go('delete', 'questions', 'q_1', '--deal', '2', '--format', 'json')).toBe(3);
+  expect(wrote('DeleteQuestion').at(-1)?.input).toEqual({ dealId: 'd_b', questionId: 'q_1' });
   expect(out.join('')).toContain('--approve R9');
 });
 
-test('at a terminal the stages are answered on the same connection, naming the deal to delete it', async () => {
-  const preview = (name: string): Result<ActionOutcome> => name === 'DeleteDeal'
-    ? ok({ kind: 'confirmation', receipt: 'R9', stage: 'approve', affected: [] }) : action({});
-  const { go, confirms } = setup({ tty: true, stdin: 'y\nProject Atlas Holdings\ny\n', reply: preview });
-  expect(await go('delete', 'deals', '2')).toBe(0);
-  expect(confirms).toEqual([{ receipt: 'R9', answer: { kind: 'approve' } }]);
+test('deleting a deal is refused with no terminal, as JSON, and nothing is sent', async () => {
+  const { go, wrote, err, out } = setup();
+  expect(await go('delete', 'deals', '2')).toBe(1);
+  expect(err.join('')).toContain('needs you at a terminal');
+  expect(await go('delete', 'deals', '2', '--format', 'json')).toBe(1);
+  expect(JSON.parse(out.join('')).ok).toBe(false);
+  expect(wrote('DeleteDeal')).toHaveLength(0);
 });
 
-test('login reads the key from the pipe, sends it once, and prints it nowhere', async () => {
+test('at a terminal a deal delete is answered stage by stage on one connection, with no Undo offered', async () => {
+  const stage = (name: 'typeDealName' | 'deleteFinal', receipt: string): Result<ActionOutcome> =>
+    ok({ kind: 'confirmation', receipt, stage: name, affected: [] });
+  const confirm = (receipt: string): Result<ActionOutcome> =>
+    receipt === 'R1' ? stage('deleteFinal', 'R2') : ok({ kind: 'command', opId: 'op_9' });
+  const reply = (request: CatalogRequest) => request.name === 'DeleteDeal' ? stage('typeDealName', 'R1') : undefined;
+  const { go, confirms, out } = setup({ tty: true, stdin: 'Project Atlas Holdings\ny\n', reply, confirm });
+  expect(await go('delete', 'deals', '2')).toBe(0);
+  expect(confirms).toEqual([
+    { receipt: 'R1', answer: { kind: 'typeName', name: 'Project Atlas Holdings' } },
+    { receipt: 'R2', answer: { kind: 'approve' } },
+  ]);
+  expect(out.join('')).not.toContain('undo');
+});
+
+test('login reads the key from the pipe, prompts on stderr, and prints it nowhere, even in a refusal', async () => {
   const { go, calls, out, err, home } = setup({ stdin: 'sk-secret-123\n' });
   expect(await go('login', '--format', 'json')).toBe(0);
   expect(calls.at(-1)).toEqual({ name: 'SignIn', input: { key: 'sk-secret-123' } });
+  expect(JSON.parse(out.join('')).ok).toBe(true);
   expect(out.join('') + err.join('')).not.toContain('sk-secret-123');
   for (const file of readdirSync(home)) expect(readFileSync(path.join(home, file), 'utf8')).not.toContain('sk-secret');
+  const refused = setup({
+    stdin: 'sk-secret-456\n', reply: () => fail(invalid('The key sk-secret-456 was not accepted')),
+  });
+  expect(await refused.go('login', '--format', 'json')).toBe(1);
+  expect(refused.out.join('') + refused.err.join('')).not.toContain('sk-secret-456');
+  expect(refused.out.join('')).toContain('not accepted');
 });
 
-test('help prints without connecting, and an unknown command exits 2', async () => {
-  const { out, err } = setup();
-  const never = () => { throw new Error('connected'); };
+test('what cannot be understood is a usage error and sends nothing', async () => {
+  const cases = [
+    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'],
+    ['questions', '--bogus', 'x', '--deal', '1'], ['questions', '--format', 'xml'], ['questions', '--deal'],
+    ['questions', '--from', '--deal', '1'],
+  ];
+  for (const argv of cases) {
+    const { go, calls } = setup();
+    expect(await go(...argv), argv.join(' ')).toBe(2);
+    expect(calls, argv.join(' ')).toEqual([]);
+  }
+});
+
+test('with --format json a usage error is the error envelope too', async () => {
+  const { go, out } = setup();
+  expect(await go('nonsense', '--format', 'json')).toBe(2);
+  expect(JSON.parse(out.join(''))).toMatchObject({ ok: false, error: { code: 'invalid' } });
+  const flagless = setup();
+  expect(await flagless.go('questions', '--from', '--format', 'json')).toBe(2);
+  expect(JSON.parse(flagless.out.join('')).ok).toBe(false);
+});
+
+test('help prints without connecting for the top, a command, help <command>, and refuses an unknown one', async () => {
+  const out: string[] = [];
+  const err: string[] = [];
   const io = {
     stdin: new PassThrough(),
     stdout: new PassThrough().on('data', (chunk) => out.push(String(chunk))),
     stderr: new PassThrough().on('data', (chunk) => err.push(String(chunk))),
   };
+  const never = () => { throw new Error('connected'); };
   const base = { home: '/nonexistent', pageSize: 25, rows, descriptions, positionals, io, connect: never as never };
   expect(await run({ ...base, argv: ['--help'] })).toBe(0);
+  expect(out.join('')).toContain('open <deal>');
+  out.length = 0;
   expect(await run({ ...base, argv: ['questions', '--help'] })).toBe(0);
   expect(out.join('')).toContain('Usage: punchlist questions');
+  out.length = 0;
+  expect(await run({ ...base, argv: ['help', 'questions'] })).toBe(0);
+  expect(out.join('')).toContain('Usage: punchlist questions');
+  expect(await run({ ...base, argv: ['help', 'nonsense'] })).toBe(2);
   expect(await run({ ...base, argv: ['nonsense'] })).toBe(2);
   expect(err.join('')).toContain('"nonsense" is not a command');
 });
@@ -144,7 +260,6 @@ test('a host that cannot be reached is reported with what to do and exit 1', asy
   const io = { stdin: new PassThrough(), stdout: new PassThrough(), stderr };
   const connect = async () => unavailable('Saved settings, a Punchlist folder and LibreOffice are required.');
   const base = { home: '/nonexistent', pageSize: 25, rows, descriptions, positionals, io, connect };
-  const code = await run({ ...base, argv: ['deals'] });
-  expect(code).toBe(1);
+  expect(await run({ ...base, argv: ['deals'] })).toBe(1);
   expect(err.join('')).toContain('LibreOffice are required');
 });

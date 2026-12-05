@@ -2,14 +2,20 @@ import type { CatalogDescription } from '../app/catalog';
 
 /** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
 export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
+import { allowedFlagNames } from './input';
 import { EXIT } from './output';
 import type { TypedRow } from './resolve';
 
 interface Property { type?: string; description?: string }
 type Positionals = Readonly<Record<string, readonly string[]>>;
 
-const DEAL_SLOTS = ['deal', 'dealId'];
 const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/** Commands the program runs itself, with no catalog entry of their own. */
+const LOCAL: readonly (readonly [name: string, usage: string, text: string])[] = [
+  ['open', 'open <deal>', 'Use a deal, by its number from `deals` or its name, for the commands that follow'],
+  ['help', 'help [command]', 'Show this help, or the help for one command'],
+];
 
 const GLOBALS = [
   ['--deal <number or exact name>', 'Use this deal for one command; `open` sets the deal for later commands'],
@@ -36,10 +42,11 @@ const columns = (pairs: string[][]) => {
 /** The top-level help: each command once with its alias, and the flags every command takes. */
 export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryDescription[]): string {
   const described = new Map(descriptions.map((entry) => [entry.name, entry.description]));
-  const lines = rows.filter((row) => !row.planned).map((row) => {
+  const shown = rows.filter((row) => !row.planned).map((row) => {
     const label = row.aliases.length ? `${row.name} (${row.aliases[0]})` : row.name;
     return [label, described.get(row.entries[0]) ?? ''];
   });
+  const lines = [...shown, ...LOCAL.map(([, usage, text]) => [usage, text])];
   return [
     'Usage: punchlist <command> [arguments] [flags]',
     '',
@@ -63,11 +70,13 @@ export function commandHelp(
   const flags = new Map<string, Property>();
   for (const entry of entries) {
     const properties = (entry.inputSchema as { properties?: Record<string, Property> }).properties ?? {};
+    const allowed = allowedFlagNames([entry.inputSchema]);
     for (const [name, property] of Object.entries(properties)) {
-      if (!DEAL_SLOTS.includes(name) && !words.includes(name)) flags.set(name, property);
+      if (allowed.has(kebab(name)) && !words.includes(name)) flags.set(name, property);
     }
   }
-  const usage = ['punchlist', row.name, ...words.map((word) => `[${word}]`),
+  const local = LOCAL.find(([name]) => name === row.name);
+  const usage = local ? `punchlist ${local[1]}` : ['punchlist', row.name, ...words.map((word) => `[${word}]`),
     ...[...flags].map(([name, property]) => `[${flagLabel(name, property)}]`)].join(' ');
   const own = [...flags].map(([name, property]) => [flagLabel(name, property), property.description ?? '']);
   const pages = flags.has('page') ? [`Lists show ${pageSize} rows a page; --page <number> reads another page.`] : [];
@@ -75,7 +84,7 @@ export function commandHelp(
     `Usage: ${usage}`,
     row.aliases.length ? `Also typed as: ${row.aliases.join(', ')}` : '',
     '',
-    ...entries.map((entry) => entry.description),
+    ...(local ? [local[2]] : entries.map((entry) => entry.description)),
     ...pages,
     '',
     'Flags:',

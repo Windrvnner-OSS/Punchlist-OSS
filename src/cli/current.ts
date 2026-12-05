@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
@@ -39,12 +39,24 @@ export function resolveDealArg(
   return ok({ id: arg, label: known ? { number: known.number, name: known.name, id: known.id } : null });
 }
 
-/** The deal `open` chose, an id alone saved in the install's home so later commands in this program use it. */
-export function saveOpenedDeal(home: string, id: string): void {
+const damaged = () => fail(invalid(`${STATE_FILE} is damaged; run \`punchlist open <deal>\` to replace it`));
+
+/**
+ * The deal `open` chose, an id alone saved in the install's home so later commands in this program use it. The file
+ * is written whole and renamed into place, so a failed save leaves the earlier choice (#1739).
+ */
+export function saveOpenedDeal(home: string, id: string): Result<void> {
   const file = path.join(home, STATE_FILE);
-  mkdirSync(home, { recursive: true });
-  writeFileSync(file, JSON.stringify({ deal: id }), { mode: 0o600 });
-  chmodSync(file, 0o600);
+  const temporary = `${file}.${process.pid}.tmp`;
+  try {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(temporary, JSON.stringify({ deal: id }), { mode: 0o600 });
+    renameSync(temporary, file);
+    return ok(undefined);
+  } catch (error) {
+    rmSync(temporary, { force: true });
+    return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));
+  }
 }
 
 export function openedDeal(home: string): Result<string | undefined> {
@@ -52,28 +64,12 @@ export function openedDeal(home: string): Result<string | undefined> {
   try {
     text = readFileSync(path.join(home, STATE_FILE), 'utf8');
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return ok(undefined);
-    return fail(invalid(`${STATE_FILE} could not be read; delete it and run \`punchlist open <deal>\``));
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok(undefined) : damaged();
   }
   try {
     const { deal } = JSON.parse(text) as { deal?: unknown };
-    return ok(typeof deal === 'string' ? deal : undefined);
+    return typeof deal === 'string' ? ok(deal) : damaged();
   } catch {
-    return fail(invalid(`${STATE_FILE} is damaged; delete it and run \`punchlist open <deal>\``));
+    return damaged();
   }
-}
-
-/** `open` takes only a deal the list shows: by number, id or exact name; two deals of one name are refused (#1739). */
-export function openTarget(arg: string, deals: readonly NumberedDeal[]): Result<NumberedDeal> {
-  const byNumber = /^\d+$/.test(arg) ? deals[Number(arg) - 1] : undefined;
-  const matches = byNumber ? [byNumber] : deals.filter((deal) => deal.id === arg || deal.name === arg);
-  if (matches.length === 1) return ok(matches[0]);
-  if (matches.length === 0) {
-    return fail(notFound(`No deal is named or numbered "${arg}". Run \`punchlist deals\` to see them.`));
-  }
-  return fail({
-    kind: 'rejected', reason: 'ambiguous',
-    message: `More than one deal is named "${arg}". Open one by its number from \`punchlist deals\`.`,
-    matches: matches.map(({ id, name }) => ({ id, name })),
-  });
 }

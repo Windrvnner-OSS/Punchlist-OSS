@@ -11,8 +11,22 @@ interface Property { type?: string }
 interface ObjectSchema { properties?: Record<string, Property> }
 
 const DEAL_SLOTS = ['deal', 'dealId'];
+/** Read from a hidden prompt or a pipe, never typed as a flag where it would sit in the shell history (#1739). */
+const SECRETS = ['key'];
+const notFlag = (property: string) => DEAL_SLOTS.includes(property) || SECRETS.includes(property);
 
 const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/** The flags the given entries' inputs take: their properties, kebab-cased, without the deal slot or a secret. */
+export function allowedFlagNames(schemas: readonly object[]): Set<string> {
+  const names = new Set<string>();
+  for (const schema of schemas) {
+    for (const property of Object.keys((schema as ObjectSchema).properties ?? {})) {
+      if (!notFlag(property)) names.add(kebab(property));
+    }
+  }
+  return names;
+}
 
 /** The names of the flags that take no value: every boolean property in the given schemas. */
 export function booleanFlagNames(schemas: readonly object[]): Set<string> {
@@ -59,9 +73,9 @@ function fillPositionals(
 function setFlag(
   value: Record<string, unknown>, properties: Record<string, Property>, flag: string, values: string[],
 ): Result<void> {
-  const property = Object.keys(properties).find((name) => kebab(name) === flag && !DEAL_SLOTS.includes(name));
+  const property = Object.keys(properties).find((name) => kebab(name) === flag && !notFlag(name));
   if (!property) {
-    const own = Object.keys(properties).filter((name) => !DEAL_SLOTS.includes(name));
+    const own = Object.keys(properties).filter((name) => !notFlag(name));
     const valid = own.map((name) => `--${kebab(name)}`);
     return fail(invalid(`Unknown flag --${flag}. Flags here: ${valid.join(', ') || 'none'}`));
   }

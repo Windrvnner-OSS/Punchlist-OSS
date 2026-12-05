@@ -28,10 +28,31 @@ function splitAssigned(token: string): [string, string | undefined] {
   return [token.slice(0, at), token.slice(at + 1)];
 }
 
+type Flag = { name: string; value?: string };
+
+/** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
+function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
+  const [typed, assigned] = splitAssigned(argv[at]);
+  const name = longName(typed, options);
+  if (options.booleans.has(name)) {
+    if (assigned !== undefined && !['true', 'false'].includes(assigned)) {
+      return fail(invalid(`--${name} is on or off: use --${name}, --${name}=true or --${name}=false`));
+    }
+    return ok({ name, value: assigned ?? 'true', next: at + 1 });
+  }
+  const value = assigned ?? argv[at + 1];
+  // a value that starts like a flag is the next flag: type --name=value to give such text as the value
+  if (value === undefined || (assigned === undefined && value.startsWith('-') && value !== '-')) {
+    return fail(invalid(`--${name} needs a value`));
+  }
+  return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });
+}
+
 /** Words before flags is the usual order, but a flag may appear anywhere; `--` ends flags (#1739). */
 export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> {
   const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set() };
-  for (let at = 0; at < argv.length; at += 1) {
+  let at = 0;
+  while (at < argv.length) {
     const token = argv[at];
     if (token === '--') {
       parsed.words.push(...argv.slice(at + 1));
@@ -39,18 +60,18 @@ export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> 
     }
     if (!token.startsWith('-') || token === '-') {
       parsed.words.push(token);
+      at += 1;
       continue;
     }
-    const [flag, assigned] = splitAssigned(token);
-    const name = longName(flag, options);
+    const read = readFlag(argv, at, options);
+    if (!read.ok) return read;
+    const { name, value, next } = read.value;
     if (options.booleans.has(name)) {
-      parsed.booleans.add(name);
-      continue;
+      if (value !== 'false') parsed.booleans.add(name);
+    } else {
+      parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value as string]);
     }
-    const value = assigned ?? argv[at + 1];
-    if (value === undefined) return fail(invalid(`--${name} needs a value`));
-    if (assigned === undefined) at += 1;
-    parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value]);
+    at = next;
   }
   return ok(parsed);
 }

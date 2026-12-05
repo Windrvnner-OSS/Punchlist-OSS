@@ -40,3 +40,21 @@ test('a flag with no value is an error naming the flag', () => {
   const result = parseArgv(['questions', '--from'], options);
   expect(result).toMatchObject({ ok: false, error: { kind: 'invalid', message: expect.stringContaining('--from') } });
 });
+
+test('a valued flag does not take the next flag as its value', () => {
+  expect(parseArgv(['questions', '--from', '--status', 'open'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--from') },
+  });
+});
+
+test('a value that looks like a flag is accepted when it is joined with =', () => {
+  expect(parse('questions', '--text=--odd').flags.get('text')).toEqual(['--odd']);
+});
+
+test('a boolean flag can be switched off with =false and anything else is refused', () => {
+  expect(parse('import', '--preview=false').booleans.has('preview')).toBe(false);
+  expect(parse('import', '--preview=true').booleans.has('preview')).toBe(true);
+  expect(parseArgv(['import', '--preview=maybe'], options)).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--preview') },
+  });
+});

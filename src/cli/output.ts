@@ -24,18 +24,21 @@ function fixFor(error: Failure): string {
   return (reason && FIXES[reason]) || FIXES[error.kind];
 }
 
-function failureBody(error: Failure) {
-  const body: Record<string, unknown> = { code: error.kind, message: error.message, fix: fixFor(error) };
+function failureBody(error: Failure, fix?: string) {
+  const body: Record<string, unknown> = { code: error.kind, message: error.message, fix: fix ?? fixFor(error) };
   if ('reason' in error && error.reason) body.reason = error.reason;
   if ('matches' in error && error.matches) body.matches = error.matches;
   return body;
 }
 
-/** The value a caller reads: a write carries its Undo handle, a confirmation says how to approve it. */
-function dataOf(outcome: ActionOutcome): unknown {
+/** The value a caller reads: a write carries its Undo handle when it has one, a confirmation says how to approve. */
+function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
   if (outcome.kind === 'action') return outcome.data;
   if (outcome.kind === 'command') {
-    return { opId: outcome.opId, unchanged: outcome.unchanged, undo: { command: 'undo', handle: outcome.opId } };
+    const data: Record<string, unknown> = { opId: outcome.opId };
+    if (outcome.unchanged) data.unchanged = true;
+    if (undoable && !outcome.unchanged) data.undo = { command: 'undo', handle: outcome.opId };
+    return data;
   }
   if (outcome.kind === 'confirmation') {
     const fix = `Review what is affected, then re-run the same command with --approve ${outcome.receipt}`;
@@ -50,10 +53,10 @@ const isPage = (data: unknown): data is { items: object[]; page: number; pages: 
 
 const scalar = (value: unknown) => ['string', 'number', 'boolean'].includes(typeof value);
 
-/** One record as `name=value` pairs of its plain fields, so nothing the host returned is dropped silently. */
+/** One record as `name=value` pairs; a nested value is kept as JSON, so nothing the host returned is dropped. */
 const recordLine = (record: object) => Object.entries(record)
-  .filter(([, value]) => scalar(value))
-  .map(([name, value]) => `${name}=${value}`)
+  .filter(([, value]) => value !== undefined && value !== null)
+  .map(([name, value]) => `${name}=${scalar(value) ? value : JSON.stringify(value)}`)
   .join(' ');
 
 function textOf(data: unknown): string[] {
@@ -64,22 +67,32 @@ function textOf(data: unknown): string[] {
   return [String(data)];
 }
 
+export interface RenderOptions {
+  /** False for a write with no Undo, such as deleting a deal. */
+  undoable?: boolean;
+  /** Replaces the fix the table gives for a failure. */
+  fix?: string;
+  /** Overrides the exit code of a failure: 2 for a command used wrongly. */
+  code?: number;
+}
+
 /** Render one result as the JSON envelope or as text, with the exit code for it (#1739). */
 export function render(
   command: string, deal: DealLabel | null, outcome: Result<ActionOutcome>, format: Format,
+  { undoable = true, fix, code: failureCode }: RenderOptions = {},
 ): { text: string; code: number } {
-  const code = !outcome.ok ? EXIT.failed
+  const code = !outcome.ok ? failureCode ?? EXIT.failed
     : outcome.value.kind === 'confirmation' ? EXIT.confirm : EXIT.done;
   if (format === 'json') {
     const body = outcome.ok
-      ? { ok: true, command, deal, data: dataOf(outcome.value) }
-      : { ok: false, command, deal, error: failureBody(outcome.error) };
+      ? { ok: true, command, deal, data: dataOf(outcome.value, undoable) }
+      : { ok: false, command, deal, error: failureBody(outcome.error, fix) };
     return { text: JSON.stringify(body), code };
   }
   const head = deal ? [`Deal ${deal.number ?? '-'}: ${deal.name}`] : [];
   if (!outcome.ok) {
-    const { message, fix } = failureBody(outcome.error) as { message: string; fix: string };
-    return { text: [...head, message, fix].join('\n'), code };
+    const body = failureBody(outcome.error, fix) as { message: string; fix: string };
+    return { text: [...head, body.message, body.fix].join('\n'), code };
   }
-  return { text: [...head, ...textOf(dataOf(outcome.value))].join('\n'), code };
+  return { text: [...head, ...textOf(dataOf(outcome.value, undoable))].join('\n'), code };
 }
