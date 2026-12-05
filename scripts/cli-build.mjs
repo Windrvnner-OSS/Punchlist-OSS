@@ -10,12 +10,22 @@ const external = [
   /^node:/, ...builtinModules, 'jsonrepair', 'ulid', 'zod', /^pdfjs-dist/, /^@anthropic-ai\/sdk/, 'onnxruntime-node',
 ];
 
-/**
- * @param {string} outDir
- * @param {import('vite').Plugin[]} plugins extra plugins, which the tests use to build a variant
- */
-export async function buildCli(outDir = 'dist-cli', plugins = []) {
-  const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
+// The program is an outside client of the host, and the control file switches outside access on only at build time
+// (default off, so the desktop app alone stays closed). Building the program turns it on for this build.
+const outsideAccessOn = {
+  name: 'outside-access-on',
+  /** @param {string} source @param {string} id */
+  transform(source, id) {
+    if (!id.endsWith('/src/control.ts')) return;
+    const anchor = 'outsideAccess = flag(false';
+    if (!source.includes(anchor)) throw new Error('control.ts no longer declares outsideAccess as expected');
+    return source.replace(anchor, 'outsideAccess = flag(true');
+  },
+};
+
+/** @param {string} outDir */
+export async function buildCli(outDir = 'dist-cli') {
+  const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins: [outsideAccessOn] };
   const entry = (ssr, file, emptyOutDir) => build({
     ...common,
     build: {

@@ -4,10 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vitest';
-import type { Plugin } from 'vite';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../scripts/cli-build.mjs';
-import { replaceFixtureSource } from './fixtureSource';
 import {
   buildFixture, cleanFixture, fixture, processHost, processTimeout, seed,
 } from './hostLifecycleHarness';
@@ -16,20 +14,11 @@ const execute = promisify(execFile);
 let host: string;
 let program: string;
 
-// The program connects as an outside client, which the control file switches on only at build time.
-const outsideOn: Plugin = {
-  name: 'outside-access-on',
-  transform(source, id) {
-    if (!id.endsWith('/src/control.ts')) return;
-    return replaceFixtureSource(source, 'outsideAccess = flag(false', 'outsideAccess = flag(true');
-  },
-};
-
 beforeAll(async () => {
   host = await buildFixture();
   mkdirSync('out', { recursive: true });
   program = mkdtempSync(path.resolve('out/cli-program-'));
-  await buildCli(program, [outsideOn]);
+  await buildCli(program);
 }, processTimeout * 2);
 
 afterAll(() => {
