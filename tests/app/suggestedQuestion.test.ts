@@ -1,13 +1,13 @@
 // @vitest-environment node
 // The suggested open question under a chat answer is the one the model proposed when the answer finished (#1120);
 // code picks the candidates and keeps one question per answer, the newest answer winning.
+import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
 } from '../../src/app/commands/questions';
-import { answerPickerTags, ask, convKey, type Scope } from '../../src/app/conversations';
-import { suggestedCards, suggestedInPane } from '../../src/app/suggestedQuestion';
-import type { Message } from '../../src/app/state';
+import { convKey, type Scope } from '../../src/app/conversations';
+import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { Store } from '../../src/app/store';
 import { localConversations } from '../../src/app/threads';
 import { windowCatalog } from '../../src/app/windowCatalog';
@@ -44,27 +44,6 @@ async function fixture(suggest: Suggest, conversations?: (local: Store['services
   const cards = (on = store) => suggestedCards(on.get(), convKey(scope)).cards;
   return { store, dealId, scope, byText, answers, cards };
 }
-
-it('dispatches the selected model proposal through the window catalog', async () => {
-  const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)));
-  const catalog = windowCatalog(env.store);
-  const dispatch = vi.spyOn(catalog, 'dispatch');
-  try {
-    await ask(env.store, env.scope, 'What does the base case assume?');
-    const [answer] = env.answers();
-    const question = env.byText(OPERATING);
-    expect(dispatch).toHaveBeenCalledWith({
-      name: 'KeepSuggestionProposal',
-      input: {
-        conversation: convKey(env.scope), answerId: answer.id, answer: ANSWER,
-        questionId: question.id, text: OPERATING, order: 0,
-      },
-    });
-    expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([question.id]);
-  } finally {
-    dispatch.mockRestore();
-  }
-});
 
 it('keeps a proposal from an admitted answer while the Store drains', async () => {
   const started = gate<void>();
@@ -396,28 +375,4 @@ it('supplies no cards when the conversation has no deal available', async () => 
   const withoutDeal = { ...state, deals: {} };
   expect(suggestedCards(withoutDeal, convKey(env.scope)).cards.size).toBe(0);
   expect(suggestedCards(state, 'all').cards.size).toBe(0);
-});
-
-it('offers question-picker tags in status and response order', async () => {
-  const env = await fixture(async () => ok([]));
-  const question = env.byText(OPERATING);
-  expect(answerPickerTags({ ...question, status: 'answered', response: ANSWER })).toEqual(['Answered']);
-  expect(answerPickerTags({ ...question, status: 'closed', response: ANSWER })).toEqual(['Closed', 'Has a response']);
-  expect(answerPickerTags({ ...question, status: 'closed', response: '  ' })).toEqual(['Closed']);
-  expect(answerPickerTags({ ...question, status: 'open', response: ANSWER })).toEqual(['Has a response']);
-  expect(answerPickerTags({ ...question, status: 'open', response: '' })).toEqual([]);
-});
-
-it('opens the suggested question with the exact completed message', async () => {
-  const env = await fixture(async () => ok([]));
-  const question = env.byText(OPERATING);
-  const answer: Message = { id: 'answer', role: 'ai', state: 'done', text: ANSWER, at: question.createdAt };
-  const another = { ...answer, id: 'other' };
-  const pending: Message = { ...answer, state: 'pending' };
-  const resolve = (thread: Message[], questionId = question.id) =>
-    suggestedInPane(env.store.get(), thread, questionId, answer.id);
-  expect(resolve([another, answer])).toEqual({ question, answer });
-  expect(resolve([another, pending])).toEqual({ question, answer: undefined });
-  expect(resolve([another])).toEqual({ question, answer: undefined });
-  expect(resolve([answer], 'q_missing')).toEqual({ question: undefined, answer });
 });

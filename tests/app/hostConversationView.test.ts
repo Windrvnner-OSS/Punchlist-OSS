@@ -1,7 +1,7 @@
+import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import * as research from '../../src/app/chatResearch';
 import { connectHostView } from '../../src/shell/hostBridge';
-import { ask } from '../../src/app/conversations';
 import { createHostChanges, type ViewChange } from '../../src/app/hostChanges';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';

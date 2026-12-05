@@ -324,7 +324,7 @@ export const useAsResponseInput = z.object({
 export const UseAsResponse = define({
   name: 'UseAsResponse',
   description: 'Use an answer from a conversation as a question\'s response',
-  // The window asks first when the question already has a response to replace: the Replace prompt (src/ui/answer.tsx)
+  // The catalog asks first when the question already has a response to replace.
   confirms: true,
   input: useAsResponseInput,
   targets: (s, i) => { const q = s.questions[i.questionId]; return q?.linkedFinding ? [i.questionId, q.linkedFinding] : [i.questionId]; },

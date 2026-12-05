@@ -2,7 +2,7 @@
 import { expect, test, vi } from 'vitest';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
-import { applyShownAnswer, shownAnswer } from '../../src/app/shownAnswer';
+import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
 import { retireWindowCatalog } from '../../src/app/windowCatalog';
 import { fail, resultValue } from '../../src/domain/result';
 import { Operation } from '../../src/domain/model';

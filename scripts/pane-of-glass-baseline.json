@@ -21,20 +21,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/answer.tsx",
-    "kind": "list",
-    "line": "const page = DEAL_PAGES.find(([id]) => id === offer.page)?.[1] ?? '';",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/answerCards.tsx",
-    "kind": "list",
-    "line": "location.hash = href.slice(1);",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/app.tsx",
     "kind": "limit",
     "line": "if (name.length <= 32 || w.length < 5) return name;",
@@ -108,13 +94,6 @@
     "file": "src/ui/closeSettled.tsx",
     "kind": "pattern",
     "line": ": `satisfied · ${where.replace(/ /g, (space, index) => (index > where.lastIndexOf(',') ? ' ' : space))}`;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/composerParts.tsx",
-    "kind": "list",
-    "line": "const current = state.models.find((model) => model.id === state.model);",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
@@ -360,20 +339,6 @@
     "file": "src/ui/filterMenu.tsx",
     "kind": "list",
     "line": "const middle = pinLast ? rest.slice(0, -1) : rest;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/focus.ts",
-    "kind": "loop",
-    "line": "while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/focus.ts",
-    "kind": "pattern",
-    "line": "while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
@@ -707,13 +672,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/pastList.tsx",
-    "kind": "date",
-    "line": "const then = new Date(iso);",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/pickList.tsx",
     "kind": "list",
     "line": "const mark = (n: string) => { const t = q.trim(); const at = t ? n.toLowerCase().indexOf(t.toLowerCase()) : -1;",
@@ -1029,20 +987,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/research.tsx",
-    "kind": "limit",
-    "line": "const meta = `· ${steps.length} step${steps.length === 1 ? '' : 's'}${research?.read ? ` · ${research.read.docs.toLocaleString('en-US')} of ${research.read.of.toLocaleString('en-US')} document${research.read.of === 1 ? '' : 's'} searched` : ''} · ${took(ms)}`;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
-    "kind": "pattern",
-    "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
-    "count": 3,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/resolve.tsx",
     "kind": "list",
     "line": "const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('[role=\"radio\"]')]; const to = all[(all.indexOf(from as HTMLElement) + step + all.length) % all.length]; if (!to) return;",
@@ -1173,13 +1117,6 @@
     "kind": "pattern",
     "line": "return <>{[...text.matchAll(/ *[^ ]+/g)].map(({ 0: word, index: start }) => {",
     "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/sidePane.tsx",
-    "kind": "list",
-    "line": "<div class=\"qmeta\"><b>Q{q.n}</b><span class=\"st\">{STATUS_LABEL[q.status]}</span>{[q.workstream, q.priority, q.askedBy].filter(Boolean).map((x) => <span key={x}>{x}</span>)}</div>",
-    "count": 2,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {

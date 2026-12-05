@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 function setup(options: {
-  convert?: conversion.Converter; root?: string; model?: MeaningModel; pc?: string;
+  convert?: conversion.Converter; root?: string; model?: MeaningModel; pc?: string; service?: StandInService;
 } = {}) {
   const root = options.root ?? tmp();
   const localPath = path.join(root, options.pc ?? 'local');
@@ -55,7 +55,8 @@ function setup(options: {
   });
   const backend = composeBackend({
     sharedPath: path.join(root, 'shared'), localPath, workPath: path.join(root, 'work'),
-    label: 'PC', user: () => 'analyst', service: new StandInService(), convert: options.convert,
+    label: 'PC', user: () => 'analyst', service: options.service ?? new StandInService(),
+    convert: options.convert,
     meaning, settleMs: 0,
   });
   backends.push(backend);
@@ -229,6 +230,24 @@ it('commits attached documents once using the successful direct or paged extract
   const windows = fixture.windows().map((window) => window.trim());
   expect(windows).toEqual(expect.arrayContaining(['Executed security agreement, page 90', 'Reviewmarker100']));
   expect(windows.some((window) => window.startsWith('converted from'))).toBe(false);
+});
+
+it('reads the CSV meaning windows after publishing the attachment', async () => {
+  const fixture = setup();
+  const bytes = Buffer.from('Covenant,Settlement date\nTerm sheet,December 2026\n');
+  val(await fixture.backend.docs.attach(dealId, { name: 'Terms.csv', bytes }));
+  expect(fixture.windows().join(' ')).toContain('Covenant');
+});
+
+it('does not index the contents of a refused attachment', async () => {
+  const service = new StandInService();
+  service.capacity = 0;
+  const fixture = setup({ service });
+  const bytes = pdf('Executed security agreement');
+  expect(await fixture.backend.docs.attach(dealId, { name: 'Security.pdf', bytes }))
+    .toMatchObject({ ok: false });
+  expect(fixture.windows()).toEqual([]);
+  expect(wordIndex(nodeFolder(path.join(fixture.root, 'local'))).has(dealId, idOf(bytes))).toBe(false);
 });
 
 it('keeps attached Office annotations unread on failure even when pages open', async () => {

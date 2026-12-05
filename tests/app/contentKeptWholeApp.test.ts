@@ -5,7 +5,6 @@ import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/comman
 import { CreateFinding, EditFinding, typedParagraphs } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { previewImport } from '../../src/app/transfer';
-import { answerWasUsed } from '../../src/app/conversations';
 import type { Message } from '../../src/app/state';
 import type { Question } from '../../src/domain/model';
 
@@ -45,13 +44,6 @@ describe('commands keep content as given', () => {
     const questionId = Object.keys(store.get().questions)[0];
     await store.dispatch(UseAsResponse, { dealId, questionId, text: ' Confirmed.\t', sources: [] });
     expect(store.get().questions[questionId].response).toBe(' Confirmed.\t');
-  });
-
-  it('an answer is the question\'s response only when they match character for character', () => {
-    const answer = { text: 'Confirmed.', sources: [] } as unknown as Message;
-    const question = (response: string) => ({ response }) as Question;
-    expect(answerWasUsed(question('Confirmed.'), answer)).toBe(true);
-    expect(answerWasUsed(question('Confirmed. '), answer)).toBe(false);
   });
 
   it('re-importing a cell with a trailing space shows the change it then makes, and the counts agree', async () => {

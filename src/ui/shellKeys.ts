@@ -54,20 +54,13 @@ function saveCard(event: KeyboardEvent, target: HTMLElement) {
 function readingKeys(event: KeyboardEvent, target: HTMLElement, typing: boolean, store: Store, state: State['ui']) {
   const reading = isReading(state);
   if (closeFindOnEscape(event, typing, target)) return;
-  if (event.key === 'Escape' && (!typing || target.id === 'pask') && closeReader(store, reading, state.side)) return;
+  if (event.key === 'Escape' && !typing && reading) {
+    closeDocument(store);
+    return;
+  }
   if (reading && documentKey(event, typing)) return;
   if (openFindOnCtrlF(event, reading, typing, target)) return;
   if (!typing) queueKey(event);
-}
-
-function closeReader(store: Store, reading: boolean, side: State['ui']['side']) {
-  if (reading) {
-    closeDocument(store);
-    return true;
-  }
-  if (!side) return false;
-  store.ui({ side: null });
-  return true;
 }
 
 function documentKey(event: KeyboardEvent, typing: boolean) {

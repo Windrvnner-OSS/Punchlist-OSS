@@ -50,14 +50,12 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');
   say('list-fields-are-filters-not-search', filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && (await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length)) === 1, JSON.stringify(filters));
 
-  // ---- 4. toasts sit clear of the composer and the reading bar; a second action keeps the first one's Undo ----
+  // ---- 4. toasts sit clear of the reading bar; a second action keeps the first one's Undo ----
   await toastsGone(page);
   await page.click('.flagrow'); await page.waitForSelector('#f-review'); await page.click('#f-review'); await page.waitForSelector('#toast');
   await page.click('#f-review'); await page.waitForFunction(() => document.querySelectorAll('.toast').length === 2);
   const two = await page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => ({ text: t.querySelector('.ttext').textContent, undo: !!t.querySelector('.tundo'), newest: t.id === 'toast' })));
-  const tr = await rect(page, '.toasts'), comp = await rect(page, '#pcomposer');
   say('two-toasts-each-with-undo', two.length === 2 && two.every((t) => t.undo) && two[1].newest && !two[0].newest, JSON.stringify(two));
-  say('toasts-clear-of-the-composer', tr.t < 60 && apart(tr, comp), JSON.stringify({ tr, comp }));
   // undo the OLDER one (reviewed), leaving the newer in place; it sits behind the newest until the deck is pointed at
   await page.hover('.toasts');
   const fid = await page.evaluate(() => store.get().ui.route.findingId);
@@ -68,8 +66,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('toast-waits-while-hovered-then-goes', Object.values(timing).every(Boolean), JSON.stringify(timing));
   // reading bar
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docnav'); await page.evaluate(() => store.toast('Finding marked closed', 'done', { label: 'Undo', run() {} })); await page.waitForSelector('#toast');
-  const bar = await rect(page, '.docnav'), tr2 = await rect(page, '.toasts'), comp2 = await rect(page, '#pcomposer');
-  say('toasts-clear-of-the-reading-bar', apart(tr2, bar) && apart(tr2, comp2), JSON.stringify({ tr2, bar }));
+  const bar = await rect(page, '.docnav'), tr2 = await rect(page, '.toasts');
+  say('toasts-clear-of-the-reading-bar', apart(tr2, bar), JSON.stringify({ tr2, bar }));
   await page.keyboard.press('Escape'); await page.waitForFunction(() => store.get().ui.doc == null);
 
   // ---- 8. a finding's words can be edited; nothing else about it moves -------------------------------------
@@ -94,34 +92,6 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('finding-edit-saves-words-only', editWords && editKept && editShown, editSeen);
   await page.click('#toast .tundo'); await page.waitForFunction((t) => store.get().findings[store.get().ui.route.findingId].title === t, f0.title);
   say('finding-edit-undo', true);
-
-  // ---- 7. attaching on a finding goes with the next message only; it joins the sources when the person says so ----
-  await page.setInputFiles('#pcomposer input[type=file]', { name: 'side-letter.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') }); await page.waitForSelector('.askbox .chip.att:not(.pending)');
-  await page.waitForTimeout(500);
-  const afterAttach = await page.evaluate((i) => ({ sources: store.get().findings[i].sources.length, updated: store.get().findings[i].updated, add: !!document.querySelector('.askbox .chip.att [data-addsrc]') }), fid);
-  say('attach-does-not-touch-the-finding', afterAttach.sources === f0.sources.length && afterAttach.updated === f0.updated && afterAttach.add, JSON.stringify(afterAttach));
-  // another finding's composer does not show it; nor does the deal chat
-  const others = await page.evaluate((i) => Object.values(store.get().findings).filter((f) => f.id !== i).map((f) => f.id), fid);
-  await page.goto(`${URL}#finding-${id}-${others[0]}`); await page.waitForSelector('#f-edit'); const leakF = await page.evaluate(() => document.querySelectorAll('.askbox .chip.att').length);
-  await page.goto(`${URL}#chat-${id}`); await page.waitForSelector('#pask'); const leakD = await page.evaluate(() => document.querySelectorAll('.askbox .chip.att').length);
-  await page.goto(`${URL}#finding-${id}-${fid}`); await page.waitForSelector('.askbox .chip.att');
-  say('attachment-stays-in-its-conversation', leakF === 0 && leakD === 0);
-  await toastsGone(page);
-  await page.click('.askbox .chip.att [data-addsrc]'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n + 1, f0.sources.length);
-  const sourceNotice = 'side-letter.pdf added to the finding’s sources';
-  await page.locator('#toast').filter({ hasText: sourceNotice }).locator('.tundo').waitFor();
-  const added = await page.evaluate((i) => ({ src: store.get().findings[i].sources.at(-1),
-    toast: document.querySelector('#toast .ttext')?.textContent, undo: !!document.querySelector('#toast .tundo'),
-    stillOffered: !!document.querySelector('.askbox .chip.att [data-addsrc]'),
-    listed: [...document.querySelectorAll('.opening .rsch-chip')].map((b) => b.textContent) }), fid);
-  const once = added.listed.filter((t) => /side-letter\.pdf/.test(t)).length === 1;
-  say('add-to-sources-is-explicit-with-undo', added.src.doc === 'side-letter.pdf' && added.src.loc === ''
-    && added.toast === sourceNotice && added.undo && !added.stillOffered && once,
-    JSON.stringify(added));
-  await page.click('#toast .tundo'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n, f0.sources.length);
-  await page.fill('#pask', 'Does the side letter change this?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .matt .chip.att'); await page.waitForSelector('.msgs .ai:not(.pending)', { timeout: 10000 });
-  const onMsg = await page.evaluate((i) => ({ composer: document.querySelectorAll('.askbox .chip.att').length, msg: document.querySelector('.msgs .matt .chip.att')?.textContent ?? '', add: !!document.querySelector('.msgs .matt [data-addsrc]'), sources: store.get().findings[i].sources.length }), fid);
-  say('sent-file-stays-on-its-message-and-can-still-be-added', onMsg.composer === 0 && /side-letter\.pdf/.test(onMsg.msg) && onMsg.add && onMsg.sources === f0.sources.length, JSON.stringify(onMsg));
 
   // ---- 3. deleted findings and questions can be put back ---------------------------------------------------
   await toastsGone(page);
@@ -383,25 +353,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
     actions.join() === 'Use as Response,Discard' && beside.draft && !beside.box && beside.status
     && beside.word === 'Draft Response' && !(await page.$('.qpanel .draft')), JSON.stringify({ beside, actions }));
 
-  // "Use as response" asks first when a response is already there
-  const qid = await page.evaluate(() => store.get().ui.selectedQuestion);
-  const qn = await page.evaluate((q) => store.get().questions[q].n, qid);
-  await page.click('#q-discuss'); await page.waitForSelector('#pask'); await page.fill('#pask', 'When does it expire?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .ai:not(.pending):not(.failed)', { timeout: 10000 });
-  await page.click('.msgs .ai .acts button[aria-label="Use as response"]'); await page.waitForSelector('.card.confirm');
-  const ask1 = await page.evaluate((q) => ({ text: document.querySelector('.card.confirm p').textContent, focus: document.activeElement.id, still: store.get().questions[q].response }), qid);
-  await page.click('#use-keep'); await page.waitForSelector('.card.confirm', { state: 'detached' });
-  const kept = await page.evaluate((q) => store.get().questions[q].response, qid);
-  await page.click('.msgs .ai .acts button[aria-label="Use as response"]'); await page.click('#use-replace'); await page.waitForFunction((q) => store.get().questions[q].response !== 'Held by the project company; expires 2041.', qid);
-  const replacementNotice = `Response to Q${qn} replaced`;
-  await page.waitForFunction((text) => {
-    return document.querySelector('#toast .ttext')?.textContent === text;
-  }, replacementNotice);
-  const replaced = await page.evaluate(() => document.querySelector('#toast .ttext')?.textContent);
-  say('use-as-response-asks-before-replacing',
-    /already has a response\. Replace it/.test(ask1.text) && ask1.focus === 'use-replace'
-    && ask1.still === 'Held by the project company; expires 2041.' && kept === ask1.still
-    && replaced === replacementNotice, JSON.stringify({ ask1, replaced }));
-
+  await page.click('#q-discuss');
+  await page.waitForSelector('.opening');
   // Search and Settings by mouse while the rail is folded
   const folded = await page.evaluate(() => ({ search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings'), railField: !!document.querySelector('.rail #pal-in') }));
   await page.click('#rt-search'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); const floated = await page.evaluate(() => document.getElementById('rsearch').classList.contains('float'));

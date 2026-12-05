@@ -7,7 +7,6 @@ export async function checkChecklistQuestions({ checklist, SIZES, say }) {
   await checkDraftSurvivesAnotherQuestion(checklist, SIZES, say);
   await checkEscapeKeepsQuestionDraft(checklist, SIZES, say);
   await checkUnreadableFileNameWraps(checklist, SIZES, say);
-  await checkAddUnresolvedSlashCommand(checklist, SIZES, say);
 }
 
 // a checklist that cannot be read is said so, never taken for an empty one; and one phrasing per deal however
@@ -463,27 +462,4 @@ async function checkUnreadableFileNameWraps(checklist, SIZES, say) {
         await page.screenshot({ path: `${process.env.SHOTS}/why-wraps-${scheme}-${size.join('x')}.png` });
       await ctx.close();
     }
-}
-
-// #2, #1054: Add All Unresolved is also a slash command in the ask box, and opens the same preview
-async function checkAddUnresolvedSlashCommand(checklist, SIZES, say) {
-  const { ctx, page } = await checklist('dark', SIZES[0]);
-  await page.click('#dask textarea');
-  await page.keyboard.type('/unres');
-  await page.waitForSelector('.slashmenu [role="option"]');
-  await page.press('#dask textarea', 'Enter');
-  const opened = await page.waitForSelector('#au-list .lrow', { timeout: 10000 }).then(
-    () => true,
-    () => false
-  );
-  const left = await page.evaluate(() => ({
-    text: document.querySelector('#dask textarea').value,
-    threads: Object.keys(store.get().threads).length,
-  }));
-  say(
-    '#2 the Add All Unresolved slash command opens its preview, and asks nothing',
-    opened && left.text === '' && left.threads === 0 && !page.errors.length,
-    JSON.stringify({ opened, left, errors: page.errors })
-  );
-  await ctx.close();
 }

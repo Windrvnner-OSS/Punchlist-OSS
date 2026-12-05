@@ -28,7 +28,7 @@ export type TakeIntake = (grant: string) => Result<ImportFile>;
 const CHECKLIST_FILE_READS = ['ReadChecklistImport', 'PreviewChecklistImport'];
 
 export function hostedIntakeRequired(request: { name: string; input: unknown }): boolean {
-  if (request.name === 'AttachSelectedFile') return true;
+  if (request.name === 'AttachSelectedFile' || request.name === 'AttachChatFile') return true;
   const checklist = CHECKLIST_FILE_READS.includes(request.name);
   // the input is read only for the requests that can take a file: a refused request never has its input touched
   if (!checklist && request.name !== 'PreviewQaImport') return false;

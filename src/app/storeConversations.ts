@@ -88,7 +88,7 @@ export class ConversationThreads {
 
   /**
    * A locally kept message is shared when the folder is available again. If neither copy could be saved,
-   * keep the text in the window with Retry, or in the composer when intake was refused.
+   * keep the accepted text with Retry, or report that the question was not saved.
    */
   async keep(key: string, content: Message[] | SuggestionWrite, intake = false): Promise<Result<void>> {
     const person = this.store.get().user?.name;
@@ -110,7 +110,7 @@ export class ConversationThreads {
     if (!keptOnPc(r)) {
       const why = r.error.kind === 'failed' && r.error.reason === 'diskFull'
         ? 'the disk is full' : 'this PC’s copy can’t be written';
-      const where = intake ? 'The question is still in the composer.' : 'Your message is still here to copy or retry.';
+      const where = intake ? 'The question was not accepted.' : 'Your message is still here to copy or retry.';
       this.store.toast(`Conversation not saved — ${why}. ${where}`, 'warn', retry, true);
       return r;
     }

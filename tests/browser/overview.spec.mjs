@@ -113,7 +113,15 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
         && ov.cols.length === 2 && ov.cols[0] < ov.cols[1], JSON.stringify(ov));
   say('findings-checklist-and-questions-side-by-side', b0.map((x) => `${x.title}: ${x.tot} / ${x.labs} [${x.bar}] ${x.to}`).join('\n') === 'Findings: 3 in all / 3 open [var(--high)] #deal\nChecklist: 24 in all / 5 to resolve · 3 flagged · 2 gaps|19 satisfied [var(--high)|var(--bar-ix)] #checklist\nQ&A: 0 in all / None yet [none] #qa'
     && b0[0].left < b0[1].left && b0[1].left < b0[2].left && new Set(b0.map((x) => x.barTop)).size === 1 && b0.every((x) => x.fits) && b0.map((x) => x.leaders).join() === '1,2,0' && Math.abs(b0[1].widths[1] / b0[1].widths[0] - 19 / 5) < 0.4, JSON.stringify(b0));
-  const over = await page.evaluate(() => ({ details: [...document.querySelectorAll('#ov-details > div')].map((c) => Math.round(c.getBoundingClientRect().left)), blocks: [...document.querySelectorAll('#ov-standing .pcol')].map((c) => Math.round(c.getBoundingClientRect().left)), names: [...document.querySelectorAll('#ov-details .k')].map((e) => e.textContent).join(), above: document.getElementById('ov-details').getBoundingClientRect().bottom <= document.getElementById('ov-standing').getBoundingClientRect().top, under: document.getElementById('ov-details').getBoundingClientRect().top >= document.querySelector('.askslot').getBoundingClientRect().bottom }));
+  const over = await page.evaluate(() => ({
+    details: [...document.querySelectorAll('#ov-details > div')].map((c) => Math.round(c.getBoundingClientRect().left)),
+    blocks: [...document.querySelectorAll('#ov-standing .pcol')].map((c) => Math.round(c.getBoundingClientRect().left)),
+    names: [...document.querySelectorAll('#ov-details .k')].map((e) => e.textContent).join(),
+    above: document.getElementById('ov-details').getBoundingClientRect().bottom
+      <= document.getElementById('ov-standing').getBoundingClientRect().top,
+    under: document.getElementById('ov-details').getBoundingClientRect().top
+      >= document.querySelector('.headrow').getBoundingClientRect().bottom,
+  }));
   say('the-deals-details-stand-over-the-three-blocks', over.names === 'Structure,Sector,Technology' && over.details.join() === over.blocks.join() && over.above && over.under, JSON.stringify(over));
   await barsSettled(page);
   const counts = await documentReadCounts(page, id);
@@ -363,7 +371,15 @@ for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024
     JSON.stringify(also));
   await page.click('#ov-checklist .nm'); await page.waitForSelector('#ck-rows .ckrow'); const ck = await page.evaluate(() => ({ filterInside: document.getElementById('ck-filter').getBoundingClientRect().right <= document.querySelector('.ckpage').getBoundingClientRect().right + 1, sameRow: Math.abs(document.getElementById('ck-filter').getBoundingClientRect().top + document.getElementById('ck-filter').getBoundingClientRect().height / 2 - document.querySelector('.ckpage [role=heading]').getBoundingClientRect().top - document.querySelector('.ckpage [role=heading]').getBoundingClientRect().height / 2) < 8, marks: [...document.querySelectorAll('#ck-rows .ckrow')].slice(0, 6).every((r2) => r2.querySelector('.mk').getBoundingClientRect().right <= r2.querySelector('.it').getBoundingClientRect().left) }));
   say(`checklist-fits-${tag}`, ck.filterInside && ck.sameRow && ck.marks && await noOverflow(page), JSON.stringify(ck));
-  await page.click('.dtabs a:has-text("Findings")'); await page.waitForSelector('.flagrow'); const fi = await page.evaluate(() => ({ acts: [...document.querySelectorAll('.fhead .btn.act')].map((b) => b.textContent.trim()).join('|'), full: document.querySelector('.flags').getBoundingClientRect().width / document.querySelector('.askslot').getBoundingClientRect().width, gaps: !!document.querySelector('.gaps'), brief: !!document.querySelector('.brieflet') }));
+  await page.click('.dtabs a:has-text("Findings")');
+  await page.waitForSelector('.flagrow');
+  const fi = await page.evaluate(() => ({
+    acts: [...document.querySelectorAll('.fhead .btn.act')].map((button) => button.textContent.trim()).join('|'),
+    full: document.querySelector('.flags').getBoundingClientRect().width
+      / document.querySelector('.headrow').getBoundingClientRect().width,
+    gaps: !!document.querySelector('.gaps'),
+    brief: !!document.querySelector('.brieflet'),
+  }));
   // New Finding is the one button; Import and Export are in its ⋯ menu
   const fullWidth = fi.acts === 'New Finding' && fi.full > 0.99 && !fi.gaps && !fi.brief && await noOverflow(page);
   say(`findings-has-the-full-width-${tag}`, fullWidth, JSON.stringify(fi));

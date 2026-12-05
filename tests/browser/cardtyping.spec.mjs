@@ -4,7 +4,7 @@
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import {
-  URL, ask, cardHolds, findingPage as openFindingPage, holdNext, openAdd, run, titleOf, titled,
+  URL, findingPage as openFindingPage, holdNext, run, titleOf, titled,
 } from './cardPage.mjs';
 const results = [];
 const say = (id, ok, note = '') => {
@@ -125,90 +125,6 @@ const findingPage = () => openFindingPage(browser);
   say('#115 a Create with nothing typed during it closes the form and stays on Findings',
     stayed.hash === `#deal-${id}` && !stayed.form && (await titled(page, id, 'Deposit not posted')).length === 1,
     JSON.stringify(stayed));
-  await ctx.close();
-}
-
-{ // #51: an answer's Add as question and Add as finding cards keep what was typed on Escape, on leaving and on reload;
-  // Cancel and a save clear it; each answer keeps its own
-  const { ctx, page, id } = await findingPage();
-  await page.goto(`${URL}#deal-${id}`);
-  await page.waitForSelector('#hask');
-  await ask(page, 'What are the three biggest issues?', 0);
-  await ask(page, 'What does the credit agreement say about the lock-up?', 1);
-  const chat = await page.evaluate(() => location.hash);
-  const QUESTION = 'Negotiated diligence question the banker typed';
-  await openAdd(page, 'q');
-  const proposed = await cardHolds(page, 'q');
-  await page.fill('#aq-text', QUESTION);
-  await page.selectOption('#aq-ws', 'Antitrust & FDI');
-  await page.keyboard.press('Escape');
-  await openAdd(page, 'q');
-  const afterEsc = await cardHolds(page, 'q');
-  await page.goto(`${URL}#deal-${id}`);
-  await page.goto(URL + chat);
-  await page.reload();
-  await page.waitForSelector('.msgs .ai:not(.pending) >> nth=1');
-  await openAdd(page, 'q');
-  const afterReload = await cardHolds(page, 'q');
-  const want = { text: QUESTION, ws: 'Antitrust & FDI' };
-  const same = (a, b) => a.text === b.text && a.ws === b.ws;
-  await page.keyboard.press('Escape');
-  await openAdd(page, 'q', 1);
-  const other = await cardHolds(page, 'q');
-  await page.keyboard.press('Escape');
-  say('#51 Add as question keeps what was typed on Escape, leaving and reload; another answer keeps its own',
-    same(afterEsc, want) && same(afterReload, want) && other.text !== QUESTION && !page.errors.length,
-    JSON.stringify({ proposed, afterEsc, afterReload, other, errors: page.errors }));
-  await openAdd(page, 'q');
-  await page.click('.addq .btn:not(.pri)');
-  await openAdd(page, 'q');
-  const afterCancel = await cardHolds(page, 'q');
-  await page.fill('#aq-text', QUESTION);
-  await page.selectOption('#aq-ws', 'Antitrust & FDI');
-  await page.click('#aq-log');
-  await page.waitForSelector('#aq-text', { state: 'detached' });
-  await openAdd(page, 'q');
-  const afterLog = await cardHolds(page, 'q');
-  await page.keyboard.press('Escape');
-  say('#51 Cancel and Log Question clear what Add as question kept',
-    same(afterCancel, proposed) && same(afterLog, proposed) && !page.errors.length,
-    JSON.stringify({ proposed, afterCancel, afterLog, errors: page.errors }));
-  // Add as finding: the same, and typing during Create Finding goes to the finding made (#115's decision)
-  const TITLE = 'Banker customized finding title';
-  await openAdd(page, 'f');
-  const generated = await cardHolds(page, 'f');
-  await page.fill('#af-title', TITLE);
-  await page.selectOption('#af-ws', 'Legal');
-  await page.keyboard.press('Escape');
-  await page.reload();
-  await page.waitForSelector('.msgs .ai:not(.pending) >> nth=1');
-  await openAdd(page, 'f');
-  const keptF = await cardHolds(page, 'f');
-  await page.click('.addf .btn:not(.pri)');
-  await openAdd(page, 'f');
-  const clearedF = await cardHolds(page, 'f');
-  say('#51 Add as finding keeps its title and workstream on Escape and reload; Cancel clears them',
-    same(keptF, { text: TITLE, ws: 'Legal' }) && same(clearedF, generated) && !page.errors.length,
-    JSON.stringify({ generated, keptF, clearedF, errors: page.errors }));
-  await page.fill('#af-title', TITLE);
-  await page.selectOption('#af-ws', 'Legal');
-  await holdNext(page, 'CreateFinding');
-  await page.click('#af-create');
-  await page.fill('#af-title', 'Retitled while it saved');
-  await page.evaluate(() => window.resume());
-  await page.waitForSelector('#fe-title', { timeout: 5000 }).catch(() => {});
-  const made = await titled(page, id, TITLE);
-  // the finding's page opens in Edit by itself, with what was typed since
-  const opened = made.length > 0 && await page.evaluate((f) => location.hash.endsWith(f), made[0].id);
-  const edit = await page.evaluate(() => document.querySelector('#fe-title')?.value ?? null);
-  await page.goBack();
-  await page.waitForSelector('.msgs .ai:not(.pending) >> nth=1');
-  await openAdd(page, 'f');
-  const nextOpen = await cardHolds(page, 'f');
-  await page.keyboard.press('Escape');
-  say('#51 typing during Add as finding\'s Create opens the finding made in Edit with it; the card starts afresh',
-    made.length === 1 && opened && edit === 'Retitled while it saved' && same(nextOpen, generated)
-    && !page.errors.length, JSON.stringify({ made: made.length, opened, edit, nextOpen, errors: page.errors }));
   await ctx.close();
 }
 

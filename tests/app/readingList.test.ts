@@ -1,3 +1,4 @@
+import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
@@ -8,7 +9,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import {
-  ask, conversationDocs, quoteForPage, findCitingPage, findDoc, findDraftEntry, convKey,
+  conversationDocs, quoteForPage, findCitingPage, findDoc, findDraftEntry, convKey,
 } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { menuSections, readingNavigation } from '../../src/app/citations';

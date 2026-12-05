@@ -2016,7 +2016,7 @@ export class Store {
    */
   setThread(key: string, messages: Message[]) {
     this.publishThread(key, messages);
-    this.track(this.conversationThreads.keep(key, messages));
+    return this.track(this.conversationThreads.keep(key, messages));
   }
 
   publishThread(key: string, messages: Message[]) {
@@ -2184,7 +2184,6 @@ export class Store {
     if (changedPerson) this.conversationThreads.clearRetries();
     this.set({
       ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
-      ui: changedPerson ? { ...this.state.ui, verdicts: {} } : this.state.ui,
     });
     if (changedPerson) this.conversationThreads.startRestore();
   }

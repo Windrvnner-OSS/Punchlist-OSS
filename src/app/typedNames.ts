@@ -196,8 +196,10 @@ export const TYPED_NAMES: readonly TypedName[] = [
   }),
   row('gaps', ['OpenGaps']),
   row('brief', ['DealBrief']),
-  row('ask', ['Ask', 'Chat'], planned),
-  row('chats', ['Chats'], planned),
+  row('ask', ['Chat']),
+  // The step `ask -f` takes for each file before the one ask that sends them all.
+  row('attach files', ['AttachChatFile']),
+  row('chats', ['Chats']),
   row('history', ['History']),
   // A deal's status when a deal is given, else the app's; `--indexing` is the indexing progress alone.
   row('status', ['DealStatus', 'AppStatus', 'IndexingProgress'], {

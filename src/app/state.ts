@@ -36,6 +36,9 @@ export interface Message {
   research?: Research;
   /** the model service's conversation as this answer left it */
   thread?: ModelThread;
+  model?: string;
+  /** The question message this reply answers, even when timestamps tie. */
+  replyTo?: string;
   /** the action offered under it, checked (#1054) */
   offer?: AnswerOffer;
 }
@@ -155,9 +158,7 @@ export interface UiState extends HostActivity {
   };
   /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
    * question is opened from a suggestion under an answer, the message `answer` in this conversation */
-  side: null | { kind: 'finding'; id: FindingId } | { kind: 'question'; id: QuestionId; answer: string };
   /** In-progress or failed checks for this session, keyed by `answer message id|question id`. */
-  verdicts: Partial<Record<string, 'asking' | 'failed'>>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;
@@ -292,8 +293,6 @@ export const initialState = (can = capabilities()): State => ({
     doc: null,
     docAside: null,
     docOpens: 0,
-    side: null,
-    verdicts: {},
     ...initialHostActivity(),
     queueSearch: '',
     attachments: [],
@@ -394,13 +393,6 @@ export function sharedNumbers(s: State, dealId: string): Set<number> {
   for (const q of Object.values(s.questions)) if (q.dealId === dealId) { if (seen.has(q.n)) twice.add(q.n); seen.add(q.n); }
   return twice;
 }
-
-/** What a deal's ask box invites. A name too long to fit the box is left out of it rather than cut. */
-export const askAbout = (name: string) => (name.length > 40 ? 'Ask about this deal…' : `Ask about ${name}…`);
-/** What the ask box says when the question goes across the person's deals: on Home and in the conversation it opens, the same words. */
-// Home never names one deal, even when the person has only one: a deal's own ask box says "Ask about …", and Home must
-// not read like it
-export const askAcross = (names: string[]) => (names.length === 1 ? 'Ask across your deals…' : 'Ask across your deals, or about one of them…');
 
 /** The heading a finding is listed under: its workstream, or "No workstream" when the model left it blank. */
 export { NO_WORKSTREAM };
