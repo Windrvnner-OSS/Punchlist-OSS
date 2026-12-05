@@ -4,18 +4,19 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import type { Duplex } from 'node:stream';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { build, type Plugin } from 'vite';
 import { composeBackend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
 import { checkControl, control, type Control } from '../../src/control';
 import { saveSharedFolder } from '../../src/desktop/host';
+import type { connectOrStart } from '../../src/host/connect';
 import { resolveInstall } from '../../src/host/install';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { ownershipEndpoint } from '../../src/host/ownership';
 import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 import { resultValue } from '../../src/domain/result';
-import type { connectOrStart } from '../../src/host/connect';
 import { normalizeFixtureSource } from './fixtureSource';
 
 // @ts-expect-error The builder is a standalone JavaScript script.
@@ -55,7 +56,9 @@ function instrument(outside: boolean): Plugin {
     transform(source, id) {
       if (outside && id.endsWith('/src/control.ts')) {
         expect(source.match(/outsideAccess = flag\(false/g)).toHaveLength(1);
-        return source.replace('outsideAccess = flag(false', 'outsideAccess = flag(true');
+        expect(source.match(/hostHello: time\(5 \* SECOND/g)).toHaveLength(1);
+        return source.replace('outsideAccess = flag(false', 'outsideAccess = flag(true')
+          .replace('hostHello: time(5 * SECOND', 'hostHello: time(1 * SECOND');
       }
       if (id.endsWith('/src/host/main.ts')) {
         source = normalizeFixtureSource(source);
@@ -196,11 +199,23 @@ async function fixture() {
   return { install, endpoint, shared, localPath };
 }
 
-test('attaches before reading prerequisites and keeps one epoch', async () => {
+async function waitForQuietPeerToClose(endpoint: string) {
+  const peer = await connectLocal(endpoint);
+  try {
+    const closed = once(peer, 'close', { signal: AbortSignal.timeout(5_000) });
+    peer.resume();
+    await closed;
+  } finally {
+    peer.destroy();
+  }
+}
+
+test('closes a quiet hello then attaches without reading prerequisites or changing epoch', async () => {
   const spawn = observeLaunch();
-  const { install, shared, localPath } = await fixture();
+  const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   const first = resultValue(await enabled(install, 'outside'));
+  await waitForQuietPeerToClose(endpoint);
   const probe = vi.fn(() => { throw new Error('preflight ran'); });
   const attach = () => enabled({ ...install, places: probe, soffice: probe }, 'outside');
   const second = resultValue(await attach());
@@ -297,18 +312,21 @@ test('racing starters compose one backend', async () => {
   await second.close();
 }, processTimeout);
 
-test('clean EOF before hello reports busy without starting a host', async () => {
+test.each(['EOF', 'silence'])('%s before hello reports busy without starting a host', async (ending) => {
   const spawn = observeLaunch();
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
+  let accepted: Duplex | undefined;
   const listener = await listenLocal(endpoint, (peer) => {
+    accepted = peer;
     peer.resume();
-    peer.end();
+    if (ending === 'EOF') peer.end();
   });
   try {
     expect(await enabled(install, 'outside')).toMatchObject(busy);
     expect(spawn).not.toHaveBeenCalled();
   } finally {
+    accepted?.destroy();
     await listener.close();
   }
 }, processTimeout);

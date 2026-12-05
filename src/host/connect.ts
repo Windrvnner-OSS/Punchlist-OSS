@@ -175,7 +175,7 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
   } catch (error) {
     peer.destroy();
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE') return busy();
+    if (code === 'EOF' || code === 'ECONNRESET' || code === 'EPIPE' || code === 'ETIMEDOUT') return busy();
     return unavailable('The host did not provide a compatible hello.');
   }
 }
