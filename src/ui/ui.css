@@ -1198,10 +1198,6 @@ body{--sidew:clamp(360px,34vw,460px)}
 /* the Q&A workstream button with a name stays its usual size whatever workstreams were imported; in a narrow
    window it is about as wide as "All workstreams", so the filter keeps the rest of the row (#430) */
 @container (max-width: 940px){.trk-tools #qa-ws.named{max-width:150px}}
-/* the checklist import's three columns (item, section, subsection) on one line, so the dialog still fits at 1280x736 */
-.immap.three{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:12px}
-.immap.three label{grid-template-columns:minmax(0,1fr);gap:4px}
-@media (max-height:760px){.imdlg:has(.immap.three) .srow{padding:12px 0}}   /* with the Subsection column, the checklist import still fits at 1280x736 */
 
 /* ---- a document's drafts: the open draft's date in the reading bar, opening the list of drafts ---- */
 .docnav .drafts{display:inline-flex;align-items:center;gap:6px;width:auto;height:30px;padding:0 10px;border:0;border-radius:999px;background:none;font:inherit;font-size:12.5px;color:var(--ink-2);cursor:pointer;white-space:nowrap}

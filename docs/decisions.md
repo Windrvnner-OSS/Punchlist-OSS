@@ -214,8 +214,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   filter for each status. The filters sit on the line of the list's first heading, with no label beside them; the
   seldom-used ones move into a menu when the row runs short of space.
 - Decision: Settings opens the firm checklist shelf. It does not offer checklist import or replacement (#1739).
-- Decision: `import items --preview` returns a paged review and a one-use handle. Apply with `--preview-handle`
-  and no second confirmation. The command does not keep unfinished drafts or unsent text (#1739).
+- Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
+  Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
 - Decision: `undo imports` uses the checklist apply's handles. It refuses if the list changed and names any deal
   operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
@@ -259,11 +259,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
-- Decision: `--remove` and `--reword` take positions from the held checklist preview. A rewording previously
+- Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
   accepted for the same list is offered again. Apply refuses if the list or General wording used for a removal changed.
   When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
-- Decision: A worksheet preview accepts `--sheet`, `--heading-row`, and `--columns`. Model repeat checks and
-  wording suggestions can be disabled with `--no-same` and `--no-reword` (#1739).
+- Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
+  suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
 - **Add All Unresolved to Q&A…** keeps a chosen link with its exact question and point, and writes it only if both are unchanged at commit (#88).
 - **Add All Unresolved to Q&A…** offers an open question under **Already Asked?** for a gap or open finding only when
   it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers

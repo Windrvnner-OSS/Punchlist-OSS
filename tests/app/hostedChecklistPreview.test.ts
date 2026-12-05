@@ -105,8 +105,12 @@ it('keeps exact repeats and items when the model cannot complete the review', as
   expect(previewData(await dispatch({ layer: 'broad', text }))).toMatchObject({
     asked: { same: 'failed', reword: 'failed' }, items: { total: 3 }, duplicates: { total: 1 },
     reviewErrors: {
-      same: { code: 'failed', message: 'Comparison failed after retries', fix: expect.stringContaining('--no-same') },
-      reword: { code: 'failed', message: 'Wording failed after retries', fix: expect.stringContaining('--no-reword') },
+      same: {
+        code: 'failed', message: 'Comparison failed after retries', fix: expect.stringContaining('--ask-same false'),
+      },
+      reword: {
+        code: 'failed', message: 'Wording failed after retries', fix: expect.stringContaining('--ask-reword false'),
+      },
     },
   });
   unchanged();

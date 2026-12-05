@@ -88,7 +88,7 @@ export async function undoChecklistImport(store: Store, handles: string[]) {
   return ok({ reverted: { label: 'Checklist import', records: [...records], count: records.size }, left: [...left] });
 }
 
-/** The window's Undo All notice reports a partial undo as a warning. */
+/** Return a refusal naming any deal operations a partial undo left in place. */
 export async function undoBringIn(store: Store, opIds: string[]): Promise<Result<void>> {
   const result = await undoChecklistImport(store, opIds);
   if (!result.ok) return result;

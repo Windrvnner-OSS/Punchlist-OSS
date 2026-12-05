@@ -167,7 +167,7 @@ export interface UiState extends HostActivity {
   addDeal: boolean;
   /** the deal whose "Remove from my deals" is being confirmed */
   removeDeal: DealId | null;
-  /** the firm's checklist dialog (from Settings): its lists, or bringing one in, from scratch or in place of a list it has */
+  /** The firm checklist shelf opened from Settings. */
   firmChecklist: boolean;
   palette: boolean;
   /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */

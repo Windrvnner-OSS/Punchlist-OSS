@@ -555,11 +555,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The content of a version is its items, in order. The name as typed, the file, and who brought the list in are
   bookkeeping fields. While a list is in two versions, deals get only the items that every version holds
   (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
-- **A bring-in** (bringing in a list from the master checklist) adds the new items to every deal that uses the list and is not marked Closed. "Undo all" first restores the list. If that is refused (because the list has changed since, or another PC brought in the same items), it undoes nothing else. Otherwise, it then undoes each deal's additions, leaving turned on any item that another of the deal's lists holds (`undoBringIn`).
+- **A bring-in** adds new items to every deal that uses the list and is not marked Closed. `undo imports` restores the
+  list first. If the list changed or another PC brought in the same items, it undoes nothing. Otherwise, it undoes
+  unchanged deal operations, leaving on any item another of the deal's lists still holds.
   The checklist import retains the reviewed destination items and General wording. `BringInList` checks the destination
   revision at planning and writing, and uses a read-only General revision check for removals based on that list.
   An unchanged import checks its revisions without appending a list version.
-  When the shared list files cannot be read, the import keeps its draft for retry.
+  An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
 - **A deal's items** (kind `item`) are only ever added, never removed. An item's ID is `i_` derived from the deal and its wording's `key()` (`norm()`, with case folded and any trailing period removed), so the same wording added on two PCs is one item. The wording, `from` (the list and its `rev`), and the section are bookkeeping fields. Turned off (`off`) is the only field a person sets, and a write of bookkeeping fields alone folds into a concurrent change of `off` (#19).
 - **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same change); by a bring-in; and by "Add them" when the master checklist's lists hold items the deal lacks. "Add them" is offered only on a loaded deal that is not marked Closed and not in two versions, and only while this PC's copy of each list the items name is at least as new as the `rev` they name (`offeredItems`). Picking another list swaps lists: items that only the old list held are turned off and marked `offBySwap`, and they are turned back on when a list that holds them returns.

@@ -2,7 +2,7 @@
  * Bringing in one of the firm's checklists, and undoing it (linking design, section 13: a batch).
  *
  * The list itself is one operation; each deal it adds items to is one more, since each deal's records are kept apart.
- * "Undo all" undoes each of them that has not changed since, and names the deals where something had.
+ * Undo restores the list first, then unchanged deal operations, and names any deal operations left in place.
  */
 import { settled } from './settled';
 import type { Store } from './store';

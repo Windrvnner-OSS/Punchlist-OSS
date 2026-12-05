@@ -24,8 +24,8 @@ const { layer, name, file } = FirmLayerList.shape;
 const options = {
   ...ChecklistDestinationInput.shape,
   bringIn: BringInLines,
-  askSame: z.boolean().optional().describe('Check for repeats by meaning unless disabled with --no-same'),
-  askReword: z.boolean().optional().describe('Offer suggested wording unless disabled with --no-reword'),
+  askSame: z.boolean().optional().describe('Check for repeats. Pass --ask-same false to skip.'),
+  askReword: z.boolean().optional().describe('Offer suggested wording. Pass --ask-reword false to skip.'),
   page: pageField,
 };
 const PreviewInput = z.union([
