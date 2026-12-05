@@ -280,9 +280,17 @@ export function logOf(dir: string, dealId: string): (RLine & Record<string, any>
   return out.sort((a, b) => (a.n ?? 0) - (b.n ?? 0));
 }
 export const roundsOf = (dir: string, dealId: string) => view(logOf(dir, dealId)).rounds;
+/** the lines both PCs have written for the deal: a wait that watches it restarts while either PC makes progress */
+export const linesWritten = (p: Pair) => logOf(p.sync.A, p.dealId).length + logOf(p.sync.B, p.dealId).length;
 /** wait until every round on the deal has ended, as both PCs see it */
 export async function allEnded(p: Pair, ms = 20000) {
-  await until('every round to end', () => { p.net.now(); const a = [...roundsOf(p.sync.A, p.dealId).values()], b = [...roundsOf(p.sync.B, p.dealId).values()]; return a.length > 0 && a.every((r) => r.end) && b.length === a.length && b.every((r) => r.end); }, ms);
+  const everyRoundEnded = () => {
+    p.net.now();
+    const a = [...roundsOf(p.sync.A, p.dealId).values()];
+    const b = [...roundsOf(p.sync.B, p.dealId).values()];
+    return a.length > 0 && a.every((r) => r.end) && b.length === a.length && b.every((r) => r.end);
+  };
+  await until('every round to end', everyRoundEnded, ms, () => linesWritten(p));
   await p.A.backend.idle(); await p.B.backend.idle();
 }
 /** a PC's checks, with the entries the app does not call itself (the first pass, settled, close) */

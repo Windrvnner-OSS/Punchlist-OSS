@@ -198,6 +198,11 @@ function withoutOffSelectors(deps: Deps, parsed: Parsed): Parsed {
   return { ...parsed, flags };
 }
 
+/** Decision (#1739): `usage` without --deal reads every deal's runs, so the opened deal does not narrow it. */
+function allDealsByDefault(command: string): boolean {
+  return command === 'usage';
+}
+
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
   const read = parseFor(deps);
@@ -249,15 +254,38 @@ async function loadDeals(client: CatalogClient, home: string): Promise<Result<Nu
   return listed.ok ? stableNumbers(home, listed.value) : listed;
 }
 
-/** `login`: the key comes from a hidden prompt or a pipe, never an argument, and is never printed back (#1739). */
+/** `login`: the key, or the pasted sign-in address, comes from a hidden prompt or a pipe, never an argument (#1739). */
 async function login(context: Context): Promise<number> {
-  const { deps, client, report, row } = context;
-  const key = await readSecret(deps.io.stdin, deps.io.stderr, 'API key: ');
-  if (!key.ok) return report.show(row.name, null, key);
-  const result = await client.dispatch({ name: row.entries[0], input: { key: key.value } });
+  const { deps, client, report, row, args } = context;
+  const sso = args.booleans.has('sso');
+  const callback = args.booleans.has('callback');
+  const status = args.booleans.has('status');
+  if ([sso, callback, status].filter(Boolean).length > 1) {
+    return report.usage(row.name, 'Use one of --sso, --callback or --status.');
+  }
+  if (status) {
+    return report.show(row.name, null, await client.dispatch({ name: row.entries[0], input: { status: true } }));
+  }
+  if (sso) return startAccountSignIn(context);
+  const label = callback ? 'Sign-in address: ' : 'API key: ';
+  const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
+  if (!secret.ok) return report.show(row.name, null, secret);
+  const input = callback ? { callback: secret.value } : { key: secret.value };
+  const result = await client.dispatch({ name: row.entries[0], input });
   if (result.ok) return report.show(row.name, null, result);
-  const scrubbed = { ...result.error, message: result.error.message.split(key.value).join('***') };
+  const scrubbed = { ...result.error, message: result.error.message.split(secret.value).join('***') };
   return report.show(row.name, null, fail(scrubbed));
+}
+
+/** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */
+async function startAccountSignIn(context: Context): Promise<number> {
+  const { deps, client, report, row } = context;
+  const result = await client.dispatch({ name: row.entries[0], input: { sso: true } });
+  const link = result.ok ? (result.value as { data?: { link?: unknown } }).data?.link : undefined;
+  if (typeof link === 'string') {
+    deps.io.stderr.write('Open the link, approve, then run `punchlist login --callback` and paste the address.\n');
+  }
+  return report.show(row.name, null, result);
 }
 
 /** The deal a list number names; or the exit code of a refusal. */
@@ -348,7 +376,7 @@ async function runEntry(context: Context): Promise<number> {
     return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
   }
   // an explicit all-deals question must not pick up the opened deal
-  const useOpened = scoped && !dealWord && !args.booleans.has('all-deals');
+  const useOpened = scoped && !dealWord && !allDealsByDefault(row.name) && !args.booleans.has('all-deals');
   const chosen = chosenDeal(context, deals.value, useOpened);
   if (!chosen.ok) return report.show(row.name, null, chosen);
   if (needsDeal && !dealWord && chosen.value.id === undefined) {
@@ -445,7 +473,8 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
   const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
-  if (command.row.name === 'login' && (args.words.length + args.flags.size + args.booleans.size > 0 || given)) {
+  const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status'].includes(name));
+  if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
     return report.usage('login', 'login takes no arguments: the key is asked for at a prompt');
   }
   if (command.row.name === 'login') return login(context);

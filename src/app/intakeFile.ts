@@ -24,8 +24,8 @@ export const stageFirst = () => fail(invalid('stage the file first: pass the fil
 
 export type TakeIntake = (grant: string) => Result<ImportFile>;
 
-/** The checklist reads that take a file; a paste or a held preview takes none. */
-const CHECKLIST_FILE_READS = ['ReadChecklistImport', 'PreviewChecklistImport'];
+/** The reads that take a file (a checklist, or a log to adopt); a paste or a held preview takes none. */
+const CHECKLIST_FILE_READS = ['ReadChecklistImport', 'PreviewChecklistImport', 'KeepImportedLog'];
 
 export function hostedIntakeRequired(request: { name: string; input: unknown; fileGrant?: string }): boolean {
   if (request.name === 'AttachSelectedFile' || request.name === 'AttachChatFile') return true;
