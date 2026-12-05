@@ -89,14 +89,17 @@ function symlinkedRoom() {
   return { root, cwd, parent, cli: folderCli(cwd) };
 }
 
-it.skipIf(process.platform === 'win32')('follows a POSIX symlink before resolving its parent', async () => {
+it.skipIf(process.platform === 'win32').each([
+  ['link/..', '', 'Chosen folder'],
+  ['link/..//', '', 'Chosen folder'],
+  ['link/..//child', '/child', 'Child folder'],
+])('follows a POSIX symlink before resolving %s', async (selected, suffix, contents) => {
   const { cwd, parent, cli } = symlinkedRoom();
-  const selected = 'link/..';
-  expect(readFileSync(`${cwd}/${selected}/contents.txt`, 'utf8')).toBe('Chosen folder');
+  expect(readFileSync(`${cwd}/${selected}/contents.txt`, 'utf8')).toBe(contents);
   expect(await cli.go('add', 'folders', '--preview', '--paths', selected)).toBe(0);
   const input = cli.wrote('ScanDealFolder')[0]?.input as { paths: string[] };
-  expect(readFileSync(`${input.paths[0]}/contents.txt`, 'utf8')).toBe('Chosen folder');
-  expect(input.paths).toEqual([parent]);
+  expect(input.paths).toEqual([`${parent}${suffix}`]);
+  expect(readFileSync(`${input.paths[0]}/contents.txt`, 'utf8')).toBe(contents);
 });
 
 it.skipIf(process.platform === 'win32')('refuses a missing POSIX prefix instead of skipping it', async () => {

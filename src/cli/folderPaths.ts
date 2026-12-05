@@ -16,7 +16,9 @@ function resolvePosixFolderPath(value: string, cwd: string): Result<string> {
   const fromCwd = cwd.endsWith('/') ? `${cwd}${prefix}` : `${cwd}/${prefix}`;
   try {
     const physicalParent = realpathSync.native(fromCwd);
-    return ok(posix.resolve(physicalParent, parts.slice(parent + 1).join('/')));
+    // Repeated separators after `..` must not turn the remaining suffix into an absolute path.
+    const suffix = `./${parts.slice(parent + 1).join('/')}`;
+    return ok(posix.resolve(physicalParent, suffix));
   } catch (error) {
     return failedAs('notFound', `${value} could not be opened`, error);
   }
