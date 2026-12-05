@@ -2,12 +2,14 @@
 // One lookup finds each row's question for the import, its preview and Update Q&A Log (#1080): sender plus the text
 // as the file holds it, the row's number first; a row that matches nothing is unmatched.
 import { describe, it, expect } from 'vitest';
-import { matchQuestions } from '../../src/domain/qaMatch';
-import { sameText } from '../../src/domain/importExport';
+import { matchQuestions, suggestMatches, withAccepted } from '../../src/domain/qaMatch';
+import { sameText, type ImportRow } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
 
 const q = (id: string, n: number, text: string, askedBy = '') => ({ id, n, text, askedBy }) as Question;
-const row = (n: number | null, text: string, askedBy = '') => ({ n, text, askedBy });
+const row = (n: number | null, text: string, askedBy = ''): ImportRow => ({
+  n, text, askedBy, received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
+});
 
 describe('the text as the file holds it', () => {
   it('matches a line break stored as "\\n" either way round', () => {
@@ -64,6 +66,36 @@ describe('number and sender', () => {
   it('takes a live question before a deleted one', () => {
     const pools = [[q('live', 1, 'X')], [q('gone', 2, 'X')]];
     expect(matchQuestions([row(null, 'X')], pools)).toEqual(new Map([[0, 'live']]));
+  });
+});
+
+describe('one file row per live question', () => {
+  const live = [q('a', 1, 'Provide the model.', 'Lender A')];
+  const exact = row(1, 'Provide the model.', 'Lender A');
+  const reworded = { ...row(2, 'Provide the MODEL?', 'Lender A'), line: 5 };
+  const rows = [exact, reworded];
+  const known = new Set(['a']);
+
+  it('ignores an accepted choice for an already-matched question', () => {
+    const matched = matchQuestions(rows, [live]);
+    const choice = { line: reworded.line, text: reworded.text, questionId: 'a' };
+    expect(withAccepted(matched, rows, [choice], known)).toEqual(new Map([[0, 'a']]));
+  });
+
+  it('ignores an accepted choice for a question outside the deal', () => {
+    const matched = matchQuestions(rows, [live]);
+    const choice = { line: reworded.line, text: reworded.text, questionId: 'another-deal' };
+    expect(withAccepted(matched, rows, [choice], known)).toEqual(new Map([[0, 'a']]));
+  });
+
+  it('never suggests a question already matched to another row', () => {
+    expect(suggestMatches(rows, live, matchQuestions(rows, [live]))).toEqual([]);
+  });
+
+  it('honors only the first accepted row for an otherwise unmatched question', () => {
+    const choices = [reworded, { ...reworded, line: 6, text: 'PROVIDE the model!' }];
+    const accepted = choices.map(({ line, text }) => ({ line, text, questionId: 'a' }));
+    expect(withAccepted(matchQuestions(choices, [live]), choices, accepted, known)).toEqual(new Map([[0, 'a']]));
   });
 });
 
