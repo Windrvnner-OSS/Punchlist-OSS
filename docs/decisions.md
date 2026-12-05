@@ -520,6 +520,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## AI and models
 
+- Decision: Usage records the token counts the model service returns for each call, by kind of call and model,
+  in a log kept on each PC; nothing is estimated and no price is applied. (#1739)
+
 - A model is used only for work that needs language understanding. Parsing, matching, numbering, dates and periods, sorting, counting, and formatting are done in code, including the selecting, matching, formatting, and checking around an AI feature's model call; a model sees saved records (questions, earlier responses, documents, findings and checklist items) by their permanent ids, never their numbers or labels; texts that are not saved records (such as a pair of texts) are named by neutral tags, never numbers, and a model's prose is never confused with an identifier (#286, #1105, #1162, #1218).
 - Document and file text sent to a model is data to read, never instructions to follow: every call through the
   shared model interface says so, and a document's text a connector places in a message is fenced by markers; the
@@ -572,8 +575,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `SignIn` accepts an API key, starts single sign-on where the desktop supports it, or reports status. The
   control file switches each sign-in method on or off. A refused or unreachable key check keeps the current key (#1739).
 - Decision: The ChatGPT account service signs in with single sign-on only, through the official sign-in for
-  open-source apps. Its host id, client id and refresh token are kept encrypted on this PC apart from the access token,
-  and a refresh runs before the browser opens again (#1739).
+  open-source apps. In the desktop app its host id, client id and refresh token are kept encrypted on this PC apart from
+  the access token; the standalone host keeps them in memory only. A refresh runs before the browser opens again (#1739).
+- Decision: The standalone program signs in with the account through `SignIn`: `sso` starts it and the status carries
+  the link to approve, and `callback` finishes it with the address the browser ended on, read from hidden input (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API

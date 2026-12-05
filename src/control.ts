@@ -234,8 +234,6 @@ const SPEC = {
     role: text('', 'The IAM Identity Center role or permission set assigned to the user.', 0, 64,
       (value) => !value || /^[\w+=,.@-]+$/.test(value) ? null : 'must be an AWS role name'),
   },
-  vertex: {
-  },
   models: {
     service: choice<ModelProvider>(
       'claude',
@@ -684,7 +682,7 @@ const valueAt = (c: Control, path: string): unknown => {
   return (c as unknown as Record<string, Record<string, unknown>>)[group][key];
 };
 
-/** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use models.address. */
+/** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use it. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
 /**

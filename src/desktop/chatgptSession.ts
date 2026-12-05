@@ -59,3 +59,9 @@ function parse(text: string): ChatgptSession | undefined {
     refreshToken: text_(value.refreshToken), idToken: text_(value.idToken),
   };
 }
+
+/** A session kept in memory only, as the standalone host keeps a pasted key (#1739). */
+export function memorySession(): SessionStore {
+  let kept: ChatgptSession | undefined;
+  return { read: () => kept, write(session) { kept = structuredClone(session); } };
+}

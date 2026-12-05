@@ -6,6 +6,7 @@
  */
 import type { z } from 'zod';
 import { fail, notFound, type Result } from '../domain/result';
+import { closestIssues } from './parseIssues';
 import { settled } from './settled';
 import type { Store } from './store';
 
@@ -36,7 +37,7 @@ export const defineAction = <I, In, D>(action: Omit<Action<I, In, D>, 'kind' | '
   });
 
 export function actionParseFailure(error: z.ZodError): Result<never> {
-  const issue = error.issues[0];
+  const issue = closestIssues(error.issues)[0];
   const kind = issue?.code === 'custom' ? 'rejected' : 'invalid';
   return fail({ kind, message: issue?.message ?? 'Invalid action input' });
 }
