@@ -9,6 +9,11 @@ export interface BrowserSignIn {
   openBrowser: (url: string) => Promise<void>;
   signal: AbortSignal;
   fetch?: typeof fetch;
+  /**
+   * Hands over a function that finishes the sign-in with the address the browser ended on, for a person whose browser
+   * cannot reach the loopback (#1739). It returns whether the address was taken; it is taken once.
+   */
+  pasted?: (submit: (address: string) => boolean) => void;
 }
 
 export interface OAuthOptions {
@@ -66,21 +71,40 @@ export async function authorize(
   let failed!: (reason: unknown) => void;
   type Delivered = Omit<Authorization, 'redirectUri'>;
   const result = new Promise<Delivered>((resolve, reject) => { deliver = resolve; failed = reject; });
+  let settled = false;
+  /** what a callback address holds for this sign-in: its code, a refusal, or nothing that is ours (#1739) */
+  const read = (url: URL): 'code' | 'declined' | 'foreign' => {
+    if (url.pathname !== path || url.searchParams.get('state') !== state) return 'foreign';
+    return url.searchParams.get('code') ? 'code' : 'declined';
+  };
+  const finish = (url: URL, outcome: 'code' | 'declined') => {
+    settled = true;
+    if (outcome === 'code') deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
+    else failed(new Error('Sign-in was declined.'));
+  };
   const server = createServer((req, res) => {
     if (!origin || req.method !== 'GET' || req.headers.host !== new URL(origin).host
       || !req.url?.startsWith('/')) { res.writeHead(404).end(); return; }
     const url = new URL(`${origin}${req.url}`);
-    if (url.pathname !== path || url.searchParams.get('state') !== state) {
+    const outcome = read(url);
+    if (outcome === 'foreign') {
       res.writeHead(400).end('This is not the sign-in requested by Punchlist.');
       return;
     }
-    const code = url.searchParams.get('code');
     res.writeHead(200, {
       'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', connection: 'close',
     });
-    res.end(code ? 'Return to Punchlist to finish signing in.' : 'Sign-in was declined. Return to Punchlist to retry.');
-    if (code) deliver({ code, clientId: url.searchParams.get('client_id') });
-    else failed(new Error('Sign-in was declined.'));
+    res.end(outcome === 'code' ? 'Return to Punchlist to finish signing in.' : 'Sign-in was declined. Return to Punchlist to retry.');
+    if (!settled) finish(url, outcome);
+  });
+  io.pasted?.((address) => {
+    // only the path and query count: the person's machine may show another host and port
+    const url = parsed(address);
+    if (!url || settled || read(url) === 'foreign' || !(url.searchParams.get('code') || url.searchParams.has('error'))) {
+      return false;
+    }
+    finish(url, read(url) as 'code' | 'declined');
+    return true;
   });
   const cancel = () => failed(new Error('Sign-in was closed or timed out.'));
   io.signal.addEventListener('abort', cancel, { once: true });
@@ -105,6 +129,11 @@ export async function authorize(
     server.close();
     if (io.signal.aborted) server.closeAllConnections();
   }
+}
+
+/** an address as a URL, or undefined for text that is not one */
+function parsed(address: string): URL | undefined {
+  try { return new URL(address.trim()); } catch { return undefined; }
 }
 
 /** Listens on the preferred port, or on any free one when it is taken. */

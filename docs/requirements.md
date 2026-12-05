@@ -276,7 +276,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
   no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
   reply counts only when its stream ends with the completed event.
-- **Models:** Set `chatgpt.fast`, `chatgpt.standard` and `chatgpt.thorough` to model slugs the account lists in
+- **Models:** `chatgpt.fast`, `chatgpt.standard` and `chatgpt.thorough` are model slugs the account must list in
   `GET https://api.openai.com/v1/models`. Punchlist reports a configured slug the account does not offer.
 - **Limits:** A usage limit pauses calls through the same wait as an unreachable service and keeps the sign-in.
 
@@ -284,7 +284,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | --- | --- |
 | `models.service` | `'chatgpt'` |
 | `signIn.sso`, `signIn.apiKey` | `true`, `false` |
-| `chatgpt.fast`, `chatgpt.standard`, `chatgpt.thorough` | Required model slugs for the three tiers. |
+| `chatgpt.fast`, `chatgpt.standard`, `chatgpt.thorough` | Model slugs for the three tiers; `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol` unless changed. |
 
 ### North (Cohere)
 

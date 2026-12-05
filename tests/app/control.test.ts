@@ -242,6 +242,9 @@ describe('the control file', () => {
       expect(checkControl(chatgpt((c) => { c.chatgpt.standard = ''; })))
         .toEqual(["models.service 'chatgpt' needs chatgpt.standard set."]);
     });
+    it('starts with the tiers decided for it: fast Luna, standard Terra, thorough Sol', () => {
+      expect(control.chatgpt).toEqual({ fast: 'gpt-6-luna', standard: 'gpt-6.1-terra', thorough: 'gpt-6.2-sol' });
+    });
     it('signs in with the account only: the API key method must be off and single sign-on on', () => {
       expect(checkControl(chatgpt((c) => { c.signIn.apiKey = true; })))
         .toEqual(["signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account."]);

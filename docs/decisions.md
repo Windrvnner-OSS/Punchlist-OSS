@@ -566,6 +566,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   and a refresh runs before the browser opens again (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
+- Decision: The ChatGPT account service's tiers are fast `gpt-6-luna`, standard `gpt-6.1-terra` and thorough
+  `gpt-6.2-sol`; the Astra models are not used (#1739).
 - Decision: The desktop keeps credentials encrypted on this PC. When signed out, it keeps typed work and is read-only
   when the Store reports sign-out. A headless host keeps its key in memory and fails model calls without waiting (#1739).
 - Decision: A cloud service's saved sign-in holds while its service, address, and sign-in fields stay the same.

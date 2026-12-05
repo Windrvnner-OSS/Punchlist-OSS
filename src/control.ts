@@ -264,7 +264,11 @@ const SPEC = {
     clientId: text('', 'The Google Cloud Desktop app OAuth client ID.', 0, 300),
     ...modelTiers,
   },
-  chatgpt: { ...modelTiers },
+  chatgpt: {
+    fast: text('gpt-6-luna', 'Model slug for fast sorting and search, as the account lists it.', 0, 200),
+    standard: text('gpt-6.1-terra', 'Model slug for answers and drafts, as the account lists it.', 0, 200),
+    thorough: text('gpt-6.2-sol', 'Model slug for the thorough fallback, as the account lists it.', 0, 200),
+  },
   models: {
     service: choice<ModelProvider>(
       'claude',
