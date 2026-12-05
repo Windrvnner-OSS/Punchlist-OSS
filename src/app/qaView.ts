@@ -1,7 +1,7 @@
 import type { Question, QuestionStatus } from '../domain/model';
 import { selectedWorkstream } from '../domain/order';
 import { workstreamPickList } from './workstreamPick';
-import { queueTextMatcher } from '../domain/suggest';
+import { wordStartMatcher } from '../domain/words';
 import { qaStatusCounts } from './questionRows';
 import type { Scope } from './conversations';
 import { eligibleForDraft } from './drafting';
@@ -105,8 +105,9 @@ function queueItems(state: State, scope: QueueScope): QueueItem[] {
 export function queueView(state: State, scope: QueueScope) {
   const items = queueItems(state, scope);
   const currentId = scope.kind === 'question' ? scope.questionId : scope.findingId;
-  const matches = queueTextMatcher(state.ui.queueSearch);
-  const shown = items.filter(({ title, num }) => matches(title, num));
+  const matches = wordStartMatcher(state.ui.queueSearch);
+  // A queue question's title, Q12 and 12 are separate fields (#1889).
+  const shown = items.filter(({ title, num }) => matches(title) || (!!num && (matches(num) || matches(num.slice(1)))));
   const position = items.findIndex((item) => item.id === currentId);
   const searchPosition = shown.findIndex((item) => item.id === currentId);
   // When the search finds nothing, the arrows still step through the whole queue.

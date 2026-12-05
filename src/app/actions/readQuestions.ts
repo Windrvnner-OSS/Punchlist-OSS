@@ -39,8 +39,6 @@ export const ListQuestions = defineAction({
     workstream: z.string().optional().describe('Only this workstream (capitals and accents ignored)'),
     text: z.string().optional()
       .describe('A phrase from a word start in the question, response, asker or number'),
-    queueText: z.string().optional()
-      .describe('Queue search. A phrase from a word start in the title or displayed question number (Q12 or 12)'),
     from: z.string().optional().describe('Only questions asked by this sender (capitals and accents ignored)'),
   }),
   async run(store, input) {

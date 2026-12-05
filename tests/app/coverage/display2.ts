@@ -48,9 +48,9 @@ export const display2: CoverageRow[] = [
   },
   {
     id: 'display#46',
-    what: 'The queue strip shows the current position and keeps the open item when the page filter would hide it.',
+    what: 'The queue strip shows the filtered questions or findings, the position in them and their titles.',
     step: 'display',
-    reason: 'Position and stepping are navigation over the public questions and findings filters.',
+    reason: 'The position and stepping are view state over a list the commands already return.',
   },
   {
     id: 'display#47',

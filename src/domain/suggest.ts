@@ -6,13 +6,6 @@
  */
 import { wordStartMatcher } from './words';
 
-/** The queue searches the title and, for questions, either spelling of the displayed number (#1889). */
-export function queueTextMatcher(typed = '') {
-  const matches = wordStartMatcher(typed);
-  return (title: string, number = '') =>
-    matches(title) || (!!number && (matches(number) || matches(number.slice(1))));
-}
-
 export function findQuestions<Q extends { n: number; text: string }>(typed: string, questions: Q[]): Q[] {
   const all = [...questions].sort((a, b) => a.n - b.n);
   const text = typed.trim();

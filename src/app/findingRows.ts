@@ -1,6 +1,5 @@
 /** The Findings list as data: the rows a filter lists in the screen's order, their marks, and the status counts. */
 import type { Finding } from '../domain/model';
-import { queueTextMatcher } from '../domain/suggest';
 import { findingListed, groupedFindings, type State } from './state';
 
 type FindingFilterState = State['ui']['findingFilter'];
@@ -9,7 +8,6 @@ export interface FindingFilter {
   status?: FindingFilterState['status'];
   workstream?: string;
   reviewed?: 'yes' | 'no';
-  queueText?: string;
 }
 
 /** What the Findings list marks on a row: how many versions it has (0 unless two PCs each changed it). */
@@ -33,10 +31,9 @@ function statusCounts(findings: Finding[]): FindingStatusCounts {
 
 /** The rows the filter lists, grouped by workstream with those to update first, and the deal's counts (the tabs'). */
 export function findingRows(state: State, dealId: string, filter: FindingFilter) {
-  const { workstream = '', reviewed = '', status = 'all', queueText } = filter;
-  const matchesQueue = queueTextMatcher(queueText);
+  const { workstream = '', reviewed = '', status = 'all' } = filter;
   const apart = groupedFindings(state, dealId).findings.filter((finding) => (
-    findingListed(state, finding, { status: 'all', workstream, reviewed }) && matchesQueue(finding.title)
+    findingListed(state, finding, { status: 'all', workstream, reviewed })
   ));
   const rows = apart
     .filter((finding) => findingListed(state, finding, { status, workstream: '', reviewed: '' }))

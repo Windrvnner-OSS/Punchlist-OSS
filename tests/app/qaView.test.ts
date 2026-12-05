@@ -154,6 +154,10 @@ it('searches the strip separately, wraps and keeps its place when search hides t
   const searched = queueView(state, scope);
   expect(searched.shown.map(({ id }) => id)).toEqual([qid(18)]);
   expect(searched).toMatchObject({ total: 3, position: 0, searchPosition: -1 });
+  state.ui.queueSearch = '18';
+  expect(queueView(state, scope).shown.map(({ id }) => id)).toEqual([qid(18)]);
+  state.ui.queueSearch = 'q18 18';
+  expect(queueView(state, scope).shown).toEqual([]);
   state.ui.queueSearch = 'outside the log';
   expect(queueView(state, scope)).toMatchObject({
     shown: [], searchPosition: -1, previousId: qid(20), nextId: qid(18),
@@ -179,7 +183,7 @@ it('uses Findings order and filters in the shared strip and keeps the selected f
     ...lease, id: id('f', 2), title: 'Covenant cure period missing', raisedAt: AT, updated: false,
   };
   const tax: Finding = {
-    ...lease, id: id('f', 3), title: 'Tax equity notice delivered', workstream: 'Tax', status: 'closed',
+    ...lease, id: id('f', 3), title: 'Tax équity notice delivered', workstream: 'Tax', status: 'closed',
   };
   state.findings = Object.fromEntries([covenant, tax, lease].map((finding) => [finding.id, finding]));
   const scope = { kind: 'finding' as const, dealId: DEAL, findingId: tax.id };
@@ -190,6 +194,8 @@ it('uses Findings order and filters in the shared strip and keeps the selected f
   ]);
   state.ui.queueSearch = 'TAX EQUITY';
   expect(queueView(state, scope).shown.map(({ id }) => id)).toEqual([tax.id]);
+  state.ui.queueSearch = 'tax  equity';
+  expect(queueView(state, scope).shown).toEqual([]);
   state.conflicts = Object.fromEntries([covenant, tax, lease].map((finding) => [
     finding.id, conflict(finding, 'finding'),
   ]));

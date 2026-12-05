@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest';
 import { ListFindings } from '../../src/app/actions/readFindings';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { queueView } from '../../src/app/qaView';
 import { dealFindings, groupedFindings } from '../../src/app/state';
 import { emptyDeal, make } from './dealKit';
 
@@ -83,21 +82,4 @@ describe('ListFindings filters', () => {
     expect(open.rows.find((finding) => finding.id === hidden[0].id)?.marks.versions).toBe(2);
     expect(open.rows.find((finding) => !state.conflicts[finding.id])?.marks.versions).toBe(0);
   });
-});
-
-it('matches finding titles in the queue without matching the body or a spelling with different spaces', async () => {
-  const made = make();
-  const dealId = await emptyDeal(made);
-  for (const title of ['Résumé Covenant', 'Résumé  Covenant', 'Unrecorded waiver']) {
-    const body = ['The résumé covenant requires consent.'];
-    expect((await made.store.dispatch(CreateFinding, { dealId, title, body, workstream: 'Legal' })).ok).toBe(true);
-  }
-  const { rows } = await collect(made, dealId, { queueText: 'resume covenant' });
-  expect(rows.map(({ title }) => title)).toEqual(['Résumé Covenant']);
-  const state = made.store.get();
-  state.ui.queueSearch = 'resume covenant';
-  const shown = queueView(state, { kind: 'finding', dealId, findingId: rows[0].id }).shown;
-  expect(shown.map(({ id }) => id)).toEqual(rows.map(({ id }) => id));
-  expect((await collect(made, dealId, { queueText: 'resume  covenant' })).rows.map(({ title }) => title))
-    .toEqual(['Résumé  Covenant']);
 });

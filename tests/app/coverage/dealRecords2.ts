@@ -80,9 +80,7 @@ export const dealRecords2: CoverageRow[] = [
     command: 'findings', step: 'public',
   },
   {
-    id: 'dealRecords#76',
-    what: 'Filter findings by status, workstream, reviewed or the queue title search',
-    command: 'findings',
+    id: 'dealRecords#76', what: 'Filter findings by status, workstream and reviewed', command: 'findings',
     step: 'public',
   },
   {
@@ -206,7 +204,7 @@ export const dealRecords2: CoverageRow[] = [
     reason: 'Navigation stays in the window.',
   },
   {
-    id: 'dealRecords#103', what: 'Queue strip for stepping through the filtered list', step: 'display',
+    id: 'dealRecords#103', what: 'Queue strip for stepping through a list, with its own search box', step: 'display',
     reason: 'Navigation stays in the window.',
   },
   {

@@ -17,7 +17,6 @@ export const ListFindings = defineAction({
     status: z.enum(['open', 'reassess', 'closed', 'all']).optional()
       .describe('Which findings: open, reassess (open and out of date), closed or all'),
     workstream: z.string().optional().describe('Only this workstream (capitals and accents ignored)'),
-    queueText: z.string().optional().describe('Queue search. A phrase from a word start in the finding title'),
     reviewed: z.enum(['yes', 'no']).optional().describe('Only findings a person has reviewed (yes) or not (no)'),
   }),
   async run(store, input) {
