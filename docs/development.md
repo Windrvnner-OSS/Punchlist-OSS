@@ -465,6 +465,10 @@ published once with a link, so runs at the same moment never share a number); `l
 Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
 processes against a started test host.
 
+Run `npx vitest run tests/cli/northProvider.test.ts tests/cli/openaiProvider.test.ts` for the built program's
+provider routes and retries. The tests use the shipping build with provider settings in temporary copies, fake
+credentials, existing stand-ins, and loopback HTTPS. They use OpenSSL to make temporary test certificates.
+
 ### Local socket transport probe (#1739)
 
 Run `node scripts/socket-test-build.mjs` and
