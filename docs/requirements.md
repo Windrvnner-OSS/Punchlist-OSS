@@ -349,9 +349,9 @@ Other files in a provider's store are left alone.
 | --- | --- |
 | `names.service` | The name screens use for the model service (default "Intelligence"). |
 | `names.aiContent` | The label that marks text the model wrote (default "AI"). |
-| `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider (default Claude Haiku, Sonnet and Opus). |
+| `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
 | `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
-| `models.api` | `'responses'` or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
+| `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
 | `signIn.clientId` | The public OAuth client ID for gateway, Azure and Vertex AI single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers the model picker offers. At least one must be on. |

@@ -16,7 +16,7 @@ it.each(['responses', 'chat'] as const)('sends the shared prefix exactly once on
   const server = fakeServer();
   const service = openAiService({ api, base: 'https://models.example/v1', key: 'test', models, fetch: server.fetch });
   const recorded: number[] = [];
-  await service.complete(input, (chars) => recorded.push(chars));
+  await service.complete(input, undefined, (chars) => recorded.push(chars));
   const body = server.sent[0].body;
   if (api === 'responses') {
     expect(body.input).toEqual([{ role: 'user', content: [{ type: 'input_text', text: 'LIST\n\nASK' }] }]);
@@ -36,7 +36,7 @@ it('sends the shared prefix exactly once on North', async () => {
     },
   });
   const recorded: number[] = [];
-  await expect(service.complete(input, (chars) => recorded.push(chars))).resolves.toBe('ok');
+  await expect(service.complete(input, undefined, (chars) => recorded.push(chars))).resolves.toBe('ok');
   expect(messages).toEqual([[{ role: 'user', content: 'LIST\n\nASK' }]]);
   expect(recorded).toEqual([9]);
 });
@@ -54,7 +54,7 @@ it('sends the shared prefix as ordinary prompt text on cloud Claude', async () =
     },
   });
   const recorded: number[] = [];
-  await expect(service.complete(input, (chars) => recorded.push(chars))).resolves.toBe('ok');
+  await expect(service.complete(input, undefined, (chars) => recorded.push(chars))).resolves.toBe('ok');
   expect(payloads).toEqual([{
     anthropic_version: 'bedrock-2023-05-31', max_tokens: 32_000,
     messages: [{ role: 'user', content: [{ type: 'text', text: 'LIST\n\nASK' }] }],

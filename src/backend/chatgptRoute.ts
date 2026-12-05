@@ -7,6 +7,7 @@
 import { SERVICE } from '../control';
 import { tooLong } from './limits';
 import { busy, credentialRefused, readTextKeepingDenial, requestAborted } from './requestRetry';
+import type { ReportUse, TokenUse } from './service';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -43,13 +44,19 @@ type PlanAttempt =
  * response, or as a retry when the stream stopped before its last event.
  */
 export async function planAttempt(
-  response: Response, streamed: boolean, signal: AbortSignal,
+  response: Response, streamed: boolean, signal: AbortSignal, report?: ReportUse,
 ): Promise<PlanAttempt | undefined> {
   if (!response.ok) return planFailure(response, signal);
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
-  const final = finalResponse(await planBody(response, signal));
-  if (!final) return { kind: 'retry', problem: `${SERVICE} stopped answering` };
+  const stream = await planBody(response, signal);
+  const final = finalResponse(stream);
+  if (!final) {
+    // Decision (#1739): an ending with no answer was still paid for, so its token counts are reported before the retry.
+    // With no counts on it, it is reported as an attempt that has none.
+    report?.(endingUsage(stream) ?? { input: 0, output: 0, unreported: 1 });
+    return { kind: 'retry', problem: `${SERVICE} stopped answering` };
+  }
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
@@ -88,6 +95,27 @@ function errorCode(body: string): string | undefined {
     const code = (JSON.parse(body) as { error?: { code?: unknown } }).error?.code;
     return typeof code === 'string' ? code : undefined;
   } catch { return undefined; }
+}
+
+type StreamUsage = {
+  input_tokens?: unknown; output_tokens?: unknown; input_tokens_details?: { cached_tokens?: unknown };
+};
+
+/** The token counts on a stream's `response.completed` event, when it gives both. */
+function endingUsage(stream: string): TokenUse | undefined {
+  for (const line of stream.split('\n')) {
+    if (!line.startsWith('data:')) continue;
+    try {
+      const event = JSON.parse(line.slice(5)) as { type?: string; response?: { usage?: StreamUsage } };
+      const usage = event.type === 'response.completed' ? event.response?.usage : undefined;
+      if (typeof usage?.input_tokens === 'number' && typeof usage.output_tokens === 'number') {
+        const cached = usage.input_tokens_details?.cached_tokens;
+        const cacheRead = typeof cached === 'number' ? { cacheRead: cached } : {};
+        return { input: usage.input_tokens, output: usage.output_tokens, ...cacheRead };
+      }
+    } catch { /* a line cut short is not an ending */ }
+  }
+  return undefined;
 }
 
 /**

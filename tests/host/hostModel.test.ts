@@ -12,7 +12,7 @@ test('a build that is not the shipped program keeps the stand-in model', () => {
 test('the host stand-in reports the joined prompt length after sign-in', async () => {
   const service = hostService(tokenHolder({ token: 'test-key' }), undefined, false);
   const recorded: number[] = [];
-  await service.complete({ model: 'fast', shared: 'LIST', prompt: 'ASK' }, (chars) => recorded.push(chars));
+  await service.complete({ model: 'fast', shared: 'LIST', prompt: 'ASK' }, undefined, (chars) => recorded.push(chars));
   expect(recorded).toEqual([9]);
 });
 

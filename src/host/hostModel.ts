@@ -16,9 +16,9 @@ export function hostModel(holder: SignInToken) {
     return complete(...args);
   };
   const converse = service.converse.bind(service);
-  service.converse = async (input) => {
+  service.converse = async (input, report) => {
     await holder.get();
-    return converse(input);
+    return converse(input, report);
   };
   return service;
 }

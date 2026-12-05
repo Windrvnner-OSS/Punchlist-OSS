@@ -26,19 +26,19 @@ function firstPair(call: Call) {
 function screeningWire(svc: StandInService, cached: boolean): string[] {
   const wire: string[] = [];
   const complete = svc.complete.bind(svc);
-  svc.complete = async (input, recordPromptChars) => {
-    if (!isAffectsAsk(input)) return complete(input, recordPromptChars);
+  svc.complete = async (input, report, recordPromptChars) => {
+    if (!isAffectsAsk(input)) return complete(input, report, recordPromptChars);
     const index = wire.push('') - 1;
     const text = await complete(input);
     if (cached) {
       const api = fakeApi([{ text }]);
-      return claudeService({ key: 'test', fetch: api.fetch }).complete(input, recordPromptChars);
+      return claudeService({ key: 'test', fetch: api.fetch }).complete(input, report, recordPromptChars);
     }
-    const api = fakeServer({ replies: [{ text }] });
+    const api = fakeServer({ replies: [{ text, knownUsage: true }] });
     const service = openAiService({ base: 'https://models.example/v1', key: 'test', fetch: api.fetch, models: {
       fast: 'small-model', standard: 'mid-model', thorough: 'large-model',
     } });
-    const answer = await service.complete(input, recordPromptChars);
+    const answer = await service.complete(input, report, recordPromptChars);
     wire[index] = api.sent[0].body.input[0].content.at(-1).text;
     return answer;
   };
@@ -63,7 +63,8 @@ async function run(caches: boolean, count: number, affects = (call: Call, _attem
   result.recs.d1.push(...arrivals.slice(0, count));
   const pass = val(await result.ai.firstPass('d1'));
   const calls = result.svc.calls.filter(isAffectsAsk);
-  return { calls, wire, pass, sent: result.ai.usage().find((line) => line.kind === 'affects')?.sent };
+  const usage = result.ai.usage().find((line) => line.kind === 'affects');
+  return { calls, wire, pass, usage };
 }
 
 let cached: Awaited<ReturnType<typeof run>>;
@@ -122,8 +123,12 @@ it('keeps the target lists separate from the 100 arrivals and counts both in usa
     cached.calls.map((call) => sameCode(`${call.shared}\n\n${call.prompt}`)),
   );
   const sent = cached.calls.reduce((sum, call) => sum + call.shared!.length + call.prompt.length, 0);
-  expect(cached.sent).toBe(sent);
-  expect(joined.sent).toBe(sent + 2 * cached.calls.length);   // the joined text adds a blank line
+  expect(cached.usage?.sent).toBe(sent);
+  expect(joined.usage?.sent).toBe(sent + 2 * cached.calls.length);   // the joined text adds a blank line
+  expect(joined.usage).toMatchObject({
+    inputTokens: 20 * joined.calls.length, outputTokens: 10 * joined.calls.length,
+    cacheReadTokens: 4 * joined.calls.length, unreported: 0,
+  });
   expect(cached.pass).toEqual(joined.pass);
   expect(cached.pass.marked).toEqual([findings[0]]);
 }, 60_000);

@@ -277,7 +277,13 @@ describe('the control file', () => {
     }
   });
   it('takes a North address and SSO site as https and a host only, or empty while not set', () => {
-    for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) expect(checkControl(edited((c) => { c.models.address = ok; c.north.ssoSite = ok; }))).toEqual([]);
+    for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) {
+      const north = edited((c) => {
+        c.models.address = ok;
+        c.north.ssoSite = ok;
+      });
+      expect(checkControl(north)).toEqual([]);
+    }
     for (const bad of ['http://north.example.com', 'https://north.example.com/', 'https://north.example.com/login', 'north.example.com']) {
       expect(checkControl(edited((c) => { c.north.ssoSite = bad; })), bad).toHaveLength(1);
     }
@@ -359,8 +365,12 @@ describe('the control file', () => {
         }),
       ),
     ).toEqual([]);
-    expect(checkControl(edited((c) => { c.models.service = 'openai'; }))).toEqual(["models.service 'openai' needs models.address set."]);
-    expect(checkControl(edited((c) => { c.models.service = 'openai'; c.models.address = 'https://models.example.com/v1'; }))).toEqual([]);
+    const openAi = (address: string) => edited((c) => {
+      c.models.service = 'openai';
+      c.models.address = address;
+    });
+    expect(checkControl(openAi(''))).toEqual(["models.service 'openai' needs models.address set."]);
+    expect(checkControl(openAi('https://models.example.com/v1'))).toEqual([]);
     const openAiWithoutKey = edited((c) => {
       c.models.service = 'openai';
       c.models.address = 'https://models.example.com/v1';
