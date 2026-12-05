@@ -272,6 +272,8 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const find = useFind(docKey(current), pages.url, pages.pageCount, pages.shown, pages.goToPage);
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
+    // a page the panel already holds is shown again as it is; only a failed, missing or new one is read (#1739)
+    if (isView(store.get().pages[pageKeyFor(dealId, current)])) return;
     const { doc, docId, loc } = current;
     void windowCatalog(store).dispatch({ name: 'ReadCitedPage', input: { dealId, doc, docId, loc } });
   }, docChanged);

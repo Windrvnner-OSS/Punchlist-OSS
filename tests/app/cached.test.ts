@@ -105,7 +105,7 @@ describe('documents are told apart by id, not name', () => {
     expect(docIndex(docs, srcs[1])).toBe(1);
     expect(pageKeyFor(dealId, docs[0])).not.toBe(pageKeyFor(dealId, docs[1]));
     const hits = allHits(m.store.get(), 'agreement.pdf');
-    expect(hits.map((h) => h.doc?.docId)).toEqual(['doc_one', 'doc_two']); expect(hits.map((h) => h.ui?.doc)).toEqual([0, 1]);
+    expect(hits.map((h) => h.doc?.docId)).toEqual(['doc_one', 'doc_two']);
   });
 
   it('the page request carries the id, and a file the backend cannot find is reported with its message', async () => {

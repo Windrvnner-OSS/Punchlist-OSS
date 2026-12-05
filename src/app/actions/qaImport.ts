@@ -119,10 +119,11 @@ function qaPreviewPage(
   const fieldsChanged = [...fieldChanges, ...cellChanges].sort((first, second) => first.n - second.n);
   // #1772: The unread dates and values and skipped rows are read a page at a time.
   const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread, skipped: skippedRows };
-  const { sheets, proposedByAi } = file;
+  const { file: fileName, sheets, proposedByAi } = file;
   // A hosted caller sends the skipped rows' cells back with the apply, so no cell of the file is lost.
   const kept = skippedRows.length ? { skippedRows } : {};
-  const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues, sheets, proposedByAi, ...kept } : file;
+  const named = { skipped, badDates, unknownValues, file: fileName, sheets, proposedByAi };
+  const fields: Partial<PathRead> = hosted ? { ...named, ...kept } : file;
   return {
     ...fields, previewId, waiting, created, updated, restored, list,
     ...paged<(typeof lists)[keyof typeof lists][number]>(lists[list], page),

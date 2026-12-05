@@ -4,13 +4,9 @@
  */
 import type { Store } from './store';
 import type { TwinFocus } from './dealLabel';
-import {
-  type State, type UiState, dealQuestions, dealFindings, dealHash, dealTwinLabels, pageHash, myDeals,
-} from './state';
-import { conversationDocs, docIndex } from './conversationDocs';
-import { scopeHash } from './conversationScope';
+import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';
 import { findingTextWithoutNumericMarkers } from '../domain/cite';
-import { docKey } from '../domain/model';
+import { docKey, type Deal, type Question } from '../domain/model';
 import type { Item } from '../domain/checklist';
 
 export type HitKind = 'deal' | 'finding' | 'item' | 'question' | 'document';
@@ -29,18 +25,15 @@ export interface Hit {
   kind: HitKind;
   title: string;
   where: string;
-  hash: string;
   tip?: string;
   place?: Place;
-  twinFocus?: TwinFocus;
-  ui?: Partial<UiState>;
   doc?: { doc: string; docId: string };
   /** a document hit's location exactly as the finding cites it: `place.at` is spaced for display (#1629) */
   loc?: string;
 }
 /**
- * How many more each "+N more" shows. A type can match thousands (a broad word across deals of 2,000 checklist items), and
- * the panel lays every row it holds out again as it moves: it opens up a page at a time, never all at once.
+ * How many hits a page of a search holds. A type can match thousands (a broad word across deals of 2,000 checklist
+ * items), so a search is read a page at a time, never all at once.
  */
 export const GROUP_PAGE = 50;
 
@@ -96,16 +89,8 @@ const wordsOf = (folded: string) => folded.split(/[^\p{L}\p{N}]+/u);
 /** how well a folded title answers the query: it starts with it (0), a word does (1), or it holds it elsewhere (2) */
 const rankOf = (t: string, l: string) => t.startsWith(l) ? 0 : wordsOf(t).some((w) => w.startsWith(l)) ? 1 : 2;
 
-// #497: opening a question from the current deal keeps that deal's Q&A filters.
-function questionSearchPatch(route: UiState['route'], dealId: string, questionId: string): Partial<UiState> {
-  const selectedQuestion = questionId;
-  if ('dealId' in route && route.dealId === dealId) return { selectedQuestion };
-  return { selectedQuestion, qaFilter: { status: 'all', workstream: '', text: '' } };
-}
-
 /** Every match, best first within its type (titles that start with the query, then a word that does, then the rest), checklist items after the other types. */
-export const allHits = (s: State, query: string, dealId?: string): Hit[] =>
-  gather(s, query, Infinity, dealId).hits;
+export const allHits = (s: State, query: string, dealId?: string): Hit[] => gather(s, query, dealId);
 
 /** The deals a search walks: the person's own, or only the one named (none when it is not the person's own). */
 const dealsToWalk = (s: State, dealId?: string) => myDeals(s).filter((deal) => !dealId || deal.id === dealId);
@@ -118,30 +103,46 @@ function documentHit(
   key: string,
   src: { doc: string; docId: string; loc?: string },
   shown: Pick<Hit, 'dealId' | 'where' | 'place'>,
-  hash: string,
-  ui: Partial<UiState>,
 ): Hit {
   return {
     key,
     kind: 'document',
     title: src.doc,
     ...shown,
-    hash,
-    ui,
     doc: { doc: src.doc, docId: src.docId },
     ...(src.loc && { loc: src.loc }),
   };
 }
 
+type DealPlace = Pick<Hit, 'dealId' | 'where' | 'place'>;
+
+/** The deal's questions whose number, words or response hold the query, as hits. */
+function questionHits(
+  questions: Question[], has: (...parts: (string | number)[]) => boolean, inDeal: (place: string) => DealPlace,
+) {
+  return questions.filter((q) => has(q.text, 'q' + q.n, q.response)).map((q): Hit => (
+    { key: q.id, kind: 'question', title: q.text || `Q${q.n}`, ...inDeal(`Q${q.n}`) }
+  ));
+}
+
+/** A deal as a hit: the sidebar's second line, and the hover that gives both of two deals' names. */
+function dealHit(d: Deal, twinOf: ReturnType<typeof dealTwinLabels>): Hit {
+  return {
+    key: d.id, dealId: d.id, kind: 'deal', title: d.name, where: twinOf(d, true) || d.sector,
+    tip: twinOf(d) || d.sector,
+  };
+}
+
 /**
- * The matches, best first within each type, with only the first `itemsShown` checklist items made into results and the rest
- * counted. A broad word can match most of 20,000 items across a person's deals: making and sorting a result for each of them,
- * to show five, was most of each keystroke's time (#2), so the items' matches are kept by rank as they are found.
+ * The matches, best first within each type, checklist items last. A broad word can match most of 20,000 items across a
+ * person's deals: sorting a result for each of them was most of each keystroke's time (#2), so the items' matches are
+ * kept by rank as they are found.
  */
-function gather(s: State, query: string, itemsShown: number, dealId?: string): { hits: Hit[]; items: number } {
+function gather(s: State, query: string, dealId?: string): Hit[] {
   const l = fold(query); const out: Hit[] = []; const lq = squash(l);
   // each item that matches, with the deal's way of making it a result, kept by rank in the order found (no sort needed)
-  type Found = { it: { id: string; text: string }; make: (it: { id: string; text: string }) => Hit }; const found: [Found[], Found[], Found[]] = [[], [], []]; let items = 0;
+  type Found = { it: { id: string; text: string }; make: (it: { id: string; text: string }) => Hit };
+  const found: [Found[], Found[], Found[]] = [[], [], []];
   // with or without the hyphen or space: "lockup" and "lock up" both find "Lock-up"
   const has = (...parts: (string | number)[]) => { const t = fold(parts.join(' ')); return t.includes(l) || (lq.length >= 3 && squash(t).includes(lq)); };
   const twinOf = dealTwinLabels(Object.values(s.deals));
@@ -149,11 +150,7 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
   for (const d of dealsToWalk(s, dealId)) {   // the person's own deals: others are joined through Add deal
     // a deal that shares its name says on its second line only what differs, as the sidebar does; the hover gives both
     if (!l || has(d.name, d.target, d.counterparty, d.product, d.sector, d.technology)) {
-      const focus = twinOf(d, 'focus');
-      out.push({
-        key: d.id, dealId: d.id, kind: 'deal', title: d.name, where: twinOf(d, true) || d.sector,
-        tip: twinOf(d) || d.sector, ...(focus && { twinFocus: focus }), hash: dealHash(s.prefs, d.id),
-      });
+      out.push(dealHit(d, twinOf));
     }
     if (!l) continue;
     // a hit inside a deal names it, and where another deal has the same name, its counterparty and the day it was made
@@ -170,15 +167,13 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
       };
     };
     for (const f of dealFindings(s, d.id)) {
-      const hash = scopeHash({ kind: 'finding', dealId: d.id, findingId: f.id });
       if (has(f.title, f.workstream, findingTextWithoutNumericMarkers(f.body))) {
-        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal(), hash });
+        out.push({ key: f.id, kind: 'finding', title: f.title, ...inDeal() });
       }
-      const docs = conversationDocs(s, { kind: 'finding', dealId: d.id, findingId: f.id });
       const seen = new Set<string>();
       for (const src of f.sources) {
         const k = `${docKey(src)}|${src.loc ?? ''}`; if (seen.has(k) || !fold(src.doc).includes(l)) continue; seen.add(k);
-        out.push(documentHit(`${f.id}|${k}`, src, inDeal(src.loc ?? ''), hash, { doc: docIndex(docs, src) }));
+        out.push(documentHit(`${f.id}|${k}`, src, inDeal(src.loc ?? '')));
       }
     }
     // a deal's checklist items (decisions: "Checklist items appear in search"), turned off ones too, as its Checklist lists
@@ -186,27 +181,22 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
     const own: { id: string; text: string }[] = itemsOf.get(d.id) ?? []; const rows = s.checklists[d.id];
     let here: ReturnType<typeof inDeal> | undefined;   // an item has no place in the deal, so every item hit in it says the same
     const make = (it: { id: string; text: string }): Hit => ({ key: `item|${d.id}|${it.id}`, kind: 'item',
-      title: it.text, ...(here ??= inDeal()), hash: pageHash('checklist', d.id),
-      ui: { selectedChecklist: it.id, checklistFilter: 'all' } });
+      title: it.text, ...(here ??= inDeal()) });
     const list = own.length || !Array.isArray(rows) ? own : rows;
-    if (list.length) { const x = indexOf(list, `${list === own ? 'items' : 'rows'}|${d.id}`); for (const i of matching(x, l, lq)) { found[itemRank(x, i, l)].push({ it: x.items[i], make }); items++; } }
-    for (const q of dealQuestions(s, d.id)) {
-      if (!has(q.text, 'q' + q.n, q.response)) continue;
-      out.push({
-        key: q.id, kind: 'question', title: q.text || `Q${q.n}`, ...inDeal(`Q${q.n}`), hash: pageHash('qa', d.id),
-        ui: questionSearchPatch(s.ui.route, d.id, q.id),
-      });
+    if (list.length) {
+      const x = indexOf(list, `${list === own ? 'items' : 'rows'}|${d.id}`);
+      for (const i of matching(x, l, lq)) found[itemRank(x, i, l)].push({ it: x.items[i], make });
     }
+    out.push(...questionHits(dealQuestions(s, d.id), has, inDeal));
   }
-  if (!l) return { hits: out, items: 0 };
+  if (!l) return out;
   const rank = (h: Hit) => rankOf(fold(h.title), l);
   const hits = out.map((h, i) => ({ h, r: rank(h), i })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.h);
-  // the items shown, best rank first and in the order found within a rank, made into results only now
-  for (const rank of found) for (let i = 0; i < rank.length && hits.length - out.length < itemsShown; i++) hits.push(rank[i].make(rank[i].it));
-  return { hits, items };
+  // the items, best rank first and in the order found within a rank, made into results only now
+  for (const rank of found) for (const found of rank) hits.push(found.make(found.it));
+  return hits;
 }
 
-/** The first few matches, best first within each type; checklist items come after the other types. */
 /** Load one deal's records for search, and its check's items too when it has none of its own (no AI calls). */
 export async function loadDealForSearch(store: Store, dealId: string) {
   await store.loadDeal(dealId, { gaps: false });

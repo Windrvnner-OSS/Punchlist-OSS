@@ -62,7 +62,8 @@ it('previews 120 waiting rows and imports 1,880 from a staged spreadsheet', asyn
   const bytes = answeredRows(questions);
   const { first, rows, previewId } = await reviewed(peer, dealId, bytes);
   expect(first).toMatchObject({
-    waiting: WAITING, updated: QUESTIONS - WAITING, total: QUESTIONS, sheets: ['Sheet1'], proposedByAi: false,
+    waiting: WAITING, updated: QUESTIONS - WAITING, total: QUESTIONS, file: 'Counsel questions.csv',
+    sheets: ['Sheet1'], proposedByAi: false,
     items: expect.arrayContaining([expect.objectContaining({ outcome: 'waiting', n: 1 })]),
   });
   expect(previewId).toEqual(expect.any(String));

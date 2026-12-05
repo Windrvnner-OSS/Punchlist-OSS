@@ -53,7 +53,7 @@ it('retains loose text and complete literal braces around several finding links'
   expect(withoutFindingLinks(paragraph)).toBe(' Keep {literal} Permit A and {cl. 4|other} B.  ');
 });
 
-it('opens actual search hits with their document, checklist and question selections', () => {
+it('finds a deal, finding, cited document, checklist item and question by a word they share', () => {
   const state = initialState();
   state.user = { name: 'Morgan', initials: 'M' };
   state.deals[dealId] = { ...deal, name: 'Permit review' };
@@ -65,18 +65,9 @@ it('opens actual search hits with their document, checklist and question selecti
   state.findings[findingId] = Finding.parse({ ...record, id: findingId, title: 'Permit renewal',
     workstream: 'Legal', raisedAt: deal.createdAt, origin: 'human', sources: [source] });
   state.checklists[dealId] = [{ id: 'permit-item', text: 'Permit in force', result: 'gap', docs: [] }];
-  const hit = (kind: string) => allHits(state, 'permit').find((entry) => entry.kind === kind)!;
-  const route = (kind: string) => routeFromHash('#' + hit(kind).hash);
-  expect(route('deal')).toEqual({ name: 'overview', dealId });
-  expect(route('finding')).toEqual({ name: 'finding', dealId, findingId });
-  expect(route('document')).toEqual({ name: 'finding', dealId, findingId });
-  expect(hit('document').ui).toEqual({ doc: 0 });
-  expect(route('item')).toEqual({ name: 'checklist', dealId });
-  expect(hit('item').ui).toEqual({ selectedChecklist: 'permit-item', checklistFilter: 'all' });
-  expect(route('question')).toEqual({ name: 'qa', dealId });
-  expect(hit('question').ui).toEqual({
-    selectedQuestion: questionId, qaFilter: { status: 'all', workstream: '', text: '' },
+  const kinds = allHits(state, 'permit').map((entry) => entry.kind).sort();
+  expect(kinds).toEqual(['deal', 'document', 'finding', 'item', 'question']);
+  expect(allHits(state, 'permit').find((entry) => entry.kind === 'document')?.doc).toEqual({
+    doc: 'Permit.pdf', docId: 'permit',
   });
-  state.ui.route = { name: 'checklist', dealId };
-  expect(hit('question').ui).toEqual({ selectedQuestion: questionId });
 });
