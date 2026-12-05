@@ -1,3 +1,4 @@
+import { windowsPath } from '../domain/sheets';
 import { samePerson } from '../domain/names';
 import { sameConfirmationValue } from './confirmationValues';
 import type { z } from 'zod';
@@ -11,7 +12,7 @@ import { editChecklistImpact } from './checklistImport';
 import { changedElsewhere } from './changedElsewhere';
 import type { Command } from './command';
 import { ResolveConflict } from './commands/conflicts';
-import { CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
+import { AddFolders, CreateDeal, DeleteDeal, EditDeal, RemoveFolder } from './commands/deals';
 import { AcceptDraft } from './commands/drafts';
 import { entriesOf } from './commands/keptVersions';
 import { DeleteFinding } from './commands/findings';
@@ -19,6 +20,8 @@ import { ISSUES_LIST_CHANGED, removable, removalImpact, RemoveIssuesList } from 
 import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
+import type { RoomMatch } from '../ports';
+import { prepareTypedFolders } from './actions/scanDealFolder';
 import { likelyTwin } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
 import { requireDeleteObservation } from './dealSetup';
@@ -36,9 +39,8 @@ function affectedDeal(state: State, deal: Deal): AffectedRecord {
   return { kind: 'deal', id: deal.id, label: dealLabel(state, deal), rev: deal.rev };
 }
 
-// #1739: Folderless creation uses the window's name-and-counterparty twin lookup.
-function creationImpact(state: State, input: { name: string; counterparty?: string }) {
-  const twin = likelyTwin(state, input);
+function creationImpact(state: State, input: { name: string; counterparty?: string }, room?: RoomMatch) {
+  const twin = likelyTwin(state, input, room ? [room] : []);
   const deals = Object.values(state.deals).sort((first, second) => first.id.localeCompare(second.id));
   return {
     affected: twin ? [affectedDeal(state, twin.deal)] : [],
@@ -52,12 +54,13 @@ function withDeal(state: State, dealId: string, project: (deal: Deal) => Result<
   return deal ? project(deal) : fail(notFound('Deal not found', dealId));
 }
 
-function dealObservation(state: State, deal: Deal): Observation {
-  return { affected: [affectedDeal(state, deal)], expects: [{ kind: 'deal', id: deal.id, rev: deal.rev }] };
+function dealObservation(state: State, deal: Deal) {
+  return { affected: [affectedDeal(state, deal)], expects: [{ kind: 'deal' as const, id: deal.id, rev: deal.rev }] };
 }
 
 export function prepareCreation(
   store: Store, input: z.output<typeof CreateDeal.input>, submissionId?: string, options?: GuardedOptions,
+  room?: RoomMatch,
 ) {
   return prepareGuardedCommand(store, {
     command: options?.quiet ? {
@@ -68,8 +71,41 @@ export function prepareCreation(
       },
     } : CreateDeal,
     input, submissionId, options,
-    observe: (state) => ok(creationImpact(state, input)),
+    observe: (state) => ok(creationImpact(state, input, room)),
     shouldConfirm: ({ affected }) => affected.length > 0,
+  });
+}
+
+type TypedFolders = { path: string; label?: string }[];
+type HostedCreation = Omit<z.output<typeof CreateDeal.input>, 'folders' | 'indexHere'> & { folders: TypedFolders };
+
+export async function prepareHostedCreation(store: Store, input: HostedCreation, submissionId?: string) {
+  if (!input.folders.length) return prepareCreation(store, { ...input, folders: [] }, submissionId);
+  const prepared = await prepareTypedFolders(store, input.folders);
+  if (!prepared.ok) return prepared;
+  const { folders, room } = prepared.value;
+  return prepareCreation(store, { ...input, folders, indexHere: true }, submissionId, undefined, room);
+}
+
+export async function prepareHostedFolderAddition(
+  store: Store, input: { dealId: string; folders: TypedFolders }, submissionId?: string,
+) {
+  const { dealId } = input;
+  const prepared = await prepareTypedFolders(store, input.folders, dealId);
+  if (!prepared.ok) return prepared;
+  const { folders, room } = prepared.value;
+  return prepareGuardedCommand(store, {
+    command: AddFolders, input: { dealId, folders, indexHere: true }, submissionId,
+    observe: (state) => withDeal(state, dealId, (deal) => {
+      const observed = dealObservation(state, deal);
+      const twin = room && state.deals[room.dealId];
+      if (twin) {
+        observed.affected.push(affectedDeal(state, twin));
+        observed.expects.push({ kind: 'deal', id: twin.id, rev: twin.rev });
+      }
+      return ok(observed);
+    }),
+    shouldConfirm: ({ affected }) => affected.length > 1,
   });
 }
 
@@ -131,7 +167,7 @@ export function prepareFolderRemoval(
   return prepareGuardedCommand(store, {
     command: RemoveFolder, input, submissionId, options,
     observe: (state) => withDeal(state, input.dealId, (deal) => {
-      const folder = deal.folders.find(({ path }) => path === input.path);
+      const folder = deal.folders.find(({ path }) => windowsPath(path) === windowsPath(input.path));
       if (!folder) return fail(notFound('That folder is no longer on this deal'));
       return ok({ ...dealObservation(state, deal), impact: { path: folder.path, label: folder.label || folder.path } });
     }),

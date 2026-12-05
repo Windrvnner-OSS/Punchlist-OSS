@@ -10,7 +10,6 @@ import {
   checklistListCounts, checklistStandingCounts, checklistStandingParts, findingCounts, questionCounts,
 } from '../app/dealCounts';
 import { folderProgress, overviewStatus, type FolderProgressNotice } from '../app/indexing';
-import { openLocate } from '../app/relink';
 import { PageTop, Stalled, NoRoom, INDEXING_LINE, INDEXING_TIP, useDealLock } from './deal';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
@@ -39,7 +38,7 @@ export function OverviewPage({ dealId }: { dealId: string }) {
       <PageTop deal={d} route="overview" placeholder={askAbout(d.name)} />
       <Details deal={d} />
       <Stalled deal={d} />
-      {noRoom ? <NoRoom deal={d} /> : <>
+      {noRoom ? <NoRoom /> : <>
         {!waiting && <Standing deal={d} />}
         {!waiting && <CheckLine deal={d} />}
         <section class={`twocol ov ${gaps.length ? '' : 'solo'} ${waiting ? 'first' : 'under'}`}>
@@ -334,26 +333,15 @@ function FolderDocumentRow({ row, progress }: { row: FolderRow; progress: Folder
  * The dark part of a line is what has been read.
  */
 function Documents({ deal: d }: { deal: Deal }) {
-  const store = useStore();
   const s = useAppState();
   const progress = folderProgress(s, d);
-  const { rows, total, folderCount, alsoIn, showLocate, showFolders } = progress;
+  const { rows, total, folderCount, alsoIn } = progress;
   const display = total
     ? [{ ...total, key: '', name: `${folderCount} folders`, title: '' }, ...rows]
     : rows;
   return <>
     <div class="lbl flagsl">
       <span role="heading" aria-level={2}>Documents</span>
-      <span class="lblacts">
-        {showLocate && <button type="button" class="btn sm act" id="f-locate"
-          aria-haspopup="dialog" onClick={() => openLocate(store)}>
-          <Icon name="folder" size={14} /><span>Locate…</span>
-        </button>}
-        {showFolders && <button type="button" class="btn sm act" id="f-folders" aria-haspopup="dialog"
-          onClick={() => store.ui({ newDeal: { name: d.name, folders: [], error: '', busy: false, forDeal: d.id } })}>
-          <Icon name="folder" size={14} /><span>Folders</span>
-        </button>}
-      </span>
     </div>
     <div class="dcrows" id="ov-docs">
       {display.map((row) => <FolderDocumentRow key={row.key} row={row} progress={progress} />)}

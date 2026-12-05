@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Work a person typed must never be thrown away. One check per reported lost-work item,
 // each named by its issue number.
 import { launchChrome } from './chrome.mjs';
@@ -17,109 +18,6 @@ openOnFindings(browser);
 const open = () => openPage(browser);
 
 try {
-  {
-    // Escape or the × on the New deal dialog keeps what was typed for the next time it opens; Cancel discards it
-    const { ctx, page } = await open();
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Proseware');
-    await page.click('#nd-paste');
-    await page.fill('#nd-path', 'C:\\Deals\\Proseware');
-    await page.keyboard.press('Escape');
-    await page.waitForSelector('#nd-name', { state: 'detached' });
-    await page.click('#fr-new');
-    await page.waitForSelector('#nd-name');
-    const back = await page.evaluate(() => ({
-      name: document.querySelector('#nd-name').value,
-      path: document.querySelector('#nd-path')?.value,
-    }));
-    // the × dismisses as Escape does (no Cancel button), so it keeps what was typed too
-    await page.click('#nd-x');
-    await page.waitForSelector('#nd-name', { state: 'detached' });
-    await page.click('#fr-new');
-    await page.waitForSelector('#nd-name');
-    const again = await page.evaluate(() => document.querySelector('#nd-name').value);
-    say(
-      'a dismissed New Deal comes back as it was left, by Escape or the ×',
-      back.name === 'Proseware' &&
-        back.path === 'C:\\Deals\\Proseware' &&
-        again === 'Proseware' &&
-        !page.errors.length,
-      JSON.stringify({ back, again, errors: page.errors }),
-    );
-    await ctx.close();
-  }
-
-  {
-    // a path typed but not yet added is part of the deal on Create, not silently dropped
-    const { ctx, page } = await open();
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Coho');
-    await page.click('#nd-paste');
-    await page.fill('#nd-path', 'reports');
-    await page.click('#nd-create');
-    await page
-      .waitForFunction(() => /^#(overview|deal)-d_/.test(location.hash), null, { timeout: 15000 })
-      .catch(() => {});
-    const folders = await page.evaluate(
-      () =>
-        Object.values(store.get().deals)
-          .find((d) => d.name.endsWith('Coho'))
-          ?.folders.map((f) => f.path) ?? null,
-    );
-    say(
-      'a typed but un-added folder path goes into the deal on Create',
-      JSON.stringify(folders) === '["reports"]' && !page.errors.length,
-      JSON.stringify({ folders, errors: page.errors }),
-    );
-    await ctx.close();
-  }
-
-  {
-    // #35: a path typed while the first one is still being read stays in the field when the first scan finishes
-    const { ctx, page } = await open();
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Coho');
-    await page.click('#nd-paste');
-    await page.evaluate(() => {
-      const scan = store.services.docs.scanFolder.bind(store.services.docs);
-      store.services.docs.scanFolder = async (...args) => {
-        await new Promise((resume) => {
-          window.resumeScan = resume;
-        });
-        return scan(...args);
-      };
-    });
-    await page.fill('#nd-path', 'reports');
-    await page.click('#nd-addpath');
-    await page.waitForFunction(() => typeof window.resumeScan === 'function');
-    await page.fill('#nd-path', 'C:\\Deals\\Coho\\Second folder');
-    await page.evaluate(() => window.resumeScan());
-    await page.waitForSelector('.ndrow');
-    const typed = await page.inputValue('#nd-path');
-    const rows = await page.locator('.ndrow').count();
-    say(
-      '#35 a path typed during a scan is kept',
-      typed === 'C:\\Deals\\Coho\\Second folder' && rows === 1 && !page.errors.length,
-      JSON.stringify({ typed, rows, errors: page.errors }),
-    );
-    // the path that was added, left unchanged, is still cleared once it is on the list
-    await page.evaluate(() => {
-      window.resumeScan = null;
-    });
-    await page.fill('#nd-path', 'models');
-    await page.click('#nd-addpath');
-    await page.waitForFunction(() => typeof window.resumeScan === 'function');
-    await page.evaluate(() => window.resumeScan());
-    await page.waitForFunction(() => document.querySelectorAll('.ndrow').length === 2);
-    const cleared = await page.inputValue('#nd-path');
-    say(
-      '#35 an added path is still cleared',
-      cleared === '' && !page.errors.length,
-      JSON.stringify({ cleared }),
-    );
-    await ctx.close();
-  }
-
   {
     // a half-typed question in the Checklist pane survives moving to another item, closing the pane and Escape;
     // Cancel clears it
@@ -174,8 +72,9 @@ try {
       window.__fail = {};
     });
     await page.click('#boot-retry').catch(() => {});
-    await page.waitForSelector('#fr-new', { timeout: 8000 }).catch(() => {});
-    const started = await page.evaluate(() => !!document.querySelector('#fr-new'));
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 8000 })
+      .catch(() => {});
+    const started = await page.evaluate(() => store.get().boot.stage === 'ready');
     say(
       'a failed start says why and Retry starts the app',
       /could not be read/.test(shown.text ?? '') && started && !page.errors.length,
@@ -200,8 +99,9 @@ try {
       window.__fail = {};
     });
     await page.click('#boot-retry').catch(() => {});
-    await page.waitForSelector('#fr-new', { timeout: 8000 }).catch(() => {});
-    const started = await page.evaluate(() => !!document.querySelector('#fr-new'));
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 8000 })
+      .catch(() => {});
+    const started = await page.evaluate(() => store.get().boot.stage === 'ready');
     say(
       'nobody signed in says so on the start screen, and Retry starts the app',
       /^Nobody is signed in\. Retry$/.test(shown.text ?? '') &&
@@ -343,11 +243,7 @@ try {
     // a rename box or a half-typed counterparty never carries over to the deal Back goes to
     const { ctx, page } = await open();
     const a = await dealOnFindings(page, 'Trey');
-    await page.click('#fr-new, #new-deal');
-    await page.waitForSelector('#nd-name, #add-new');
-    if (await page.$('#add-new')) await page.click('#add-new');
-    await page.fill('#nd-name', 'Datum');
-    await page.click('#nd-create');
+    await createDeal(page, 'Datum');
     await page.waitForFunction(() => Object.values(store.get().deals).length === 2);
     const b = await page.evaluate(
       () => Object.values(store.get().deals).find((d) => d.name.endsWith('Datum')).id,

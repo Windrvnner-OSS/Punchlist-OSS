@@ -1,3 +1,4 @@
+import { createDeal } from '../browser/createDeal.mjs';
 // End-to-end checks for the built Electron app on temporary folders with a loopback model service.
 import { _electron as electron } from 'playwright';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto';
@@ -161,15 +162,7 @@ await checkDescribeFailure(await started(), say);
 // The renderer uses its local window session for records with public access left off.
 {
   const name = 'Project Window Catalog';
-  await page.click('#fr-new, #new-deal');
-  await page.waitForSelector('#nd-name, #add-new');
-  if (await page.$('#add-new')) await page.click('#add-new');
-  await page.fill('#nd-name', name);
-  await page.click('#nd-create');
-  await page.waitForFunction((label) => Object.values(store.get().deals).some((deal) => deal.name === label), name);
-  const id = await page.evaluate((label) => {
-    return Object.values(store.get().deals).find((deal) => deal.name === label).id;
-  }, name);
+  const id = await createDeal(page, name);
   await page.evaluate((dealId) => { location.hash = `qa-${dealId}`; }, id);
   await page.click('#qa-add');
   const question = await page.waitForFunction((dealId) =>
@@ -184,15 +177,10 @@ await checkDescribeFailure(await started(), say);
   say('window-catalog-deletes-after-two-stages', true);
 }
 
-// 2 a deal made in the window is written to the shared folder, and its folder is indexed
+// 2 a deal is written to the shared folder and its linked folder is indexed
 let dealId;
 {
-  // as a person does it: New deal, paste the folder's path, Create and start indexing
-  await page.click('#fr-new, #new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new');   // the sidebar's + opens Add deal, which offers New deal
-  await page.fill('#nd-name', 'Desktop');
-  await page.click('#nd-paste'); await page.fill('#nd-path', room); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow');
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
-  dealId = await page.evaluate(() => Object.values(store.get().deals)[0]?.id);
+  dealId = await createDeal(page, 'Desktop', [room]);
   const files = fs.readdirSync(shared, { recursive: true }).map(String).filter((f) => /changes-.*\.jsonl$/.test(f));
   say('deal-written-to-shared-folder', dealId?.startsWith('d_') && files.length > 0, `${dealId} ${files.join(' ')}`);
   const indexed = await page.waitForFunction((id) => store.get().deals[id] && store.get().deals[id].stage !== 'indexing', dealId, { timeout: 20000 }).then(() => true, () => false);

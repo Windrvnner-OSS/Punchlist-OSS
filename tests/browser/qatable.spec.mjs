@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The Q&A page as a full table for skimming: no question open = the list takes the whole width and shows the start of each
 // response; clicking a row opens its detail beside a narrower list; closing the detail gives the table back. Left as it was, per deal.
 import { launchChrome } from './chrome.mjs';
@@ -15,7 +16,8 @@ const ROWS = [
   ['Who holds the land rights, and when do they expire?', '', '', '', ''],
 ];
 async function newDeal(page, name) {
-  await page.click((await page.$('#fr-new')) ? '#fr-new' : '#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name);
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length === 3, id, { timeout: 30000 });
   return id;
@@ -37,7 +39,8 @@ const view = (page) => page.evaluate(() => { const r = (e) => { const b = e.getB
 for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const id = await newDeal(page, 'Proseware'); await importRows(page, id, ROWS); await toastsGone(page);
 
   // ---- first visit: the full table ----------------------------------------------------------------------------------

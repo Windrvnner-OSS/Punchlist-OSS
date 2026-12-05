@@ -67,11 +67,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Search keeps the meaningful name after “Project” and the full question number or page range (#495).
 - Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
-- The New Deal form has Name and Counterparty; Structure, Sector, and Technology pick lists; and Folders. × closes it, and there is no Cancel. **Create** stays unavailable until there is a name.
-- A new deal gets the "Is this Project X?" warning when its folders hold a team deal's data room or when its name
-  and non-blank counterparty both match that deal. Both fields use the app's name rule (#262): the en-US base collator
-  compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
-  **Create Anyway** proceeds with the new deal.
+- `CreateDeal` requires a name and accepts a counterparty, structure, sector, technology, and folder paths.
+  The planned typed name is `add deals` (#1739).
+- `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
+  non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
 - Each deal has a Deleted list for findings and questions, showing who deleted each and when, with **Restore**. A deleted record reached by a link says so and offers **Restore**; a question being typed on a deleted finding's page stays there, with **Log Question** off (#340). A deleted question's number is never reused. An imported issues list can be removed from the Deleted list. **Remove** asks first, naming the findings it deletes, the marks it takes off, and the findings it keeps; the removal applies only to that list as approved, so any change to the deal's findings or marks since refuses it and asks again (#410).
 - Notices stack, up to three at the top of the page, for 8 seconds each (paused on hover or focus), each with its own **Undo**, and only on the PC that acted.
@@ -81,8 +80,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A question's draft never conflicts with a person's change on another PC; both are kept. Two crossing drafts, or a delete alongside a draft, still require a choice.
 - Decision: Settings (720px wide) has Account, Appearance, Deals Open On, Checklist, and Keyboard, with the version in
   the header. The firm name comes from the control file. There are no job titles (#1739).
-- Each thing has one name: "counterparty"; "finding" (not "issue"); "Deal status"; "Changed elsewhere", with **Keep Mine** and **Take Theirs**; "Q&A" for the page and "Q&A log" for the spreadsheet; "Remove" to take something off a list and "Delete" for a record; and "Data room" and "Folders". The app says **Retry Now** where it already retries and **Retry** elsewhere. An interrupted or undone action is named by its button. "Blocker" simply means something flagged. The duplicate confirmation says **Create Anyway**.
-- To add deals, the sidebar's + opens **Add Deal**, whose button is **New Deal**; each deal listed there offers **Add** (tooltip "Add to my deals") or shows "In your deals". A sidebar deal's ⋯ menu offers **Remove from My Deals**, which asks first and has **Undo**.
+- Each thing has one name: "counterparty"; "finding" (not "issue"); "Deal status"; "Changed elsewhere", with **Keep
+  Mine** and **Take Theirs**; "Q&A" for the page and "Q&A log" for the spreadsheet; "Remove" to take something off a
+  list and "Delete" for a record; and "Data room" and "Folders". The app says **Retry Now** where it already retries
+  and **Retry** elsewhere. An interrupted or undone action is named by its button. "Blocker" simply means something
+  flagged.
+- The sidebar's + opens **Add Deal** to join existing deals. Each row offers **Add** (tooltip "Add to my deals")
+  or shows "In your deals". **Remove from My Deals** in a sidebar deal's ⋯ menu asks first and has **Undo** (#1739).
 
 ## Q&A
 
@@ -220,7 +224,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Settings opens the firm checklist shelf. It does not offer checklist import or replacement (#1739).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
   Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
-- Decision: `undo imports` uses the checklist apply's handles. It refuses if the list changed and names any deal
+- Decision: `undo imports --checklist` uses the checklist apply's handles. It refuses if the list changed and names any deal
   operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
 - **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
@@ -289,7 +293,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Home asks “What would you like to know?” and shows example questions in its composer (#654).
 - No conversation shows sample questions above its composer.
 - Each question asked from an ask box starts a new conversation; follow-ups continue it.
-- The composer takes no typed-word commands: everything typed is asked of the AI. A one-line box that starts with "/" offers `/add-unresolved` (**Add All Unresolved to Q&A…**), `/log-question` (**Log Question**), and `/new-deal` (**New Deal…**), the first two on a deal, and what follows the "/" narrows them. The AI can offer one of them, or opening a deal's page, as a button under its answer; nothing runs until a person presses it (#1054).
+- The composer sends typed text to the AI. On a deal, a one-line input starting with "/" offers `/add-unresolved`
+  (**Add All Unresolved to Q&A…**) and `/log-question` (**Log Question**). Text after "/" narrows the choices.
+  The AI can offer a button under an answer to run a deal action or open a deal page. Nothing runs until the button
+  is pressed (#1054, #1739).
 - Every chat shows AI text the same way: a finding's or question's text at the answer's size, with its sources as the answer's chips above it. The send button is a paper airplane pointing to the top right. Screen text says "AI", never "the model".
 - A deal page's ask box is the conversation composer in place: it is one line at rest and pushes the page down when used (option A).
 - **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
@@ -358,7 +365,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Documents and indexing
 
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
-- Punchlist reads linked data-room files in place. An empty folder is never taken as a deal folder. Each PC finds a deal's folders by itself where it can; otherwise it asks once, with **Locate…**.
+- Punchlist reads linked data-room files in place. Each PC finds deal folders automatically where it can and reports
+  missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
+  the chosen nonempty copies. The planned typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
@@ -469,9 +478,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   (`desktop.sharedFolder`) (#1739).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
-- A Q&A or issues-list import in progress is kept on its PC until it is done, replaced, or started over.
-  Closing, reloading, or restarting loses nothing.
-- The New Deal form is kept on its PC as it changes, folders still being read included, until the deal is created, so closing, reloading, or restarting loses nothing (#55, #113). Once Create is pressed, the form stays open until the deal is made or Create fails (#36).
+- An import in progress (Q&A, an issues list, or the master checklist) is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
+- `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
+  `AddFolders` asks for approval if the paths hold another deal's room. Its planned typed name is `add folders` (#1739).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - Text typed into a new finding (New finding or **Add as finding**) while **Create Finding** is saving goes to the finding made: its page opens in Edit with that text. A form that held only what was sent closes (#115).
 - A form closed and opened again while its save is out shares one kept draft with it: the save settles that draft once when it lands, and the form on screen then closes only if nothing typed is kept, so the typing is in one place (#771).

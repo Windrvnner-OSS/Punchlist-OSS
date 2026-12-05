@@ -134,7 +134,16 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   | Main action | `--accent` fill, `--accent-ink` text and icon, transparent edge | `.btn.pri`, send |
   | Bare | No fill, no edge; `--card-hover` and radius 9px under the pointer | Sidebar rows and menu items (8px); the Q&A panel's details and Responded by with its date |
 
-  A control at rest never has an edge without the `--card` fill under it: a thin outline around text with no `--card` fill under it is not one of the levels and fails the check, whether on the page or inside a pane. An edge here means a border, an `outline`, or a box-shadow ring. The as-built exceptions are the turned-off icon button's `--off-edge` ring (see Controls), the Ctrl K key cap in the sidebar's Search, and fields that sit inside a box or popup that already has its own fill (not a pane), which have a 1px `--line` edge on a transparent fill: the search field at the top of a menu or popup (`.psearch`), the note box's text area (`.fnote textarea`), the find field in Add deal (`.addfind input`), and a folder's label in New deal (`.ndrow input.lab`, a 26px capsule). Every fill, edge, and text color resolves to a token from the control file (values in the Color table and `src/control.ts`), or to a `color-mix()` that `src/styles.css` or `src/ui/ui.css` already uses (for example the `-soft` tints, `--off-icon`, `--ink` at 6% on a highlighted menu row) or that this page specifies (the popup glass fill); any other mix or a written-in color fails.
+  A control at rest never has an edge without the `--card` fill under it: a thin outline around text with no
+  `--card` fill under it is not one of the levels and fails the check, whether on the page or inside a pane. An edge
+  here means a border, an `outline`, or a box-shadow ring. The as-built exceptions are the turned-off icon button's
+  `--off-edge` ring (see Controls), the Ctrl K key cap in the sidebar's Search, and fields that sit inside a box or
+  popup that already has its own fill (not a pane), which have a 1px `--line` edge on a transparent fill: the search
+  field at the top of a menu or popup (`.psearch`), the note box's text area (`.fnote textarea`), the find field in
+  Add deal (`.addfind input`). Every fill, edge, and text color resolves to a token from the control file (values in
+  the Color table and `src/control.ts`), or to a `color-mix()` that `src/styles.css` or `src/ui/ui.css` already uses
+  (for example the `-soft` tints, `--off-icon`, `--ink` at 6% on a highlighted menu row) or that this page specifies
+  (the popup glass fill); any other mix or a written-in color fails.
 - **Find in a document** (`.docfind`): A capsule of the same glass as the reading bar, at the top right of the page
   area, 16px from the right and 14px from the top. It holds a 30px field (`.psearch`, 9px radius, 13px text, a 1px
   `--line` edge), the count in 12.5px tabular `--ink-3` (“3 of 17”, “Searching…”, “No matches”), 30px previous
@@ -145,7 +154,13 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   from the end when the composer resizes. The pane's glass shows behind and below the composer. Its shadow extends
   into the surrounding gaps. In dark, the placeholder and research details use stronger text tokens over glass
   and the document page's glow (#437, #438, #442).
-- **Radii:** Panes and dialogs are 22px (`--r-pane`); cards, search results, and the connection card 14px (`--r-card`); menus 12px; fields, selects, and list rows 9px (`--r-ctl`); and menu items and tooltips 8px. Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, the closed ask box, and notices are full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy them: the sidebar's `+` (8px), a sidebar deal's more button (7px), a New deal folder's × (6px), and `.colmenu .fb` (7px) (#622). Other built shapes with their own radii (the account row 10px, the search box 18px, Past conversations 16px, a sent message 16px, and research chips 8px) are not patterns for controls.
+- **Radii:** Panes and dialogs are 22px (`--r-pane`); cards, search results, and the connection card 14px
+  (`--r-card`); menus 12px; fields, selects, and list rows 9px (`--r-ctl`); and menu items and tooltips 8px.
+  Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, the closed ask
+  box, and notices are full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy
+  them: the sidebar's `+` (8px), a sidebar deal's more button (7px), and `.colmenu .fb` (7px) (#622). Other built
+  shapes with their own radii (the account row 10px, the search box 18px, Past conversations 16px, a sent message
+  16px, and research chips 8px) are not patterns for controls.
 - **Shadows:** `--shadow` is for panes; `--shadow-pop` for menus, popovers, search results, the connection card, notices, and tooltips; and `--shadow-dlg` for dialogs. In dark, a document page carries a faint glow (`--shadow-sheet`).
 - **Motion:** `--fast` is 160ms, `--base` 260ms, and `--slow` 420ms, all on `cubic-bezier(.2,.7,.2,1)`. Dialogs fade and lift 10px; buttons press to 97%. The system's reduced-motion setting turns all of it off.
 
@@ -158,7 +173,6 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 | Button `.btn` | 32px | 13px | 999px | 13px / 500, `--ink` | 7px gap to the words |
 | Small button `.btn.sm` (page headers, panes, Q&A panel) | 28px | 10px | 999px | 12px / 500 | 14px where it has one (Folders) |
 | Small button in a section-label row (Findings' New finding and ⋯, Overview's Check again line; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
-| Button beside a 32px field (`.ndpaste`, New deal's Add) | 32px | 10px | 999px | 12px / 500 | |
 | Composer button (`.scopebtn`: Attach, Standard, Past conversations) | 32px; 30px in a closed deal-page ask box | 11px | 999px | 12.5px / 400, `--ink-2` | 13px, 6px gap |
 | Send | 36×36 in a closed ask box; 32×32 in an open composer | none set; icon centered by grid | 999px | | 16px, `--accent-ink` on `--accent` |
 | Main action `.btn.pri` | as its size above | as above | 999px | `--accent-ink` | |
@@ -200,29 +214,30 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 
 ## Dialogs
 
-See reference screenshots 02, 11, and 12.
+See reference screenshots 11 and 12.
 
-- **Placement and size:** A dialog is centered over the popup backdrop, in popup glass (both described in Glass, radii, and shadows), with a 22px radius and `--shadow-dlg`. It is 620px wide by default; confirms (`.sdlg`) are 560px; and Settings, import, and Locate Deal Folders are 720px.
+- **Placement and size:** A dialog is centered over the popup backdrop, in popup glass (both described in Glass,
+  radii, and shadows), with a 22px radius and `--shadow-dlg`. It is 620px wide by default; confirms (`.sdlg`) are
+  560px; and Settings and import are 720px.
 - **Header:** The title (19px, 600) is at the left, and the close button, a round 30×30 ×, is at the top right (`.sdlg .x`), with the version or other short facts just left of it where they belong (Settings).
 - **Close is the × only.** There is no separate Cancel or Close button: the × and Escape close a dialog, and a click on the backdrop does not. Focus stays inside the dialog while it is open and returns to what opened it. An import closes at once like any dialog, since it is kept as it was left (see "An import in progress" under Storage and sharing between PCs in [docs/decisions.md](decisions.md)). Its "start over" link, beside "change" on the File row, asks first in the footer: "Clear this import and start over?", with Keep Going focused and Start Over filled. Keep Going returns the focus to where it was.
-- **Actions:** A dialog shows only its own actions, the main one filled. In a form they sit at the bottom right, with a count or an error at the footer's left; in a dialog taller than the window the body scrolls and the actions stay in reach. Where the main action belongs with a field, it sits beside it (Add Deal: the search field, then New Deal). A confirm that deletes for good names the safe choice instead of Cancel (Keep the Deal, then Delete for Good).
+- **Actions:** A dialog shows only its own actions, the main one filled. In a form they sit at the bottom right,
+  with a count or an error at the footer's left; in a dialog taller than the window the body scrolls and the actions
+  stay in reach. A confirm that deletes for good names the safe choice instead of Cancel (Keep the Deal, then Delete
+  for Good).
 - **Form rows:** Rows in a form dialog are a label column and a value column, divided by 1px `--line` rules (Settings).
 - **Checklist wording review:** The Wording heading puts the 14px `.xcheck` checkbox 8px before the suggestion count.
   The label has a 24px target. The checkbox is checked when every available suggestion is checked.
 - **Import headings:** The Row field in Q&A spreadsheet import shows “Not used” beside an unused entry
   (`.efstate.fail`, `--ink` in light for contrast). A tooltip gives the allowed range or the row in the preview.
-- **Drop areas** (`.dropzone`, the `DropZone` component, every file drop area in the app): A drop area is a 12px-
-  radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered above the
-  words (for example "Drop a file here, or choose a file…", where "choose a file…" is an accent link that opens the
-  file picker), 8px between them. A file dragged over it turns the edge accent and the fill `--accent-soft`. The
-  folder area in New deal, which also holds the list of folders, is not a drop area to look at: a raised glass box
-  (the Raised row level: `--glass-2` fill, 1px `--glass-edge` edge, the `--spec` top highlight, `--r-card` corners)
-  with two `.btn.sm` buttons under the list, "Choose Folders…" (the import icon at 14px before its words) and "Paste a
-  Path"; folders can still be dropped on it, which the first button's tooltip says ("Or drop folders here"). In
-  Folders the drop area is one line under the list (`.dropzone.row`, 12px 14px padding, 13px words, 14px above it),
-  with the icon at 16px before "Drop folders here, or paste a path", where "paste a path" opens the path field under
-  it; Choose Folders… is the footer's button, not a link here.
-- **Add Deal:** The title and × are on one line. Below them is Find a deal with New Deal beside it, and below that the deals, each with Add (its tooltip "Add to my deals") or In your deals.
+- **Drop areas** (`.dropzone`, the `FileDrop` component, every file drop area in the app): A drop area is a
+  12px-radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered
+  above the words (for example "Drop a file here, or choose a file…", where "choose a file…" is an accent link that
+  opens the file picker), 8px between them. A file dragged over it turns the edge accent and the fill
+  `--accent-soft`. Where a drop area stands in for an empty list (the master checklist with no lists yet) it is
+  160px tall, in a dialog at least 360px tall.
+- **Add Deal:** The title and × are on one line. Below them is Find a deal, and below that the deals, each with Add
+  (its tooltip "Add to my deals") or In your deals.
 - **Checklist duplicate review:** The Duplicates line and the footer show the latest retry failure reason.
   After Back, Next waits for a pending review request when the next review needs the model.
 
@@ -264,9 +279,6 @@ See reference screenshots 02, 11, and 12.
 - Search keeps the highlighted result when more records arrive, while that result is still listed (#501).
 - **Lists and tables:** Rows are divided by 1px `--line` rules, no boxes. Column heads are set as in Type, in title style; on Q&A they stay in view above the list as it scrolls (with design C). The open row is the strongest; the row under the pointer is a step lighter.
 - **Links between records** (#2): A finding's page lists, under its text, its checklist item as a dotted link (as the Checklist pane links its finding), the questions asked (the Checklist pane's Asked list) and Ask the counterparty with its card (the same New question card). A question's panel says "Asked for “…”" on its Question label line, in `--ink-2` like the Response label's notes, with a dotted link. It stays beside the label and gives way to an ellipsis, whole in the tooltip, so the question keeps its lines.
-- **Folders dialog:** Each folder is a list row, as in Finder, with no box and no column heads: the `folder` icon at 16px in `--ink-3`, the name (12px 500 `--ink`) over the full path (12px `--ink-3`, cut at its start, whole on hover), the count (12px `--ink-3`, tabular; "2,148 of 5,190 indexed" in `--ink-2` while the folder is indexed, "Indexing" on hover) and the ×. Rows are at least 44px, divided by 1px `--line` rules, and a group's last row has none. The row under the pointer is Bare (`--card-hover`, `--r-ctl`); the name in it, an editable value, is bare at rest and the Control level under the pointer (`--card` in a 1px `--line` ring, 26px capsule), with "Edit name" in the app's tooltip. Folders waiting to be added are listed under a To Add heading below the deal's folders, with the same row ("1,486 files · 3.2 GB"). The footer has one filled action: Choose Folders… while nothing waits, then Add and Index, with Choose Folders… plain beside it. No rule under the title or over the footer, and 23px under the buttons, as in "Is this Project X?".
-- **Locate Deal Folders**: There is no rule under the title or over the footer. The folders still to locate come first, with no heading: the new `warn` icon (a triangle with "!", in the icon set's line style) at 16px in `--high`, the path (13px `--ink`, cut at its start) over its line, which starts with why in 12px 500 `--high` ("Not found on this PC", or "Files not found") before "4 folders · Coho, Fabrikam" in `--ink-2`, and Locate… at the right. Every folder found so far follows, listed openly under "Found 42" (a section label with its count, 500, tabular, 6px after it), each with the `folder` icon at 16px in `--ink-3` in the same slot, so all paths line up, and Change… (a 28px `.btn.sm`). Rows are 56px, divided by `--line` rules. The footer says only what went wrong, beside Use These Folders.
-- **Removed folders**: In the Folders dialog, folders taken off the deal are listed below its folders under a Removed heading, a section label. Each row is dimmed with the text tokens, not opacity (name `--ink-2`, path `--ink-3`), and only its icon fades (.6), with Restore (a 28px `.btn.sm`) in place of its count and ×, so no column changes width. Restore is off, with the reason on hover, while a folder added since overlaps it. In light, the paths, counts, and a removed folder's name take `--ink`: with no row box under them, `--ink-2` measured 4.1:1 on the dialog's glass (see Legibility); weight tells the name from the path.
 - **Marks:** Marks are set 12px in from a Checklist row's left edge, with the group and section headings lined up with them: a 3px stripe at the left of a row (red while a finding is open), a small dot or dashed circle for a gap, a check mark for satisfied. Status words are plain text, colored only when outstanding: "Not saved" with its Retry or its reason, and "Changed elsewhere", under a field are red; the plain "Not saved" of a read-only field is gray.
 
 ## Notices
@@ -330,7 +342,7 @@ Every control, row, pane, and popup a mock-up or change adds or alters passes on
 | Panel header: Discuss, arrows, × | 09 Q&A, question open |
 | Segmented control, field, filled main action, toolbar | 09 Q&A, 08 Checklist |
 | Pane glass, side pane, pane header | 08 Checklist |
-| Dialog ×, form fields, footer actions | 02 New deal, 11 Settings, 12 Delete deal |
+| Dialog ×, form fields, footer actions | 11 Settings, 12 Delete deal |
 | Menus, checkboxes | 10 Q&A More menu |
 | Composer, Attach | 04 Home |
 
@@ -342,8 +354,7 @@ All at 1280×736, in [docs/design/](design/), `-dark.jpg` and `-light.jpg`, take
 
 | # | Screen | Shows |
 |---|---|---|
-| 01 | First run | Empty state: the heading and its main action alone |
-| 02 | New deal dialog | Form dialog |
+| 01 | First run | First-run layout |
 | 03 | Overview | Header row, tabs, ask box, figures, section labels |
 | 04 | Home | The question and the composer at the window's vertical center, example questions fading in its box; the same composer as a deal page's open box, Attach included |
 | 05 | Findings | List rows with stripes, header actions |

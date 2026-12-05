@@ -430,7 +430,7 @@ describe('actions the model offers under its answer (#1054)', () => {
     const deals: Scope = { kind: 'deal', dealId }; const home: Scope = { kind: 'all' };
     const finding: Scope = { kind: 'finding', dealId, findingId: 'f_1' };
     const check = (raw: unknown, scope: Scope = deals) => checkedOffer(store.get(), scope, raw);
-    expect(check({ action: 'new deal' }, home)).toEqual({ kind: 'newDeal' });
+    expect(check({ action: 'new deal' }, home)).toBeUndefined();
     expect(check({ action: 'open page', page: 'qa' })).toEqual({ kind: 'page', dealId, page: 'qa' });
     expect(check({ action: 'open page', deal: 'Project Kestrel', page: 'findings' }, home))
       .toEqual({ kind: 'page', dealId, page: 'findings' });
@@ -460,8 +460,6 @@ describe('actions the model offers under its answer (#1054)', () => {
   });
   it('runs only when pressed, checks the deal again then, and runs nothing read-only', async () => {
     const { store } = make(); const dealId = await deal(store, 'Kestrel'); const navigate = vi.fn();
-    runOffer(store, { kind: 'newDeal' }, navigate);
-    expect(store.get().ui.newDeal).toMatchObject({ name: '', folders: [] });
     runOffer(store, { kind: 'page', dealId, page: 'qa' }, navigate);
     expect(navigate).toHaveBeenCalledWith(`qa-${dealId}`);
     runOffer(store, { kind: 'unresolved', dealId }, navigate);
@@ -477,8 +475,7 @@ describe('actions the model offers under its answer (#1054)', () => {
     runOffer(store, { kind: 'page', dealId, page: 'qa' }, navigate);
     expect(navigate).toHaveBeenCalledTimes(2);
     vi.spyOn(store, 'readOnly').mockReturnValue('Read-only');
-    store.ui({ newDeal: null });
-    runOffer(store, { kind: 'newDeal' }, navigate);
-    expect(store.get().ui.newDeal).toBeNull();
+    runOffer(store, { kind: 'page', dealId, page: 'qa' }, navigate);
+    expect(navigate).toHaveBeenCalledTimes(2);
   });
 });

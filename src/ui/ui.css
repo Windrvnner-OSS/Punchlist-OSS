@@ -16,13 +16,6 @@
 .efstate.ext button{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;font-size:11.5px;padding:0 2px}
 .efstate.ext{color:var(--high)}   /* text waiting on the person's choice is outstanding, so red as "Not saved" is */
 .ef.saving{opacity:.85}
-/* the folder box is a raised glass row, as the open finding row is (.f.on; design.md, the glass family) */
-.nddrop{border:1px solid var(--glass-edge);background:var(--glass-2);box-shadow:inset 0 1px 0 var(--spec);
-  border-radius:var(--r-card);padding:14px}
-/* the ways to add a folder, as two buttons under the list; dropping one is said in the first one's tooltip */
-.ndadd{display:flex;gap:8px}
-.ndpaste{display:flex;gap:8px;margin-top:10px}
-.ndpaste .field{flex:1}
 .linkb{background:none;border:0;color:var(--accent);cursor:pointer;font:inherit;padding:0}
 .emptyline.err{color:var(--high)}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
@@ -446,54 +439,6 @@ body.reading .chatwrap.withdoc .msgs>div>.me,body.reading .chatwrap.withdoc .msg
   .cfl-chk{color:Highlight}
 }
 
-/* ---- the Folders dialog: list rows divided by rules, no boxes and no column heads;
-   each is the folder icon, the name over its path cut at its start, a quiet count and the × (folderRow.tsx) ---- */
-.fdgroup{display:flex;flex-direction:column;margin-top:6px}
-.fdrow{display:grid;grid-template-columns:16px minmax(0,1fr) auto 24px;column-gap:12px;align-items:center;
-  min-height:44px;box-sizing:border-box;padding:8px 4px;border-bottom:1px solid var(--line);font-size:12px}
-.fdrow:last-child{border-bottom:0}
-.fdicon{display:grid;place-items:center;width:16px;height:16px;color:var(--ink-3)}
-.fdstack{display:flex;flex-direction:column;gap:1px;min-width:0}
-.fdname-tip{display:block;min-width:0}
-/* a name's note ("Not saved") follows it on its line, so the row keeps its two lines; the name gives way first */
-.fdstack .efwrap{display:flex;align-items:baseline;min-width:0}
-.fdstack .efwrap>.fdname{flex:0 1 auto}
-.fdstack .efwrap>.efstate{flex:none;white-space:nowrap}
-/* glass levels (design.md, The glass family): the row under the pointer is Bare, as a sidebar row is; the name in it is
-   an editable value, bare at rest and the Control level under the pointer (--card fill in a 1px --line ring) */
-.fdrow:hover{background:var(--card-hover);border-radius:var(--r-ctl)}
-.fdrow .fdname{display:block;box-sizing:border-box;height:26px;width:auto;min-width:0;max-width:100%;
-  field-sizing:content;margin:-2px 0 -2px -8px;padding:0 8px;border:0;border-radius:999px;background:transparent;
-  outline:0;font:500 12px/26px var(--body);color:var(--ink);text-align:left;white-space:nowrap;overflow:hidden;
-  text-overflow:ellipsis}
-.fdrow:hover .fdname:not([readonly]):not(span){background:var(--card);box-shadow:inset 0 0 0 1px var(--line)}
-.fdrow .fdname:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.fdrow .p{font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;
-  text-align:left}
-.fdrow .cnt{font-size:12px;color:var(--ink-3);white-space:nowrap;font-variant-numeric:tabular-nums;text-align:right}
-.fdrow .cnt.ix{color:var(--ink-2)}
-.fdrow .x{width:24px;height:24px;display:grid;place-items:center;padding:0;border:0;border-radius:6px;
-  background:none;color:var(--ink-3);cursor:pointer}
-.fdrow .x:hover{color:var(--ink);background:var(--line)}
-/* the Removed and To Add groups are headed as the app's other group labels are (design.md, section labels) */
-.fdsec{margin:18px 0 2px;padding:0 4px;font-size:13px;font-weight:600;color:var(--ink-2)}
-/* a removed folder: dimmed with the text tokens, not opacity, so both lines stay readable; only its icon fades.
-   Restore takes the count and × columns, so no column changes width */
-.fdrow.gone .fdname{margin:0;padding:0;height:auto;line-height:20px;color:var(--ink-2)}
-.fdrow.gone .fdicon{opacity:.6}
-.fdrow.gone .put{grid-column:3/5;justify-self:end;margin-right:-4px}   /* on the row's edge, as the × column is */
-.nddlg .dropzone.row{margin-top:14px}
-/* the Folders dialog scrolls only its body: the title, the × and the footer stay put and nothing scrolls under them
-   The body runs to the dialog's edges so a row's hover and focus ring are not cut */
-.scrim .dlg:has(>.fdbody){display:flex;flex-direction:column;overflow:hidden}
-.dlg:has(>.fdbody)>.shead,.dlg:has(>.fdbody)>.acts{flex:none}
-.dlg:has(>.fdbody)>.acts{position:static}
-.fdbody{flex:1 1 auto;min-height:0;overflow-y:auto;margin:0 -28px;padding:0 28px 4px}
-/* in light, --ink-2 and --ink-3 fall below 4.5:1 on the dialog's glass with no row box under them (4.1 measured), so
-   the quiet words take --ink there and are told apart by weight (design.md, Legibility) */
-:root[data-theme="light"] .fdrow .p,:root[data-theme="light"] .fdrow .cnt,
-:root[data-theme="light"] .fdrow.gone .fdname{color:var(--ink)}
-
 /* ---- keyboard and reading aids ---- */
 /* the first stop on every page: past the rail, to the page itself */
 .skip{position:fixed;left:16px;top:12px;z-index:95;padding:8px 14px;border-radius:999px;background:var(--toast);color:var(--toast-ink);font-size:13px;text-decoration:none;box-shadow:var(--shadow-pop);transform:translateY(-300%)}
@@ -761,25 +706,7 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 .chathead .back{min-width:0;flex:0 1 auto}.chathead .back>*{flex:none;white-space:nowrap}.chathead .back>.dn{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .md .det .draft.nf{margin-bottom:10px}
 
-/* New deal and Folders dialogs: more room above a label than below it; folder rows in columns under one heading;
-   the buttons stay in view when the list is longer than the window */
 .dlg>.lbl{display:block;margin:18px 0 8px}
-.dlg .nddrop{display:grid;grid-template-columns:minmax(0,1fr) fit-content(220px) max-content 24px;column-gap:12px;
-  row-gap:8px}
-.dlg .nddrop>*{grid-column:1/-1}
-.dlg .ndrow,.dlg .ndhd{display:grid;grid-template-columns:subgrid;align-items:center}
-.dlg .ndhd{padding:0 13px;font-size:11px;font-weight:600;color:var(--ink-2)}
-.dlg .ndhd span:nth-child(3){text-align:right}
-.dlg .ndrow input.lab{field-sizing:content;width:100%;min-width:110px;max-width:220px;text-align:left;padding:0 10px;
-  text-overflow:ellipsis}
-.dlg .ndrow .cnt{text-align:right;white-space:nowrap;color:var(--ink-2);font-size:12px}
-.dlg .ndrow .x{width:24px;height:24px;display:inline-grid;place-items:center;padding:0;border-radius:6px}
-.dlg .ndrow .x:hover{color:var(--ink);background:var(--line)}
-.dlg .ndpaste{margin-top:0}
-/* the name takes the dialog's width, like the folders under it, and Add stands as tall as the path field beside it */
-.nddlg #nd-name{width:100%}
-/* Name and Counterparty side by side at the top of the New deal form */
-.ndtop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:12px;margin-top:18px}.ndtop .lbl{display:block;margin:0 0 8px}.ndtop .field{width:100%;box-sizing:border-box}.dlg .ndpaste .btn{height:32px}
 .dlg>.acts{position:sticky;bottom:-22px;z-index:1;margin:10px -28px -22px;padding:12px 28px 22px;background:var(--menu-solid);border-radius:0 0 22px 22px}
 
 /* Settings fits the smallest window without scrolling, and is as wide as the import dialogs so its lines seldom wrap */
@@ -1166,12 +1093,6 @@ body{--sidew:clamp(360px,34vw,460px)}
 .pk-menu .psearch .in::placeholder{color:var(--ink-3)}
 .pk-menu mark{background:none;color:inherit;font-weight:600}
 .pk-menu .mi.first{background:var(--card-hover)}
-.ndpicks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:12px;margin-top:18px}
-.ndpicks .lbl{display:block;margin:0 0 8px}
-.ndpicks .pickwrap{display:block}
-.ndpicks .field{width:100%;box-sizing:border-box}
-.ndpicks button.field{text-align:left;cursor:pointer;font:inherit;font-size:14px;color:var(--ink);padding-right:28px;background-image:var(--select-arrow);background-repeat:no-repeat;background-position:right 9px center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ndpicks button.field.none{color:var(--ink-3)}
 .pk-menu .mnone{padding:7px 10px;font-size:13px;color:var(--ink-3)}
 /* the Q&A workstream button with a name stays its usual size whatever workstreams were imported; in a narrow
    window it is about as wide as "All workstreams", so the filter keeps the rest of the row (#430) */
@@ -1293,33 +1214,6 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 /* the hidden row that keeps a long Q&A list's column widths while only part of it is drawn (qa.tsx, Sizer) */
 .md .li.vsize{visibility:hidden;height:0;min-height:0;padding-top:0;padding-bottom:0;border:0;overflow:hidden;pointer-events:none}
 
-/* ---- Locate deal folders: the top folders still missing on this PC, and those found */
-.scrim .dlg.lfdlg{width:720px}
-/* Locate Deal Folders: no rule under the title or over the footer; the folders to
-   locate first, each with the red warning glyph and why in red, then those found under "Found 42", each with the
-   folder icon */
-.lfdlg .shead{border-bottom:0;padding-bottom:0;margin-bottom:6px}
-.lfbody{margin:0 -26px;padding:0 26px}
-.lflbl{font-size:13px;color:var(--ink-2);font-weight:600;margin:18px 0 2px}
-.lflbl .lfn{margin-left:6px;font-weight:500;font-variant-numeric:tabular-nums}
-.lfrow{display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:12px;align-items:center;min-height:56px;
-  box-sizing:border-box;border-bottom:1px solid var(--line);padding:8px 0}
-.lfrow:last-child{border-bottom:0}
-.lfrow:hover{background:var(--card-hover);border-radius:var(--r-ctl);margin:0 -10px;padding:8px 10px;
-  border-bottom-color:transparent}
-.lficon{display:grid;place-items:center;width:16px;height:16px;color:var(--ink-3)}
-.lfrow.miss .lficon{color:var(--high)}
-.lfrow .t{min-width:0}
-.lfrow .n{display:block;font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  direction:rtl;text-align:left}
-.lfrow .p{font-size:12px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.lfrow .lfwhy{font-weight:500;color:var(--high)}
-.lfrow .b{justify-self:end}
-.lfrow .b .btn{min-width:84px;justify-content:center}
-.lfdlg .xfoot{border-top:0;padding-top:6px}
-.lfdlg .lfcount:empty{display:none}
-.lfdlg .lfcount{font-size:13px;color:var(--ink-2);min-width:0;overflow-wrap:anywhere}
-.lfdlg .lfcount .err{color:var(--high)}
 /* a deal folder not on this PC: no bar, and the first line says so once */
 .dcrow .awayfn{grid-column:span 2}.dcrow .rd.away{color:var(--high)}
 /* beside a deal's name when another deal has the same name: its counterparty and the day it was made */
@@ -1328,15 +1222,6 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 .rail a.dealrow:has(.dtw){height:auto;min-height:32px;padding-top:5px;padding-bottom:5px;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px}
 .rail a.dealrow:has(.dtw) .dn1,.rail a.dealrow:has(.dtw) .dtw{max-width:100%}.rail a.dealrow .dtw{margin-left:0;font-size:11.5px;line-height:1.3}
 
-/* "Is this Project X?": the deal's facts as 44px rows of 12px words, then Create Anyway alone at the left and
-   Back and the main action at the right; no rule under the title or over the buttons, 23px under them */
-.twdlg .shead h2{min-width:0;margin-right:14px}.twdlg .twn{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}
-.twdlg .srow{padding:12px 0;min-height:44px;box-sizing:border-box;font-size:12px}
-.twdlg .srow .k{font-size:12px;color:var(--ink-2)}
-.twdlg .srow>div:last-child{font-weight:500;color:var(--ink)}
-.twdlg .xfoot{margin-top:6px;padding-top:6px;border-top:0}
-.twdlg .twgo{max-width:320px;min-width:0}
-.scrim .dlg.twdlg{padding-bottom:22px}   /* with the dialog's 1px edge, 23px under the buttons */
 .dcrow.also .fn{grid-column:1/3;text-decoration:none}.dcrow.also .fn:hover .an{text-decoration:underline;text-underline-offset:3px}   /* another deal holds this one's documents: its name opens it */
 .dcrow.also:has(.copies){height:auto;padding:8px 0}   /* a same-named deal's two lines keep the 8px above and below the other rows have */
 /* The response box holds the panel's last row; with a draft under it the two stack, each up to four lines (three on a

@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Import an issues list into Findings, at deal scale: 126 findings on the deal and a 164-point list, 23 points
 // repeating a finding and 4 an earlier point. Only those 27 are listed; the rest become findings, and every finding a
 // point is on says "#N on issues list". A list the stand-in reads from a text file is checked end to end too.
@@ -53,8 +54,10 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, permissions });
   const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-create'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('.dtabs');
   const dealId = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   const ids = await page.evaluate(async (d) => {
     const out = [];
