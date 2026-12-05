@@ -267,9 +267,11 @@ before planning. Deal edits that can change checklist items use that preparation
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
 Hosted callers preview typed data-room paths with `ScanDealFolder`, then use `AddFolders` or `CreateDeal`.
-Both writes scan before saving and ask for approval if the paths hold another deal's room. `RemoveFolder`
+Both writes scan any supplied paths before saving and ask for approval if the paths hold another deal's room.
+`CreateDeal` also accepts a header without folders. `RemoveFolder`
 requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
 missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
+The window shows indexing and missing-folder status but has no deal-creation or folder-management dialog.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
 the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
@@ -486,7 +488,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
   holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
   any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
-  Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add
+  Its steps are shown live and kept with the answer. The answer may carry an `offer` (open page, add
   unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
   the answer, and runs only when the person presses its button. The composer's slash commands are in
   `src/app/slashCommands.ts`.
