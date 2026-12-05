@@ -163,6 +163,11 @@ The control file, `src/control.ts`, holds every value a deployment may change: t
 
 `desktop.outsideAccess` defaults to `false`. Rebuild the test host and connector for a change to take effect (#1739).
 
+An outside client may start the host before any Punchlist folder is saved. The host then has no runtime and serves only
+`SignIn` and `TeamFolder` (`src/host/hostSetup.ts`); every other entry answers that the folder must be set first, and
+setting the folder starts the runtime for the same connection. A saved folder that cannot be opened still stops the
+start, and the desktop client never starts a host without one (#1739).
+
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,

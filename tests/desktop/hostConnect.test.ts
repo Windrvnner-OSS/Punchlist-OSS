@@ -227,12 +227,13 @@ test('missing settings, Punchlist folder or Office refuses before backend open',
   const { install, shared, localPath } = await fixture();
   const settings = path.join(localPath, 'settings.json');
   const suggested = { ...install, places: () => ({ ...install.places(), suggested: shared }) };
-  expect(await enabled(suggested, 'outside')).toMatchObject(unavailable);
+  // #1739: Only the outside client may start a host with no saved folder (setup mode, see launchArgs).
+  expect(await enabled(suggested, 'desktop')).toMatchObject(unavailable);
   expect(await disabled(install, 'outside')).toMatchObject(unavailable);
-  expect(await enabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await enabled(install, 'desktop')).toMatchObject(unavailable);
   await fs.mkdir(localPath, { recursive: true });
   await fs.writeFile(settings, '{');
-  expect(await enabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await enabled(install, 'desktop')).toMatchObject(unavailable);
   expect(await fs.readFile(settings, 'utf8')).toBe('{');
   await fs.unlink(settings);
   const absent = path.join(shared, 'absent');
