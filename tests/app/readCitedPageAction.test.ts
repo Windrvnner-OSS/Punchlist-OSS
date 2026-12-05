@@ -46,6 +46,20 @@ describe('the read cited page action', () => {
     expect(result).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'B27' } });
   });
 
+  it('refuses an ambiguous demo worksheet address without refusing an ordinary worksheet preview', async () => {
+    const { store, dealId } = await dealWithCitation();
+    const doc = 'Capex.xlsx';
+    const docId = mockDocId(dealId, doc);
+    const read = (loc: string) => ReadCitedPage.run(store, { dealId, doc, docId, loc });
+    expect(await read('A!B1 · C!A1')).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    expect(await read("'A!B1 · C'!A1")).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'A1' } });
+    for (const loc of ['', 'Capex']) {
+      const result = await read(loc);
+      expect(result.ok && result.value).toMatchObject({ kind: 'sheet' });
+      expect(result.ok && result.value.kind === 'sheet' && result.value.cell).toBeUndefined();
+    }
+  });
+
   it('does not use a page mentioned only in a demo citation note', async () => {
     const { store, input } = await dealWithCitation();
     const result = await ReadCitedPage.run(store, { ...input, loc: 'section 2 · p. 9' });

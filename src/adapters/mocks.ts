@@ -6,12 +6,12 @@ import { workstreamLabel } from '../domain/order';
  * production backend replaces these with adapters for the same ports.
  */
 import { primaryPageOf } from '../domain/cite';
-import { citedCellPlace } from '../domain/sheets';
+import { parseCitedCell } from '../domain/sheets';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../domain/relink';
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
-import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
+import { ok, fail, invalid, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
@@ -186,10 +186,12 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
       if (!cachedIds(opts).includes(id) && (opts.latency?.[1] ?? 400) > 0) await wait(900);
       if (opts.failures?.has('pageMissing')) { await mockLatency(opts)(); return fail({ kind: 'notFound', message: `${doc} could not be found in the deal’s folders` }); }
+      const spreadsheet = /\.xlsx?$/i.test(doc);
+      const place = spreadsheet ? parseCitedCell(loc) : null;
+      if (place === 'ambiguous') return fail(invalid('The spreadsheet citation is ambiguous.'));
       return gate(opts, 'page', () => {
         loadIntoStore(opts, [id]);
-        if (/\.xlsx?$/i.test(doc)) {
-          const place = citedCellPlace(loc);
+        if (spreadsheet) {
           const cell = place?.cell;
           const cr = place ? place.row + 1 : 12;
           const cols = ['A', 'B', 'C', 'D', 'E', 'F']; const rows = [];

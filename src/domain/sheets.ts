@@ -128,7 +128,8 @@ function cellMatch(loc: string): RegExpExecArray | 'ambiguous' | null {
   return match;
 }
 
-function parseCitedCell(loc: string): SheetCellPlace | 'ambiguous' | null {
+/** Distinguish an ambiguous address from a place that specifies only a worksheet or the default. */
+export function parseCitedCell(loc: string): SheetCellPlace | 'ambiguous' | null {
   const match = cellMatch(loc);
   if (match === 'ambiguous') return match;
   if (!match) return null;
