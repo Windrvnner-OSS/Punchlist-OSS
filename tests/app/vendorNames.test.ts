@@ -41,7 +41,10 @@ describe('the vendor name scan', () => {
   });
 
   it.each(['Codex', 'AWS', 'Amazon', 'Microsoft', 'Google'])('recognizes %s as a whole word', (vendor) => {
-    const source = [`export const label = '${vendor.toLowerCase()}';`, `export const plain = '${vendor}ish';`].join('\n');
+    const source = [
+      `export const label = '${vendor.toLowerCase()}';`,
+      `export const plain = '${vendor}ish';`,
+    ].join('\n');
     expect(vendorMatchesIn('src/ui/x.ts', source).map((match) => match.number)).toEqual([1]);
   });
 
