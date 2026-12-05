@@ -4,25 +4,21 @@ import { LAYERS } from '../../domain/checklist';
 import type { Deal } from '../../domain/model';
 import { ok } from '../../domain/result';
 import { defineAction } from '../action';
-import { checkingSays } from '../checking';
 import {
-  checklistListCounts, checklistStandingCounts, dealLockReason, findingCounts, indexingTotals, questionCounts,
-  uncheckedChecklistCount,
+  checkLine, checklistListCounts, checklistStandingCounts, dealLockReason, findingCounts, indexingTotals,
+  questionCounts,
 } from '../dealCounts';
 import type { State } from '../state';
 import type { Store } from '../store';
 import { dealField, readDeal } from './reads';
 
-/** The last check of the deal as the Overview's check line tells it. */
+/** The last check of the deal, and which check is due (`line`: running, failed, left out, spot check, unchecked items). */
 function checkOf(state: State, deal: Deal) {
   const check = state.checks[deal.id];
   if (!check) return null;
-  const { at, failedAt, busy, left, offerDeep, checking } = check;
-  return {
-    at, failedAt: failedAt ?? null, busy: busy ?? null, left: left ?? null, offerDeep,
-    unchecked: uncheckedChecklistCount(state, deal),
-    says: checkingSays(checking, busy === 'deep')?.text ?? null,
-  };
+  const { at, failedAt, busy, left, offerDeep } = check;
+  const line = checkLine(state, deal.id);
+  return { at, failedAt: failedAt ?? null, busy: busy ?? null, left: left ?? null, offerDeep, line };
 }
 
 /** The deal's work that stopped before it finished, with the handle `Retry` and `DiscardOperation` take. */

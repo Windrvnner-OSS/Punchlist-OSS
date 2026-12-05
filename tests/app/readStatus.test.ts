@@ -79,6 +79,7 @@ describe('DealStatus', () => {
     const dealId = await largeDeal(made);
     const status = await read(made, dealId);
     expect(status.check).toMatchObject({ at, left: { items: 3, findings: 1 }, offerDeep: { overturned: 2 } });
+    expect(status.check?.line).toMatchObject({ kind: 'left', warn: true, rest: 4 });
   });
 
   it('refuses, rather than counting zero, when the deal will not load', async () => {

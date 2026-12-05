@@ -201,11 +201,6 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:paste-path-shows-atlas-1370`, pathPlaceholder === 'C:\\Deals\\Atlas\\VDR export', pathPlaceholder);
   const pasteFocus = await active(page); await page.keyboard.press('Escape'); await page.waitForSelector('#nd-title', { state: 'detached' });
   say(`${scheme}:paste-a-path-puts-the-focus-in-its-field`, pasteFocus === '#nd-path', pasteFocus);
-  // Check again from the deal's ⋯ menu: the focus goes back to the ⋯ and stays there while the check runs and after
-  const onMore = () => page.evaluate(() => document.activeElement === document.getElementById('deal-more'));
-  await page.focus('#deal-more'); await page.keyboard.press('Enter'); await page.waitForSelector('#deal-check'); await page.focus('#deal-check'); await page.keyboard.press('Enter'); await page.waitForSelector('#ov-check button[aria-disabled="true"]');
-  const chkDuring = await onMore(); await page.waitForFunction(() => !document.querySelector('#ov-check button[aria-disabled="true"]'), null, { timeout: 10000 }); const chkAfter = await onMore();
-  say(`${scheme}:check-again-keeps-the-focus-while-it-checks`, chkDuring && chkAfter, JSON.stringify({ chkDuring, chkAfter, now: await active(page) }));
   await toastsGone(page);
 
   // ---- the question list: Home, End, and Escape on the Draft all confirmation -------------------------------------------

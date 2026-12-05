@@ -218,7 +218,6 @@ test('inherited and public catalog checks contend in both directions', async () 
     const names = resultValue(await outside.catalog.describe()).map(({ name }) => name);
     expect(names).toContain('CheckEverything');
     expect(names).toContain('Reassess');
-    expect(names).not.toContain('PollDealCheck');
     for (const [active, waiting] of [[inherited, publicRequest], [publicRequest, inherited]] as const) {
       const request = { name: 'CheckEverything', input: { dealId, deep: true } };
       activeCheck = active(request);

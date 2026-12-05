@@ -14,7 +14,6 @@ import { openLocate } from '../app/relink';
 import { PageTop, Stalled, NoRoom, INDEXING_LINE, INDEXING_TIP, useDealLock } from './deal';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
-import { CheckLine } from './findingCheckLine';
 import { PickList, type PickName } from './pickList';
 import { AskFirst } from './dialogs';
 import { useWindowApproval } from './windowApproval';
@@ -41,7 +40,6 @@ export function OverviewPage({ dealId }: { dealId: string }) {
       <Stalled deal={d} />
       {noRoom ? <NoRoom deal={d} /> : <>
         {!waiting && <Standing deal={d} />}
-        {!waiting && <CheckLine deal={d} />}
         <section class={`twocol ov ${gaps.length ? '' : 'solo'} ${waiting ? 'first' : 'under'}`}>
           {gaps.length > 0 && <div><div class="lbl flagsl"><span role="heading"
             aria-level={2}>Gaps in the Documents</span></div><ul class="gaps linked">{gaps.map((g) => <li key={g.key}><a
