@@ -45,7 +45,10 @@ async function readWorksheet(store: Store, input: z.infer<typeof ChecklistFileIn
   // #1227: Model reads account for the text above the heading too, unless a heading row was chosen explicitly.
   const loaded = await checklistWorksheet(store, input);
   if (!loaded.ok) return loaded;
-  const table = loaded.value;
+  return readChecklistWorksheet(store, loaded.value);
+}
+
+export async function readChecklistWorksheet(store: Store, table: ImportTable) {
   const lines = checklistSourceLines(null, table)!;
   const read = await readChecklistSource(store, lines, checklistCellRows(null, table));
   return read.ok ? ok(checklistReadingData(worksheetSource(table), read.value)) : read;
