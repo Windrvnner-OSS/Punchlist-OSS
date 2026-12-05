@@ -95,9 +95,11 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
     'MissingFolders', 'LocateDealFolder',
-    'ReadDocumentFile', 'ReadSheet', 'ReadCitedPage', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
+    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
     'MakeDealMemo',
   ]),
+  // #1739: The window reads a cited page through the same public command.
+  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['ReadCitedPage']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),

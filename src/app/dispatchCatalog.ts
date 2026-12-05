@@ -14,7 +14,6 @@ import {
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
-import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealReads';
 import { loadedDeal } from './actions/loadedDeal';
 import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { prepareHostedQaImport } from './actions/qaImport';
@@ -321,8 +320,6 @@ function buildWindowRoutes() {
       dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
     windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
       dispatchWindowDealOperation(store, input, live)),
-    windowRoute(entryNames(windowDealRead), windowDealRead, ({ store, live }, input) =>
-      dispatchWindowDealRead(store, input, live)),
   ];
 }
 
