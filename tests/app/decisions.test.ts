@@ -385,7 +385,8 @@ describe('search results name where each hit is', () => {
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Lock up ratio differs', workstream: 'Legal' }, { quiet: true });
     expect(fold('  Résumé   OMITS ')).toBe('resume omits');
     expect(allHits(m.store.get(), 'RESUME').map((h) => h.title)).toEqual(['Sponsor résumé omits the lock up history']);
-    expect(allHits(m.store.get(), 'lock   up').map((h) => h.title)).toEqual(['Lock up ratio differs', 'Sponsor résumé omits the lock up history']);
+    expect(allHits(m.store.get(), 'lock   up').map((h) => h.title))
+      .toEqual(['Lock up ratio differs', 'Sponsor résumé omits the lock up history']);
   });
 });
 

@@ -270,7 +270,9 @@ function intoPanel() {
 }
 
 // Return the focus to the list or toolbar when the open question closes.
-function useQaFocus(list: RefObject<HTMLDivElement | null>, selectedId: string | null, setCursor: (id: string) => void) {
+function useQaFocus(
+  list: RefObject<HTMLDivElement | null>, selectedId: string | null, setCursor: (id: string) => void,
+) {
   const store = useStore();
 
   const focusRow = (id: string) => focusQaRow(list, id, false);

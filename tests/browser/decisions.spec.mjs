@@ -48,7 +48,10 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('one-name-per-thing', !old.test(dealWords) && !old.test(qaWords) && /FINDINGS|Findings/.test(dealWords) && /Open 1/.test(qaWords) && /Workstream/.test(qaWords), JSON.stringify({ deal: dealWords.match(old), qa: qaWords.match(old) }));
   const filters = await page.evaluate(() => [...document.querySelectorAll('.trk-tools input.field')].map((i) => [i.placeholder, i.getAttribute('aria-label')]));
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');
-  say('list-fields-are-filters-not-search', filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && (await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length)) === 0, JSON.stringify(filters));
+  const searchFields = await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length);
+  say('list-fields-are-filters-not-search',
+    filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && searchFields === 0,
+    JSON.stringify(filters));
 
   // ---- 4. toasts sit clear of the reading bar; a second action keeps the first one's Undo ----
   await toastsGone(page);
@@ -108,7 +111,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
     const note = store.get().tombstones[i];
     return note ? { text: note.snapshot.title, actor: note.actor } : null;
   }, fid);
-  await page.evaluate((a) => store.dispatch(store.commandNamed('RestoreFinding'), { dealId: a.d, findingId: a.i }), { d: id, i: fid });
+  await page.evaluate(
+    (a) => store.dispatch(store.commandNamed('RestoreFinding'), { dealId: a.d, findingId: a.i }), { d: id, i: fid });
   const restored = await page.evaluate((i) => store.get().findings[i]?.title, fid);
   say('deleted-finding-restored', delRow?.text === f0.title
     && /^jdoe/.test(delRow.actor) && restored === f0.title, JSON.stringify({ delRow, restored }));
@@ -117,7 +121,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('deleting-a-question-asks-first-and-keep-it-keeps-it', askQ === 'Delete Q2?' && await page.evaluate((q) => !!store.get().questions[q], q2), askQ);
   await page.click('.det .del'); await page.click('#ask-go'); await page.waitForFunction((q) => !store.get().questions[q], q2); const q3 = await addQ(page, 'A later question');
   const nums = await page.evaluate((i) => Object.values(store.get().questions).filter((q) => q.dealId === i).map((q) => q.n).sort(), id);
-  await page.evaluate((a) => store.dispatch(store.commandNamed('RestoreQuestion'), { dealId: a.d, questionId: a.q }), { d: id, q: q2 });
+  await page.evaluate(
+    (a) => store.dispatch(store.commandNamed('RestoreQuestion'), { dealId: a.d, questionId: a.q }), { d: id, q: q2 });
   await page.waitForFunction((q) => !!store.get().questions[q], q2);
   const nums2 = await page.evaluate((i) => Object.values(store.get().questions).filter((q) => q.dealId === i).map((q) => q.n).sort(), id);
   say('deleted-question-restored-and-number-not-reused', nums.join() === '1,3' && nums2.join() === '1,2,3', JSON.stringify({ nums, nums2 }));
@@ -349,9 +354,12 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.click('#q-discuss');
   await page.waitForSelector('.opening');
   // Settings by mouse while the rail is folded
-  const folded = await page.evaluate(() => ({ search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings') }));
+  const folded = await page.evaluate(() => (
+    { search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings') }));
   await page.click('#rt-settings'); await page.waitForSelector('#s-theme'); await page.keyboard.press('Escape'); await page.waitForSelector('#s-theme', { state: 'detached' });
-  say('settings-by-mouse-on-a-folded-rail', !folded.search && folded.settings && (await page.evaluate(() => document.activeElement.id)) === 'rt-settings', JSON.stringify(folded));
+  const focusedId = await page.evaluate(() => document.activeElement.id);
+  say('settings-by-mouse-on-a-folded-rail',
+    !folded.search && folded.settings && focusedId === 'rt-settings', JSON.stringify(folded));
 
   // the counterparty on every deal page; the deal's structure, sector and technology on Overview; a folder is labeled
   // with its own name

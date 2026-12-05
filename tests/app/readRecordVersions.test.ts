@@ -106,7 +106,7 @@ describe('Deleted', () => {
     expect([...times].sort().reverse()).toEqual(times);
   });
 
-  it('hands back what the Deleted dialog showed for each row: text, number, version words, superseded or deleted', async () => {
+  it('hands back each row\'s text, number, version words and whether it was superseded', async () => {
     const made: Made = make();
     const dealId = await largeDeal(made);
     const state = made.store.get();
@@ -126,7 +126,8 @@ describe('Deleted', () => {
     expect(rows.find((row) => row.id === 'f1')).toMatchObject({
       text: 'Snapshot title', superseded: false,
     });
-    expect(rows.find((row) => row.id === 'f1')).not.toHaveProperty('detail'); // the dialog showed words for versions only
+    // version words are given for a version of a record only
+    expect(rows.find((row) => row.id === 'f1')).not.toHaveProperty('detail');
   });
   it('says so when nothing is deleted on a deal', async () => {
     const made: Made = make();

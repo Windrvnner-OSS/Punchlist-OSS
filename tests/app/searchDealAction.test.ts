@@ -108,7 +108,8 @@ describe('the search deal action', () => {
     const made = await twoDeals();
     const doc = 'Escrow side letter.pdf';
     const docId = mockDocId(made.first, doc);
-    const input = { dealId: made.first, title: 'Covenant', workstream: 'Legal', sources: [{ doc, docId, loc: 'p. 7' }] };
+    const sources = [{ doc, docId, loc: 'p. 7' }];
+    const input = { dealId: made.first, title: 'Covenant', workstream: 'Legal', sources };
     await made.store.dispatch(CreateFinding, input, { quiet: true });
     const documentHit = async () => {
       const result = await search(made, { query: 'escrow side' });

@@ -589,8 +589,11 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect(hits.map((h) => [h.title, h.where])).toEqual([['Lease term runs at least five years past the PPA term', 'Project Proseware'], ['Lease term runs at least five years past the PPA term', 'Project Wingtip']]);   // a turned-off item too, as its Checklist lists it
     expect(hits[0]).toMatchObject({ hash: `checklist-${k}`, ui: { selectedChecklist: itemId(k, 'Lease term runs at least five years past the PPA term'), checklistFilter: 'all' } });
     expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
-    expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);                      // the words in their order, as elsewhere in search
-    expect(allHits(A.store.get(), 'inter-connection').map((h) => h.where)).toEqual(['Project Proseware', 'Project Wingtip']);   // across a hyphen, as elsewhere in search
+    // the words in their order, as elsewhere in search
+    expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);
+    // across a hyphen, as elsewhere in search
+    expect(allHits(A.store.get(), 'inter-connection').map((h) => h.where))
+      .toEqual(['Project Proseware', 'Project Wingtip']);
   });
 
   it('a deal with no items of its own is searched by what its check holds, read once when search opens', async () => {
@@ -601,7 +604,10 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect(allHits(A.store.get(), 'reserve')).toEqual([]);                                // not read yet
     await loadAllForSearch(A.store); await loadAllForSearch(A.store);
     expect(reads).toBe(1);
-    expect(allHits(A.store.get(), 'reserve')[0]).toMatchObject({ kind: 'item', title: 'Debt service reserve covers six months', hash: `checklist-${k}`, ui: { selectedChecklist: 'm1' } });
+    expect(allHits(A.store.get(), 'reserve')[0]).toMatchObject({
+      kind: 'item', title: 'Debt service reserve covers six months', hash: `checklist-${k}`,
+      ui: { selectedChecklist: 'm1' },
+    });
   });
 
   it('a keystroke across 10 deals of 2,000 items each stays quick', async () => {
@@ -621,7 +627,12 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect(ms).toBeLessThan(150);
     // the broad first letters, which match most of the 20,000 wordings, once they are folded: each keystroke stays quick
     // (the best of three, so a busy machine's pauses are not counted as search's)
-    const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); allHits(s, q); return performance.now() - t0; })));
+    const once = (q: string) => {
+      const t0 = performance.now();
+      allHits(s, q);
+      return performance.now() - t0;
+    };
+    const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => once(q))));
     expect(Math.max(...broad)).toBeLessThan(40);
   }, 60000);
 });

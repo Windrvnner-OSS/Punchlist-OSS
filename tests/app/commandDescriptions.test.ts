@@ -177,7 +177,8 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
 }
 
 const HOSTED_CONFIRMATIONS = [
-  'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'RemoveIssuesList', 'UseAsResponse',
+  'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'RemoveIssuesList',
+  'UseAsResponse',
 ];
 
 describe('entries that ask first', () => {

@@ -185,9 +185,19 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   // long after its notice: the list is taken back by the public command; Undo puts it back whole
   await page.evaluate(() => store.ui({ toasts: [] }));
   const beforeRemove = await listStatus(page);
-  await page.evaluate((d) => store.dispatch(store.commandNamed('RemoveIssuesList'), { dealId: d, doc: Object.values(store.get().findings).find((f) => f.onLists?.length).onLists[0].doc }), dealId);
-  const removed = await page.evaluate(() => ({ n: Object.keys(store.get().findings).length, marked: Object.values(store.get().findings).filter((f) => f.onLists?.length).length, toast: store.get().ui.toasts.at(-1) }));
-  say(`Remove sends its findings to Deleted and takes its marks off, with Undo (${w})`, removed.n === 126 && removed.marked === 0 && removed.toast?.text === 'Removed 138 findings' && removed.toast?.action?.label === 'Undo' && (await listStatus(page)) !== beforeRemove, JSON.stringify({ ...removed, toast: removed.toast?.text }));
+  await page.evaluate((d) => {
+    const marked = Object.values(store.get().findings).find((f) => f.onLists?.length);
+    return store.dispatch(store.commandNamed('RemoveIssuesList'), { dealId: d, doc: marked.onLists[0].doc });
+  }, dealId);
+  const removed = await page.evaluate(() => {
+    const findings = Object.values(store.get().findings);
+    const marked = findings.filter((f) => f.onLists?.length).length;
+    return { n: findings.length, marked, toast: store.get().ui.toasts.at(-1) };
+  });
+  const changed = (await listStatus(page)) !== beforeRemove;
+  say(`Remove sends its findings to Deleted and takes its marks off, with Undo (${w})`,
+    removed.n === 126 && removed.marked === 0 && removed.toast?.text === 'Removed 138 findings'
+    && removed.toast?.action?.label === 'Undo' && changed, JSON.stringify({ ...removed, toast: removed.toast?.text }));
   await page.evaluate((op) => store.dispatch(store.commandNamed('Undo'), { opId: op }), removed.toast.action.opId);
   const back = await page.evaluate(() => ({ n: Object.keys(store.get().findings).length, marked: Object.values(store.get().findings).filter((f) => f.onLists?.length).length }));
   say(`its Undo brings the list back whole (${w})`, back.n === 264 && back.marked === 160, JSON.stringify(back));
@@ -205,9 +215,19 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   };
   const pts = (n, how) => Array.from({ length: n }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}, as counsel ${how} it: the clause should follow the agreed term sheet position.`, title: `${how} point ${k + 1}`, workstream: 'Legal' }));
   await pick(pts(164, 'first wrote'), '%PDF-1.4 first'); await pick(pts(120, 'revised'), '%PDF-1.4 revised');
-  await page.evaluate((d) => store.dispatch(store.commandNamed('RemoveIssuesList'), { dealId: d, doc: Object.values(store.get().findings).find((f) => f.title.startsWith('revised')).onLists[0].doc }), dealId);
-  const one = await page.evaluate(() => { const fs = Object.values(store.get().findings); return { n: fs.length, first: fs.filter((f) => f.title.startsWith('first wrote')).length, revised: fs.filter((f) => f.title.startsWith('revised')).length, toast: store.get().ui.toasts.at(-1)?.text }; });
-  say(`Remove takes only the revised list; the first stays whole (${w})`, one.n === 126 + 164 && one.first === 164 && one.revised === 0 && one.toast === 'Removed 120 findings', JSON.stringify(one));
+  await page.evaluate((d) => {
+    const revised = Object.values(store.get().findings).find((f) => f.title.startsWith('revised'));
+    return store.dispatch(store.commandNamed('RemoveIssuesList'), { dealId: d, doc: revised.onLists[0].doc });
+  }, dealId);
+  const one = await page.evaluate(() => {
+    const fs = Object.values(store.get().findings);
+    const titled = (start) => fs.filter((f) => f.title.startsWith(start)).length;
+    const toast = store.get().ui.toasts.at(-1)?.text;
+    return { n: fs.length, first: titled('first wrote'), revised: titled('revised'), toast };
+  });
+  say(`Remove takes only the revised list; the first stays whole (${w})`,
+    one.n === 126 + 164 && one.first === 164 && one.revised === 0 && one.toast === 'Removed 120 findings',
+    JSON.stringify(one));
   say(`no page errors (${w})`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }
