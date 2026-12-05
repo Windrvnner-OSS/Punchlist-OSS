@@ -35,7 +35,7 @@ export interface SignInOptions {
   /** Browser-mediated OAuth or IAM Identity Center sign-in, and the deployment it belongs to. */
   browserSignIn?: (io: BrowserSignIn) => Promise<Credential>;
   binding?: string;
-  /** North's address and SSO site (control: north.address, north.ssoSite) */
+  /** North's address and SSO site (control: models.address, north.ssoSite) */
   address: string; ssoSite: string;
   /** which ways of signing in are offered (control: signIn.sso, signIn.apiKey) */
   sso: boolean; apiKey: boolean;
