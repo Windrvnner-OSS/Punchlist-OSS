@@ -128,17 +128,17 @@ export function Brief({ paragraphs, onFinding, marked }: {
 const closedText = (at: string) => `Closed ${whenInSentence(at)}`;
 
 /**
- * The Findings ⋯ menu, matching Q&A's: Import…, Export…, then the seldom used Deleted… apart from them
+ * The Findings ⋯ menu, matching Q&A's: Import…, then the seldom used Deleted… apart from them
  * (decisions.md, Findings). New finding stays the one visible button.
  */
-function FindingsMore({ dealId, empty, restorable }: { dealId: string; empty: boolean; restorable: boolean }) {
+function FindingsMore({ dealId, restorable }: { dealId: string; restorable: boolean }) {
   const store = useStore();
   const { can } = useAppState();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.fhead .fmore');
   // focus the ⋯ button first, so closing the dialog returns there
-  const openDialog = (kind: 'importIssues' | 'exportFindings' | 'deleted') => {
+  const openDialog = (kind: 'importIssues' | 'deleted') => {
     wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } });
   };
   return (
@@ -148,8 +148,6 @@ function FindingsMore({ dealId, empty, restorable }: { dealId: string; empty: bo
       {open && <div class="colmenu glass" role="menu">
         {can.issuesList && <button type="button" class="mi" role="menuitem" id="f-import"
           onClick={() => openDialog('importIssues')}>Import…</button>}
-        <button type="button" class="mi" role="menuitem" id="f-export" disabled={empty}
-          onClick={() => openDialog('exportFindings')}>Export…</button>
         <div class="msep" />
         <button type="button" class="mi" role="menuitem" id="f-deleted" disabled={!restorable}
           onClick={() => openDialog('deleted')}>Deleted…</button>
@@ -209,7 +207,7 @@ export function FindingsSection({ deal: d }: { deal: Deal }) {
     <>
       <section class={`twocol one ${many ? 'many' : ''}`}><div>
         <FindingsHead view={view} adding={adding} onNew={() => setAdding(true)}>
-          <FindingsMore dealId={d.id} empty={!counts.total} restorable={view.restorable} />
+          <FindingsMore dealId={d.id} restorable={view.restorable} />
         </FindingsHead>
         {adding && <NewFindingCard deal={d} onDone={() => { setAdding(false); requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById('f-new')?.focus(); }); }} />}
         <div class={`flags ${many ? 'scroll' : ''}`}>

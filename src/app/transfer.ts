@@ -1,23 +1,19 @@
-import { selectedWorkstream } from '../domain/order';
 /**
  * Import and export orchestration. Choosing rows and building tables is pure
  * (domain/importExport); reading and writing workbooks goes through the
  * SpreadsheetCodec port and handing the file over through the FileSystem port.
  * Exports change nothing. Imports change records only through ImportQuestions.
  */
-import { nameCanon, namesMatch } from '../domain/names';
+import { findingsToExport, questionsToExport, type FindingRowsFilter, type QuestionExportFilter } from './exportRows';
 import type { Store } from './store';
 import { settled } from './settled';
 import type { SheetPreview } from '../ports';
 import { describeCellChange } from '../domain/importedCells';
 import { IMPORT_FIELDS } from '../domain/importExport';
+import { type State, dealQuestions } from './state';
+import type { Question } from '../domain/model';
 import {
-  type State, dealQuestions, dealFindings, findingWorkstreams,
-  workstreamHead, qaStatusOnly, qaWorkstream, qaWorkstreamChoices,
-} from './state';
-import type { Question, Finding } from '../domain/model';
-import {
-  questionsSheet, findingsSheet, safeFileName, fitCells, suggestMapping, sameText, sameWords,
+  questionsSheet, findingsSheet, fitCells, suggestMapping, sameText, sameWords,
   type Mapping, type ImportRow,
 } from '../domain/importExport';
 import { ImportQuestions, type ImportInput, type ImportPlan } from './commands/importQuestions';
@@ -25,161 +21,41 @@ import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
 import { ok, fail, type Result } from '../domain/result';
 
-const MIME = { xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', csv: 'text/csv' } as const;
-
-export interface QaExportFilter { status: 'open' | 'answered' | 'closed' | 'all'; workstream: string; askedBy: string[] }
-
-function qaRowShown(row: Question, filter: QaExportFilter): boolean {
-  return (filter.status === 'all' || row.status === filter.status)
-    && (!filter.workstream || namesMatch(qaWorkstream(row), filter.workstream));
-}
-
-/** The export's asked-by list after one firm is turned on (added at the end) or off (every copy removed) (#1406). */
-export const toggledFirm = (askedBy: string[], firm: string, on: boolean) => {
-  const others = askedBy.filter((name) => !namesMatch(name, firm));
-  return on ? [...others, firm] : others;
-};
-
-function firmSelection(askedBy: string[], rows: Question[]) {
-  const canon = nameCanon([...askedBy, ...rows.map((row) => row.askedBy)]);
-  const selected = new Set(askedBy.map(canon));
-  return (firm: string) => selected.has(canon(firm));
-}
-
-export function questionRowsFor(state: State, dealId: string, filter: QaExportFilter): Question[] {
-  const rows = dealQuestions(state, dealId);
-  const firmSelected = firmSelection(filter.askedBy, rows);
-  return rows.filter((row) => qaRowShown(row, filter) && firmSelected(row.askedBy));
-}
-
-/** The export opens on the page's status and workstream with every submitting firm selected. */
-export function qaFilterFromPage(state: State, dealId: string): QaExportFilter {
-  const { status } = state.ui.qaFilter;
-  const rows = dealQuestions(state, dealId);
-  const workstream = selectedWorkstream(qaWorkstreamChoices(rows), state.ui.qaFilter.workstream);
-  const names = rows.map((row) => row.askedBy);
-  const askedBy = [...new Set(names.map(nameCanon(names)))].sort();
-  return { status: qaStatusOnly(status), workstream, askedBy };
-}
-
-/** Firm counts describe the available rows, and the footer counts the selected firms only. */
-export function qaExportView(state: State, dealId: string, filter: QaExportFilter) {
-  const rows = dealQuestions(state, dealId);
-  const firmSelected = firmSelection(filter.askedBy, rows);
-  const canon = nameCanon(rows.map((row) => row.askedBy));
-  const firmCounts = new Map<string, number>();
-  let firmsTotal = 0;
-  let total = 0;
-  for (const row of rows) {
-    const shown = Number(qaRowShown(row, filter));
-    const firm = canon(row.askedBy);
-    firmCounts.set(firm, (firmCounts.get(firm) ?? 0) + shown);
-    firmsTotal += shown;
-    if (firmSelected(row.askedBy)) total += shown;
-  }
-  const firms = [...firmCounts.keys()].sort();
-  const orderedCounts = new Map(firms.map((firm) => [firm, firmCounts.get(firm)!]));
-  const allFirms = firms.every(firmSelected);
-  const workstreams = qaWorkstreamChoices(rows);
-  const workstream = selectedWorkstream(workstreams, filter.workstream);
-  return { firms, allFirms, firmSelected, firmCounts: orderedCounts, firmsTotal, total, workstreams, workstream };
-}
-
-/** The workstream is compared as the Findings list heads it (trimmed, "No workstream" for none), so an export opened from a filtered list holds what the list shows. */
-export interface FindingExportFilter { status: 'open' | 'closed' | 'all'; workstream: string; reviewedOnly: boolean }
-export const findingRowsFor = (s: State, dealId: string, f: FindingExportFilter): Finding[] =>
-  dealFindings(s, dealId).filter((row) => (f.status === 'all' || row.status === f.status)
-    && (!f.workstream || namesMatch(workstreamHead(row), f.workstream)) && (!f.reviewedOnly || !!row.reviewed));
-
-/** Reassess opens on Open, since the export does not have a Reassess filter. */
-export function findingFilterFromPage(state: State): FindingExportFilter {
-  const page = state.ui.findingFilter;
-  const status = page.status === 'reassess' ? 'open' : page.status;
-  return { status, workstream: page.workstream, reviewedOnly: page.reviewed === 'yes' };
-}
-
-export function findingExportView(state: State, dealId: string, filter: FindingExportFilter) {
-  const workstreams = findingWorkstreams(dealFindings(state, dealId));
-  const workstream = selectedWorkstream(workstreams, filter.workstream);
-  return { workstreams, workstream, total: findingRowsFor(state, dealId, filter).length };
-}
-
-/**
- * How an export ended: the file was written or the person canceled the save, with its rows, its file name and the
- * number of cells cut at Excel's cell limit (#1628).
- */
-export type SheetExport = {
-  status: 'saved' | 'canceled';
-  path?: string;
-  rows: number;
-  fileName: string;
-  cellsCut: number;
-};
+type Destination = { to: string; replace?: boolean };
+type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
 
 async function saveSheet(
-  store: Store,
-  fileName: string,
-  sheetName: string,
-  table: (string | number)[][],
-): Promise<Result<Omit<SheetExport, 'rows'>>> {
+  store: Store, destination: Destination, sheetName: string, table: (string | number)[][], ids: string[],
+): Promise<Result<SheetExport>> {
+  if (!ids.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
+  const write = store.services.fs.writePath;
+  if (!write) return fail({ kind: 'rejected', message: 'Export cannot be written here' });
   const fit = fitCells(table);
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
   const { ext, bytes } = file.value;
-  const savedName = `${safeFileName(fileName)}.${ext}`;
-  const saved = await settled(() => store.services.fs.save(savedName, bytes, MIME[ext]));
-  if (!saved.ok) return saved;
-  const status = saved.value === 'canceled' ? 'canceled' : 'saved';
-  if (status === 'saved' && fit.cut) {
-    const [cells, was] = fit.cut === 1 ? ['cell', 'was'] : ['cells', 'were'];
-    const text = `${fit.cut} ${cells} ${was} longer than Excel allows and ${was} cut at 32,767 characters in the file. `
-      + 'Nothing in the app changed.';
-    store.toast(text, 'warn', undefined, true);
+  const { to, replace = false } = destination;
+  if (!to.toLowerCase().endsWith(`.${ext}`)) {
+    return fail({ kind: 'invalid', message: `Give the destination a .${ext} extension` });
   }
-  const path = typeof saved.value === 'object' ? { path: saved.value.path } : {};
-  return ok({ status, fileName: savedName, cellsCut: fit.cut, ...path });
+  const written = await settled(() => write(to, bytes, { replace }));
+  if (!written.ok) return written;
+  const cutCells = fit.cutCells.map(({ row, column }) => ({ id: ids[row - 1], column: String(table[0][column]) }));
+  return ok({ ...written.value, rows: ids.length, ids, cutCells });
 }
 
-/** The file name of a Q&A log includes the canonical firm when only one is selected. */
-function qaFileName(dealName: string, rows: Question[], filter: QaExportFilter): string {
-  const base = `${dealName} Q&A log`;
-  const chosen = filter.askedBy[0];
-  if (!chosen || !filter.askedBy.every((name) => namesMatch(name, chosen))) return base;
-  const existing = rows.find((row) => namesMatch(row.askedBy, chosen));
-  const canon = nameCanon(rows.map((row) => row.askedBy));
-  const firm = existing ? canon(existing.askedBy) : '';
-  return firm ? `${base} - ${firm}` : base;
-}
-
-/** Writes the filtered questions to a file; `canceled` when the person dismissed the save dialog. */
-export async function exportQuestions(
-  store: Store,
-  dealId: string,
-  filter: QaExportFilter,
-): Promise<Result<SheetExport>> {
+export async function exportQuestions(store: Store, dealId: string, input: Destination & QuestionExportFilter) {
   const state = store.get();
-  const deal = state.deals[dealId];
-  if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const rows = questionRowsFor(state, dealId, filter);
-  if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const fileName = qaFileName(deal.name, dealQuestions(state, dealId), filter);
-  const saved = await saveSheet(store, fileName, 'Q&A log', questionsSheet(rows));
-  return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
+  if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
+  const rows = questionsToExport(state, dealId, input);
+  return saveSheet(store, input, 'Q&A log', questionsSheet(rows), rows.map(({ id }) => id));
 }
 
-/** Writes the filtered findings to a file; `canceled` when the person dismissed the save dialog. */
-export async function exportFindings(
-  store: Store,
-  dealId: string,
-  filter: FindingExportFilter,
-): Promise<Result<SheetExport>> {
+export async function exportFindings(store: Store, dealId: string, input: Destination & FindingRowsFilter) {
   const state = store.get();
-  const deal = state.deals[dealId];
-  if (!deal) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const rows = findingRowsFor(state, dealId, filter);
-  if (!rows.length) return fail({ kind: 'rejected', message: 'Nothing to export' });
-  const saved = await saveSheet(store, `${deal.name} findings`, 'Findings', findingsSheet(rows));
-  return saved.ok ? ok({ ...saved.value, rows: rows.length }) : saved;
+  if (!state.deals[dealId]) return fail({ kind: 'notFound', message: 'Deal not found' });
+  const rows = findingsToExport(state, dealId, input);
+  return saveSheet(store, input, 'Findings', findingsSheet(rows), rows.map(({ id }) => id));
 }
 
 export interface ImportTable {

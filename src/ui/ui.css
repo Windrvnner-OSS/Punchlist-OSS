@@ -1314,7 +1314,6 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 /* a shared ⋯ menu (moreMenu.tsx) hangs from its own wrapper, not the Q&A menu's .colwrap */
 .morewrap{position:relative}
 .headrow:has(.colmenu){position:relative;z-index:21}   /* the header's open menus go over the ask box (z-index 20) */
-#deal-more .rsch-spin{width:13px;height:13px}   /* ⋯ spins while the deal memo is made */
 
 /* ---- reading mode pages and zoom: the up and down arrows in the reading bar step through pages; a page that is not
    cited says so where the citation count was; zoom scales the page itself (its width is set from the zoom in DocPanel) ---- */
