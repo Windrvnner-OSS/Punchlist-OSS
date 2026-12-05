@@ -4,7 +4,7 @@ import type { Finding, Tombstone } from '../../domain/model';
 import { fail, rejected, type Result } from '../../domain/result';
 import type { ChecklistRow } from '../../ports';
 import { dealMissing, defineAction } from '../action';
-import { checklistRowsOf, orderChecklistRows } from '../checklistView';
+import { checklistRowsOf, listedChecklistRows } from '../checklistView';
 import { settled } from '../settled';
 import { itemStanding, type ItemKind } from '../state';
 import type { Store } from '../store';
@@ -54,7 +54,7 @@ export const ChecklistStanding = defineAction({
     const filter = input.filter ?? 'all';
     const kept = [...checklist.active, ...checklist.offRows]
       .filter((row) => filter === 'all' || (checklist.kinds.get(row.id) ?? 'off') === filter);
-    const rows = orderChecklistRows(checklist, kept).map((row): StandingRow => {
+    const rows = listedChecklistRows(state, checklist, kept).map((row): StandingRow => {
       const kind = checklist.kinds.get(row.id);
       if (!kind) return { ...row, standing: 'off' };
       const { finding, versions, gone } = itemStanding(state, deal.value.id, row);
