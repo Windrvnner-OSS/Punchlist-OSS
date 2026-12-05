@@ -3,7 +3,8 @@ import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import { useAppState, useStore, lastInput } from './hooks';
 import type { Store } from '../app/store';
 import { FindingOpening } from './findings';
-import { dealIdOf, conversationDocs, findDoc, scopeValid, type Scope } from '../app/conversations';
+import { dealIdOf, conversationDocs, scopeValid, type Scope } from '../app/conversations';
+import { openRecordSource } from '../app/openSource';
 import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
 import { type State, isReading } from '../app/state';
 import { DocPanel } from './docPanel';
@@ -31,23 +32,9 @@ function readingState(state: State, scope: Scope, deal: Deal | null | undefined)
 function useDocOpener(store: Store, scope: Scope) {
   const opener = useRef<HTMLElement | null>(null);
   const openDoc = (src: Source) => {
-    if (src.dealId && !isOwnFiles(src.dealId) && !store.get().deals[src.dealId]) {
-      store.toast('That deal has been deleted, so its documents can’t be opened', 'warn');
-      return;
-    }
-    if (!isReading(store.get().ui)) {
-      opener.current = lastInput.kind === 'key' ? document.activeElement as HTMLElement | null : null;
-    }
-    const listed = findDoc(conversationDocs(store.get(), scope), src);
-    if (listed >= 0) {
-      store.ui({ doc: listed, docAside: null });
-      return;
-    }
-    const from = 'From the record';
-    const aside = {
-      doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, quote: src.quote,
-    };
-    store.ui({ doc: null, docAside: aside });
+    const wasReading = isReading(store.get().ui);
+    if (!openRecordSource(store, scope, src)) return;
+    if (!wasReading) opener.current = lastInput.kind === 'key' ? document.activeElement as HTMLElement | null : null;
   };
   return { opener, openDoc };
 }

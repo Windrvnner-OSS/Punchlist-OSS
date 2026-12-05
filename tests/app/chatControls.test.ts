@@ -23,6 +23,22 @@ test('retries the failed reply in place and refuses stale or finished targets', 
   expect(await stopConversation(store, key, messageId)).toMatchObject({ ok: false });
 });
 
+test('retries a failed reply with the model it was asked with', async () => {
+  const answer = vi.fn().mockResolvedValueOnce(fail(rejected('No answer')))
+    .mockResolvedValueOnce(ok({ text: 'Second attempt.', sources: [] }));
+  const { store } = make({ ai: { answer } });
+  await store.boot();
+  const accepted = await queueConversation(
+    store, { scope: { kind: 'all' }, text: 'Check the terms.', model: 'thorough' }, true);
+  if (!accepted.ok) throw new Error(accepted.error.message);
+  await accepted.value.done;
+  const { key, messageId } = accepted.value.receipt;
+  await retryConversation(store, key, messageId);
+  const tiers = answer.mock.calls.map(([request]) => request.model);
+  expect(tiers[1]).toBe(tiers[0]);
+  expect(store.get().threads[key]?.at(-1)).toMatchObject({ state: 'done', model: tiers[0] });
+});
+
 test('stops a running answer and returns its saved partial reply', async () => {
   let stop!: () => void;
   const held = new Promise<void>((resolve) => { stop = resolve; });

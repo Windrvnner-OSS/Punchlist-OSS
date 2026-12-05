@@ -93,7 +93,7 @@ async function resumeReply(
     return false;
   };
   if (!stillOwnsReply()) return retryUnavailable(store);
-  const done = answer(store, scope, pending.id, question.text, question.attached ?? [], undefined, stillOwnsReply);
+  const done = answer(store, scope, pending.id, question.text, question.attached ?? [], reply.model, stillOwnsReply);
   if (!wait) return ok(undefined);
   const result = await done;
   return store.readOnly() ? retryUnavailable(store) : result;

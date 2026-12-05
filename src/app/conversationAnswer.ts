@@ -109,7 +109,8 @@ type Replied = Awaited<ReturnType<Store['services']['ai']['answer']>>;
  * offered once checked (none when it offered none or the offer does not check out); or failed.
  */
 function answered(store: Store, scope: Scope, pending: Message, replied: Replied, model: string): Message {
-  if (!replied.ok) return { ...pending, state: 'failed' };
+  // the failed message keeps the model chosen, so a retry asks the same one
+  if (!replied.ok) return { ...pending, model, state: 'failed' };
   const { text, sources, research, thread } = replied.value;
   const offer = checkedOffer(store.get(), scope, replied.value.offer);
   return {
