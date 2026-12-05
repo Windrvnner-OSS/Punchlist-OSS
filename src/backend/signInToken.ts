@@ -132,7 +132,11 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
       waiting = [];
       for (const waiter of ready) waiter.go();
     },
-    clear() { revision++; held = { token: '', kind: 'apiKey' }; asked = false; },
+    clear() {
+      revision++;
+      held = { token: '', kind: 'apiKey' };
+      asked = false;
+    },
     giveUp() { stopped = true; const w = waiting; waiting = []; for (const x of w) x.no(); },
     tryAgain() { stopped = false; asked = false; },
     signedIn: usable,
