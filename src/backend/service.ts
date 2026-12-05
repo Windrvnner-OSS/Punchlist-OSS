@@ -20,12 +20,12 @@ export interface ModelService {
    * Text in, text out. `files` are ids returned by upload(); the service reads those files itself.
    * Throw when the call fails; give the error `code: 'unreachable'` when the service could not be reached at all, so the
    * app shows that it is retrying rather than that one answer failed.
+   * If the connector joins `shared` and `prompt`, report the resulting character count once for this call.
    */
   complete(
     input: { model: string; system?: string; prompt: string; files?: string[]; shared?: string },
+    recordPromptChars?: (chars: number) => void,
   ): Promise<string>;
-  /** Supports a separate shared prefix. Wrappers must forward this flag to keep caching enabled. */
-  cachesPrefix?: boolean;
   /**
    * Put a file in the service's store; returns the store's id for it. Resolve only when the file can be read by `complete`:
    * a store that indexes after upload has to be waited on here.
@@ -66,10 +66,12 @@ export interface ModelService {
 type CompleteInput = Parameters<ModelService['complete']>[0];
 
 /** Give services without prefix caching the same text in a single prompt. */
-export function withJoinedShared(input: CompleteInput, caches: boolean): CompleteInput {
-  if (caches || input.shared === undefined) return input;
+export function withJoinedShared(input: CompleteInput, recordPromptChars?: (chars: number) => void): CompleteInput {
+  if (input.shared === undefined) return input;
   const { shared, ...rest } = input;
-  return { ...rest, prompt: shared ? `${shared}\n\n${rest.prompt}` : rest.prompt };
+  const prompt = shared ? `${shared}\n\n${rest.prompt}` : rest.prompt;
+  recordPromptChars?.(prompt.length);
+  return { ...rest, prompt };
 }
 
 /**
@@ -98,7 +100,6 @@ const NO_REPORTS = '{"reports": [], "unsure": []}';
 export class StandInService implements ModelService {
   files = new Map<string, { name: string; bytes: Uint8Array }>();
   calls: CompleteInput[] = [];
-  cachesPrefix?: boolean;
   uploads = 0; removed: string[] = [];
   /** set to stand in for a service that reports its limits (limits.ts); left out, the control file's apply */
   outputLimit?: (model: string) => number; inputLimit?: (model: string) => number;
@@ -126,11 +127,13 @@ export class StandInService implements ModelService {
   ) {}
   async whoami() { return { name: this.who }; }
   async models() { return this.offered; }
-  async complete(input: CompleteInput) {
+  async complete(input: CompleteInput, recordPromptChars?: (chars: number) => void) {
     this.calls.push(input);
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
-    if (isReportAsk(input.prompt)) return this.reports ? this.reports({ ...input, files }) : NO_REPORTS;
-    return this.script({ ...input, files });
+    const { prompt } = withJoinedShared(input, recordPromptChars);
+    const shown = { ...input, prompt, files };
+    if (isReportAsk(prompt)) return this.reports ? this.reports(shown) : NO_REPORTS;
+    return this.script(shown);
   }
   async upload(file: ModelUpload) {
     if (this.files.size >= this.capacity) throw new Error('the store is full');

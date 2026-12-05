@@ -1,21 +1,14 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { claudeService } from '../../src/backend/claude';
-import { StandInService, withJoinedShared } from '../../src/backend/service';
+import { StandInService } from '../../src/backend/service';
 import { fakeApi } from './claudeStandIn';
 
 const input = { model: 'fast', shared: 'LIST', prompt: 'ASK' };
 
-it('joins shared and prompt for a service that does not cache', async () => {
-  const service = new StandInService();
-  await service.complete(withJoinedShared(input, service.cachesPrefix === true));
-  expect(service.calls).toEqual([{ model: 'fast', prompt: 'LIST\n\nASK' }]);
-});
-
-it('passes shared on for a service that caches', async () => {
-  const service = new StandInService();
-  service.cachesPrefix = true;
-  await service.complete(withJoinedShared(input, service.cachesPrefix));
+it('records the original blocks but gives scripts the joined prompt on the stand-in', async () => {
+  const service = new StandInService(({ prompt }) => prompt);
+  await expect(service.complete(input)).resolves.toBe('LIST\n\nASK');
   expect(service.calls).toEqual([input]);
 });
 
@@ -32,20 +25,6 @@ it('marks only the shared Claude block for caching, before documents and the que
     { type: 'text', text: 'ASK' },
   ] }]);
   expect(JSON.stringify(api.sent[1])).not.toContain('cache_control');
-});
-
-it('advertises prefix caching only for the direct Claude API', () => {
-  const direct = claudeService({ key: 'test' });
-  const cloud = claudeService({ key: 'test', transport: {
-    messages: async () => { throw new Error('Unexpected model call'); },
-    checkSignIn: async () => {},
-    parts: () => [],
-    upload: async () => 'file_1',
-    remove: async () => {},
-    list: async () => [],
-  } });
-  expect(direct.cachesPrefix).toBe(true);
-  expect(cloud.cachesPrefix).toBeUndefined();
 });
 
 it('sends no cache block for an empty shared text', async () => {

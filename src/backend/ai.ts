@@ -53,7 +53,7 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
+import { replyOfCall, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
 import { addToTally } from './usageCount';
@@ -200,7 +200,7 @@ export interface UsageEntry { run: string; dealId?: string; at: string; calls: U
 export interface AiOptions {
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
-    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
+    Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
@@ -777,9 +777,9 @@ export function nodeAi(o: AiOptions) {
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   type Tally = Map<string, UsageLine>;
   const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
-  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string) => {
+  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string, sentChars?: number) => {
     for (const tally of [total, runs.getStore()]) {
-      if (tally) addToTally(tally, kind, input, reply);
+      if (tally) addToTally(tally, kind, input, reply, sentChars);
     }
   };
   /** Run something as one run for the usage log. */
@@ -849,13 +849,13 @@ export function nodeAi(o: AiOptions) {
     return retried(async () => {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
-      const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
+      let sentChars: number | undefined;
       let reply = '';
       try {
-        reply = await o.service.complete(sent);
+        reply = await o.service.complete(asked, (chars) => { sentChars = chars; });
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''), sentChars);
       }
     }, async (r) => {
       const text = String(r ?? '');

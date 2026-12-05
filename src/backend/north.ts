@@ -24,7 +24,7 @@
  * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. Any other error fails that
  * one call with North's own message and error code.
  */
-import { toolCall, type ConverseInput, type Conversed, type ModelService } from './service';
+import { toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
@@ -170,7 +170,9 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       if (missing.length) throw new Error(`${SERVICE} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
       return { models, default: tiers.standard, ...tiers };
     },
-    async complete(input) { return (await this.chat(input)).text; },
+    async complete(input, recordPromptChars) {
+      return (await this.chat(withJoinedShared(input, recordPromptChars))).text;
+    },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
     async converse(input) {

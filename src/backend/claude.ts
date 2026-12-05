@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import type { ModelService } from './service';
+import { withJoinedShared, type ModelService } from './service';
 import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
@@ -224,7 +224,6 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   };
   return {
     use,
-    ...(o.transport ? {} : { cachesPrefix: true }),
     // listing one model needs the key and runs nothing
     async checkSignIn() {
       try {
@@ -240,13 +239,14 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
       return o.routing ? { models, default: tiers.standard, ...tiers } : { models, default: tiers.fast, fast: tiers.fast, standard: tiers.fast, thorough: tiers.fast };
     },
-    async complete(input) {
+    async complete(input, recordPromptChars) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
       let r: Anthropic.Message;
       try {
-        r = await send(oneShotRequest(model, input, docs, MAX_TOKENS));
+        const requestInput = o.transport ? withJoinedShared(input, recordPromptChars) : input;
+        r = await send(oneShotRequest(model, requestInput, docs, MAX_TOKENS));
       } catch (e) { return failed(e); }
       use.input += inputTokensOf(r.usage); use.output += r.usage.output_tokens;
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');

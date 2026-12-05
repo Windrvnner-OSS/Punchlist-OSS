@@ -21,7 +21,7 @@
  * that cannot be repeated counts as `unreachable` immediately, so checks wait and resume later. A refused key from a
  * sign-in (401, 403) asks for a new one and waits.
  */
-import { toolCall, type ModelService, type ToolCall } from './service';
+import { toolCall, withJoinedShared, type ModelService, type ToolCall } from './service';
 import { credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
@@ -241,9 +241,19 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const ids = [...new Set([o.models.fast, o.models.standard, o.models.thorough])];
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },
-    async complete(input) {
-      if (o.api === 'chat') return (await chat({ model: tier(input.model), messages: [...(input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: chatParts(input.files, input.prompt) }] })).text;
-      return (await respond({ model: tier(input.model), ...(input.system ? { instructions: input.system } : {}), input: [{ role: 'user', content: inputParts(input.files, input.prompt) }], store: false })).text;
+    async complete(input, recordPromptChars) {
+      const { model, system, files, prompt } = withJoinedShared(input, recordPromptChars);
+      if (o.api === 'chat') {
+        const messages = [
+          ...(system ? [{ role: 'system', content: system }] : []),
+          { role: 'user', content: chatParts(files, prompt) },
+        ];
+        return (await chat({ model: tier(model), messages })).text;
+      }
+      return (await respond({
+        model: tier(model), ...(system ? { instructions: system } : {}), store: false,
+        input: [{ role: 'user', content: inputParts(files, prompt) }],
+      })).text;
     },
     // A chat's conversation. On the Responses API the server keeps it: each turn names the last response by its id
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
