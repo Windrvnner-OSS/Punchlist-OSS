@@ -58,6 +58,7 @@ function jsonValues(value: string): unknown[] {
 
 function coerce(property: string, type: string | undefined, values: string[]): Result<unknown> {
   if (type === 'array') return ok(values.flatMap(jsonValues));
+  if (type === 'object') return ok(jsonValues(values[values.length - 1])[0]);
   const value = values[values.length - 1];
   if (type === 'boolean') return ok(value !== 'false');
   if (type !== 'integer' && type !== 'number') return ok(value);
@@ -76,6 +77,7 @@ function fillPositionals(
   const before = arrayAt < 0 ? names.length : arrayAt;
   const after = arrayAt < 0 ? 0 : names.length - arrayAt - 1;
   const used = arrayAt < 0 ? before : before + after;
+  if (words.length === 0) return ok({});
   if (words.length > used && arrayAt < 0) return fail(invalid(`Unexpected "${words[used]}"`));
   if (words.length < used) return fail(invalid(`Expected ${names.join(' ')}`));
   const value: Record<string, unknown> = {};
@@ -91,6 +93,7 @@ function setFlag(
   value: Record<string, unknown>, properties: Record<string, Property>, flag: string, values: string[],
 ): Result<void> {
   const property = Object.keys(properties).find((name) => kebab(name) === flag && !notFlag(name));
+  if (property && property in value) return fail(invalid(`--${flag} is already given by the typed words`));
   if (!property) {
     const own = Object.keys(properties).filter((name) => !notFlag(name));
     const valid = own.map((name) => `--${kebab(name)}`);
@@ -122,6 +125,22 @@ export function buildInput(
   return ok(value);
 }
 
+/**
+ * Decision (#1739): `close questions <id> <id>` is one bulk request, each id with the `--status` typed or preset.
+ * The words become the `set` list, so a person never writes the JSON objects by hand.
+ */
+function bulkStatusSpec(
+  name: string, parsed: Parsed, flags: Readonly<Record<string, string>>,
+): Result<{ parsed: Parsed; flags: Readonly<Record<string, string>> }> {
+  if (name !== 'SetQuestionsStatus' || parsed.words.length === 0) return ok({ parsed, flags });
+  const status = parsed.flags.get('status')?.at(-1) ?? flags.status;
+  if (status === undefined) return fail(invalid('Say the status: --status open, answered or closed'));
+  const set = parsed.words.map((questionId) => JSON.stringify({ questionId, status }));
+  const rest = new Map([...parsed.flags].filter(([flag]) => flag !== 'status'));
+  const { status: _preset, ...others } = flags;
+  return ok({ parsed: { ...parsed, words: [], flags: rest.set('set', set) }, flags: others });
+}
+
 export interface EntryChoice { name: string; inputSchema: object }
 type PositionalsByEntry = Readonly<Record<string, readonly string[]>>;
 
@@ -135,7 +154,10 @@ export function chooseRequest(
 ): Result<{ name: string; input: Record<string, unknown> }> {
   let refusal: Result<never> = fail(invalid('Nothing to run'));
   for (const { name, inputSchema } of entries) {
-    const built = buildInput(inputSchema, parsed, { positionals: positionals[name], flags }, deal);
+    const spec = bulkStatusSpec(name, parsed, flags);
+    const built = spec.ok
+      ? buildInput(inputSchema, spec.value.parsed, { positionals: positionals[name], flags: spec.value.flags }, deal)
+      : spec;
     if (!built.ok) {
       refusal = built;
       continue;

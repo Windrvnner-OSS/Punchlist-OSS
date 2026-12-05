@@ -67,7 +67,8 @@ export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> 
     if (!read.ok) return read;
     const { name, value, next } = read.value;
     if (options.booleans.has(name)) {
-      if (value !== 'false') parsed.booleans.add(name);
+      if (value === 'false') parsed.flags.set(name, ['false']);
+      else parsed.booleans.add(name);
     } else {
       parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value as string]);
     }

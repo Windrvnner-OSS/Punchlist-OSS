@@ -123,3 +123,24 @@ test('a schema with anyOf choices takes the flags of every choice, and JSON text
     ok: true, value: { deal: 'd_1', path: '/tmp/a.xlsx', folders: [] },
   });
 });
+
+test('bulk status turns each typed id into a set entry with the status given', () => {
+  const schema = { properties: { dealId: { type: 'string' }, set: { type: 'array' } }, required: ['dealId', 'set'] };
+  const parsed = { words: ['q1', 'q2'], flags: new Map(), booleans: new Set<string>() };
+  const entries = [{ name: 'SetQuestionsStatus', inputSchema: schema }];
+  const built = chooseRequest(entries, parsed, {}, { status: 'closed' }, 'd_1');
+  expect(built).toEqual({
+    ok: true,
+    value: { name: 'SetQuestionsStatus', input: { dealId: 'd_1', set: [
+      { questionId: 'q1', status: 'closed' }, { questionId: 'q2', status: 'closed' },
+    ] } },
+  });
+});
+
+test('an explicit false is kept, and a flag also given by words is refused', () => {
+  const schema = { properties: { on: { type: 'boolean' }, text: { type: 'string' } } };
+  const off = { words: [], flags: new Map([['on', ['false']]]), booleans: new Set<string>() };
+  expect(buildInput(schema, off)).toEqual({ ok: true, value: { on: false } });
+  const twice = { words: ['a'], flags: new Map([['text', ['b']]]), booleans: new Set<string>() };
+  expect(buildInput(schema, twice, { positionals: ['text'] })).toMatchObject({ ok: false });
+});

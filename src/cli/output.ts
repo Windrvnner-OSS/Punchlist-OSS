@@ -61,7 +61,9 @@ const recordLine = (record: object) => Object.entries(record)
 
 function textOf(data: unknown): string[] {
   if (isPage(data)) {
-    return [...data.items.map(recordLine), `Page ${data.page} of ${data.pages} (${data.total} in all)`];
+    const { items, page, pages, total, ...extra } = data;
+    const rest = Object.keys(extra).length > 0 ? [`Also: ${JSON.stringify(extra)}`] : [];
+    return [...items.map(recordLine), `Page ${page} of ${pages} (${total} in all)`, ...rest];
   }
   if (data !== null && typeof data === 'object') return [JSON.stringify(data, null, 2)];
   return [String(data)];

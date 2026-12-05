@@ -30,7 +30,11 @@ const rows: TypedRow[] = [
     name: 'questions by',
     aliases: [],
     entries: ['ListQuestions', 'DeleteQuestion'],
-    by: [{ entry: 'DeleteQuestion', when: { ids: 'one' } }, { entry: 'ListQuestions' }],
+    by: [
+      { entry: 'DeleteQuestion', when: { ids: 'one' } },
+      { entry: 'ListQuestions', when: { flag: 'preview' } },
+      { entry: 'ListQuestions' },
+    ],
   },
   { name: 'delete questions', aliases: ['delete question'], entries: ['DeleteQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
@@ -295,4 +299,18 @@ test('a typed name with picks runs the entry its words and flags fit', async () 
   expect(calls.at(-1)?.name).toBe('ListQuestions');
   expect(await go('questions', 'by', 'q1', '--deal', '1')).toBe(0);
   expect(calls.at(-1)?.name).toBe('DeleteQuestion');
+});
+
+test('a flag that only selects the entry is accepted, and --help beats --approve', async () => {
+  const { go, calls, confirms } = setup();
+  expect(await go('questions', 'by', '--preview', '--deal', '1')).toBe(0);
+  expect(calls.at(-1)?.name).toBe('ListQuestions');
+  expect(await go('--approve', 'R1', '--help')).toBe(0);
+  expect(confirms).toEqual([]);
+});
+
+test('the last --format wins, for the receipt style as for the answer', async () => {
+  const { go, out } = setup();
+  expect(await go('questions', '--deal', '1', '--format', 'text', '--format', 'json')).toBe(0);
+  expect(JSON.parse(out.join('')).ok).toBe(true);
 });

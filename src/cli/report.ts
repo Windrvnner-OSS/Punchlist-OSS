@@ -5,9 +5,13 @@ import { EXIT, render, type DealLabel, type Format, type RenderOptions } from '.
 
 /** Whether the person asked for JSON, read before the arguments are understood so that even a mistake answers in it. */
 export function wantsJson(argv: string[]): boolean {
-  const at = argv.indexOf('--format');
-  const next = at >= 0 && argv[at + 1] === 'json';
-  return next || argv.includes('--format=json');
+  const stop = argv.indexOf('--');
+  const typed = stop < 0 ? argv : argv.slice(0, stop);
+  const named = typed.flatMap((token, at) => {
+    if (token === '--format') return [typed[at + 1]];
+    return token.startsWith('--format=') ? [token.slice('--format='.length)] : [];
+  });
+  return named.at(-1) === 'json';
 }
 
 export interface Reporter {

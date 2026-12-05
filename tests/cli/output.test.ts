@@ -91,3 +91,9 @@ test('text output starts with the deal number and name and a page says where it 
   expect(lines).toContain('Page 2 of 3 (60 in all)');
   expect(lines).toContain('number=7 text=Lease');
 });
+
+test('page-level data beyond the rows, such as an indexing status, is kept in the text', () => {
+  const data = { items: [], page: 1, pages: 1, total: 0, meaningIndex: { state: 'building' } };
+  const { text } = render('docs', null, ok({ kind: 'action', data }), 'text');
+  expect(text).toContain('Also: {"meaningIndex":{"state":"building"}}');
+});

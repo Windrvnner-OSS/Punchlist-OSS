@@ -60,8 +60,16 @@ const dealSlot = (schema: object) =>
   DEAL_SLOTS.find((property) => property in ((schema as { properties?: object }).properties ?? {}));
 const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name, id });
 
+/** Flags that only choose which entry runs (`--preview`): in the table's picks, not a property of any entry. */
+function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
+  const picked = rows.flatMap((row) => (row.by ?? []).flatMap((pick) => (pick.when?.flag ? [pick.when.flag] : [])));
+  const allowed = allowedFlagNames(deps.descriptions.map((entry) => entry.inputSchema));
+  return new Set(picked.filter((name) => !allowed.has(name)));
+}
+
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
   const allowed = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name)));
+  for (const name of selectorFlags(deps, [row])) allowed.add(name);
   const typed = [...parsed.flags.keys(), ...parsed.booleans];
   return typed.find((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name));
 }
@@ -95,7 +103,11 @@ function strayWithoutCommand(parsed: Parsed): string | undefined {
 
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
-  const booleans = new Set([...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)), 'help']);
+  const booleans = new Set([
+    ...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
+    ...selectorFlags(deps, deps.rows),
+    'help',
+  ]);
   const parsed = parseArgv(deps.argv, { booleans, short: SHORT });
   if (!parsed.ok) return report.usage('', parsed.error.message);
   const given = flag(parsed.value, 'format');
@@ -112,7 +124,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
     return report.usage(words[0], '--approve takes only the receipt: run `punchlist --approve <receipt>`');
   }
   const receipt = flag(parsed.value, 'approve');
-  if (words.length === 0 && receipt !== undefined) return { kind: 'approve', receipt };
+  if (words.length === 0 && receipt !== undefined && !asked) return { kind: 'approve', receipt };
   if (words.length === 0) return { kind: 'topHelp' };
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error.message);
@@ -227,7 +239,9 @@ async function runEntry(context: Context): Promise<number> {
   if (scoped && !dealWord && chosen.value.id === undefined) {
     return report.usage(row.name, 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.');
   }
-  const built = chooseRequest(entries, args, deps.positionals, context.preset, chosen.value.id);
+  const selectors = selectorFlags(deps, [row]);
+  const typed: Parsed = { ...args, booleans: new Set([...args.booleans].filter((name) => !selectors.has(name))) };
+  const built = chooseRequest(entries, typed, deps.positionals, context.preset, chosen.value.id);
   if (!built.ok) return report.usage(row.name, built.error.message);
   const { name, input } = built.value;
   let shown = chosen.value.label;
