@@ -89,15 +89,21 @@ function errorCode(body: string): string | undefined {
   } catch { return undefined; }
 }
 
+type StreamUsage = {
+  input_tokens?: unknown; output_tokens?: unknown; input_tokens_details?: { cached_tokens?: unknown };
+};
+
 /** The token counts on a stream's `response.completed` event, when it gives both. */
 function endingUsage(stream: string): TokenUse | undefined {
   for (const line of stream.split('\n')) {
     if (!line.startsWith('data:')) continue;
     try {
-      const event = JSON.parse(line.slice(5)) as { type?: string; response?: { usage?: Record<string, unknown> } };
+      const event = JSON.parse(line.slice(5)) as { type?: string; response?: { usage?: StreamUsage } };
       const usage = event.type === 'response.completed' ? event.response?.usage : undefined;
       if (typeof usage?.input_tokens === 'number' && typeof usage.output_tokens === 'number') {
-        return { input: usage.input_tokens, output: usage.output_tokens };
+        const cached = usage.input_tokens_details?.cached_tokens;
+        const cacheRead = typeof cached === 'number' ? { cacheRead: cached } : {};
+        return { input: usage.input_tokens, output: usage.output_tokens, ...cacheRead };
       }
     } catch { /* a line cut short is not an ending */ }
   }

@@ -11,7 +11,7 @@ export type Plan =
   | { cut: true; partial?: string }
   | { failed: string; code?: string }
   | { itemsOnly: string }
-  | { emptyCompleted: true; withUsage?: boolean }
+  | { emptyCompleted: true; withUsage?: boolean; cached?: number }
   | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string; withUsage?: boolean };
 
 const FORBIDDEN = [
@@ -47,7 +47,10 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
       return created + done + event('response.completed', { response });
     }
     if ('emptyCompleted' in reply) {
-      const response = { id: 'resp_1', status: 'completed', output: [], usage: reply.withUsage ? usage : undefined };
+      const details = reply.cached === undefined ? {} : { input_tokens_details: { cached_tokens: reply.cached } };
+      const response = {
+        id: 'resp_1', status: 'completed', output: [], usage: reply.withUsage ? { ...usage, ...details } : undefined,
+      };
       return created + event('response.completed', { response });
     }
     const response = { id: 'resp_1', status: 'completed', output: [message((reply as { text: string }).text)],

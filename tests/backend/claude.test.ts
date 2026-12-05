@@ -435,3 +435,11 @@ it.each(['complete', 'converse'] as const)('reports Claude usage for %s, includi
   const expected = { input: 17, output: 2, cacheRead: 3, cacheWrite: 4 };
   expect(seen).toEqual([expected, expected]);
 });
+
+const methods = ['complete', 'converse'] as const;
+it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
+  const s = svc(fakeApi([{ usage: { output_tokens: undefined } }]));
+  const seen: unknown[] = [];
+  await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([]);
+});

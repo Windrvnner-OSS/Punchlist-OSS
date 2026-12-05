@@ -237,3 +237,10 @@ it('reports the tokens of an ending that carried no answer before the call is ma
   await expect(s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use))).resolves.toBe('ok');
   expect(seen).toEqual([{ input: 5, output: 3 }, { input: 5, output: 3 }]);
 });
+
+it('reports the cached input of an ending that carried no answer', async () => {
+  const { s } = service([{ emptyCompleted: true, withUsage: true, cached: 2 }, { text: 'ok' }]);
+  const seen: unknown[] = [];
+  await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen[0]).toEqual({ input: 5, output: 3, cacheRead: 2 });
+});

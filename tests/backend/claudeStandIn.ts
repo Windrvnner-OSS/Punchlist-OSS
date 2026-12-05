@@ -4,7 +4,7 @@ import type { SeenTurn } from './connectorAgentKit';
 
 export interface Reply {
   /** extra usage fields the reply reports, such as cache token counts */
-  usage?: Record<string, number> | null;
+  usage?: Record<string, number | undefined> | null;
   status?: number;
   body?: unknown;
   stop?: string;

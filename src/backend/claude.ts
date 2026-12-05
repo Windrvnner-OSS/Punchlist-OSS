@@ -203,7 +203,8 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
   const use: ClaudeUse = { calls: 0, input: 0, output: 0, byModel: {}, uploaded: [], log: [] };
 
   function countUsage(usage: Anthropic.Usage | undefined, report?: ReportUse): number | undefined {
-    if (!usage) return undefined;
+    // a block missing either count is not counted: the call shows as unreported rather than as a part of its cost
+    if (typeof usage?.input_tokens !== 'number' || typeof usage.output_tokens !== 'number') return undefined;
     const input = inputTokensOf(usage);
     const output = usage.output_tokens;
     use.input += input;
