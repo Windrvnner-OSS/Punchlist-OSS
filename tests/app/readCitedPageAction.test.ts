@@ -48,6 +48,28 @@ describe('the read cited page action', () => {
     expect(reads).toBe(2);
   });
 
+  it('hands back the page it already holds, without reading it again, when asked to reuse it', async () => {
+    const { store, input } = await dealWithCitation();
+    let reads = 0;
+    const read = store.services.docs.page;
+    store.services.docs.page = (...args) => { reads++; return read(...args); };
+    const first = await ReadCitedPage.run(store, { ...input, reuse: true });
+    const again = await ReadCitedPage.run(store, { ...input, reuse: true });
+    expect(reads).toBe(1);
+    expect(again).toEqual(first);
+    await ReadCitedPage.run(store, input);
+    expect(reads).toBe(2);
+  });
+
+  it('reads a page that failed even when asked to reuse', async () => {
+    const { store, input, opts } = await dealWithCitation();
+    opts.failures = new Set(['pageMissing']);
+    await ReadCitedPage.run(store, { ...input, reuse: true });
+    opts.failures = new Set();
+    const result = await ReadCitedPage.run(store, { ...input, reuse: true });
+    expect(result.ok && result.value).toMatchObject({ kind: 'pdf', page: 7 });
+  });
+
   it('refuses a page the service cannot find, with the service text', async () => {
     const { store, input, opts } = await dealWithCitation();
     opts.failures = new Set(['pageMissing']);
