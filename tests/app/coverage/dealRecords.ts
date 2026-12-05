@@ -27,7 +27,7 @@ export const dealRecords: CoverageRow[] = [
   },
   {
     id: 'dealRecords#5b', what: 'Retry the unresolved points the model could not phrase', command: 'add unresolved',
-    step: 5, gap: 'retry of the unphrased points (retry unresolved)',
+    step: 'public',
   },
   {
     id: 'dealRecords#5c', what: 'Add the reviewed unresolved points to the Q&A', command: 'add unresolved',

@@ -4,6 +4,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 import {
   narrowUnresolved, retryUnresolved, selectUnresolved, type UnresolvedPreview,
 } from '../../src/app/addUnresolved';
+import { RetryUnresolved } from '../../src/app/actions/unresolved';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { initializeKeptText } from '../../src/app/keptText';
@@ -99,19 +100,19 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   const selection = preview.links[0];
   const linked = new Map([[selection.point.key, linkApproval(selection)]]);
   const old = selectUnresolved(preview, off, linked);
-  const retry = () => windowCatalog(store).dispatch({
-    name: 'RetryUnresolved', input: { dealId, out: preview.out },
+  const retry = () => RetryUnresolved.run(store, {
+    dealId, points: preview.points.map(({ key, text }) => ({ key, text })), keys: preview.out.map(({ key }) => key),
   });
   const refused = await retry();
   expect(refused.ok === false && refused.error.message).toContain('left a point without a question');
   expect(selectUnresolved(preview, off, linked)).toEqual(old);
   available = true;
-  const update = val(await retry());
-  const ready = update.kind === 'unresolvedRetried' ? update.update(preview) : undefined;
+  const retried = val(await retry());
+  const ready = { ...preview, ...retried };
   expect(requested.at(-1)).toEqual([missing]);
-  expect(ready?.out).toEqual([]);
-  expect(ready?.points[4].text).toBe(missing);
-  const selected = selectUnresolved(ready ?? null, off, linked);
+  expect(ready.out).toEqual([]);
+  expect(ready.points[4].text).toBe(missing);
+  const selected = selectUnresolved(ready, off, linked);
   expect(selected.links).toEqual(old.links);
   expect(selected.points.filter((p) => p.text !== missing)).toEqual(old.points);
   expect(await apply(env, selected)).toEqual({ kind: 'added', opId: expect.any(String) });
@@ -121,6 +122,15 @@ it('retries only the missing question and keeps the selected link, unchecked poi
     text: existingText, linkedItem: { id: rows[1].id },
   });
   expect(questions.some((q) => q.linkedItem?.id === rows[2].id)).toBe(false);
+});
+
+it('refuses a retry for a point that is no longer unresolved, and changes nothing', async () => {
+  const env = await fixture((call) => ({ items: reply(call) }));
+  const { store, dealId } = env;
+  const before = structuredClone(store.get().questions);
+  const refused = await RetryUnresolved.run(store, { dealId, points: [], keys: ['i:gone'] });
+  expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  expect(store.get().questions).toEqual(before);
 });
 
 it('writes nothing if a selected gap settles after the preview and narrows the still-open preview', async () => {

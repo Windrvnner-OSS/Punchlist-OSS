@@ -18,6 +18,7 @@ import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
 import { ConflictView } from '../../src/ui/conflict';
 import { fail, resultValue } from '../../src/domain/result';
+import { unresolvedTargets } from '../../src/app/state';
 import { largeDeal, make } from '../app/dealKit';
 
 /** What each wrapped app function does in place of the real one; unset, the real one runs. */
@@ -124,7 +125,8 @@ describe('Add all unresolved', () => {
 describe('Add all unresolved, points that could not be drafted', () => {
   it('offers Retry again when the retry rejects, and Retry works on the next click', async () => {
     const { store, dealId } = await bigDeal();
-    const left = { key: 'gap:2', kind: 'gap', itemId: 'i2', what: 'Leases', need: 'x', workstream: 'Real estate' };
+    const [left] = unresolvedTargets(store.get(), dealId);
+    expect(left).toBeDefined();
     plan.prepareUnresolved = async () => ({ ok: true, value: { points: [], links: [], out: [left] } });
     const calls = rejectingPort(store.services.ai, 'phrase');
     const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);
@@ -141,7 +143,8 @@ describe('Add all unresolved, points that could not be drafted', () => {
 describe('Add all unresolved, a retry that fails', () => {
   it('shows the failure’s own text on the count line, keeps Retry, and raises no alert', async () => {
     const { store, dealId } = await bigDeal();
-    const left = { key: 'gap:2', kind: 'gap', itemId: 'i2', what: 'Leases', need: 'x', workstream: 'Real estate' };
+    const [left] = unresolvedTargets(store.get(), dealId);
+    expect(left).toBeDefined();
     plan.prepareUnresolved = async () => ({ ok: true, value: { points: [], links: [], out: [left] } });
     plan.retryUnresolved = async () => ({ ok: false, error: { kind: 'failed', message: 'The model said no' } });
     const host = await mount(store, <AddUnresolvedDialog dealId={dealId} />);

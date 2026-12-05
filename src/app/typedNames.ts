@@ -121,6 +121,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('add unresolved', ['PreviewUnresolved', 'ApplyUnresolved'], {
     by: previewThen('PreviewUnresolved', 'ApplyUnresolved'),
   }),
+  row('retry unresolved', ['RetryUnresolved']),
   row('draft all', ['DraftAll']),
   row('stop drafting', ['StopDraftAll']),
   row('findings', ['ListFindings', 'GetFinding'], { by: [get('GetFinding'), { entry: 'ListFindings' }] }),

@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import {
-  changedSinceShown, prepareUnresolved, selectUnresolved, submitUnresolved, type SentLink, type UnresolvedPreview,
+  changedSinceShown, prepareUnresolved, retryUnresolved, selectUnresolved, submitUnresolved, type SentLink, type UnresolvedPreview,
 } from '../addUnresolved';
 import { ChosenQuestion, NewQuestion, NOTHING_TO_ADD } from '../commands/addUnresolved';
 import { unresolvedTargets, type Unresolved } from '../state';
@@ -75,6 +75,39 @@ function appliedOutcome(
   if (submitted.kind === 'changed') return fail(changedSinceShown(submitted.count));
   return ok({ opId: submitted.opId, added: sent.points.length, linked: sent.links.length });
 }
+
+const RetryInput = z.object({
+  dealId,
+  points: z.array(z.object({ key: pointKey, text }))
+    .describe('The phrased points the preview returned, so the result lists them in order with the retried ones'),
+  keys: z.array(pointKey).min(1).describe('The keys of the points the preview left unphrased (its `out`)'),
+});
+
+/** The sent keys as the deal's unresolved points now, or how many are gone (#1739, "retry unresolved"). */
+function currentPoints(store: Store, input: z.infer<typeof RetryInput>) {
+  const targets = new Map(unresolvedTargets(store.get(), input.dealId).map((point) => [point.key, point]));
+  const gone = [...input.keys, ...input.points.map(({ key }) => key)].filter((key) => !targets.has(key));
+  if (gone.length) return fail(changedSinceShown(gone.length));
+  const sent = input.points.map(({ key, text }) => ({ ...targets.get(key)!, text }));
+  return ok({ sent, out: input.keys.map((key) => targets.get(key)!) });
+}
+
+export const RetryUnresolved = defineAction({
+  name: 'RetryUnresolved',
+  description: 'Phrase again only the unresolved points the preview could not phrase; returns every point in order',
+  confirms: false,
+  input: RetryInput,
+  async run(store, input) {
+    const loaded = await loadedDeal(store, input.dealId);
+    if (!loaded.ok) return loaded;
+    const current = currentPoints(store, input);
+    if (!current.ok) return current;
+    const retried = await retryUnresolved(store, input.dealId, current.value.out);
+    if (!retried.ok) return retried;
+    const preview = retried.value({ points: current.value.sent, links: [], out: current.value.out });
+    return ok({ points: preview!.points, out: preview!.out });
+  },
+});
 
 export const PreviewUnresolved = defineAction({
   name: 'PreviewUnresolved',

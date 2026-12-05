@@ -77,10 +77,16 @@ function useRetryOut(store: ReturnType<typeof useStore>, dealId: string, retry: 
     if (!ready || redo || busy || !store.get().can.phrase) return;
     setRedo(true);
     const update = await windowCatalog(store).dispatch({
-      name: 'RetryUnresolved', input: { dealId, out: ready.out },
+      name: 'RetryUnresolved',
+      input: {
+        dealId, points: ready.points.map(({ key, text }) => ({ key, text })), keys: ready.out.map(({ key }) => key),
+      },
     }).finally(() => setRedo(false));
     setOutWhy(update.ok ? '' : update.error.message);
-    if (update.ok && update.value.kind === 'unresolvedRetried') setReady(update.value.update);
+    if (update.ok && update.value.kind === 'action') {
+      const { points, out } = update.value.data as Pick<UnresolvedPreview, 'points' | 'out'>;
+      setReady((preview) => preview && { ...preview, points, out });
+    }
   };
   return { redo, outWhy, retryOut };
 }

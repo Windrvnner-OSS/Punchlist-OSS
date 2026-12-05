@@ -68,7 +68,7 @@ export const dealRecords2: CoverageRow[] = [
   },
   {
     id: 'dealRecords#73', what: 'Add All Unresolved dialog: preview rows, uncheck, links, Retry, Add N',
-    command: 'add unresolved', step: 5, gap: 'retry of the unphrased points (retry unresolved)',
+    command: 'add unresolved', step: 'public',
   },
   {
     id: 'dealRecords#74', what: 'Discuss link and scopes of the open question', step: 'display',
@@ -159,7 +159,7 @@ export const dealRecords2: CoverageRow[] = [
   },
   {
     id: 'dealRecords#93', what: 'Add All Unresolved to Q&A from the checklist menu', command: 'add unresolved',
-    step: 5, gap: 'retry of the unphrased points (retry unresolved)',
+    step: 'public',
   },
   {
     id: 'dealRecords#94a', what: 'Turn Off an item', command: 'disable items', step: 'public',

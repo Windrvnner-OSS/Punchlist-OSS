@@ -8,6 +8,7 @@ import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
 import type { WindowDiligenceRequest } from './windowDiligenceIntents';
 import type { DraftCheckpoint, WindowDraftRequest } from './windowDraftCheckpoints';
 import type { citedPageInput } from './actions/readCitedPage';
+import type { RetryUnresolved } from './actions/unresolved';
 import type { WindowDealOperation } from './actions/windowDealOperations';
 import type { WindowRecordRequest } from './windowRecordRequests';
 import type { WindowStartupRequest } from './windowStartup';
@@ -33,6 +34,7 @@ export type WindowRequest =
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
   | { name: 'StopDraftAll'; input: { dealId: string } }
+  | { name: 'RetryUnresolved'; input: z.input<typeof RetryUnresolved.input> }
   | WindowDiligenceRequest
   | WindowUnresolvedRequest
   | WindowDraftRequest;
