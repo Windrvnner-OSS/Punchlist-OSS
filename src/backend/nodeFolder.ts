@@ -37,6 +37,19 @@ type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
   publishExclusive(name: string, text: string): void;
 };
 
+/**
+ * Force a folder's own entry list to the disk, so a file just linked into it survives a power cut. Windows cannot
+ * open a folder to sync it and answers EISDIR, EPERM or EACCES; there the link is as safe as the file system makes it.
+ */
+function syncFolder(dir: string) {
+  try {
+    const fd = fs.openSync(dir, 'r');
+    try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  } catch (e: any) {
+    if (!busy(e) && e?.code !== 'EISDIR') throw e;
+  }
+}
+
 export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
   fs.mkdirSync(dir, { recursive: true });
   const resting = new Map<string, number>();                                // file name → until when it is tried once per write
@@ -70,7 +83,7 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
     }
   };
   return {
-    publishExclusive: (name, text) => stageAndPlace(name, text, fs.linkSync),
+    publishExclusive: (name, text) => { stageAndPlace(name, text, fs.linkSync); syncFolder(dir); },
     modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
     createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx' }),
     remove: (name, retryBusy = false) => {

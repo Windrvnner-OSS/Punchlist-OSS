@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
@@ -41,10 +41,11 @@ test('a name or id is passed to the host to resolve and labeled when it is in th
   expect(resolveDealArg('Unknown', deals)).toMatchObject({ ok: true, value: { id: 'Unknown', label: null } });
 });
 
-test('the opened deal is saved as an id alone', () => {
+test('the opened deal is saved as an id alone, readable only by its owner', () => {
   const home = mkdtempSync(path.join(tmpdir(), 'cli-current-'));
   expect(saveOpenedDeal(home, 'd_7')).toEqual({ ok: true, value: undefined });
   expect(JSON.parse(readFileSync(path.join(home, 'cli.json'), 'utf8'))).toMatchObject({ deal: 'd_7' });
+  if (process.platform !== 'win32') expect(statSync(path.join(home, 'cli.json')).mode & 0o077).toBe(0);
   expect(openedDeal(home)).toEqual({ ok: true, value: 'd_7' });
 });
 

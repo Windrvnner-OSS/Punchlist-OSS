@@ -71,6 +71,13 @@ test('open replaces a damaged state file and a failed save is reported', async (
   expect(blocked.err.join('')).toContain('cli.json could not be saved');
 });
 
+test('a failed open leaves the saved choice as it was, damaged or not', async () => {
+  const { go, home } = setup();
+  writeFileSync(path.join(home, 'cli.json'), '{"deal":17}');
+  expect(await go('open', '99')).toBe(1);
+  expect(readFileSync(path.join(home, 'cli.json'), 'utf8')).toBe('{"deal":17}');
+});
+
 test('a damaged state file does not block commands that need no deal', async () => {
   const { go, home, confirms } = setup({ stdin: 'sk-1\n' });
   writeFileSync(path.join(home, 'cli.json'), '{nope');

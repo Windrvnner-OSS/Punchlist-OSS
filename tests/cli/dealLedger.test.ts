@@ -34,10 +34,13 @@ test('a run that loses the race to another run re-reads and keeps both runs deal
   expect(numbers(numberDeals(folder, [row('a'), row('b'), row('c')]))).toEqual({ a: 1, b: 2, c: 3 });
 });
 
-test('two runs that see the same new deal give it one number', () => {
+test('two runs that list the same new deals in different orders print the same number for each', () => {
   const folder = folderIn();
-  const slow = interrupted(folder, () => numberDeals(folder, [row('a')]));
-  expect(numbers(numberDeals(slow, [row('a')]))).toEqual({ a: 1 });
+  let rival: ReturnType<typeof numberDeals> | undefined;
+  const slow = interrupted(folder, () => { rival = numberDeals(folder, [row('b'), row('a')]); });
+  const first = numbers(numberDeals(slow, [row('a'), row('b')]));
+  expect(numbers(rival as ReturnType<typeof numberDeals>)).toEqual({ a: 2, b: 1 });
+  expect(first).toEqual({ a: 2, b: 1 });
 });
 
 test('a published change never replaces an earlier one', () => {
@@ -54,4 +57,13 @@ test('a ledger file that is not a list of ids is reported, not renumbered over',
   expect(numberDeals(folder, [row('a')])).toMatchObject({
     ok: false, error: { message: expect.stringContaining('ledger-00000001.json') },
   });
+});
+
+test('a ledger that cannot be read is an error that does not say it is damaged or tell anyone to remove it', () => {
+  const folder = folderIn();
+  numberDeals(folder, [row('a')]);
+  const unreadable = { ...folder, read: () => { throw Object.assign(new Error('EIO: i/o error'), { code: 'EIO' }); } };
+  const result = numberDeals(unreadable, [row('a')]);
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO') } });
+  expect(JSON.stringify(result)).not.toMatch(/damaged|remove/);
 });

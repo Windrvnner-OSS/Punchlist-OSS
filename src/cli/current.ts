@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { chmodSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { nodeFolder } from '../backend/nodeFolder';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
@@ -68,15 +68,11 @@ function readState(home: string): Result<State> {
 function writeState(home: string, state: State): Result<void> {
   try {
     nodeFolder(home).write(STATE_FILE, JSON.stringify(state));
+    if (process.platform !== 'win32') chmodSync(path.join(home, STATE_FILE), 0o600);
     return ok(undefined);
   } catch (error) {
     return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));
   }
-}
-
-/** `open` replaces a damaged state file, as its error tells the person to do. */
-export function healState(home: string): Result<void> {
-  return readState(home).ok ? ok(undefined) : writeState(home, {});
 }
 
 /** The deal `open` chose, saved in the install's home so later commands in this program use it. */

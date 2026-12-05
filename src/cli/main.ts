@@ -9,7 +9,7 @@ import { parseArgv, type Parsed } from './argv';
 import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import {
-  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, healState, type DealRow, type NumberedDeal,
+  allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
 import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf } from './input';
@@ -257,11 +257,9 @@ async function login(context: Context): Promise<number> {
   return report.show(row.name, null, fail(scrubbed));
 }
 
-/** The deal a list number names, after a damaged state file is replaced; or the exit code of a refusal. */
+/** The deal a list number names; or the exit code of a refusal. */
 async function dealByNumber(context: Context, word: string): Promise<NumberedDeal | number> {
   const { client, report, deps, row } = context;
-  const healed = healState(deps.home);
-  if (!healed.ok) return report.show(row.name, null, healed);
   const deals = await loadDeals(client, deps.home);
   if (!deals.ok) return report.show(row.name, null, deals);
   const found = resolveDealArg(word, deals.value);
