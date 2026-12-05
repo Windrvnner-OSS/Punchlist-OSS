@@ -70,11 +70,17 @@ test('each linked test dispatches the row’s hosted catalog entry', () => {
 
 const membership = shell.find(({ id }) => id === 'shell#A2')!;
 const dispatch = "await session.dispatch({ name: 'SetDealMember', input: { dealId, on: true } })";
-const namedTest = (body: string) => `test('membership previews removal', async () => { ${body} })`;
+const setup = `
+  import { createCatalogSession } from '../../src/app/dispatchCatalog';
+  import { expect, it, test } from 'vitest';
+`;
+const session = "const session = createCatalogSession(store, { kind: 'desktop' });";
+const assertedDispatch = `expect(${dispatch}).toMatchObject({ ok: true });`;
+const namedTest = (body: string) => `${setup}test('membership previews removal', async () => { ${body} });`;
 
 test('accepts a typed alias and a catalog dispatch in its named test', () => {
   const alias = { ...membership, command: 'join deal' };
-  expect(coverageEvidenceProblem(alias, () => namedTest(dispatch))).toBeUndefined();
+  expect(coverageEvidenceProblem(alias, () => namedTest(session + assertedDispatch))).toBeUndefined();
 });
 
 test('rejects another typed command even when the same behavior test still exists', () => {
@@ -84,10 +90,35 @@ test('rejects another typed command even when the same behavior test still exist
 
 test.each([
   ['a missing file', undefined],
-  ['a different test title', `it('another behavior', async () => { ${dispatch} })`],
+  ['a different test title', `${setup}it('another behavior', async () => { ${session} ${assertedDispatch} });`],
   ['a comment and bare entry tokens', namedTest("SetDealMember; 'SetDealMember'; // SetDealMember\n")],
-  ['direct command dispatch', namedTest('await store.dispatch(SetDealMember, { dealId })')],
-  ['dispatch in another test', `${namedTest('neverCalled()')}; it('another', async () => { ${dispatch} })`],
+  ['direct command dispatch', namedTest('expect(await store.dispatch(SetDealMember, { dealId })).toBe(true);')],
+  ['a dispatch inside an unused callback', namedTest(`${session} const run = async () => {
+    ${assertedDispatch}
+  }; expect(true).toBe(true);`)],
+  ['a matching RPC object passed to an unrelated recorder', namedTest(`
+    expect(await record(null, {
+      method: 'catalog.dispatch', payload: { name: 'SetDealMember', input: { dealId } },
+    })).toBe(true);
+  `)],
+  ['a fake object with a dispatch method', namedTest(`
+    const session = { dispatch: () => true }; ${assertedDispatch}
+  `)],
+  ['an unasserted dispatch followed by an unrelated assertion', namedTest(`
+    ${session} ${dispatch}; expect(true).toBe(true);
+  `)],
+  ['a local fake that shadows the imported factory', namedTest(`
+    const createCatalogSession = () => ({ dispatch: () => true });
+    ${session} ${assertedDispatch}
+  `)],
+  ['a dispatch before the named test', `${setup}
+    ${session}
+    const result = ${dispatch};
+    test('membership previews removal', () => { expect(result).toMatchObject({ ok: true }); });
+  `],
+  ['dispatch in another test', `${namedTest('neverCalled()')}
+    it('another', async () => { ${session} ${assertedDispatch} });
+  `],
 ])('rejects evidence with %s', (_case, source) => {
   expect(coverageEvidenceProblem(membership, () => source)).toEqual(expect.stringContaining('shell#A2'));
 });
