@@ -10,9 +10,31 @@ export type TypedName = {
   entries: readonly string[];
   /** Flags a spelling presets, such as `reopen findings` setting the status (the spelling to the flag it sets). */
   flags?: Readonly<Record<string, string>>;
+  /** Which entry a call runs, when the row names several: the first pick whose `when` fits (see `entryFor`). */
+  by?: readonly Pick[];
   /** Some entry is not public yet (or does not exist yet); the step that opens it removes this mark. */
   planned?: true;
 };
+
+/** What a call looks like to the table: the record ids typed and the flags given (without dashes). */
+export type Use = { ids: 'none' | 'one' | 'many'; flags: readonly string[] };
+
+/** One entry a row can run. `when.ids` is the count of record ids typed, `flag` a flag that must be given. */
+export type Pick = { entry: string; when?: { ids?: 'some' | 'none' | 'one' | 'many'; flag?: string } };
+
+const idsFit = (want: NonNullable<Pick['when']>['ids'], have: Use['ids']) =>
+  want === undefined || want === have || (want === 'some' && have !== 'none');
+
+/**
+ * The entry a call runs: the first pick that fits, else the row's single entry. Nothing is returned for a row that is
+ * planned or whose pick is not public yet, so a call never resolves to an entry that cannot run.
+ */
+export function entryFor(row: TypedName, use: Use): string | undefined {
+  if (row.planned) return undefined;
+  if (!row.by) return row.entries.length === 1 ? row.entries[0] : undefined;
+  const fits = ({ when }: Pick) => idsFit(when?.ids, use.ids) && (!when?.flag || use.flags.includes(when.flag));
+  return row.by.find(fits)?.entry;
+}
 
 const SINGULAR: Readonly<Record<string, string>> = {
   questions: 'question', findings: 'finding', deals: 'deal', docs: 'doc', items: 'item', chats: 'chat',
@@ -21,7 +43,7 @@ const SINGULAR: Readonly<Record<string, string>> = {
   conflicts: 'conflict', versions: 'version', imports: 'import', edits: 'edit',
 };
 
-type Extra = { aliases?: string[]; flags?: Record<string, string>; planned?: true };
+type Extra = { aliases?: string[]; flags?: Record<string, string>; by?: Pick[]; planned?: true };
 
 /** A spelling with its last word made singular, when that word is a noun in the table. */
 function singularOf(spelling: string): string | undefined {
@@ -38,16 +60,23 @@ function row(name: string, entries: string[], extra: Extra = {}): TypedName {
   const flags = Object.entries(extra.flags ?? {}).flatMap(([spelling, flag]) =>
     [[spelling, flag], ...(singularOf(spelling) ? [[singularOf(spelling)!, flag]] : [])]);
   return {
-    name, aliases, entries, ...(flags.length && { flags: Object.fromEntries(flags) }),
+    name, aliases, entries, ...(extra.by && { by: extra.by }),
+    ...(flags.length && { flags: Object.fromEntries(flags) }),
     ...(extra.planned && { planned: true }),
   };
 }
 
 const planned = { planned: true } as const;
+/** A record id typed after the name reads that record. */
+const get = (entry: string): Pick => ({ entry, when: { ids: 'some' } });
+/** `--preview` runs the preview; without it the same name applies. */
+const previewThen = (preview: string, apply: string): Pick[] => [
+  { entry: preview, when: { flag: 'preview' } }, { entry: apply },
+];
 
 export const TYPED_NAMES: readonly TypedName[] = [
   row('open', ['OpenDeal'], planned),
-  row('deals', ['ListDeals', 'GetDeal']),
+  row('deals', ['ListDeals', 'GetDeal'], { by: [get('GetDeal'), { entry: 'ListDeals' }] }),
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
   row('delete deals', ['DeleteDeal']),
@@ -56,12 +85,13 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('remove folders', ['RemoveFolder']),
   row('restore folders', ['RestoreFolder'], planned),
   row('locate folders', ['LocateDealFolder'], planned),
-  row('questions', ['ListQuestions', 'GetQuestion']),
+  row('questions', ['ListQuestions', 'GetQuestion'], { by: [get('GetQuestion'), { entry: 'ListQuestions' }] }),
   row('add questions', ['CreateQuestion']),
   row('edit questions', ['EditQuestionField']),
   row('delete questions', ['DeleteQuestion']),
   row('restore questions', ['RestoreQuestion']),
   row('mark questions', ['SetQuestionStatus', 'SetQuestionsStatus'], {
+    by: [{ entry: 'SetQuestionsStatus', when: { ids: 'many' } }, { entry: 'SetQuestionStatus' }],
     aliases: ['close questions', 'reopen questions'],
     flags: { 'close questions': '--status closed', 'reopen questions': '--status open' },
   }),
@@ -71,11 +101,15 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('use drafts', ['AcceptDraft']),
   row('discard drafts', ['DiscardDraft']),
   row('use answers', ['UseAsResponse']),
-  row('close settled', ['PreviewCloseSettledQuestions', 'CloseSettledQuestions']),
-  row('add unresolved', ['PreviewUnresolved', 'ApplyUnresolved']),
+  row('close settled', ['PreviewCloseSettledQuestions', 'CloseSettledQuestions'], {
+    by: previewThen('PreviewCloseSettledQuestions', 'CloseSettledQuestions'),
+  }),
+  row('add unresolved', ['PreviewUnresolved', 'ApplyUnresolved'], {
+    by: previewThen('PreviewUnresolved', 'ApplyUnresolved'),
+  }),
   row('draft all', ['DraftAll']),
   row('stop drafting', ['StopDraftAll'], planned),
-  row('findings', ['ListFindings', 'GetFinding']),
+  row('findings', ['ListFindings', 'GetFinding'], { by: [get('GetFinding'), { entry: 'ListFindings' }] }),
   row('add findings', ['CreateFinding']),
   row('edit findings', ['EditFinding']),
   row('delete findings', ['DeleteFinding']),
@@ -93,7 +127,12 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('check', ['CheckEverything']),
   row('check answers', ['CheckAnswer']),
   // ChecklistStanding is read beside ListChecklistItems until step 3 folds its rows into the one read.
-  row('items', ['ListChecklistItems', 'ChecklistStanding', 'GetChecklistItem']),
+  row('items', ['ListChecklistItems', 'ChecklistStanding', 'GetChecklistItem'], {
+    by: [
+      get('GetChecklistItem'), { entry: 'ChecklistStanding', when: { flag: 'standing' } },
+      { entry: 'ListChecklistItems' },
+    ],
+  }),
   row('add items', ['AddDealItems']),
   row('group items', ['RegroupDealItems']),
   row('disable items', ['SetItemsOff'], {
@@ -101,7 +140,9 @@ export const TYPED_NAMES: readonly TypedName[] = [
     flags: { 'disable items': '--off true', 'enable items': '--off false' },
   }),
   row('add lists', ['BringInList']),
-  row('docs', ['ListDocuments', 'RankDocuments', 'GetDocument']),
+  row('docs', ['ListDocuments', 'RankDocuments', 'GetDocument'], {
+    by: [get('GetDocument'), { entry: 'RankDocuments', when: { flag: 'query' } }, { entry: 'ListDocuments' }],
+  }),
   row('link docs', ['LinkDocuments']),
   row('unlink docs', ['UnlinkDocuments']),
   row('set current', ['SetCurrentDraft']),
@@ -111,12 +152,16 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('families', ['ListFamilies']),
   row('scan docs', ['LookForNewDocuments']),
   row('index', ['IndexDeal']),
-  row('import questions', ['PreviewQaImport', 'ApplyQaImport']),
+  row('import questions', ['PreviewQaImport', 'ApplyQaImport'], {
+    by: previewThen('PreviewQaImport', 'ApplyQaImport'),
+  }),
   row('import items', [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   ], planned),
   row('import issues', ['PreviewIssuesList', 'ApplyIssuesList', 'ImportIssuesList'], planned),
-  row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport']),
+  row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport'], {
+    by: previewThen('PreviewUndoLastImport', 'UndoLastImport'),
+  }),
   row('remove issues', ['RemoveIssuesList']),
   row('resolve conflicts', ['ResolveConflict']),
   row('restore versions', ['RestoreVersion']),
