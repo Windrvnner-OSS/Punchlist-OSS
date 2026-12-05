@@ -605,8 +605,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
-  search collator compares NFKC words after trimming edge spaces. Capitals and accents are ignored, and separators
-  match as written (#1889).
+  collator compares NFKC words after trimming edge spaces. Capitals and accents are ignored, and separators match
+  as written (#1889).
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The

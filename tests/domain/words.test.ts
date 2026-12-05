@@ -68,6 +68,23 @@ describe('a typed search matches the start of words', () => {
   ])('compares letters under the name rule at real word starts (%j in %j, %j)', (query, text, expected) => {
     expect(wordStartMatcher(query)(text)).toBe(expected);
   });
+  describe.each([
+    ['سأل', 'سال', false],
+    ['سئل', 'سيل', false],
+    ['가ㄱ', '각', false],
+    ['เก', 'กเ', true],
+    ['ເງ', 'ງເ', true],
+  ])('uses name equality for %j and %j (%j)', (first, second, equal) => {
+    it('compares a complete phrase word', () => {
+      expect(wordStartMatcher(`${first} capital`)(`The ${second} capital schedule`)).toBe(equal);
+      expect(wordStartMatcher(`${second} capital`)(`The ${first} capital schedule`)).toBe(equal);
+    });
+    it('compares a final phrase word', () => {
+      expect(wordStartMatcher(`Lender ${first}`)(`The lender ${second} signed`)).toBe(equal);
+      expect(wordStartMatcher(`Lender ${second}`)(`The lender ${first} signed`)).toBe(equal);
+    });
+  });
+
   it('gives each typed text its own answer when searches alternate', () => {
     const foo = wordStartMatcher('foo');
     const bar = wordStartMatcher('bar');

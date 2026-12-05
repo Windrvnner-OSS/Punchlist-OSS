@@ -76,3 +76,14 @@ it.each([
   expect(canon(first)).toBe(first);
   expect(canon(second)).toBe(second);
 });
+
+it.each([
+  ['سأل', 'سال', false],
+  ['سئل', 'سيل', false],
+  ['가ㄱ', '각', false],
+  ['เก', 'กเ', true],
+  ['ເງ', 'ງເ', true],
+])('keeps the en-US name equivalence for %j and %j (%j)', (first, second, equal) => {
+  expect(names.namesMatch(first, second)).toBe(equal);
+  expect(names.namesMatch(second, first)).toBe(equal);
+});

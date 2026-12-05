@@ -35,6 +35,7 @@ export function indexWords(text: string, filler = INDEX_FILLER): string[] {
 const LETTER_WITH_MARKS = /[\p{L}\p{N}]\p{M}*/gu;
 const ASCII = /^[\x00-\x7F]*$/;
 const ASCII_WORD = /[a-z0-9]/;
+const ORDERED_PREFIX_WORD = /^[\p{Script=Latin}\p{Unified_Ideograph}\p{M}0-9]+$/u;
 
 export interface WordText { text: string; ascii?: string }
 
@@ -52,12 +53,15 @@ function asciiStart(typed: string, text: string, leading: string): number {
 function collatedPrefix(text: string, typed: string): boolean {
   if (ASCII.test(text) && ASCII.test(typed)) return text.toLowerCase().startsWith(typed.toLowerCase());
   const ends = Array.from(text.matchAll(LETTER_WITH_MARKS), ({ 0: letters, index }) => index + letters.length);
-  // Search collation orders prefixes by their weights. Probe logarithmically, without a cap on the word's length.
+  const compareAt = (end: number) => compareNameWords(prepareNameWord(text.slice(0, end)), typed);
+  // The en-US collator orders Latin and unified Han prefixes. Other scripts can reorder earlier letters as a
+  // prefix grows (Thai and Lao visual-order vowels), so check their real boundaries with the same collator.
+  if (!ORDERED_PREFIX_WORD.test(prepareNameWord(text))) return ends.some((end) => compareAt(end) === 0);
   let left = 0;
   let right = ends.length - 1;
   while (left <= right) {
     const middle = Math.floor((left + right) / 2);
-    const order = compareNameWords(prepareNameWord(text.slice(0, ends[middle])), typed);
+    const order = compareAt(ends[middle]);
     if (order === 0) return true;
     if (order < 0) left = middle + 1;
     else right = middle - 1;

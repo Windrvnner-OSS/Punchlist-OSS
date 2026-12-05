@@ -1,5 +1,4 @@
-// Search collation keeps letter prefixes in order even for scripts with visual-order vowels (such as Thai).
-const collator = new Intl.Collator('en-US', { sensitivity: 'base', usage: 'search' });
+const collator = new Intl.Collator('en-US', { sensitivity: 'base' });
 const NAME_WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 
 export const nameWords = (text: string) => text.matchAll(NAME_WORD);
