@@ -158,7 +158,7 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 |---|---|---|---|---|---|
 | Button `.btn` | 32px | 13px | 999px | 13px / 500, `--ink` | 7px gap to the words |
 | Small button `.btn.sm` (page headers, panes, Q&A panel) | 28px | 10px | 999px | 12px / 500 | 14px where it has one (Folders) |
-| Small button in a section-label row (Findings' New finding and ⋯, Overview's Check again line; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
+| Small button in a section-label row (Findings' New finding and ⋯; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
 | Main action `.btn.pri` | as its size above | as above | 999px | `--accent-ink` | |
 | Icon button `.btn.sm.ico` | 28×28 | 0 | 999px | | 15px, `--ink`, delete `--ink-3` (close in a pane 14px, More 16px) |
 | Dialog × (`.sdlg .x`) | 30×30 | | 999px | | 15px |

@@ -13,7 +13,6 @@ import { folderProgress, overviewStatus, type FolderProgressNotice } from '../ap
 import { PageTop, Stalled, NoRoom, INDEXING_LINE, INDEXING_TIP, useDealLock } from './deal';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
-import { CheckLine } from './findingCheckLine';
 import { PickList, type PickName } from './pickList';
 import { AskFirst } from './dialogs';
 import { useWindowApproval } from './windowApproval';
@@ -22,7 +21,7 @@ import { shownParts, shownSubParts } from '../app/overviewParts';
 
 /**
  * The page a deal opens on unless the person chose another in Settings: how the findings, the checklist and the
- * questions stand, side by side; Check again, only when a check is due; the gaps in the documents; and how far the
+ * questions stand, side by side; the gaps in the documents; and how far the
  * documents have been indexed and read.
  */
 export function OverviewPage({ dealId }: { dealId: string }) {
@@ -40,7 +39,6 @@ export function OverviewPage({ dealId }: { dealId: string }) {
       <Stalled deal={d} />
       {noRoom ? <NoRoom /> : <>
         {!waiting && <Standing deal={d} />}
-        {!waiting && <CheckLine deal={d} />}
         <section class={`twocol ov ${gaps.length ? '' : 'solo'} ${waiting ? 'first' : 'under'}`}>
           {gaps.length > 0 && <div><div class="lbl flagsl"><span role="heading"
             aria-level={2}>Gaps in the Documents</span></div><ul class="gaps linked">{gaps.map((g) => <li key={g.key}><a

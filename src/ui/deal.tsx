@@ -4,13 +4,13 @@ import { useAppState, useStore, nameDir, fmtDate } from './hooks';
 import { recoveredParts } from '../app/recovered';
 import { Icon } from './icons';
 import { localYmd, type Deal } from '../domain/model';
-import { versionsWord, DEAL_PAGES, pageHash, type Landing, deleteWaits } from '../app/state';
+import { DEAL_PAGES, pageHash, type Landing, deleteWaits } from '../app/state';
 import { FindingsSection } from './findings';
 import { dealNameRoom, GROUP_LABEL } from '../app/commands/deals';
 import { MoreMenu, MenuItem } from './moreMenu';
 import { Pick } from './qa';
 import { dealFirstPassStatus, indexingStopped } from '../app/indexing';
-import { conflictVersionCount, findingCounts, indexingTotals, questionCounts } from '../app/dealCounts';
+import { dealLockReason, findingCounts, indexingTotals, questionCounts } from '../app/dealCounts';
 import { dealFacts, type DealFact } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
@@ -47,8 +47,7 @@ function RecoveredTitle({ name, head, tail }: { name: string; head: string; tail
 export function useDealLock(d: Deal): string | null {
   const s = useAppState();
   const inherited = useContext(ReadOnlyContext);
-  const versions = conflictVersionCount(s, d.id);
-  return versions === undefined ? inherited : `${d.name} has ${versionsWord(versions).toLowerCase()}. Choose one first`;
+  return dealLockReason(s, d, inherited);
 }
 
 function dealFactWords(fact: DealFact): string {

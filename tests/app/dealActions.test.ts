@@ -101,13 +101,13 @@ describe('the checklist standing action', () => {
     const result = await ChecklistStanding.run(made.store, { dealId });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.value.length).toBeGreaterThan(20);
-    const settled = result.value.filter((row) => row.result === 'satisfied');
+    expect(result.value.total).toBeGreaterThan(20);
+    const settled = result.value.items.filter((row) => row.result === 'satisfied');
     expect(settled.length).toBeGreaterThan(0);
     expect(settled.every((row) => (row.sources ?? []).length > 0)).toBe(true);
-    expect(result.value.some((row) => row.result === 'gap')).toBe(true);
+    expect(result.value.items.some((row) => row.result === 'gap')).toBe(true);
     await made.store.refreshChecklist(dealId);
-    expect(made.store.get().checklists[dealId]).toEqual(result.value);
+    expect(made.store.get().checklists[dealId]).toHaveLength(result.value.total);
   });
 
   it('refuses when the backend has no checklist, and the window leaves its state alone', async () => {

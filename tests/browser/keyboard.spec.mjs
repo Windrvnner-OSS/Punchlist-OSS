@@ -140,13 +140,6 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.type('Project Pros');
   const ddTyped = await page.inputValue('#dd-name'); await page.keyboard.press('Escape'); await page.waitForSelector('#dd-name', { state: 'detached' });
   say(`${scheme}:delete-deal-opens-in-its-name-field`, ddTyped === 'Project Pros', ddTyped);
-  await page.goto(URL + '#overview-' + id);
-  await page.waitForSelector('#deal-more');
-  // Check again from the deal's ⋯ menu: the focus goes back to the ⋯ and stays there while the check runs and after
-  const onMore = () => page.evaluate(() => document.activeElement === document.getElementById('deal-more'));
-  await page.focus('#deal-more'); await page.keyboard.press('Enter'); await page.waitForSelector('#deal-check'); await page.focus('#deal-check'); await page.keyboard.press('Enter'); await page.waitForSelector('#ov-check button[aria-disabled="true"]');
-  const chkDuring = await onMore(); await page.waitForFunction(() => !document.querySelector('#ov-check button[aria-disabled="true"]'), null, { timeout: 10000 }); const chkAfter = await onMore();
-  say(`${scheme}:check-again-keeps-the-focus-while-it-checks`, chkDuring && chkAfter, JSON.stringify({ chkDuring, chkAfter, now: await active(page) }));
   await toastsGone(page);
 
   // ---- the question list: Home, End, and Escape on the Draft all confirmation -------------------------------------------

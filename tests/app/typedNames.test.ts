@@ -88,7 +88,13 @@ test.each([
   ['import questions', { ids: 'none', flags: ['preview'] }, 'PreviewQaImport'],
   ['close settled', { ids: 'none' }, 'CloseSettledQuestions'],
   ['add unresolved', { ids: 'none', flags: ['preview'] }, 'PreviewUnresolved'],
-  ['status', { ids: 'none' }, undefined],
+  ['status', { ids: 'none' }, 'AppStatus'],
+  ['status', { ids: 'none', flags: ['deal'] }, 'DealStatus'],
+  ['status', { ids: 'none', flags: ['deal', 'indexing'] }, 'IndexingProgress'],
+  ['deals', { ids: 'none', flags: ['available'] }, 'ListAvailableDeals'],
+  ['items', { ids: 'none', flags: ['offered'] }, 'ListOfferedItems'],
+  ['search', { ids: 'none' }, 'SearchDeal'],
+  ['search', { ids: 'none', flags: ['all'] }, 'SearchAllDeals'],
 ] as const)('%s with %j runs %s', (name, use, entry) => {
   expect(entryFor(rowNamed(name), { flags: [], ...use })).toBe(entry);
 });

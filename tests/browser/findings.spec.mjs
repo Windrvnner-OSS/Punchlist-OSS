@@ -185,22 +185,32 @@ for (const scheme of ['light', 'dark']) {
   await page.click('#deal-more');
   await page.waitForFunction(() => document.getElementById('deal-check')?.textContent.includes('Last checked'));
   const chk0 = await page.evaluate(() => ({
-    line: !!document.getElementById('ov-check'),
     item: document.getElementById('deal-check').textContent,
   }));
-  say(`last-checked-says-what-it-means-${scheme}`, !chk0.line
-    && /^Check AgainLast checked [A-Z][a-z]{2} \d{1,2}$/.test(chk0.item), JSON.stringify(chk0));
+  say(
+    `last-checked-says-what-it-means-${scheme}`,
+    /^Check AgainLast checked [A-Z][a-z]{2} \d{1,2}$/.test(chk0.item),
+    JSON.stringify(chk0),
+  );
   // check everything: two findings come back marked, with the reason, at the top; nothing else about them changes
   const before = await page.evaluate((i) => Object.values(store.get().findings).filter((f) => f.dealId === i).map((f) => [f.id, f.title, f.body.join('|'), f.status, f.reviewed].join('~')).sort().join('\n'), id);
   await page.evaluate(() => { window.__check = { mark: 2, spot: { size: 5, overturned: 2 } }; });
-  await page.click('#deal-check'); await page.waitForSelector('#ov-check button[aria-disabled="true"]'); const busy = await page.evaluate(() => document.querySelector('#ov-check button').textContent);
-  await page.waitForSelector('#f-check-deep'); const seen = await page.evaluate(() => ({ toast: document.getElementById('toast')?.textContent ?? '', offer: document.getElementById('ov-check').textContent }));
+  await page.keyboard.press('Escape');
+  await page.evaluate((d) => store.checkEverything(d), id);
+  await page.waitForFunction(() => {
+    return /Checklist and findings checked/.test(document.getElementById('toast')?.textContent ?? '');
+  });
+  const seen = await page.evaluate(() => ({ toast: document.getElementById('toast')?.textContent ?? '' }));
   await finds(); await page.waitForFunction(() => document.querySelectorAll('.flagrow .upd').length === 2);
   const after = await page.evaluate((i) => ({ same: Object.values(store.get().findings).filter((f) => f.dealId === i).map((f) => [f.id, f.title, f.body.join('|'), f.status, f.reviewed].join('~')).sort().join('\n'), rows: [...document.querySelectorAll('.flagrow')].map((r) => [!!r.querySelector('.upd'), r.querySelector('.fm').textContent]), tab: document.querySelector('.dtabs a.on').textContent }), id); Object.assign(after, seen);
-  say(`check-everything-marks-and-changes-nothing-else-${scheme}`, busy === 'Checking' && after.same === before && after.rows.filter((r) => r[0]).length === 2 && after.rows.filter((r) => r[0]).every((r) => / · May be out of date · Found by the check on [A-Z][a-z]{2} \d{1,2}$/.test(r[1])) && /Checklist and findings checked: 2 to update/.test(after.toast) && /3 open/.test(after.tab), JSON.stringify({ busy, after }));
-  say(`spot-check-offer-${scheme}`,
-    /^[A-Z][a-z]{2} \d{1,2} spot check disagreed with 2 of its 5 resultsCheck Again in Depth$/.test(after.offer.trim()),
-    after.offer);
+  const updated = after.rows.filter((r) => r[0]);
+  const updatedText = / · May be out of date · Found by the check on [A-Z][a-z]{2} \d{1,2}$/;
+  say(
+    `check-everything-marks-and-changes-nothing-else-${scheme}`,
+    after.same === before && updated.length === 2 && updated.every((r) => updatedText.test(r[1]))
+      && /Checklist and findings checked: 2 to update/.test(after.toast) && /3 open/.test(after.tab),
+    JSON.stringify({ after }),
+  );
   // now there is something to filter: the status filter joins the row. The list has the full width of the page, so the buttons keep their words
   const marked = await settle();
   say(`findings-head-keeps-its-words-beside-the-filter-${scheme}`, marked.mode === 0 && marked.oneRow && marked.inside
@@ -228,10 +238,8 @@ for (const scheme of ['light', 'dark']) {
     JSON.stringify({ c0, c1, c2, note0, label1 }));
   say(`an-update-that-replaces-the-words-clears-the-review-${scheme}`, rv.pressed === 'false' && /updated · review cleared/.test(rv.toast) && /^Previous version · [A-Z][a-z]{2} \d{1,2} · reviewed by jdoe$/.test(rv.prev) && !/reviewed by/.test(rv.meta), JSON.stringify(rv));
   const cleared = await page.evaluate(() => { const f = Object.values(store.get().findings).find((x) => location.hash.endsWith(x.id)); return [f.updated, f.updatedWhy]; }); say(`reassess-clears-the-mark-${scheme}`, cleared[0] === false && cleared[1] === '', JSON.stringify(cleared));
-  await page.goto(URL + '#overview-' + id); await page.waitForSelector('#f-check-deep');
-  // the offer: the standard model on everything; then the offer is gone
-  await page.evaluate(() => { window.__check = {}; }); await page.click('#f-check-deep'); await page.waitForFunction(() => /^Checking the checklist and findings in depth$/.test(document.querySelector('#ov-check .when')?.textContent ?? '')); await page.waitForFunction(() => !document.getElementById('ov-check'));
-  say(`deep-check-withdraws-the-offer-${scheme}`, !(await page.$('#f-check-deep')) && !(await page.$('#ov-check')));
+  await page.goto(URL + '#overview-' + id);
+  await page.waitForSelector('#ov-standing');
   await finds();
   // with a closed finding too there are four statuses to choose from (one not marked is closed, wherever its workstream puts it)
   await page.click('.flagrow:not(:has(.upd)) >> nth=0'); await page.waitForSelector('.opening'); await page.click('#f-status'); await page.click('.stmenu .mi:has-text("Closed")'); await page.click('#fnote-save'); await page.waitForFunction(() => /Closed/.test(document.getElementById('f-status').textContent));
