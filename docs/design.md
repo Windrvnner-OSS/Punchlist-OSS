@@ -28,7 +28,16 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 
 - **Shell:** The window is a grid of the sidebar (236px; 208px at 1180px wide and narrower) and the page, 12px apart and 12px from the window edge (`--gap`). Any screenshot shows it.
 - **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Search (Ctrl K) as a field, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
-- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview, Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the trail, the header row, and the content. A deal page opens with the trail, the breadcrumb path at the top (Home › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked date, Deal Memo…, Rename, and, set apart, Delete Deal… While the memo is being made, ⋯ spins and its memo item reads "Making the deal memo…" and is turned off. A 1px `--line` rule runs under the header row, and the open tab has a 2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height; scrolling up, or reaching the top, brings it back. The trail, controls, and column heads stay, and the trail's page name is then `--ink`, 500, standing in for the tabs (design C).
+- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview,
+  Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the
+  trail, the header row, and the content. A deal page opens with the trail, the breadcrumb path at the top (Home
+  › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in
+  the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in
+  `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked
+  date, Rename, and, set apart, Delete Deal… A 1px `--line` rule runs under the header row, and the open tab has a
+  2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height;
+  scrolling up, or reaching the top, brings it back. The trail, controls, and column heads stay, and the
+  trail's page name is then `--ink`, 500, standing in for the tabs (design C).
 - **Side pane:** The open item on Checklist sits in a glass pane beside the list, with its top on the list's top line and its bottom on the sidebar's bottom line (08). The open question on Q&A takes a glass panel across the top (09).
 - **Reading mode:** A demo PDF without a preview shows “Page preview unavailable.” in
   `--paper-ink` below the title. The paper still shows its page number, and the reading controls stay in place (#443).

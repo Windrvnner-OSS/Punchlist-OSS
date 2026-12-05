@@ -373,9 +373,13 @@ export function overLimit(kind: string, r: Record<string, unknown>): string | nu
 }
 /** the note that ends an export cell cut to fit the file, so a cut is never silent (`fitCells`) */
 const CUT_NOTE = ' … [cut: longer than Excel allows in one cell]';
-/** export cells over the cell limit, cut and marked; the count is told to the person */
-export function fitCells(table: (string | number)[][]): { table: (string | number)[][]; cut: number } {
-  let cut = 0;
-  const out = table.map((row) => row.map((c) => { if (typeof c !== 'string' || c.length <= EXCEL_CELL_MAX) return c; cut++; return c.slice(0, EXCEL_CELL_MAX - CUT_NOTE.length) + CUT_NOTE; }));
-  return { table: out, cut };
+/** Cut and mark oversized cells, retaining their zero-based table coordinates. */
+export function fitCells(table: (string | number)[][]) {
+  const cutCells: { row: number; column: number }[] = [];
+  const fitted = table.map((cells, row) => cells.map((cell, column) => {
+    if (typeof cell !== 'string' || cell.length <= EXCEL_CELL_MAX) return cell;
+    cutCells.push({ row, column });
+    return cell.slice(0, EXCEL_CELL_MAX - CUT_NOTE.length) + CUT_NOTE;
+  }));
+  return { table: fitted, cut: cutCells.length, cutCells };
 }

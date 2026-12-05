@@ -49,7 +49,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
     'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
-    'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage', 'PreviewIssuesList',
+    'ReadCitedPage', 'PreviewIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
@@ -78,7 +78,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
-    'ReadDocumentFile', 'ReadSheet',
+    'ReadDocumentFile', 'ReadSheet', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',

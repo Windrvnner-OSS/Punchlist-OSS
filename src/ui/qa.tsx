@@ -341,7 +341,7 @@ function QaTools({ dealId, view, ro, onAdd }: {
         eligible={view.draftable} />}<span class="needs"
         title={ro ?? undefined}><button class="btn sm" type="button" id="qa-add" disabled={!!ro} title={ro ?? undefined}
         onClick={onAdd}><span class="long">Add Question</span><span class="short">Add</span></button></span><MoreMenu
-        dealId={dealId} hasQuestions={view.hasQuestions} /></span>
+        dealId={dealId} /></span>
     </div></div>
   );
 }
@@ -369,15 +369,18 @@ function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State
   );
 }
 
-/** The ⋯ menu: import and its undo, export, and which columns the list shows. */
-export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: boolean }) {
+/** The ⋯ menu: import and its undo, deleted questions, and which columns the list shows. */
+export function MoreMenu({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
   const log = logOf(store, dealId);
-  const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
-  return (
-    <span class="colwrap" ref={wrap}>
+  const openDialog = (kind: 'importQa' | 'deleted' | 'undoImport') => {
+    wrap.current?.querySelector('button')?.focus(); // Return focus here when the dialog closes.
+    setOpen(false);
+    store.ui({ dialog: { kind, dealId } });
+  };
+  return <span class="colwrap" ref={wrap}>
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" id="colmenu" role="menu">
         <button type="button" class="mi" role="menuitem" id="qa-import" disabled={!!ro} title={ro ?? undefined}
@@ -397,8 +400,6 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
                 if (!r.ok) store.toast(r.error.message, 'warn');
               });
             }}><Icon name="folder" size={16} /></button>}</div>}
-        <button type="button" class="mi" role="menuitem" id="qa-export" disabled={!hasQuestions}
-          onClick={() => openDialog('exportQa')}>Export Q&A Log…</button>
         {/* the seldom used ways back, apart from Import so neither is pressed for the other */}
         <div class="msep" />
         <button type="button" class="mi" role="menuitem" id="qa-deleted"
@@ -417,8 +418,7 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
             void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { column: k, hidden } });
           }} /><span>{l}</span></label>)}</div>
       </div>}
-    </span>
-  );
+  </span>;
 }
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

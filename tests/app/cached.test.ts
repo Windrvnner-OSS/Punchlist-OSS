@@ -29,7 +29,7 @@ function make(over: { opts?: Partial<MockOptions>; ai?: Partial<AiService>; docs
     repo,
     ai: { ...mockAi(opts, repo), ...over.ai },
     docs: { ...mockDocuments(opts), ...over.docs },
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

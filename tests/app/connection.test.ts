@@ -69,7 +69,7 @@ describe('the Intelligence row’s source', () => {
       repo,
       ai,
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      fs: { pickFolders: null, pathFor: null },
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -97,7 +97,7 @@ describe('the Intelligence row’s source', () => {
     const ai = {
       ...mockAi(opts, repo), readList: async () => down, memo: async () => down, dealBrief: async () => reached,
     };
-    const fs = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+    const fs = { pickFolders: null, pathFor: null };
     const services = {
       repo, ai, docs: mockDocuments(opts), fs, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(),
       clock: { now: () => new Date().toISOString() }, ids: { next: (p: string) => `${p}_x` },

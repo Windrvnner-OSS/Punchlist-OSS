@@ -22,7 +22,7 @@ async function start(local = new MemoryLocal()) {
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), sheets: csvCodec,
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     session: mockSession(opts), local, clock, ids,
   });
   await store.boot();

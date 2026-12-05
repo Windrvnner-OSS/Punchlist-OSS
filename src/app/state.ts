@@ -171,8 +171,10 @@ export interface UiState extends HostActivity {
   /** the firm's checklist dialog (from Settings): its lists, or bringing one in, from scratch or in place of a list it has */
   firmChecklist: null | { step: 'lists' } | { step: 'import'; layer?: import('../domain/checklist').Layer; name?: string };
   palette: boolean;
-  /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */
-  dialog: null | { kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport'; dealId: DealId } | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
+  /** The open dialog, if any. Form state lives in the dialog. */
+  dialog: null | { dealId: DealId;
+    kind: 'importQa' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport' }
+    | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
   selectedQuestion: QuestionId | null;
   searchFocus: string | null;
   /** the checklist item open beside the list on the Checklist page */
@@ -404,8 +406,6 @@ function statusesOf(s: Pick<State, 'conflicts' | 'deals'>, r: Question): string[
   const kept = qaKept(s, r); const log = kept.status ? readLogCells(r, { status: kept.status }).status.toLowerCase() : undefined;   // the log's status in the app's terms
   return [r.status, ...pc, ...(log ? [log] : [])];
 }
-/** a Q&A filter choice as a plain status filter, for what filters by status only (export, the conversation's queue) */
-export const qaStatusOnly = (status: State['ui']['qaFilter']['status']) => (status === 'changed' || status === 'versions' ? 'all' : status);
 
 /**
  * Two PCs that have not yet seen each other's changes can each give a new question the same number. Both records are

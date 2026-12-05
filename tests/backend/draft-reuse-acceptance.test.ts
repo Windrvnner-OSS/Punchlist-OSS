@@ -34,7 +34,7 @@ function draftStore(repo: Repository, ai: AiService) {
     ai,
     docs: mockDocuments({ latency }),
     session: mockSession({ latency }),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() },

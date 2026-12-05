@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { initialState, qaListed, qaWorkstreamChoices, workstreamForNew, NO_WORKSTREAM } from '../../src/app/state';
-import { questionRowsFor } from '../../src/app/transfer';
+import { questionsToExport } from '../../src/app/exportRows';
 import type { Question } from '../../src/domain/model';
 
 // The Q&A workstream filter's "No workstream" choice: the list, its export and a new question
@@ -21,7 +21,7 @@ describe('the Q&A "No workstream" filter', () => {
   it('exports the same questions the list shows', () => {
     const questions = Object.fromEntries(rows.map((r) => [r.id, r]));
     const s = { ...initialState(), deals: { [D]: { id: D } }, questions };
-    const out = questionRowsFor(s as never, D, { status: 'all', workstream: NO_WORKSTREAM, askedBy: ['Lender A'] });
+    const out = questionsToExport(s as never, D, { status: 'all', workstream: NO_WORKSTREAM, from: 'Lender A' });
     expect(out.map((r) => r.n).sort()).toEqual([2, 3]);
   });
   it('offers "No workstream" once, last, and a question added under it has none', () => {

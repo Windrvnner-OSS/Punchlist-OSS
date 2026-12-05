@@ -21,7 +21,7 @@ export function recoveryApp(saved = disk()) {
       save: async () => ({ ok: false, error: { kind: 'failed', message: 'Not saved by this test' } }),
       create: async () => ({ ok: false, error: { kind: 'failed', message: 'Not created by this test' } }),
     },
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' }) },
+    fs: { pickFolders: null, pathFor: null },
     session: mockSession(options), local: new MemoryLocal(), clock,
     ids: { next: (kind) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(sequence++).padStart(7, '0')}` },
   });

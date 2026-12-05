@@ -35,7 +35,7 @@ it('a probe and Retry that wait on the same sign-in start the app once', async (
     repo,
     ai: mockAi({ latency: [0, 0] }, repo),
     docs: mockDocuments({ latency: [0, 0] }),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session,
     local,

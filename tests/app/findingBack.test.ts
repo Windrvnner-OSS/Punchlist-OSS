@@ -15,7 +15,7 @@ const findingA = `f_01HZZZZZZZZZZZZZZZZZZZZZZA`;
 const findingB = `f_01HZZZZZZZZZZZZZZZZZZZZZZB`;
 const at = (hash: string) => `https://app.example/index.html#${hash}`;
 const clock = { now: () => '2026-11-19T10:00:00.000Z' };
-const fsStub = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+const fsStub = { pickFolders: null, pathFor: null };
 let sequence = 0;
 const ids = { next: (kind: string) => `${kind}_01HZZZZZZZZZZZZZZZZ${String(sequence++).padStart(7, '0')}` };
 
