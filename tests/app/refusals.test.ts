@@ -37,6 +37,7 @@ import { ApplyUnresolved, PreviewUnresolved, RetryUnresolved } from '../../src/a
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
+import { Usage } from '../../src/app/actions/usage';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from '../../src/app/actions/locateFolders';
 import { ScanDealFolder } from '../../src/app/actions/scanDealFolder';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
@@ -136,6 +137,7 @@ const documentRows = (): Row[] => [
   noDeal(ReadSheet, { ...gone, doc: 'Escrow.xlsx', docId: 'doc_escrow' }),
   noDeal(ReadCitedPage, { ...gone, doc: 'Escrow.pdf', docId: mockDocId('nope', 'Escrow.pdf'), loc: 'p. 1' }),
   noDeal(IndexingProgress, gone),
+  noDeal(Usage, { dealId: 'not there' }),
   noDeal(IndexDeal, gone),
   noDeal(LookForNewDocuments, gone),
   noDeal(ScanDealFolder, { ...gone, paths: ['D:/Room'] }),

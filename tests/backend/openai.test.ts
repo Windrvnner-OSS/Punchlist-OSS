@@ -349,3 +349,25 @@ function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phas
   };
   return { fetch, paths };
 }
+
+it.each(['responses', 'chat'] as const)('reports OpenAI usage on %s, including a cut-off', async (api) => {
+  const replies = [{ knownUsage: true }, { withoutUsage: true }, { knownUsage: true, finish: 'length' as const }];
+  const s = svc(fakeServer({ replies }), { api });
+  const seen: unknown[] = [];
+  const input = { model: 'fast', prompt: 'q' };
+  await s.complete(input, (use) => seen.push(use));
+  expect(seen).toHaveLength(1);
+  await s.converse!(input, (use) => seen.push(use));
+  expect(seen).toHaveLength(1);
+  await expect(s.converse!(input, (use) => seen.push(use))).rejects.toMatchObject({ code: 'cutoff' });
+  const expected = { input: 20, output: 10, cacheRead: 4 };
+  expect(seen).toEqual([expected, expected]);
+});
+
+const apis = ['responses', 'chat'] as const;
+it.each(apis)('does not report a usage block without the output count (%s)', async (api) => {
+  const s = svc(fakeServer({ replies: [{ inputOnlyUsage: true }] }), { api });
+  const seen: unknown[] = [];
+  await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([]);
+});
