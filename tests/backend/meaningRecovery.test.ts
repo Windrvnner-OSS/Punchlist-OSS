@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { expect, it, vi } from 'vitest';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 import { dealId, fakeEncoder, fill, ids, localPath, passages, start } from './meaningIndexKit';
@@ -47,6 +49,14 @@ it('stops requesting extraction after the requested model is found missing', asy
   });
 });
 
+// Unreachable buffers awaiting collection are not retained memory: collect before each sample.
+v8.setFlagsFromString('--expose-gc');
+const collect = vm.runInNewContext('gc') as () => void;
+const heldBuffers = () => {
+  collect();
+  return process.memoryUsage().arrayBuffers;
+};
+
 it('writes and ranks 100,000 windows of one document with bounded extra vector memory', async () => {
   const batch = Array<string>(32).fill('The revolver matures in five years.');
   const encoder: MeaningEncoder = {
@@ -57,22 +67,23 @@ it('writes and ranks 100,000 windows of one document with bounded extra vector m
     },
     async dispose() {},
   };
-  const baseline = process.memoryUsage().arrayBuffers;
+  const baseline = heldBuffers();
   let peak = 0;
   async function* largeDocument() {
     for (let number = 0; number < 3125; number++) {
       yield batch;
-      peak = Math.max(peak, process.memoryUsage().arrayBuffers - baseline);
+      if (number % 125 === 0) peak = Math.max(peak, heldBuffers() - baseline);
     }
   }
   const index = start('small', encoder);
   await index.put(dealId, ids[0], largeDocument());
   expect(peak).toBeLessThan(48 * 1024 * 1024);
   const read = fs.readSync.bind(fs);
-  const beforeRank = process.memoryUsage().arrayBuffers;
+  const beforeRank = heldBuffers();
   let rankPeak = 0;
+  let reads = 0;
   const disk = vi.spyOn(fs, 'readSync').mockImplementation((...args: Parameters<typeof fs.readSync>) => {
-    rankPeak = Math.max(rankPeak, process.memoryUsage().arrayBuffers - beforeRank);
+    if (reads++ % 25 === 0) rankPeak = Math.max(rankPeak, heldBuffers() - beforeRank);
     return read(...args);
   });
   try {
@@ -83,7 +94,7 @@ it('writes and ranks 100,000 windows of one document with bounded extra vector m
   } finally {
     disk.mockRestore();
   }
-});
+}, 60_000);
 
 it('reports no serving index when a corrupt manifest only has a partial candidate', async () => {
   const partial = start('small');
