@@ -248,13 +248,22 @@ checks retained input and record bases. Backend calls stay bound to the original
 
 The desktop window mounts the normal app shell without a setup form. It reports startup failure if no folder is
 available.
-The sign-in port holds credentials and returns safe errors. The catalog initializes retained fields and
-imports before mounting. The window session handles boot, retry, focus, visibility and pagehide. Pagehide checkpoints
-drafts and keeps the session. Synchronous close awaits both saves or keeps the window and heartbeat active. Folder
-replacement checkpoints both stores and drains executing writes before calling the keeper. It holds admission, restores
+The catalog initializes retained fields and imports before mounting. The window session handles boot, retry, focus,
+visibility and pagehide. Pagehide checkpoints drafts and keeps the session. Synchronous close awaits both saves or
+keeps the window and heartbeat active. Folder replacement checkpoints both stores and drains executing writes before
+calling the keeper. It holds admission, restores
 it on refusal and retires it on commit. If the original backend recovers after a new window opens without it,
 publication restarts that window. Preference patches project after acknowledgment. Opening addresses preserve explicit
 folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
+
+Clients reach sign-in through `catalog.dispatch` on inherited IPC or the enabled local socket (#1739). Send `SignIn`
+with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, and
+`sso: true` requests single sign-on where the sign-in service supports it. The command returns status only and excludes
+the key from retained submissions and the operation journal. A refused key or unreachable check keeps the active key.
+The Node host shares one token holder between `hostSignIn` and `hostModel`, including across folder switches. It keeps
+the key in memory only, and a signed-out model call fails without waiting for a window. `TeamFolder` reads or changes
+the shared folder on this PC. The host waits until the switch reply is sent before retiring the old runtime. `Model`
+lists the session default, the model in use, and the available models, or saves a preferred model on this PC.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -335,7 +344,9 @@ a fixture adapter that applies snapshots and patches at the Store seam and sends
   recorded in `settings.json`. Folder status includes discovered OneDrive folders (`teamFolders` in
   `src/desktop/host.ts`).
 - Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
-- Sign-in (`src/desktop/signin.ts`) accepts an API key or single sign-on, as the control file allows. The token is stored encrypted with Electron's `safeStorage`. While nobody is signed in, the app is read-only (`Store.readOnly`), and calls already under way wait for a sign-in.
+- Desktop sign-in (`src/desktop/signin.ts`) implements `AiSignIn` and keeps credentials encrypted through Electron's
+  `safeStorage`. The desktop's model calls can wait for sign-in. Its Store blocks writes when the session reports
+  sign-out (`Store.readOnly`) and keeps unsent typing.
 
 ## Storage shared between PCs
 
