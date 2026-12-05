@@ -39,6 +39,8 @@ export const LocateDealFolder = defineAction({
   confirms: false,
   input: z.strictObject({ dealId: dealIdInput, folder: pathInput, path: DataRoomFolderPath }),
   async run(store, { dealId, folder, path }) {
+    const checked = store.services.docs.checkFolderPaths?.([path]);
+    if (checked && !checked.ok) return checked;
     const rows = await missingRows(store, dealId);
     if (!rows.ok) return rows;
     const row = rows.value.find((candidate) => windowsPath(candidate.folder) === windowsPath(folder));
@@ -74,6 +76,8 @@ export const UseLocatedFolders = defineAction({
       seen.add(key);
       selected.push({ folder: recorded, local });
     }
+    const checked = store.services.docs.checkFolderPaths?.(selected.map(({ local }) => local));
+    if (checked && !checked.ok) return checked;
     const results = [];
     const indexed = [];
     for (const { folder, local } of selected) {

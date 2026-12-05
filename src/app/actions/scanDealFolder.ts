@@ -30,6 +30,8 @@ export async function prepareTypedFolders(
   store: Store, folders: { path: string; label?: string }[], dealId?: string,
 ) {
   const paths = folders.map(({ path }) => path);
+  const checked = store.services.docs.checkFolderPaths?.(paths);
+  if (checked && !checked.ok) return checked;
   const scanned = await scanFolderPaths(store, paths);
   if (!scanned.ok) return scanned;
   const room = await findRoomTwin(store, paths, dealId);

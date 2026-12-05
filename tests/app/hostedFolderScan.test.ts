@@ -1,8 +1,10 @@
 // @vitest-environment node
+import path from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { AddFolders, CreateDeal, RemoveFolder } from '../../src/app/commands/deals';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { fail, notFound, ok } from '../../src/domain/result';
+import { pc as nodePc, tmp } from '../backend/docsKit';
 import { pc } from './pcs';
 
 async function fixture() {
@@ -43,6 +45,52 @@ it.each(['LocateDealFolder', 'UseLocatedFolders'])('%s refuses a relative local 
     ok: false, error: { kind: 'invalid', message: roomPathMessage },
   });
   expect(find).not.toHaveBeenCalled();
+  expect(place).not.toHaveBeenCalled();
+});
+
+const wrongPlatform = process.platform === 'win32' ? '/Local/Finance' : 'D:/Local/Finance';
+
+it('refuses a non-native path later in the list before scanning any folder', async () => {
+  const { store, session } = await fixture();
+  const root = tmp();
+  const { docs } = nodePc(root, 'office');
+  store.services.docs = docs;
+  const scan = vi.spyOn(docs, 'scanFolder');
+  const input = { paths: [root, wrongPlatform] };
+  expect(await session.dispatch({ name: 'ScanDealFolder', input })).toEqual({
+    ok: false, error: { kind: 'rejected', message: roomPathMessage },
+  });
+  expect(scan).not.toHaveBeenCalled();
+});
+
+it('refuses a non-native local selection before discovering missing folders', async () => {
+  const { store, dealId, session } = await fixture();
+  const { docs } = nodePc(tmp(), 'office');
+  store.services.docs = docs;
+  const find = vi.spyOn(docs, 'findFolders');
+  const folder = 'D:/Deals/Atlas/Contracts';
+  const input = { dealId, folder, path: wrongPlatform };
+  expect(await session.dispatch({ name: 'LocateDealFolder', input })).toEqual({
+    ok: false, error: { kind: 'rejected', message: roomPathMessage },
+  });
+  expect(find).not.toHaveBeenCalled();
+});
+
+it('validates all selected paths on the host before placing any of them', async () => {
+  const { store, dealId, session } = await fixture();
+  const folders = ['Contracts', 'Finance'].map((name) => ({ path: `D:/Deals/Atlas/${name}` }));
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders } })).toMatchObject({ ok: true });
+  const root = tmp();
+  const { docs } = nodePc(root, 'office');
+  store.services.docs = docs;
+  const place = vi.spyOn(docs, 'placeFolders');
+  const placements = [
+    { folder: folders[0].path, local: path.join(root, 'Contracts') },
+    { folder: folders[1].path, local: wrongPlatform },
+  ];
+  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } })).toEqual({
+    ok: false, error: { kind: 'rejected', message: roomPathMessage },
+  });
   expect(place).not.toHaveBeenCalled();
 });
 
