@@ -189,6 +189,18 @@ describe('read-only while nobody is signed in', () => {
     await tick(10);
     stop();
   });
+  it('settling a sign-in while a look is under way waits for that look and the reload it starts', async () => {
+    const si = signIn(false);
+    const store = makeStore(si.s);
+    await store.boot();
+    const stop = store.watchSignIn(10);
+    await tick(20);
+    si.st.signedIn = true;
+    // called in the middle of the watcher's own look, as a sign-in that lands between two looks is
+    await Promise.all([tick(10), store.settleSignIn()]);
+    expect(store.readOnly()).toBeNull();
+    stop();
+  });
   it('after a sign-in the app stays read-only until the session reload has finished', async () => {
     const si = signIn(false);
     const held = heldSession();

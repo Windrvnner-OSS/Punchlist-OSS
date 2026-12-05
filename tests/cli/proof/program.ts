@@ -26,16 +26,13 @@ export function typedNameOf(argv: readonly string[]): string | undefined {
 
 /** One profile of the program: its own install folder, so nothing touches the person's own. */
 export function profile(
-  file: string, home: string, env: Record<string, string> = {}, invoked = new Set<string>(),
+  file: string, home: string, env: Record<string, string> = {},
 ) {
   const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve) => {
-    const name = typedNameOf(argv);
     const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env },
       maxBuffer: 1 << 28 },
       (error, stdout, stderr) => {
         const code = error ? ((error as { code?: number }).code ?? 1) : 0;
-        // a command counts as run when it did its work or is waiting for its approval
-        if (name && (code === 0 || code === 3)) invoked.add(name);
         resolve({ code, stdout, stderr });
       });
     child.stdin?.end(input);
@@ -45,24 +42,24 @@ export function profile(
     const result = await run([...argv, '--format', 'json']);
     return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
   };
-  /** Run a command on a terminal, as a person does, typing each answer the program asks for in turn. */
-  const terminal = (answers: string[],
-    ...argv: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
-    const name = typedNameOf(argv);
+  /** Run a command on a terminal, as a person does: each answer is typed when the program asks for it. */
+  const terminal = (answers: string[], ...argv: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
     const command = ['node', file, ...argv].join(' ');
-    const child = spawn('script', ['-qec', command, '/dev/null'], { env: { ...process.env, PUNCHLIST_HOME: home,
-      ...env } });
+    const child = spawn('script', ['-qec', command, '/dev/null'], { env: { ...process.env, PUNCHLIST_HOME: home, ...env } });
+    const waiting = [...answers];
     let out = '';
-    child.stdout.on('data', (chunk) => { out += chunk; });
-    for (const [at, answer] of answers.entries()) setTimeout(() => child.stdin.write(`${answer}\n`), 3000 + at * 2000);
+    child.stdout.on('data', (chunk) => {
+      out += chunk;
+      // a question ends in a colon or a choice, then waits for the line
+      if (/(: |\[y\/N\] )$/.test(out) && waiting.length > 0) child.stdin.write(`${waiting.shift()}\n`);
+    });
     const giveUp = setTimeout(() => child.kill(), 30000);
     child.on('close', (code) => {
       clearTimeout(giveUp);
-      if (name && code === 0) invoked.add(name);
       resolve({ code, out });
     });
   });
-  return { run, json, terminal, home, invoked };
+  return { run, json, terminal, home };
 }
 
 /** The program starts its host and leaves it running, so a test stops the hosts started under its folder. */

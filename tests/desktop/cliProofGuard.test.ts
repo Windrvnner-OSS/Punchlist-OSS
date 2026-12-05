@@ -2,7 +2,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { TYPED_NAMES } from '../../src/app/typedNames';
-import { typedNameOf } from './../cli/proof/program';
+import { hasHostOffice } from './hostWorkData';
+import { typedNameOf } from '../cli/proof/program';
+
+const office = test.skipIf(!hasHostOffice);
 
 /** Typed names the proof leaves to other tests, each with the reason (nothing is left out silently). */
 const INTERRUPTED = 'Needs an interrupted operation, which only a crash in the middle of a write leaves; '
@@ -37,7 +40,7 @@ function calledNames(): Set<string> {
   return names;
 }
 
-test('every public command is run through the built program by a proof scenario or has a stated reason', () => {
+office('every public command is run through the built program by a proof scenario or has a stated reason', () => {
   const called = calledNames();
   const publicNames = TYPED_NAMES.filter((row) => !row.planned).map((row) => row.name);
   const missing = publicNames.filter((name) => !called.has(name) && !(name in LEFT_OUT));

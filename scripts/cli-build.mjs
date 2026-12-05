@@ -49,7 +49,8 @@ const scriptedStandIn = (script) => ({
  */
 export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn } = {}) {
   if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
-  const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins: [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])] };
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
+  const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir) => build({
     ...common,
     define: { __REAL_MODEL__: String(realModel) },

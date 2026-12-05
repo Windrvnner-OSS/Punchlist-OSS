@@ -2137,12 +2137,16 @@ export class Store {
     this.lifetime.run(() => this.lookAtSignIn());
     return this.repeat(every, () => this.lookAtSignIn());
   }
-  private lookingAtSignIn = false;
-  /** one look at the sign-in: the screen state follows it, and a changed sign-in starts the session's reload */
-  private async lookAtSignIn() {
+  private signInLook: Promise<void> | undefined;
+  /** one look at the sign-in; a call during a look shares that look, so it also waits for the look's result */
+  private lookAtSignIn(): Promise<void> {
+    this.signInLook ??= this.lookOnceAtSignIn().finally(() => { this.signInLook = undefined; });
+    return this.signInLook;
+  }
+  /** the screen state follows the look, and a changed sign-in starts the session's reload */
+  private async lookOnceAtSignIn() {
     const { signin } = this.services;
-    if (!signin || this.lookingAtSignIn) return;
-    this.lookingAtSignIn = true;
+    if (!signin) return;
     try {
       const r = await readSignInRevision(signin);
       if (!r.ok) return;
@@ -2152,7 +2156,7 @@ export class Store {
         this.set({ ...this.state, signin: next });
       }
       if (!next.out) this.reloadAfterSignIn(r.value.revision);
-    } catch { /* looked at again on the next round */ } finally { this.lookingAtSignIn = false; }
+    } catch { /* looked at again on the next round */ }
   }
   /**
    * Looks at the sign-in now and waits until the session of the sign-in it sees has loaded, so a command that follows

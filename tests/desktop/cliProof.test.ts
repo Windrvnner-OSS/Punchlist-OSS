@@ -12,7 +12,8 @@ let program: { dir: string; file: string };
 let root: string;
 beforeAll(async () => {
   program = await buildProofProgram();
-  root = mkdtempSync(path.join(mkdirSync('out', { recursive: true }) ?? path.resolve('out'), 'cli-proof-run-'));
+  mkdirSync('out', { recursive: true });
+  root = mkdtempSync(path.resolve('out/cli-proof-run-'));
 }, processTimeout * 3);
 afterAll(async () => {
   await stopHostsUnder(root);
