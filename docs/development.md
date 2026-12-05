@@ -68,13 +68,17 @@ The workflow checks on GitHub cover static checks, the test shards and the built
 and host. `check` and `pr-body-attribution` gate merges. A local `check:all` is optional. Re-run a failing Vitest file
 on its own before treating a timing failure under load as real.
 
-Run one `check:all` at a time on a shared runner. If CPU contention pushes a test past Vitest's 30-second default,
-retry that file with one worker on an idle runner.
+Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
+sets its own deadline because it flushes writes to disk. Run one `check:all` at a time on a shared runner. If CPU
+contention pushes a test past its deadline, retry that file with one worker on an idle runner.
 
 `check:all` records stage times and Vitest results under `out/gate/`. Compare two runs with
 `node scripts/gate-compare.mjs <before> <after>`. `scripts/check-skipped-tests.mjs` reports unlisted skips and files
 Vitest never discovers. Its allowance entries must name an open issue or an already verified decision. A timed
 shard uses `tests/unit-times.json` and gives new files the recorded median until they are measured.
+
+Vitest writes `vitest-running.txt` under `PUNCHLIST_GATE_DIR` as test files start and finish. A canceled CI unit
+shard prints the last snapshot from its own gate folder before the process and memory diagnostics.
 
 The search relevance suite ranks 2,000 labelled questions against 1,000 documents and 12,000 pages. It reports
 where the correct document ranks for each question class. Run it in isolation if other tests are putting it under

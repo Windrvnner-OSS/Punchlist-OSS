@@ -6,6 +6,18 @@
  */
 export type ModelUpload = { name: string; bytes: Uint8Array; transcript?: boolean };
 
+/**
+ * The token counts a service returned for one call, as it returned them: `input` is every input token the call
+ * was billed for, `cacheRead` and `cacheWrite` the parts of it a cache served or stored, and `output` the reply's.
+ */
+export interface TokenUse {
+  input: number; output: number; cacheRead?: number; cacheWrite?: number;
+  /** attempts of the call the connector repeated for want of an answer, with no counts (added to `unreported`) */
+  unreported?: number;
+}
+/** Called by a connector, at most once per answer it receives, with what the service said the call used. */
+export type ReportUse = (use: TokenUse) => void;
+
 export interface ModelService {
   /** who is signed in. A failure here is not fatal: the PC's signed-in user is used instead. */
   whoami(): Promise<{ name: string }>;
@@ -23,6 +35,7 @@ export interface ModelService {
    */
   complete(
     input: { model: string; system?: string; prompt: string; files?: string[]; shared?: string },
+    report?: ReportUse,
   ): Promise<string>;
   /** Supports a separate shared prefix. Wrappers must forward this flag to keep caching enabled. */
   cachesPrefix?: boolean;
@@ -54,7 +67,7 @@ export interface ModelService {
    * conversation's id, and how many tokens it now holds, when the service says. Throws with `code: 'gone'` when the
    * service no longer has that conversation. Without this method the chat sends its history as text.
    */
-  converse?(input: ConverseInput): Promise<Conversed>;
+  converse?(input: ConverseInput, report?: ReportUse): Promise<Conversed>;
   /**
    * Optional. One small call that needs a sign-in and costs nothing (no model is run), so a key can be checked before it
    * is taken (decisions: "Intelligence sign-in"). Resolves when the service accepts the token; a refused token goes to
@@ -126,8 +139,11 @@ export class StandInService implements ModelService {
   ) {}
   async whoami() { return { name: this.who }; }
   async models() { return this.offered; }
-  async complete(input: CompleteInput) {
+  /** set to make the stand-in report token counts for a call, as a connector reports what its service returned */
+  usageOf?: (input: CompleteInput) => TokenUse;
+  async complete(input: CompleteInput, report?: ReportUse) {
     this.calls.push(input);
+    if (this.usageOf) report?.(this.usageOf(input));
     const files = (input.files ?? []).map((id) => { const f = this.files.get(id); if (!f) throw new Error(`no such file in the store: ${id}`); return { id, name: f.name, text: new TextDecoder().decode(f.bytes) }; });
     if (isReportAsk(input.prompt)) return this.reports ? this.reports({ ...input, files }) : NO_REPORTS;
     return this.script({ ...input, files });
@@ -144,14 +160,16 @@ export class StandInService implements ModelService {
   tokensPerChar = 0.25;
   /** set to make tool calls fail, as a service or model without them does; `noToolResults`, tool results, as North does */
   noTools = false; noToolResults = false;
-  async converse(input: ConverseInput): Promise<Conversed> {
+  async converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
     if (input.tools && this.noTools) throw Object.assign(new Error('this model does not call tools'), { status: 400 });
     if (input.results?.length && this.noToolResults) throw new Error('tool results are not taken');
     let id = input.conversation; let c = id ? this.conversations.get(id) : undefined;
     if (id && !c) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
     if (!c || !id) { id = `conv_${this.conversations.size + 1}`; c = { ...(input.system ? { system: input.system } : {}), said: [] }; this.conversations.set(id, c); }
     const prompt = [...(input.results ?? []).map((r) => r.text), input.prompt].filter(Boolean).join('\n\n');
-    const text = await this.complete({ model: input.model, ...(c.system ? { system: c.system } : {}), prompt, ...(input.files ? { files: input.files } : {}) });
+    const system = c.system ? { system: c.system } : {};
+    const asked = { model: input.model, ...system, prompt, ...(input.files ? { files: input.files } : {}) };
+    const text = await this.complete(asked, report);
     c.said.push(prompt, text);
     const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);
     // the script answers in text: with tools, a reply naming one ({"tool": …}) is that tool called, and an answer ({"text": …}) is "answer" called

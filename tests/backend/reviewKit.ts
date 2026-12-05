@@ -2,7 +2,8 @@
 import { quotedCell, quotedPage } from './citedReplyKit';
 import { expect } from 'vitest';
 import { escaped, fencedPattern } from './fence';
-import { nodeAi, type AiDocs, type AiOptions, type UsageEntry } from '../../src/backend/ai';
+import { nodeAi, type AiDocs, type AiOptions } from '../../src/backend/ai';
+import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, Mem } from '../adapters/memRepo';

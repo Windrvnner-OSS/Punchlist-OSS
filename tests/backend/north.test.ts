@@ -318,3 +318,20 @@ describe('the file store', () => {
     expect(a).toEqual(b); expect(north.files.size).toBe(1);
   });
 });
+
+it('reports North usage including a cut-off', async () => {
+  const usage = { tokens: { input_tokens: 12, output_tokens: 2 } };
+  const replies = [{ usage }, {}, { usage, finish_reason: 'MAX_TOKENS' }];
+  const svc = northService({
+    address: 'https://north.example.test', token: tokenHolder({ token: 'test' }), models: TIERS,
+    fetch: async () => Response.json({ conversation_id: 'conv', ...replies.shift() }),
+  });
+  const seen: unknown[] = [];
+  const input = { model: 'fast', prompt: 'q' };
+  await svc.complete(input, (use) => seen.push(use));
+  expect(seen).toHaveLength(1);
+  await svc.converse!(input, (use) => seen.push(use));
+  expect(seen).toHaveLength(1);
+  await expect(svc.converse!(input, (use) => seen.push(use))).rejects.toMatchObject({ code: 'cutoff' });
+  expect(seen).toEqual([{ input: 12, output: 2 }, { input: 12, output: 2 }]);
+});

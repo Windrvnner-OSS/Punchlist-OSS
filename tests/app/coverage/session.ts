@@ -3,6 +3,11 @@ import type { CoverageRow } from './types';
 
 const sessionReadsAndActions: CoverageRow[] = [
   {
+    id: 'shell#usage',
+    what: 'Read this PC’s model usage runs and totals by model, call kind and run.',
+    command: 'usage',
+  },
+  {
     id: 'shell#A2',
     what: 'Add a deal from the shared folder to my deals.',
     command: 'join deals',

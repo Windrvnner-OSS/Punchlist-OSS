@@ -661,6 +661,17 @@ flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from 
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 
+### Model usage
+
+Each completed model run, including one that ends in failure after making calls, appends one line to
+`usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
+split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
+
+`punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
+`--since` to filter. Without `--deal`, the opened deal does not narrow the log. Damaged lines are reported
+separately from the totals. Calls with no token counts are marked `unreported`. If an append fails, the run and
+its write error stay in memory until the folder runtime closes.
+
 ## Tests
 
 | Folder | What it covers |
@@ -674,6 +685,5 @@ OneDrive itself and real provider accounts are not exercised by the ordinary tes
 
 ## Known limits
 
-- `composeBackend` does not yet pass `usage` through to the AI runners.
 - There is no migration code. A record that needs a newer schema is read-only.
 - A damaged line holds dependent changes back. Status reports the affected deal.

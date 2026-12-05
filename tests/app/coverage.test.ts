@@ -14,7 +14,7 @@ const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   dealRecords: { rows: dealRecords, count: 104 },
   display: { rows: display, count: 68 },
   files: { rows: files, count: 46 },
-  shell: { rows: session, count: 44 },
+  shell: { rows: session, count: 45 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
 const typed = (spelling: string) =>

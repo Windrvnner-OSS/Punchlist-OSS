@@ -21,7 +21,8 @@
  * that cannot be repeated counts as `unreachable` immediately, so checks wait and resume later. A refused key from a
  * sign-in (401, 403) asks for a new one and waits.
  */
-import { toolCall, type ModelService, type ToolCall } from './service';
+import { toolCall, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import { addUse } from './usageCount';
 import { credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
@@ -84,13 +85,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so a dropped read or delete can share the request's retry budget. */
-  async function request(path: string, init: RequestInit = {}, skipBody?: SkipBody): Promise<Reply> {
+  async function request(
+    path: string, init: RequestInit = {}, skipBody?: SkipBody, report?: ReportUse,
+  ): Promise<Reply> {
     for (let tries = 0; ; tries++) {
       const { token, kind } = await credentialFrom(o.key);
       const headers = new Headers(init.headers);
       if (o.route === 'azure' && kind === 'apiKey') headers.set('api-key', token);
       else headers.set('authorization', `Bearer ${token}`);
-      const attempt = await send(path, { ...init, headers }, skipBody);
+      const attempt = await send(path, { ...init, headers }, skipBody, report);
       switch (attempt.kind) {
         case 'reply': return attempt.reply;
         case 'signedOut':
@@ -105,12 +108,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
-  async function send(path: string, init: RequestInit, skipBody?: SkipBody): Promise<Attempt> {
+  async function send(path: string, init: RequestInit, skipBody?: SkipBody, report?: ReportUse): Promise<Attempt> {
     const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody, path === '/responses');
+      return await readAttempt(response, skipBody, path === '/responses', report);
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
@@ -119,8 +122,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
   }
 
-  async function readAttempt(response: Response, skipBody: SkipBody | undefined, streamed: boolean): Promise<Attempt> {
-    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed) : undefined;
+  async function readAttempt(
+    response: Response, skipBody: SkipBody | undefined, streamed: boolean, report?: ReportUse,
+  ): Promise<Attempt> {
+    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, report) : undefined;
     if (planned) return planned;
     const { status, ok } = response;
     if ((status === 401 || status === 403) && typeof o.key !== 'string') {
@@ -152,9 +157,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (parsed === undefined) throw new Error(`${SERVICE} sent a reply that is not JSON`);
     return parsed as T;
   }
-  const post = <T>(path: string, payload: Record<string, unknown>) => request(path, {
+  const post = <T>(path: string, payload: Record<string, unknown>, report?: ReportUse) => request(path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-  }).then((r) => parseReply<T>(r));
+  }, undefined, report).then((r) => parseReply<T>(r));
   const declined = () => new Error(`${SERVICE} declined to answer this`);
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
@@ -189,10 +194,24 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** the server no longer has the response a turn carries on from (stored responses expire) */
   const gone = (e: unknown) => { const x = e as { status?: number; param?: string; message?: string }; return (x.status === 400 || x.status === 404) && (x.param === 'previous_response_id' || /previous.?response/i.test(x.message ?? '')); };
 
+  function countUsage(
+    report: ReportUse | undefined, input?: number, output?: number, cacheRead?: number,
+  ): number | undefined {
+    // a block missing either count is not reported: the call shows as unreported rather than as a part of its cost
+    if (typeof input === 'number' && typeof output === 'number') {
+      report?.({ input, output, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
+    }
+    return typeof input === 'number' ? input + (output ?? 0) : undefined;
+  }
+
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
-  async function respond(payload: Record<string, unknown>): Promise<Responding> {
-    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS));
+  async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
+    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), report);
+    const usage = r.usage;
+    const tokens = countUsage(
+      report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
+    );
     rejectTooLong(o.route, r);
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
@@ -200,24 +219,38 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (parts.some((c) => c.type === 'refusal')) throw declined();
     const calls = out.flatMap((i) => (i.type === 'function_call' && i.call_id
       ? [toolCall(i.call_id, i.name ?? '', i.arguments)] : []));
-    const u = r.usage; const tokens = typeof u?.input_tokens === 'number' ? u.input_tokens + (u.output_tokens ?? 0) : undefined;
     return { id: r.id, text: parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''), calls, ...(tokens !== undefined ? { tokens } : {}) };
   }
   /** one call to chat completions: the reply's text, the tools it called, the message to keep and the tokens it holds */
   type Chatting = { text: string; calls: ToolCall[]; message: ChatMessage; tokens?: number };
-  async function chat(payload: Record<string, unknown>): Promise<Chatting> {
-    const r = await post<{ choices?: { message?: ChatMessage & { refusal?: string | null }; finish_reason?: string }[]; usage?: { prompt_tokens?: number; completion_tokens?: number } }>('/chat/completions', { ...payload, max_tokens: MAX_TOKENS });
+  async function chat(payload: Record<string, unknown>, report?: ReportUse): Promise<Chatting> {
+    const r = await post<ChatReply>('/chat/completions', { ...payload, max_tokens: MAX_TOKENS });
+    const usage = r.usage;
+    const tokens = countUsage(
+      report, usage?.prompt_tokens, usage?.completion_tokens, usage?.prompt_tokens_details?.cached_tokens,
+    );
     const c = r.choices?.[0]; if (!c) throw new Error(`${SERVICE} sent no answer`);
     if (c.message?.refusal || c.finish_reason === 'content_filter') throw declined();
     if (c.finish_reason === 'length') throw cutOff(typeof c.message?.content === 'string' ? c.message.content : '');
     const calls = (c.message?.tool_calls ?? [])
       .map((x) => toolCall(x.id, x.function?.name ?? '', x.function?.arguments));
     const text = typeof c.message?.content === 'string' ? c.message.content : '';
-    const u = r.usage; const tokens = typeof u?.prompt_tokens === 'number' ? u.prompt_tokens + (u.completion_tokens ?? 0) : undefined;
     return { text, calls, message: { role: 'assistant', content: text || null, ...(c.message?.tool_calls?.length ? { tool_calls: c.message.tool_calls } : {}) }, ...(tokens !== undefined ? { tokens } : {}) };
   }
 
-  const planTalk = planConversations({ ask: respond, parts: inputParts, model: tier });
+  async function askPlan(payload: Record<string, unknown>, reportFailed?: ReportUse) {
+    let usage: TokenUse | undefined;
+    try {
+      const answer = await respond(payload, (counts) => { usage = addUse(usage, counts); });
+      return { ...answer, usage };
+    } catch (error) {
+      // There is no Answer to carry the token counts on a paid refusal.
+      if (usage) reportFailed?.(usage);
+      throw error;
+    }
+  }
+
+  const planTalk = planConversations({ ask: askPlan, parts: inputParts, model: tier });
 
   return {
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
@@ -235,17 +268,26 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const ids = [...new Set([o.models.fast, o.models.standard, o.models.thorough])];
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },
-    async complete(input) {
-      if (o.api === 'chat') return (await chat({ model: tier(input.model), messages: [...(input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: chatParts(input.files, input.prompt) }] })).text;
-      return (await respond({ model: tier(input.model), ...(input.system ? { instructions: input.system } : {}), input: [{ role: 'user', content: inputParts(input.files, input.prompt) }], store: false })).text;
+    async complete(input, report) {
+      const model = tier(input.model);
+      if (o.api === 'chat') {
+        const messages = [
+          ...(input.system ? [{ role: 'system', content: input.system }] : []),
+          { role: 'user', content: chatParts(input.files, input.prompt) },
+        ];
+        return (await chat({ model, messages }, report)).text;
+      }
+      const inputPartsForCall = [{ role: 'user', content: inputParts(input.files, input.prompt) }];
+      const instructions = input.system ? { instructions: input.system } : {};
+      return (await respond({ model, ...instructions, input: inputPartsForCall, store: false }, report)).text;
     },
     // A chat's conversation. On the Responses API the server keeps it: each turn names the last response by its id
     // and sends only what is new, and the system prompt goes in as the first turn's opening message, since `instructions`
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
-    async converse(input) {
-      if (o.route === 'chatgpt') return planTalk(input);
+    async converse(input, report) {
+      if (o.route === 'chatgpt') return planTalk(input, report);
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       if (o.api === 'chat') {
@@ -255,7 +297,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
         const before = c.at(-1)?.tool_calls?.map((x) => x.id) ?? [];
         const messages: ChatMessage[] = [...c, ...answer(before).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: chatParts(input.files, input.prompt) }];
         const tools = input.tools?.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }));
-        const r = await chat({ model, messages, ...(tools ? { tools, tool_choice: 'required' } : {}) });
+        const r = await chat({ model, messages, ...(tools ? { tools, tool_choice: 'required' } : {}) }, report);
         talks.set(id, [...messages, r.message]);                                 // kept only once the turn is whole
         return { text: r.text, conversation: id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
       }
@@ -267,7 +309,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
         r = await respond({
           model, store: true, ...(last ? { previous_response_id: last } : {}), ...(tools ? { tools, tool_choice: 'required' } : {}),
           input: [...answer(before).map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.text })), ...(!last && input.system ? [{ role: 'system', content: input.system }] : []), { role: 'user', content: inputParts(input.files, input.prompt) }],
-        });
+        }, report);
       } catch (e) { if (last && gone(e)) throw Object.assign(e as Error, { code: 'gone' }); throw e; }
       pending.set(r.id, r.calls.map((x) => x.id)); if (pending.size > 200) pending.delete(pending.keys().next().value!);
       return { text: r.text, conversation: r.id, ...(r.tokens !== undefined ? { tokens: r.tokens } : {}), ...(r.calls.length ? { calls: r.calls } : {}) };
@@ -318,6 +360,11 @@ type ListedFiles = {
   last_id?: string;
 };
 /** what the Responses API sends back, as much of it as this connector reads */
+type ChatReply = {
+  choices?: { message?: ChatMessage & { refusal?: string | null }; finish_reason?: string }[];
+  usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
+};
+
 type Responded = {
   id: string;
   status?: string;
@@ -326,7 +373,7 @@ type Responded = {
   output?: {
     type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string;
   }[];
-  usage?: { input_tokens?: number; output_tokens?: number };
+  usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } };
 };
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };

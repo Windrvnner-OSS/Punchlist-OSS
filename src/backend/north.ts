@@ -24,7 +24,7 @@
  * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. Any other error fails that
  * one call with North's own message and error code.
  */
-import { toolCall, type ConverseInput, type Conversed, type ModelService } from './service';
+import { toolCall, type ConverseInput, type Conversed, type ModelService, type ReportUse } from './service';
 import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
@@ -86,7 +86,12 @@ const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processW
 const stillProcessing = (name: string, ms: number) =>
   new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
 
-export function northService(o: NorthOptions): ModelService & { chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>): Promise<Conversed>; agentTools(): Promise<string[]> } {
+type NorthService = ModelService & {
+  chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>, report?: ReportUse): Promise<Conversed>;
+  agentTools(): Promise<string[]>;
+};
+
+export function northService(o: NorthOptions): NorthService {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
@@ -153,14 +158,14 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       if (missing.length) throw new Error(`${SERVICE} does not offer ${missing.map((t) => `${tiers[t]} (the ${t} model in the control file)`).join(', ')}.`);
       return { models, default: tiers.standard, ...tiers };
     },
-    async complete(input) { return (await this.chat(input)).text; },
+    async complete(input, report) { return (await this.chat(input, report)).text; },
     // A conversation the app keeps carries on in North's own: North holds what was said, so a turn sends only
     // what is new. Its system message goes with the first turn only; a conversation North no longer has is 'gone'.
-    async converse(input) {
-      try { return await this.chat(input.conversation ? { ...input, system: undefined } : input); }
+    async converse(input, report) {
+      try { return await this.chat(input.conversation ? { ...input, system: undefined } : input, report); }
       catch (e) { if (input.conversation && e instanceof NorthError && e.status === 404 && !/FILE/.test(e.northCode)) throw Object.assign(e, { code: 'gone' }); throw e; }
     },
-    async chat(input) {
+    async chat(input, report) {
       const messages = [...(input.system ? [{ role: 'system', content: input.system }] : []), ...(input.results ?? []).map((x) => ({ role: 'tool', tool_call_id: x.id, content: x.text })), { role: 'user', content: input.prompt }];
       // a call that lists tools does not use North's default tools (`tools` on the reference's Chat page): its own are
       // named alongside, so the files are still read
@@ -169,6 +174,12 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
         stream: false, model: pick(input.model), max_tokens: limits(input.model).output, messages, ...(input.files?.length ? { file_ids: input.files } : {}), ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
       }));
+      const usage = r.usage?.tokens;
+      const inputTokens = usage?.input_tokens;
+      const outputTokens = usage?.output_tokens;
+      if (typeof inputTokens === 'number' && typeof outputTokens === 'number') {
+        report?.({ input: inputTokens, output: outputTokens });
+      }
       const said = (r.messages ?? []).filter((m) => (m.role ?? 'assistant') === 'assistant');
       const text = said.map((m) => textOf(m.content)).join('');
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
@@ -177,7 +188,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       if (finish === 'MAX_TOKENS') throw cutOff(`${SERVICE}'s reply was cut off at its length limit`, text);   // see claude.ts
       if (finish !== 'COMPLETE' && finish !== 'STOP_SEQUENCE' && !(finish === 'TOOL_CALL' && calls.length)) throw new Error(`${SERVICE} did not finish the reply (${finish}${r.error?.message ? `: ${r.error.message}` : ''})`);
       // what the conversation now holds: this turn's input (everything before it) and its reply
-      const t = r.usage?.tokens; const tokens = typeof t?.input_tokens === 'number' ? t.input_tokens + (t.output_tokens ?? 0) : undefined;
+      const tokens = typeof inputTokens === 'number' ? inputTokens + (outputTokens ?? 0) : undefined;
       return { text, conversation: r.conversation_id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}) };
     },
     async upload(file) {

@@ -14,6 +14,7 @@ import { DealBrief } from './dealBrief';
 import { DraftAll, StopDraftAll } from './draftAll';
 import { MakeDealMemo } from './dealMemo';
 import { IndexDeal } from './indexDeal';
+import { Usage } from './usage';
 import { IndexingProgress } from './indexingProgress';
 import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
@@ -63,6 +64,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
+  Usage,
   LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
   UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
