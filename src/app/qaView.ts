@@ -107,7 +107,7 @@ export function queueView(state: State, scope: QueueScope) {
   const currentId = scope.kind === 'question' ? scope.questionId : scope.findingId;
   const matches = wordStartMatcher(state.ui.queueSearch);
   // "Q12" and "12" both find Q12.
-  const shown = items.filter((item) => matches(`${item.num} ${item.num.slice(1)} ${item.title}`));
+  const shown = items.filter((item) => matches(item.num) || matches(item.num.slice(1)) || matches(item.title));
   const position = items.findIndex((item) => item.id === currentId);
   const searchPosition = shown.findIndex((item) => item.id === currentId);
   // When the search finds nothing, the arrows still step through the whole queue.

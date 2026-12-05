@@ -29,22 +29,42 @@ describe('a typed search matches the start of words', () => {
     expect(wordStartMatcher('cat')('The location')).toBe(false);
     expect(wordStartMatcher('cat')('Cat food')).toBe(true);
   });
-  it('needs every typed word to start a word, in any order', () => {
-    expect(wordStartMatcher('  CAT  lo ')('location of the cat')).toBe(true);
-    expect(wordStartMatcher('cat dog')('location of the cat')).toBe(false);
+  it.each([
+    ['  power purchase ', 'An executed Power Purchase Agreement', true],
+    ['power purchase', 'The purchase of power', false],
+    ['power purchase', 'The power sale and purchase agreement', false],
+    ['pow purchase', 'The power purchase agreement', false],
+    ['lock up', 'a Lock Up ratio', true],
+    ['lock up', 'Lock-up ratio', false],
+    ['lock up', 'Lock  up ratio', false],
+    ['lock up', 'Lock up ratio', false],
+    ['lock-up', 'Lock－up ratio', false],
+    ['o&m', 'The O&M plan', true],
+    ['o&m', 'The O & M plan', false],
+    ['t&cs', 'The T&Cs apply', true],
+    ['t&cs', 'The T＆Cs apply', false],
+    ['(a', 'apple', false],
+    ['(a', 'An (apple) orchard', true],
+    ['a.', 'An A-side contract', false],
+    ['a.', 'An A. contract', true],
+  ])('matches %j in %j with literal separators (%j)', (query, text, expected) => {
+    expect(wordStartMatcher(query)(text)).toBe(expected);
   });
-  it('finds names written in camel case and ampersand abbreviations with a plural', () => {
-    expect(wordStartMatcher('nextera')('NextEra Energy')).toBe(true);
-    expect(wordStartMatcher('jpmorgan')('JPMorgan Chase')).toBe(true);
-    expect(wordStartMatcher('100mw')('100MW plant')).toBe(true);
-    expect(wordStartMatcher('t&c')('T&Cs apply')).toBe(true);
-  });
-  it('splits at breaks and keeps letters of any alphabet', () => {
-    expect(wordStartMatcher('o&m')('The O&M plan')).toBe(true);
-    expect(wordStartMatcher('rés')('Résumé')).toBe(true);
-    expect(wordStartMatcher('res')('Résumé')).toBe(false);
-    expect(wordStartMatcher('q12')('Q12 Provide the model')).toBe(true);
-    expect(wordStartMatcher('(a')('apple')).toBe(true);
+  it.each([
+    ['cedarbay', 'CedarBay Energy', true],
+    ['larkspring', 'LarkSpring Credit', true],
+    ['100mw', '100MW plant', true],
+    ['resume', 'Résumé', true],
+    ['resume', 'Résumé', true],
+    ['STRASSE', 'Die Straße endet hier', true],
+    ['stras', 'Die Straße endet hier', false],
+    ['oresund stras', 'The Øresund Straße closes', false],
+    ['oresund strass', 'The Øresund Straße closes', true],
+    ['δεν', 'Η Δενδροφυτεία', true],
+    ['φυτ', 'Η Δενδροφυτεία', false],
+    ['q12', 'Q12 Provide the model', true],
+  ])('compares letters under the name rule at real word starts (%j in %j, %j)', (query, text, expected) => {
+    expect(wordStartMatcher(query)(text)).toBe(expected);
   });
   it('gives each typed text its own answer when searches alternate', () => {
     const foo = wordStartMatcher('foo');
@@ -60,10 +80,10 @@ describe('a typed search matches the start of words', () => {
   });
   it('filters 3,000 long texts at once without a noticeable wait', () => {
     const body = 'location of the offtake contract '.repeat(60);
-    const texts = Array.from({ length: 3000 }, (_, i) => `Question ${i} ${body}`);
+    const texts = Array.from({ length: 3000 }, (_, i) => `${body}Offtake contract ${i} for the lender`);
     const started = performance.now();
-    const found = texts.filter(wordStartMatcher('offtake contrac 2999'));
-    expect(found).toHaveLength(1);
+    const found = texts.filter(wordStartMatcher('offtake contract 2999'));
+    expect(found).toEqual([`${body}Offtake contract 2999 for the lender`]);
     expect(performance.now() - started).toBeLessThan(1500);
   });
 });

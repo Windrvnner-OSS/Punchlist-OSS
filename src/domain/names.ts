@@ -1,7 +1,9 @@
 const collator = new Intl.Collator('en-US', { sensitivity: 'base' });
-const compare = (a: string, b: string) => collator.compare(a.normalize('NFKC'), b.normalize('NFKC'));
+/** Compare the supplied span under the name rule without discarding any of it. */
+export const compareNameText = (a: string, b: string): number =>
+  collator.compare(a.normalize('NFKC'), b.normalize('NFKC'));
 
-export const namesMatch = (a: string, b: string): boolean => compare(a.trim(), b.trim()) === 0;
+export const namesMatch = (a: string, b: string): boolean => compareNameText(a.trim(), b.trim()) === 0;
 
 export const samePerson = (a: string | undefined, b: string | undefined): boolean =>
   a !== undefined && b !== undefined && namesMatch(a, b);
@@ -9,7 +11,7 @@ export const samePerson = (a: string | undefined, b: string | undefined): boolea
 /** Choose one existing spelling for each group of names in this operation (#262). */
 export function nameCanon(names: Iterable<string>): (name: string) => string {
   const ordered = [...new Set(Array.from(names, (name) => name.trim()).filter(Boolean))];
-  ordered.sort((a, b) => compare(a, b) || (a < b ? -1 : 1));
+  ordered.sort((a, b) => compareNameText(a, b) || (a < b ? -1 : 1));
   const representatives = new Map<string, string>();
   let first = '';
   for (const name of ordered) {

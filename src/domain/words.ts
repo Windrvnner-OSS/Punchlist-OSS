@@ -4,6 +4,7 @@
  * word. Nothing is left out for being short, a letter, or a number.
  */
 import { control } from '../control';
+import { compareNameText } from './names';
 
 /** the control file's filler words, in lower case: the words every sentence has */
 const INDEX_FILLER = new Set(control.lists.indexFiller.map((w) => w.toLowerCase()));
@@ -31,27 +32,89 @@ export function indexWords(text: string, filler = INDEX_FILLER): string[] {
   return tokens(text).filter((w) => !filler.has(w)).map(fold);
 }
 
-let lastTyped: { text: string; matcher: (text: string) => boolean } | undefined;
+const WORD_RUN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
+const LETTER_WITH_MARKS = /[\p{L}\p{N}]\p{M}*/gu;
+const ASCII = /^[\x00-\x7F]*$/;
+const ASCII_WORD = /[a-z0-9]/;
 
-/** A text's words as a person types them, in lower case: split at anything that is not a letter or a digit. */
-const typedWordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+export interface WordText { text: string; ascii?: string }
 
-/**
- * Whether a text matches what is typed in a search box: every typed word starts a word of the text, in any order, so
- * "contrac" finds "contract" and "cat" does not find "location". Words are split where a person types a break, so
- * "nextera" finds "NextEra", with no plural folding. A blank box keeps every text; typed characters with no letter
- * or digit match none. The last typed text is kept, so one search over thousands of rows splits it once.
- */
-export function wordStartMatcher(typed: string): (text: string) => boolean {
-  if (lastTyped?.text === typed) return lastTyped.matcher;
-  const typedWords = typedWordsOf(typed);
-  const blank = !typed.trim();
-  const matcher = (text: string) => {
-    if (blank) return true;
-    if (!typedWords.length) return false;
-    const words = typedWordsOf(text);
-    return typedWords.every((typedWord) => words.some((word) => word.startsWith(typedWord)));
-  };
-  lastTyped = { text: typed, matcher };
-  return matcher;
+export function prepareWordText(text: string): WordText {
+  return { text, ...(ASCII.test(text) && { ascii: text.toLowerCase() }) };
 }
+
+function asciiStart(typed: string, text: string, leading: string): number {
+  let offset = text.indexOf(typed);
+  while (offset > 0 && !leading && ASCII_WORD.test(text[offset - 1])) offset = text.indexOf(typed, offset + 1);
+  return offset;
+}
+
+/** Test each letter boundary, including its attached marks. One letter may collate as more than one (#1889). */
+function collatedPrefix(text: string, typed: string): boolean {
+  if (ASCII.test(text) && ASCII.test(typed)) return text.toLowerCase().startsWith(typed.toLowerCase());
+  for (const letter of text.matchAll(LETTER_WITH_MARKS)) {
+    if (compareNameText(text.slice(0, letter.index + letter[0].length), typed) === 0) return true;
+  }
+  return false;
+}
+
+type TypedWord = { word: string; after: string };
+
+function matchesSpan(text: string, words: RegExpExecArray[], first: number, typed: TypedWord[]): boolean {
+  for (const [index, { word, after }] of typed.entries()) {
+    const run = words[first + index];
+    if (!run) return false;
+    const last = index === typed.length - 1;
+    if (last && !after) return collatedPrefix(run[0], word);
+    if (compareNameText(run[0], word) !== 0) return false;
+    const end = run.index + run[0].length;
+    if (last) return text.startsWith(after, end);
+    const next = words[first + index + 1];
+    if (!next || text.slice(end, next.index) !== after) return false;
+  }
+  return false;
+}
+
+/** Separators are compared as written, outside the name collator (#1889). */
+function collatedStart(text: string, leading: string, typed: TypedWord[]): number {
+  const words = [...text.matchAll(WORD_RUN)];
+  for (const [index, run] of words.entries()) {
+    const start = run.index - leading.length;
+    if (start >= 0 && text.startsWith(leading, start) && matchesSpan(text, words, index, typed)) return start;
+  }
+  return -1;
+}
+
+export type WordStartRank = 0 | 1 | 2;
+
+interface WordStartSearch {
+  matches(text: string): boolean;
+  /** The exact start (0), a later word start (1), or no match here (2). */
+  rank(text: string | WordText): WordStartRank;
+}
+
+let lastTyped: { text: string; search: WordStartSearch } | undefined;
+
+/** One contiguous phrase beginning at a word start. Blank keeps all, and punctuation alone matches nothing. */
+export function wordStartSearch(typed: string): WordStartSearch {
+  if (lastTyped?.text === typed) return lastTyped.search;
+  const query = prepareWordText(typed.trim());
+  const words = [...query.text.matchAll(WORD_RUN)];
+  const leading = words.length ? query.text.slice(0, words[0].index) : '';
+  const parts = words.map(({ 0: word, index }, at) => ({
+    word, after: query.text.slice(index + word.length, words[at + 1]?.index),
+  }));
+  const rank = (input: string | WordText): WordStartRank => {
+    if (!query.text) return 0;
+    if (!parts.length) return 2;
+    const text = typeof input === 'string' ? prepareWordText(input) : input;
+    const offset = query.ascii !== undefined && text.ascii !== undefined
+      ? asciiStart(query.ascii, text.ascii, leading) : collatedStart(text.text, leading, parts);
+    return offset < 0 ? 2 : offset === 0 ? 0 : 1;
+  };
+  const search = { rank, matches: (text: string) => rank(text) !== 2 };
+  lastTyped = { text: typed, search };
+  return search;
+}
+
+export const wordStartMatcher = (typed: string): ((text: string) => boolean) => wordStartSearch(typed).matches;

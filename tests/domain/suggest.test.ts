@@ -14,8 +14,13 @@ describe('the open questions a person picks from, narrowed as they type', () => 
   it('a number, with or without Q: that question first, then numbers starting with it, then texts that have it', () => {
     expect(ns('12')).toEqual([12, 21]); expect(ns('Q12')).toEqual([12, 21]); expect(ns(' q 2 ')).toEqual([2, 21]); expect(ns('99')).toEqual([]);
   });
-  it('words: the questions that have every one of them, whatever the case', () => {
-    expect(ns('Lock-up')).toEqual([2]); expect(ns('the base')).toEqual([4]); expect(ns('confirm')).toEqual([4, 21]); expect(ns('permit sub')).toEqual([12]); expect(ns('permit lock')).toEqual([]);
+  it('text: one typed span, whatever its case', () => {
+    expect(ns('Lock-up')).toEqual([2]);
+    expect(ns('the base')).toEqual([4]);
+    expect(ns('confirm')).toEqual([4, 21]);
+    expect(ns('permits still')).toEqual([12]);
+    expect(ns('permit sub')).toEqual([]);
+    expect(ns('permit lock')).toEqual([]);
   });
   it('leaves the list it was given as it was', () => { findQuestions('', list); expect(list.map((x) => x.n)).toEqual([2, 7, 4, 12, 21]); });
 });
