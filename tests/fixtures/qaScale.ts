@@ -16,7 +16,9 @@ const units = [
   'the shared service center',
 ];
 const periods = ['FY2023', 'FY2024', 'Q1 2025', 'the twelve months to June 2025', 'the second half of 2025'];
-const senders = ['Northfield Bank', 'Harbor Credit Partners', 'Elm Street Capital', '', 'Orchard Lane Advisers'];
+const senders = [
+  'Northfield Bank', 'Harbor Credit Partners', 'Elm Street Capital', 'Calder & Wren LLP', '', 'Orchard Lane Advisers',
+];
 
 /** The zero-based index selects one of 3,000 distinct combinations of request, document, unit and period. */
 export function scaleQuestionText(index: number): string {

@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { matchQuestions, suggestMatches, withAccepted } from '../../src/domain/qaMatch';
 import { sameText, type ImportRow } from '../../src/domain/importExport';
 import type { Question } from '../../src/domain/model';
+import { scaleQuestionSender, scaleQuestionText } from '../fixtures/qaScale';
 
 const q = (id: string, n: number, text: string, askedBy = '') => ({ id, n, text, askedBy }) as Question;
 const row = (n: number | null, text: string, askedBy = ''): ImportRow => ({
@@ -107,5 +108,42 @@ describe('at deal scale', () => {
     const at = Date.now(); const m = matchQuestions(rows, asked); const ms = Date.now() - at;
     expect(ms).toBeLessThan(2_000);
     expect(m.size).toBe(1500);   // the 1,500 rows naming no one; "Lender A, LLC" is another name
+  });
+});
+
+describe('the import lookup on 2,400 varied questions', () => {
+  const live = Array.from({ length: 2_400 }, (_, index) =>
+    q(`q${index}`, index + 1, scaleQuestionText(index), scaleQuestionSender(index)));
+  const reversed = live.slice().reverse();
+  const rows = reversed.map((question, index) => {
+    const wording = index % 20 === 0 ? question.text.toUpperCase().replace('?', '!') : question.text;
+    return { ...row(question.n + 7, wording, question.askedBy), line: index + 2 };
+  });
+
+  it('matches each unchanged row to its question even after the log is reordered and renumbered', () => {
+    expect(new Set(live.map(({ text }) => text)).size).toBe(2_400);
+    const matched = matchQuestions(rows, [live]);
+    expect(matched.size).toBe(2_280);
+    for (const [index, { id }] of reversed.entries()) {
+      expect(matched.get(index), `row ${rows[index].line}`).toBe(index % 20 === 0 ? undefined : id);
+    }
+  });
+
+  it('suggests only the 120 reworded rows and applies only the 60 accepted suggestions', () => {
+    const exact = matchQuestions(rows, [live]);
+    const suggestions = suggestMatches(rows, live, exact);
+    expect(suggestions.map(({ line, questionId }) => [line, questionId])).toEqual(
+      reversed.flatMap(({ id }, index) => index % 20 === 0 ? [[index + 2, id]] : []),
+    );
+    const accepted = reversed.flatMap(({ id }, index) => {
+      const { line, text } = rows[index];
+      return index % 40 === 0 ? [{ line, text, questionId: id }] : [];
+    });
+    const matched = withAccepted(exact, rows, accepted, new Set(live.map(({ id }) => id)));
+    expect(matched.size).toBe(2_340);
+    for (const [index, { id }] of reversed.entries()) {
+      const unaccepted = index % 40 === 20;
+      expect(matched.get(index), `row ${rows[index].line}`).toBe(unaccepted ? undefined : id);
+    }
   });
 });
