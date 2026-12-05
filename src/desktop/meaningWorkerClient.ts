@@ -31,12 +31,17 @@ interface WaitingCall {
 
 const RESPAWN_DELAY_MS = 100;
 const CLOSE_TIMEOUT_MS = 1_000;
-const workerStopped = () => new Error('The meaning search worker stopped.');
 const searchClosed = () => new Error('Meaning search is closed.');
+
+class WorkerStopped extends Error {
+  constructor() {
+    super('The meaning search worker stopped.');
+  }
+}
 
 class WorkerConnection {
   private readonly pending = new Map<number, WaitingCall>();
-  private readonly exited: Promise<void>;
+  readonly exited: Promise<void>;
   private nextId = 0;
   private stopped?: Error;
   private drained?: () => void;
@@ -50,10 +55,10 @@ class WorkerConnection {
       else call.resolve(reply.value);
       if (!this.pending.size) this.drained?.();
     });
-    worker.on('error', () => this.stop(workerStopped()));
+    worker.on('error', () => this.stop(new WorkerStopped()));
     this.exited = new Promise<void>((resolve) => {
       worker.once('exit', () => {
-        this.stop(workerStopped());
+        this.stop(new WorkerStopped());
         resolve();
       });
     });
@@ -119,21 +124,19 @@ const spawnWorker = (options: MeaningWorkerOptions) =>
 export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnWorker): MeaningSearch {
   let connection: WorkerConnection | undefined;
   let closing: Promise<void> | undefined;
-  let started = false;
-  let respawns = 0;
   let replacement: Promise<WorkerConnection> | undefined;
 
   const connect = () => {
-    started = true;
     connection = new WorkerConnection(spawn(options));
     return connection;
   };
 
-  const respawn = async () => {
+  const respawn = async (previous: WorkerConnection) => {
     try {
+      // An error can precede exit. Wait before the replacement opens the same index (#1888).
+      await previous.exited;
       await sleep(RESPAWN_DELAY_MS);
       if (closing) throw searchClosed();
-      respawns++;
       return connect();
     } finally {
       replacement = undefined;
@@ -141,27 +144,27 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
   };
 
   const request = async <T>(call: MeaningRequest): Promise<T> => {
-    if (closing) throw searchClosed();
-    if (connection?.alive) return connection.request<T>(call);
-    if (!started) return connect().request<T>(call);
-    if (!replacement && respawns >= options.retries) throw workerStopped();
-    const next = await (replacement ??= respawn());
-    if (closing) throw searchClosed();
-    return next.request<T>(call);
+    for (let attempt = 0; ; attempt++) {
+      if (closing) throw searchClosed();
+      const current = connection ?? connect();
+      const ready = current.alive ? current : await (replacement ??= respawn(current));
+      if (closing) throw searchClosed();
+      try {
+        return await ready.request<T>(call);
+      } catch (error) {
+        // A put transfers its stream once. The next indexing pass supplies a new stream (#1888).
+        if (!(error instanceof WorkerStopped) || call.kind === 'put' || attempt >= options.retries) throw error;
+      }
+    }
   };
 
   return {
     needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
-    async put(dealId, docId, batches) {
-      await sendDocument(batches, (port) => request({ kind: 'put', dealId, docId, port }));
-      respawns = 0;
-    },
+    put: (dealId, docId, batches) => sendDocument(batches, (port) => request({ kind: 'put', dealId, docId, port })),
     cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
     async rank(dealId, query, docIds): Promise<MeaningRanking> {
       try {
-        const ranked = await request<MeaningRanking>({ kind: 'rank', dealId, query, docIds });
-        if (ranked.result.ok) respawns = 0;
-        return ranked;
+        return await request<MeaningRanking>({ kind: 'rank', dealId, query, docIds });
       } catch (error) {
         const total = new Set(docIds).size;
         return {

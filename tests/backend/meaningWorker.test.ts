@@ -102,32 +102,41 @@ test('settles waiting requests after worker exit and restarts on the next reques
   expect(spawn).toHaveBeenCalledTimes(3);
 });
 
-test('an unresponsive sequence of workers stops respawning at the configured retry limit', async () => {
-  const spawn = vi.fn(() => new Worker('process.exit(1)', { eval: true }));
-  const search = startMeaningWorker({
-    localPath: root, modelPath: root, model: 'small', retries: 1,
-  }, spawn);
-  searches.push(search);
-  await expect(search.needs('deal', 'doc')).rejects.toThrow('worker stopped');
-  await expect(search.needs('deal', 'doc')).rejects.toThrow('worker stopped');
-  expect(await search.rank('deal', 'credit', ['doc', 'doc'])).toMatchObject({
-    result: { ok: false, error: { message: 'The meaning search worker stopped.' } },
-    status: { serving: null, indexed: 0, total: 1, unembedded: 1 },
+test('a rank that exhausts its restart budget leaves later calls free to share a replacement', async () => {
+  const { search, spawn } = start('rank-recovery', 1);
+  const docs = ['first', 'second', 'second'];
+  const status = { serving: null, indexed: 0, total: 2, unembedded: 2 };
+  expect(await search.rank('deal', 'exit', docs)).toEqual({
+    result: { ok: false, error: { kind: 'failed', message: 'The meaning search worker stopped.' } }, status,
   });
   expect(spawn).toHaveBeenCalledTimes(2);
+
+  const rank = search.rank('deal', 'credit', docs);
+  const needs = search.needs('deal', 'first');
+  expect(spawn).toHaveBeenCalledTimes(2);
+  await expect(Promise.all([rank, needs])).resolves.toEqual([{ result: { ok: true, value: new Map() }, status }, true]);
+  expect(spawn).toHaveBeenCalledTimes(3);
 });
 
-test('successful coverage checks cannot reset the budget for repeated inference crashes', async () => {
-  const { search, spawn } = start('crash-after-needs', 1);
-  for (const docId of ['first', 'second']) {
-    expect(await search.needs('deal', docId)).toBe(true);
-    await expect(search.put('deal', docId, batches('exit'))).rejects.toThrow('worker stopped');
-  }
-  expect(await search.rank('deal', 'credit', ['first', 'second'])).toMatchObject({
-    result: { ok: false, error: { message: 'The meaning search worker stopped.' } },
-    status: { serving: null, indexed: 0, total: 2, unembedded: 2 },
-  });
+test('interrupted puts never replay their streams and leave each document pending', async () => {
+  const { search, spawn } = start('put-recovery', 1);
+  await expect(search.put('deal', 'first', batches('partial evidence', 'exit'))).rejects.toThrow('worker stopped');
+  expect(spawn).toHaveBeenCalledTimes(1);
+  await expect(search.put('deal', 'second', batches('partial evidence', 'exit'))).rejects.toThrow('worker stopped');
   expect(spawn).toHaveBeenCalledTimes(2);
+  await expect(Promise.all([search.needs('deal', 'first'), search.needs('deal', 'second')])).resolves.toEqual([
+    true, true,
+  ]);
+  expect(spawn).toHaveBeenCalledTimes(3);
+});
+
+test('closing during replacement backoff prevents another worker from opening', async () => {
+  const { search, spawn } = start('close-during-replacement', 1);
+  await expect(search.put('deal', 'interrupted', batches('exit'))).rejects.toThrow('worker stopped');
+  const needs = expect(search.needs('deal', 'interrupted')).rejects.toThrow('closed');
+  await search.close();
+  await needs;
+  expect(spawn).toHaveBeenCalledTimes(1);
 });
 
 test('close drains a pending encode before disposing the worker', async () => {
