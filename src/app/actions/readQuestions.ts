@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { Question } from '../../domain/model';
 import { fail, notFound, rejected, type Result } from '../../domain/result';
 import { defineAction } from '../action';
+import { questionRows } from '../questionRows';
 import { dealQuestions } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
@@ -23,16 +24,27 @@ function pickQuestion(questions: Question[], wanted: string): Result<Question> {
   return { ok: true, value: matches[0] };
 }
 
+const STATUSES = ['open', 'answered', 'closed', 'all', 'changed', 'versions'] as const;
+
 export const ListQuestions = defineAction({
   name: 'ListQuestions',
-  description: "List a deal's questions by number, a page at a time",
+  description: "List a deal's questions by number, a page at a time, with each row's marks and the status counts",
   confirms: false,
-  input: z.object({ deal: dealField, page: pageField }),
+  input: z.object({
+    deal: dealField,
+    page: pageField,
+    status: z.enum(STATUSES).optional()
+      .describe('Which questions: open, answered, closed, changed (by the Q&A log), versions (in two versions) or all'),
+    workstream: z.string().optional().describe('Only this workstream (capitals and accents ignored)'),
+    text: z.string().optional()
+      .describe('Only questions with a word starting with this in the question, response, asker or number'),
+    from: z.string().optional().describe('Only questions asked by this sender (capitals and accents ignored)'),
+  }),
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    const rows = dealQuestions(store.get(), deal.value.id);
-    return { ok: true, value: paged(rows, input.page) };
+    const { rows, counts } = questionRows(store.get(), deal.value.id, input);
+    return { ok: true, value: { ...paged(rows, input.page), counts } };
   },
 });
 
