@@ -205,3 +205,10 @@ describe('how a call to the ChatGPT account route ends', () => {
     await expect(call).resolves.toBe('ok');
   });
 });
+
+it('reads Responses usage from the completed streaming event', async () => {
+  const { s } = service([{ text: 'reply' }]);
+  await expect(s.converse!({ model: 'standard', prompt: 'q' })).resolves.toMatchObject({
+    text: 'reply', tokens: 8,
+  });
+});

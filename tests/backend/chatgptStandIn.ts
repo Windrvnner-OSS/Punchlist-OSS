@@ -5,7 +5,7 @@ type Item = Record<string, any>;
 /** what a call is answered with: text, a status error, a stream cut short, or a failed or incomplete ending */
 export type Plan =
   | { text: string }
-  | { status: number; error: { code: string; message?: string; param?: string } }
+  | { status: number; error: { code: string; message?: string; param?: string }; retryAfter?: string }
   | { status: number; detail: string }
   | { drop: true }
   | { cut: true; partial?: string }
@@ -20,10 +20,12 @@ const FORBIDDEN = [
   'user', 'previous_response_id',
 ];
 
-export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-mid', 'plan-large']) {
+export function planServer(
+  replies: Plan[] = [], models = ['plan-small', 'plan-mid', 'plan-large'], answer?: (body: Item) => Plan,
+) {
   const sent: { path: string; method: string; body: Item; auth: string }[] = [];
   const queue = [...replies];
-  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const json = (body: unknown, status = 200, headers?: HeadersInit) => Response.json(body, { status, headers });
   const event = (type: string, data: Item) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
   const message = (text: string) => ({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
   const stream = (reply: Plan) => {
@@ -66,9 +68,12 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
       return json({ error: { code: 'subscription_sharing_unsupported_capability', param: bad ?? 'store',
         message: 'unsupported' } }, 400);
     }
-    const reply = queue.length ? queue.shift()! : { text: 'ok' };
+    const reply = queue.length ? queue.shift()! : answer?.(body) ?? { text: 'ok' };
     if ('detail' in reply) return json({ detail: reply.detail }, reply.status);
-    if ('status' in reply) return json({ error: reply.error }, reply.status);
+    if ('status' in reply) {
+      const headers = reply.retryAfter ? { 'retry-after': reply.retryAfter } : undefined;
+      return json({ error: reply.error }, reply.status, headers);
+    }
     if ('drop' in reply) {
       const body = new ReadableStream({
         start(controller) {
