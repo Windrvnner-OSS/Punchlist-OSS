@@ -8,6 +8,7 @@ import {
 import { isImportTableFile, readImportFile, type ImportTable } from '../transfer';
 import type { Store } from '../store';
 import { fail, ok, rejected } from '../../domain/result';
+import { intakeSource } from '../intakeFile';
 import { ImportPath } from './importParts';
 
 export const ChecklistFileInput = z.strictObject({
@@ -19,14 +20,14 @@ export const ChecklistPasteInput = z.strictObject({ text: z.string().describe('T
 const ReadInput = z.union([ChecklistFileInput, ChecklistPasteInput]);
 
 async function checklistSource(store: Store, input: z.infer<typeof ReadInput>) {
-  if ('path' in input) return loadChecklistSource(store, input.path);
+  if ('path' in input) return loadChecklistSource(store, intakeSource(input));
   const source = checklistPaste(input.text);
   return source ? ok(source) : fail(rejected(LIST_HAS_NO_ITEMS));
 }
 
 export async function checklistWorksheet(store: Store, input: z.infer<typeof ChecklistFileInput>, byColumns = false) {
-  const { path, sheet, headerRow } = input;
-  const result = await readImportFile(store, path, { sheet, headerRow: headerRow ?? (byColumns ? undefined : 1) });
+  const { sheet, headerRow } = input;
+  const result = await readImportFile(store, intakeSource(input), { sheet, headerRow: headerRow ?? (byColumns ? undefined : 1) });
   if (!result.ok) return result;
   const table = result.value;
   if ((sheet !== undefined && sheet !== table.sheet) || (headerRow !== undefined && headerRow !== table.headerRow)) {

@@ -23,7 +23,16 @@ async function previewFixture() {
   store.services.ai.reword = async () => ok([{ at: 2, text: 'Provide the capitalization table' }]);
   store.services.fs.readPath = async () => file('Checklist.txt', text);
   const peer = createCatalogSession(store, outside);
-  const dispatch = (input: object) => peer.dispatch({ name: 'PreviewChecklistImport', input });
+  const dispatch = async (input: { path?: string; [field: string]: unknown }) => {
+    const request = { name: 'PreviewChecklistImport', input };
+    if (!input.path) return peer.dispatch(request);
+    // an outside caller reads the file itself and stages it; the host takes the grant once
+    const opened = await store.services.fs.readPath!(input.path);
+    if (!opened.ok) return opened;
+    const { name, bytes } = opened.value;
+    const staged = { name, arrayBuffer: async () => bytes.slice().buffer };
+    return peer.dispatch({ ...request, fileGrant: 'staged' }, () => ok(staged));
+  };
   const before = store.get();
   const shared = new Map(saved.shared.files);
   const local = new Map(saved.local.files);
@@ -98,6 +107,15 @@ it('uses the exact worksheet, heading row and physical columns without a model r
   unchanged();
 });
 
+it('asks for the file to be staged first when a path comes without a grant', async () => {
+  const { peer, unchanged } = await previewFixture();
+  const input = { layer: 'broad', path };
+  expect(await peer.dispatch({ name: 'PreviewChecklistImport', input })).toMatchObject({
+    ok: false, error: { code: 'invalid', message: expect.stringContaining('stage the file first'), fix: expect.any(String) },
+  });
+  unchanged();
+});
+
 it('keeps exact repeats and items when the model cannot complete the review', async () => {
   const { store, dispatch, unchanged } = await previewFixture();
   store.services.ai.sameMeaning = async () => fail({ kind: 'failed', message: 'Comparison failed after retries' });
@@ -119,15 +137,13 @@ it('keeps exact repeats and items when the model cannot complete the review', as
 it.each([
   ['no path or paste', {}, 'invalid'],
   ['wrong extension', { path: '/imports/Checklist.pdf' }, 'invalid'],
-  ['unreadable path', { path: '/imports/Missing.txt' }, 'failed'],
   ['empty file', { path: '/imports/Empty.txt' }, 'invalid'],
   ['empty paste', { text: '  \n ' }, 'rejected'],
   ['no items read', { text: 'Only a note' }, 'rejected'],
   ['unknown flag', { text, bogus: true }, 'invalid'],
 ])('reports a usable fix for %s and writes nothing', async (_case, input, code) => {
   const { store, dispatch, unchanged } = await previewFixture();
-  store.services.fs.readPath = async (given) => given.endsWith('Empty.txt')
-    ? file('Empty.txt', '') : fail({ kind: 'failed', message: 'The file could not be opened' });
+  store.services.fs.readPath = async (given) => file(given.split('/').pop()!, given.endsWith('Empty.txt') ? '' : text);
   store.services.ai.readList = async () => ok({ lines: [{ n: 1, k: 'left' }] });
   expect(await dispatch({ layer: 'broad', ...input })).toMatchObject({
     ok: false, error: { code, message: expect.any(String), fix: expect.any(String) },

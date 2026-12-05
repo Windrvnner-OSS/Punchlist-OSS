@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 /** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
 import type { Action } from './action';
+import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
 import { hostedChecklistImportInput } from './actions/checklistImportHeld';
 import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
@@ -44,6 +45,8 @@ const replacement = z.strictObject({
 export function hostedInput(entry: HostedEntry): z.ZodType {
   const checklist = hostedChecklistImportInput(entry.name);
   if (checklist) return checklist;
+  if (entry.name === 'PreviewQaImport') return HostedQaPreviewInput;
+  if (entry.name === 'ApplyQaImport') return HostedQaApplyInput;
   if (!(entry.input instanceof z.ZodObject)) return entry.input;
   const omitted = internalFields[entry.name];
   if (!omitted) return entry.input.strict();
