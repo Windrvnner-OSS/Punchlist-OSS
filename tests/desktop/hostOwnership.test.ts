@@ -29,7 +29,7 @@ function temporaryProfile() {
 beforeAll(async () => {
   buildDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pl-ownership-build-'));
   await buildSocketFixture(buildDir);
-}, 30_000);
+}, processTimeout);
 
 afterAll(() => fs.rmSync(buildDir, { recursive: true, force: true }));
 
@@ -197,7 +197,7 @@ it('failed startup releases ownership', async () => {
   await closeStarter(owner);
   expect(await failed.send()).toBe('exiting failed starter');
   await exit(failed.child);
-}, 30_000);
+}, processTimeout);
 
 it('ownership follows the canonical home rather than the shared folder', async () => {
   const profile = temporaryProfile();
@@ -226,7 +226,7 @@ it('ownership follows the canonical home rather than the shared folder', async (
   expect(await independent.send()).toBe('startup entered');
   await closeStarter(independent);
   await closeStarter(owner);
-}, 30_000);
+}, processTimeout);
 
 async function expectRefused(profile: string, endpoint: string) {
   const rival = await starter(profile, 'node');
@@ -259,7 +259,7 @@ it('ownership survives folder switches with outside access off', async () => {
   await expectRefused(profile, host.endpoint);
   expect(await host.send()).toBe('started');
   expect(await host.send()).toBe('closed');
-}, 30_000);
+}, processTimeout);
 
 it('preserves the startup error if closing the listener also fails', async () => {
   const install = resolveInstall({ appData: temporaryProfile(), env: {} });
