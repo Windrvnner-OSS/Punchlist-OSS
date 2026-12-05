@@ -17,7 +17,7 @@ vi.mock('../../src/control', async (original) => {
 
 /** a deal whose folder has 5 files indexed while the look finds 9, and whose writes another PC always wins */
 function refusedWrites() {
-  const folder = { path: 'vdr', files: 5, size: 50, indexed: 5, reviewed: 5 };
+  const folder = { path: 'C:/Deals/Proseware/vdr', files: 5, size: 50, indexed: 5, reviewed: 5 };
   const dispatch = vi.fn(async () => ({ ok: false }));
   const lifetime = new StoreLifetime(realTime);
   const store = {
