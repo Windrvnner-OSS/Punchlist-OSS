@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { hasHostOffice } from './hostWorkData';
-import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
 import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { qaWorkbook } from '../cli/proof/workbook';
 import { processTimeout } from './hostLifecycleHarness';
@@ -37,6 +37,11 @@ office('unresolved points become questions, settled questions close, and the wor
   const preview = done(await pc.json('import', 'items', '--preview', '--layer', 'broad', '--text', CHECKLIST));
   done(await pc.json('import', 'items', '--preview-handle', preview.preview));
   done(await pc.json('check', '--deal', '1'));
+
+  // the finding the check raised, and the checklist item behind it, are found by the words they use
+  const found = done(await pc.json('search', 'lock-up', '--deal', '1'));
+  expect(found.counts).toMatchObject({ finding: 1, item: 1 });
+  expect(found.hits.length).toBe(found.total);
 
   const unresolved = done(await pc.json('add', 'unresolved', '--preview', '--deal', '1'));
   expect(unresolved.points.map((point: { kind: string }) => point.kind)).toEqual(['finding', 'gap']);
@@ -99,7 +104,10 @@ office('an issues list is previewed, brought in and removed, and an import is un
     /Lock-up ratio differs between documents|Permit appeal/.test(f.title));
   expect(issues).toHaveLength(2);
   // taking the import back removes its findings, and bringing it in again lets the list be removed as a whole
-  done(await pc.json('undo', brought.undo.handle));
+  // the import's own follow-up work may still be writing; the undo is refused until nothing changed since
+  const undone = await until('the import to be taken back', () => pc.json('undo', brought.undo.handle),
+    (result) => result.code === 0);
+  done(undone);
   expect((await pc.json('findings', '--deal', '1')).body.data.items.some((f: { title: string }) =>
     f.title === 'Permit appeal is pending')).toBe(false);
   done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc), '--points',

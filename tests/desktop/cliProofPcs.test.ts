@@ -50,7 +50,8 @@ office('120 questions edited on two PCs meet as conflicts, are settled, restored
   done(await b.json('team', '--folder', sharedB));
   await until('the deal to reach the second PC', () => b.json('deals'),
     (r) => r.body?.data?.items?.length > 0);
-  const asked = (await b.json('questions', '--deal', '1')).body.data.items as { id: string }[];
+  const asked = (await allPages(b, (data) => data.items, 'questions', '--deal', '1')).rows as { id: string }[];
+  expect(asked).toHaveLength(120);
   for (const [at, question] of asked.entries()) {
     const edits = await Promise.all([
       a.json('answer', 'questions', question.id, `A says ${at}`, '--deal', '1'),

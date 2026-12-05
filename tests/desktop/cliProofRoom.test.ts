@@ -50,7 +50,7 @@ test('draft versions are grouped into a family, linked, unlinked and the current
   expect(linked.drafts.map((draft: { docId: string }) => draft.docId).sort()).toEqual([v1.docId, side.docId].sort());
 }, processTimeout * 3);
 
-test('a file is attached, folders are added, removed, restored and located, and the room is searched', async () => {
+test('a file is attached, folders are added, removed, restored and located, and the deal is scanned', async () => {
   const outside = path.join(root, 'outside');
   put(outside, 'Side.pdf', pdf('side letter', 1));
   const attached = done(await pc.json('add', 'docs', '-f', path.join(outside, 'Side.pdf'), '--deal', '1'));
@@ -79,7 +79,5 @@ test('a file is attached, folders are added, removed, restored and located, and 
   const located = done(await pc.json('locate', 'folders', '--folder', second, '--path', moved, '--deal', '1'));
   expect(located.candidates).toEqual([expect.objectContaining({ folder: second, local: moved })]);
 
-  const found = done(await pc.json('search', 'lock-up', '--deal', '1'));
-  expect(found.total).toBeGreaterThanOrEqual(0);
   done(await pc.json('scan', 'docs', '--deal', '1'));
 }, processTimeout * 4);

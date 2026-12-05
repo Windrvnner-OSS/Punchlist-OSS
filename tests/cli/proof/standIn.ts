@@ -84,80 +84,68 @@ function chatTurn(c: Call) {
   return { text: 'The lock-up is 1.25x in the agreement. [1]', sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
 }
 
+type Reply = [matches: (c: Call) => boolean, reply: (c: Call) => unknown];
+const has = (text: string) => (c: Call) => c.prompt.includes(text);
+const systemHas = (text: string) => (c: Call) => Boolean(c.system?.includes(text));
+const cited = (c: Call) => {
+  const first = listedDocs(c)[0]?.id;
+  return first ? [quotedPage(first, 1, 'lock-up')] : [];
+};
+
+/** What the model answers, by what it was asked: the first row whose test fits the ask gives the reply. */
+const REPLIES: Reply[] = [
+  [(c) => c.prompt.startsWith('Describe the document '), (c) => ({
+    summary: `This is ${/Describe the document (.*)\.\n/.exec(c.prompt)?.[1] ?? 'it'}.`, keywords: ['lock-up'] })],
+  // a checklist's quick looks: no item needs rewording and no two ask for the same thing
+  [has('so each should say plainly one thing that must be true'), () => ({ items: [] })],
+  [has('are being brought in; the others are already listed'), () => ({ pairs: [] })],
+  [has('due diligence checklist for project-finance deals was pasted or imported'), readList],
+  [has('Rate each of these open findings'), (c) => ({
+    ratings: [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])].map((id) => ({ id, rating: 'High' })) })],
+  [has('Write up this risk on the deal for a deal memo'), (c) => ({
+    paragraphs: ['The credit agreement and the term sheet state different lock-up ratios. [1]'], sources: cited(c) })],
+  [has('Write the summary of a deal memo'), (c) => ({
+    paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [1]',
+      'One open risk is rated High. [1]'],
+    sources: cited(c) })],
+  [has('These are unresolved points in the due diligence of a project-finance deal'), (c) => ({
+    items: [...c.prompt.matchAll(/^(\S+): (.+)$/gm)].filter((m) => !m[1].endsWith('.'))
+      .map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) })],
+  // an issues list's file is read as the two points the proof's list holds
+  [has('is an issues list: the points one party raises'), () => ({ points: [
+    { n: '1', text: 'Lock-up ratio differs between documents' }, { n: '2', text: 'Permit appeal is pending' }] })],
+  // an issues list's points each belong to one workstream and repeat nothing already raised
+  [has('{"points": [{"p": 1, "workstream"'), (c) => ({
+    points: [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => ({ p: Number(m[1]),
+      workstream: /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal', same: '' })) })],
+  [has('{"same": [1, 3]}'), () => ({ same: [] })],
+  // an answer is taken to address the first open question it is offered, and to answer it in part
+  [has('{"question": "<an id above>" | "none"}'), (c) => ({ question: /^(q_\w+):/m.exec(c.prompt)?.[1] ?? 'none' })],
+  [has('{"verdict": "yes" | "partly" | "no"'), () => ({ verdict: 'partly', why: 'It gives the ratio only.' })],
+  [has('These are the open findings on a deal:'), (c) => {
+    const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
+    return { paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] };
+  }],
+  // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
+  [systemHas('looking through a deal\'s Q&A log'), (c) => (c.prompt.includes('You searched Q&A')
+    ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' })],
+  [systemHas('You are researching a question about a project-finance deal'), chatTurn],
+  [systemHas('You are checking a batch of due-diligence'), agent],
+  [(c) => itemsOfCheck(c).length > 0, checkItems],
+  [has('Which of them could the new documents change?'), () => ({ items: [], findings: [] })],
+  [has('Which findings could a response change?'), (c) => ({
+    affected: [...c.prompt.matchAll(/^(f_\w+):/gm)].map((m) => m[1]) })],
+  [(c) => c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?'),
+    () => ({ stands: false })],
+];
+
 /** the model's reply to one ask, as text (a JSON string for every structured ask) */
 export function standInScript(c: Call): string {
-  const json = (value: unknown) => JSON.stringify(value);
-  if (c.prompt.startsWith('Describe the document ')) {
-    const name = /Describe the document (.*)\.\n/.exec(c.prompt)?.[1] ?? 'it';
-    return json({ summary: `This is ${name}.`, keywords: ['lock-up'] });
-  }
-  // a checklist's quick looks: no item needs rewording and no two ask for the same thing
-  if (c.prompt.includes('so each should say plainly one thing that must be true')) return json({ items: [] });
-  if (c.prompt.includes('are being brought in; the others are already listed')) return json({ pairs: [] });
-  if (c.prompt.includes('due diligence checklist for project-finance deals was pasted or imported')) {
-    return json(readList(c));
-  }
-  if (c.prompt.includes('Rate each of these open findings')) {
-    const ids = [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])];
-    return json({ ratings: ids.map((id) => ({ id, rating: 'High' })) });
-  }
-  if (c.prompt.includes('Write up this risk on the deal for a deal memo')) {
-    const first = listedDocs(c)[0]?.id;
-    return json({ paragraphs: ['The credit agreement and the term sheet state different lock-up ratios. [1]'],
-      sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
-  }
-  if (c.prompt.includes('Write the summary of a deal memo')) {
-    const first = listedDocs(c)[0]?.id;
-    return json({ paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [1]',
-      'One open risk is rated High. [1]'],
-      sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
-  }
-  if (c.prompt.includes('These are unresolved points in the due diligence of a project-finance deal')) {
-    const lines = [...c.prompt.matchAll(/^(\S+): (.+)$/gm)].filter((m) => !m[1].endsWith('.'));
-    return json({ items: lines.map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) });
-  }
-  // an issues list's file is read as the two points the proof's list holds
-  if (c.prompt.includes('is an issues list: the points one party raises')) {
-    return json({ points: [{ n: '1', text: 'Lock-up ratio differs between documents' }, { n: '2',
-      text: 'Permit appeal is pending' }] });
-  }
-  // an issues list's points each belong to Legal and repeat nothing already raised
-  if (c.prompt.includes('{"points": [{"p": 1, "workstream"')) {
-    const asked = [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => Number(m[1]));
-    const workstream = /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal';
-    return json({ points: asked.map((p) => ({ p, workstream, same: '' })) });
-  }
-  if (c.prompt.includes('{"same": [1, 3]}')) return json({ same: [] });
-  // an answer is taken to address the first open question it is offered, and to answer it in part
-  if (c.prompt.includes('{"question": "<an id above>" | "none"}')) {
-    return json({ question: /^(q_\w+):/m.exec(c.prompt)?.[1] ?? 'none' });
-  }
-  if (c.prompt.includes('{"verdict": "yes" | "partly" | "no"')) return json({ verdict: 'partly',
-    why: 'It gives the ratio only.' });
-  if (c.prompt.includes('These are the open findings on a deal:')) {
-    const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
-    return json({ paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] });
-  }
-  // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
-  if (c.system?.includes('looking through a deal\'s Q&A log')) {
-    return json(c.prompt.includes('You searched Q&A') ? { text: 'None.' } : { tool: 'search', what: 'qa',
-      query: 'earlier' });
-  }
-  if (c.system?.includes('You are researching a question about a project-finance deal')) return json(chatTurn(c));
-  if (c.system?.includes('You are checking a batch of due-diligence')) return json(agent(c));
-  if (itemsOfCheck(c).length) return json(checkItems(c));
-  if (c.prompt.includes('Which of them could the new documents change?')) return json({ items: [], findings: [] });
-  if (c.prompt.includes('Which findings could a response change?')) {
-    return json({ affected: [...c.prompt.matchAll(/^(f_\w+):/gm)].map((m) => m[1]) });
-  }
-  if (c.prompt.includes('does it still stand as written?') || c.prompt.includes('does it stay closed?')) {
-    return json({ stands: false });
-  }
+  const row = REPLIES.find(([matches]) => matches(c));
+  if (row) return JSON.stringify(row[1](c));
   const log = process.env.PUNCHLIST_PROOF_UNHANDLED;
   if (log) appendFileSync(log,
     `${JSON.stringify({ system: c.system?.slice(0, 200), prompt: c.prompt.slice(0, 400) })}\n`);
   // any other ask is an answer drawn from the first document it lists
-  const first = listedDocs(c)[0]?.id;
-  return json({ status: 'found', text: 'The lock-up is 1.25x in the agreement. [1]',
-    sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
+  return JSON.stringify({ status: 'found', text: 'The lock-up is 1.25x in the agreement. [1]', sources: cited(c) });
 }

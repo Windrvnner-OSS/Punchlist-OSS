@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { control, SERVICE } from '../../control';
-import { fail, invalid, notFound, ok, settled, unavailable, type Failure, type Result } from '../../domain/result';
+import {
+  fail, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
+} from '../../domain/result';
 import type { AiSignIn, SignInStatus } from '../../ports';
 import { defineAction } from '../action';
 
@@ -95,7 +97,11 @@ export const SignIn = defineAction({
     if (status) return readSignIn(signin);
     const result = key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
     if (!result.ok) return result;
-    await store.settleSignIn();
+    const stillReadOnly = await store.settleSignIn();
+    // single sign-on is finished in the browser, so only a key that was just accepted must show a session
+    if (key !== undefined && stillReadOnly) {
+      return fail(rejected('The key was accepted, but the session did not load. Try again in a moment'));
+    }
     return readSignIn(signin);
   },
 });

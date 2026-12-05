@@ -12,7 +12,7 @@ import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { SignIn } from '../../src/app/actions/signIn';
 import { draftAll } from '../../src/app/drafting';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { connection } from '../../src/app/connection';
@@ -200,6 +200,14 @@ describe('read-only while nobody is signed in', () => {
     await Promise.all([tick(10), store.settleSignIn()]);
     expect(store.readOnly()).toBeNull();
     stop();
+  });
+  it('settling a sign-in whose session does not load says the app is still read-only', async () => {
+    const si = signIn(false);
+    const failing: Session = { load: async () => fail({ kind: 'unreachable', message: 'The service is down' }) };
+    const store = makeStore(si.s, failing);
+    await store.boot();
+    si.st.signedIn = true;
+    expect(await store.settleSignIn()).not.toBeNull();
   });
   it('after a sign-in the app stays read-only until the session reload has finished', async () => {
     const si = signIn(false);

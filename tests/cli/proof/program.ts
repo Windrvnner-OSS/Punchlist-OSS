@@ -24,6 +24,8 @@ export function typedNameOf(argv: readonly string[]): string | undefined {
   return matches.sort((a, b) => b[0].length - a[0].length)[0]?.[1];
 }
 
+type Terminal = { code: number | null; out: string };
+
 /** One profile of the program: its own install folder, so nothing touches the person's own. */
 export function profile(
   file: string, home: string, env: Record<string, string> = {},
@@ -43,9 +45,11 @@ export function profile(
     return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
   };
   /** Run a command on a terminal, as a person does: each answer is typed when the program asks for it. */
-  const terminal = (answers: string[], ...argv: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
+  const terminal = (answers: string[], ...argv: string[]) => new Promise<Terminal>((resolve) => {
     const command = ['node', file, ...argv].join(' ');
-    const child = spawn('script', ['-qec', command, '/dev/null'], { env: { ...process.env, PUNCHLIST_HOME: home, ...env } });
+    const options = { env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
+    // `script` gives the program a terminal to type at (it is not on Windows)
+    const child = spawn('script', ['-qec', command, '/dev/null'], options);
     const waiting = [...answers];
     let out = '';
     child.stdout.on('data', (chunk) => {

@@ -2160,11 +2160,13 @@ export class Store {
   }
   /**
    * Looks at the sign-in now and waits until the session of the sign-in it sees has loaded, so a command that follows
-   * a sign-in is not refused as read-only while the next look is two seconds away (#1739).
+   * a sign-in is not refused as read-only while the next look is two seconds away (#1739). It returns why the app is
+   * still read-only afterwards, or null, so a sign-in whose session did not load is not reported as done.
    */
-  async settleSignIn() {
+  async settleSignIn(): Promise<string | null> {
     await this.lookAtSignIn();
     while (this.reloading) await this.reloading;
+    return this.readOnly();
   }
   /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
   private loadedRevision: number | undefined;

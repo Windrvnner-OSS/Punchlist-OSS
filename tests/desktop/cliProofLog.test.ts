@@ -42,7 +42,8 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   const dealId = done(await pc.json('status', '--deal', '1')).deal.id;
   await approved(pc, 'leave', 'deals', '--deal', '1');
   done(await pc.json('join', 'deals', '--deal', dealId));
-  // deleting a deal asks for its exact name, then a yes, at a terminal
+  // deleting a deal asks for its exact name, then a yes, at a terminal (which the proof's `script` gives on Unix)
+  if (process.platform === 'win32') return;
   const typed = await pc.terminal(['Project Proseware', 'y'], 'delete', 'deals', dealId);
   expect(typed.code, typed.out).toBe(0);
   expect(done(await pc.json('deals')).items).toEqual([]);
