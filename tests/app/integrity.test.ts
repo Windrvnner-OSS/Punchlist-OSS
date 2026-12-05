@@ -13,11 +13,11 @@ vi.mock('../../src/control', async (original) => {
 });
 import { Store } from '../../src/app/store';
 import { memRepo, disk, type Disk } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { decodeText } from '../../src/domain/textEncoding';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, DeleteQuestion } from '../../src/app/commands/questions';
 import { dealFindings, dealQuestions } from '../../src/app/state';
@@ -31,7 +31,7 @@ function make(kv = disk()) {
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

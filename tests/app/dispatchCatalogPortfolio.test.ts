@@ -3,8 +3,8 @@ import { expect, test, vi } from 'vitest';
 import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { deferred, processTimeout } from '../desktop/hostLifecycleHarness';
+import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { deferred, processTimeout } from '../host/hostLifecycleHarness';
 
 test('a portfolio reserves 120 distinct draft targets independently and releases every key', async () => {
   let input: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
@@ -26,7 +26,7 @@ test('a portfolio reserves 120 distinct draft targets independently and releases
       return ok({ status: 'none', text: '', sources: [] });
     };
     const request = (name: string, questionId: string) => host.accept(({ store }) =>
-      dispatchCatalog(store, { name, input: { dealId, questionId } }, { kind: 'desktop' }));
+      dispatchCatalog(store, { name, input: { dealId, questionId } }, { kind: 'internal' }));
     const first = Promise.all(targets.map((id) => request('RequestDraft', id)));
     const duplicates = targets.filter((_, index) => index % 10 === 0)
       .map((id) => request('RequestQuestionDraft', id));
@@ -49,9 +49,9 @@ test('a portfolio reserves 120 distinct draft targets independently and releases
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);
 
-test.each(['window', 'outside'] as const)(
-  '%s can settle one cold portfolio interruption with its original ID',
-  async (winner) => {
+test(
+  'a pair of hosted sessions settle one cold portfolio interruption with its original ID',
+  async () => {
     let input!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
     await withCatalogHost(async (host) => {
       const { store, backend } = host.active()!;
@@ -69,10 +69,9 @@ test.each(['window', 'outside'] as const)(
       const journalBefore = resultValue(await repo.list('op')).filter(({ id }) => id !== opId);
       expect(resultValue(await repo.get('op', opId))?.envelope.data).toEqual(operation);
       expect(store.get().dealLoad[dealId]).toBeUndefined();
-      const outside = createCatalogSession(store, { kind: 'outside' });
-      const window = createCatalogSession(store, { kind: 'desktop', window: true });
+      const first = createCatalogSession(store, { kind: 'outside' });
+      const second = createCatalogSession(store, { kind: 'outside' });
       const request = { name: 'Retry', input: { opId } };
-      const [first, second] = winner === 'window' ? [window, outside] : [outside, window];
       const retry = first.dispatch(request);
       await expect(second.dispatch(request)).resolves.toMatchObject({
         ok: false, error: { kind: 'rejected', reason: 'busy' },
@@ -113,17 +112,16 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
       }
       return list(kind, owner);
     });
-    const session = createCatalogSession(store, { kind: 'desktop', window: true });
     const searcher = createCatalogSession(store, { kind: 'outside' });
     try {
       expect(store.get().dealLoad[dealId]).toBeUndefined();
       const search = searcher.dispatch({ name: 'SearchAllDeals', input: { query: '' } });
       await Promise.race([search, entered.promise]);
       expect(responses).not.toHaveBeenCalled();
-      const open = session.dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
+      const open = store.loadDeal(dealId);
       release.resolve();
       const settled = await Promise.all([search, open]);
-      expect(settled).toMatchObject([{ ok: true }, { ok: true }]);
+      expect(settled[0]).toMatchObject({ ok: true });
       expect(reads).toBe(1);
       expect(responses).toHaveBeenCalledExactlyOnceWith(dealId);
       const { questions, conflicts } = store.get();
@@ -134,7 +132,6 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
       release.resolve();
       loading.mockRestore();
       responses.mockRestore();
-      session.dispose();
       searcher.dispose();
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); });

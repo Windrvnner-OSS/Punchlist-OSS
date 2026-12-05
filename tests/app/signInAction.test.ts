@@ -8,7 +8,7 @@ import { fail, ok, resultValue } from '../../src/domain/result';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices, type FolderRuntime } from '../../src/host/runtime';
 import type { AiSignIn, SignInStatus } from '../../src/ports';
-import { id, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { id, withCatalogHost } from '../host/dispatchCatalogFixture';
 
 const methods = vi.hoisted(() => ({ apiKey: true }));
 vi.mock(import('../../src/control'), async (importOriginal) => {
@@ -56,11 +56,11 @@ test('one peer can paste a key and another can read the same status', async () =
     expect(await session.dispatch(request({ status: true }))).toEqual(action(signedOut));
     expect(holder.signedIn()).toBe(false);
     expect(await session.dispatch(request({ key }))).toEqual(action(signedIn));
-    const desktop = createCatalogSession(store, { kind: 'desktop' });
+    const peer = createCatalogSession(store, { kind: 'outside' });
     try {
-      expect(await desktop.dispatch(request({ status: true }))).toEqual(action(signedIn));
+      expect(await peer.dispatch(request({ status: true }))).toEqual(action(signedIn));
     } finally {
-      desktop.dispose();
+      peer.dispose();
     }
   });
 });
@@ -96,11 +96,11 @@ test.each(['invalid', 'unreachable'] as const)('a %s check leaves the current ke
   });
 });
 
-test('headless SSO reports that it needs the desktop app', async () => {
+test('unconfigured single sign-on reports that it is unavailable', async () => {
   await withSignIn(headlessSignIn(), async (session) => {
     expect(await session.dispatch(request({ sso: true }))).toEqual({
       ok: false,
-      error: { kind: 'rejected', reason: 'unavailable', message: 'Single sign-on needs the desktop app.' },
+      error: { kind: 'rejected', reason: 'unavailable', message: 'Single sign-on is not configured for this host.' },
     });
   });
 });
@@ -121,50 +121,24 @@ test('an API key cannot be used when the control file turns it off', async () =>
   }
 });
 
-test('the window uses public settings entries without widening its catalog scope', async () => {
-  await withSignIn(headlessSignIn(), async (_session, { store }) => {
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    try {
-      expect(await window.dispatch({ name: 'SignIn', input: { status: true } })).toEqual(action(signedOut));
-      expect(await window.dispatch({ name: 'TeamFolder', input: {} })).toMatchObject({ ok: true });
-      expect(await window.dispatch({ name: 'Model', input: {} })).toMatchObject({ ok: true });
-      for (const name of ['StartInstall', 'SignInStatus', 'StartSso', 'UseApiKey', 'SharedFolderStatus',
-        'PickSharedFolder', 'UseSharedFolder', 'SignInFromNotice', 'ListDeals']) {
-        expect(await window.dispatch({ name, input: {} })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-      }
-    } finally {
-      window.dispose();
-    }
-  });
-});
-
-test('a malformed status field never exposes the key in public or window status', async () => {
+test('a malformed status field never exposes credential data in catalog output', async () => {
   const signin: AiSignIn = {
     ...headlessSignIn(),
-    status: async () => ok({ ...signedIn, firstSetup: key } as unknown as SignInStatus),
+    status: async () => ok({ ...signedIn, apiKey: key } as unknown as SignInStatus),
   };
-  await withSignIn(signin, async (session, { store }) => {
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    try {
-      const publicStatus = await session.dispatch(request({ status: true }));
-      const windowStatus = await window.dispatch({ name: 'SignIn', input: { status: true } });
-      expect(JSON.stringify([publicStatus, windowStatus])).not.toContain(key);
-      for (const result of [publicStatus, windowStatus]) {
-        expect(result).toEqual(refusal('failed', 'Sign-in status could not be read.'));
-      }
-    } finally {
-      window.dispose();
-    }
+  await withSignIn(signin, async (session) => {
+    const result = await session.dispatch(request({ status: true }));
+    expect(JSON.stringify(result)).not.toContain(key);
+    expect(result).toEqual(refusal('failed', 'Sign-in status could not be read.'));
   });
 });
 
-async function signInView(runtime: FolderRuntime) {
+async function observedSignIn(runtime: FolderRuntime) {
   const stop = runtime.store.watchSignIn();
   try {
-    await vi.waitFor(() => expect(runtime.snapshot().view.status.signin).toMatchObject({
-      out: false,
-    }));
-    return runtime.snapshot().view;
+    await vi.waitFor(() => expect(runtime.store.get().signin).toMatchObject({ out: false }));
+    const { signin, threads } = runtime.store.get();
+    return { signin, threads };
   } finally {
     stop();
   }
@@ -185,7 +159,7 @@ test('the public entry neither echoes nor retains the key', async () => {
     const before = {
       journal: resultValue(await repo.list('op')),
       audit: resultValue(await repo.audit(id(0))),
-      history: runtime.snapshot().view.buckets.threads,
+      history: runtime.store.get().threads,
     };
     const submission = request({ key }, 'sign-in-submission');
     const streams = [process.stdout, process.stderr].map((stream) =>
@@ -208,7 +182,7 @@ test('the public entry neither echoes nor retains the key', async () => {
       const extra = await session.dispatch(request({ key, [key]: true }));
       expect(extra).toEqual(refusal('invalid', 'Invalid sign-in input.'));
       expect(signin.paste).toHaveBeenCalledTimes(4);
-      const view = await signInView(runtime);
+      const view = await observedSignIn(runtime);
       const catalog = session.describe();
       const description = catalog.find(({ name }) => name === 'SignIn');
       expect(description?.inputSchema).toMatchObject({
@@ -223,7 +197,7 @@ test('the public entry neither echoes nor retains the key', async () => {
       expect(transactions).not.toHaveBeenCalled();
       const audit = resultValue(await repo.audit(id(0)));
       expect(audit).toEqual(before.audit);
-      expect(view.buckets.threads).toEqual(before.history);
+      expect(view.threads).toEqual(before.history);
       const writes = streams.flatMap((spy) => spy.mock.calls.map(([chunk]) => String(chunk)));
       const diagnostics = logs.flatMap((spy) => spy.mock.calls.map((args) => inspect(args, { depth: null })));
       const exposed = [results, malformed, extra, catalog, view, journal, audit, writes, diagnostics];

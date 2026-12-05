@@ -2,25 +2,25 @@ import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 
 test.each(['typeDealName', 'deleteFinal'] as const)('deal deletion preserves a local edit before %s', async (stage) => {
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const { dealId, questionId } = input;
-    const desktop = createCatalogSession(store, { kind: 'desktop' });
+    const internal = createCatalogSession(store, { kind: 'internal' });
     const outside = createCatalogSession(store, { kind: 'outside' });
-    const requested = resultValue(await desktop.dispatch({ name: 'DeleteDeal', input: { dealId } }));
+    const requested = resultValue(await internal.dispatch({ name: 'DeleteDeal', input: { dealId } }));
     if (requested.kind !== 'confirmation') throw new Error('Expected confirmation');
     const typeName = { kind: 'typeName', name: 'Project Journal fixture' } as const;
-    const next = stage === 'deleteFinal' ? resultValue(await desktop.confirm(requested.receipt, typeName)) : requested;
+    const next = stage === 'deleteFinal' ? resultValue(await internal.confirm(requested.receipt, typeName)) : requested;
     if (next.kind !== 'confirmation') throw new Error('Expected confirmation');
     const response = '  Signed originals are held in escrow.  ';
     resultValue(await outside.dispatch({ name: 'SetResponse', input: { dealId, questionId, response } }));
     const answer = stage === 'deleteFinal' ? { kind: 'approve' as const } : typeName;
-    await expect(desktop.confirm(next.receipt, answer)).resolves.toMatchObject({
+    await expect(internal.confirm(next.receipt, answer)).resolves.toMatchObject({
       ok: false, error: { kind: 'conflict', recordId: dealId },
     });
     expect(resultValue(await backend.repo.get('question', questionId))?.envelope.data).toMatchObject({ response });
@@ -34,7 +34,7 @@ test('deal deletion refuses local work that arrives after the journal is pending
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const { dealId, questionId } = input;
-    const peer = createCatalogSession(store, { kind: 'desktop' });
+    const peer = createCatalogSession(store, { kind: 'internal' });
     const typed = resultValue(await peer.dispatch({ name: 'DeleteDeal', input: { dealId } }));
     if (typed.kind !== 'confirmation') throw new Error('Expected confirmation');
     const final = resultValue(await peer.confirm(typed.receipt, { kind: 'typeName', name: 'Project Journal fixture' }));

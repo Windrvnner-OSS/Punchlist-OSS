@@ -3,55 +3,12 @@ import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { checkedOffer } from '../../src/app/answerOffer';
 import { allHits, loadAllForSearch } from '../../src/app/search';
-import { dealUiOnRouteChange, initialState, myDeals } from '../../src/app/state';
-import { canChooseModel, pickNames } from '../../src/app/dealUi';
+import { myDeals } from '../../src/app/state';
 import { Item, itemId } from '../../src/domain/checklist';
 import { firstMember } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
-
-it('retains same-deal filters and clears them across a deal boundary with explicit navigation applied last', () => {
-  const dealId = 'd_first';
-  const here = { name: 'checklist', dealId } as const;
-  const home = { name: 'home' } as const;
-  expect(dealUiOnRouteChange(here, { name: 'question', dealId, questionId: 'q_here' })).toEqual({});
-  expect(dealUiOnRouteChange(home, { name: 'chat' })).toEqual({});
-  const defaults = { qaFilter: { status: 'open', workstream: '', text: '' }, checklistFilter: 'all',
-    findingFilter: { status: 'open', workstream: '', reviewed: '' }, selectedQuestion: null, selectedChecklist: null };
-  expect(initialState().ui).toMatchObject(defaults);
-  for (const route of [home, { name: 'chat', dealId: 'd_next' }] as const) {
-    expect(dealUiOnRouteChange(here, route)).toEqual(defaults);
-  }
-  expect(dealUiOnRouteChange(home, here, { selectedChecklist: 'item', checklistFilter: 'gap' }))
-    .toMatchObject({ selectedChecklist: 'item', checklistFilter: 'gap', selectedQuestion: null });
-});
-
-it('offers the default-model choice only when multiple models are available', () => {
-  const state = initialState();
-  expect(canChooseModel(state)).toBe(false);
-  state.models.push({ id: 'fast', name: 'Fast' });
-  expect(canChooseModel(state)).toBe(false);
-  state.models.push({ id: 'careful', name: 'Careful' });
-  expect(canChooseModel(state)).toBe(true);
-});
-
-it('sorts pick names naturally and matches the trimmed query without changing the names or accents', () => {
-  const names = ['Phase 10', ' Résumé ', 'Phase 2', 'Résumé'].map((name, n) => ({ name, n }));
-  expect(pickNames(names, '  PHASE ', '').shown.map((entry) => entry.n)).toEqual([2, 0]);
-  expect(pickNames(names, 'resume', '').shown).toEqual([]);
-  expect(pickNames(names, 'résumé', '').shown.map((entry) => entry.name)).toEqual([' Résumé ', 'Résumé']);
-  expect(names[0].name).toBe('Phase 10');
-});
-
-it('checks canonical membership before searching so a hidden known name stays known', () => {
-  const names = [{ name: 'Project  Finance' }, { name: 'Renewable Power' }];
-  expect(pickNames(names, 'renewable', '  PRÓJECT  finance ')).toEqual({
-    selected: names[0], shown: [{ name: 'Renewable Power' }],
-  });
-  expect(pickNames(names, 'renewable', 'Project Finance').selected).toBeUndefined();
-  expect(pickNames(names, 'renewable', 'Infrastructure').selected).toBeUndefined();
-});
 
 it('settles off only on a mounted checklist after listeners see the triggering state', async () => {
   const app = recoveryApp();

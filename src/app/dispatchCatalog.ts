@@ -1,7 +1,5 @@
 import { chatSignIn } from './actions/chat';
 import { samePerson } from '../domain/names';
-import { dispatchPreferences } from './windowPreferences';
-import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
 import {
@@ -15,12 +13,11 @@ import {
 } from './confirmationPolicy';
 import { actionParseFailure } from './action';
 import { loadedDeal } from './actions/loadedDeal';
-import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { prepareHostedQaImport } from './actions/qaImport';
 import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
-import { admittedPolicy, hostedPolicy, publicRetry, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
+import { admittedPolicy, hostedPolicy, publicRetry, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
@@ -28,13 +25,6 @@ import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
-import { dispatchLateWindowCheckpoint, dispatchReplacementCheckpoint } from './lateWindowCheckpoint';
-import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
-import { dispatchWindowDiligence } from './windowDiligenceIntents';
-import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
-import { folderAdmission, staleWindow } from './folderReplacement';
-import { dispatchWindowRecord, windowRecordRequest } from './windowRecordRequests';
-import { dispatchWindowStartup, windowStartupRequest } from './windowStartup';
 import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
 import type { Store } from './store';
 
@@ -49,9 +39,6 @@ export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
   | { kind: 'action'; data: unknown }
   | { kind: 'canceled' }
-  | { kind: 'reloadWindow' }
-  | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
-  | import('./windowCloseSettled').WindowCloseRefusal
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -162,7 +149,7 @@ function prepareChecklistEdit(store: Store, input: ReturnType<typeof EditDeal.in
   return Promise.resolve(ok(undefined));
 }
 
-/** #1739: Keep existing in-process callers on their original schemas during migration. */
+/** #1739: Use the internal catalog schemas for in-process callers. */
 export async function dispatchCatalog(
   store: Store, request: CatalogRequest, context: CallContext,
 ): Promise<Result<ActionOutcome>> {
@@ -172,25 +159,6 @@ export async function dispatchCatalog(
   } finally {
     session.dispose();
   }
-}
-
-const runNoticeInput = z.strictObject({ intentId: z.uuid() });
-const dismissNoticeInput = z.strictObject({ noticeId: z.number().int().positive() });
-
-// #1739: A window can act on its local notices through the same session.
-async function dispatchNotice(
-  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
-  live: () => boolean,
-): Promise<Result<ActionOutcome>> {
-  if (request.name === 'DismissNotice') {
-    const input = dismissNoticeInput.safeParse(request.input);
-    if (!input.success) return actionParseFailure(input.error);
-    const dismissed = store.dismissToast(input.data.noticeId);
-    return dismissed.ok ? ok({ kind: 'action', data: null }) : dismissed;
-  }
-  const input = runNoticeInput.safeParse(request.input);
-  if (!input.success) return actionParseFailure(input.error);
-  return store.runNotice(input.data.intentId, (opId) => dispatch({ name: 'Retry', input: { opId } }), live);
 }
 
 function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: TakeIntake) {
@@ -208,36 +176,21 @@ function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: Ta
   return parsed;
 }
 
-/** #1739: Desktop peers keep a catalog session each; the outside peers of a folder runtime share one. */
+/** #1739: Connections to one folder runtime share a hosted catalog session. */
 export function createCatalogSession(
   store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
   receipts?: ReceiptLifetime,
 ) {
-  const isWindow = context.kind === 'desktop' && context.window;
-  const refusal = () => isWindow ? folderAdmission(store) : undefined;
-  const confirmations = confirmationRegistry(signal, () => !refusal(), receipts);
+  const confirmations = confirmationRegistry(signal, undefined, receipts);
   let disposed = false;
   const live = () => confirmations.live() && !store.quiescing;
   const admitted = mode === 'inProcess' ? confirmations.live : live;
-  // #1739: Checkpoint local drafts even after a replacement has retired folder admission.
-  function localExit(request: CatalogRequest) {
-    if (isWindow && !disposed && !signal?.aborted) return dispatchLocalExit(store, request);
-  }
-  // #1739: A late durable draft checkpoint still reaches the keeper after its window closed or the Store is quiescing.
-  function lateCheckpoint(request: CatalogRequest) {
-    if (!isWindow || mode !== 'hosted') return undefined;
-    if (refusal()) return dispatchReplacementCheckpoint(store, request);
-    if (!live()) return dispatchLateWindowCheckpoint(store, request);
-  }
-  const cleanup = new Set<() => void>();
   const checklists = checklistPreviewRegistry(live);
-  cleanup.add(checklists.dispose);
   function dispose() {
     if (disposed) return;
     disposed = true;
     confirmations.dispose();
-    for (const stop of cleanup) stop();
-    cleanup.clear();
+    checklists.dispose();
     signal?.removeEventListener('abort', dispose);
   }
   signal?.addEventListener('abort', dispose, { once: true });
@@ -245,19 +198,12 @@ export function createCatalogSession(
   async function dispatch(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
-    const exit = localExit(request) ?? lateCheckpoint(request);
-    if (exit) return exit;
-    const refused = refusal();
-    if (refused) return refused;
-    if (!admitted() || connection?.aborted) return staleWindow();
+    if (!admitted() || connection?.aborted) return fail(notFound('Catalog session is no longer available'));
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
-    if (isWindow) {
-      return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
-    }
     const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);
-    const run = () => runHostedRequest(store, parsed.value, owned.registry, context);
+    const run = () => runHostedRequest(store, parsed.value, owned.registry, context, connection);
     try {
       return await checklists.route(store, parsed.value, request.name, owned.registry.live, run);
     } finally {
@@ -268,83 +214,13 @@ export function createCatalogSession(
   return {
     describe: () => describeCatalog(context.kind, mode),
     dispatch, dispose, hasReceipt: confirmations.hasReceipt,
-    confirm: async (receipt: string, answer: unknown) => refusal() ?? confirmations.confirm(receipt, answer),
+    confirm: async (receipt: string, answer: unknown) => confirmations.confirm(receipt, answer),
   };
 }
 
 function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {
   const parsed = parseCatalogRequest(store, request, { mode: 'inProcess', context });
   return parsed.ok ? executeHostedRequest(store, parsed.value) : parsed;
-}
-
-type WindowSession = {
-  store: Store;
-  confirmations: ConfirmationRegistry;
-  live: () => boolean;
-  cleanup: Set<() => void>;
-  dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>;
-};
-
-function windowRoute<Schema extends z.ZodType>(
-  names: readonly string[], schema: Schema,
-  run: (session: WindowSession, input: z.output<Schema>) => Promise<Result<ActionOutcome>>,
-  invalid = actionParseFailure,
-) {
-  return {
-    names,
-    dispatch(session: WindowSession, request: CatalogRequest) {
-      const parsed = schema.safeParse(request);
-      return parsed.success ? run(session, parsed.data) : invalid(parsed.error);
-    },
-  };
-}
-
-function entryNames(schema: { options: readonly { shape: { name: { value: string } } }[] }) {
-  return schema.options.map(({ shape }) => shape.name.value);
-}
-
-/**
- * Built on first use, not at load: the schemas it names come from modules that reach this one through the window
- * catalog, so building it at load depends on the order those modules are first imported.
- */
-let builtWindowRoutes: ReturnType<typeof buildWindowRoutes> | undefined;
-const windowRoutes = () => (builtWindowRoutes ??= buildWindowRoutes());
-
-function buildWindowRoutes() {
-  return [
-    windowRoute(windowStartupRequest.shape.name.options, windowStartupRequest, (session, input) => {
-      const { store, cleanup, live, dispatch } = session;
-      return dispatchWindowStartup(store, input, (stop) => cleanup.add(stop), live, dispatch);
-    }),
-    windowRoute(entryNames(windowRecordRequest), windowRecordRequest, ({ store, confirmations, live }, input) =>
-      dispatchWindowRecord(store, input, confirmations, live), commandParseFailure),
-    windowRoute(entryNames(windowDealOperation), windowDealOperation, ({ store, live }, input) =>
-      dispatchWindowDealOperation(store, input, live)),
-  ];
-}
-
-async function dispatchWindowAction(
-  store: Store, request: CatalogRequest, dispatch: (request: CatalogRequest) => Promise<Result<ActionOutcome>>,
-  confirmations: ConfirmationRegistry, live: () => boolean, context: CallContext, cleanup: Set<() => void>,
-): Promise<Result<ActionOutcome>> {
-  const route = windowRoutes().find(({ names }) => names.includes(request.name));
-  if (route) return route.dispatch({ store, confirmations, live, cleanup, dispatch }, request);
-  const envelope = windowActionEnvelope.safeParse(request);
-  if (!envelope.success) return actionParseFailure(envelope.error);
-  const lifecycle = dispatchLifecycle('window', store, request);
-  if (lifecycle) return lifecycle;
-  const preferences = dispatchPreferences(store, request);
-  if (preferences) return preferences;
-  if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
-    return dispatchNotice(store, request, dispatch, live);
-  }
-  const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live);
-  if (windowOutcome) return windowOutcome;
-  if (!hostedPolicy(request.name)?.windowFallback) {
-    return fail(notFound('Catalog entry not found', request.name));
-  }
-  const parsed = parseHostedRequest(store, request);
-  return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
 }
 
 /**
@@ -368,6 +244,7 @@ type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }
 
 function runHostedRequest(
   store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, context: CallContext,
+  connection?: AbortSignal,
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
   if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations, context);
@@ -380,10 +257,10 @@ function runHostedRequest(
   }
   if (entry.name === 'RestoreFolder') return restoreHostedFolder(store, request);
   if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
-  return executeHostedRequest(store, request);
+  return executeHostedRequest(store, request, connection);
 }
 
-// #1739: The host resumes local indexing for an unfinished folder, as the Folders dialog did.
+// #1739: The host resumes local indexing for an unfinished folder, for the restored folder.
 function restoreHostedFolder(store: Store, request: ParsedRequest) {
   const input = request.input as z.output<typeof RestoreFolder.input>;
   return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
@@ -430,9 +307,11 @@ async function guardHostedRequest(
   return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
-async function executeHostedRequest(store: Store, { entry, policy, input, submissionId, base }: ParsedRequest) {
+async function executeHostedRequest(
+  store: Store, { entry, policy, input, submissionId, base }: ParsedRequest, connection?: AbortSignal,
+) {
   if (entry.kind === 'action' && 'runParsed' in entry) {
-    const result = await entry.runParsed(store, input, 'hosted');
+    const result = await entry.runParsed(store, input, 'hosted', connection);
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));

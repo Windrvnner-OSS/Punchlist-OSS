@@ -138,7 +138,7 @@ export const DiscardDraft = define({
 export const AcceptDraft = define({
     name: 'AcceptDraft',
     description: 'Use a question\'s draft as its response, marking the question answered if it is open',
-    // The window asks first when the draft would replace a response already there: Replace Your Text (src/ui/qa.tsx)
+    // Taking a draft over an existing response requires approval.
     confirms: true,
     // `replace`: the person confirmed the draft goes in place of the response already there; Undo brings it back
     // `over`: the response the person confirmed replacing. One that changed since (a coworker's, synced in) is not replaced

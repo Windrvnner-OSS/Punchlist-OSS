@@ -44,10 +44,14 @@ export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wa
 }
 
 /** The writes that turn items off or on. An item already as asked is left alone; one this window does not hold is refused. */
-export function setOff(state: Pick<State, 'items'>, ids: string[], off: boolean, ctx: Pick<PlanCtx, 'at'>, bySwap: ReadonlySet<string> = new Set()): Result<{ upserts: Upsert[]; changed: string[] }> {
+export function setOff(
+  state: Pick<State, 'items'>, dealId: string, ids: string[], off: boolean, ctx: Pick<PlanCtx, 'at'>,
+  bySwap: ReadonlySet<string> = new Set(),
+): Result<{ upserts: Upsert[]; changed: string[] }> {
   const upserts: Upsert[] = []; const changed: string[] = [];
   for (const id of ids) {
-    const it = state.items[id]; if (!it) return fail(notFound('That checklist item is not here any more', id));
+    const it = state.items[id];
+    if (it?.dealId !== dealId) return fail(notFound('That checklist item is not on this deal', id));
     if (it.off === off) continue;
     // `bySwap` names the items a swap turns off; any other change, off or on, is a person's, so the mark goes
     const { offBySwap: _was, ...rest } = it;
@@ -100,8 +104,10 @@ export const SetItemsOff = define({
   }),
   targets: (_s, i) => [...i.off, ...i.on],
   plan(state, input, ctx) {
-    const a = setOff(state, input.off, true, ctx, new Set(input.offBySwap ?? [])); if (!a.ok) return a;
-    const b = setOff(state, input.on, false, ctx); if (!b.ok) return b;
+    const a = setOff(state, input.dealId, input.off, true, ctx, new Set(input.offBySwap ?? []));
+    if (!a.ok) return a;
+    const b = setOff(state, input.dealId, input.on, false, ctx);
+    if (!b.ok) return b;
     const upserts = [...a.value.upserts, ...b.value.upserts];
     if (!upserts.length) return ok({ dealId: input.dealId, upserts: [], audit: [] });
     const n = a.value.changed.length + b.value.changed.length;

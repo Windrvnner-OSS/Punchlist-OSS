@@ -1,13 +1,11 @@
 // @vitest-environment node
-import { beforeAll, expect, it } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { expect, it } from 'vitest';
 import {
-  narrowUnresolved, retriedPreview, retryRequest, retryUnresolved, selectUnresolved, type UnresolvedPreview,
+  narrowUnresolved, prepareUnresolved, submitUnresolved, retriedPreview, retryRequest, retryUnresolved,
+  selectUnresolved, type UnresolvedPreview,
 } from '../../src/app/addUnresolved';
 import { RetryUnresolved } from '../../src/app/actions/unresolved';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { initializeKeptText } from '../../src/app/keptText';
 import { linkApproval } from '../../src/app/unresolvedLinks';
 import { itemId } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
@@ -16,7 +14,6 @@ import { setup, type Call, val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { deal, make } from './importKit';
 
-beforeAll(() => initializeKeptText(new MemoryLocal()));
 
 /** each point of a phrase call, by its record id (#1162), and its words */
 const tags = /^((?:i|f)_[0-9A-Za-z]+): \[(?:gap|finding)\] (.+)$/gm;
@@ -37,11 +34,9 @@ async function fixture(answer: (call: Call) => { items: ReturnType<typeof reply>
 async function previewOf({ store, dealId }: Awaited<ReturnType<typeof fixture>>) {
   const counts: number[] = [];
   const signal = new AbortController().signal;
-  const outcome = val(await windowCatalog(store).dispatch({
-    name: 'PrepareUnresolved', input: { dealId, progress: { count: (count: number) => counts.push(count), signal } },
-  }));
-  if (outcome.kind !== 'unresolvedPrepared') throw new Error('Expected a prepared preview');
-  const preview = outcome.preview;
+  const outcome = await prepareUnresolved(store, dealId, { count: (count) => counts.push(count), signal });
+  if (!outcome) throw new Error('Expected a prepared preview');
+  const preview = val(outcome);
   return { preview, counts };
 }
 
@@ -49,11 +44,7 @@ async function apply(
   { store, dealId }: Awaited<ReturnType<typeof fixture>>,
   { points, links }: Pick<UnresolvedPreview, 'points' | 'links'>,
 ) {
-  const outcome = val(await windowCatalog(store).dispatch({
-    name: 'SubmitUnresolvedReview', input: { dealId, points, links },
-  }));
-  if (outcome.kind !== 'unresolvedApplied') throw new Error('Expected an Apply outcome');
-  return outcome.result;
+  return submitUnresolved(store, dealId, { points, links });
 }
 
 it('quietly retries a transient model failure and adds every question to its checklist item', async () => {

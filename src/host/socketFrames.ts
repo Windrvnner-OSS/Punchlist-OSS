@@ -4,12 +4,6 @@ import { z } from 'zod';
 
 export const WIRE_VERSION = 3;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
-export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
-
-export function isCatalogMethod(method: string): method is typeof catalogMethods[number] {
-  return catalogMethods.some((name) => name === method);
-}
-
 export const wirePayload = z.json();
 
 const payloadFields = {
@@ -30,11 +24,10 @@ const envelope = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('request'),
     id: z.string().min(1),
-    method: z.enum(requestMethods),
+    method: z.enum(catalogMethods),
     ...payloadFields,
   }),
   z.strictObject({ kind: z.literal('response'), id: z.string().min(1), ...payloadFields }),
-  z.strictObject({ kind: z.literal('event'), topic: z.string().min(1), ...payloadFields }),
 ]);
 
 type Envelope = z.infer<typeof envelope>;

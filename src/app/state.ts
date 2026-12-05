@@ -45,36 +45,14 @@ export interface Message {
 /** The firm's name, which questions we ask and responses we give are stamped with: set in the control file (firm.name),
  * not in Settings. */
 export const FIRM = control.firm.name;
-/** `hideCols`: which Q&A columns are off. `qaOpen`: per deal, the question whose detail pane was left open (absent = the full table). `qaSeen`: see qaChanged. `landing`: the page a deal opens on. */
-export interface Prefs { theme: 'system' | 'light' | 'dark'; model: string | null; hideCols: { priority: boolean; askedBy: boolean; response: boolean; status: boolean; respondedBy: boolean; responded: boolean }; qaOpen: Record<string, string>; /** per question, the Q&A log update it was last opened after: its Changed mark is seen */ qaSeen: Record<string, string>; landing: Landing; /** which sidebar groups are unfolded */ railOpen: Record<string, boolean> }
-export const DEFAULT_PREFS: Prefs = { theme: 'system', model: null, hideCols: { priority: false, askedBy: false, response: false, status: false, respondedBy: true, responded: true }, qaOpen: {}, qaSeen: {}, landing: 'overview', railOpen: { live: true } };
-/** The pages of a deal, in the order of its tabs. Settings offers every one of them as the page a deal opens on. */
-export type Landing = 'overview' | 'findings' | 'checklist' | 'qa';
-export const DEAL_PAGES: readonly [Landing, string, string][] = [['overview', 'Overview', 'overview'], ['findings', 'Findings', 'deal'], ['checklist', 'Checklist', 'checklist'], ['qa', 'Q&A', 'qa']];
-/** The address of one page of a deal. */
-export const pageHash = (page: Landing, dealId: string) => `${DEAL_PAGES.find((p) => p[0] === page)![2]}-${dealId}`;
-/** The address a deal opens on: the page the person chose in Settings. */
-export const dealHash = (prefs: Pick<Prefs, 'landing'>, dealId: string) => pageHash(prefs.landing, dealId);
-export function routeFromHash(hash: string): State['ui']['route'] {
-  const h = (hash || '#deals').slice(1);
-  const fm = /^finding-(d_[0-9A-Z]{26})-(f_[0-9A-Z]{26})$/.exec(h);
-  if (fm) return { name: 'finding', dealId: fm[1], findingId: fm[2] };
-  const qm = /^q-(d_[0-9A-Z]{26})-(q_[0-9A-Z]{26})$/.exec(h);
-  if (qm) return { name: 'question', dealId: qm[1], questionId: qm[2] };
-  const cm = /^chat(?:-(d_[0-9A-Z]{26}))?(?:-(c[0-9a-z]{4,24}))?$/.exec(h);
-  if (cm) return { name: 'chat', ...(cm[1] ? { dealId: cm[1] } : {}), ...(cm[2] ? { conv: cm[2] } : {}) };
-  const m = /^(overview|deal|checklist|qa)-(d_[0-9A-Z]{26})$/.exec(h);
-  if (m) return { name: m[1] as 'overview' | 'deal' | 'checklist' | 'qa', dealId: m[2] };
-  return { name: 'home' };
+export interface Prefs {
+  model: string | null;
+  /** Last Q&A log update seen for each question. */
+  qaSeen: Record<string, string>;
 }
 
-/** A file waiting to go with the next message of one conversation (`conv` is that conversation's key). */
-export interface Attachment {
-  id: string; name: string; dealId: string; findingId?: string; conv: string;
-  state: 'pending' | 'done'; doc?: string; docId?: string;
-  /** its file could not be found when the message was to be sent: it must be attached again (#671) */
-  missing?: boolean;
-}
+export const DEFAULT_PREFS: Prefs = { model: null, qaSeen: {} };
+
 /** 'failed' can be retried; 'missing' is the backend saying the file is not in the deal's folders */
 export type PageState = 'loading' | { kind: 'missing'; message: string } | { kind: 'failed'; message: string }
   | PageView;
@@ -140,49 +118,17 @@ export interface Toast {
 }
 
 export interface UiState extends HostActivity {
-  connectionNow?: number;
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
     | { name: 'chat'; dealId?: DealId; /** which conversation; none for the first one */ conv?: string } | { name: 'question'; dealId: DealId; questionId: QuestionId };
-  /** index into the open conversation's document list; null = reading mode closed */
-  doc: number | null;
-  /** how many times a document has been opened, so the panel can return a document opened again to its cited page */
-  docOpens: number;
-  /** a document opened from a follow-up answer: shown on its own, outside the list and the stepping order */
-  /** `back` is the page to return to when the document is closed, for one opened from a page that has no reader of its own;
-   *  `backFocus` lists what to focus there, in order of preference (CSS selectors) */
-  docAside: null | {
-    doc: string; docId: string; loc: string; from: string; ask?: string; dealId?: string; quote?: string;
-    back?: string; backFocus?: string[];
-    /** the checklist item it was opened for, named beside it */
-    item?: string;
-  };
-  /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
-   * question is opened from a suggestion under an answer, the message `answer` in this conversation */
-  /** In-progress or failed checks for this session, keyed by `answer message id|question id`. */
-  queueSearch: string;
-  attachments: Attachment[];
-  settings: boolean;
-  /** the Add deal dialog (the sidebar's +) is open */
-  addDeal: boolean;
-  /** the deal whose "Remove from my deals" is being confirmed */
-  removeDeal: DealId | null;
-  /** The firm checklist shelf opened from Settings. */
-  firmChecklist: boolean;
-  /** The open dialog, if any. Form state lives in the dialog. */
-  dialog: null | { dealId: DealId; kind: 'closeSettled' | 'addUnresolved' };
   selectedQuestion: QuestionId | null;
   /** the checklist item open beside the list on the Checklist page */
   selectedChecklist: string | null;
   /** `changed`: only questions with unseen changes taken from the Q&A log */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
-  /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
-  /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
-  deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; receipt?: string; busy?: boolean };
   findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
   /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
   checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';
-  confirmDraftAll: boolean;
 }
 
 export interface State {
@@ -192,9 +138,9 @@ export interface State {
   boot: { stage: BootStage; error?: string };
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
   net: { down: boolean; model?: boolean };
-  /** Intelligence sign-in, in the desktop app: `out` while nobody is signed in, when the app is read-only (decisions:
+  /** Intelligence sign-in: `out` while nobody is signed in, when the app is read-only (decisions:
    *  "Intelligence sign-in"); `stale` while a new sign-in's session has not loaded, also read-only; which ways of
-   *  signing in are offered. Absent where there is no sign-in (the browser demo). */
+   *  signing in are offered. Absent when there is no sign-in port. */
   signin?: { out: boolean; sso: boolean; apiKey: boolean; stale?: boolean };
   user: { name: string; initials: string } | null;
   models: { id: string; name: string }[];
@@ -241,7 +187,7 @@ export interface State {
   ui: UiState;
 }
 
-export { dealUiOnRouteChange, myDeals } from './dealUi';
+export { myDeals } from './dealUi';
 
 /** No checklist read yet, and no failed read to say why (#1645). */
 const NO_CHECKLIST_READS = { checklists: {}, checklistFailures: {} };
@@ -281,21 +227,9 @@ export const initialState = (can = capabilities()): State => ({
   indexing: {},
   ui: {
     route: { name: 'home' },
-    doc: null,
-    docAside: null,
-    docOpens: 0,
     ...initialHostActivity(),
-    queueSearch: '',
-    attachments: [],
-    settings: false,
-    addDeal: false,
-    removeDeal: null,
-    firmChecklist: false,
-    dialog: null,
     ...freshDealUi(),
     toasts: [],
-    deleteDeal: null,
-    confirmDraftAll: false,
   },
 });
 
@@ -317,7 +251,6 @@ export const deleteWaits = (s: Pick<State, 'sync' | 'deals'>, dealId: string): s
 };
 
 /** Is a document open beside the conversation? */
-export const isReading = (ui: UiState): boolean => ui.doc != null || ui.docAside != null;
 
 export type BucketKind = Exclude<RecordKind, 'op' | 'audit'>;
 

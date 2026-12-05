@@ -4,11 +4,9 @@
  * deals and the conversation, and nothing runs until a person presses the button.
  */
 import type { Scope } from './conversations';
-import { DEAL_PAGES, pageHash, type Landing, type State, myDeals } from './state';
+import { type State, myDeals } from './state';
 import { dealsNamed } from './dealUi';
-import type { Store } from './store';
-import { openAddUnresolved } from './addUnresolved';
-import type { AnswerOffer } from '../ports';
+import { ANSWER_OFFER_PAGES, type AnswerOffer, type AnswerOfferPage } from '../ports/conversations';
 
 /** The answer tool's `offer`, as the model gave it: nothing in it is trusted until `checkedOffer`. */
 export interface RawOffer { action?: unknown; deal?: unknown; page?: unknown; question?: unknown }
@@ -22,7 +20,7 @@ function dealByName<T extends { name: string }>(deals: T[], named: string): T | 
   return matches.length === 1 ? matches[0] : undefined;
 }
 
-const isPage = (page: unknown): page is Landing => DEAL_PAGES.some(([id]) => id === page);
+const isPage = (page: unknown): page is AnswerOfferPage => ANSWER_OFFER_PAGES.some((name) => name === page);
 const nonBlank = (text: unknown): text is string => typeof text === 'string' && !!text.trim();
 
 /** The page the model offers: the one of the person's own deals it names, or else the conversation's own deal. */
@@ -46,22 +44,4 @@ export function checkedOffer(state: State, scope: Scope, raw: unknown): AnswerOf
   if (offer.action === 'add unresolved') return { kind: 'unresolved', dealId: scope.dealId };
   if (offer.action === 'log question' && nonBlank(offer.question)) return { kind: 'question', text: offer.question };
   return undefined;
-}
-
-/** An offer that runs when pressed; **Log Question** opens its card on screen instead. */
-export type RunOffer = Exclude<AnswerOffer, { kind: 'question' }>;
-
-/** A person pressed the offer's button. Checked again now, as the deal may have gone since the answer came. */
-export function runOffer(store: Store, offer: RunOffer, navigate: (hash: string) => void) {
-  const readOnly = store.readOnly();
-  if (readOnly) {
-    store.toast(readOnly, 'warn');
-    return;
-  }
-  if (!store.get().deals[offer.dealId]) {
-    store.toast('That deal has been deleted', 'warn');
-    return;
-  }
-  if (offer.kind === 'page') navigate(pageHash(offer.page, offer.dealId));
-  else openAddUnresolved(store, offer.dealId);
 }

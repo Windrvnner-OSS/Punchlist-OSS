@@ -246,9 +246,19 @@ async function loadDeals(client: CatalogClient, home: string): Promise<Result<Nu
   return listed.ok ? stableNumbers(home, listed.value) : listed;
 }
 
-/** `login`: the key comes from a hidden prompt or a pipe, never an argument, and is never printed back (#1739). */
 async function login(context: Context): Promise<number> {
-  const { deps, client, report, row } = context;
+  const { client, report, row } = context;
+  const name = row.entries[0];
+  const status = await client.dispatch({ name, input: { status: true } });
+  if (!status.ok) return report.show(row.name, null, status);
+  const methods = status.value.kind === 'action' ? status.value.data as { apiKey?: boolean; sso?: boolean } : undefined;
+  if (methods?.apiKey) return promptForKey(context);
+  if (methods?.sso) return report.show(row.name, null, await client.dispatch({ name, input: { sso: true } }));
+  return report.show(row.name, null, fail(invalid('No sign-in method is available.')));
+}
+
+/** The key comes from a hidden prompt or a pipe, never an argument, and is never printed back (#1739). */
+async function promptForKey({ deps, client, report, row }: Context): Promise<number> {
   const key = await readSecret(deps.io.stdin, deps.io.stderr, 'API key: ');
   if (!key.ok) return report.show(row.name, null, key);
   const result = await client.dispatch({ name: row.entries[0], input: { key: key.value } });
@@ -436,7 +446,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const { args } = command;
   const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
   if (command.row.name === 'login' && (args.words.length + args.flags.size + args.booleans.size > 0 || given)) {
-    return report.usage('login', 'login takes no arguments: the key is asked for at a prompt');
+    return report.usage('login', 'login takes no arguments');
   }
   if (command.row.name === 'login') return login(context);
   if (command.row.name === 'open') return openDeal(context);

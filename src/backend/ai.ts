@@ -204,7 +204,7 @@ export interface AiOptions {
   linksNow?: (dealId: string) => LinkRead[] | null;
   meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
-  /** tell the window about a finding the first pass wrote */
+  /** notify the Store about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
   usage?: (entry: UsageEntry) => void;

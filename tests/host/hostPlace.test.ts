@@ -4,8 +4,8 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { ok, resultValue } from '../../src/domain/result';
 import { resolveInstall } from '../../src/host/install';
-import { SHARED_FOLDER } from '../../src/desktop/host';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { SHARED_FOLDER } from '../../src/host/platform';
+import { withCatalogHost } from './dispatchCatalogFixture';
 import { gate } from '../fixtures/gate';
 
 function teamFolder(root: string, name: string) {

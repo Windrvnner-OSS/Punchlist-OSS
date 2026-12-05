@@ -3,9 +3,9 @@ import type { Store } from '../../src/app/store';
 import type { Result } from '../../src/domain/result';
 import { hostServices } from '../../src/host/runtime';
 import type { Transaction } from '../../src/ports';
-import type { withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import type { withCatalogHost } from '../host/dispatchCatalogFixture';
 
-const desktop = { kind: 'desktop' } as const;
+const internal = { kind: 'internal' } as const;
 
 export function transactions(intercept?: (input: Transaction) => Promise<Result<never> | void>) {
   const entries: Transaction[] = [];
@@ -22,4 +22,4 @@ export function transactions(intercept?: (input: Transaction) => Promise<Result<
 }
 
 export const call = (store: Store, name: string, input: unknown, submissionId?: string) =>
-  dispatchCatalog(store, { name, input, submissionId }, desktop);
+  dispatchCatalog(store, { name, input, submissionId }, internal);

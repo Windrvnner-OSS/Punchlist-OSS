@@ -4,11 +4,9 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { convKey, type Scope } from '../../src/app/conversations';
-import { initializeKeptText } from '../../src/app/keptText';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { readPage } from '../../src/app/actions/readCitedPage';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
@@ -29,7 +27,6 @@ function rejecting<T extends object>(target: T, name: keyof T & string) {
 const unhandled: unknown[] = [];
 const noteUnhandled = (reason: unknown) => { unhandled.push(reason); };
 beforeAll(() => {
-  initializeKeptText(new MemoryLocal());
 });
 beforeEach(() => {
   unhandled.length = 0;
@@ -51,7 +48,7 @@ describe('a chat reply', () => {
     const reply = made.store.get().threads[convKey(scope)].at(-1)!;
     expect(reply).toMatchObject({ role: 'ai', state: 'failed' });
     answer.restore();
-    await createCatalogSession(made.store, { kind: 'desktop' }).dispatch({
+    await createCatalogSession(made.store, { kind: 'internal' }).dispatch({
       name: 'Chat', input: { dealId, retry: true },
     });
     expect(made.store.get().threads[convKey(scope)].at(-1)).toMatchObject({ id: reply.id, state: 'done' });

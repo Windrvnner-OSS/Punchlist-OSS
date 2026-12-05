@@ -2,27 +2,25 @@
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
-import { DraftAll, StopDraftAll } from '../../src/app/actions/draftAll';
+import { DraftAll, runDraftAll, StopDraftAll, stopDraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
-import { draftAll, stopDraftAll, typingIn } from '../../src/app/drafting';
 import { DiscardDraft, RequestDraft } from '../../src/app/commands/drafts';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { DeleteQuestion, SetResponse, SetQuestionStatus } from '../../src/app/commands/questions';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { Store } from '../../src/app/store';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockDocuments, mockSession, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, type MockOptions } from '../adapters/mocks';
 import { memRepo } from '../adapters/memRepo';
 import * as appState from '../../src/app/state';
 import { fail, ok, type Failure } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
-import { deferred } from '../desktop/hostLifecycleHarness';
-import { initializeKeptText } from '../../src/app/keptText';
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { deferred } from '../host/hostLifecycleHarness';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 
-initializeKeptText(new MemoryLocal());
+
 
 let tick = 0;
 const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, tick++)).toISOString() };
@@ -51,7 +49,7 @@ function make(draft: DraftCall = standIn) {
     repo,
     ai: { ...mockAi(opts, repo), draft } as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
@@ -93,7 +91,6 @@ const numberOf = (text: string) => Number(/Question (\d+):/.exec(text)?.[1]);
 const refusal = (result: { ok: boolean; error?: Failure }) => (result.ok ? null : result.error);
 const questionAt = (store: Store, dealId: string, n: number) =>
   appState.dealQuestions(store.get(), dealId).find((question) => numberOf(question.text) === n)!;
-const toastTexts = (store: Store) => store.get().ui.toasts.map((toast) => toast.text);
 
 describe('the draft actions in the catalog', () => {
   it('are actions; request a draft does not ask first, draft all does (the window confirms it)', () => {
@@ -182,15 +179,16 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     expect(refusal(second)).toEqual({ kind: 'rejected', message: 'A draft batch is already running for this deal' });
   });
 
-  it('returns all 1,900 eligible outcomes and shows one summary among 2,000 questions', async () => {
+  it('returns all 1,900 eligible outcomes among 2,000 questions', async () => {
     const store = make();
     const dealId = await largeDeal(store);
     const answered = appState.dealQuestions(store.get(), dealId).slice(0, ANSWERED);
     for (const question of answered) {
       await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Sent.' }, { quiet: true });
     }
-    const entries = await draftAll(store, dealId);
-    if (!entries) throw new Error('draft all was refused');
+    const result = await DraftAll.run(store, { dealId });
+    if (!result.ok) throw new Error(result.error.message);
+    const entries = result.value;
     expect(entries).toHaveLength(QUESTIONS - ANSWERED);
     expect(new Set(entries.map((entry) => entry.questionId)).size).toBe(entries.length);
     for (const entry of entries) {
@@ -199,11 +197,6 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     }
     const answeredIds = new Set(answered.map((question) => question.id));
     expect(entries.some((entry) => answeredIds.has(entry.questionId))).toBe(false);
-    const outcomes = Array.from({ length: QUESTIONS - ANSWERED }, (_, index) => expectedOutcome(ANSWERED + index + 1));
-    const count = (outcome: string) => outcomes.filter((found) => found === outcome).length;
-    expect(toastTexts(store).at(-1)).toBe(
-      `${count('drafted')} drafted · ${count('noAnswer')} without an answer · ${count('failed')} failed`
-      + '; review and accept');
     expect(store.get().ui.batch).toBeNull();
   });
 
@@ -212,7 +205,7 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const dealId = await largeDeal(store, 4);
     const ordered = vi.spyOn(appState, 'dealQuestions');
     try {
-      await draftAll(store, dealId);
+      await runDraftAll(store, dealId);
       expect(ordered).toHaveBeenCalledTimes(1);
     } finally {
       ordered.mockRestore();
@@ -331,25 +324,6 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     expect(result.ok).toBe(true);
   });
 
-  it('skips a question whose response is being typed, and asks the model nothing for it', async () => {
-    const asked: string[] = [];
-    const store = make(async (input) => {
-      asked.push(input.questionId);
-      return standIn(input);
-    });
-    const dealId = await largeDeal(store, 60);
-    const typing = questionAt(store, dealId, 10);
-    typingIn.add(typing.id);
-    try {
-      const result = await DraftAll.run(store, { dealId });
-      const entry = result.ok ? result.value.find((found) => found.questionId === typing.id) : undefined;
-      expect(entry?.outcome).toBe('skipped');
-      expect(asked).not.toContain(typing.id);
-    } finally {
-      typingIn.delete(typing.id);
-    }
-  });
-
   it('reports a question whose draft was discarded while it was being made as gone', async () => {
     const store = make();
     const dealId = await largeDeal(store, 40);
@@ -363,18 +337,6 @@ describe('the draft all action', { timeout: 60_000 }, () => {
     const result = await DraftAll.run(store, { dealId });
     const entry = result.ok ? result.value.find((found) => found.questionId === target.id) : undefined;
     expect(entry?.outcome).toBe('gone');
-  });
-});
-
-describe('the window running draft all', () => {
-  it('says there is nothing left to draft when nothing is eligible', async () => {
-    const store = make();
-    const dealId = await largeDeal(store, 5);
-    for (const question of appState.dealQuestions(store.get(), dealId)) {
-      await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Done.' }, { quiet: true });
-    }
-    await draftAll(store, dealId);
-    expect(toastTexts(store).at(-1)).toBe('Nothing left to draft');
   });
 });
 
@@ -409,17 +371,17 @@ describe('local catalog diligence controls', () => {
       return standIn(input);
     });
     const dealId = await largeDeal(store, 9);
-    const window = windowCatalog(store);
+    const session = createCatalogSession(store, { kind: 'outside' });
     const stop = { name: 'StopDraftAll', input: { dealId } } as const;
     const run = DraftAll.run(store, { dealId });
     try {
       await vi.waitFor(() => expect(asked).toHaveLength(4));
       const other = make();
-      expect(await windowCatalog(other).dispatch(stop)).toMatchObject({ ok: false });
-      const stopping = window.dispatch(stop);
+      expect(await createCatalogSession(other, { kind: 'outside' }).dispatch(stop)).toMatchObject({ ok: false });
+      const stopping = session.dispatch(stop);
       expect(store.get().activity.batch?.stopping).toBe(true);
       expect(await stopping).toMatchObject({ ok: true });
-      expect(await window.dispatch(stop)).toMatchObject({ ok: false });
+      expect(await session.dispatch(stop)).toMatchObject({ ok: false });
       expect(await DraftAll.run(store, { dealId })).toMatchObject({ ok: false });
     } finally {
       release.resolve();
@@ -429,61 +391,4 @@ describe('local catalog diligence controls', () => {
     expect(await DraftAll.run(store, { dealId })).toMatchObject({ ok: true });
     expect(new Set(asked)).toEqual(new Set(Object.keys(store.get().questions)));
   });
-
-  it('requires the local confirmation, pauses at sign-out and protects text held before debounce', async () => {
-    const release = deferred<void>();
-    const waiting = deferred<void>();
-    const signedBackIn = deferred<void>();
-    const asked: string[] = [];
-    const store = make(async (input) => {
-      asked.push(input.questionId);
-      await release.promise;
-      return standIn(input);
-    });
-    const dealId = await largeDeal(store, 9);
-    const input = { name: 'ConfirmDraftAll', input: { dealId } } as const;
-    const window = windowCatalog(store);
-    expect(await window.dispatch(input)).toMatchObject({ ok: false });
-    const { unsavedFields } = await import('../../src/app/fieldDrafts');
-    const target = questionAt(store, dealId, 9);
-    const key = `${target.id}:response`;
-    const readOnly = vi.spyOn(store, 'readOnly').mockReturnValue(null);
-    vi.spyOn(store, 'wait').mockImplementation(() => {
-      waiting.resolve();
-      return signedBackIn.promise;
-    });
-    store.ui({ route: { name: 'qa', dealId }, confirmDraftAll: true });
-    const run = window.dispatch(input);
-    try {
-      await vi.waitFor(() => expect(asked).toHaveLength(4));
-      readOnly.mockReturnValue('Sign in');
-      release.resolve();
-      await Promise.race([waiting.promise, run]);
-      expect(asked).toHaveLength(4);
-      unsavedFields.set(key, { text: 'Typed locally', base: target.response, rev: target.rev });
-      readOnly.mockReturnValue(null);
-      signedBackIn.resolve();
-      expect(await run).toMatchObject({ ok: true });
-      expect(store.get().questions[target.id]).toEqual(target);
-      expect(new Set(asked)).toEqual(new Set(Object.keys(store.get().questions).filter((id) => id !== target.id)));
-    } finally {
-      release.resolve();
-      signedBackIn.resolve();
-      await run;
-      unsavedFields.delete(key);
-    }
-  });
-});
-
-it('honors Stop in the same turn as Draft All confirmation', async () => {
-  const draft = vi.fn(standIn);
-  const store = make(draft);
-  const dealId = await largeDeal(store, 1);
-  const window = windowCatalog(store);
-  store.ui({ route: { name: 'qa', dealId }, confirmDraftAll: true });
-  const run = window.dispatch({ name: 'ConfirmDraftAll', input: { dealId } });
-  const stopped = window.dispatch({ name: 'StopDraftAll', input: { dealId } });
-  await run;
-  expect(await stopped).toMatchObject({ ok: true });
-  expect(draft).not.toHaveBeenCalled();
 });

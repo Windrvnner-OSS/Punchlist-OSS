@@ -179,7 +179,7 @@ export const ReviewFinding = define({
 export const DeleteFinding = define({
   name: 'DeleteFinding',
   description: 'Delete a finding; it can be restored from Deleted',
-  // The window asks first: the Delete on a finding (src/ui/findings.tsx)
+  // The host asks for approval before deleting a finding.
   confirms: true,
   input: Target,
   targets: (_s, i) => [i.findingId],

@@ -2,8 +2,8 @@
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { fail, ok, resultValue } from '../../src/domain/result';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 import { call, transactions } from './dispatchCatalogWrites';
 
 test('failed draft write releases intake and Retry keeps the original operation', async () => {
@@ -25,7 +25,7 @@ test('failed draft write releases intake and Retry keeps the original operation'
     const operation = Object.values(store.get().ops).find((op) => op.command === 'RequestDraft')!;
     expect(operation).toMatchObject({ state: 'failed', baseRevs: { [input.questionId]: expect.any(Number) } });
     expect(draft).not.toHaveBeenCalled();
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(store, { kind: 'outside' });
     const retried = await window.dispatch({ name: 'Retry', input: { opId: operation.id } });
     expect(retried).toEqual(ok({ kind: 'command', opId: operation.id }));
     await store.settled(operation.id);

@@ -24,8 +24,6 @@ import { DEAL_LOAD_FAILED } from './dealLoadFailed';
 import { watchModel } from './modelAvailability';
 import { capabilities } from './capabilities';
 import { observeServices, projectCapabilities } from './serviceCapabilities';
-import { folderAdmission, trackFolderWrite } from './folderReplacement';
-import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
 import { readSignInRevision } from './actions/signIn';
 import { listDealRecords, settled as settleResult } from './settled';
@@ -58,13 +56,11 @@ import {
   aliveFrom, editLocal, prefsFrom, savePreferenceChange,
   removeWindow, stampWindow, updatedPrefs, type PrefsChange,
 } from './localSettings';
-import { PageBeforeFinding } from './findingBack';
-import { PeerRender, Subscribers, timerSchedule, type Schedule } from './storeSeams';
+import { Subscribers } from './storeSeams';
 import { keepReplyInJournal, NOT_YET, ReplyRound, replyKey, type WaitingReply } from './storeReplies';
 import { pendingDealLoad, takeQuestionSnapshot } from './storeDealLoading';
 import { StoreBoot } from './storeBoot';
 import { StoreLifetime } from './storeLifetime';
-import { registerEditorPresentationTime } from './editorPresentationTime';
 import { realTime, type Time } from './storeTime';
 import { conflictLabel, findingName } from './recordLabel';
 import type { Services } from '../ports';
@@ -74,7 +70,7 @@ import {
   Operation, type AuditEntry, Deal, Question, Finding, Tombstone, CURRENT_SCHEMA, CLASH_KINDS,
   memberId, type RecordKind, type Folder,
 } from '../domain/model';
-import { keepUnseen, movedRouteHash } from './recovered';
+import { keepUnseen } from './recovered';
 import { Item, ListRecord } from '../domain/checklist';
 import { Undo, changedSince } from './commands/undo';
 import { COMMANDS } from './commands/all';
@@ -219,16 +215,13 @@ const isKeptNotice = (x: unknown): x is KeptNotice => {
   return typeof notice?.text === 'string' && (notice.glyph === 'done' || notice.glyph === 'warn');
 };
 
-/** A patch that sets a document to read, listed (`doc`, index 0 included) or on its own (`docAside`), opens one. */
-const opensDocument = (patch: Partial<State['ui']>) => patch.doc != null || patch.docAside != null;
 
 export class Store {
   private state: State;
   private readonly peerReloads: PeerReloads;
   private peerReadStillCurrent: PeerReloads['peerReadStillCurrent'] =
     (read, before) => this.peerReloads.peerReadStillCurrent(read, before);
-  private listeners = new Map<Listener, boolean>();
-  private readonly peerRender: PeerRender;
+  private readonly listeners = new Set<Listener>();
   private readonly byName: Map<string, Command<any>>;
   /** every command by name; only the Store adds to it */
   get commands(): ReadonlyMap<string, Command<any>> { return this.byName; }
@@ -274,21 +267,18 @@ export class Store {
 
   dispose() {
     this.lifetime.dispose();
-    this.peerRender.cancel();
     this.listeners.clear();
   }
   readonly now = () => this.time.now();
 
   private readonly auditHistory: AuditHistory;
   constructor(public readonly services: Services, commands: Command<any>[] = COMMANDS,
-    options: { schedule?: Schedule; time?: Time } = {}) {
+    options: { time?: Time } = {}) {
     this.auditHistory = new AuditHistory(services.repo, () => this.state.audit, (audit) => {
       this.set({ ...this.state, audit });
     });
     this.time = options.time ?? realTime;
     this.lifetime = new StoreLifetime(this.time);
-    registerEditorPresentationTime(this, this.lifetime);
-    this.peerRender = new PeerRender((render) => this.lifetime.once(options.schedule ?? timerSchedule, render));
     this.state = initialState(capabilities(services));
     this.startup = new StoreBoot({
       services,
@@ -315,7 +305,7 @@ export class Store {
     this.services = observeServices(services, () => this.refreshCapabilities());
     this.peerReloads = new PeerReloads({
       getState: () => this.state,
-      setState: (state, peer) => this.set(state, peer),
+      setState: (state) => this.set(state),
       read: (kind, id) => this.services.repo.get(kind, id),
       take: (kind, value, state) => this.take(kind, value, state),
       forgetVersions: (key) => this.versionsRead.delete(key),
@@ -335,46 +325,33 @@ export class Store {
   planContext = (opId: string): PlanCtx => planContextOf(this.services, this.state.user, opId, this.commands);
   // ---- state access -------------------------------------------------------
   get(): State { return this.state; }
-  /** Only view renders opt in; indexing and kept text still see each peer batch (#359). */
-  subscribe(fn: Listener, options: { peerFrame?: boolean } = {}): () => void {
-    this.listeners.set(fn, !!options.peerFrame);
-    return () => {
-      this.listeners.delete(fn);
-      if (this.peerRender.pending && ![...this.listeners.values()].some(Boolean)) this.peerRender.cancel();
-    };
+  subscribe(fn: Listener): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
   }
-  /** told the ids of a deleted deal's records in its copy, old → new, once the copy is kept: the window moves what it keeps by id */
+
+  /** Recovery publishes the old and new IDs so published attachments can follow the recovered deal. */
   private renamers = new Set<(ids: Record<string, string>) => void>();
   onRenamed(fn: (ids: Record<string, string>) => void): () => void { this.renamers.add(fn); return () => this.renamers.delete(fn); }
-  private set(next: State, peer = false) {
+  private set(next: State) {
     const prev = this.state;
     this.state = next;
     if ((this.fieldWrote.size || this.fieldWaits.size)
       && (next.questions !== prev.questions || next.deals !== prev.deals)) this.forgetMoved();
-    if (!peer) this.peerRender.cancel();
-    for (const [listener, deferPeer] of this.listeners) {
-      if (peer && deferPeer) this.deferPeerRender();
-      else listener(next);
-    }
+    for (const listener of this.listeners) listener(next);
   }
-  /** Finding records apply immediately; only the list's view notifications share a frame (#359). */
-  private deferPeerRender() {
-    this.peerRender.defer(() => {
-      for (const [listener, deferPeer] of this.listeners) if (deferPeer) listener(this.state);
-    });
-  }
+
   activity(patch: Partial<HostActivity> | ((activity: HostActivity) => Partial<HostActivity>)) {
     this.ui(typeof patch === 'function' ? patch(this.state.activity) : patch);
   }
   /** UI-only state (route, selection, filters, toasts). Never touches records. */
   ui(patch: Partial<State['ui']> | ((ui: State['ui']) => Partial<State['ui']>)) {
     const p = typeof patch === 'function' ? patch(this.state.ui) : patch;
-    const docOpens = this.state.ui.docOpens + (opensDocument(p) ? 1 : 0);
     const activityPatch = Object.fromEntries(activityKeys.flatMap((key) =>
       Object.hasOwn(p, key) ? [[key, p[key]]] : []));
     const activity = Object.keys(activityPatch).length ? { ...this.state.activity, ...activityPatch }
       : this.state.activity;
-    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p, docOpens } });
+    this.set({ ...this.state, activity, ui: { ...this.state.ui, ...p } });
   }
   /** How long a toast stays. Long enough to read it and reach Undo; the count stops while the pointer or focus is on it. */
   static readonly TOAST_MS = 8000;
@@ -467,7 +444,6 @@ export class Store {
   commandAdmission(name: string, opts: DispatchOptions = {}) {
     const failure = admissionFailure(this.readOnly(), name, opts.system);
     if (failure) return this.refuse(failure, opts);
-    return folderAdmission(this);
   }
 
   private async dispatchAction<I, In>(
@@ -545,8 +521,7 @@ export class Store {
     // Sequence on every target: wait for whatever is in flight on those records.
     const prior = Promise.all(targets.map((t) => this.queues.get(t) ?? Promise.resolve()));
     const sent = this.watchField(command.name, input, opts);
-    const run = prior.then(() => folderAdmission(this)
-      ?? this.live(() => this.executeRetained(command, input, opId, targets, sent)))
+    const run = prior.then(() => this.live(() => this.executeRetained(command, input, opId, targets, sent)))
       .catch((error) => this.crashed(error, command.name, opId, targets, opts));
     for (const t of targets) this.queues.set(t, run.catch(() => undefined));
     try {
@@ -1552,10 +1527,7 @@ export class Store {
       const checked = opts.validateRetry && await this.operationRetry.recheck(opId, opts.validateRetry);
       if (checked && !checked.ok) return checked;
     }
-    const folder = folderAdmission(this);
-    if (folder) return folder;
-    if (queuedDraftEdit(this, command.name, input)) return fail(draftEditRefusal);
-    return trackFolderWrite(this, this.execute(command, input, opId, targets, opts, revision));
+    return this.execute(command, input, opId, targets, opts, revision);
   }
   private reconcileRetainedRevision(operation: Operation): Result<'succeeded'> | undefined {
     if (operation.state !== 'succeeded' && operation.state !== 'discarded') return;
@@ -2094,22 +2066,13 @@ export class Store {
     if (r.value.unseen?.length) this.track(keepUnseen(this, r.value.unseen));
   }
   /**
-   * A deal deleted on another PC has been kept here as a copy (app/recovered.ts): the copy joins the list, a page left
-   * open on the deleted deal moves to the same page of the copy, and the person's conversations about the deal, its findings
-   * and its questions are carried over to the copy. `ids` gives each record's id in the copy by its old one.
+   * A recovered deal joins the list and its conversations follow its new deal, finding and question IDs.
+   * `ids` gives each copied record's new ID by its original one.
    */
   async tookCopy(dealId: string, copyId: string, ids: Record<string, string>) {
     await this.reloadRecord('deal', copyId);
     const me = this.state.user?.name; if (me) await this.reloadRecord('member', memberId(copyId, me));
     for (const fn of this.renamers) fn(ids);
-    const route = this.state.ui.route;
-    if ('dealId' in route && route.dealId === dealId) {
-      const sel = this.state.ui.selectedQuestion; this.ui({ selectedQuestion: sel ? ids[sel] ?? null : null });
-      this.navigated.notify(movedRouteHash(route, ids));
-      this.track(this.loadDeal(copyId));
-    }
-    const open = this.state.prefs.qaOpen[dealId];
-    if (open && ids[open]) this.setPrefs(({ qaOpen }) => ({ qaOpen: { ...qaOpen, [copyId]: ids[open] } }));
     await this.conversationThreads.copyThreads(dealId, ids);
   }
   /** Progress of indexing that is under way. It is shown from here and saved to the deal only when indexing finishes. */
@@ -2128,7 +2091,7 @@ export class Store {
     if (can !== this.state.can) this.set({ ...this.state, can });
   };
   /**
-   * Intelligence sign-in, looked at every 2 seconds while the app is open (desktop): while nobody is signed in the app
+   * Intelligence sign-in, looked at every 2 seconds while the host is active: while nobody is signed in the app
    * is read-only (decisions: "Intelligence sign-in"). When someone signs in after the app opened signed out, the session
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
@@ -2225,13 +2188,8 @@ export class Store {
     this.startup.startProbe();
   }
   /** told the address to show when a kept copy of a deal moves the page, and when the app is connected again */
-  private readonly navigated = new Subscribers<[string]>();
-  readonly onNavigate = this.navigated.subscribe;
-  private readonly pageBeforeFinding = new PageBeforeFinding();
   /** a hash change moved the person off this address (#1408) */
-  leftAddress = (address: string) => this.pageBeforeFinding.leftAddress(address);
   /** the address to show after a finding of this deal is deleted (#1408) */
-  afterDeletingFinding = (dealId: string) => this.pageBeforeFinding.after(dealId);
   private readonly connected = new Subscribers<[]>();
   readonly onConnected = this.connected.subscribe;
   private netUp() {

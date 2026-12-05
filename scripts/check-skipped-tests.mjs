@@ -1,14 +1,12 @@
 // Fails CI on a test that skipped and is not listed in scripts/skipped-tests-allowance.json, and on a test file that
 // Vitest never runs.
-//   node scripts/check-skipped-tests.mjs [<vitest.json>] [--scope never|desktop|platform]
+//   node scripts/check-skipped-tests.mjs [<vitest.json>] [--scope never|platform]
 //   node scripts/check-skipped-tests.mjs --files
 // The report is the one a run writes to PUNCHLIST_GATE_DIR (default: that folder's vitest.json). A skipped test is
-// listed with its file, name, platform and a reason. The scope says which listed entries this run could have seen, so
-// an entry that no longer matches is reported only then: "never" for a shard of the unit tests, "desktop" for the
-// Windows run of tests/desktop, "platform" for a whole run on this machine. An entry with `root: true` counts only in a
-// run as root.
+// listed with its file, name, platform and reason. Use the default scope for a shard and --scope platform for
+// the full suite. An entry with `root: true` counts only when run as root.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { allowanceProblems, decisionEntries, entryProblems, groupMatches } from './allowance.mjs';
@@ -60,7 +58,6 @@ export function vitestRunFiles(args = []) {
 
 const scopes = {
   never: () => false,
-  desktop: (entry) => entry.platform === 'win32' && entry.file.startsWith('tests/desktop/'),
   platform: (entry) => entry.platform === process.platform,
 };
 
@@ -79,14 +76,15 @@ function readReport(reportPath) {
 export const isTestFile = (file) => /^tests\/.*(?:\.test\.[mc]?[jt]sx?|\.spec\.tsx?)$/.test(file);
 
 function trackedTestFiles() {
-  const tracked = execFileSync('git', ['ls-files', '-z', 'tests'], { encoding: 'utf8' }).split('\0');
-  return tracked.filter(isTestFile);
+  const args = ['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'tests'];
+  const tracked = execFileSync('git', args, { encoding: 'utf8' }).split('\0');
+  return [...new Set(tracked)].filter((file) => isTestFile(file) && existsSync(file));
 }
 
 function reportProblems(args) {
   const flag = args.indexOf('--scope');
   const scopeName = flag === -1 ? 'never' : args[flag + 1];
-  if (!(scopeName in scopes)) throw new Error('--scope is never, desktop or platform');
+  if (!(scopeName in scopes)) throw new Error('--scope is never or platform');
   const named = args.find((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--scope');
   const gateReport = insideGate(process.env.PUNCHLIST_GATE_DIR);
   const reportPath = named ?? (gateReport && path.join(gateReport, 'vitest.json'));

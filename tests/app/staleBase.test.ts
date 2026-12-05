@@ -2,8 +2,8 @@
 import { expect, test } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { catalogPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 
 const outside = { kind: 'outside' } as const;
 

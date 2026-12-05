@@ -7,14 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { Store } from '../../src/app/store';
 import { memRepo, disk } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { draftAll } from '../../src/app/drafting';
+import { runDraftAll } from '../../src/app/actions/draftAll';
 import { ok } from '../../src/domain/result';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
-import { connection } from '../../src/app/connection';
+import { MemoryLocal } from '../adapters/local';
 import { nodeSession } from '../../src/backend/session';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { StandInService } from '../../src/backend/service';
@@ -58,7 +57,7 @@ function makeStore(signin: AiSignIn, session?: Session, draftMs = 0) {
     repo: memRepo(clock.now, disk()),
     ai,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: session ?? mockSession(opts),
     local: new MemoryLocal(),
@@ -83,20 +82,18 @@ describe('read-only while nobody is signed in', () => {
     expect(Object.values(store.get().questions).length).toBe(0);
     const keeping = await store.dispatch(RecordIndexingProgress, { dealId, folders: [], log: ['Indexed'], done: true }, { quiet: true });
     expect(keeping.ok).toBe(true);
-    // the connection card says why, in its Intelligence row
-    expect(connection(store.get(), true, Date.now()).rows.find((r) => r.name === 'Intelligence')).toEqual({ name: 'Intelligence', tone: 'high', lines: ['Not signed in'] });
     si.st.signedIn = true; await tick(30);
     expect(store.readOnly()).toBeNull();
     expect((await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease assignable?' }, { quiet: true })).ok).toBe(true);
     stop();
   });
-  it('without a sign-in service (the browser demo) nothing is ever read-only', async () => {
+  it('without a sign-in service nothing is ever read-only', async () => {
     const opts = { latency: [0, 0] as [number, number] };
     const store = new Store({
       repo: memRepo(clock.now, disk()),
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null },
+      fs: {},
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -247,11 +244,13 @@ describe('read-only while nobody is signed in', () => {
     await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
     const dealId = Object.values(store.get().deals)[0].id;
     for (let i = 1; i <= 60; i++) await store.dispatch(CreateQuestion, { dealId, text: `Provide the executed copy of contract ${i}.` }, { quiet: true });
-    const run = draftAll(store, dealId); await tick(30);
+    const run = runDraftAll(store, dealId); await tick(30);
     si.st.signedIn = false; await tick(400);
     const held = store.get().ui.batch; expect(held).not.toBeNull(); expect(held!.done).toBeLessThan(60);
-    si.st.signedIn = true; await run;
-    expect(store.get().ui.toasts.at(-1)!.text).toBe('60 drafted; review and accept');
+    si.st.signedIn = true;
+    const result = await run;
+    if (!result.ok) throw new Error(result.error.message);
+    expect(result.value.map(({ outcome }) => outcome)).toEqual(Array(60).fill('drafted'));
     stop();
   });
   it('Draft all looks at each question again after waiting for sign-in: one answered elsewhere meanwhile is left alone', async () => {
@@ -261,15 +260,17 @@ describe('read-only while nobody is signed in', () => {
     const dealId = Object.values(store.get().deals)[0].id;
     for (let i = 1; i <= 12; i++) await store.dispatch(CreateQuestion, { dealId, text: `Provide the executed copy of contract ${i}.` }, { quiet: true });
     si.st.signedIn = false; await tick(30);                                  // signed out before the batch starts: every worker holds a question
-    drafted.length = 0; const run = draftAll(store, dealId); await tick(100);
+    drafted.length = 0; const run = runDraftAll(store, dealId); await tick(100);
     expect(drafted).toEqual([]);
     // meanwhile another PC answers every question (as its changes arrive here)
     const s = store.get(); const questions = { ...s.questions };
     for (const q of Object.values(questions)) if (q.dealId === dealId) questions[q.id] = { ...q, response: 'Provided in the data room, folder 2.2.', rev: q.rev + 1 };
     (store as unknown as { set: (x: unknown) => void }).set({ ...s, questions });
-    si.st.signedIn = true; await run;
-    expect(drafted).toEqual([]);                                              // nothing is drafted over their answers
-    expect(store.get().ui.toasts.at(-1)!.text).toBe('0 drafted · 12 skipped');
+    si.st.signedIn = true;
+    const result = await run;
+    if (!result.ok) throw new Error(result.error.message);
+    expect(drafted).toEqual([]);
+    expect(result.value.map(({ outcome }) => outcome)).toEqual(Array(12).fill('skipped'));
     stop();
   });
 });

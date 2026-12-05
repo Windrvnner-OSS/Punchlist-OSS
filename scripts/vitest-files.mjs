@@ -4,10 +4,8 @@ export const testInclude = [
   'tests/adapters/**/*.test.ts',
   'tests/app/**/*.test.ts',
   'tests/backend/**/*.test.ts',
-  'tests/ui/**/*.test.tsx',
   'tests/e2e/**/*.test.ts',
   'tests/scripts/**/*.test.ts',
-  'tests/desktop/**/*.test.ts',
   'tests/cli/**/*.test.ts',
   'tests/host/**/*.test.ts',
 ];

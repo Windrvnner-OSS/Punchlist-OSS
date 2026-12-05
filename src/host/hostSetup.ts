@@ -23,11 +23,13 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
   const session = {
     describe: () => describeCatalog('outside'),
     confirm: async () => fail(notFound('Confirmation is no longer available')),
-    async dispatch({ name, input, base, fileGrant }: CatalogRequest): Promise<Result<ActionOutcome>> {
+    async dispatch(
+      { name, input, base, fileGrant }: CatalogRequest, _take?: unknown, connection?: AbortSignal,
+    ): Promise<Result<ActionOutcome>> {
       if (name !== 'SignIn' && name !== 'TeamFolder') return noFolder();
       // neither entry reads a record revision or a file, so the catalog's own refusal of either applies here too
       if (base !== undefined || fileGrant !== undefined) return fail(invalid(`${name} takes no revision or file`));
-      if (name === 'SignIn') return run(name, input);
+      if (name === 'SignIn') return run(name, input, connection);
       if (choosing) return fail(rejected('The Punchlist folder is being set.'));
       choosing = true;
       try {
@@ -38,15 +40,17 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
     },
   };
 
-  async function run(name: 'SignIn' | 'TeamFolder', input: unknown): Promise<Result<ActionOutcome>> {
-    const result = await actions[name].run(setupStore, input as never, 'hosted');
+  async function run(
+    name: 'SignIn' | 'TeamFolder', input: unknown, connection?: AbortSignal,
+  ): Promise<Result<ActionOutcome>> {
+    const result = await actions[name].run(setupStore, input as never, 'hosted', connection);
     return result.ok ? ok({ kind: 'action', data: result.value }) : result;
   }
 
-  async function reply({ method, payload, bytes }: Request): Promise<Result<unknown>> {
+  async function reply({ method, payload, bytes }: Request, connection?: AbortSignal): Promise<Result<unknown>> {
     // nothing here reads a file, so a staged one is answered like any other entry: set the folder first
     if (bytes !== undefined) return noFolder();
-    return sessionReply(session, method, payload);
+    return sessionReply(session, method, payload, connection);
   }
   // While a folder is being chosen here, other requests stay on this route, so none sees a half-made choice.
   return Object.assign(reply, { busy: () => choosing });

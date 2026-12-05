@@ -4,7 +4,6 @@
  * stop or a reload leaves nothing half-done.
  */
 import { z } from 'zod';
-import { draftEditRefusal, hasDraftEdit } from '../draftEditPresence';
 import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
 import { dealQuestions } from '../state';
@@ -32,8 +31,6 @@ function stopsOf(store: Store): Map<string, boolean> {
   batchStops.set(store, added);
   return added;
 }
-/** questions whose response a person is typing right now (the response field has focus): Draft all leaves them alone */
-export const typingIn = new Set<string>();
 
 export function stopDraftAll(store: Store, dealId: string) {
   const stops = stopsOf(store);
@@ -71,10 +68,10 @@ type Tally = { refused: Set<string>; skipped: Set<string> };
 
 /** The question as it is now when its turn comes, or nothing when a draft would no longer be right for it. */
 function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
-  // a response typed or saved since the batch began is never replaced by a draft
+  // A response saved since the batch began is never replaced by a draft.
   const now = store.get().questions[question.id];
   if (now?.dealId !== dealId || !eligibleForDraft(now)) return undefined;
-  if (typingIn.has(now.id) || held(now) || hasDraftEdit(store, now)) return undefined;
+  if (held(now)) return undefined;
   return now;
 }
 
@@ -90,7 +87,7 @@ async function askOne(
   if (!requested.ok && store.readOnly()) return false;
   if (requested.ok) {
     await store.settled(requested.value.opId);
-  } else if (requested.error === draftEditRefusal || requested.error === worklistChanged) {
+  } else if (requested.error === worklistChanged) {
     tally.skipped.add(question.id);
   } else {
     tally.refused.add(question.id);   // refused (a paused deal, say): counted as failed, not lost

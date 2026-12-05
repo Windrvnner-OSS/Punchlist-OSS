@@ -1,12 +1,12 @@
 import { expect, test, vi } from 'vitest';
 import type { Store } from '../../src/app/store';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { ulidIds } from '../../src/adapters/mocks';
+import { ulidIds } from '../adapters/mocks';
 import { composeBackend } from '../../src/backend/compose';
 import { Deal, Operation, Question, wordingHash } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import { fixture, processTimeout, seed } from '../desktop/hostLifecycleHarness';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { fixture, processTimeout, seed } from '../host/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
 import { exchange } from '../fixtures/portfolioConflicts';
 
 test('deal deletion keeps unseen peer work', async () => {
@@ -18,7 +18,7 @@ test('deal deletion keeps unseen peer work', async () => {
     try {
       const { store, backend } = host.active()!;
       const { dealId, questionId } = input;
-      const client = createCatalogSession(store, { kind: 'desktop' });
+      const client = createCatalogSession(store, { kind: 'internal' });
       const before = resultValue(await backend.repo.list('op'));
       const typed = resultValue(await client.dispatch({ name: 'DeleteDeal', input: { dealId } }));
       if (typed.kind !== 'confirmation') throw new Error('Expected confirmation');
@@ -89,7 +89,7 @@ test('both operation controls enforce sign-in on both peers', async () => {
     const read = vi.spyOn(backend.repo, 'get');
     const signedOut = vi.spyOn(store, 'readOnly').mockReturnValue('Sign in to make changes');
     try {
-      for (const kind of ['desktop', 'outside'] as const) {
+      for (const kind of ['internal', 'outside'] as const) {
         const session = createCatalogSession(store, { kind });
         for (const name of ['Undo', 'DiscardOperation']) {
           await expect(session.dispatch({ name, input: { opId } })).resolves.toMatchObject({
@@ -156,7 +156,7 @@ test('an interrupted hosted deletion needs a new confirmation', async () => {
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const client = createCatalogSession(store, { kind: 'desktop' });
+    const client = createCatalogSession(store, { kind: 'internal' });
     const initial = resultValue(await client.dispatch({ name: 'DeleteDeal', input: { dealId: input.dealId } }));
     if (initial.kind !== 'confirmation') throw new Error('Expected first confirmation');
     const final = resultValue(await client.confirm(initial.receipt, {
@@ -218,7 +218,7 @@ test('Undo serializes on the durable original even when the displayed operation 
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const left = createCatalogSession(store, { kind: 'desktop' });
+    const left = createCatalogSession(store, { kind: 'internal' });
     const right = createCatalogSession(store, { kind: 'outside' });
     const edited = resultValue(await left.dispatch({ name: 'EditQuestionField', input }));
     if (edited.kind !== 'command') throw new Error('Expected command');
@@ -364,7 +364,7 @@ test('chat detects a new response or link', async () => {
       return transact(tx);
     });
     try {
-      const peer = createCatalogSession(store, { kind: 'desktop' });
+      const peer = createCatalogSession(store, { kind: 'internal' });
       await expect(peer.dispatch({
         name: 'UseAsResponse', input: { dealId, questionId, text: 'From chat' },
       })).resolves.toMatchObject({ ok: false, error: { kind: 'conflict' } });
@@ -464,7 +464,7 @@ test('editing a returned preview does not alter the stored observation', async (
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { dealId, questionId } = input;
-    const peer = createCatalogSession(host.active()!.store, { kind: 'desktop' });
+    const peer = createCatalogSession(host.active()!.store, { kind: 'internal' });
     const preview = resultValue(await peer.dispatch({
       name: 'DeleteQuestion', input: { dealId, questionId },
     }));

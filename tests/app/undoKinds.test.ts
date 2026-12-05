@@ -4,8 +4,8 @@ import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Combined, type Line } from '../../src/backend/changeLog';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments } from '../adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, DeleteQuestion, RestoreQuestion } from '../../src/app/commands/questions';
@@ -28,7 +28,7 @@ function pc(label: string, user: string, skewMs = 0) {
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null }, sheets: csvCodec,
+    fs: {}, sheets: csvCodec,
     session: {
       load: async () => ({ ok: true as const, value: {
         user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',

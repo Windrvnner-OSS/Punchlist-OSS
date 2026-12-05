@@ -1,9 +1,7 @@
-import { z } from 'zod';
-import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { ClientKind } from './catalog';
 
 export type ReferenceSlot = 'deal' | 'dealId';
-type Disposition = 'private' | 'desktop' | 'both';
+type Disposition = 'private' | 'internal' | 'both';
 
 interface EntryPolicy {
   disposition: Disposition;
@@ -13,7 +11,6 @@ interface EntryPolicy {
   hosted?: true;
   // Chat commands are available on the host, not the legacy in-process catalogs (#1739).
   hostedOnly?: true;
-  windowFallback?: true;
   /** The public entry that runs this in-process command, so a retry of its operation stays public (#1739). */
   wrappedBy?: string;
   /** Off keeps the command out of the MCP server; absent means on (#1739). */
@@ -37,27 +34,27 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   // #1739: Each is the raw write behind one public entry (the name a caller types), so it stays in-process only.
   ...policyEntries(
-    { disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'RequestQuestionDraft' },
+    { disposition: 'internal', reference: 'dealId', loadRecords: true, wrappedBy: 'RequestQuestionDraft' },
     ['RequestDraft'],
   ),
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'ApplyUnresolved' },
+  ...policyEntries({ disposition: 'internal', reference: 'dealId', loadRecords: true, wrappedBy: 'ApplyUnresolved' },
     ['AddUnresolved']),
 
   // #1739: These operations share the same guarded policy across the two host transports.
-  ...policyEntries({ disposition: 'desktop', hosted: true }, ['CreateDeal']),
-  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId' }, [
+  ...policyEntries({ disposition: 'internal', hosted: true }, ['CreateDeal']),
+  ...policyEntries({ disposition: 'internal', hosted: true, reference: 'dealId' }, [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
-  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
+  ...policyEntries({ disposition: 'internal', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
   ...policyEntries(
-    { disposition: 'desktop', hosted: true, reference: 'dealId', windowFallback: true }, ['StopDraftAll'],
+    { disposition: 'internal', hosted: true, reference: 'dealId' }, ['StopDraftAll'],
   ),
   ...policyEntries({
-    disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
+    disposition: 'internal', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
   }, ['Chat', 'AttachChatFile']),
-  ...policyEntries({ disposition: 'both', hosted: true, windowFallback: true }, ['Undo', 'DiscardOperation']),
+  ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
 
-  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true, windowFallback: true }, ['Retry']),
+  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
 
   ...policyEntries({ disposition: 'both' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
@@ -66,20 +63,19 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', hosted: true }, ['UndoChecklistImport']),
 
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
+  ...policyEntries({ disposition: 'internal', reference: 'dealId' }, [
     'KeepQaLog',
   ]),
-  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
+  ...policyEntries({ disposition: 'internal', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
   ]),
-  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
+  ...policyEntries({ disposition: 'internal', hosted: true, reference: 'dealId', loadRecords: true }, [
     'DeleteQuestion', 'DeleteFinding', 'UseAsResponse', 'AcceptDraft',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'PreviewIssuesList', 'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
-  // #1739: The question screen marks a question seen in its window without a dedicated route.
-  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['MarkQuestionsSeen']),
+  ...policyEntries({ disposition: 'both', reference: 'dealId' }, ['MarkQuestionsSeen']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'ApplyIssuesList', 'ApplyQaImport', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'PlaceKeptEdit',
     'UseLocatedFolders',
@@ -101,10 +97,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
     'MakeDealMemo',
   ]),
-  // #1739: The window retries unphrased points through the same public command.
-  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['RetryUnresolved']),
-  // #1739: The window reads a cited page through the same public command.
-  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['ReadCitedPage']),
+  ...policyEntries({ disposition: 'both', reference: 'dealId' }, ['RetryUnresolved']),
+  ...policyEntries({ disposition: 'both', reference: 'dealId' }, ['ReadCitedPage']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
@@ -118,16 +112,15 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
-  // #1739: These hosted actions can also run in a window without a dedicated route.
-  ...policyEntries({ disposition: 'both', writeAction: true, windowFallback: true }, [
+  ...policyEntries({ disposition: 'both', writeAction: true }, [
     'CheckSuggestion', 'DismissSuggestion',
   ]),
   ...policyEntries({ disposition: 'both' }, [
     'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
   ]),
   // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
-  ...policyEntries({ disposition: 'both', windowFallback: true, mcp: false }, ['SignIn', 'TeamFolder']),
-  ...policyEntries({ disposition: 'both', windowFallback: true }, ['Model']),
+  ...policyEntries({ disposition: 'both', mcp: false }, ['SignIn', 'TeamFolder']),
+  ...policyEntries({ disposition: 'both' }, ['Model']),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');
@@ -135,7 +128,7 @@ if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog pol
 export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | undefined {
   const entry = policy.get(name);
   if (entry?.hostedOnly) return undefined;
-  if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
+  if (entry?.disposition === 'both' || (entry?.disposition === 'internal' && client === 'internal')) return entry;
 }
 
 /** Whether the MCP server may offer the command: on unless its policy turns it off (#1739). */
@@ -153,26 +146,4 @@ export function publicRetry(command: string): boolean {
 export function hostedPolicy(name: string): EntryPolicy | undefined {
   const entry = policy.get(name);
   if (entry?.disposition === 'both' || entry?.hosted) return entry;
-}
-
-// #1739: Window authority comes from composition, never from a request.
-export type CatalogScope = 'window';
-
-export const windowActionEnvelope = z.strictObject({ name: z.string(), input: z.unknown() });
-
-export function scopedEntry<Context, Input, Data>(
-  scopes: readonly CatalogScope[],
-  input: z.ZodType<Input>,
-  run: (context: Context, input: Input) => Promise<Result<Data>>,
-) {
-  return async (scope: CatalogScope, context: Context, value: unknown): Promise<Result<{
-    kind: 'action';
-    data: Data;
-  }>> => {
-    if (!scopes.includes(scope)) return fail(notFound('Action is not available'));
-    const parsed = input.safeParse(value);
-    if (!parsed.success) return fail(invalid('Invalid local action input'));
-    const result = await run(context, parsed.data);
-    return result.ok ? ok({ kind: 'action', data: result.value }) : result;
-  };
 }

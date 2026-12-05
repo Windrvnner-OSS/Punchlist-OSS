@@ -5,7 +5,7 @@ import { readJournalOperation } from '../../src/app/operationControls';
 import { dealQuestions } from '../../src/app/state';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
 import { largeDeal, make, operations } from './dealKit';
 
 const newRows = (count: number) => Array.from({ length: count }, (_, index) => ({

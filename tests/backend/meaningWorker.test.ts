@@ -5,15 +5,12 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { rolldown } from 'rolldown';
-import { desktopMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/desktop/meaningWorkerClient';
+import { hostMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/host/meaningWorkerClient';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { rankingKit, RANKING_DEAL, RANKING_ROOM } from './rankingKit';
 import { buildEnglishRoom } from './searchRelevance/englishRoom';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { serve } from '../../src/desktop/host';
 import { resultValue } from '../../src/domain/result';
-import { bridged } from '../../src/shell/bridge';
-import type { AiService } from '../../src/ports';
 import { emptyDeal, make } from '../app/dealKit';
 import { deferred } from '../fixtures/deferred';
 
@@ -170,13 +167,13 @@ test('separate backend roots keep their frames separate and unused clients spawn
 
 test('enabled unstaged search returns model errors and coverage through the document rank', async () => {
   const encoderEntry = path.join(root, 'local-worker.mjs');
-  await buildWorker('src/desktop/meaningWorkerEntry.ts', encoderEntry);
+  await buildWorker('src/host/meaningWorkerEntry.ts', encoderEntry);
   const spawn = vi.fn((options: MeaningWorkerOptions) => new Worker(encoderEntry, { workerData: options }));
   const localPath = path.join(root, 'unstaged-local');
   const settings = { meaningSearch: true, meaningModel: 'medium' } as const;
-  expect(desktopMeaning(localPath, root, undefined, { ...settings, meaningSearch: false }, spawn)).toBeUndefined();
+  expect(hostMeaning(localPath, { ...settings, meaningSearch: false }, root, spawn)).toBeUndefined();
   expect(spawn).not.toHaveBeenCalled();
-  const search = desktopMeaning(localPath, root, undefined, settings, spawn)!;
+  const search = hostMeaning(localPath, settings, root, spawn)!;
   searches.push(search);
   await checkUnstagedReads(search);
   await checkMissingServingModel(search);
@@ -185,8 +182,7 @@ test('enabled unstaged search returns model errors and coverage through the docu
 async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
   const { ai, add, docs, service } = rankingKit(search);
   const score = vi.spyOn(docs.wordIndex!, 'score');
-  const bridge = bridgeAi(ai);
-  const made = make({ ai: { ...bridge } });
+  const made = make({ ai });
   try {
     const deal = await emptyDeal(made);
     for (const { id, name, pages } of buildEnglishRoom(1).docs) {
@@ -202,7 +198,7 @@ async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
       .mockReturnValueOnce(JSON.stringify({ tool: 'search', what: 'documents', query: 'credit' }))
       .mockReturnValue(JSON.stringify({ text: 'Search unavailable.', sources: [] }));
     service.script = reply;
-    const response = resultValue(await bridge.answer({
+    const response = resultValue(await ai.answer({
       dealId: deal, message: 'Find the credit agreement.', history: [], model: 'standard',
     }));
     expect(response.research?.steps[0].result).toContain(message);
@@ -211,17 +207,6 @@ async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
   } finally {
     made.store.dispose();
   }
-}
-
-function bridgeAi(ai: AiService): AiService {
-  const bridge = serve({ ai });
-  return bridged({
-    ...bridge,
-    describe: async () => bridge.describe(),
-    call: async (service, method, args) => structuredClone(await bridge.call(service, method, structuredClone(args))),
-    on: () => () => {},
-    pathFor: () => '',
-  }, bridge.describe()).ai;
 }
 
 async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
@@ -235,12 +220,11 @@ async function checkMissingServingModel(search: MeaningSearch): Promise<void> {
   });
 }
 
-test('starts the installed worker from its unpacked physical path', async () => {
-  const resources = path.join(root, 'packaged resources');
-  const workerFolder = path.join(resources, 'app.asar.unpacked', 'dist-desktop');
+test('loads the worker next to the built program even when the installation path has spaces', async () => {
+  const workerFolder = path.join(root, 'installed program', 'dist-cli');
   await mkdir(workerFolder, { recursive: true });
   await copyFile(fixture, path.join(workerFolder, 'meaning-worker.mjs'));
-  const search = desktopMeaning(root, root, resources, { meaningSearch: true, meaningModel: 'small' })!;
+  const search = hostMeaning(root, { meaningSearch: true, meaningModel: 'small' }, workerFolder)!;
   searches.push(search);
   await expect(search.needs('deal', 'document')).resolves.toBe(true);
 });

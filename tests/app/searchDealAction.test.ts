@@ -9,7 +9,7 @@ import { AddDealItems } from '../../src/app/commands/checklist';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
-import { mockDocId } from '../../src/adapters/mocks';
+import { mockDocId } from '../adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */

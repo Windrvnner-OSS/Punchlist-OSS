@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { mockFirstPass } from '../../src/adapters/mocks';
+import { mockFirstPass } from '../adapters/mocks';
 import { make } from './dealKit';
 
 const FOLDERS = [

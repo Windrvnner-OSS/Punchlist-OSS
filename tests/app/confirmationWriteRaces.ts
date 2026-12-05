@@ -1,13 +1,13 @@
 import { expect, test, vi } from 'vitest';
-import { ulidIds } from '../../src/adapters/mocks';
+import { ulidIds } from '../adapters/mocks';
 import { prepareGuardedCommand } from '../../src/app/actionConfirmation';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import { entryId } from '../../src/app/commands/keptVersions';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Finding, Operation, Question, Tombstone } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
-import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { deferred, processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { beforeCommit, seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
 
 type Session = ReturnType<typeof createCatalogSession>;
 
@@ -72,7 +72,7 @@ test.each([
   processTimeout,
 );
 
-test.each([false, true])('conflict selection rejects a new head (window: %s)', async (window) => {
+test('conflict selection rejects a new head', async () => {
   let seeded!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
@@ -80,7 +80,7 @@ test.each([false, true])('conflict selection rejects a new head (window: %s)', a
     await store.loadDeal(dealId);
     const conflict = Object.values(store.get().conflicts).find(({ kind }) => kind === 'question')!;
     const { id } = conflict;
-    const client = createCatalogSession(store, window ? { kind: 'desktop', window: true } : { kind: 'desktop' });
+    const client = createCatalogSession(store, { kind: 'outside' });
     const approval = await receipt(client, 'ResolveConflict', { dealId, recordId: id, keep: conflict.versions[0].id });
     const repo = backend.repo;
     const before = resultValue(await repo.list('question', dealId));

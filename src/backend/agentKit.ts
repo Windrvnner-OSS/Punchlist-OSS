@@ -178,7 +178,7 @@ export interface AgentQuestion {
   runId?: string;
   thread?: ModelThread;
   transcript?: string;
-  /** the conversation this question is in, as the window names it: what a folder read carries on in */
+  /** the conversation this question is in, as the caller names it: what a folder read carries on in */
   conversation?: string;
   /**
    * Given only in a deal's own conversation: what the person wrote there, this message last. The add_questions tool is

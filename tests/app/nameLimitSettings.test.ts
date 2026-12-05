@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { CreateDeal, AddFolders, dealNameRoom } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { recoveredName } from '../../src/app/recovered';
-import '../ui/keptTextSession';
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();

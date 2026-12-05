@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { ConfirmationAnswer } from '../app/actionConfirmation';
-import type { ClientKind } from '../app/catalog';
 import { createCatalogSession } from '../app/dispatchCatalog';
 import type { TakeIntake } from '../app/intakeFile';
 import { control } from '../control';
@@ -74,15 +73,14 @@ export function sessionReply(
     : fail(invalid('Invalid confirmation request'));
 }
 
-// #1739: The desktop peer's session is scoped to that connection and one folder runtime; outside peers share one.
 // A file grant belongs to the connection that staged it, so each dispatch carries its own connection's intake.
-export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
+export function createCatalogPeer(peer: AbortSignal) {
   const grants = createFileGrants();
   peer.addEventListener('abort', grants.clear, { once: true });
   let stagedRuntime: AbortSignal | undefined;
 
   function stage(runtime: FolderRuntime, payload: unknown, bytes?: Uint8Array) {
-    if (kind === 'desktop' || peer.aborted || runtime.retired.aborted) {
+    if (peer.aborted || runtime.retired.aborted) {
       grants.discardStaging();
       return fail(notFound('Catalog entry not found'));
     }
@@ -97,32 +95,19 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
     return staged;
   }
 
-  const sessions = new WeakMap<FolderRuntime, Session>();
-
-  function session(runtime: FolderRuntime) {
-    if (kind === 'outside') return outsideSession(runtime);
-    let active = sessions.get(runtime);
-    if (!active) {
-      active = createCatalogSession(runtime.store, { kind }, AbortSignal.any([peer, runtime.retired]));
-      sessions.set(runtime, active);
-    }
-    return active;
-  }
-
   async function reply(runtime: FolderRuntime, { method, payload, bytes }: Request) {
     if (method === 'catalog.stageFile') return stage(runtime, payload, bytes);
     if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
-    const unknownGrant = () => fail(notFound('Unknown or spent file grant'));
-    const take: TakeIntake | undefined = kind === 'outside'
-      ? (grant) => stagedRuntime === runtime.retired ? grants.take(grant) : unknownGrant()
-      : undefined;
-    return sessionReply(session(runtime), method, payload, peer, take);
+    const take: TakeIntake = (grant) => stagedRuntime === runtime.retired
+      ? grants.take(grant)
+      : fail(notFound('Unknown or spent file grant'));
+    return sessionReply(outsideSession(runtime), method, payload, peer, take);
   }
 
   return reply;
 }
 
-// #1739: Correlated catalog replies use the same JSON values over inherited IPC and the local socket.
+// #1739: Correlated catalog replies use the same JSON values on the local socket.
 export function catalogJson(value: unknown): z.infer<ReturnType<typeof z.json>> {
   return JSON.parse(JSON.stringify(value));
 }

@@ -93,10 +93,3 @@ export function distinctVersions<V extends { id: string; at: string; data: unkno
 export function firstReadableVersionData<Data>(versions: readonly { data: Data | null }[]) {
   return versions.find((version) => version.data)?.data;
 }
-
-/** Which of the named fields differ between the versions, in the order given. */
-export function differingFields(versions: (Record<string, unknown> | null)[], fields: readonly string[]): string[] {
-  const readable = versions.filter((v): v is Record<string, unknown> => !!v);
-  if (readable.length < 2) return [];
-  return fields.filter((f) => new Set(readable.map((v) => JSON.stringify(canonical(v[f] ?? null)))).size > 1);
-}

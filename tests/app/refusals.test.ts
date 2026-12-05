@@ -45,7 +45,7 @@ import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
 import { ReadSheet } from '../../src/app/actions/readSheet';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
-import { mockDocId } from '../../src/adapters/mocks';
+import { mockDocId } from '../adapters/mocks';
 import { History } from '../../src/app/actions/readAudit';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
 import { DealStatus } from '../../src/app/actions/readStatus';

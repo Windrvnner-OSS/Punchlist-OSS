@@ -8,7 +8,7 @@ import { control } from '../../src/control';
 import { fail, notFound, ok } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
-import { deferred } from '../desktop/hostLifecycleHarness';
+import { deferred } from '../host/hostLifecycleHarness';
 import { emptyDeal, make, operations } from './dealKit';
 
 const path = '/sibling/Issues.pdf';

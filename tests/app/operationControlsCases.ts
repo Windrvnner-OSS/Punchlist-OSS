@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { ulidIds } from '../../src/adapters/mocks';
+import { ulidIds } from '../adapters/mocks';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
@@ -9,15 +9,15 @@ import { Deal, Operation } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { base, deferred, fixture, processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { base, deferred, fixture, processTimeout, seed } from '../host/hostLifecycleHarness';
 import { exchange } from '../fixtures/portfolioConflicts';
 
 test('Discard serializes approvals and preserves the journal on a refused transaction', async () => {
   const opId = ulidIds.next('op');
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'desktop' });
+    const peer = createCatalogSession(store, { kind: 'internal' });
     const other = createCatalogSession(store, { kind: 'outside' });
     const request = { name: 'DiscardOperation', input: { opId } };
     const first = resultValue(await peer.dispatch(request));
@@ -81,7 +81,7 @@ test('the window can retry a failed immediate hosted operation using its origina
     const failRename = vi.spyOn(repo, 'transaction').mockImplementation(async (tx) =>
       tx.writes.some(({ kind }) => kind === 'deal')
         ? { ok: false, error: { kind: 'storageFull', message: 'Folder full' } } : transaction(tx));
-    const peer = createCatalogSession(store, { kind: 'desktop' });
+    const peer = createCatalogSession(store, { kind: 'internal' });
     try {
       await expect(peer.dispatch({ name: 'EditDeal', input: { dealId, name: 'Renamed' } })).resolves.toMatchObject({
         ok: false, error: { kind: 'storageFull' },
@@ -171,10 +171,10 @@ test('Discard checks a competing Retry under the shared operation lock', async (
       refuseEdit.mockRestore();
     }
     const [operation] = store.interruptedOps();
-    const desktop = createCatalogSession(store, { kind: 'desktop' });
+    const internal = createCatalogSession(store, { kind: 'internal' });
     const outside = createCatalogSession(store, { kind: 'outside' });
     const request = { name: 'DiscardOperation', input: { opId: operation.id } };
-    const left = resultValue(await desktop.dispatch(request));
+    const left = resultValue(await internal.dispatch(request));
     const right = resultValue(await outside.dispatch(request));
     if (left.kind !== 'confirmation' || right.kind !== 'confirmation') throw new Error('Expected both previews');
     const held = deferred<void>();
@@ -189,7 +189,7 @@ test('Discard checks a competing Retry under the shared operation lock', async (
     try {
       const retry = store.retryOp(operation.id);
       await held.promise;
-      await expect(desktop.confirm(left.receipt, { kind: 'approve' })).resolves.toMatchObject({
+      await expect(internal.confirm(left.receipt, { kind: 'approve' })).resolves.toMatchObject({
         ok: false, error: { kind: 'rejected', reason: 'busy' },
       });
       release.resolve();
@@ -242,7 +242,7 @@ test('Undo cannot use a different folder or PC journal after records sync', asyn
     const inspectOtherJournal = async (other: Store) => {
       await other.loadDeal(input.dealId);
       expect(other.get().questions[input.questionId].text).toBe(input.value);
-      const peer = createCatalogSession(other, { kind: 'desktop' });
+      const peer = createCatalogSession(other, { kind: 'internal' });
       await expect(peer.dispatch(request)).resolves.toMatchObject({
         ok: false, error: { kind: 'notFound' },
       });

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { control } from '../../src/control';
 import { libreOfficeConverter, pdfLook, type Converter } from '../../src/backend/convert';
@@ -203,18 +204,18 @@ async function exerciseRetainedFiles(root: string, convert: Converter, sources: 
   expect(shared.read(log)).toBe(before);
   const originalBytes = views.map((view) => fs.readFileSync(view.path));
 
-  const viewerFiles = [];
+  const pageFiles = [];
   for (const { name, docId } of sources) {
     const [wanted] = await docs.wanted('d1', [docId]);
     await wanted.read();
     const page = resultValue(await docs.page('d1', { doc: name, docId }, 'p. 1'));
     if (page.kind !== 'pdf' || !page.url) throw new Error('Expected a viewer PDF URL');
-    const viewerFile = docs.fileFor(page.url.replace('punchlist-doc://', ''));
-    expect(viewerFile && fs.existsSync(viewerFile)).toBe(true);
-    viewerFiles.push(viewerFile);
+    const pageFile = fileURLToPath(page.url);
+    expect(pageFile && fs.existsSync(pageFile)).toBe(true);
+    pageFiles.push(pageFile);
   }
   for (const { name, docId } of fillers) resultValue(await docs.page('d1', { doc: name, docId }, 'p. 1'));
-  for (const viewerFile of viewerFiles) expect(viewerFile && fs.existsSync(viewerFile)).toBe(false);
+  for (const pageFile of pageFiles) expect(pageFile && fs.existsSync(pageFile)).toBe(false);
   for (const [index, view] of views.entries()) expect(fs.readFileSync(view.path)).toEqual(originalBytes[index]);
   return views;
 }

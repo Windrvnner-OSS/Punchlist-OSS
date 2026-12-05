@@ -2,13 +2,11 @@
 import { describe, expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealRows, interruptedOperations, railDealGroups } from '../../src/app/dealView';
-import { compareChecklistVersion } from '../../src/app/conflictView';
 import { deletedIssuesLists, deletedRows, visibleDeletedNotes } from '../../src/app/deletedView';
 import { initialState, type Conflict } from '../../src/app/state';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { Deal, Operation, firstMember } from '../../src/domain/model';
-import { ListRecord, listId } from '../../src/domain/checklist';
 import { formatDateTime } from '../../src/domain/dateTime';
 import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { pc } from './pcs';
@@ -72,39 +70,6 @@ const conflictVersion = (data: Conflict['versions'][number]['data'], id: string)
 });
 
 describe('kept records and list revisions', () => {
-  it('compares realistic master lists, including reorderings and gaps across three versions', () => {
-    const state = initialState();
-    const items = portfolioQuestions().map((text) => ({ text }));
-    expect(items.length).toBeGreaterThan(2_000);
-    const first = ListRecord.parse({
-      id: listId('sector', 'Solar'), rev: 1, createdAt: old, updatedAt: recent,
-      name: 'Solar', layer: 'sector', at: recent, by: 'Reviewer', items: items.slice(0, 2000),
-    });
-    const second = { ...first, items: [...first.items].reverse() };
-    const conflict: Conflict = {
-      id: first.id, dealId: '', kind: 'firmList',
-      versions: [conflictVersion(first, 'first'), conflictVersion(second, 'second')],
-    };
-    state.conflicts[first.id] = conflict;
-    expect(compareChecklistVersion(state, first, first.items)).toEqual({
-      count: 2000, compared: true, same: true,
-      only: { count: 0, names: [], more: 0 }, lacks: { count: 0, names: [], more: 0 },
-    });
-    second.items = [...items.slice(1, 1999), items[2001]];
-    const third = { ...first, items: [...items.slice(1, 1999), items[2001], items[2002]] };
-    conflict.versions.push(conflictVersion(third, 'third'), conflictVersion(null, 'deleted'));
-    expect(compareChecklistVersion(state, first, first.items)).toEqual({
-      count: 2000, compared: true, same: false,
-      only: { count: 2, names: [items[0].text, items[1999].text], more: 0 },
-      lacks: { count: 2, names: [items[2001].text, items[2002].text], more: 0 },
-    });
-    second.items = items.slice(0, 8);
-    conflict.versions = [conflictVersion(first, 'first'), conflictVersion(second, 'second')];
-    expect(compareChecklistVersion(state, second, second.items).lacks).toEqual({
-      count: 1992, names: items.slice(8, 13).map(({ text }) => text), more: 1987,
-    });
-  });
-
   it('keeps conflict copies separate and shows distinct imports of one list after a re-import', async () => {
     const { store } = pc('Deleted view fixture', 'reviewer');
     await store.boot();

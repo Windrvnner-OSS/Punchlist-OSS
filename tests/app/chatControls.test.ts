@@ -56,7 +56,7 @@ test('stops a running answer and returns its saved partial reply', async () => {
     },
   } });
   await store.boot();
-  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(store, { kind: 'internal' });
   try {
     expect(await dispatch({
       name: 'Chat', input: { allDeals: true, message: 'What changed?', wait: false },
@@ -83,7 +83,7 @@ test('does not retry if a pending publication makes the store read-only', async 
     .mockResolvedValueOnce(ok({ text: 'Should not be used.', sources: [] }));
   const { store } = make({ ai: { answer } });
   await store.boot();
-  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(store, { kind: 'internal' });
   expect(await dispatch({ name: 'Chat', input: { allDeals: true, message: 'What changed?' } }))
     .toMatchObject({ ok: true, value: { data: { state: 'failed' } } });
   const readOnly = vi.spyOn(store, 'readOnly');

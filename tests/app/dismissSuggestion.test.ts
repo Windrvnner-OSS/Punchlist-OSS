@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { convKey } from '../../src/app/conversations';
 import { CreateDeal } from '../../src/app/commands/deals';
@@ -9,7 +9,6 @@ import { dealQuestions, type Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { suggestedCards } from '../../src/app/suggestedQuestion';
 import { localConversations } from '../../src/app/threads';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { conversationLog } from '../../src/backend/conversationLog';
 import { fail, signedOut } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
@@ -33,7 +32,8 @@ function exchange(index: number): Message[] {
 }
 
 function dismiss(store: Store, conversation: string, answerId: string, questionId: string) {
-  return windowCatalog(store).dispatch({ name: 'DismissSuggestion', input: { conversation, answerId, questionId } });
+  const catalog = createCatalogSession(store, { kind: 'outside' });
+  return catalog.dispatch({ name: 'DismissSuggestion', input: { conversation, answerId, questionId } });
 }
 
 async function proposed() {

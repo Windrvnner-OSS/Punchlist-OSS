@@ -1,37 +1,25 @@
 import { randomUUID } from 'node:crypto';
 import type { Duplex } from 'node:stream';
-import { z } from 'zod';
+import os from 'node:os';
 import { libreOfficeConverter } from '../backend/convert';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { errorText, failedWith, ok, resultValue, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
-import { hostKeyProbe, hostModelOptions } from './hostModel';
+import { hostAccount } from './hostAccount';
+import { hostKeyProbe, hostModelOptions, realBuild } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
-import { hostServices, type FolderRuntime } from './runtime';
-import { createPrivateViewPeer } from './privateView';
+import { hostMeaning } from './meaningWorkerClient';
+import { hostServices } from './runtime';
+import { inTouchWith, machineIdentity } from './platform';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
-import {
-  handshake, isCatalogMethod, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
-  type Hello, type WireFrame,
-} from './socketFrames';
+import { handshake, readFrames, WIRE_VERSION, writeFrame, type Hello, type WireFrame } from './socketFrames';
 
-const privateRequest = z.strictObject({
-  kind: z.literal('request'),
-  id: z.string().min(1),
-  method: z.enum(requestMethods),
-  payload: z.unknown(),
-});
-
-const call = z.strictObject({ service: z.string(), method: z.string(), args: z.array(z.unknown()) });
-
-const unsupportedService = 'This transport does not offer the requested service.';
-
-const requestFailed = (error: unknown) => failedWith('The test host request failed', error);
+const requestFailed = (error: unknown) => failedWith('The Punchlist host request failed', error);
 
 function reportFolderSwitch(result: Result<void>) {
   if (!result.ok) process.stderr.write(`${result.error.message}\n`);
@@ -43,19 +31,17 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
   socket.once('close', detach);
   socket.once('end', detach);
   socket.on('error', detach);
-  const catalog = createCatalogPeer('outside', peer.signal);
+  const catalog = createCatalogPeer(peer.signal);
   // #1739: With no runtime yet (a fresh install), only the setup commands answer.
   const settingUp = () => host.inSetup() || setup.busy();
 
   function receive(frame: Extract<WireFrame, { kind: 'request' }>) {
     return host.withReply(async () => {
       const { id, method, payload, bytes } = frame;
-      const result = isCatalogMethod(method) && settingUp()
-        ? await setup({ method, payload, bytes }).then(ok, requestFailed)
-        : isCatalogMethod(method)
-        ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
-          .catch(requestFailed)
-        : ok(unavailable(unsupportedService));
+      const result = settingUp()
+        ? await setup({ method, payload, bytes }, peer.signal).then(ok, requestFailed)
+        : await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
+          .catch(requestFailed);
       if (peer.signal.aborted) return false;
       await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
       return result.ok && result.value.ok;
@@ -78,110 +64,17 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
   }
 }
 
-async function privateReply(
-  { bridge }: FolderRuntime,
-  { method, payload }: z.infer<typeof privateRequest>,
-): Promise<unknown> {
-  if (method === 'describe' && payload === null) return ok(bridge.describe());
-  if (method === 'call') {
-    const args = call.safeParse(payload);
-    if (args.success) return bridge.call(args.data.service, args.data.method, args.data.args);
-  }
-  return unavailable(unsupportedService);
-}
-
-function detachOnPrivateIpcError(detach: () => void) {
-  // #1739: An inherited IPC error retires the private peer just like a disconnect.
-  process.on('error', detach);
-}
-
-function bindIpcView(host: RunningHost, signal: AbortSignal, disconnect: () => void) {
-  const view = createPrivateViewPeer({
-    active: host.active,
-    signal,
-    disconnect,
-    send: (frame) => new Promise<void>((resolve, reject) => {
-      if (!process.send || !process.connected) {
-        reject(new Error('Private host IPC is disconnected.'));
-        return;
-      }
-      process.send(frame, (error: Error | null) => {
-        if (error) reject(error);
-        else resolve();
-      });
-    }),
-  });
-  const stopRuntime = host.onRuntime(view.runtimeChanged);
-  signal.addEventListener('abort', stopRuntime, { once: true });
-  return view;
-}
-
-async function sendPrivateReply(result: Result<unknown>, id: string, catalog: boolean, signal: AbortSignal) {
-  if (signal.aborted || !process.connected || !process.send) return false;
-  const value = result.ok ? result.value : result;
-  const payload = catalog ? catalogJson(value) : value;
-  await new Promise<void>((resolve, reject) => {
-    process.send!({ kind: 'response', id, payload }, (error) => {
-      if (error) reject(error);
-      else resolve();
-    });
-  });
-  return result.ok && !!value && typeof value === 'object' && 'ok' in value && value.ok === true;
-}
-
-function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<void>) {
-  const peer = new AbortController();
-  const detach = () => {
-    if (peer.signal.aborted) return;
-    peer.abort();
-    process.off('message', receive);
-  };
-  const catalog = createCatalogPeer('desktop', peer.signal);
-  const respond = (runtime: FolderRuntime, request: z.infer<typeof privateRequest>) => {
-    const { method, payload } = request;
-    return isCatalogMethod(method)
-      ? catalog(runtime, { method, payload })
-      : privateReply(runtime, request);
-  };
-  let validated = false;
-  const disconnect = () => {
+// The launcher can disconnect after hello without stopping the host. Only an explicit shutdown drains it.
+function bindBootstrap(shutdown: () => Promise<void>) {
+  const detach = () => process.off('message', receive);
+  const receive = (message: unknown) => {
+    if (message !== 'shutdown') return;
     detach();
     if (process.connected) process.disconnect?.();
+    void shutdown().catch(reportFailure);
   };
-  const receive = (message: unknown) => {
-    if (message === 'shutdown') {
-      disconnect();
-      void shutdown().catch(reportFailure);
-      return;
-    }
-    if (!validated) {
-      try {
-        validateHello(message, local);
-        validated = true;
-      } catch {
-        disconnect();
-      }
-      return;
-    }
-    const request = privateRequest.safeParse(message);
-    if (!request.success) {
-      disconnect();
-      return;
-    }
-    const { id, method, payload } = request.data;
-    if (method === 'on') {
-      view.request(id, payload);
-      return;
-    }
-    void host.withReply(async () => {
-      const reply = host.accept(async (runtime) => ok(await respond(runtime, request.data)), peer.signal)
-        .catch(requestFailed);
-      return sendPrivateReply(await reply, id, isCatalogMethod(method), peer.signal);
-    }).then(reportFolderSwitch).catch(disconnect);
-  };
-  const view = bindIpcView(host, peer.signal, disconnect);
   process.on('message', receive);
-  detachOnPrivateIpcError(detach);
+  process.on('error', detach);
   process.once('disconnect', detach);
 }
 
@@ -200,7 +93,7 @@ function reportFailure(error: unknown) {
 
 async function main() {
   assertControl();
-  if (!process.send) throw new Error('The test host requires inherited bootstrap IPC.');
+  if (!process.send) throw new Error('The Punchlist host requires inherited bootstrap IPC.');
   const [home, soffice, mode] = process.argv.slice(2);
   const setupMode = mode === 'setup';
   const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
@@ -212,7 +105,9 @@ async function main() {
   };
   const holder = tokenHolder({ waitMs: 0 });
   const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
-  const signin = hostSignIn({ holder, validate });
+  const real = realBuild();
+  const signin = hostSignIn({ holder, validate, ...hostAccount(install.places().localPath, real) });
+  const machine = real ? machineIdentity() : '';
   const peers = new Set<Duplex>();
   // #1739: Ownership can accept connections while the backend is still starting.
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
@@ -223,8 +118,13 @@ async function main() {
     return resultValue(await startHost({
       install,
       backendOptions: (sharedPath, person) => ({
-        sharedPath, localPath, workPath, person, label: 'Test host', user: () => 'Test user',
+        sharedPath, localPath, workPath, person,
+        label: real ? os.hostname() : 'Test host',
+        user: () => real ? os.userInfo().username : 'Test user',
+        ...(machine ? { machine: () => machine } : {}),
+        ...(real ? { inTouch: inTouchWith(sharedPath) } : {}),
         ...hostModelOptions(holder, convert),
+        meaning: hostMeaning(localPath),
         convert,
       }),
       storeServices: hostServices,
@@ -237,6 +137,7 @@ async function main() {
   const shutdown = () => closing ??= teardown();
 
   async function teardown() {
+    signin.close();
     accept = rejectPeer;
     for (const peer of peers) peer.destroy();
     try {
@@ -246,13 +147,14 @@ async function main() {
     }
   }
   try {
+    void signin.restore();
     const setup = hostSetup({ place: host.place, signin });
-    if (control.desktop.outsideAccess) accept = (peer) => {
+    if (control.host.outsideAccess) accept = (peer) => {
       peers.add(peer);
       peer.once('close', () => peers.delete(peer));
       void publicPeer(peer, local, host, setup);
     };
-    privatePeer(local, host, shutdown);
+    bindBootstrap(shutdown);
     if (process.connected) process.send(local, () => undefined);
   } catch (error) {
     // #1739: Release ownership before reporting the original setup failure.

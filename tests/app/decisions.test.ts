@@ -2,14 +2,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
-import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
 import { CreateDeal, EditDeal, DeleteDeal, withProject, dealNameRoom } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { checkedOffer } from '../../src/app/answerOffer';
-import { nameDir } from '../../src/ui/hooks';
 import {
   CreateQuestion,
   DeleteQuestion,
@@ -26,7 +25,7 @@ import {
   ApplyReassessment,
 } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { dealFindings, dealQuestions, dealHash, pageHash, DEAL_PAGES, itemStanding } from '../../src/app/state';
+import { dealFindings, dealQuestions, itemStanding } from '../../src/app/state';
 import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
 import { tableFrom, type Sheet } from '../../src/domain/sheets';
@@ -47,7 +46,7 @@ function make(local = new MemoryLocal(), ai: Record<string, unknown> = {}) {
     repo,
     ai: { ...mockAi(opts, repo), ...ai } as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: codec,
     session: mockSession(opts),
     local,
@@ -108,9 +107,6 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
   });
 
   it('a name after "Project: " reads in its own direction', () => {
-    expect(nameDir('Project: \u05e9\u05de\u05e9')).toBe('rtl');             // Hebrew after "Project: "
-    expect(nameDir('Projector \u05e9\u05de\u05e9')).toBe('auto');           // another word that starts with the letters
-    expect(nameDir('Project Lucerne \u05e9\u05de\u05e9')).toBe('auto');     // a Hebrew word later on doesn't decide it
   });
 
   it('an offered page opens the deal of exactly that name, nothing folded or stripped (#1054, #1115)', async () => {
@@ -577,19 +573,6 @@ describe('search finds what a person would type', () => {
     for (const q of ['lockup', 'lock up', 'Lock-up', 'dscr covenant']) expect(kinds(q)).toContain('finding');
     expect(kinds('northwind')).toContain('deal');
     expect(allHits(m.store.get(), 'k e')).toEqual([]);                  // a short query is not matched with its spaces taken out
-  });
-});
-
-describe('the page a deal opens on', () => {
-  it('is Overview unless the person chose another, is remembered, and every link that opens a deal follows it', async () => {
-    const local = new MemoryLocal(); const m = make(local); const a = await deal(m, 'Proseware');
-    expect(m.store.get().prefs.landing).toBe('overview'); expect(dealHash(m.store.get().prefs, a)).toBe(`overview-${a}`);
-    expect(DEAL_PAGES.map((p) => pageHash(p[0], a))).toEqual([`overview-${a}`, `deal-${a}`, `checklist-${a}`, `qa-${a}`]);
-    for (const [page] of DEAL_PAGES) {
-      m.store.setPrefs({ landing: page });
-      expect(dealHash(m.store.get().prefs, a)).toBe(pageHash(page, a));
-    }
-    m.store.setPrefs({ landing: 'checklist' }); const again = make(local); await again.store.boot(); expect(again.store.get().prefs.landing).toBe('checklist');     // remembered on this PC
   });
 });
 

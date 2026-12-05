@@ -53,7 +53,7 @@ it('previews and applies every question from a real CSV path without rereading i
 
 function hostedImports(store: ReturnType<typeof make>['store']) {
   const controller = new AbortController();
-  const peer = createCatalogPeer('outside', controller.signal);
+  const peer = createCatalogPeer(controller.signal);
   const runtime = { store, retired: controller.signal } as FolderRuntime;
   return {
     async preview(input: { dealId: string; path: string; page?: number; list?: string }) {
@@ -183,7 +183,7 @@ it('reads and reviews the captured checklist through the public catalog after th
     { n: 1, k: 'section' }, { n: 2, k: 'left' }, { n: 3, k: 'left' },
   ] });
   const controller = new AbortController();
-  const peer = createCatalogPeer('outside', controller.signal);
+  const peer = createCatalogPeer(controller.signal);
   const runtime = { store, retired: controller.signal } as FolderRuntime;
   const dispatch = async (name: string, input: unknown, grant?: object) => value(await peer(runtime, {
     method: 'catalog.dispatch', payload: { name, input, ...grant },

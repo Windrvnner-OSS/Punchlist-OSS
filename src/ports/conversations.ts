@@ -26,16 +26,19 @@ export interface KeptMessage {
   /** the action offered under it */
   offer?: AnswerOffer;
 }
+export const ANSWER_OFFER_PAGES = ['overview', 'findings', 'checklist', 'qa'] as const;
+export type AnswerOfferPage = (typeof ANSWER_OFFER_PAGES)[number];
+
 /**
  * An action offered as a button under an answer (#1054), once the app has checked what the model proposed
- * (app/answerOffer.ts). `page` is one of a deal's pages, as `Landing` names them.
+ * (app/answerOffer.ts).
  */
 export type AnswerOffer =
-  | { kind: 'page'; dealId: string; page: 'overview' | 'findings' | 'checklist' | 'qa' }
+  | { kind: 'page'; dealId: string; page: AnswerOfferPage }
   | { kind: 'unresolved'; dealId: string }
   | { kind: 'question'; text: string };
 /**
- * A person's conversations follow them between PCs. The desktop backend uses the synced folder
+ * A person's conversations follow them between PCs. The backend uses the synced folder
  * (`conversationLog.ts`). Without this optional port, the browser keeps them in the window's local store
  * (`localConversations` in `app/threads.ts`). Each read returns the signed-in person's history.
  */

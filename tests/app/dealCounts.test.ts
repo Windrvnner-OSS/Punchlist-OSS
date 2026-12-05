@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
+import { findingRows } from '../../src/app/findingRows';
 import { checklistView } from '../../src/app/checklistView';
 import { memoItems } from '../../src/app/memo';
 import {
@@ -8,7 +9,6 @@ import {
   uncheckedChecklistCount,
 } from '../../src/app/dealCounts';
 import { removableIssuesLists, visibleDeletedNotes } from '../../src/app/deletedView';
-import { findingsView } from '../../src/app/findingsView';
 import { dealFirstPassStatus, folderProgress, overviewStatus } from '../../src/app/indexing';
 import { initialState } from '../../src/app/state';
 import { Item, itemId, key as wording, ListRecord, listId } from '../../src/domain/checklist';
@@ -147,39 +147,19 @@ it('shares the deal’s finding counts while keeping conflicts visible in the fi
   }
   const unrelated = scaleMemoInput.findings[0];
   state.findings[unrelated.id] = { ...unrelated, dealId: otherDeal.id };
-  state.ui.findingFilter.status = 'reassess';
 
   const expected = { total: 119, open: 90, reassess: 47, closed: 29 };
   expect(findingCounts(state, dealId)).toEqual(expected);
-  const view = findingsView(state, dealId);
-  expect(view.counts).toEqual(expected);
-  expect(view.statusOptions).toEqual(['open', 'reassess', 'closed', 'all']);
+  const view = findingRows(state, dealId, { status: 'reassess' });
+  expect(view.counts).toEqual({ all: 119, open: 90, reassess: 47, closed: 29 });
   expect(view.rows).toHaveLength(119);
-  expect(view.rows.filter(({ conflictVersions }) => conflictVersions === 2)).toHaveLength(100);
-  expect(view.rows.find(({ finding }) => finding.id === findings[0].id)?.conflictVersions).toBeUndefined();
-  expect(view.rows.flatMap(({ heading }) => heading ? [heading] : [])).toEqual([
-    { name: 'Financial', count: 29 }, { name: 'Legal', count: 89 }, { name: 'No workstream', count: 1 },
-  ]);
+  expect(view.rows.filter(({ marks }) => marks.versions === 2)).toHaveLength(100);
+  expect(view.rows.find(({ id }) => id === findings[0].id)?.marks.versions).toBe(0);
 
   state.conflicts = {};
-  const filtered = findingsView(state, dealId);
-  expect(filtered.counts).toEqual(expected);
+  const filtered = findingRows(state, dealId, { status: 'reassess' });
+  expect(filtered.counts).toEqual(view.counts);
   expect(filtered.rows).toHaveLength(47);
-  expect(filtered.rows.flatMap(({ heading }) => heading ? [heading] : [])).toEqual([
-    { name: 'Legal', count: 46 }, { name: 'No workstream', count: 1 },
-  ]);
-});
-
-it('falls back to Open on a short list when the requested finding status is unavailable', () => {
-  const state = initialState();
-  const finding = scaleMemoInput.findings[0];
-  state.findings[finding.id] = finding;
-  for (const status of ['reassess', 'closed'] as const) {
-    state.ui.findingFilter.status = status;
-    expect(findingsView(state, dealId)).toMatchObject({
-      filter: { status: 'open' }, showStatus: false, statusOptions: ['open', 'all'], rows: [{ finding }],
-    });
-  }
 });
 
 it('counts each live question by saved status in a deal-scale Q&A log', () => {
@@ -448,16 +428,4 @@ it('describes the standing segments and exactly which checklist filters they ope
   ]);
   const plain = checklistStandingParts({ ...counts, person: 0, settled: 2016 });
   expect(plain.at(-1)).toEqual({ k: 'done', n: 2016, filter: 'satisfied' });
-});
-
-it('counts workstream and review as extra filters independently of finding status', () => {
-  const state = initialState();
-  for (const status of ['all', 'open'] as const) {
-    for (const [workstream, reviewed, expected] of [
-      ['', '', false], ['Legal', '', true], ['', 'no', true], ['Legal', 'yes', true],
-    ] as const) {
-      state.ui.findingFilter = { status, workstream, reviewed };
-      expect(findingsView(state, dealId).hasExtraFilters).toBe(expected);
-    }
-  }
 });

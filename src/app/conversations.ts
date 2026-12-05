@@ -5,26 +5,15 @@
  * cannot misplace it.
  */
 import type { Store } from './store';
-import type { Scope } from './conversationScope';
 
 export { stopAnswer } from './chatResearch';
 export { conversationDocs, docIndex, findDoc, type DocRef } from './conversationDocs';
 export { answerText, withoutFindingLinks } from './threads';
 export { submitConversation, type ConversationSubmission, type ConversationReceipt } from './conversationIntake';
-export { convKey, dealIdOf, filesDealOf, scopeHash, scopeOfKey, scopeValid, type Scope } from './conversationScope';
+export { convKey, dealIdOf, filesDealOf, scopeOfKey, scopeValid, type Scope } from './conversationScope';
 import type { DocRef } from './conversationDocs';
-import type { State } from './state';
 import { docKey } from '../domain/model';
 import { FINDING_LINKS, pageOf } from '../domain/cite';
-
-export function scopeOfRoute(r: State['ui']['route']): Scope | null {
-  if (r.name === 'chat') {
-    return r.dealId ? { kind: 'deal', dealId: r.dealId, conv: r.conv } : { kind: 'all', conv: r.conv };
-  }
-  if (r.name === 'finding') return { kind: 'finding', dealId: r.dealId, findingId: r.findingId };
-  if (r.name === 'question') return { kind: 'question', dealId: r.dealId, questionId: r.questionId };
-  return null;
-}
 
 export { pastConversations, type PastConversation } from './pastConversations';
 

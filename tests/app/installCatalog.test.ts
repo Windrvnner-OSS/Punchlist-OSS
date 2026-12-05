@@ -5,11 +5,11 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { SERVICE } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { hostServices } from '../../src/host/runtime';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
 
 afterEach(() => vi.restoreAllMocks());
 
-const contexts = [{ kind: 'outside' }, { kind: 'desktop', window: true }] as const;
+const contexts = [{ kind: 'outside' }, { kind: 'outside' }] as const;
 
 test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnostics', async (context) => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);

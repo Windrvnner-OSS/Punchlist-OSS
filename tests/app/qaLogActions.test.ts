@@ -105,7 +105,7 @@ describe('updating the log', () => {
     app.store.services.qaLogs = undefined;
     const result = await updateQaLog(app.store, dealId);
     expect(result).toMatchObject({
-      kind: 'failed', error: { message: 'Q&A logs are updated from the desktop app' },
+      kind: 'failed', error: { message: 'Q&A log updates are unavailable' },
     });
   });
 

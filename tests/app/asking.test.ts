@@ -6,7 +6,6 @@ import { CloseSettledQuestions, closeSettledQuestions } from '../../src/app/comm
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
-import { logQuestionDraft, questionDraftAt } from '../../src/app/logQuestionDraft';
 import { settledPreview, settledQuestionIds } from '../../src/app/settledView';
 import { findingItem, initialState, itemStanding, unresolvedPoints } from '../../src/app/state';
 import { Store } from '../../src/app/store';
@@ -197,30 +196,22 @@ it('reads the checklist after queued work finishes and refuses a selection that 
   expect(statuses()).toEqual(['open', 'open']);
 });
 
-it('refuses a queued ask after its finding closes and keeps the question text held by the card', async () => {
+it('refuses a queued ask after its finding closes', async () => {
   const { store, repo, dealId } = await closeFixture();
   expect((await store.dispatch(CreateFinding, { dealId, title: sampleFinding.title, workstream: 'Legal' })).ok)
     .toBe(true);
   const findingId = Object.keys(store.get().findings)[0];
   const text = 'Which version of the lock-up ratio governs the first distribution?';
-  const key = 'kept counterparty question';
-  const drafts = new Map([[key, text]]);
-  const draft = questionDraftAt(key, (id) => id, drafts, (id) => drafts.delete(id));
   const pending = holdNextQuestionWrite(repo);
   const created = store.dispatch(CreateQuestion, { dealId, text: 'Provide the exposure summary for the new asset.' });
   await pending.held;
-  const ask = logQuestionDraft(text, draft, async () => {
-    const result = await store.dispatch(CreateQuestion, {
-      dealId, text, askOrigin: { kind: 'finding', findingId, itemId: null },
-    });
-    expect(result).toMatchObject({ ok: false, error: { message: 'This finding is closed' } });
-    return result;
-  }, () => false);
+  const ask = store.dispatch(CreateQuestion, {
+    dealId, text, askOrigin: { kind: 'finding', findingId, itemId: null },
+  });
   expect((await store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' })).ok).toBe(true);
   pending.release();
   expect((await created).ok).toBe(true);
-  await ask;
-  expect(drafts.get(key)).toBe(text);
+  expect(await ask).toMatchObject({ ok: false, error: { message: 'This finding is closed' } });
   expect(Object.values(store.get().questions).some((question) => question.text === text)).toBe(false);
 });
 

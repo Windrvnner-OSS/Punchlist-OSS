@@ -22,7 +22,6 @@ function statusProblem(sso: boolean, apiKey: boolean) {
 // #1739: Validate the public flags without returning unexpected fields or data in a parse error.
 const signInFlags = z.object({
   signedIn: z.boolean(),
-  firstSetup: z.boolean().optional(),
   sso: z.boolean(),
   apiKey: z.boolean(),
   revision: z.number().int().optional(),
@@ -39,9 +38,9 @@ export async function readSignInRevision(signin: AiSignIn | undefined): Promise<
   if (!result.ok) return result;
   const flags = signInFlags.safeParse(result.value);
   if (!flags.success) return unreadableStatus('failed');
-  const { signedIn, firstSetup, sso, apiKey, revision } = flags.data;
+  const { signedIn, sso, apiKey, revision } = flags.data;
   const problem = result.value.problem ? statusProblem(sso, apiKey) : {};
-  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...problem });
+  return ok({ signedIn, sso, apiKey, revision, ...problem });
 }
 
 /** Sign-in status for callers outside the app: the revision is the app's own business and is not passed on. */
@@ -67,14 +66,14 @@ async function pasteSignInKey(signin: AiSignIn | undefined, key: string): Promis
 
 function ssoFailure(error: Failure) {
   if (error.kind === 'rejected' && error.reason === 'unavailable') {
-    return unavailable('Single sign-on needs the desktop app.');
+    return unavailable('Single sign-on is not configured for this host.');
   }
   return fail({ kind: error.kind, message: 'Single sign-on did not work.' });
 }
 
-async function startSignInSso(signin: AiSignIn | undefined): Promise<Result<void>> {
+async function startSignInSso(signin: AiSignIn | undefined, connection?: AbortSignal): Promise<Result<void>> {
   if (!signin) return missingSignIn();
-  const result = await safeSignIn(() => signin.signIn(), ssoFailure);
+  const result = await safeSignIn(() => signin.signIn(connection), ssoFailure);
   return result.ok ? ok(undefined) : result;
 }
 
@@ -88,11 +87,11 @@ export const SignIn = defineAction({
     sso: z.literal(true).optional().describe('Start single sign-on'),
     status: z.literal(true).optional().describe('Read the current sign-in status'),
   }, { error: 'Invalid sign-in input.' }),
-  async run({ services: { signin } }, { key, sso, status }) {
+  async run({ services: { signin } }, { key, sso, status }, _mode, connection) {
     const choices = [key, sso, status].filter((value) => value !== undefined);
     if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, or status.'));
     if (status) return readSignIn(signin);
-    const result = key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
+    const result = key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin, connection);
     return result.ok ? readSignIn(signin) : result;
   },
 });

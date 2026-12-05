@@ -81,7 +81,7 @@ export const CreateDeal = define({
   name: 'CreateDeal',
   description: 'Create a deal with its data room folders, and add it to the person\'s deals',
   // The window asks first only when a deal of the same name or data room exists: the twin check
-  // (src/ui/twin.tsx, mounted in src/ui/dialogs.tsx)
+  // The host confirms another deal with the same name.
   confirms: true,
   input: createDealInput,
   targets: () => [],
@@ -217,7 +217,7 @@ export const RecordIndexingProgress = define({
 export const RemoveFolder = define({
   name: 'RemoveFolder',
   description: 'Take a folder off a deal; it stays listed under Removed and can be restored',
-  // The window asks first: the folder dialog's remove (src/ui/dialogs.tsx)
+  // The host asks for approval before removing a folder.
   confirms: true,
   input: z.object({
     dealId: DealId,
@@ -345,7 +345,7 @@ export const DealEditInput = z.object({
 export const EditDeal = define({
   name: 'EditDeal',
   description: 'Change a deal\'s name, group, parties, structure, sector, technology or a folder\'s label',
-  // The window asks first when picking another list takes checklist items off (src/ui/overview.tsx); other edits do not
+  // The host asks for approval when a list swap turns checklist items off.
   confirms: true,
   input: DealEditInput,
   targets: (_s, i) => [i.dealId],
@@ -453,9 +453,9 @@ function editChecklist(state: State, deal: Deal, next: Deal, before: DealHeader,
   const swap = input.swap && layerChanged ? swapItems(state, deal, next, before) : { off: [], on: [] };
   const offIds = [...new Set([...(input.itemsOff ?? []), ...swap.off])];
   const onIds = [...new Set([...(input.itemsOn ?? []), ...swap.on])];
-  const off = setOff(state, offIds, true, ctx, new Set([...(input.offBySwap ?? []), ...swap.off]));
+  const off = setOff(state, deal.id, offIds, true, ctx, new Set([...(input.offBySwap ?? []), ...swap.off]));
   if (!off.ok) return off;
-  const on = setOff(state, onIds, false, ctx);
+  const on = setOff(state, deal.id, onIds, false, ctx);
   if (!on.ok) return on;
   return ok({ added, off: off.value, on: on.value });
 }
@@ -479,7 +479,7 @@ export const matchesDealName = (typed: string, name: string) => sameName(typed) 
 export const DeleteDeal = define({
   name: 'DeleteDeal',
   description: 'Delete a deal and everything filed under it, once its name has been typed to confirm',
-  // The window asks twice: the delete-deal dialog (src/ui/dialogs.tsx, mounted in src/ui/app.tsx)
+  // The host asks for the exact deal name and a final approval.
   confirms: true,
   // `seen`: what this PC had taken in when the person began deleting (Repository.seen): work from another PC that arrives
   // while they confirm was never in front of them, so that PC keeps it

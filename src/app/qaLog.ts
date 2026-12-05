@@ -56,7 +56,7 @@ export function markQaLogSeen(store: Store, questionId: string): Result<void> {
 }
 
 /**
- * What an imported file can be to the deal's log, by where the file is (`path`, which only the desktop app knows):
+ * What an imported file can be to the deal's log, by where the file is (`path` on this PC):
  * 'same' when it is the deal's log already, 'new' when the deal has none and this file could be it, null otherwise.
  * A file in one of the deal's own document folders (the data room) is a document, never the log the app writes into.
  */
@@ -138,7 +138,7 @@ export function startLog(store: Store, dealId: string, folder: string) {
 
 async function createQaLog(store: Store, dealId: string, folder: string) {
   const files = store.services.qaLogs;
-  if (!files?.create) return fail(rejected('Q&A logs are created from the desktop app'));
+  if (!files?.create) return fail(rejected('Q&A log creation is unavailable'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
   const deal = store.get().deals[dealId];
@@ -201,7 +201,7 @@ async function writeQaLog(
   store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
 ): Promise<WriteResult> {
   const files = store.services.qaLogs;
-  if (!files) return fail(rejected('Q&A logs are updated from the desktop app'));
+  if (!files) return fail(rejected('Q&A log updates are unavailable'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
   if (!linked) return fail({ kind: 'notFound', message: 'This deal has no Q&A log yet' });

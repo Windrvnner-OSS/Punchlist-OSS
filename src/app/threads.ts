@@ -155,7 +155,7 @@ function readLocalSuggestions(local: LocalStore) {
 }
 
 /**
- * Conversations kept in the window's local store, for a Store given no ConversationStore (the browser demo). A save adds
+ * Conversations kept locally when no shared conversation store is supplied. A save adds
  * messages to a conversation by id and never writes the whole set back, so two windows asking in one conversation each
  * keep their messages. An answer still waiting is kept too, so another window shows it waiting. A finished answer is
  * never written over by a copy that is not (a window still showing another window's answer as waiting), so one window

@@ -9,9 +9,9 @@ import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { StandInService } from '../../src/backend/service';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { mockAi, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockSession } from '../adapters/mocks';
 import { CreateDeal, AddFolders, RemoveFolder } from '../../src/app/commands/deals';
 import { watchIndexing, startIndexing, liveFolders, RETRY, followDeals } from '../../src/app/indexing';
 
@@ -41,7 +41,7 @@ function make(docs: any) { const opts = { latency: [0, 0] as [number, number] };
     repo,
     ai: mockAi(opts, repo),
     docs,
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

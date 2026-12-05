@@ -3,8 +3,8 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';
 import type { FolderRuntime } from '../../src/host/runtime';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout } from '../desktop/hostLifecycleHarness';
+import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout } from '../host/hostLifecycleHarness';
 
 type Peer = ReturnType<typeof createCatalogSession>;
 type Portfolio = Awaited<ReturnType<typeof seedCatalogPortfolio>>;
@@ -129,7 +129,7 @@ test('a canceled window receipt leaves portfolio heads, journal, and audit intac
     const chosen = before.find(({ conflict }) => conflict)!;
     const journal = resultValue(await repo.list('op'));
     const audit = resultValue(await repo.audit(chosen.id));
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
+    const window = createCatalogSession(store, { kind: 'outside' });
     try {
       const request = { dealId, recordId: chosen.id, keep: chosen.conflict![0].id };
       const shown = await preview(window, 'ResolveConflict', request);

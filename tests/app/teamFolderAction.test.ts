@@ -4,10 +4,10 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { createCatalogSession, type ActionOutcome } from '../../src/app/dispatchCatalog';
 import { ok, resultValue, type Result } from '../../src/domain/result';
-import { saveSharedFolder } from '../../src/desktop/host';
+import { saveSharedFolder } from '../../src/host/folderKeeper';
 import type { RunningHost } from '../../src/host/lifecycle';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { fixture } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { fixture } from '../host/hostLifecycleHarness';
 import { gate } from '../fixtures/gate';
 
 const status = (path: string) => ({ path, found: [], suggested: null });

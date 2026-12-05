@@ -72,7 +72,7 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   return z.strictObject(shape);
 }
 
-export type CallContext = { kind: 'desktop'; window?: true } | { kind: 'outside' };
+export type CallContext = { kind: 'internal' } | { kind: 'outside' };
 export type ClientKind = CallContext['kind'];
 
 export interface CatalogDescription {
@@ -107,7 +107,7 @@ function widenReference(schema: Schema, slot: ReferenceSlot) {
 
 function legacySchema(entry: HostedEntry): Schema {
   const schema: Schema = inputSchemaOf(entry);
-  // #1739: In-process discovery still hides authority supplied by the window.
+  // #1739: In-process discovery still hides authority supplied by the host.
   if (entry.name === 'DeleteDeal') delete schema.properties?.seen;
   if (entry.name === 'AddDealItems') delete schema.properties?.fresh;
   return schema;

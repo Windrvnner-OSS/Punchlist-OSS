@@ -168,7 +168,7 @@ export class StoreBoot {
     }
     this.host.set({ ...this.state, boot: { ...this.state.boot, error: err.message } });
     // Retry a failed read of the deals or journal at the offline check's pace.
-    // Keep the error visible during automatic retries so the start screen does not flicker.
+    // Keep the error visible during automatic retries so the startup status does not flicker.
     const waits = this.state.boot.stage === 'deals' || this.state.boot.stage === 'journal';
     if (waits && err.kind === 'failed' && !this.bootRetry) {
       this.bootRetry = this.host.after(BOOT_RETRY_MS, () => {

@@ -13,7 +13,7 @@ export interface FoundHit {
   key: string;
   title: string;
   where: string;
-  /** A deal hit's full label, the one the window showed on hover. */
+  /** A deal hit's full label. */
   tip?: string;
   at?: string;
   doc?: { doc: string; docId: string };

@@ -4,8 +4,8 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { resultValue, type Result } from '../../src/domain/result';
-import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
+import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
+import { processTimeout, seed } from '../host/hostLifecycleHarness';
 
 // #1739: Outside connections share one session, so each request carries its own connection's signal.
 test('a request from a connection that has closed is refused, and its Undo never reaches the Store', async () => {
@@ -123,8 +123,8 @@ test('the host peer ties each outside request to its own connection and shares r
     const payload = { name: 'DeleteQuestion', input: { dealId, questionId } };
     const request = { method: 'catalog.dispatch', payload } as const;
     const closing = new AbortController();
-    const closed = createCatalogPeer('outside', closing.signal);
-    const open = createCatalogPeer('outside', new AbortController().signal);
+    const closed = createCatalogPeer(closing.signal);
+    const open = createCatalogPeer(new AbortController().signal);
     const preview = resultValue(await closed(runtime, request) as Result<{ kind?: string; receipt?: string }>);
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
     closing.abort();

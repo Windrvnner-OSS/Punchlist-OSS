@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
-import { mockDocId } from '../../src/adapters/mocks';
+import { mockDocId } from '../adapters/mocks';
 import { make } from './dealKit';
 import { CreateDeal } from '../../src/app/commands/deals';
 

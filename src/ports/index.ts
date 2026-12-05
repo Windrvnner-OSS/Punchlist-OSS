@@ -1,6 +1,6 @@
 /**
  * Ports: the seams between the application and the outside world. The demo
- * ships adapters for the browser; the production backend ships its own
+ * uses test adapters and the production Node backend
  * adapters for the same interfaces. Nothing above this file knows which is
  * in use. Every method returns a Result rather than throwing.
  */
@@ -106,7 +106,7 @@ export interface AiService {
     attachments?: DocumentRef[];
     runId?: string;
     thread?: ModelThread;
-    /** the conversation, as the window names it: a folder read carries on within it */
+    /** the conversation, as the caller names it: a folder read carries on within it */
     conversation?: string;
   }): Promise<Result<{
     text: string;
@@ -337,7 +337,7 @@ export interface CheckState {
   ended?: {
     summary?: CheckSummary;
     failed?: string;
-    /** a check asked for while out of sync that no round took up: the window starts it now, as asked */
+    /** a check asked for while out of sync that no round took up: the host starts it now, as asked */
     restart?: 'quick' | 'deep' | 'rest';
   };
   /** while this PC works a round: the other PCs working it, those that went quiet and since when, and until when it is trying again after a failure */
@@ -498,7 +498,7 @@ export interface ChecklistDraftMaps {
 
 export type { FileSystem } from './files';
 
-/** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
+/** LibreOffice exchanges spreadsheets and exports deal memos. The lightweight adapter reads and writes CSV. */
 export interface SpreadsheetCodec {
   /**
    * `lines[i]` is the sheet row number of `rows[i]` (the header is row 1 of a sheet that starts at the top); blank rows are
@@ -526,7 +526,7 @@ export interface SpreadsheetCodec {
 }
 
 export interface Session {
-  /** retry: start-up's Retry was pressed, so a closed single sign-on window opens again (only then) */
+  /** Load the current profile and model choices. */
   load(o?: { retry?: boolean }): Promise<Result<{
     user: { name: string; initials: string }; lastSeen: string;
     models: { id: string; name: string }[]; defaultModel: string;
@@ -549,7 +549,7 @@ export interface SharedPlace {
    */
   get(): Promise<Result<SharedFolderStatus>>;
   /**
-   * Use this folder on this PC. The desktop returns its status before reload.
+   * Use this folder on this PC.
    * Within a host catalog request, success reserves the switch until after the reply.
    */
   use(path: string): Promise<Result<SharedFolderStatus | void>>;
@@ -559,22 +559,21 @@ export interface SignInStatus {
   signedIn: boolean;
   sso: boolean;
   apiKey: boolean;
-  firstSetup?: boolean;
   problem?: string;
   /** Changes whenever a sign-in or key replaces the one in use; the app loads the session again when it does. */
   revision?: number;
 }
 
 /**
- * Signing in to Intelligence on the host or in the desktop app; absent in the browser demo. Available methods come
+ * Signing in to Intelligence on the host. Available methods come
  * from the control file (signIn.sso, signIn.apiKey); `status` reports which are available.
  */
 export interface AiSignIn {
   /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
-  /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
-  signIn(): Promise<Result<void>>;
-  /** use an API key the person pasted, once the service has accepted it; it is kept like a token from single sign-on.
+  /** Start the provider's browser sign-in, canceled if the requesting client disconnects. */
+  signIn(connection?: AbortSignal): Promise<Result<void>>;
+  /** Use an API key the person pasted, once the service has accepted it.
    *  A refused key fails as `invalid`, no answer as `unreachable`; either way the key in use stays. */
   paste(token: string): Promise<Result<void>>;
 }
@@ -592,11 +591,11 @@ export interface Services {
   local: LocalStore;
   /** where conversations are kept for every PC the person uses; without it they stay in `local` */
   conversations?: ConversationStore;
-  /** the shared folder on this PC; absent in the browser demo */
+  /** the shared folder on this PC */
   place?: SharedPlace;
-  /** signing in to Intelligence; absent in the browser demo */
+  /** signing in to Intelligence */
   signin?: AiSignIn;
-  /** each deal's Q&A log, the team's own file where it lives; absent where there are no files (the browser demo) */
+  /** each deal's Q&A log, the team's own file where it lives */
   qaLogs?: QaLogFiles;
   clock: Clock;
   ids: Ids;

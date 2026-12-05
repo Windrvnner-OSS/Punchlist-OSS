@@ -132,21 +132,40 @@ test('at a terminal a deal delete is answered stage by stage on one connection, 
 test('login reads the key from the pipe, prompts on stderr, and prints it nowhere, even in a refusal', async () => {
   const { go, calls, out, err, home } = setup({ stdin: 'sk-secret-123\n' });
   expect(await go('login', '--format', 'json')).toBe(0);
-  expect(calls.at(-1)).toEqual({ name: 'SignIn', input: { key: 'sk-secret-123' } });
+  expect(calls).toEqual([
+    { name: 'SignIn', input: { status: true } },
+    { name: 'SignIn', input: { key: 'sk-secret-123' } },
+  ]);
   expect(JSON.parse(out.join('')).ok).toBe(true);
   expect(out.join('') + err.join('')).not.toContain('sk-secret-123');
   for (const file of readdirSync(home)) expect(readFileSync(path.join(home, file), 'utf8')).not.toContain('sk-secret');
   const refused = setup({
-    stdin: 'sk-secret-456\n', reply: () => fail(invalid('The key sk-secret-456 was not accepted')),
+    stdin: 'sk-secret-456\n',
+    reply: ({ input }) => 'key' in (input as object)
+      ? fail(invalid('The key sk-secret-456 was not accepted'))
+      : undefined,
   });
   expect(await refused.go('login', '--format', 'json')).toBe(1);
   expect(refused.out.join('') + refused.err.join('')).not.toContain('sk-secret-456');
   expect(refused.out.join('')).toContain('not accepted');
 });
 
+test('login starts account-only single sign-on without prompting for a key', async () => {
+  const { go, calls, err } = setup({
+    stdin: '',
+    reply: ({ input }) => action({ signedIn: 'sso' in (input as object), sso: true, apiKey: false }),
+  });
+  expect(await go('login', '--format', 'json')).toBe(0);
+  expect(calls).toEqual([
+    { name: 'SignIn', input: { status: true } },
+    { name: 'SignIn', input: { sso: true } },
+  ]);
+  expect(err.join('')).not.toContain('API key:');
+});
+
 test('what cannot be understood is a usage error and sends nothing', async () => {
   const cases = [
-    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'],
+    ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'], ['login', '--sso'],
     ['questions', '--bogus', 'x', '--deal', '1'], ['questions', '--format', 'xml'], ['questions', '--deal'],
     ['questions', '--from', '--deal', '1'],
   ];

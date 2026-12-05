@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Documents that arrive in a data room after the deal was indexed, end to end on the composed backend with real
-// folders and the stand-in model: a check finds them, opening a deal finds them, and the timer finds them.
+// folders and the stand-in model: a check finds them, a scan finds them, and the timer finds them.
 import { describe, it, expect, afterAll } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -99,22 +99,20 @@ describe('documents added to a data room after it was indexed', () => {
     await A.backend.close();
   }, 120000);
 
-  it('opening the deal reads them, after a restart too; and the timer reads them with the deal not open', async () => {
+  it('a catalog scan after restart and the unattended timer find newly arrived documents', async () => {
     const { root, vdr } = dataRoom(); const A = await officePc(root);
     const dealId = await indexed(A, 'Proseware', vdr); await A.backend.close();
     put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
     const was = FOLDER_CHECK.every; FOLDER_CHECK.every = 60 * 60_000;
     const B = await officePc(root);
-    const session = createCatalogSession(B.store, { kind: 'desktop', window: true });
-    expect(await session.dispatch({ name: 'StartWindowUnattended', input: {} })).toMatchObject({ ok: true });
+    const session = createCatalogSession(B.store, { kind: 'outside' });
     try {
       expect(has(B, dealId, 'Model audit report.pdf')).toBe(false);
-      B.store.ui({ route: { name: 'overview', dealId } });
+      const scan = await session.dispatch({ name: 'LookForNewDocuments', input: { dealId } });
+      expect(scan).toMatchObject({ ok: true });
       await until('the new document', () => has(B, dealId, 'Model audit report.pdf'));
       await until('the deal’s counts', () => B.store.get().deals[dealId].folders[0].files === 42); await B.backend.idle();
       await until('the first pass to look at it', async () => Object.values(await rowsOf(B, dealId)).every((v) => v === 'satisfied'));
-      session.dispose();
-      B.store.ui({ route: { name: 'home' } });
       FOLDER_CHECK.every = 300; const again = watchFolders(B.store);
       put(vdr, '02 Legal/Side letter.pdf', pdf('side letter', 1));
       try { await until('the timer to find it', () => has(B, dealId, 'Side letter.pdf')); } finally { again(); }

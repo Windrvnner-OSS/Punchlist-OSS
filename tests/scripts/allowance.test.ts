@@ -10,7 +10,7 @@ import {
 // @ts-expect-error the script is plain JavaScript
 } from '../../scripts/allowance.mjs';
 
-const file = 'src/ui/a.tsx';
+const file = 'src/app/a.ts';
 const line = 'x.filter(Boolean)';
 const found = (count = 1) => [{ file, kind: 'list', line, count }];
 const entry = (extra: object = {}) => ({ file, kind: 'list', line, count: 1, issue: 7, ...extra });
@@ -77,7 +77,7 @@ describe('allowanceProblems', () => {
   });
 
   it('refuses a match with no entry', () => {
-    expect(problems(found(), []).join('\n')).toContain('src/ui/a.tsx list "x.filter(Boolean)": 1 not listed');
+    expect(problems(found(), []).join('\n')).toContain('src/app/a.ts list "x.filter(Boolean)": 1 not listed');
   });
 
   it('refuses more matches than the count, and asks to lower a count above the matches', () => {

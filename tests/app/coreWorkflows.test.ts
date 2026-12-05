@@ -1,13 +1,12 @@
 // @vitest-environment node
 import { afterEach, beforeAll, expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { prepareUnresolved, retryUnresolved, submitUnresolved } from '../../src/app/addUnresolved';
 import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { readIssuesList, reviewIssuesList } from '../../src/app/issuesList';
-import { initializeKeptText } from '../../src/app/keptText';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { listId, norm } from '../../src/domain/checklist';
@@ -33,7 +32,6 @@ async function closeApplication(app: RecoveryApp) {
   applications.splice(applications.indexOf(app), 1);
 }
 
-beforeAll(() => initializeKeptText(new MemoryLocal()));
 
 afterEach(async () => {
   for (const app of [...applications]) await closeApplication(app);

@@ -18,7 +18,10 @@ function repo() {
   git('config', 'user.name', 't');
   git('commit', '-q', '--allow-empty', '-m', 'start');
   const check = (...a: string[]) => spawnSync('node', [script, ...a], { cwd: dir, encoding: 'utf8' });
-  return { dir, git, check, write: (f: string, t: string) => fs.writeFileSync(path.join(dir, f), t) };
+  const withKey = (key: string) => spawnSync('node', [script], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, PUNCHLIST_AI_KEY: key },
+  });
+  return { dir, git, check, withKey, write: (f: string, t: string) => fs.writeFileSync(path.join(dir, f), t) };
 }
 
 describe('the secrets check', () => {
@@ -42,10 +45,18 @@ describe('the secrets check', () => {
       expect(r.check('--all').status).toBe(1);
     }
   });
-  it('refuses the project key from .env, whatever its shape, and any .env file', () => {
-    const r = repo(); r.write('.env', 'PUNCHLIST_AI_KEY=plain-key-with-no-known-shape-123\n'); r.write('d.md', 'plain-key-with-no-known-shape-123\n'); r.git('add', 'd.md');
-    expect(r.check().status).toBe(1);
-    const e = repo(); e.write('.env.local', 'X=1\n'); e.git('add', '-f', '.env.local'); expect(e.check().status).toBe(1);
+  it('refuses the supplied project key, whatever its shape, and any staged .env file', () => {
+    const key = 'plain-key-with-no-known-shape-123';
+    const r = repo();
+    r.write('d.md', `${key}\n`);
+    r.git('add', 'd.md');
+    const refused = r.withKey(key);
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).not.toContain(key);
+    const e = repo();
+    e.write('.env.local', 'X=1\n');
+    e.git('add', '-f', '.env.local');
+    expect(e.check().status).toBe(1);
   });
 });
 

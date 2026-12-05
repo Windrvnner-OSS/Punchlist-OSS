@@ -17,7 +17,7 @@ import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
 
 function checkSuggestion(store: Store, conversation: string, questionId: string, answerId: string) {
-  return createCatalogSession(store, { kind: 'desktop' }).dispatch({
+  return createCatalogSession(store, { kind: 'internal' }).dispatch({
     name: 'CheckSuggestion', input: { conversation, questionId, answerId },
   });
 }

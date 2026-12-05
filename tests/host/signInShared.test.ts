@@ -3,13 +3,12 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { build, type Plugin } from 'vite';
-import type { CatalogRequest } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import type { HostConnection } from '../../src/host/connect';
-import { replaceFixtureSource } from '../desktop/fixtureSource';
+import { replaceFixtureSource } from './fixtureSource';
 import {
   base, cleanFixture, fixture, fixtureConnector, instrumentHostLifecycle, processHost, processTimeout, seed,
-} from '../desktop/hostLifecycleHarness';
+} from './hostLifecycleHarness';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildHost } from '../../scripts/host-build.mjs';
 
@@ -23,7 +22,7 @@ const modelFixture: Plugin = {
   name: 'host-sign-in-fixture',
   enforce: 'pre',
   transform(source, id) {
-    if (id.endsWith('/src/desktop/model.ts')) {
+    if (id.endsWith('/src/backend/model.ts')) {
       return `export const modelService = ({ token }) => ({ service: { async checkSignIn() {
         const candidate = await token.get();
         if (candidate !== ${JSON.stringify(canary)}) token.refused(candidate);
@@ -81,28 +80,30 @@ async function withPeers(
   }
 }
 
-test('a socket sign-in serves the desktop peer until the headless host restarts', async () => {
+test('a socket sign-in serves a second outside client until the host restarts', async () => {
   const options = fixture();
   const { dealId } = await seed(options);
   const check = {
     name: 'CheckAnswer', input: { dealId, question: 'How much notice is required?', answer: 'Thirty days.' },
   };
-  await withPeers(options, async (socket, host) => {
+  await withPeers(options, async (socket) => {
     const { dispatch } = socket.catalog;
-    const desktop = (id: string, request: CatalogRequest) => {
-      host.ipc.send('command', { id, kind: 'catalog.dispatch', value: request });
-      return host.ipc.next(id);
-    };
-    const signedOut = action({ signedIn: false, sso: false, apiKey: true });
-    expect(await dispatch(status)).toEqual(signedOut);
-    expect(await desktop('status', status)).toEqual(signedOut);
-    expect(await dispatch({ name: 'SignIn', input: { key: canary } }))
-      .toEqual(action({ signedIn: true, sso: false, apiKey: true }));
-    expect(await desktop('check', check)).toEqual(action(verdict));
-    const refused = await dispatch({ name: 'SignIn', input: { key: `refused-${canary}` } });
-    expect(refused).toMatchObject({ ok: false, error: { kind: 'invalid' } });
-    expect(JSON.stringify(refused).includes(canary)).toBe(false);
-    expect(await dispatch(check)).toEqual(action(verdict));
+    const connect = await fixtureConnector(output);
+    const peer = resultValue(await connect(options.install, 'outside'));
+    try {
+      const signedOut = action({ signedIn: false, sso: false, apiKey: true });
+      expect(await dispatch(status)).toEqual(signedOut);
+      expect(await peer.catalog.dispatch(status)).toEqual(signedOut);
+      expect(await dispatch({ name: 'SignIn', input: { key: canary } }))
+        .toEqual(action({ signedIn: true, sso: false, apiKey: true }));
+      expect(await peer.catalog.dispatch(check)).toEqual(action(verdict));
+      const refused = await dispatch({ name: 'SignIn', input: { key: `refused-${canary}` } });
+      expect(refused).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+      expect(JSON.stringify(refused).includes(canary)).toBe(false);
+      expect(await dispatch(check)).toEqual(action(verdict));
+    } finally {
+      await peer.close();
+    }
   });
   await withPeers(options, async (socket) => {
     const { dispatch } = socket.catalog;

@@ -13,7 +13,7 @@ test('keeps Home attachments across restart and sends them again on retry', asyn
   await first.store.boot();
   const scope = { allDeals: true };
   const own = ownFilesId(first.store.get().user!.name);
-  const { dispatch } = createCatalogSession(first.store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(first.store, { kind: 'internal' });
   const bytes = Uint8Array.of(1, 2, 3);
   expect(await dispatch({ name: 'AttachChatFile', input: scope, fileGrant: 'selection' },
     () => ok({ name: attachment.doc, arrayBuffer: async () => bytes.buffer })))
@@ -25,7 +25,7 @@ test('keeps Home attachments across restart and sends them again on retry', asyn
   const answer = vi.fn(async () => ok({ text: 'Recovered.', sources: [] }));
   const { store } = make({ kv: first.kv, local: first.local, docs: { unsendable }, ai: { answer } });
   await store.boot();
-  const restarted = createCatalogSession(store, { kind: 'desktop' });
+  const restarted = createCatalogSession(store, { kind: 'internal' });
   expect(await restarted.dispatch({ name: 'Chats', input: { chat: '1' } }))
     .toMatchObject({ ok: true, value: { data: { messages: [{ attached: [attachment] }, { state: 'failed' }] } } });
   expect(await restarted.dispatch({ name: 'Chat', input: { ...scope, chat: '1', retry: true } }))
@@ -37,7 +37,7 @@ test('rejects unavailable attachment ids before saving a turn', async () => {
   const answer = vi.fn(async () => ok({ text: 'Unexpected.', sources: [] }));
   const { store } = make({ ai: { answer }, docs: { unsendable: async (_deal, ids) => ok(ids) } });
   const dealId = await deal(store);
-  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(store, { kind: 'internal' });
   expect(await dispatch({ name: 'Chat', input: { dealId, message: 'Read the terms.', attachments: [attachment] } }))
     .toMatchObject({ ok: false, error: { kind: 'rejected' } });
   expect(store.get().threads).toEqual({});
@@ -48,7 +48,7 @@ test('names a staged file that cannot be read and does not call the document ser
   const attach = vi.fn(async () => ok(attachment));
   const { store } = make({ docs: { attach } });
   await store.boot();
-  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(store, { kind: 'internal' });
   const request = { name: 'AttachChatFile', input: { allDeals: true }, fileGrant: 'selection' };
   const read = async () => { throw new Error('Read failed'); };
   expect(await dispatch(request, () => ok({ name: attachment.doc, arrayBuffer: read })))
@@ -61,7 +61,7 @@ test('uses the same record scope as Chat when attaching to a question or finding
   const attach = vi.fn(async () => ok(attachment));
   const { store } = make({ docs: { attach } });
   const dealId = await deal(store);
-  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(store, { kind: 'internal' });
   expect(await dispatch({ name: 'CreateQuestion', input: { dealId, text: 'What is the lease term?' } }))
     .toMatchObject({ ok: true });
   expect(await dispatch({ name: 'CreateFinding', input: { dealId, title: 'Lease term', workstream: 'Legal' } }))
@@ -85,7 +85,7 @@ test('uses the same record scope as Chat when attaching to a question or finding
 test('rejects extra attachment fields before saving a turn', async () => {
   const { store } = make();
   await store.boot();
-  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  const { dispatch } = createCatalogSession(store, { kind: 'internal' });
   expect(await dispatch({
     name: 'Chat', input: { allDeals: true, message: 'Read the terms.', attachments: [{ ...attachment, path: 'file' }] },
   })).toMatchObject({ ok: false, error: { kind: 'invalid' } });

@@ -1,7 +1,5 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { checklistDrafts } from '../../src/app/checklistDrafts';
-import { checklistQuestionTarget } from '../../src/app/checklistQuestion';
 import {
   checklistSourcePreview, foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
 } from '../../src/app/checklistView';
@@ -162,37 +160,6 @@ it('groups a checklist without item records by standing, keeping check order wit
   expect(heads.map(({ count }) => count)).toEqual([2, 1, 2, 1, 1, items.length - 8]);
   expect(shown.slice(0, 5).map(({ row }) => row.id)).toEqual([flagged.id, stale.id, deleted.id, legacy.id, gap.id]);
   expect(viewFor(state, 'gap').shown.map(({ groups }) => groups)).toEqual([[], []]);
-});
-
-it('lists a turned-off item’s findings in standing order while a question stays on its original finding', () => {
-  const state = checklistDeal();
-  const [first, next, closed, anotherItem, foreign] = scaleMemoInput.findings;
-  const older = { ...first, itemId: stale.id, status: 'open' as const, createdAt: '2026-07-02T00:00:00Z' };
-  const newer = { ...next, itemId: stale.id, status: 'open' as const, createdAt: '2026-07-03T00:00:00Z' };
-  const finished = { ...closed, itemId: stale.id, status: 'closed' as const, createdAt: '2026-07-01T00:00:00Z' };
-  const findings = [finished, { ...foreign, dealId: otherDeal, itemId: stale.id }, newer, older,
-    { ...anotherItem, itemId: offUnseen.id, status: 'closed' as const }];
-  state.findings = Object.fromEntries(findings.map((finding) => [finding.id, finding]));
-  const row = viewFor(state, 'off', stale.id).selected!;
-  const draft = checklistDrafts({ texts: new Map(), targets: new Map(), movedId: (id) => id }).open(stale.id);
-  draft.begin(newer.id);
-  draft.write('Which agreement governs this obligation?');
-  const raised = () => findingsRaisedOnItem(state, deal.id, row.id);
-  const card = () => checklistQuestionTarget(state, row, true, draft.findingId, raised()[0]);
-
-  expect(raised()).toEqual([older, newer, finished]);
-  expect(card()).toMatchObject({ title: newer.title, why: null, links: { linkedFinding: newer.id } });
-  expect(viewFor(state, 'off').offOpen).toBe(1);
-  const nowClosed = { ...newer, status: 'closed' as const };
-  state.findings[newer.id] = nowClosed;
-  expect(raised()).toEqual([older, finished, nowClosed]);
-  expect(card()).toMatchObject({
-    title: newer.title, why: 'Its finding is closed', links: { linkedFinding: newer.id },
-  });
-  state.findings = { [finished.id]: finished };
-  expect(raised()).toEqual([finished]);
-  expect(card()).toMatchObject({ why: 'Its finding is no longer here', links: { linkedFinding: newer.id } });
-  expect(findingsRaisedOnItem(state, deal.id, offUnseen.id)).toEqual([]);
 });
 
 it('lists a gap’s searches once each, in first-search order, with the text and count of the last record', () => {

@@ -1,11 +1,10 @@
 import path from 'node:path';
-import { findSoffice, placesFor, syncedFolders, teamFolders, type Places } from '../desktop/host';
+import { findSoffice, placesFor, syncedFolders, teamFolders, type Places } from './platform';
 
 export interface InstallOptions {
   appData: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  resources?: string;
   exists?: (path: string) => boolean;
 }
 
@@ -13,7 +12,7 @@ export interface InstallOptions {
 export interface Install {
   platform: NodeJS.Platform;
   home: string;
-  windowPath: string;
+  preferencesPath: string;
   places(): Places;
   findTeamFolders(): Promise<string[]>;
   soffice(): string | null;
@@ -21,16 +20,16 @@ export interface Install {
 
 /** Resolve the install home and paths without reading saved settings. */
 export function resolveInstall(options: InstallOptions): Install {
-  const { appData, env = process.env, platform = process.platform, resources, exists } = options;
+  const { appData, env = process.env, platform = process.platform, exists } = options;
   const paths = platform === 'win32' ? path.win32 : path.posix;
   const profile = platform === 'win32' && env.LOCALAPPDATA ? env.LOCALAPPDATA : appData;
   const home = env.PUNCHLIST_HOME || paths.join(profile, 'Punchlist');
   return {
     platform,
     home,
-    windowPath: paths.join(home, 'window'),
+    preferencesPath: paths.join(home, 'preferences'),
     places: () => placesFor(home, env, exists),
     findTeamFolders: async () => teamFolders(await syncedFolders(platform), env),
-    soffice: () => findSoffice(resources, platform, exists),
+    soffice: () => findSoffice(platform, exists),
   };
 }

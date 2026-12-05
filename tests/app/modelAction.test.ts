@@ -2,11 +2,11 @@
 import { expect, test } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { ok, resultValue } from '../../src/domain/result';
-import { saveSharedFolder } from '../../src/desktop/host';
+import { saveSharedFolder } from '../../src/host/folderKeeper';
 import { startHost, type RunningHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { fixture } from '../desktop/hostLifecycleHarness';
+import { withCatalogHost } from '../host/dispatchCatalogFixture';
+import { fixture } from '../host/hostLifecycleHarness';
 
 const models = [
   { id: 'fast', name: 'Fast' },

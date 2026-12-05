@@ -4,31 +4,20 @@ This page describes how Punchlist is put together: the overall shape of the syst
 
 ## Layers
 
-Dependencies point inward, following these rules:
-
-- `domain` imports only `control`, `palette`, `ports` types, and zod.
-- `app` never imports `backend`, `adapters`, or `ui`.
-- `adapters` and `backend` implement the ports.
-- `ui` reads `domain` helpers but changes records only through `app`.
-- `ui` never imports `backend`, `adapters`, `desktop`, or `shell`, and reaches services and storage only through `app`.
-- `logRepository.ts` and `changeLog.ts` are bundled into the browser build, so they must stay free of Node imports.
-
-The source tree is organized as follows:
-
-```
-src/
-  domain/    zod schemas and IDs, state transitions and invariants, citation markers, spreadsheet tables. Pure: no I/O.
-  app/       the Store (state, dispatch, journal, startup), commands/ (one file per area), orchestration
-  ports/     the interfaces the outside world plugs into
-  adapters/  browser implementations: the demo's record store and folders, local storage, mock services
-  backend/   the real backend on Node, assembled by composeBackend (compose.ts)
-  ui/        Preact components
-  shell/     main.tsx (browser demo) and desktop.tsx (desktop window), which wire in the adapters; common.tsx connects the Store to the window (address, connected event, frame); bridge.ts is the desktop bridge
-  desktop/   the Electron main process and preload script
-  control.ts the control file: every value a deployment may change, importing only domain/names.ts
+```text
+src/cli/       routes typed commands, stages input files, prompts and formats results
+src/host/      own-install socket, process ownership, sign-in, file grants and one active folder runtime
+src/app/       the Store, public catalog, action and command plans, selectors and workflows
+src/domain/    record schemas, IDs, transitions, matching, citations and spreadsheet tables without I/O
+src/ports/     service and storage interfaces
+src/backend/   Node implementations of storage, indexing, conversion and model services
+src/adapters/  clock, IDs and CSV codec
+src/control.ts configurable values and their validation
 ```
 
-The design uses no event sourcing, no CQRS, and no message bus. A command is a file with a schema and a `plan` function, a port is an interface with a handful of methods, and the Store is a single object.
+The CLI submits requests to the host. The host composes the backend and one Store for the connected team folder.
+The Store applies commands and actions through ports. Domain code and command plans do not touch storage or services
+outside those interfaces. The design uses no event sourcing, CQRS, or message bus.
 
 ## Records
 
@@ -42,7 +31,7 @@ The design uses no event sourcing, no CQRS, and no message bus. A command is a f
 - Every record has a revision number, `rev`, that only increases. A write must name the `rev` it read, or it is refused as a conflict.
 - Text keeps its line breaks; a spreadsheet cell's line break is stored as one "\n". Dates are `YYYY-MM-DD` or empty, and timestamps are full ISO 8601.
 - Records keep any fields that the current build does not recognize. A record from a newer schema than `CURRENT_SCHEMA` is read-only. A record and the journal line that carries it are marked with the lowest schema that holds their content (`schemaOf`, `lineSchema`), so only records with a newer field, such as a draft's citation boundary, are read-only to an older build.
-- Status and response changes go only through `src/domain/transitions.ts`, which commands call and the UI never does.
+- Status and response changes go only through `src/domain/transitions.ts`, which commands call.
   A person's changes go through commands.
   A person decides anything that resolves or closes a record, and anything that changes their own edits or reviews.
   The backend adds findings and may mark a finding "to reassess".
@@ -54,9 +43,8 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 
 - A one-line `description` of what it does for a person
 - An input schema in which every field, nested ones included, has a `.describe(...)`; `inputSchemaOf` (`src/app/commandSchema.ts`) generates its JSON Schema
-- `confirms`: true when the window may ask first, in the app's own confirm, before the command runs; the comment on
-  the attribute says when. Hosted workflows can also require approval. `tests/app/commandDescriptions.test.ts`
-  accounts for each confirming entry and every confirmation in `src/ui`
+- `confirms` says whether the hosted command needs approval before it can write, with the conditions in the entry's
+  documentation. A confirmation can name affected records and include an impact report.
 - A `targets` function that names the records it writes
 - A pure `plan` function that returns either a rejection or the result: the writes, the history entries, an inverse command for **Undo**, a message, and an optional effect
 
@@ -70,16 +58,14 @@ Everything that changes a record is a command (`src/app/command.ts`, `src/app/co
 6. It settles the journal entry.
 7. Only then does it apply the result to the state.
 
-There is no optimistic state: the screen never shows a change that the repository has not accepted.
-
-Peer record notifications are read and applied in batches. Each applied batch publishes once, so editors see the latest
-revision returned for each record in that burst. Only the read-only deal Findings list can defer intermediate view
-updates to the next animation frame (#359).
+There is no optimistic state. The Store only applies a change once the repository accepts it. Peer notifications
+are read and applied in batches, with one state publication per batch.
 
 - Work that needs a service after the commit, such as an AI call, is an effect whose only output is a follow-up command, for example `RequestDraft` followed by `ApplyDraft`. A late result is dropped when it is planned, because it names the request it answers. A draft that can't be written yet is kept and retried, never dropped (`Store.waitReply`).
 - **Undo** runs the stored inverse command as a normal operation, and is refused if the records have changed since.
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
-- A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
+- A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The
+  app never re-runs a person's submitted operation by itself.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (written path and format), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
@@ -117,20 +103,18 @@ updates to the next animation frame (#359).
   `planned` until every command it names is public; `entryFor` picks the entry a call runs from the ids and flags typed,
   never one that is not public yet), and an `mcp` flag in the policy list. A caller may send the `rev`
   a read returned as `base`; `src/app/staleBase.ts` compares it inside the record queue, right before planning, and
-  refuses a command that cannot compare it. `tests/app/coverage/` lists every screen action and display with its
-  command, and `tests/app/coverage.test.ts` checks it against the table and the policy list.
-  `ACTIONS` (`src/app/actions/all.ts`) lists them. `CATALOG` (`src/app/catalog.ts`) holds the public commands and
-  actions, each marked by `kind`. The window reacts to an action's result, for example with a toast. A caller
-  outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
+  refuses a command that cannot compare it. `tests/app/coverage/` lists public workflow coverage.
+  `ACTIONS` (`src/app/actions/all.ts`) lists actions. `CATALOG` (`src/app/catalog.ts`) collects commands and actions,
+  each marked by `kind`. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
   `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
   take a deal by id or name and a question by id or number, refuse a name or number that matches more than one
   record and list the matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
-  `ListQuestions` and `ListFindings` take the filters the screens had (`status`, `workstream`, `text`, `from`,
+  `ListQuestions` and `ListFindings` take the filters (`status`, `workstream`, `text`, `from`,
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
-  screen's order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
+  catalog order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
   app's value kept aside) and the status counts. `ChecklistStanding` takes the checklist's filter and
   returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
-  `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read what the screens showed from the store and
+  `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read the Store and
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
   the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
   The documents are every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the
@@ -139,7 +123,7 @@ updates to the next animation frame (#359).
   id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
   inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and
   `unembedded` counts documents without vectors for the serving model. Keyword ranking returns null status.
-  A failed meaning read carries its error and available status through the bridge and catalog. The catalog and
+  A failed meaning read carries its error and available status through the catalog. The catalog and
   chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
   and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
@@ -151,10 +135,6 @@ updates to the next animation frame (#359).
   resolved style. For a synthesized citation cell or merge anchor, the style comes from the row default, then the
   column default, then style 0. Page within the returned `rowCount` and `columnCount`. A range past either count
   receives a typed `invalid` refusal.
-- `FieldSave` (`src/app/fieldSave.ts`) remembers the value that a field's text was typed over, sends saves, and keeps
-  the draft through refusals and changes from elsewhere. `EditField` shows **Keep Mine** and **Take Theirs** when
-  the app needs the person to choose.
-
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
 existing spelling per matching group.
 Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
@@ -163,21 +143,22 @@ stored spelling.
 
 ## The control file
 
-The control file, `src/control.ts`, holds every value a deployment may change: the firm name, the model service and its models, sign-in, limits, timings, default lists, every color, and the desktop settings. Each value has a note and an allowed range. `assertControl()` runs first in the browser shell, the backend, and the build, so a value outside its range stops the app with a message that names it. Because the control file is part of the source, a changed value takes effect only after the app is built again.
+`src/control.ts` holds the firm name, model settings, sign-in methods, limits, shared folder name, and defaults. The
+host and backend validate these settings at startup. Rebuild the program to apply a change. The shipped CLI build
+enables its local catalog endpoint. An outside connection has no access to raw ports.
 
-`desktop.outsideAccess` defaults to `false`. Rebuild the test host and connector for a change to take effect (#1739).
-
-An outside client may start the host before any Punchlist folder is saved. The host then has no runtime and serves only
-`SignIn` and `TeamFolder` (`src/host/hostSetup.ts`); every other entry answers that the folder must be set first, and
-setting the folder starts the runtime for the same connection. A saved folder that cannot be opened still stops the
-start, and the desktop client never starts a host without one (#1739).
+The host can start before a Punchlist folder is saved. It has no runtime in that state, and `SignIn` and `TeamFolder`
+are the only operations it can dispatch. Setting the folder boots the runtime for the same connection. An unavailable
+saved folder still refuses startup.
 
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,
 `unreachable`, or `storageFull`. A refusal that a caller must tell from another carries a `reason` (`signedOut`: nobody is signed in, so a model call is refused at once; also `diskFull`, `changedElsewhere`, `linkChanged`, `checklistUnread`), so no caller reads the words. Optional ports can provide a feature or replace a local fallback.
 
-The app owns the business rules: statuses, numbering, links, **Undo**, import, and export. Every change reaches the backend as one `Repository.transaction`. There is one `Repository`, the backend's `LogRepository`, which has no Node imports. The browser demo runs it on folders in the window's storage (each browser tab acts as a separate PC), and the tests run it on folders in memory, against the contract tests in `tests/adapters/contract.ts`.
+The app owns statuses, numbering, links, Undo, imports and exports. A change reaches `LogRepository` as one
+`Repository.transaction`. The tests run the same repository on memory or temporary disk folders, including its
+contract tests in `tests/adapters/contract.ts`.
 
 ## The backend
 
@@ -187,7 +168,7 @@ The app owns the business rules: statuses, numbering, links, **Undo**, import, a
 setting chooses North, a direct OpenAI-compatible or Claude API, a custom model gateway, Azure OpenAI, Bedrock,
 Vertex AI, or a ChatGPT account. The gateway, Azure and the ChatGPT account reuse the OpenAI-compatible
 connector, and Bedrock and Vertex use the Claude Messages
-connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
+connector with a provider-specific transport. [Setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
 `withDataRule` in `src/backend/documentData.ts` tells the model to treat source text as data. Kept conversations
@@ -236,61 +217,27 @@ goes on to its next try where it has one (once more, then once to the thorough m
 check of which responses a change affects fails. A chat turn inside a kept conversation is not retried there: an
 unusable one fails and the chat asks it again in a new conversation, as it does an empty one.
 
-**Desktop shell.** The desktop app is an Electron app. The main process (`src/desktop/main.ts`) assembles the
-backend and serves it to a single window across a bridge. The window runs the same Store and UI as the browser demo.
-The desktop and Node test starter share `src/host/install.ts` to resolve the PC's app folder and look up the
-current folders and LibreOffice. Electron supplies its app-data path and the packaged resources path.
+### Process, setup and transport
 
-The separate Node test host reserves the install's local endpoint before composing one backend and one Store
-for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery. A host
-started in setup mode has no saved folder, so it has no Store yet and sends its hello without one.
-The Store uses the install's `window/window-alive.json` heartbeat so journal recovery can distinguish pending
-work in a live process from interrupted work. The host and browser shell register indexing, folder discovery,
-and periodic document refresh before boot. When the journal is ready, the Store loads deals with pending or
-interrupted work or retained draft requests. Opening a deal joins any active recovery load, requests page data,
-and shares document refresh with the periodic check.
-The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
-Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
-that stays the same until that process exits. The public socket admits peers only when outside access is enabled
-and refuses bridge requests. Inherited IPC offers the private bridge. Detached peers lose replies while work continues.
-Shutdown stops intake and wakes retired Store waits. The first drain journals outstanding draft replies and the second
-drains tracked continuations. The heartbeat stays active through backend drain, then backend and endpoint close. Folder
-changes close the old pair and boot the candidate before saving. On startup or save failure, the keeper disposes the
-candidate and reopens the previous folder.
+The CLI starts `host.mjs` only if it cannot connect to its install's local endpoint. The host reserves ownership
+before composing the backend and booting the Store. Inherited process IPC reports startup success or failure.
+Commands then use the local catalog endpoint, with a user-scoped named pipe on Windows or a private Unix socket
+on Linux. The handshake checks the protocol version and install identity. Each host process has its own epoch.
 
-Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
-correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
-fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path on the host.
-Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry
-and bases. Hosted Undo checks the original journal revision in the inverse transaction.
+`src/host/install.ts` resolves local paths, the saved shared folder, and LibreOffice. `team` uses the configured
+shared folder name and OneDrive discovery, or takes a path supplied by the caller. The old folder runtime remains
+authoritative until its admitted work drains. The host sends the folder switch reply before retiring that runtime,
+and restores the previous folder on a refused switch.
 
-The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
-and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
-Accepting a draft carries the shown question and linked finding revisions and draft. Closing settled questions
-rechecks the selection after refreshing the checklist, and generating a response merge checks the shown log and
-question revision. The owning Store prepares confirmation receipts and rechecks observed records before commit.
-The route observer sends `LoadDeal` to load records and check folders. Retirement releases retained draft subscriptions.
-Toast actions carry an Undo operation ID or opaque local intent ID. The worker declares whether it needs sign-in. Replay
-checks retained input and record bases. Backend calls stay bound to the original folder until reload.
+The local Store saves a heartbeat while it has work to recover. On startup it loads deals with pending operations
+or retained draft replies. Unattended workers continue indexing, folder discovery, document refresh and Q&A log
+updates without an attached CLI. Shutdown stops intake, drains pending writes and effects, and releases ownership.
 
-The desktop window mounts the normal app shell without a setup form. It reports startup failure if no folder is
-available.
-The catalog initializes retained fields and imports before mounting. The window session handles boot, retry, focus,
-visibility and pagehide. Pagehide checkpoints drafts and keeps the session. Synchronous close awaits both saves or
-keeps the window and heartbeat active. Folder replacement checkpoints both stores and drains executing writes before
-calling the keeper. It holds admission, restores
-it on refusal and retires it on commit. If the original backend recovers after a new window opens without it,
-publication restarts that window. Preference patches project after acknowledgment. Opening addresses preserve explicit
-folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
-
-Clients reach sign-in through `catalog.dispatch` on inherited IPC or the enabled local socket (#1739). Send `SignIn`
-with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, and
-`sso: true` requests single sign-on where the sign-in service supports it. The command returns status only and excludes
-the key from retained submissions and the operation journal. A refused key or unreachable check keeps the active key.
-The Node host shares one token holder between `hostSignIn` and `hostModel`, including across folder switches. It keeps
-the key in memory only, and a signed-out model call fails without waiting for a window. `TeamFolder` reads or changes
-the shared folder on this PC. The host waits until the switch reply is sent before retiring the old runtime. `Model`
-lists the session default, the model in use, and the available models, or saves a preferred model on this PC.
+`SignIn` reports available methods, validates a pasted key, or starts the configured account flow. The host and model
+service share a token holder across folder changes. A refused or unreachable key check keeps the previous key. Keys
+are in memory, never command-line arguments, catalog replies, or journal entries. Supported account flows use a
+system browser. On Windows, the account provider's refresh state is stored with per-user OS encryption. `Model`
+reports available tiers or saves a preferred tier locally.
 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
@@ -307,18 +254,19 @@ Both writes scan any supplied paths before saving and ask for approval if the pa
 `CreateDeal` also accepts a header without folders. `RemoveFolder`
 requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
 missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
-The window shows indexing and missing-folder status but has no deal-creation or folder-management dialog.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
 one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
-at the moment it expires). A newer Q&A import confirmation for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
-a desktop peer's detach. The Store reserves targets and rechecks the approved records and
+at the moment it expires). A newer Q&A import confirmation for a deal replaces an older one, whichever outside
+connection asked. An answer consumes the receipt. Retirement invalidates it. The Store reserves targets and rechecks
+the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
 An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
 The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
 `PreviewQaImport`, `AttachSelectedFile`, `AttachChatFile`, and `ReadChecklistImport` and `PreviewChecklistImport`
-with a `path`, consume the grant after input validation, even if the action then fails. The host does not read paths from these requests. Native window file selection stays in process
-(#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file, then passes all returned
+with a `path`, consume the grant after input validation, even if the action then fails. The host does not read paths
+from these requests (#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file,
+then passes all returned
 `{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, for Home, in the signed-in person's own
 files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
@@ -344,7 +292,7 @@ The host reserves one pending intent per derived target key across callers. Ques
 explicit `submissionId` to key a submission, and each deal allows one check at a time. A reservation lasts until
 the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
 
-Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
+Draft all checks the approved question revisions before requesting each draft. A busy Q&A log retry stays bound
 to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. A retry
 after a successful save uses the cells from that save as its baseline, leaving unapplied workbook edits pending.
 If the link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
@@ -361,38 +309,9 @@ leave the target and its audit history untouched and offer no Undo. The Store ma
 If that write fails and the journal has no terminal state, the Store keeps the operation interrupted for Retry or
 Discard.
 
-Each folder runtime publishes an atomic view snapshot and ordered record changes over the private test bridge.
-The snapshot has a folder epoch and revision. A client repairs a revision gap with a fresh attachment.
-The host publishes record writes, successful operations, and loaded audit history together at target receipt.
-Window state such as navigation, unsent edits, and local preferences stays with each window.
-The publisher observes Store updates before deferred renderer notifications. A slow peer can catch up with a
-current snapshot and the effects that occurred while delivery was blocked.
-
-Electron main and the renderer Store continue to start and reload through the existing desktop path.
-The Electron paint fixture runs that shell from isolated app directories. It compares the renderer Store with
-a fixture adapter that applies snapshots and patches at the Store seam and sends editor commands to its authority.
-
-- `src/shell/bridge.ts` lists every method the sandboxed window may call. The preload authenticates an import path
-  through the selected file before the main process reads it. PDF pages are served by token.
-- Every handler in the main process answers only the app window's own top frame, showing the app's page (`src/desktop/sender.ts`); a message from any other frame or window is refused.
-- Bridged service calls resolve to a `Result`. An unreachable main process produces `unreachable`. A thrown method
-  produces `failed`.
-- The main process holds preferences, heartbeats, unsent typing, and kept imports in
-  files on this PC. It flushes each write before acknowledging it and publishes committed local values to clients.
-  The window flushes the latest fields and import choices before closing or reloading (#825, #1618).
-  Heartbeats have their own file. Kept imports write changed parts first and publish their manifest atomically.
-  Writers in different processes take a short exclusive claim file (`window-imports.lock-<pid>-...`) for the manifest
-  check and write, reclaim claims left by dead processes, and merge their changes into any newer manifest they find.
-  The app sets damaged window files aside and shows a warning when it finds them. If a kept import part is missing or
-  unreadable, the app sets aside the manifest, preserves its parts, and starts with empty saved imports.
-  While a damaged manifest backup exists, cleanup preserves all complete import part files for recovery.
-- Everything the PC keeps is stored in `%LOCALAPPDATA%\Punchlist`. The shared folder in use on this PC is
-  recorded in `settings.json`. Folder status includes discovered OneDrive folders (`teamFolders` in
-  `src/desktop/host.ts`).
-- Each install has an ID for each shared folder (`install.json`, written twice so that one copy is always complete) and its own undo journal (`ops-<id>.json`).
-- Desktop sign-in (`src/desktop/signin.ts`) implements `AiSignIn` and keeps credentials encrypted through Electron's
-  `safeStorage`. The desktop's model calls can wait for sign-in. Its Store blocks writes when the session reports
-  sign-out (`Store.readOnly`) and keeps unsent typing.
+Each install stores its local preferences and live-operation heartbeat separately from the team's shared records.
+It keeps an ID for each shared folder (`install.json`, with a second copy), and an undo journal (`ops-<id>.json`).
+A corrupt preference or heartbeat file is set aside rather than overwritten with no record of the failure.
 
 ## Storage shared between PCs
 
@@ -417,7 +336,9 @@ The local Undo journal and its receipt recovery are in `operationJournal.ts`.
 - **A copied install is detected**, and it stops writing.
 - At startup, the app reads the list of deals first and each deal's files in the background. A deal that a person opens moves to the front of the queue.
 
-The Store keeps clashing records in `state.conflicts`, shows them side by side (`src/ui/conflict.tsx`), and refuses any write except the person's choice (`ResolveConflict`). `sameContent` and `distinctVersions` in `src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
+The Store keeps clashing records in `state.conflicts`, returns the alternatives through `Conflicts`, and refuses any
+write except the person's choice (`ResolveConflict`). `sameContent` and `distinctVersions` in
+`src/domain/versions.ts` define what counts as "the same" and the order that every PC agrees on.
 
 Some things are left out on purpose: a coordinator, edit leases, host handover, and compaction. The design relies on OneDrive behavior that can't be tested here: programs can write in the synced folder, changes arrive within a minute, and a file changed in two places is kept as two files.
 
@@ -431,7 +352,9 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   `attachments/`. Files attached from Home are kept with that person's conversations. Each indexed file keeps its
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
-- **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight. Find (Ctrl or Cmd F, `src/ui/docFind.tsx`) searches every page's text items with `src/app/docFind.ts` and marks the matches the same way.
+- **Everything with pages becomes a PDF.** LibreOffice uses a separate profile and shows tracked changes as markup.
+  Spreadsheets stay in their native format and are cited by sheet and cell. `read files`, `read pages`, and
+  `read sheets` return the source file, cited page or native cell data.
 - **Indexing runs on the PC and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
   The direct Office reader indexes Word comments and PowerPoint comments and speaker notes in OOXML decks, including
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
@@ -448,7 +371,7 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   next batch. A final record commits a document's batches. Reopening an index verifies its frames and recovers
   readable documents. Interrupted or corrupt documents are retried. Warm scans reuse unchanged cached rows.
   Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
-  Desktop meaning search runs inference, vector storage, and cosine scans in a worker tied to the open backend.
+  The local meaning worker runs inference, vector storage, and cosine scans in a worker tied to the open backend.
   The worker loads weights from local files on demand and handles ranks between ingestion batches.
   After a worker exits, subsequent requests can restart it with a fixed delay and the existing inference retry budget.
   A successful put or rank restores that budget. Shutdown gives pending calls time to finish before it terminates
@@ -520,7 +443,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   and keep each matched issue's placed citations. A correction may add places. If a correction loses a place, the
   readable original is kept with its failing sources flagged. Draft corrections retain reused responses by ID.
 - **Model tiers.** The fast model sorts and the standard model answers. For automated checks, Thorough is a fallback
-  after Standard fails twice. Chat can use Thorough if it is enabled in the picker.
+  after Standard fails twice. Chat can use Thorough if that tier is enabled.
 - **Earlier responses for a draft** are found by the chat agent's own loop (below), run on the fast model with a kit that holds only the questions a draft may reuse (Answered or Closed, with a response, not the one being drafted) and no documents. It searches the Q&A log with its own words and answers with the ids of the questions that already ask what this one asks, one to a line, or "None.". An answer given before a completed search, or in any other form (words around the ids, a question number, an id of a question it was not given), is asked again like an empty reply, and fails the draft when every try does the same; the ids it names are kept as written, never read back from their numbers. A draft with no such question makes no call, and a run that fails or runs out of turns fails the draft, so a draft is never made without a search that could not be completed (#1571).
 - **The check agent** (`src/backend/agentCheckLoop.ts`, tools in `agentCheckTools.ts`) is the chat agent's loop turned to a few checklist items at a time (`limits.checkBatch`, 4) on the fast model, with `open_folder` (one folder's direct contents), `find` (the whole tree by names, paths and summaries) and `read` (documents attached whole). It picks nothing beforehand. Each item comes out satisfied, a finding or a gap with its search trail, and its answer is the item's look. A failed run leaves its items not settled, never gaps, and calls to the service that fail are retried by the same machinery as every other call.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
@@ -543,7 +466,7 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
   Its steps are available live through `chats` and kept with the answer. The answer may carry an `offer` (open page,
   add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
-  the answer, and returns with the reply. The window has no chat composer or transcript. The host exposes
+  the answer, and returns with the reply. The host exposes
   `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
@@ -662,7 +585,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
   `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
-  stays unchanged. It runs without a window or an update button. `log` shows status and pending placements.
+  stays unchanged. The host runs it automatically. `log` shows status and pending placements.
   `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
   `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
@@ -691,9 +614,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
   destinations changed while queued. Points on findings
   in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
   Findings or the preview and confirms the removal before dispatching it.
-- **An import in progress** (the file, reading, and choices) is kept on each PC,
-  part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
-  IndexedDB. `src/app/keptImports.ts` keeps the parts.
+- **A reviewed checklist import** uses a host-held preview handle. Other file previews use staged bytes and report
+  proposed writes before approval. They do not save unsubmitted form data.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
 
 ## Conversations
@@ -703,12 +625,11 @@ messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the 
 Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
 combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
 matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
-check state. The browser demo keeps the same
-facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
-of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
+check state. Recovery reads conversation history before making a copy of a deleted deal and keeps suggestion facts
+under the copied question IDs.
 A suggestion retry saves the same fact to the conversation log.
 
-The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
+The host catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
 together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
 model tier even after a failure, so a retry asks the same model. A pending reply reads live research from host
 activity and carries `waitingForSignIn` while signed out. Host activity also includes `suggestionChecks`, keyed by
@@ -737,32 +658,19 @@ flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from 
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 
-## UI rules
-
-- Components read state with `useAppState()` and change records only through `store.dispatch(Command, input)`.
-- `EditField` (`src/ui/editField.tsx`) is the only editor. Anything that syncs the DOM to the state runs in a layout effect, so it can't overwrite typing.
-- Only one modal is open at a time (`Modal` in `src/ui/dialogs.tsx`). Whatever takes the focus gives it back, and the app moves the focus only for keyboard users (`lastInput` in `src/ui/hooks.ts`).
-- Every menu uses `useDismiss`, and `src/ui/docName.tsx` is the only way a document's name is shown.
-- Colors come only from the control file's three base colors. `src/palette.ts` works out every color token from them, and `paletteProblems` checks text contrast. The stylesheet only mixes soft tints from the tokens. The build targets Chromium only, so it has no `-webkit-` duplicates of standard properties.
-
 ## Tests
 
-| Folder | What it covers | Run with |
-| --- | --- | --- |
-| `tests/domain`, `tests/app`, `tests/ui` | Transitions, command plans, the Store, and components | `npm test` |
-| `tests/adapters` | The `Repository` contract | `npm test` |
-| `tests/backend` | Each backend module, on real temporary folders and a stand-in model, with two and three simulated PCs | `npm test` |
-| `tests/e2e` | The assembled backend end to end; the live tests (`npm run e2e:live` only); the AI check on a stand-in for each service | `npm run e2e`, `npm run ai:check` |
-| `tests/browser` | Workflows in the built app with Playwright, in both themes | `npm run browser` |
-| `tests/desktop` | The bridge, the built Electron app, and the sign-in window | `npm test`, `npm run desktop:test`, `npm run desktop:signin` |
+| Folder | What it covers |
+| --- | --- |
+| `tests/domain`, `tests/app`, `tests/adapters` | Pure rules, command plans, the Store and repository contract |
+| `tests/backend` | Document processing, services, and storage on real temporary folders across simulated PCs |
+| `tests/host`, `tests/cli` | Local socket ownership, dispatch and approval, file grants, setup, and the built program |
+| `tests/e2e` | Assembled backend workflows, normally with stand-in model services |
 
-The following can't be tested here: OneDrive itself, the real model service, and the installer.
+OneDrive itself and real provider accounts are not exercised by the ordinary test suite.
 
 ## Known limits
 
-- The installer needs Windows (or Wine) to build, and it isn't signed. Shipping LibreOffice needs a Windows copy of it in `vendor/libreoffice`.
-- `composeBackend` doesn't yet pass `usage` through to the AI runners.
-- There is no migration code: a record that needs a newer schema is read-only.
-- A component that throws an error while rendering is not caught.
-- When two people sign in to one PC, each runs their own copy of the app.
-- A damaged line holds back whatever was built on it, and this is shown in the connection card.
+- `composeBackend` does not yet pass `usage` through to the AI runners.
+- There is no migration code. A record that needs a newer schema is read-only.
+- A damaged line holds dependent changes back. Status reports the affected deal.

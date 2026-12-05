@@ -57,7 +57,12 @@ Each PC writes three kinds of file for each deal: `docs-<pc>-<deal>-<nnnn>.jsonl
 Built: one record per list, and everything in this section except the two points below.
 
 - **Bringing in an older file** (judged by its date) asks first: "This list is older than the one <name> brought in on <date> · Bring it in anyway". The import does not pass the file's date yet.
-- **After a person chooses between two versions of a list,** the screen names, deal by deal, the items that the set-aside version added and the chosen one does not hold. It offers to turn them off, with Undo, but only items that nobody has decided on or asked about. Each offered item starts checked, except an item that a person reworded at import or turned on again, which starts unchecked. Items it turns off get the same mark as items a list swap (picking another list for a deal's structure, sector, or technology) turns off (`offBySwap`), so a later bring-in that holds them turns them back on.
+- **After a person chooses between two versions of a list,** the result names, deal by deal, the items that the
+  set-aside version added and the chosen one does not hold. It offers to turn them off, with Undo, but only items
+  that nobody has decided on or asked about. Each offered item starts checked, except an item that a person reworded
+  at import or turned on again, which starts unchecked. Items it turns off get the same mark as items a list swap
+  (picking another list for a deal's structure, sector, or technology) turns off (`offBySwap`), so a later bring-in
+  that holds them turns them back on.
 
 ## 5. A deal's items
 
@@ -144,7 +149,7 @@ A person decides on an item in these ways:
   - The doubt lines it listed
 
   `checklist()` returns that reading with each row. The first **Mark resolved** on a row with no decision takes the reading from the row.
-- **The command writes that reading,** not the files as they are when the button is pressed:
+- **The command writes that reading,** not a new reading taken at approval:
   - **If the decision changed while the form was open** (its fingerprint differs), the write is refused: "<name> changed this decision while you had it open". The form then shows the new decision.
   - **If a response changed while the form was open,** the write is refused in the same way.
   - **If documents arrived while the form was open,** the command writes anyway and says "1 more document arrived while this was open", and those documents stay new.
@@ -299,15 +304,10 @@ Built: **Ask the Counterparty**, from a gap and from a finding; **Close This Que
 - It never replaces the row's result.
 - When the item is met, it offers **Mark resolved** with **Use this place**.
 
-## 15. The two-versions screen
+## 15. Competing versions
 
-The screen follows mock-up B: nothing is picked in advance, and the button names the choice. Every content field is listed by name, with each source shown with its page and quote:
-- **A decision:** Decision · Sources · Reason · Responses seen · Times confirmed
-- **An item:** Turned off
-- **A deal:** its usual fields, and the items that came only from the set-aside version's structure, sector, or technology (each item's `from` names the layer's value)
-
-A test checks that, for every kind, two versions that differ in any one content field show a difference.
-
+The result lists each content field by name and identifies its sources. No version is chosen in advance. A person
+chooses and confirms before that choice is applied.
 ## 16. Other parts
 
 - **Export:** the items with their state, and decisions with their sources. Turned-off items are listed separately.
@@ -336,7 +336,9 @@ A test checks that, for every kind, two versions that differ in any one content 
 ## 17. Tests
 
 - **End-to-end tests:**
-  - **What they run:** the app's store on the real backend, put together by the same function the Windows shell uses, with real files in a data-room folder, two PCs sharing one sync folder, a stand-in model, and closing and reopening the app.
+  - **What they run:** the app's store on the real backend, put together by the same composition function the host
+    uses, with real files in a data-room folder, two PCs sharing one sync folder, a stand-in model, and closing and
+    reopening the app.
   - **What they cover:** create a deal, index it, run the first pass; findings and the checklist; asking a question and recording a response; the mark; sync, two versions, and the choice; Undo; a restart.
   - **Every link feature in this design gets a scenario there** before it counts as built.
   - With a Claude API key, the same run can also use a real model, as a check that real replies take the shape the backend reads.

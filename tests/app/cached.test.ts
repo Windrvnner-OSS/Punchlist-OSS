@@ -2,7 +2,7 @@ import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import {
   mockAi,
@@ -11,7 +11,7 @@ import {
   mockFirstPass,
   mockDocId,
   type MockOptions,
-} from '../../src/adapters/mocks';
+} from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
 import { conversationDocs, docIndex, pageKeyFor, convKey } from '../../src/app/conversations';
@@ -30,7 +30,7 @@ function make(over: { opts?: Partial<MockOptions>; ai?: Partial<AiService>; docs
     repo,
     ai: { ...mockAi(opts, repo), ...over.ai },
     docs: { ...mockDocuments(opts), ...over.docs },
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
