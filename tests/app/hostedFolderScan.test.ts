@@ -371,3 +371,11 @@ it('looks for missing folders again after placing one, so the Overview and notic
   expect(find).toHaveBeenCalledOnce();
   expect(store.get().ui.missingFolders).toBeNull();
 });
+
+it('refuses to create a deal with a folder and one inside it', async () => {
+  const { store, dealId, session } = await fixture();
+  const folders = [{ path: 'D:/Atlas' }, { path: 'D:/Atlas/Contracts' }];
+  expect(await session.dispatch({ name: 'CreateDeal', input: { name: 'Birch', folders } }))
+    .toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  expect(Object.keys(store.get().deals)).toEqual([dealId]);
+});

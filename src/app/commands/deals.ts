@@ -87,10 +87,13 @@ export const CreateDeal = define({
   targets: () => [],
   plan(state, input, ctx) {
     const seen = new Set<string>();
-    for (const f of input.folders) {
+    for (const [at, f] of input.folders.entries()) {
       const key = windowsPath(f.path);
       if (seen.has(key)) return fail(rejected(`${f.path} is listed twice`));
       seen.add(key);
+      // a folder inside another, or holding one, would have its documents read twice (#1739)
+      const inside = overlap(input.folders.slice(0, at).map((x) => Folder.parse(x)), f);
+      if (inside) return fail(rejected(inside));
     }
     const id = ctx.ids.next('d');
     const name = withProject(cleanName(input.name));
