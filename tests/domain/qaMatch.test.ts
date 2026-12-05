@@ -9,7 +9,8 @@ import { scaleQuestionSender, scaleQuestionText } from '../fixtures/qaScale';
 
 const q = (id: string, n: number, text: string, askedBy = '') => ({ id, n, text, askedBy }) as Question;
 const row = (n: number | null, text: string, askedBy = ''): ImportRow => ({
-  n, text, askedBy, received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
+  n, text, askedBy, received: '', workstream: '', priority: '',
+  response: '', respondedBy: '', responded: '', status: '',
 });
 
 describe('the text as the file holds it', () => {

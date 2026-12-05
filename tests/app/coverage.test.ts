@@ -78,7 +78,8 @@ test('accepts a typed alias and a catalog dispatch in its named test', () => {
 });
 
 test('rejects another typed command even when the same behavior test still exists', () => {
-  expect(coverageEvidenceProblem({ ...membership, command: 'deals' }, readTestSource)).toEqual(expect.stringContaining('shell#A2'));
+  const problem = coverageEvidenceProblem({ ...membership, command: 'deals' }, readTestSource);
+  expect(problem).toEqual(expect.stringContaining('shell#A2'));
 });
 
 test.each([
