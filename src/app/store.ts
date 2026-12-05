@@ -2152,7 +2152,8 @@ export class Store {
    * still read-only afterwards, or null, so a sign-in whose session did not load is not reported as done.
    */
   async settleSignIn(): Promise<string | null> {
-    // a look already under way may have read the status before the sign-in landed, so it is waited out and a new one made
+    // a look already under way may have read the status before the sign-in landed,
+    // so it is waited out and a new one made
     await this.signInLook;
     await this.lookAtSignIn();
     while (this.reloading) await this.reloading;

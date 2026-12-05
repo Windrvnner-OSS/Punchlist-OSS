@@ -66,7 +66,8 @@ it('refuses a staged apply whose file differs from the preview it names', async 
 
 it('adopting a log takes the staged file, as an import does, so it works from the command line', async () => {
   const grant = { fileGrant: 'staged' };
-  expect(hostedIntakeRequired({ name: 'KeepImportedLog', input: { dealId: 'd', path: 'C:\\Deal\\log.csv' }, ...grant })).toBe(true);
+  const input = { dealId: 'd', path: 'C:\\Deal\\log.csv' };
+  expect(hostedIntakeRequired({ name: 'KeepImportedLog', input, ...grant })).toBe(true);
   const made = make();
   const dealId = await emptyDeal(made);
   const peer = createCatalogSession(made.store);
