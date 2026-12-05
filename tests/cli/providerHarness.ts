@@ -54,6 +54,7 @@ async function build(root: string, provider: Provider, address: string, api: Api
   const source = path.join(root, 'src');
   await Promise.all([
     cp('src', source, { recursive: true }), cp('scripts/cli-build.mjs', path.join(root, 'cli-build.mjs')),
+    cp('scripts/meaning-worker-build.mjs', path.join(root, 'meaning-worker-build.mjs')),
   ]);
   const control = path.join(source, 'control.ts');
   const code = await readFile(control, 'utf8');
