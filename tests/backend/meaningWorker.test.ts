@@ -2,7 +2,8 @@
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { MessagePort, Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { rolldown } from 'rolldown';
 import { desktopMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/desktop/meaningWorkerClient';
@@ -20,12 +21,14 @@ import { deferred } from '../fixtures/deferred';
 let root: string;
 let fixture: string;
 const searches: MeaningSearch[] = [];
+const WORKER_TIMEOUT = 'The meaning search worker did not respond in time.';
 beforeAll(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'meaning-worker-'));
   fixture = path.join(root, 'worker.mjs');
   await buildWorker('tests/backend/meaningWorkerFixture.ts', fixture);
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(searches.splice(0).map((search) => search.close()));
 });
 afterAll(async () => {
@@ -41,12 +44,12 @@ async function buildWorker(input: string, file: string): Promise<void> {
   }
 }
 
-function start(name: string, retries = 0) {
+function start(name: string, retries = 0, inactivityMs?: number) {
   const gate = new Int32Array(new SharedArrayBuffer(8));
   const spawn = vi.fn((options: MeaningWorkerOptions) =>
     new Worker(fixture, { workerData: { ...options, gate: gate.buffer } }));
   const search = startMeaningWorker({
-    localPath: path.join(root, name), modelPath: root, model: 'small', retries,
+    localPath: path.join(root, name), modelPath: root, model: 'small', retries, inactivityMs,
   }, spawn);
   searches.push(search);
   return { search, gate, spawn };
@@ -54,6 +57,20 @@ function start(name: string, retries = 0) {
 
 async function* batches(...texts: string[]) {
   for (const text of texts) yield [text];
+}
+
+async function waitForEncode(gate: Int32Array): Promise<void> {
+  // The fixture runs on a real thread, even when the client's deadline clock is faked.
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (Atomics.load(gate, 0) === 1) return;
+    await sleep(5);
+  }
+  throw new Error('The worker did not enter the fixture encode.');
+}
+
+function releaseEncode(gate: Int32Array): void {
+  Atomics.store(gate, 1, 1);
+  Atomics.notify(gate, 1);
 }
 
 test('acknowledges encoded batches and serves a waiting rank between batches', async () => {
@@ -68,13 +85,12 @@ test('acknowledges encoded batches and serves a waiting rank between batches', a
     yield ['final page'];
   }
   const pending = search.put('deal', 'pending', input());
-  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  await waitForEncode(gate);
   expect(yielded).not.toHaveBeenCalled();
   const rank = search.rank('deal', 'credit', ['prior', 'pending']);
   // A main-thread task runs while the worker is blocked inside inference.
   await new Promise<void>((resolve) => setImmediate(resolve));
-  Atomics.store(gate, 1, 1);
-  Atomics.notify(gate, 1);
+  releaseEncode(gate);
   try {
     expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
   } finally {
@@ -102,45 +118,282 @@ test('settles waiting requests after worker exit and restarts on the next reques
   expect(spawn).toHaveBeenCalledTimes(3);
 });
 
-test('an unresponsive sequence of workers stops respawning at the configured retry limit', async () => {
-  const spawn = vi.fn(() => new Worker('process.exit(1)', { eval: true }));
-  const search = startMeaningWorker({
-    localPath: root, modelPath: root, model: 'small', retries: 1,
-  }, spawn);
-  searches.push(search);
-  await expect(search.needs('deal', 'doc')).rejects.toThrow('worker stopped');
-  await expect(search.needs('deal', 'doc')).rejects.toThrow('worker stopped');
-  expect(await search.rank('deal', 'credit', ['doc', 'doc'])).toMatchObject({
-    result: { ok: false, error: { message: 'The meaning search worker stopped.' } },
-    status: { serving: null, indexed: 0, total: 1, unembedded: 1 },
+test('a rank that exhausts its restart budget leaves later calls free to share a replacement', async () => {
+  const { search, spawn } = start('rank-recovery', 1);
+  const docs = ['first', 'second', 'second'];
+  const status = { serving: null, indexed: 0, total: 2, unembedded: 2 };
+  expect(await search.rank('deal', 'exit', docs)).toEqual({
+    result: { ok: false, error: { kind: 'failed', message: 'The meaning search worker stopped.' } }, status,
   });
   expect(spawn).toHaveBeenCalledTimes(2);
+
+  const rank = search.rank('deal', 'credit', docs);
+  const needs = search.needs('deal', 'first');
+  expect(spawn).toHaveBeenCalledTimes(2);
+  await expect(Promise.all([rank, needs])).resolves.toEqual([{ result: { ok: true, value: new Map() }, status }, true]);
+  expect(spawn).toHaveBeenCalledTimes(3);
 });
 
-test('successful coverage checks cannot reset the budget for repeated inference crashes', async () => {
-  const { search, spawn } = start('crash-after-needs', 1);
-  for (const docId of ['first', 'second']) {
-    expect(await search.needs('deal', docId)).toBe(true);
-    await expect(search.put('deal', docId, batches('exit'))).rejects.toThrow('worker stopped');
-  }
-  expect(await search.rank('deal', 'credit', ['first', 'second'])).toMatchObject({
-    result: { ok: false, error: { message: 'The meaning search worker stopped.' } },
+test('a silent worker times out overlapping requests and leaves the next call free to restart', async () => {
+  const { search, gate, spawn } = start('deadline', 0, 300);
+  const docs = ['first', 'second', 'second'];
+  const rank = search.rank('deal', 'hold', docs);
+  await waitForEncode(gate);
+  const needs = search.needs('deal', 'first');
+  const [ranked, needed] = await Promise.allSettled([rank, needs]);
+  expect(ranked).toEqual({ status: 'fulfilled', value: {
+    result: { ok: false, error: { kind: 'failed', message: WORKER_TIMEOUT } },
     status: { serving: null, indexed: 0, total: 2, unembedded: 2 },
-  });
+  } });
+  expect(needed).toMatchObject({ status: 'rejected', reason: { message: WORKER_TIMEOUT } });
+  expect(spawn).toHaveBeenCalledTimes(1);
+  await expect(search.needs('deal', 'first')).resolves.toBe(true);
   expect(spawn).toHaveBeenCalledTimes(2);
+}, 1_500);
+
+test('pull acknowledgments keep a long stream and its queued cover alive', async () => {
+  vi.useFakeTimers();
+  const { search, gate } = start('progress', 0, 100);
+  const reads = Array.from({ length: 3 }, () => ({ pull: deferred<void>(), send: deferred<void>() }));
+  async function* input() {
+    for (const { pull, send } of reads) {
+      pull.resolve(undefined);
+      await send.promise;
+      yield ['hold'];
+    }
+  }
+  const put = search.put('deal', 'document', input());
+  const cover = search.cover('deal', { docIds: ['document'], completeListing: true });
+  const finished = Promise.allSettled([put, cover]);
+  try {
+    for (const { pull, send } of reads) {
+      await pull.promise;
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(125);
+      Atomics.store(gate, 0, 0);
+      Atomics.store(gate, 1, 0);
+      send.resolve(undefined);
+      await waitForEncode(gate);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(75);
+      releaseEncode(gate);
+    }
+    expect((await finished).map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+    await expect(search.needs('deal', 'document')).resolves.toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    for (const { send } of reads) send.resolve(undefined);
+    releaseEncode(gate);
+  }
+});
+
+test.each(['pull', 'reply'])('worker progress (%s) renews the deadline of a waiting rank', async (progress) => {
+  vi.useFakeTimers();
+  const { search, gate } = start(`renew-${progress}`, 0, 100);
+  const rank = search.rank('deal', 'await release', ['document']);
+  const pulled = deferred<void>();
+  async function* input() {
+    pulled.resolve(undefined);
+    // Wait to reply to the put until the rank proves the pull itself renewed the deadline.
+    await rank;
+    yield ['document evidence'];
+  }
+  try {
+    await waitForEncode(gate);
+    await vi.advanceTimersByTimeAsync(75);
+    const put = progress === 'pull' ? Promise.allSettled([search.put('deal', 'document', input())]) : undefined;
+    if (put) await pulled.promise;
+    else await expect(search.needs('deal', 'document')).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(26);
+    releaseEncode(gate);
+    expect(await rank).toMatchObject({ result: { ok: true } });
+    if (put) expect(await put).toMatchObject([{ status: 'fulfilled' }]);
+  } finally {
+    releaseEncode(gate);
+  }
+});
+
+test('a rank still times out while a producer is waiting for its next batch', async () => {
+  vi.useFakeTimers();
+  const { search, gate, spawn } = start('host-wait', 0, 100);
+  const reading = deferred<void>();
+  const nextBatch = deferred<void>();
+  const send = vi.spyOn(MessagePort.prototype, 'postMessage');
+  const close = vi.spyOn(MessagePort.prototype, 'close');
+  async function* input() {
+    yield ['partial evidence'];
+    reading.resolve(undefined);
+    await nextBatch.promise;
+    yield ['last batch'];
+  }
+  const put = search.put('deal', 'document', input());
+  const interrupted = Promise.allSettled([put]);
+  try {
+    await reading.promise;
+    const posted = send.mock.calls.findIndex(([message]) =>
+      Array.isArray(message) && message[0] === 'partial evidence');
+    const hostPort = send.mock.contexts[posted];
+    expect(hostPort).toBeInstanceOf(MessagePort);
+    await vi.advanceTimersByTimeAsync(125);
+    const rank = search.rank('deal', 'hold', ['document']);
+    await waitForEncode(gate);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await rank).toMatchObject({ result: { ok: false, error: { kind: 'failed' } } });
+    expect(await interrupted).toMatchObject([{ status: 'rejected', reason: { message: WORKER_TIMEOUT } }]);
+    expect(close.mock.contexts.includes(hostPort)).toBe(true);
+    expect(close.mock.calls.length).toBe(2);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    await expect(search.needs('deal', 'document')).resolves.toBe(true);
+  } finally {
+    nextBatch.resolve(undefined);
+    send.mockRestore();
+    close.mockRestore();
+  }
+});
+
+test('an incomplete cover does not wait on the host batch producer', async () => {
+  vi.useFakeTimers();
+  const search = startMeaningWorker({ localPath: root, modelPath: root, model: 'small', retries: 0, inactivityMs: 100 },
+    () => new Worker(`
+      const { parentPort } = require('node:worker_threads');
+      parentPort.on('message', ({ request }) => {
+        if (request.kind === 'put') request.port.postMessage('pull');
+      });
+    `, { eval: true }));
+  searches.push(search);
+  const reading = deferred<void>();
+  const nextBatch = deferred<void>();
+  async function* input() {
+    reading.resolve(undefined);
+    await nextBatch.promise;
+    yield ['evidence'];
+  }
+  const put = search.put('deal', 'document', input());
+  try {
+    await reading.promise;
+    const cover = search.cover('deal', { docIds: ['document'], completeListing: false });
+    const finished = Promise.allSettled([put, cover]);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await finished).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+  } finally {
+    nextBatch.resolve(undefined);
+  }
+});
+
+test.each(['replay', 'close', 'timeout'])('a timed-out rank waits for worker exit (%s)', async (outcome) => {
+  vi.useFakeTimers();
+  const { search, gate, spawn } = start('deadline-exit', 1, 100);
+  const rank = search.rank('deal', 'hold', ['document']);
+  await waitForEncode(gate);
+  const worker: Worker = spawn.mock.results[0].value;
+  const terminate = worker.terminate.bind(worker);
+  const exiting = deferred<void>();
+  const stop = vi.spyOn(worker, 'terminate').mockImplementation(() => exiting.promise.then(terminate));
+  try {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(stop).toHaveBeenCalledTimes(1);
+    // Let the real replacement backoff pass while the first worker still owns the index.
+    await sleep(125);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    if (outcome === 'close') {
+      const closed = search.close();
+      exiting.resolve(undefined);
+      await closed;
+      expect(await rank).toMatchObject({ result: { ok: false, error: { message: 'Meaning search is closed.' } } });
+      expect(spawn).toHaveBeenCalledTimes(1);
+    } else {
+      if (outcome === 'timeout') {
+        const failed = {
+          result: { ok: false, error: { message: 'The meaning search worker did not restart in time.' } },
+        };
+        await vi.advanceTimersByTimeAsync(75);
+        const later = search.rank('deal', 'credit', ['document']);
+        await vi.advanceTimersByTimeAsync(25);
+        expect(await Promise.race([rank, sleep(10)])).toMatchObject(failed);
+        expect(await Promise.race([later, sleep(10)])).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(75);
+        expect(await Promise.race([later, sleep(10)])).toMatchObject(failed);
+        expect(spawn).toHaveBeenCalledTimes(1);
+      }
+      releaseEncode(gate);
+      exiting.resolve(undefined);
+      const recovered = outcome === 'replay' ? rank : search.rank('deal', 'credit', ['document']);
+      expect(await recovered).toMatchObject({ result: { ok: true, value: new Map() } });
+      expect(spawn).toHaveBeenCalledTimes(2);
+    }
+  } finally {
+    exiting.resolve(undefined);
+    stop.mockRestore();
+  }
+});
+
+test('a protocol error with the worker-stop message is not replayed', async () => {
+  const stoppedMessage = 'The meaning search worker stopped.';
+  const worker = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    parentPort.on('message', ({ id, request }) => {
+      if (request.docId === 'failed') {
+        parentPort.postMessage({ id, error: workerData });
+        return;
+      }
+      parentPort.postMessage({ id, value: true });
+      if (request.kind === 'close') parentPort.close();
+    });
+  `, { eval: true, workerData: stoppedMessage });
+  const send = vi.spyOn(worker, 'postMessage');
+  const spawn = vi.fn(() => worker);
+  const search = startMeaningWorker({ localPath: root, modelPath: root, model: 'small', retries: 1 }, spawn);
+  searches.push(search);
+
+  await expect(search.needs('deal', 'failed')).rejects.toThrow(stoppedMessage);
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(search.needs('deal', 'healthy')).resolves.toBe(true);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledTimes(1);
+});
+
+test('interrupted puts never replay their streams and leave each document pending', async () => {
+  const { search, spawn } = start('put-recovery', 1);
+  await expect(search.put('deal', 'first', batches('partial evidence', 'exit'))).rejects.toThrow('worker stopped');
+  expect(spawn).toHaveBeenCalledTimes(1);
+  await expect(search.put('deal', 'second', batches('partial evidence', 'exit'))).rejects.toThrow('worker stopped');
+  expect(spawn).toHaveBeenCalledTimes(2);
+  await expect(Promise.all([search.needs('deal', 'first'), search.needs('deal', 'second')])).resolves.toEqual([
+    true, true,
+  ]);
+  expect(spawn).toHaveBeenCalledTimes(3);
+});
+
+test('closing during replacement backoff prevents another worker from opening', async () => {
+  const { search, spawn } = start('close-during-replacement', 1);
+  await expect(search.put('deal', 'interrupted', batches('exit'))).rejects.toThrow('worker stopped');
+  const needs = expect(search.needs('deal', 'interrupted')).rejects.toThrow('closed');
+  await search.close();
+  await needs;
+  expect(spawn).toHaveBeenCalledTimes(1);
 });
 
 test('close drains a pending encode before disposing the worker', async () => {
-  const { search, gate, spawn } = start('drain');
+  vi.useFakeTimers();
+  const { search, gate, spawn } = start('drain', 0, 100);
   const put = search.put('deal', 'document', batches('hold'));
   const queued = search.put('deal', 'queued', batches('pending evidence'));
-  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  const finished = Promise.allSettled([put, queued]);
+  await waitForEncode(gate);
   const terminate = vi.spyOn(spawn.mock.results[0].value, 'terminate');
+  expect(vi.getTimerCount()).toBe(1);
   const closed = search.close();
-  Atomics.store(gate, 1, 1);
-  Atomics.notify(gate, 1);
-  await expect(Promise.all([put, queued])).resolves.toEqual([undefined, undefined]);
+  try {
+    await vi.advanceTimersByTimeAsync(101);
+    expect(vi.getTimerCount()).toBe(1);
+  } finally {
+    releaseEncode(gate);
+  }
+  expect((await finished).map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
   await closed;
+  expect(vi.getTimerCount()).toBe(0);
   expect(terminate).not.toHaveBeenCalled();
   const reopened = start('drain').search;
   expect(await reopened.needs('deal', 'document')).toBe(false);

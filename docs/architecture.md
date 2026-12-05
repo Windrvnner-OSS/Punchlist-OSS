@@ -455,9 +455,14 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
   Desktop meaning search runs inference, vector storage, and cosine scans in a worker tied to the open backend.
   The worker loads weights from local files on demand and handles ranks between ingestion batches.
-  After a worker exits, subsequent requests can restart it with a fixed delay and the existing inference retry budget.
-  A successful put or rank restores that budget. Shutdown gives pending calls time to finish before it terminates
-  a worker that cannot close.
+  Replies and batch acknowledgments reset a shared inactivity window (`timings.modelCall`). When all work is
+  waiting for the host to produce a document batch, the window pauses. If the worker stalls, the client fails
+  the waiting calls and requests termination.
+  Requests share a replacement that starts after the old worker exits and a fixed delay passes. Each caller waits
+  at most `timings.modelCall` for it without canceling that replacement. Each replayable request has its own restart
+  budget (`limits.aiRetries`). An interrupted document stream is not replayed, leaving the document pending for the
+  next indexing pass. Shutdown gives pending calls time to finish before it terminates a worker that cannot close,
+  and prevents any replacement from starting.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
