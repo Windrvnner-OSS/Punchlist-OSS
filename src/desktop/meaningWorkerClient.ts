@@ -15,6 +15,9 @@ export interface MeaningWorkerOptions {
   workerPath?: string;
 }
 
+/** Where a meaning engine reads its models from, and its worker program (beside the caller's bundle when absent). */
+export interface MeaningFolders { modelPath: string; workerPath?: string }
+
 export type MeaningRequest =
   | { kind: 'needs'; dealId: string; docId: string }
   | { kind: 'put'; dealId: string; docId: string; port: MessagePort }
@@ -202,16 +205,28 @@ async function supplyBatches(port: MessagePort, batches: AsyncIterable<readonly 
   }
 }
 
+/** Where the meaning models and worker are: the installed app's resources, or the repository's vendor folder. */
+export function desktopMeaningFolders(appPath: string, resources: string | undefined): MeaningFolders {
+  return {
+    modelPath: resources ? path.join(resources, 'meaning-models') : path.join(appPath, 'vendor', 'meaning-models'),
+    workerPath: resources && path.join(resources, 'app.asar.unpacked', 'dist-desktop', 'meaning-worker.mjs'),
+  };
+}
+
+/** The meaning engine on this PC, or none when the control file turns meaning search off. */
+export function localMeaning(
+  localPath: string, folders: MeaningFolders,
+  search: Pick<Control['search'], 'meaningSearch' | 'meaningModel'> = control.search, spawn = spawnWorker,
+): MeaningSearch | undefined {
+  if (!search.meaningSearch) return undefined;
+  return startMeaningWorker({
+    localPath, ...folders, model: search.meaningModel, retries: control.limits.aiRetries,
+  }, spawn);
+}
+
 export function desktopMeaning(
   localPath: string, appPath: string, resources: string | undefined,
   search: Pick<Control['search'], 'meaningSearch' | 'meaningModel'> = control.search, spawn = spawnWorker,
 ): MeaningSearch | undefined {
-  if (!search.meaningSearch) return undefined;
-  const modelPath = resources
-    ? path.join(resources, 'meaning-models')
-    : path.join(appPath, 'vendor', 'meaning-models');
-  const workerPath = resources && path.join(resources, 'app.asar.unpacked', 'dist-desktop', 'meaning-worker.mjs');
-  return startMeaningWorker({
-    localPath, modelPath, workerPath, model: search.meaningModel, retries: control.limits.aiRetries,
-  }, spawn);
+  return localMeaning(localPath, desktopMeaningFolders(appPath, resources), search, spawn);
 }

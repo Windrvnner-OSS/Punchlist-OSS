@@ -164,14 +164,14 @@ function instrumentRequests(source: string) {
       return new Promise<void>((resolve, reject) => {
   `);
   source = replace(source, '    }),\n  });\n  const stopRuntime', '    });\n    },\n  });\n  const stopRuntime');
-  source = replace(source, 'backendOptions: (sharedPath, person) => ({', `
+  source = replace(source, 'backendOptions: (sharedPath, person) => hostBackendOptions({', `
     backendOptions(sharedPath, person) {
       fixture.folder = sharedPath;
       fixture.control.send('composed', sharedPath);
-      return {
+      return hostBackendOptions({
   `);
   source = replace(source, '      }),\n      storeServices: hostServices,', `
-      };
+      });
     },
     time: fixture.time,
     storeServices(backend) {
