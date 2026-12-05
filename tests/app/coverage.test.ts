@@ -16,7 +16,8 @@ const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   shell: { rows: shell, count: 82 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
-const typed = (spelling: string) => TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
+const typed = (spelling: string) =>
+  TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
 
 test('each area holds the rows its count says', () => {
   for (const [area, { rows, count }] of Object.entries(AREAS)) expect(rows.length, area).toBe(count);

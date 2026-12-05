@@ -15,7 +15,9 @@ test('an edit made from an old read is refused through the socket, and the curre
     const outside = resultValue(await connect(options.install, 'outside'));
     try {
       const read = async () => {
-        const got = resultValue(await outside.catalog.dispatch({ name: 'GetQuestion', input: { deal: dealId, question: questionId } }));
+        const got = resultValue(await outside.catalog.dispatch({
+          name: 'GetQuestion', input: { deal: dealId, question: questionId },
+        }));
         return (got as { data: { rev: number } }).data.rev;
       };
       const edit = (value: string, base: number) => outside.catalog.dispatch({

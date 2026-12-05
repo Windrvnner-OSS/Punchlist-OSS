@@ -168,7 +168,7 @@ const shellControls: CoverageRow[] = [
   },
   {
     id: 'shell#A24',
-    what: 'See the network, OneDrive, intelligence and sync state and the stale sync notice.',
+    what: 'See the network, shared folder, intelligence and sync state and the stale sync notice.',
     command: 'status',
     step: 6,
   },

@@ -108,7 +108,7 @@ function parseCatalogRequest(store: Store, request: CatalogRequest, selection: C
   // #1739: Folder selection belongs to the separate file intake workflow.
   const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
   if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
-  const base = parseBase(entry, request.base);
+  const base = parseBase(name, request.base);
   if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy, hosted);
   if (refused) return refused;
@@ -419,7 +419,7 @@ async function executeHostedRequest(store: Store, { entry, policy, input, submis
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));
   const prepare = recordsLoader(policy.loadRecords);
   // #1739: A caller's base is compared inside the record queue, right before planning.
-  const admit = base === undefined ? undefined : staleBaseAdmission(store, entry, input, base);
+  const admit = base === undefined ? undefined : staleBaseAdmission(store, entry.name, input, base);
   const result = await store.dispatchParsed(entry, input, { submissionId, admit }, policy.loadRecords
     ? (input) => prepare(store, input)
     : undefined);

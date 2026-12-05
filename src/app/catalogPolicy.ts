@@ -33,8 +33,10 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'private' }, ['RestoreList', 'UndoChecklistImport']),
 
   // #1739: Each is the raw write behind one public entry (the name a caller types), so it stays in-process only.
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'RequestQuestionDraft' },
-    ['RequestDraft']),
+  ...policyEntries(
+    { disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'RequestQuestionDraft' },
+    ['RequestDraft'],
+  ),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'ApplyUnresolved' },
     ['AddUnresolved']),
 
@@ -114,7 +116,8 @@ export function mcpEnabled(name: string): boolean {
 
 /** Whether an outside caller may retry an operation of this command: it is public, or a public entry wraps it. */
 export function publicRetry(command: string): boolean {
-  return hostedPolicy(command) !== undefined || policy.get(command)?.wrappedBy !== undefined;
+  const wrapper = policy.get(command)?.wrappedBy;
+  return hostedPolicy(command) !== undefined || (wrapper !== undefined && hostedPolicy(wrapper) !== undefined);
 }
 
 export function hostedPolicy(name: string): EntryPolicy | undefined {

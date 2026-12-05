@@ -1,9 +1,7 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { hostedEntry } from '../../src/app/catalog';
 import { catalogPolicy, hostedPolicy } from '../../src/app/catalogPolicy';
-import { acceptsBase } from '../../src/app/staleBase';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
@@ -21,7 +19,8 @@ test('an edit with an old base is refused as changed elsewhere, and a current ba
     });
     const first = store.get().questions[questionId].rev;
     expect(await edit('Lender A', first)).toMatchObject({ ok: true });
-    expect(await edit('Lender B', first)).toMatchObject({ ok: false, error: { kind: 'conflict', reason: 'changedElsewhere' } });
+    expect(await edit('Lender B', first))
+      .toMatchObject({ ok: false, error: { kind: 'conflict', reason: 'changedElsewhere' } });
     expect(store.get().questions[questionId].askedBy).toBe('Lender A');
     expect(await edit('Lender C')).toMatchObject({ ok: true });
     expect(store.get().questions[questionId].askedBy).toBe('Lender C');
@@ -40,21 +39,64 @@ test('a base that is not a revision number, or on a command that cannot use it, 
         .toMatchObject({ ok: false, error: { kind: 'invalid' } });
     }
     const refused = await session.dispatch({ name: 'DealBrief', input: { dealId }, base: 1 });
-    expect(refused).toMatchObject({ ok: false, error: { kind: 'invalid', fields: { base: expect.stringContaining('leave it out') } } });
+    expect(refused).toMatchObject({
+      ok: false, error: { kind: 'invalid', fields: { base: expect.stringContaining('leave it out') } },
+    });
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
 
-test('every public entry either takes a base or refuses it, never ignores it', async () => {
+test('two edits queued against one revision land once and refuse once', async () => {
+  let input: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    await store.loadDeal(input.dealId);
+    const session = createCatalogSession(store, outside);
+    const { dealId, questionId } = input;
+    const base = store.get().questions[questionId].rev;
+    const edit = (value: string) => session.dispatch({
+      name: 'EditQuestionField', input: { dealId, questionId, field: 'askedBy', value }, base,
+    });
+    const results = await Promise.all([edit('Lender A'), edit('Lender B')]);
+    expect(results.filter((result) => result.ok)).toHaveLength(1);
+    expect(results.find((result) => !result.ok)).toMatchObject({ error: { reason: 'changedElsewhere' } });
+  }, async (options) => { input = await seed(options); });
+}, processTimeout);
+
+test('a valid bulk write or undo with a base is refused, not applied without it', async () => {
+  let input: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    await store.loadDeal(input.dealId);
+    const session = createCatalogSession(store, outside);
+    const { dealId, questionId } = input;
+    const first = await session.dispatch({
+      name: 'EditQuestionField', input: { dealId, questionId, field: 'askedBy', value: 'Lender A' },
+    });
+    const opId = (first as { value: { opId: string } }).value.opId;
+    for (const request of [
+      { name: 'SetQuestionsStatus', input: { dealId, questionIds: [questionId], status: 'closed' } },
+      { name: 'Undo', input: { opId } },
+    ]) {
+      expect(await session.dispatch({ ...request, base: 0 }), request.name)
+        .toMatchObject({ ok: false, error: { fields: { base: expect.stringContaining('leave it out') } } });
+    }
+    expect(store.get().questions[questionId].askedBy).toBe('Lender A');
+  }, async (options) => { input = await seed(options); });
+}, processTimeout);
+
+test('exactly the edits that name one record take a base', async () => {
+  const takes = [
+    'EditQuestionField', 'SetQuestionStatus', 'SetResponse', 'RenumberQuestion', 'SetFindingStatus', 'ReviewFinding',
+  ];
   let input: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     const session = createCatalogSession(store, outside);
     expect(input.dealId).toBeTruthy();
     for (const [name] of catalogPolicy.filter(([entry]) => hostedPolicy(entry))) {
-      const entry = hostedEntry(name)!;
       const result = await session.dispatch({ name, input: {}, base: 0 });
-      const message = result.ok ? '' : JSON.stringify(result.error);
-      expect(message.includes('leave it out'), name).toBe(!acceptsBase(entry));
+      const refusedBase = !result.ok && JSON.stringify(result.error).includes('leave it out');
+      expect(refusedBase, name).toBe(!takes.includes(name));
     }
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
