@@ -292,6 +292,18 @@ const SPEC = {
       'Off searches only the words given.',
     ),
   },
+  debug: {
+    failureLog: flag(
+      false,
+      'Keep a log of failures, each with what the service itself said, so that nothing fails blind. ' +
+      'Read it with the failures command.',
+    ),
+    failureLogBytes: count(
+      200_000,
+      'The most the failure log holds, in characters. Once it goes over, the oldest lines are trimmed.',
+      1_000,
+    ),
+  },
   limits: {
     docsPerCall: count(
       8,

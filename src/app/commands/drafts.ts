@@ -14,6 +14,10 @@ import { Question, QuestionId, DealId, Source, wordingHash , localYmd, Finding }
 import { setResponse, setQuestionStatus, isDraftStale } from '../../domain/transitions';
 import { ok, fail, notFound, rejected } from '../../domain/result';
 import { changedElsewhere } from '../changedElsewhere';
+import { recordFailure } from '../failureLog';
+
+const ENDED = 'The session that asked for this draft ended before the answer came back';
+const TOO_LONG = 'The drafted response is longer than one cell holds, so it was not kept';
 
 const Target = z.object({ dealId: DealId, questionId: QuestionId });
 
@@ -22,6 +26,10 @@ function liveQuestion(state: any, input: { dealId: string; questionId: string })
   if (!q || q.dealId !== input.dealId) return null;
   return q;
 }
+
+/** A failure's words with what the service itself said, so that a failed draft says why. */
+const failureText = (error: { message: string; cause?: string }) =>
+  (error.cause ? `${error.message} (${error.cause})` : error.message);
 
 /** Draft from Documents is offered, and RequestDraft accepts, only an open question with text. */
 export const canRequestDraft = (q: Question) => q.status === 'open' && !!q.text.trim();
@@ -51,7 +59,12 @@ export const RequestDraft = define({
       audit: [],
       effect: async (services) => {
         const r = await settled(() => services.ai.draft({ dealId, questionId, questionText: text }));
-        return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result: r.ok ? r.value : { status: 'failed', error: r.error.message } } };
+        if (!r.ok) {
+          const cause = failureText(r.error);
+          recordFailure(services.local, { at: services.clock.now(), what: 'draft', id: questionId, cause });
+        }
+        const result = r.ok ? r.value : { status: 'failed' as const, error: failureText(r.error) };
+        return { command: 'ApplyDraft', input: { dealId, questionId, requestOpId, result } };
       },
     });
   },
@@ -87,7 +100,7 @@ export const ApplyDraft = define({
     const r = input.result;
     // a draft longer than one cell holds is a failed draft, to try again: it is never cut
     const draft = r.status === 'failed' || r.text.length > TEXT_MAX
-      ? { ...q.draft, status: 'failed' as const }
+      ? { ...q.draft, status: 'failed' as const, error: r.status === 'failed' ? r.error : TOO_LONG }
       : { status: r.status, text: r.text, sources: r.sources, forWording: q.draft.forWording, opId: q.draft.opId };
     return ok({ dealId: q.dealId, upserts: [{ kind: 'question', record: { ...q, draft, updatedAt: ctx.at }, expectedRev: q.rev }], audit: [] });
   },
@@ -108,7 +121,12 @@ export const RecoverDrafts = define({
   targets: (s, i) => Object.values(s.questions as Record<string, Question>).filter((q) => q.dealId === i.dealId && q.draft?.status === 'pending' && !i.liveRequestIds.includes(q.draft.opId ?? '')).map((q) => q.id),
   plan(state, input, ctx) {
     const qs = Object.values(state.questions).filter((q) => q.dealId === input.dealId && q.draft?.status === 'pending' && !input.liveRequestIds.includes(q.draft.opId ?? ''));
-    return ok({ dealId: input.dealId, upserts: qs.map((q) => ({ kind: 'question' as const, record: { ...q, draft: { ...q.draft!, status: 'failed' as const }, updatedAt: ctx.at }, expectedRev: q.rev })), audit: [] });
+    const upserts = qs.map((q) => ({
+      kind: 'question' as const,
+      record: { ...q, draft: { ...q.draft!, status: 'failed' as const, error: ENDED }, updatedAt: ctx.at },
+      expectedRev: q.rev,
+    }));
+    return ok({ dealId: input.dealId, upserts, audit: [] });
   },
 });
 

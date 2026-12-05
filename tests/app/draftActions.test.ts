@@ -114,7 +114,9 @@ describe('the request a draft action', () => {
     for (const n of [1, 3, 7, 1500]) {
       const question = questionAt(store, dealId, n);
       const result = await RequestQuestionDraft.run(store, { dealId, questionId: question.id });
-      expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: expectedOutcome(n) } });
+      expect(result).toMatchObject({ ok: true, value: { questionId: question.id, outcome: expectedOutcome(n) } });
+      // a failed draft always says why
+      if (expectedOutcome(n) === 'failed') expect(result.ok && result.value.error).toBeTruthy();
     }
     expect(questionAt(store, dealId, 1).draft).toMatchObject({ status: 'found', text: DRAFT });
   });
@@ -155,7 +157,9 @@ describe('the request a draft action', () => {
     const dealId = await largeDeal(store, 50);
     const question = questionAt(store, dealId, 2);
     const result = await RequestQuestionDraft.run(store, { dealId, questionId: question.id });
-    expect(result).toEqual({ ok: true, value: { questionId: question.id, outcome: 'failed' } });
+    expect(result).toMatchObject({
+      ok: true, value: { questionId: question.id, outcome: 'failed', error: expect.stringContaining('boom') },
+    });
     expect(store.get().questions[question.id].draft?.status).toBe('failed');
   });
 });

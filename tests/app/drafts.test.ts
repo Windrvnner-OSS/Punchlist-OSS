@@ -69,7 +69,9 @@ describe('drafts', () => {
     const { dealId, qid } = await dealWithQuestion(store);
     expect((await store.dispatch(RequestDraft, { dealId, questionId: qid })).ok).toBe(true);
     await settle(store, qid, 'failed');
-    expect(store.get().questions[qid].draft).toMatchObject({ status: 'failed' });
+    expect(store.get().questions[qid].draft).toMatchObject({
+      status: 'failed', error: expect.stringContaining('longer than one cell'),
+    });
     expect(JSON.stringify(store.get().questions[qid])).not.toContain('The documents bear on this.');
   });
 
@@ -162,7 +164,16 @@ describe('drafts', () => {
     const { dealId, qid } = await dealWithQuestion(store);
     await store.dispatch(RequestDraft, { dealId, questionId: qid });
     await settle(store, qid, 'failed');
-    expect(store.get().questions[qid].draft?.status).toBe('failed');
+    expect(store.get().questions[qid].draft).toMatchObject({ status: 'failed', error: 'model down' });
+  });
+
+  it('a failed draft keeps the service\'s own cause beside the short message', async () => {
+    const failure = { kind: 'failed' as const, message: 'The service did not answer', cause: 'HTTP 429: rate limit' };
+    const { store } = make({ draft: async () => ({ ok: false, error: failure }) });
+    const { dealId, qid } = await dealWithQuestion(store);
+    await store.dispatch(RequestDraft, { dealId, questionId: qid });
+    await settle(store, qid, 'failed');
+    expect(store.get().questions[qid].draft?.error).toBe('The service did not answer (HTTP 429: rate limit)');
   });
 
   it('drafts left pending by a crashed session are marked failed when the deal loads', async () => {
@@ -174,7 +185,9 @@ describe('drafts', () => {
     expect(store.get().questions[qid].draft?.status).toBe('pending');
     const { store: s2 } = make(undefined, kv);
     await s2.boot(); await s2.loadDeal(dealId);
-    expect(s2.get().questions[qid].draft?.status).toBe('failed');
+    expect(s2.get().questions[qid].draft).toMatchObject({
+      status: 'failed', error: expect.stringContaining('ended before'),
+    });
   });
 
   it('using a draft as the response answers the question, with AI provenance and the firm as responder; ' +
