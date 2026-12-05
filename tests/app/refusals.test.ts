@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/app/action';
 import { ACTIONS } from '../../src/app/actions/all';
+import { AttachSelectedFile } from '../../src/app/actions/attachSelectedFile';
 import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
 import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
@@ -234,6 +235,10 @@ const rows = (): Row[] => {
     invalidConversation(CheckSuggestion, badSuggestion),
     invalidConversation(DismissSuggestion, badSuggestion),
     invalidConversation(ReadSuggestions, badConversation),
+    {
+      action: AttachSelectedFile, refusal: 'no staged file', expected: { kind: 'invalid' },
+      run: async () => refusal(await AttachSelectedFile.run(make().store, { dealId: 'deal' })),
+    },
     noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(PreviewCloseSettledQuestions, gone),
