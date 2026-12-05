@@ -75,3 +75,15 @@ it('sends a request the desktop window can pass across its process boundary', as
   await ask(store, { kind: 'deal', dealId }, 'What is open?');
   expect(() => structuredClone(asked.mock.calls[0][0])).not.toThrow();
 });
+
+it('adds nothing when the signed-in person changes while the answer is being saved', async () => {
+  const { store, dealId } = await start(async () => said('Added 250 questions.', pasted));
+  const save = store.setThread.bind(store);
+  vi.spyOn(store, 'setThread').mockImplementation(async (...args) => {
+    const saved = await save(...args);
+    Object.assign(store, { state: { ...store.get(), user: { name: 'Someone Else', initials: 'SE' } } });
+    return saved;
+  });
+  await ask(store, { kind: 'deal', dealId }, pasted.join('\n'));
+  expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
+});

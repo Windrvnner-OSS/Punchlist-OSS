@@ -85,6 +85,8 @@ async function answerTurn(
   const messagesToSave = list.map((message) =>
     isPendingReply(message) ? answered(store, scope, message, r, tier) : message);
   const saved = await store.setThread(key, messagesToSave);
+  // The save can outlast the signed-in person, whose conversation the follow-up work must not touch.
+  if (!samePerson(store.get().user?.name, person)) return saved;
   if (r.ok && scope.kind === 'deal') await addTaken(store, scope.dealId, r.value.questions ?? [], messageId);
   if (r.ok) await proposeFor(store, scope, messageId);
   return saved;

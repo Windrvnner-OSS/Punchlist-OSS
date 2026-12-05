@@ -65,13 +65,10 @@ round. Punchlist can draft a response using documents or earlier responses. The 
 
 ### Ask and read the source
 
-Ask in plain English about one deal or across all of them. Punchlist searches the data room and reads the most
-relevant documents. When an answer includes a citation, click it to open the page or spreadsheet cell beside the
-conversation.
-
-<p align="center">
-  <img src="docs/images/reading-light.jpg" alt="A question about the lock-up ratio, answered with two citations, and the credit agreement's blackline open at the cited page" width="900">
-</p>
+Ask in plain English about one deal or across all of them with `ask`. Punchlist searches the data room and reads the
+most relevant documents. Every chat is saved: continue the latest one with `-c`, or one from `chats` with `-s <number>`.
+`chats` lists the saved chats, and `chats <number>` reads one with its replies, the cited sources (document, page and
+quote) and the research steps.
 
 ### Dark mode
 
