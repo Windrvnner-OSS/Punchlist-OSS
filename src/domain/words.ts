@@ -32,6 +32,17 @@ export function indexWords(text: string, filler = INDEX_FILLER): string[] {
   return tokens(text).filter((w) => !filler.has(w)).map(fold);
 }
 
+/** The index's words with document search filler removed (#1218, #1889). */
+const SEARCH_FILLER = new Set(control.lists.searchFiller.map((word) => word.toLowerCase()));
+export const searchTerms = (text: string): string[] => indexWords(text, SEARCH_FILLER);
+
+/** The no-index document score counts each matching query word once (#1889). */
+export function distinctWordOverlap(query: ReadonlySet<string>, document: ReadonlySet<string>): number {
+  let count = 0;
+  for (const word of query) if (document.has(word)) count++;
+  return count;
+}
+
 const LETTER_WITH_MARKS = /[\p{L}\p{N}]\p{M}*/gu;
 const ASCII = /^[\x00-\x7F]*$/;
 const ASCII_WORD = /[a-z0-9]/;

@@ -12,7 +12,7 @@ import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
-import { fold, indexWords } from '../backend/words';
+import { distinctWordOverlap, fold, indexWords, searchTerms } from '../domain/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
 import { mockProgress } from './mockProgress';
@@ -313,16 +313,15 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   async rankDocuments(dealId, query) {
     const listed = await mockDocuments(opts).list!(dealId);
     if (!listed.ok) return listed;
-    const word = query.trim().toLowerCase();
-    if (!word) return ok({ items: [], meaningIndex: null });
-    const matches: typeof listed.value = [];
-    const rest: typeof listed.value = [];
-    for (const row of listed.value) {
-      const { folder, name } = row;
-      const group = `${folder}/${name}`.toLowerCase().includes(word) ? matches : rest;
-      group.push(row);
-    }
-    const items = [...matches, ...rest].map((row, index) => ({ ...row, rank: index + 1 }));
+    // The stand-in has no index, so it uses the real lexical score on the paths it knows (#1889).
+    const terms = new Set(searchTerms(query));
+    const scored = listed.value.map((row) => {
+      const path = `${row.folder}/${row.name}`;
+      return { row, path, score: distinctWordOverlap(terms, new Set(searchTerms(path))) };
+    });
+    const items = scored.filter(({ score }) => score > 0)
+      .sort((left, right) => right.score - left.score || (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+      .map(({ row }, index) => ({ ...row, rank: index + 1 }));
     return ok({ items, meaningIndex: null });
   },
   dealBrief: (dealId) => gate(opts, 'dealBrief', async () => {
