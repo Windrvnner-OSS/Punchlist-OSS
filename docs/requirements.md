@@ -42,11 +42,11 @@ The three original connectors follow these references. The other routes cite the
 The control file turns on API key sign-in with `signIn.apiKey` and single sign-on with `signIn.sso`. Catalog
 sign-in status reports the enabled methods. Direct Anthropic and OpenAI require the API key
 option. North, custom model gateways, Azure OpenAI, Bedrock and Vertex support either or both. Each PC keeps its
-credential encrypted on that PC, outside the shared folder. A 401 or confirmed credential expiry pauses model calls until
-the person signs in again. A permission refusal (403) fails only that call. The gateway, Azure, Bedrock and Vertex use
-the PC's browser for sign-in and repeat the flow when the credential expires or is refused. The ChatGPT account uses
-the PC's browser too and renews its sign-in from a
-saved refresh token before it opens the browser again. North uses its own sign-in window.
+credential encrypted on that PC, outside the shared folder. A rejected credential (such as a 401) or an expired
+credential pauses model calls until the person signs in again. A permission refusal (403) fails only that call.
+The gateway, Azure, Bedrock and Vertex use the PC's browser for sign-in and repeat the flow when the credential
+expires or is refused. The ChatGPT account uses the PC's browser too and renews its sign-in from a saved refresh
+token before it opens the browser again. North uses its own sign-in window.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public desktop client for
 authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port

@@ -137,20 +137,27 @@ async function waitForService(reply: Response | undefined, retries: number, retr
 
 function refused(provider: Route['provider'], reply: Response, body: string): boolean {
   if (credentialRefused(reply.status)) return true;
-  const header = provider === 'bedrock' ? reply.headers.get('x-amzn-errortype')?.split(':', 1)[0] : undefined;
+  const header = provider === 'bedrock' ? bedrockErrorCode(reply.headers.get('x-amzn-errortype')) : undefined;
   if (reply.status === 403) return /^ExpiredToken(?:Exception)?$/.test(header ?? '');
   if (reply.status !== 400) return false;
   // A coded credential error is different from a mention of the code in an error message (#1886).
+  const bodyError = parseCredentialError(body);
   if (provider === 'bedrock') {
-    const type = parseCredentialError(body)?.__type;
-    const code = header ?? (typeof type === 'string' ? type.split('#').pop() : undefined);
+    const code = header ?? bedrockErrorCode(bodyError?.code ?? bodyError?.__type);
     return /^(?:ExpiredToken|UnrecognizedClient)(?:Exception)?$/.test(code ?? '');
   }
-  const details = parseCredentialError(body)?.error?.details;
+  const details = bodyError?.error?.details;
   return Array.isArray(details) && details.some((detail) => detail?.reason === 'API_KEY_INVALID');
 }
 
-function parseCredentialError(body: string): { __type?: unknown; error?: { details?: { reason?: string }[] } } | null {
+/** Bedrock error types can carry a namespace before the code or a suffix after it. */
+function bedrockErrorCode(type: unknown): string | undefined {
+  return typeof type === 'string' ? type.split(':', 1)[0].split('#').pop() : undefined;
+}
+
+type CloudError = { code?: unknown; __type?: unknown; error?: { details?: { reason?: string }[] } };
+
+function parseCredentialError(body: string): CloudError | null {
   try {
     return JSON.parse(body);
   } catch {

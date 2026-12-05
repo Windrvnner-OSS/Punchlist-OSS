@@ -143,19 +143,24 @@ it.each(['bedrock', 'vertex'] as const)('%s keeps a credential after a permissio
 
 it.each([
   { provider: 'bedrock', status: 403, headers: new Headers({ 'x-amzn-errortype': 'ExpiredTokenException' }), body: {} },
+  {
+    provider: 'bedrock', status: 403,
+    headers: new Headers({ 'x-amzn-errortype': 'com.amazonaws.bedrock#ExpiredTokenException:http' }), body: {},
+  },
   { provider: 'bedrock', status: 400, headers: undefined, body: { __type: 'UnrecognizedClientException' } },
+  { provider: 'bedrock', status: 400, headers: undefined, body: { code: 'UnrecognizedClientException' } },
   { provider: 'vertex', status: 400, headers: undefined, body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } } },
 ] as const)('$provider signs in again for an explicit credential error ($status)', async (fixture) => {
   const fake = standIn(fixture.provider);
-  const needed = vi.fn();
-  const token = tokenHolder({ token: 'old', waitMs: 1000, needed });
+  const needed = vi.fn(() => {
+    expect(token.signedIn()).toBe(false);
+    token.set('new');
+  });
+  const token = tokenHolder({ token: 'old', waitMs: 0, needed });
   const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
   fake.rejectNext(Response.json(fixture.body, { status: fixture.status, headers: fixture.headers }));
-  const pending = service.complete({ model: 'fast', prompt: 'q' });
-  await vi.waitFor(() => expect(needed).toHaveBeenCalledOnce());
-  expect(token.signedIn()).toBe(false);
-  token.set('new');
-  await expect(pending).resolves.toBe('Accepted');
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('Accepted');
+  expect(needed).toHaveBeenCalledOnce();
   expect(fake.seen).toHaveLength(2);
   expectHeaders(fixture.provider, fake.seen[0].headers, false, 'old');
   expectHeaders(fixture.provider, fake.seen[1].headers, false, 'new');
