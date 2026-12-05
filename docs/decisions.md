@@ -115,8 +115,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   a failed import and retries its saved choices. **Retry** on an interrupted import reopens that form. Starting
   over or replacing the file retires unfinished actions before clearing the kept choices. The question and log
   entries stay linked to the kept import until the PC confirms completion or removal (#270).
-- Q&A and checklist imports keep an unused heading row as typed and mark it “Not used.” The preview stays on the
-  last accepted table until another sheet or heading row is read (#380). Accepted Q&A matches stay with that sheet
+- Q&A import keeps an unused heading row as typed and mark it “Not used.” The preview stays on the
+  last accepted table until another sheet or heading row is read (#380). Accepted matches stay with that sheet
   when its heading row is read again. Reading another file or sheet clears those matches (#1210).
 - **Undo Last Import…** in the Q&A page's ⋯ menu takes back this PC's last import after a confirmation, with no Undo after it, and leaves alone questions changed since the import.
 - A responder column is read as the response's author.
@@ -216,11 +216,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The Checklist page is a list grouped by list, section, and subsection, with the open item in a pane beside it and a
   filter for each status. The filters sit on the line of the list's first heading, with no label beside them; the
   seldom-used ones move into a menu when the row runs short of space.
-- With no lists, the **Firm’s Checklist** dialog shows one 160px drop area, "Drop a checklist here, or choose a file…"; an import under way reopens as it was left.
+- Decision: Settings opens the firm checklist shelf. It does not offer checklist import or replacement (#1739).
+- Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
+  Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
+- Decision: `undo imports` uses the checklist apply's handles. It refuses if the list changed and names any deal
+  operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
 - **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
-- Paste a checklist or import a clearly laid-out Word, RTF, OpenDocument text (`.odt`), or plain text file (#1393, #118).
-  The model reads it, every line is accounted for, and lines left out are listed with a checkbox to bring them in.
+- Decision: `import items` takes pasted text or a Word, RTF, OpenDocument text (`.odt`), or plain text file
+  (#1393, #118, #1739).
+  The model reads it, every line is accounted for, and lines left out are listed for selection with `--bring-in`.
   A line brought in comes in exactly as written, its bullet or number included. The app keeps every item's wording
   as written and stores every line the model reads with its edge spaces and tabs. Here accuracy comes
   before cost: the standard model reads the whole list in one call and names each line's kind by a handle that no line's
@@ -257,15 +262,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - An item that is no longer in the current master checklist lists gets an icon, for information only (#2).
 - Linking the Checklist, Findings, and Q&A follows docs/linking-design.md, which covers only what is not yet built (#2). The next step is letting a person mark a gap resolved, with its source and with Undo. The rest waits until it is requested.
 - Each list in the master checklist is its own shared record. Bringing a list in adds its items to every deal that uses it and is not marked Closed. A deal's items are append-only; swapping a list asks first when items would be turned off.
-- The Wording heading checkbox selects or clears every available suggestion, and each row keeps its own checkbox (#377).
-- A rewording accepted when a list was brought in is offered again for that list. Remapping sections keeps the review's
-  choices for the same rows. Import asks for a fresh review if the destination items or General wording used for a
-  checked removal changed. Refresh and Retry keep choices for the same rows when their offered wording or duplicate
-  matches still apply. This includes the exact General wording. A new file, paste, or sheet starts
-  a new review. While General is in two versions, duplicate checks use only items both versions hold (#56).
-- **Choose Columns** preselects a column only when its heading is a known name; otherwise the person picks it (#1018).
-- In an open checklist import, a review that needs the model waits for a pending review request. The Duplicates line
-  and footer show the latest retry failure, and a partial check keeps its pairs and checked removals (#378).
+- Decision: `--remove` and `--use-reword` take positions from the held checklist preview. A rewording previously
+  accepted for the same list is offered again. Apply refuses if the list or General wording used for a removal changed.
+  When General has two versions, duplicate checks use only the items both versions hold (#56, #1739).
+- Decision: A worksheet preview accepts `--sheet`, `--header-row`, and `--columns`. Repeat checks and wording
+  suggestions can be disabled with `--ask-same false` and `--ask-reword false` (#1739).
 - **Add All Unresolved to Q&A…** keeps a chosen link with its exact question and point, and writes it only if both are unchanged at commit (#88).
 - **Add All Unresolved to Q&A…** offers an open question under **Already Asked?** for a gap or open finding only when
   it passes two steps (#1218). First, a cheap screen by keyword matching with the search index's own words (numbers
@@ -466,7 +467,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A PC connects through the team folder's share link in the control file (`desktop.teamFolderLink`). On screen, the folder is called the "Punchlist folder", and its name defaults to Punchlist (`desktop.sharedFolder`).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
-- An import in progress (Q&A, an issues list, or the master checklist) is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
+- A Q&A or issues-list import in progress is kept on its PC until it is done, replaced, or started over.
+  Closing, reloading, or restarting loses nothing.
 - The New Deal form is kept on its PC as it changes, folders still being read included, until the deal is created, so closing, reloading, or restarting loses nothing (#55, #113). Once Create is pressed, the form stays open until the deal is made or Create fails (#36).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - Text typed into a new finding (New finding or **Add as finding**) while **Create Finding** is saving goes to the finding made: its page opens in Edit with that text. A form that held only what was sent closes (#115).

@@ -30,7 +30,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
     'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
   ]),
-  ...policyEntries({ disposition: 'private' }, ['RestoreList', 'UndoChecklistImport']),
+  ...policyEntries({ disposition: 'private' }, ['RestoreList']),
 
   // #1739: Each is the raw write behind one public entry (the name a caller types), so it stays in-process only.
   ...policyEntries(
@@ -50,10 +50,13 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
 
-  // #1739: File workflows remain on the in-process path until selected-file intake is available.
-  ...policyEntries({ disposition: 'desktop' }, [
+  ...policyEntries({ disposition: 'both' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   ]),
+  ...policyEntries({ disposition: 'both', writeAction: true }, ['ApplyChecklistImport']),
+  ...policyEntries({ disposition: 'both', hosted: true }, ['UndoChecklistImport']),
+
+  // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
     'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
     'ReadCitedPage', 'PreviewIssuesList',
@@ -61,7 +64,6 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
   ]),
-  ...policyEntries({ disposition: 'desktop', writeAction: true }, ['ApplyChecklistImport']),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
     'KeepImportedLog', 'UpdateQaLog', 'ApplyIssuesList',
   ]),
