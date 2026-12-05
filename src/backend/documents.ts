@@ -17,7 +17,7 @@
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
 import { docIdFor } from '../domain/documentId';
-import { pageOf } from '../domain/cite';
+import { primaryPageOf } from '../domain/cite';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -1790,7 +1790,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         const i = open.indexOf(d.docId); if (i >= 0) open.splice(i, 1); open.push(d.docId);
         while (open.length > control.limits.openPdfsKept) { const old = open.shift() as string; discard(old); }
       }
-      return ok({ kind: 'pdf', url: urlFor(tokenFor(shown.value)), page: pageOf(loc.split(' · ')[0]) ?? 1,
+      return ok({ kind: 'pdf', url: urlFor(tokenFor(shown.value)), page: primaryPageOf(loc) ?? 1,
         ...(d.pages !== undefined ? { pages: d.pages } : {}) });
     }),
     attach: (dealId, file, options) => meaning.attach(dealId, () => attach(dealId, file, options)),

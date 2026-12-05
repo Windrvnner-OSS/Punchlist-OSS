@@ -38,6 +38,20 @@ describe('the read cited page action', () => {
     expect(result.ok && result.value).toMatchObject({ kind: 'pdf', page: 1 });
   });
 
+  it('keeps the cell before a note in the demo workbook', async () => {
+    const { store, dealId } = await dealWithCitation();
+    const doc = 'Capex.xlsx';
+    const docId = mockDocId(dealId, doc);
+    const result = await ReadCitedPage.run(store, { dealId, doc, docId, loc: 'Capex!B27 · clause 3' });
+    expect(result).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'B27' } });
+  });
+
+  it('does not use a page mentioned only in a demo citation note', async () => {
+    const { store, input } = await dealWithCitation();
+    const result = await ReadCitedPage.run(store, { ...input, loc: 'section 2 · p. 9' });
+    expect(result).toMatchObject({ ok: true, value: { kind: 'pdf', page: 1 } });
+  });
+
   it('reads again although the page is already in the store', async () => {
     const { store, input } = await dealWithCitation();
     let reads = 0;

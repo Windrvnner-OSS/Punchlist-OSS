@@ -108,20 +108,41 @@ export function findSheet<T>(all: readonly T[], name: string, nameOf: (item: T) 
 
 const unquoteSheet = (name: string) => name.replace(/^'(.*)'$/, (_, sheet: string) => sheet.replaceAll("''", "'"));
 
-// A suffix may follow the cell address, but " · " in a worksheet qualifier is part of the name (#1889).
-const CELL_PLACE = /^(?:('(?:[^']|'')*'|.+?)!|\s*)\$?([A-Za-z]{1,3})\$?(\d+)(?: · .*)?\s*$/;
+const CITATION_NOTE = ' · ';
+const UNQUOTED_CELL = /^(?:(.+)!|\s*)\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
+const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)(?: · .*)?\s*$/;
 
 type SheetCellPlace = { sheet?: string; row: number; column: number; cell: string };
 
-/** The written worksheet (if present) and the coordinates for a single cited cell. */
-export function citedCellPlace(loc: string): SheetCellPlace | null {
-  const match = CELL_PLACE.exec(loc);
+/** A quoted qualifier is conclusive. Two address ends in an unquoted cite would guess where its note begins. */
+function cellMatch(loc: string): RegExpExecArray | 'ambiguous' | null {
+  if (loc.startsWith("'")) return QUOTED_CELL.exec(loc);
+  let match = UNQUOTED_CELL.exec(loc);
+  for (let at = loc.indexOf(CITATION_NOTE); at !== -1; at = loc.indexOf(CITATION_NOTE, at + CITATION_NOTE.length)) {
+    const beforeNote = UNQUOTED_CELL.exec(loc.slice(0, at));
+    if (!beforeNote) continue;
+    if (match?.[1] && beforeNote[1]) return 'ambiguous';
+    // A bare address before the note separator cannot override a qualified cell.
+    if (!match || beforeNote[1]) match = beforeNote;
+  }
+  return match;
+}
+
+function parseCitedCell(loc: string): SheetCellPlace | 'ambiguous' | null {
+  const match = cellMatch(loc);
+  if (match === 'ambiguous') return match;
   if (!match) return null;
   const [, sheet, letters, number] = match;
   const columnName = letters.toUpperCase();
   const column = [...columnName].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
   return { sheet: sheet === undefined ? undefined : unquoteSheet(sheet), row: +number - 1, column,
     cell: columnName + number };
+}
+
+/** The written worksheet (if present) and the coordinates for one unambiguous cited cell. */
+export function citedCellPlace(loc: string): SheetCellPlace | null {
+  const place = parseCitedCell(loc);
+  return place === 'ambiguous' ? null : place;
 }
 
 /** Cell evidence must name a worksheet, even though a preview can open an unqualified address. */
@@ -142,13 +163,15 @@ type SheetPart = { cols: string[]; rows: { r: number; cells: string[] }[]; cell?
 
 /** Show the cited row with eight on either side, or the top of the sheet. */
 export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
-  const at = citedCellPlace(loc);
+  const at = parseCitedCell(loc);
+  if (at === 'ambiguous') return null;
   const asked = at ? at.sheet : loc === '' ? undefined : unquoteSheet(loc);
   const sheet = asked === undefined ? all[0] : findSheet(all, asked, (item) => item.name);
   if (!sheet) return null;
   const { grid } = sheet;
   const wide = 12;
-  const lastCol = Math.max(0, ...grid.map((row) => row.length - 1), at?.column ?? 0);
+  let lastCol = at?.column ?? 0;
+  for (const row of grid) lastCol = Math.max(lastCol, row.length - 1);
   const c0 = at && at.column >= wide ? at.column - wide + 4 : 0;
   const c1 = Math.min(lastCol, c0 + wide - 1);
   const r0 = at ? Math.max(0, at.row - 8) : 0;

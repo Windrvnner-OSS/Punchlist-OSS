@@ -15,7 +15,7 @@ export { convKey, dealIdOf, filesDealOf, scopeHash, scopeOfKey, scopeValid, type
 import type { DocRef } from './conversationDocs';
 import type { State } from './state';
 import { docKey } from '../domain/model';
-import { FINDING_LINKS, pageOf } from '../domain/cite';
+import { FINDING_LINKS, primaryPageOf } from '../domain/cite';
 
 export function scopeOfRoute(r: State['ui']['route']): Scope | null {
   if (r.name === 'chat') {
@@ -41,7 +41,7 @@ export function briefParts(paragraph: string): (string | RegExpMatchArray)[] {
 
 
 /** The page a citation names in its first location. */
-export const citedPageOf = (loc: string): number | null => pageOf(loc.split(' · ')[0]);
+export const citedPageOf = primaryPageOf;
 
 /** The quote to mark on the page shown: only the page the citation names (its first location) carries it. */
 export const quoteForPage = (ref: { loc: string; quote?: string }, shown: number | null): string | undefined =>

@@ -208,6 +208,9 @@ export function pageOf(loc: string): number | null {
   return match ? +match[1] : null;
 }
 
+/** Only the first place supplies a PDF page. The following note can mention other pages. */
+export const primaryPageOf = (loc: string): number | null => pageOf(loc.split(' · ', 1)[0]);
+
 /** A whole answer or finding can cite its sources when its sentences have no individual annotations. */
 export function restsOnAllSources(texts: string[], sourceCount: number, ownWords = false) {
   return sourceCount > 0 && !ownWords

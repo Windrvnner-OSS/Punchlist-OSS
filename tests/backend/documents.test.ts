@@ -1292,6 +1292,26 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(sheetPart(sheets, 'Q1 · Budget!B1')?.rows[0].cells).toEqual(['Capital costs', '135']);
   });
 
+  it('refuses an unquoted address that could name two different worksheet cells', () => {
+    const sheets = [
+      { name: 'A', grid: [['First worksheet', '900']] },
+      { name: 'A!B1 · C', grid: [['150', 'Second worksheet']] },
+    ];
+    expect(cellText(sheets, 'A!B1 · C!A1')).toBeNull();
+    expect(sheetPart(sheets, 'A!B1 · C!A1')).toBeNull();
+    expect(cellText(sheets, "'A!B1 · C'!A1")).toBe('150');
+    expect(sheetPart(sheets, "'A!B1 · C'!A1")?.rows[0].cells).toEqual(['150', 'Second worksheet']);
+    expect(cellText(sheets, "'A'!B1 · C!A1")).toBe('900');
+  });
+
+  it('can open a valid citation past 140,000 worksheet rows', () => {
+    const grid = Array.from({ length: 140_001 }, (_, index) =>
+      index === 140_000 ? ['Committed capex', '150'] : ['Monthly forecast']);
+    const shown = sheetPart([{ name: 'Capex', grid }], 'Capex!B140001');
+    expect(shown?.cell).toBe('B140001');
+    expect(shown?.rows.find(({ r }) => r === 140_001)?.cells).toEqual(['Committed capex', '150']);
+  });
+
   it('refuses an explicit worksheet that the document does not contain, including in CSV', async () => {
     const { root, vdr } = room();
     const csv = Buffer.from('Total debt,900');
