@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { chatgptSignIn } from '../../src/desktop/chatgptSignIn';
+import { chatgptSignIn, RefreshUnavailable } from '../../src/desktop/chatgptSignIn';
 import { browserThat, ISSUED, ISSUER, memoryStore, standIn, tokenReply } from './chatgptStandIn';
 
 const SAVED = {
@@ -109,17 +109,36 @@ describe('renewing a ChatGPT account sign-in', () => {
   });
 
   it.each([
-    ['offline', () => { throw new TypeError('fetch failed'); }, 0],
-    ['the service is busy', () => ({ status: 503, body: { error: 'invalid_grant' } }), 0],
-    ['the client is refused', () => ({ status: 401, body: { error: 'invalid_client' } }), 2],
-  ] as const)('keeps the session and opens no browser when %s', async (_name, reply, retries) => {
+    ['offline', () => { throw new TypeError('fetch failed'); }, 0, RefreshUnavailable],
+    ['service busy', () => ({ status: 503, body: { error: 'invalid_grant' } }), 0, RefreshUnavailable],
+    ['client refused', () => ({ status: 401, body: { error: 'invalid_client' } }), 2, /could not be renewed/],
+  ] as const)('keeps the session and opens no browser when %s', async (_name, reply, retries, error) => {
     clock(retries);
     const { s, seen, writes, run } = setup();
     s.tokenReplies.push(reply);
-    const rejected = expect(run()).rejects.toThrow();
+    const rejected = expect(run()).rejects.toThrow(error);
     await vi.advanceTimersByTimeAsync(300);
     await rejected;
     expect(s.tokenBodies).toHaveLength(1);
+    expect(writes).toEqual([]);
+    expect(seen.url).toBeUndefined();
+  });
+
+  it('refuses a redirect without retrying it or following it', async () => {
+    clock(2);
+    const { seen, writes, run } = setup();
+    const requests: RequestRedirect[] = [];
+    const fetcher: typeof fetch = async (_url, init) => {
+      const redirect = init?.redirect ?? 'follow';
+      requests.push(redirect);
+      // Node fetch with redirect:error rejects before returning the HTTP response.
+      if (redirect === 'error') throw new TypeError('fetch failed');
+      return Response.json({ error: 'invalid_grant' }, { status: 302, headers: { location: '/elsewhere' } });
+    };
+    const result = run(undefined, fetcher).then(() => 'signed in', (error: Error) => error.message);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(requests).toEqual(['manual']);
+    expect(await result).toBe('The account sign-in could not be renewed.');
     expect(writes).toEqual([]);
     expect(seen.url).toBeUndefined();
   });

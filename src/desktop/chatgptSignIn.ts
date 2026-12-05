@@ -157,7 +157,9 @@ async function refreshExchange(go: typeof fetch, url: string, form: Record<strin
   const deadline = new AbortController();
   const timer = setTimeout(() => deadline.abort(), SIGN_IN_WAIT_MS).unref();
   try {
-    const reply = await exchange(go, url, deadline.signal, form).catch(() => { throw new RefreshUnavailable(); });
+    // Do not follow redirects or mistake their status for a network rejection.
+    const reply = await exchange(go, url, deadline.signal, form, 'manual')
+      .catch(() => { throw new RefreshUnavailable(); });
     if (reply.status >= 500 && reply.status < 600) {
       void reply.body?.cancel().catch(() => undefined);
       throw new RefreshUnavailable();
@@ -185,8 +187,10 @@ function refusalCode(body: unknown): string | undefined {
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);
 
-function exchange(go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string>) {
-  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect: 'error', signal });
+function exchange(
+  go: typeof fetch, url: string, signal: AbortSignal, form: Record<string, string>, redirect: RequestRedirect = 'error',
+) {
+  return go(url, { method: 'POST', body: new URLSearchParams(form), redirect, signal });
 }
 
 function credentialFrom(tokens: Tokens): Credential {
