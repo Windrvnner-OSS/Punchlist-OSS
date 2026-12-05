@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { fail, notFound, ok, rejected } from '../../domain/result';
 import { windowsPath } from '../../domain/sheets';
 import { dealMissing, defineAction } from '../action';
+import { DataRoomFolderPath } from '../folderInput';
 import { startIndexing } from '../indexing';
 import { refreshMissingFolders } from '../relink';
 import type { Store } from '../store';
@@ -23,7 +24,6 @@ async function missingRows(store: Store, dealId: string) {
 
 const dealIdInput = z.string().min(1).describe('The deal whose folders are being located');
 const pathInput = z.string().min(1).describe('The folder path recorded on the deal');
-const localInput = z.string().min(1).describe('The folder path on this PC');
 
 export const MissingFolders = defineAction({
   name: 'MissingFolders',
@@ -37,7 +37,7 @@ export const LocateDealFolder = defineAction({
   name: 'LocateDealFolder',
   description: 'Find a local copy of a missing deal folder without saving its location',
   confirms: false,
-  input: z.strictObject({ dealId: dealIdInput, folder: pathInput, path: localInput }),
+  input: z.strictObject({ dealId: dealIdInput, folder: pathInput, path: DataRoomFolderPath }),
   async run(store, { dealId, folder, path }) {
     const rows = await missingRows(store, dealId);
     if (!rows.ok) return rows;
@@ -55,7 +55,7 @@ export const UseLocatedFolders = defineAction({
   confirms: false,
   input: z.strictObject({
     dealId: dealIdInput,
-    placements: z.array(z.strictObject({ folder: pathInput, local: localInput })).min(1)
+    placements: z.array(z.strictObject({ folder: pathInput, local: DataRoomFolderPath })).min(1)
       .describe('Recorded folder paths and their selected local copies'),
   }),
   async run(store, { dealId, placements }) {

@@ -14,6 +14,38 @@ async function fixture() {
   return { store, dealId, session: createCatalogSession(store, { kind: 'outside' }) };
 }
 
+const roomPathMessage = 'Give the full path of the data room folder';
+
+it.each(['ScanDealFolder', 'AddFolders', 'CreateDeal'])('%s refuses a mixed list before scanning', async (name) => {
+  const { store, dealId, session } = await fixture();
+  const paths = ['D:/Deals/Atlas/Contracts', 'Finance'];
+  const folders = paths.map((path) => ({ path }));
+  const input = name === 'ScanDealFolder' ? { dealId, paths }
+    : name === 'AddFolders' ? { dealId, folders } : { name: 'Birch', folders };
+  const scan = vi.spyOn(store.services.docs, 'scanFolder');
+  expect(await session.dispatch({ name, input })).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: roomPathMessage },
+  });
+  expect(scan).not.toHaveBeenCalled();
+  expect(Object.keys(store.get().deals)).toEqual([dealId]);
+  expect(store.get().deals[dealId].folders).toEqual([]);
+});
+
+it.each(['LocateDealFolder', 'UseLocatedFolders'])('%s refuses a relative local path before lookup', async (name) => {
+  const { store, dealId, session } = await fixture();
+  const folder = 'D:/Deals/Atlas/Contracts';
+  const selected = 'Room/Contracts';
+  const input = name === 'LocateDealFolder' ? { dealId, folder, path: selected }
+    : { dealId, placements: [{ folder, local: selected }] };
+  const find = vi.spyOn(store.services.docs, 'findFolders');
+  const place = vi.spyOn(store.services.docs, 'placeFolders');
+  expect(await session.dispatch({ name, input })).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: roomPathMessage },
+  });
+  expect(find).not.toHaveBeenCalled();
+  expect(place).not.toHaveBeenCalled();
+});
+
 it('previews the same combined room twin that creation asks to approve', async () => {
   const { store, dealId, session } = await fixture();
   const path = 'D:/Deals/Copy of Atlas';
