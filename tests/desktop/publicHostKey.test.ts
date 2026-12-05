@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { chmod, mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -63,4 +63,17 @@ if (process.platform === 'linux') {
     await writeFile(record, Buffer.alloc(size), { mode: 0o600 });
     await expect(readPublicHostKey(install, installId)).rejects.toThrow();
   });
+}
+
+if (process.platform === 'win32') {
+  test('Windows stores a protected record bound to this install and rejects changed data', async () => {
+    const fresh = await publishPublicHostKey(install, installId);
+    const protectedBytes = await readFile(record);
+    expect(protectedBytes.includes(fresh)).toBe(false);
+    await expect(readPublicHostKey(install, 'other-install')).rejects.toThrow();
+    const altered = Buffer.from(protectedBytes);
+    altered[altered.length - 1] ^= 1;
+    await writeFile(record, altered);
+    await expect(readPublicHostKey(install, installId)).rejects.toThrow();
+  }, 30_000);
 }
