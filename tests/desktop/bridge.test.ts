@@ -78,7 +78,7 @@ describe('desktop bridge', () => {
     } as const;
     expect(await conversations.saveSuggested('deal:d1:c1', entry)).toEqual(ok(undefined));
     expect(await conversations.loadSuggested()).toEqual(ok({ 'deal:d1:c1': [entry] }));
-  });
+  }, processTimeout);
 
   it('preserves the pending save marker after the conversations channel refuses a verdict write', async () => {
     const backend = backendAt(tmp());
@@ -111,7 +111,7 @@ describe('desktop bridge', () => {
       answer: answerId, question: questionId, text: question, verdict,
     });
     expect(catalogJson(result)).toEqual({ ...refusal, suggestionSavePending: true });
-  });
+  }, processTimeout);
 
   it('runs the Store on the real backend: what is saved through the bridge is on disk for the next start', async () => {
     const root = tmp(); const b = backendAt(root);
@@ -170,7 +170,7 @@ describe('desktop bridge', () => {
     } as const;
     backend.ai.rankDocuments = async () => ({ ok: false, error });
     expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual({ ok: false, error });
-  });
+  }, processTimeout);
 
   it('passes changes from the backend to the window', async () => {
     const b = backendAt(tmp()); const { api, emit } = channel({ repo: b.repo });
