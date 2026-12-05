@@ -111,7 +111,8 @@ it('asks for the file to be staged first when a path comes without a grant', asy
   const { peer, unchanged } = await previewFixture();
   const input = { layer: 'broad', path };
   expect(await peer.dispatch({ name: 'PreviewChecklistImport', input })).toMatchObject({
-    ok: false, error: { code: 'invalid', message: expect.stringContaining('stage the file first'), fix: expect.any(String) },
+    ok: false,
+    error: { code: 'invalid', message: expect.stringContaining('stage the file first'), fix: expect.any(String) },
   });
   unchanged();
 });

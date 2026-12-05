@@ -27,7 +27,8 @@ async function checklistSource(store: Store, input: z.infer<typeof ReadInput>) {
 
 export async function checklistWorksheet(store: Store, input: z.infer<typeof ChecklistFileInput>, byColumns = false) {
   const { sheet, headerRow } = input;
-  const result = await readImportFile(store, intakeSource(input), { sheet, headerRow: headerRow ?? (byColumns ? undefined : 1) });
+  const options = { sheet, headerRow: headerRow ?? (byColumns ? undefined : 1) };
+  const result = await readImportFile(store, intakeSource(input), options);
   if (!result.ok) return result;
   const table = result.value;
   if ((sheet !== undefined && sheet !== table.sheet) || (headerRow !== undefined && headerRow !== table.headerRow)) {

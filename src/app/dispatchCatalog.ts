@@ -269,18 +269,27 @@ export function createCatalogSession(
       return keepSuggestionProposal('window', store, request.input);
     }
   }
-  async function dispatch(request: CatalogRequest, takeIntake?: TakeIntake): Promise<Result<ActionOutcome>> {
+  // #1739: A request may carry its connection's signal, for a session shared by several outside connections.
+  async function dispatch(
+    request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
+  ): Promise<Result<ActionOutcome>> {
     const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
-    if (!admitted()) return staleWindow();
+    if (!admitted() || connection?.aborted) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (isWindow) {
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
     const parsed = parsePeerRequest(store, request, takeIntake);
-    return dispatchPublicRequest(store, parsed, request.name, confirmations, context, checklists);
+    if (!parsed.ok) return checklistImportFix(request.name, parsed);
+    const owned = ownedBy(confirmations, connection);
+    try {
+      return await dispatchPublicRequest(store, parsed, request.name, owned.registry, context, checklists);
+    } finally {
+      owned.release();
+    }
   }
 
   return {
@@ -380,6 +389,23 @@ async function dispatchWindowAction(
   }
   const parsed = parseHostedRequest(store, request);
   return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
+}
+
+/**
+ * The registry as one connection sees it while its request runs: shared receipts, but nothing is live or published
+ * once that connection has closed. After the request settles, `release` hands back the plain registry, because a
+ * later stage of a receipt (the next step of a deal delete) belongs to whichever connection answers it.
+ */
+function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal) {
+  let released = false;
+  const open = () => released || !connection?.aborted;
+  const registry: ConfirmationRegistry = {
+    ...confirmations,
+    live: () => confirmations.live() && open(),
+    publish: (...args) => open()
+      ? confirmations.publish(...args) : fail(notFound('Confirmation is no longer available')),
+  };
+  return { registry, release: () => { released = true; } };
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
