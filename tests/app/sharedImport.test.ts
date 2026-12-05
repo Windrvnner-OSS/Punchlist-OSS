@@ -88,7 +88,7 @@ describe('the same list imported on two PCs before they sync', () => {
         ...row,
         askedBy: `Muller ${index}`,
         workstream: `Legal ${index}`,
-        respondedBy: index >= 300 ? `ヒカリ Capital ${index}` : `Target ${index}`,
+        respondedBy: index >= 300 ? `Peridot Capital ${index}` : `Target ${index}`,
         // Isolate the responder field from the author on response provenance.
         response: index >= 300 ? '' : row.response,
       };
@@ -96,7 +96,7 @@ describe('the same list imported on two PCs before they sync', () => {
     const variants = file.map((row, index) => {
       if (index < 150) return { ...row, askedBy: row.askedBy.replace('Muller', 'MÜLLER') };
       if (index < 300) return { ...row, workstream: row.workstream.replace('Legal', 'LÉGAL') };
-      if (index < 450) return { ...row, respondedBy: row.respondedBy.replace('ヒカリ', 'ひかり') };
+      if (index < 450) return { ...row, respondedBy: row.respondedBy.replace('Peridot', 'PÉRIDOT') };
       return row;
     });
     await run(A, ImportQuestions, { dealId, rows: file });

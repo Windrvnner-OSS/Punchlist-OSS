@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest';
 import * as names from '../../src/domain/names';
 
-it('uses the base collator on trimmed names while retaining inner spaces and punctuation', () => {
+it('folds case and accents only on trimmed names', () => {
   const { namesMatch } = names;
-  expect(namesMatch('  ＭÜLLER  ', 'Muller')).toBe(true);
-  expect(namesMatch('Straße Ø Ł Æ Œ', 'STRASSE O L AE OE')).toBe(true);
+  expect(namesMatch('  MÜLLER  ', 'Muller')).toBe(true);
+  expect(namesMatch('ＭÜLLER', 'Muller')).toBe(false);
+  expect(namesMatch('Straße Ø Ł Æ Œ', 'STRASSE O L AE OE')).toBe(false);
   expect(namesMatch('Lender  A', 'Lender A')).toBe(false);
   expect(namesMatch('Acme.', 'Acme')).toBe(false);
   expect(namesMatch('   ', '')).toBe(true);
@@ -35,8 +36,9 @@ it('builds an id part that never joins two names the rule keeps apart', () => {
     });
   expect(clash).toEqual([]);
   expect(names.partyIdPart(' Müller CAPITAL ')).toBe('muller capital');
-  expect(names.partyIdPart('STRASSE Capital')).toBe(names.partyIdPart('Straße Capital'));
-  expect(names.partyIdPart('Oﬀshore Capital')).toBe(names.partyIdPart('Offshore Capital'));
+  expect(names.partyIdPart('STRAẞE Capital')).toBe('straße capital');
+  expect(names.partyIdPart('STRASSE Capital')).not.toBe(names.partyIdPart('Straße Capital'));
+  expect(names.partyIdPart('Oﬀshore Capital')).not.toBe(names.partyIdPart('Offshore Capital'));
   expect(names.partyIdPart('ISTANBUL')).not.toBe(names.partyIdPart('ıstanbul'));
   expect(names.partyIdPart('Йота')).not.toBe(names.partyIdPart('Иота'));
 });
@@ -69,6 +71,9 @@ it.each([
   ['Arc West', 'Arc West'],
   ['ArcWest', 'Arc­West'],
   ['Tranche ¼', 'Tranche 1⁄4'],
+  ['दिन', 'दन'],
+  ['ヒカリ', 'ひかり'],
+  ['Arc;West', 'Arc;West'],
 ])('keeps distinct separators distinguishable in names, groups and IDs (%j vs %j)', (first, second) => {
   expect(names.namesMatch(first, second)).toBe(false);
   expect(names.partyIdPart(first)).not.toBe(names.partyIdPart(second));
@@ -81,9 +86,15 @@ it.each([
   ['سأل', 'سال', false],
   ['سئل', 'سيل', false],
   ['가ㄱ', '각', false],
-  ['เก', 'กเ', true],
-  ['ເງ', 'ງເ', true],
-])('keeps the en-US name equivalence for %j and %j (%j)', (first, second, equal) => {
+  ['เก', 'กเ', false],
+  ['ເງ', 'ງເ', false],
+])('compares the written letters for %j and %j (%j)', (first, second, equal) => {
   expect(names.namesMatch(first, second)).toBe(equal);
   expect(names.namesMatch(second, first)).toBe(equal);
+});
+
+it('groups by equality even when display collation ties with a different spelling', () => {
+  const canon = names.nameCanon(['STRASSE', 'Straße', 'straẞe', 'Stráße']);
+  expect(canon('strasse')).toBe('STRASSE');
+  expect(canon('STRAẞE')).toBe('Straße');
 });

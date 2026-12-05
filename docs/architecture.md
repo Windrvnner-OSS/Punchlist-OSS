@@ -159,7 +159,7 @@ updates to the next animation frame (#359).
 
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
 existing spelling per matching group.
-Derived question IDs use the party in lowercase with Latin and Greek accents removed, keeping separators as written.
+Derived question IDs use the same comparison key as name matching.
 Sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
 stored spelling.
 
