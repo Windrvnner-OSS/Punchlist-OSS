@@ -27,7 +27,6 @@ export type ExportOutcome =
        * nor reported in `clashed`
        */
       unmerged: number;
-      created?: true;
     }
   | { status: 'later'; by?: string }
   | { status: 'canceled'; logChanged?: true };
@@ -46,7 +45,7 @@ function logCommitRev(store: Store, dealId: string, log: QaLog): number | undefi
 
 export async function finishLogWrite(
   store: Store, dealId: string, files: NonNullable<Store['services']['qaLogs']>, log: QaLog,
-  qs: Question[], held: LogWrite['sent'], written: Extract<WrittenTable, { status: 'written' }>, created: boolean,
+  qs: Question[], held: LogWrite['sent'], written: Extract<WrittenTable, { status: 'written' }>,
 ): Promise<ExportResult & { retryTake?: true }> {
   const { plan, kept, archive, stamp } = written;
   const sent = new Map(Object.entries(held));
@@ -73,18 +72,19 @@ export async function finishLogWrite(
   const recordRev = logCommitRev(store, dealId, log);
   if (recordRev === undefined) return settleThen(ok(changedLog));
   // #1739: A no-op never replaces the previous update or clears its Changed marks.
-  if (archive || created || Object.keys(plan.taken).length) {
+  const { added, answered, updated } = plan;
+  const wrote = { added, answered, updated, changed: Object.keys(changed).length };
+  if (archive || wrote.changed) {
     const last = { stamp, archive, at: store.services.clock.now(), by: store.get().user?.name ?? '',
-      sent: now, changed };
+      sent: now, changed, wrote, displaced: Object.keys(plan.displaced).length };
     const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, dealRev: recordRev },
       { quiet: true });
     if (!rec.ok) return settleThen(rec);
   }
   const unmerged = await settle();
   const clashed = clash;
-  const { added, answered, updated } = plan;
   return { ...ok({
     status: 'written' as const, path: qaLogPath(log), archive, added, answered, updated,
-    changed: Object.keys(changed).length, clashed, unmerged, ...(created ? { created: true as const } : {}),
+    changed: Object.keys(changed).length, clashed, unmerged,
   }), stamp };
 }

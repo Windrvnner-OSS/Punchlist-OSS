@@ -12,7 +12,11 @@ import type { QaLogFiles } from '../ports';
  * Where each of a kept edit's rows that the log can't say for sure goes: for each, the index of the row picked in its
  * `rows`, -1 for a row of its own, or -2 to leave it in the archive. Closing the ask returns null for a later update.
  */
-export type PlaceKept = (ask: KeptAsk[]) => Promise<number[] | null>;
+type KeptFile = { name: string; hash: string };
+type PendingEdit = KeptAsk & { file: string };
+export type PlaceKept = (
+  ask: PendingEdit[], files: KeptFile[],
+) => Promise<number[] | null | Result<number[]>>;
 
 export const NEW_KEPT_ROW = -1;
 export const LEAVE_KEPT_OUT = -2;
@@ -24,7 +28,7 @@ export function keptRowTaken(asks: KeptAsk[], choices: (number | undefined)[], e
     index !== edit && choice !== undefined && asks[index]?.rows[choice]?.row === row);
 }
 
-function validKeptPlacement(asks: KeptAsk[], choices: number[]) {
+export function validKeptPlacement(asks: KeptAsk[], choices: number[]) {
   return choices.length === asks.length && asks.every((ask, edit) => {
     const choice = choices[edit];
     return choice === NEW_KEPT_ROW || choice === LEAVE_KEPT_OUT ||
@@ -102,17 +106,20 @@ export type WrittenTable =
 
 /** Ask only when a retained edit needs the person's choice of row. */
 async function placePending(kept: KeptLogEdits | undefined, table: LogTable, plan: LogWrite, place?: PlaceKept) {
-  if (!kept?.ask?.length) return ok({ kept, picked: [] as SheetEdit[], own: [] as SheetEdit[] });
+  const asks = kept?.ask ?? [];
   if (!place) {
-    const pending = new Set(kept.ask.map(({ file }) => file));
-    const files = kept.files.filter(({ name }) => !pending.has(name));
-    return ok({ kept: { ...kept, files }, picked: [], own: [] });
+    const pending = new Set(asks.map(({ file }) => file));
+    const files = kept?.files.filter(({ name }) => !pending.has(name)) ?? [];
+    return ok({ kept: kept && { ...kept, files }, picked: [] as SheetEdit[], own: [] as SheetEdit[] });
   }
-  const choices = await place(kept.ask);
-  if (!choices) return ok(null);
-  if (!validKeptPlacement(kept.ask, choices)) {
+  const selected = await place(asks, kept?.files ?? []);
+  if (selected === null) return ok(null);
+  if (!Array.isArray(selected) && !selected.ok) return selected;
+  const choices = Array.isArray(selected) ? selected : selected.value;
+  if (!validKeptPlacement(asks, choices)) {
     return fail(invalid('Each kept edit needs its own log row or placement'));
   }
+  if (!kept) return ok({ kept, picked: [] as SheetEdit[], own: [] as SheetEdit[] });
   const below = table.lastRow - 1 + plan.steps.reduce((count, step) =>
     count + (step.kind === 'rows' ? step.count : 0), 0);
   return ok(placeLogEdits(kept, choices, below));
@@ -135,7 +142,7 @@ export async function writeLinkedLog(
   const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
   const saved = await save(steps, table.stamp);
   // Retained edits refused by the workbook are left in the archive and the save is planned again from a fresh read.
-  if (!saved.ok && saved.error.kind === 'rejected' && kept?.steps.length) {
+  if (!saved.ok && saved.error.kind === 'rejected' && kept?.steps.length && !place) {
     return writeWithoutKeptEdits(files, log, questions, sent, kept, save, currentLink);
   }
   return writtenTable(saved, current, plan, kept);

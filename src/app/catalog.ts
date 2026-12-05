@@ -59,6 +59,7 @@ export interface CatalogDescription {
   kind: CatalogEntry['kind'];
   description: string;
   inputSchema: object;
+  outputSchema?: object;
   confirms: boolean;
 }
 
@@ -100,6 +101,8 @@ export function describeCatalog(client: ClientKind, mode: 'hosted' | 'inProcess'
     if (policy.reference) widenReference(schema, policy.reference);
     // #1739: The host presents the conflict alternatives before accepting a selection.
     const confirms = entry.confirms || (hosted && name === 'ResolveConflict');
-    return [{ name, kind, description, confirms, inputSchema: schema }];
+    const output = entry.kind === 'action' && 'output' in entry ? entry.output : undefined;
+    return [{ name, kind, description, confirms, inputSchema: schema,
+      ...(output ? { outputSchema: z.toJSONSchema(output) } : {}) }];
   });
 }

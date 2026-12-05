@@ -95,8 +95,8 @@ updates to the next animation frame (#359).
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
-  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
-  worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
+  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` reads a spreadsheet
+  by path and links its table to the deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. Apply takes the data from the corresponding
   preview or review.
@@ -294,9 +294,9 @@ the write finishes or, for model work, until the effect settles. Discarding a dr
 
 Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
 to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
-link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
-workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
-question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
+link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
+Conversation intake waits for the submitting account’s restored history and acknowledges the question after it is
+kept on this PC. If history is unavailable, the composer keeps the question for another
 attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
 
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
@@ -600,6 +600,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Q&A log, imports, and the memo
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+  The catalog exposes its status, creation or relocation by folder, adoption by file path, and retained-edit placement.
+  Placement re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved

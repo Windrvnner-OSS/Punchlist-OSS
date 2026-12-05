@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import { SetQaLogFolder } from '../../src/app/commands/qaLogs';
+import { MoveQaLogFolder } from '../../src/app/commands/qaLogs';
 import { exportQaLog, logOf, updateQaLog } from '../../src/app/qaLog';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { resultValue } from '../../src/domain/result';
@@ -59,7 +59,7 @@ workbookCases.each(['update', 'export'])('%s settles the original workbook after
     await Promise.race([saved.promise, run.then((outcome) => {
       throw new Error(`Workbook operation ended before saving: ${JSON.stringify(outcome)}`);
     })]);
-    resultValue(await store.dispatch(SetQaLogFolder, { dealId, name: log.name, folder }));
+    resultValue(await store.dispatch(MoveQaLogFolder, { dealId, name: log.name, folder }));
     const linked = logOf(store, dealId);
     expect(linked?.last).toBeDefined();
     release.resolve();

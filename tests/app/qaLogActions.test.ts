@@ -23,11 +23,10 @@ const keepInput = (rows: string[][]) => ({
   path: PATH, sheet: 'Log', headerRow: 1, columns, mapping: suggestMapping(columns), make: true, rows,
 });
 
-/** A deal with the stand-in log files, and the folder picker answering `picked`. */
-function logApp(over: Partial<QaLogFiles> = {}, picked: string[] | null = null) {
+/** A deal with the stand-in log files. */
+function logApp(over: Partial<QaLogFiles> = {}) {
   const stand = files(over);
-  const pickFolders = picked ? async () => ok(picked) : null;
-  const made = make({ fs: { pickFolders } });
+  const made = make();
   made.store.services.qaLogs = stand.f;
   return { ...made, ...stand };
 }
@@ -75,15 +74,6 @@ describe('updating the log', () => {
     expect(saves).toHaveLength(1);
   });
 
-  it('makes a log in the folder a person picks when the deal has none', async () => {
-    const app = logApp({}, ['X:\\Deals\\Proseware\\Q&A v2']);
-    const dealId = await largeDeal(app);
-    const result = await updateQaLog(app.store, dealId);
-    expect(result).toEqual({
-      kind: 'created', unmerged: 0, path: 'X:\\Deals\\Proseware\\Q&A v2\\Project Proseware Q&A log.csv',
-    });
-    expect(app.made.map((file) => file.folder)).toEqual(['X:\\Deals\\Proseware\\Q&A v2']);
-  });
 
   it('reports a busy file as retrying, and the retry fires, as data with no function', async () => {
     const written = ok({ status: 'written' as const, archive: 'archive.xlsx', stamp: 'written' });
@@ -96,8 +86,8 @@ describe('updating the log', () => {
     expect(save).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(save).toHaveBeenCalledTimes(2);
-    expect(vi.getTimerCount()).toBe(0);
-    vi.clearAllTimers();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
   it('returns the service\'s own text when a save rejects, as data', async () => {
@@ -119,12 +109,4 @@ describe('updating the log', () => {
     });
   });
 
-  it('returns a failure as data when a deal with no log has no folder picker', async () => {
-    const app = logApp();
-    const dealId = await emptyDeal(app);
-    const result = await updateQaLog(app.store, dealId);
-    expect(result).toMatchObject({
-      kind: 'failed', error: { message: 'Folders can only be chosen in the desktop app' },
-    });
-  });
 });

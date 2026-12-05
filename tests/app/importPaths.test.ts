@@ -91,7 +91,7 @@ it('refuses a hosted approval if another deal has claimed the reviewed path', as
   const request = { name: 'ApplyQaImport', input: { dealId, path, rows: preview.preparedRows } };
   const pending = value(await peer.dispatch(request));
   if (pending.kind !== 'confirmation') throw new Error('Expected import approval');
-  value(await KeepImportedLog.run(store, { dealId: other, ...preview.source }));
+  value(await KeepImportedLog.run(store, { dealId: other, path }));
   expect(store.get().deals[other].qaLogs).toHaveLength(1);
 
   expect(await peer.confirm(pending.receipt, { kind: 'approve' }))
@@ -100,7 +100,7 @@ it('refuses a hosted approval if another deal has claimed the reviewed path', as
   peer.dispose();
 });
 
-it('uses the requested worksheet and heading and keeps the reviewed log metadata', async () => {
+it('uses the requested worksheet and heading through the path preview', async () => {
   const made = importApp();
   const { store } = made;
   store.services.qaLogs = files().f;
@@ -125,16 +125,8 @@ it('uses the requested worksheet and heading and keeps the reviewed log metadata
   expect(preview.source).toMatchObject({ sheet: 'Lenders', headerRow: 3, cols: [0, 2, 3] });
   fs.rmSync(file);
   value(await ApplyQaImport.run(store, { dealId, rows: preview.preparedRows, path: file }));
-  expect(await KeepImportedLog.run(store, { dealId, ...preview.source })).toEqual(ok({ path: file }));
-  const log = store.get().deals[dealId].qaLogs[0];
-  expect(log).toMatchObject({
-    file: 'Counterparty.xlsx', sheet: 'Lenders', headerRow: 3,
-    headers: expect.arrayContaining([{ label: 'Request', column: 2 }]),
-  });
-  await emptyDeal(made, 'Second lender');
-  const other = Object.keys(store.get().deals).find((id) => id !== dealId)!;
-  const refused = await ApplyQaImport.run(store, { dealId: other, rows: preview.preparedRows, path: file });
-  expect(refused).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  expect(dealQuestions(store.get(), dealId)[0].text).toBe('Escrow balance?');
+
 });
 
 it('does not let two deals claim the same log through different spellings of its path', async () => {
@@ -154,7 +146,7 @@ it('does not let two deals claim the same log through different spellings of its
   expect(await PreviewQaImport.run(store, { dealId: another, path: alias })).toMatchObject(refused);
   const apply = { dealId: another, rows: review.preparedRows, path: alias };
   expect(await ApplyQaImport.run(store, apply)).toMatchObject(refused);
-  const otherLog = { ...review.source, dealId: another };
+  const otherLog = { dealId: another };
   expect(await KeepImportedLog.run(store, { ...otherLog, path: alias })).toMatchObject(refused);
   const relative = 'unreviewed/Syndicate.csv';
   expect(await ApplyQaImport.run(store, { ...apply, path: relative })).toMatchObject(refused);

@@ -7,32 +7,31 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
-import { KeepQaLog, SetQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
+import { KeepQaLog, MoveQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
 import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, exportQaLog, startLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
 import {
-  columns, files, firstWrittenLog, newCsvLog, headers, importedLog, LOG, originalStamp, PATH,
+  columns, files, firstWrittenLog, headers, importedLog, LOG, originalStamp, PATH,
 } from './qaLogFixture';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 
-async function make(qaLogs: QaLogFiles, picks: string[] = ['X:\\Deals\\Proseware\\Q&A v2'], path: string | null = PATH, rows = LOG) {
+async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, disk());
-  const asked: number[] = [];
   const store = new Store({
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
     fs: {
-      pickFolders: async () => { asked.push(1); return ok(picks); },
+      pickFolders: null,
       pathFor: null,
       save: async () => ok('saved' as const),
     },
@@ -52,7 +51,7 @@ async function make(qaLogs: QaLogFiles, picks: string[] = ['X:\\Deals\\Proseware
     path, sheet: 'Log', headerRow: 1, columns,
     mapping: suggestMapping(columns), make: true, rows,
   })).ok).toBe(true);
-  return { store, dealId, asked };
+  return { store, dealId };
 }
 
 describe('a deal\'s Q&A log', () => {
@@ -78,7 +77,7 @@ describe('a deal\'s Q&A log', () => {
     expect(logOf(store, dealId)).toMatchObject({ file: 'Lender A Q&A.xlsx', sheet: 'Q&A', headerRow: 3 });
   });
   it('is never a file in one of the deal\'s document folders: that is a document, not the log', async () => {
-    const { store, dealId } = await make(files().f, [], null);
+    const { store, dealId } = await make(files().f, null);
     store.get().deals[dealId].folders.push({ path: 'X:\\Deals\\Proseware\\Data room', label: 'Data room', files: 1, size: '1 MB' } as never);
     await keepImportedLog(store, dealId, {
       path: 'X:\\Deals\\Proseware\\Data room\\Q&A\\Lender Q&A.xlsx', sheet: 'Log', headerRow: 1, columns,
@@ -87,7 +86,7 @@ describe('a deal\'s Q&A log', () => {
     expect(store.get().deals[dealId].qaLogs).toEqual([]);
   });
   it('is a file only when the person leaves "Make this file the deal\'s Q&A log" checked at the import', async () => {
-    const { store, dealId } = await make(files().f, [], null);
+    const { store, dealId } = await make(files().f, null);
     expect(logChoice(store, dealId, PATH)).toBe('new');
     await keepImportedLog(store, dealId, { ...importedLog, path: PATH, make: false });
     expect(store.get().deals[dealId].qaLogs).toEqual([]);
@@ -103,11 +102,11 @@ describe('a deal\'s Q&A log', () => {
     expect(logChoice(store, dealId, PATH.toLowerCase().replace(/\\/g, '/'))).toBe('same');
   });
   it('is not kept from a file whose place is not known (the browser demo)', async () => {
-    const { store, dealId } = await make(files().f, [], null);
+    const { store, dealId } = await make(files().f, null);
     expect(store.get().deals[dealId].qaLogs).toEqual([]);
   });
   it('is updated where it is, from the file as it is now, and records what the app holds in it', async () => {
-    const { f, saves, reads } = files(); const { store, dealId, asked } = await make(f);
+    const { f, saves, reads } = files(); const { store, dealId } = await make(f);
     const [q1, q2] = dealQuestions(store.get(), dealId);
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '1.20x' });
     expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: firstWrittenLog });
@@ -120,7 +119,6 @@ describe('a deal\'s Q&A log', () => {
       archive: 'Lender A Q&A 2026-11-15 1001.xlsx',
       sent: { [q1.id]: { response: '1.20x', text: 'What is the DSCR?', n: '1' }, [q2.id]: { response: 'Fabrikam' } },
     });
-    expect(asked).toEqual([]);                                                            // its folder is known from the import
   });
   it('writes nothing, and records nothing new, when the file is in use', async () => {
     const { f } = files({ save: async () => ok({ status: 'later' as const }) }); const { store, dealId } = await make(f);
@@ -231,7 +229,7 @@ describe('a deal\'s Q&A log', () => {
       stamp: st + dt,
     });
     const box = { file: at('Answered', '2026-11-12') }; const { f, saves } = files({ read: async () => ok(box.file) });
-    const { store, dealId } = await make(f, undefined, PATH, box.file.rows);
+    const { store, dealId } = await make(f, PATH, box.file.rows);
     const q2 = dealQuestions(store.get(), dealId)[1];
     await store.dispatch(SetQuestionStatus, { dealId, questionId: q2.id, status: 'answered' }); await store.dispatch(EditQuestionField, { dealId, questionId: q2.id, field: 'responded', value: '2026-11-12' });
     await keepImportedLog(store, dealId, {
@@ -260,7 +258,7 @@ describe('a deal\'s Q&A log', () => {
           stamp: 's',
         }),
     });
-    const { store, dealId } = await make(f, undefined, PATH, [
+    const { store, dealId } = await make(f, PATH, [
       ['1', 'What is the DSCR?', ''],
       ['2', 'Who is the EPC contractor?', 'Contoso (in the file before import)'],
     ]);
@@ -296,18 +294,25 @@ describe('a deal\'s Q&A log', () => {
       path: 'X:\\Deals\\Proseware 2\\Lender A Q&A.xlsx', sheet: 'Log', headerRow: 1, columns,
       mapping: suggestMapping(columns), make: true, rows: LOG,
     })).ok).toBe(true);
-    const r = await store.dispatch(SetQaLogFolder, { dealId: twin, name: 'Lender A Q&A', folder: 'x:\\deals\\proseware\\q&a\\' });
+    const r = await store.dispatch(MoveQaLogFolder, {
+      dealId: twin, name: 'Lender A Q&A', folder: 'x:\\deals\\proseware\\q&a\\',
+    });
     expect(!r.ok && r.error.message).toBe('Project Proseware already uses “Lender A Q&A.xlsx” in this folder as its Q&A log. Choose another folder');
     // the first deal moves its log away, the twin takes the folder, and the first move's Undo is refused rather than share it
-    expect((await store.dispatch(SetQaLogFolder, { dealId, name: 'Lender A Q&A', folder: 'X:\\Elsewhere' })).ok).toBe(true);
-    expect((await store.dispatch(SetQaLogFolder, { dealId: twin, name: 'Lender A Q&A', folder: 'X:\\Deals\\Proseware\\Q&A' })).ok).toBe(true);
+    expect((await store.dispatch(MoveQaLogFolder, {
+      dealId, name: 'Lender A Q&A', folder: 'X:\\Elsewhere',
+    })).ok).toBe(true);
+    expect((await store.dispatch(MoveQaLogFolder, {
+      dealId: twin, name: 'Lender A Q&A', folder: 'X:\\Deals\\Proseware\\Q&A',
+    })).ok).toBe(true);
     const back = await store.dispatch(RestoreQaLogs, { dealId, logs: [{ ...store.get().deals[dealId].qaLogs[0], folder: 'X:\\Deals\\Proseware\\Q&A' }] });
     expect(!back.ok && back.error.message).toMatch(/already uses “Lender A Q&A.xlsx” in this folder/); expect(store.get().deals[dealId].qaLogs[0].folder).toBe('X:\\Elsewhere');
     // an undo that leaves the place as it is is never refused over it
     expect((await store.dispatch(RestoreQaLogs, { dealId: twin, logs: store.get().deals[twin].qaLogs })).ok).toBe(true);
     // a deal with no log of its own: the one the app starts is named with what tells it apart
     await store.dispatch(CreateDeal, { name: 'Proseware', folders: [], counterparty: 'Northwind' }); const third = Object.keys(store.get().deals).find((id) => id !== dealId && id !== twin)!; await store.loadDeal(third);
-    expect((await exportQaLog(store, third)).ok).toBe(true); expect(made.at(-1)!.file).toMatch(/^Project Proseware \(Northwind\) Q&A log\./);
+    expect((await startLog(store, third, 'X:\\Typed')).ok).toBe(true);
+    expect(made.at(-1)!.file).toMatch(/^Project Proseware \(Northwind\) Q&A log\./);
   });
   it('leaves the file alone when it already holds everything', async () => {
     const { f, saves } = files(); const { store, dealId } = await make(f);
@@ -320,7 +325,7 @@ describe('a deal\'s Q&A log', () => {
     const gone = fail({ kind: 'notFound', message: 'The Q&A log isn’t at X:\\Deals\\Proseware\\Q&A\\Lender A Q&A.xlsx any more' });
     const { f } = files({ read: async () => gone }); const { store, dealId } = await make(f);
     expect(await exportQaLog(store, dealId)).toEqual(gone);
-    await store.dispatch(SetQaLogFolder, { dealId, name: 'Lender A Q&A', folder: 'X:\\Deals\\Proseware\\Q&A v2' });
+    await store.dispatch(MoveQaLogFolder, { dealId, name: 'Lender A Q&A', folder: 'X:\\Deals\\Proseware\\Q&A v2' });
     expect(logOf(store, dealId)).toMatchObject({ folder: 'X:\\Deals\\Proseware\\Q&A v2', file: 'Lender A Q&A.xlsx' });
   });
   it('carries every party\'s questions: it is the one log of the deal', async () => {
@@ -330,30 +335,20 @@ describe('a deal\'s Q&A log', () => {
     expect(await exportQaLog(store, dealId)).toMatchObject({ value: { added: 1 } });
     expect(saves[0].steps).toContainEqual({ kind: 'cell', row: 3, col: 1, value: 'Is there a tax equity investor?' });
   });
-  it('is made in the app\'s own layout, in a folder a person picks, at the first update of a deal with none imported', async () => {
-    const { f, made } = files(); const { store, dealId, asked } = await make(f, ['X:\\Deals\\Proseware\\Q&A v2'], null);
-    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { status: 'written', created: true } });
-    expect(asked).toEqual([1]); expect(made.map((m) => [m.folder, m.file])).toEqual([['X:\\Deals\\Proseware\\Q&A v2', 'Project Proseware Q&A log.csv']]);
-    expect(logOf(store, dealId)).toMatchObject(newCsvLog);
-  });
-  it('is not made when the person cancels the folder picker', async () => {
-    const { f, made } = files(); const { store, dealId } = await make(f, [], null);
-    expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: { status: 'canceled' } });
-    expect(made).toEqual([]);
-  });
   it('is not made, and says why, when the workbook cannot be written', async () => {
     const { f: qaLogs, made } = files();
-    const { store, dealId } = await make(qaLogs, ['X:\\Deals\\Proseware\\Q&A v2'], null);
+    const { store, dealId } = await make(qaLogs, null);
     store.services.sheets = { ...store.services.sheets, write: async () => { throw new Error('boom'); } };
-    const result = await exportQaLog(store, dealId);
+    const result = await startLog(store, dealId, 'X:\\Typed');
     expect(result.ok ? '' : result.error.message).toBe('boom');
     expect(made).toEqual([]);
   });
-  it('returns a failed update with the text when a log file call rejects', async () => {
+  it('returns the service error when log creation fails', async () => {
     const { f } = files();
     const created = { ...f, create: async (): Promise<never> => { throw new Error('create gone'); } };
-    const { store, dealId } = await make(created, ['X:\\Deals\\Proseware\\Q&A v2'], null);
-    const outcome = await updateQaLog(store, dealId);
-    expect(outcome).toMatchObject({ kind: 'failed', error: { message: 'create gone' } });
+    const { store, dealId } = await make(created, null);
+    expect(await startLog(store, dealId, 'X:\\Typed')).toMatchObject({
+      ok: false, error: { message: 'create gone' },
+    });
   });
 });

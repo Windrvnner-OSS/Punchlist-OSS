@@ -164,6 +164,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or
   more parties). A later party's file only adds and updates questions and is never written to.
+- `log --adopt` links a spreadsheet by path. `log --folder` creates the first log in the typed folder or
+  records a move of the linked log (#1739).
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and review in Import Q&A Log before a log update writes to the file. An update also asks for review if a saved
@@ -172,7 +174,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log updates automatically after its file changes or app edits settle. A no-op preserves Changed
-  marks. A busy log can be retried immediately with `RetryQaLog` (#1739).
+  marks. `log` shows the last update and waiting state. `log --retry` retries a busy log immediately (#1739).
 - An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
   rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
   Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
@@ -180,7 +182,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
 - An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays
-  pending without blocking other updates (#1739).
+  pending without blocking other updates. `place edits` requires the file names and hashes shown by `log` (#1739).
 
 ## Findings
 

@@ -22,7 +22,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: Follow-ups, inverses, private provenance, and Undo controls stay on their existing Store paths.
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
     'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
-    'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
+    'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'MoveQaLogFolder',
     'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
     'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
   ]),
@@ -43,7 +43,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   ]),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
+    'AddFolders', 'KeepQaLog',
     'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage', 'PreviewIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
@@ -51,7 +51,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'desktop', writeAction: true }, ['ApplyChecklistImport']),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
-    'KeepImportedLog', 'ApplyIssuesList',
+    'ApplyIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft',
@@ -59,7 +59,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'MarkQuestionsSeen', 'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
-  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['ApplyQaImport', 'RetryQaLog']),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
+    'ApplyQaImport', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'PlaceKeptEdit',
+  ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
     'CloseSettledQuestions', 'UndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
@@ -77,7 +79,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
-    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
+    'QaLogStatus', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',
+    'ListChecklistItems', 'GetChecklistItem',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [

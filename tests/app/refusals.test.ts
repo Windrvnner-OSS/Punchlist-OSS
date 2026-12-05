@@ -49,6 +49,9 @@ import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
 import { MarkQuestionsSeen } from '../../src/app/actions/markQuestionsSeen';
+import { QaLogStatus } from '../../src/app/actions/qaLogStatus';
+import { PlaceKeptEdit } from '../../src/app/actions/qaLogPlacement';
+import { SetQaLogFolder } from '../../src/app/actions/setQaLogFolder';
 import { RetryQaLog } from '../../src/app/actions/retryQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
@@ -91,9 +94,7 @@ const ISSUE_POINT = { n: '1', text: 'Change of control', title: 'Change of contr
 const REVIEWED = { destination: null };
 
 const gone = { dealId: 'nope' };
-const logForGoneDeal = {
-  ...gone, path: 'C:/Deal/Questions.xlsx', sheet: 'Log', headerRow: 1, columns: [], mapping: {}, rows: [],
-};
+const logForGoneDeal = { ...gone, path: 'C:/Deal/Questions.xlsx' };
 const onDeal = (action: Action<any, any, any>, refusalName: string, expected: Expected,
   run: (shared: Awaited<ReturnType<typeof sharedDeal>>) => Promise<Failure | null | undefined>, ai = {},
   docs: Partial<DocumentService> = {}): Row => ({
@@ -272,6 +273,9 @@ const rows = (): Row[] => {
     noDeal(RetryQaLog, gone),
     noDeal(MarkQuestionsSeen, { dealId: `d_${'0'.repeat(26)}`, questions: [`q_${'0'.repeat(26)}`] }),
     noDeal(KeepImportedLog, logForGoneDeal),
+    noDeal(QaLogStatus, { deal: gone.dealId }),
+    noDeal(PlaceKeptEdit, { ...gone, choices: [{ file: 'Retained.xlsx', hash: 'saved-edit', row: 'new' }] }),
+    noDeal(SetQaLogFolder, { ...gone, dealId: `d_${'0'.repeat(26)}`, folder: 'C:/Deal' }),
     onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportFindings.run(made.store, {
         dealId, status: 'all', workstream: 'No such workstream', reviewedOnly: false,

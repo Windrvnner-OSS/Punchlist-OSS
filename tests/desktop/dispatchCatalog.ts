@@ -20,7 +20,7 @@ const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'UndoChecklistImport', 'TakeFromQaLog', 'ImportQuestions',
+  'UndoChecklistImport', 'TakeFromQaLog', 'ImportQuestions', 'MoveQaLogFolder',
   'WriteFamilyLinks',
 ];
 const confirming = [
@@ -28,7 +28,7 @@ const confirming = [
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'ExportQuestions', 'ExportFindings',
+  'AddFolders', 'KeepQaLog', 'ExportQuestions', 'ExportFindings',
   'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
   'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
 ];
@@ -36,6 +36,7 @@ const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
+  'QaLogStatus', 'PlaceKeptEdit', 'SetQaLogFolder', 'KeepImportedLog', 'MarkQuestionsSeen',
   'RetryQaLog', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   'UndoLastImport',
   'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',

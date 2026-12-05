@@ -105,6 +105,15 @@ export const QaLog = z.object({
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
+    wrote: z.object({
+      added: z.number().int().nonnegative(),
+      answered: z.number().int().nonnegative(),
+      updated: z.number().int().nonnegative(),
+      changed: z.number().int().nonnegative(),
+    }).optional().describe('Counts of questions changed by the last update'),
+    displaced: z.number().int().nonnegative().optional()
+      .describe('Questions whose app values were kept aside when the log won'),
+
     sent: z.record(z.string(), z.record(z.string(), z.string()))
       .describe('By question id and field, the value as the app wrote it'),
     /** cells changed in the log that the app took in, by question id and field: what the app held before (the "was" a person is shown) */

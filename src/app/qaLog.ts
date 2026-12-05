@@ -14,21 +14,21 @@ import { loadedDeal } from './actions/loadedDeal';
 import { savePreferenceChange } from './localSettings';
 import type { Store } from './store';
 import { sameContent } from '../domain/versions';
-import { type QaLog } from '../domain/model';
+import type { Deal, QaLog } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged } from './state';
 import { logHolds } from '../domain/logWrite';
 import {
   KeepQaLog, RecordQaLogExport, fileTaken,
 } from './commands/qaLogs';
 import { CSV_SHEET, windowsPath } from '../domain/sheets';
-import { qaLogFolderKey, qaLogPlace } from '../domain/qaLogPath';
+import { qaLogFolderKey, qaLogPath, qaLogPlace } from '../domain/qaLogPath';
 import { questionsSheet, suggestMapping, type Mapping } from '../domain/importExport';
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
 
 export type { ExportOutcome } from './qaLogCommit';
-export { keptRowTaken, NEW_KEPT_ROW, LEAVE_KEPT_OUT, type PlaceKept } from './qaLogFile';
+export { keptRowTaken } from './qaLogFile';
 
 /** a log's name: its file's name without the extension, and without " - vCurrent" */
 export const logName = (file: string) => {
@@ -121,8 +121,8 @@ export async function keepImportedLog(
     const savedCells = Object.entries(holds).map(([id, cells]) => [id, { ...previous[id], ...cells }]);
     const sent = { ...previous, ...Object.fromEntries(savedCells) };
     const last = {
-      archive: log.last?.archive ?? '', at: store.services.clock.now(), by: store.get().user?.name ?? '',
-      sent, changed: log.last?.changed ?? {},
+      ...(log.last ?? { archive: '', at: store.services.clock.now(), by: store.get().user?.name ?? '', changed: {} }),
+      sent,
     };
     const source = key ? {
       dealRev: deal.rev, questions: Object.fromEntries(questions.map(({ id, rev }) => [id, rev])),
@@ -131,35 +131,49 @@ export async function keepImportedLog(
   }, admit);
 }
 
-/** a folder, from the folder picker; null when the person cancels */
-async function pickFolder(store: Store): Promise<Result<string | null>> {
-  const pick = store.services.fs.pickFolders; if (!pick) return fail({ kind: 'rejected', message: 'Folders can only be chosen in the desktop app' });
-  const picked = await settled(() => pick());
-  if (!picked.ok) return picked;
-  return ok(picked.value[0] || null);
+/** Create the first log in the typed folder and keep its association with Undo. */
+export function startLog(store: Store, dealId: string, folder: string) {
+  return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
+    () => createQaLog(store, dealId, folder));
 }
 
-/** a deal with no log imported: one is made in the app's own layout (as Export writes it), in a folder a person picks */
-async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
-  const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
-  const folder = await pickFolder(store); if (!folder.ok || !folder.value) return folder.ok ? ok(null) : folder;
-  const folderPath = folder.value;
-  const grid = questionsSheet(dealQuestions(store.get(), dealId));
+async function createQaLog(store: Store, dealId: string, folder: string) {
+  const files = store.services.qaLogs;
+  if (!files?.create) return fail(rejected('Q&A logs are created from the desktop app'));
+  const deal = store.get().deals[dealId];
+  if (logOf(store, dealId)) return fail(rejected('This deal already has a Q&A log'));
+  const name = newLogName(store, deal);
+  const questions = dealQuestions(store.get(), dealId);
+  const grid = questionsSheet(questions);
   const workbook = await settled(() => store.services.sheets.write('Q&A log', grid));
   if (!workbook.ok) return workbook;
-  const twin = dealTwin(store.get(), d, true).replace(/[\\/:*?"<>|]/g, ' ');   // a deal that shares its name says which it is, so the two logs' files differ
-  const name = `${d.name}${twin ? ` (${twin})` : ''} Q&A log`;
   const { ext, bytes } = workbook.value;
-  const made = await settled(() => files.create!({ folder: folderPath, file: `${name}.${ext}`, bytes }));
+  const file = `${name}.${ext}`;
+  if (!logChoice(store, dealId, qaLogPath({ folder, file }))) {
+    return fail(rejected('This folder cannot hold the deal’s Q&A log'));
+  }
+  const taken = fileTaken(store.get(), dealId, file, folder);
+  if (taken) return fail(rejected(taken));
+  const made = await settled(() => files.create!({ folder, file, bytes }));
   if (!made.ok) return made;
   const columns = grid[0].map(String);
   const log = {
-    name, file: made.value.file, folder: folder.value, sheet: ext === 'csv' ? CSV_SHEET : 'Q&A log', headerRow: 1,
+    name, file: made.value.file, folder, sheet: ext === 'csv' ? CSV_SHEET : 'Q&A log', headerRow: 1,
     mapping: suggestMapping(columns), headers: logHeaders({ columns }),
   };
-  const r = await store.dispatch(KeepQaLog, { dealId, log }, { quiet: true });
-  if (!r.ok) return r;
-  return ok(log);
+  const rows = grid.slice(1).map((row) => row.map(String));
+  const created = {
+    at: store.services.clock.now(), by: store.get().user?.name ?? '', archive: '',
+    sent: logHolds({ rows }, log.mapping, questions), changed: {},
+    wrote: { added: questions.length, answered: 0, updated: 0, changed: 0 }, displaced: 0,
+  };
+  return store.dispatch(KeepQaLog, { dealId, log, created }, { quiet: true });
+}
+
+function newLogName(store: Store, deal: Deal) {
+  // Deals with the same name include the detail that distinguishes them (#38).
+  const twin = dealTwin(store.get(), deal, true).replace(/[\\/:*?"<>|]/g, ' ');
+  return `${deal.name}${twin ? ` (${twin})` : ''} Q&A log`;
 }
 
 type WriteResult = ExportResult & { retryLink?: QaLog };
@@ -198,24 +212,16 @@ async function writeQaLog(
   if (!files) return fail(rejected('Q&A logs are updated from the desktop app'));
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
-  let created = false;
-  if (!linked) {
-    if (logOf(store, dealId)) return ok({ status: 'canceled' });
-    const started = await startLog(store, dealId);
-    if (!started.ok) return started;
-    if (!started.value) return ok({ status: 'canceled' });
-    linked = started.value;
-    created = true;
-  }
+  if (!linked) return fail({ kind: 'notFound', message: 'This deal has no Q&A log yet' });
   // Read a fresh baseline on each retry, including any export recorded while the workbook was busy.
   const log = logOf(store, dealId);
   if (!log || !sameLogLink(log, linked)) return ok(changedLog);
-  return writeLogFile(store, dealId, place, files, log, created, control.limits.recordTries);
+  return writeLogFile(store, dealId, place, files, log, control.limits.recordTries);
 }
 
 async function writeLogFile(
   store: Store, dealId: string, place: PlaceKept | undefined,
-  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean, tries: number,
+  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, tries: number,
 ): Promise<WriteResult> {
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
@@ -228,9 +234,9 @@ async function writeLogFile(
   // #1739: A busy save retries the association it used, including one created by this update.
   if (written.value.status === 'later') return { ...ok(written.value), retryLink: log };
   if (written.value.status === 'canceled') return ok(current() ? written.value : changedLog);
-  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, created);
+  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value);
   if (!finished.ok && finished.retryTake && tries > 1 && current() && !store.quiescing) {
-    return writeLogFile(store, dealId, place, files, log, created, tries - 1);
+    return writeLogFile(store, dealId, place, files, log, tries - 1);
   }
   return finished;
 }
@@ -244,7 +250,6 @@ export type QaLogStatusData =
   | { kind: 'failed'; error: Failure; unmerged: number }
   | { kind: 'retrying'; by?: string }
   | { kind: 'retryLimit'; minutes: number }
-  | { kind: 'created'; path: string; unmerged: number }
   | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number };
 
 type UpdateOptions = { place?: PlaceKept };
@@ -284,8 +289,7 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
 }
 
 function writtenOutcome(written: WrittenLog): QaLogStatusData {
-  const { created, path, unmerged, changed, added, answered, updated, clashed } = written;
-  if (created) return { kind: 'created', path, unmerged };
+  const { path, unmerged, changed, added, answered, updated, clashed } = written;
   return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated }, clashed: clashed.length };
 }
 

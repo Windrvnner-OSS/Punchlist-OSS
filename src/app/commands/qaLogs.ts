@@ -16,7 +16,7 @@ const QuestionFieldName = z.enum(['text', 'askedBy', 'received', 'workstream', '
 
 const withLogs = (d: Deal, logs: QaLog[], at: string): Deal => ({ ...d, qaLogs: logs, updatedAt: at });
 
-/** A log imported (the deal's first, or the same file again): the deal's log from now on. What the last update wrote stays, if it had one. */
+/** Keep the first log or update the same file’s layout without replacing its update history. */
 export const KeepQaLog = define({
   name: 'KeepQaLog',
   description: 'Keep a Q&A log\'s file and table layout as the deal\'s log, after it is imported',
@@ -24,18 +24,34 @@ export const KeepQaLog = define({
   input: z.object({
     dealId: DealId,
     log: QaLog.omit({ last: true }).describe('The log\'s file and where its table is'),
+    created: QaLog.shape.last.describe('The baseline written when creating the first workbook'),
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
-    const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));
-    const had = d.qaLogs.find((l) => l.name === input.log.name);
-    const log = QaLog.parse({ ...had, ...input.log });
+    const d = state.deals[input.dealId];
+    if (!d) return fail(notFound('Deal not found', input.dealId));
+    // #38: A concurrent adoption cannot replace the linked file or add another one.
+    const linked = d.qaLogs[0];
+    if (linked && (input.created || !sameLogFile(linked, input.log))) {
+      return fail(rejected('This deal already has a Q&A log'));
+    }
+    const log = QaLog.parse({ ...linked, ...input.log, ...(input.created ? { last: input.created } : {}) });
     // one file is one deal's log, even when two PCs import it into two deals at once (#38)
     const taken = fileTaken(state, d.id, log.file, log.folder, 'Choose another file');
     if (taken) return fail(rejected(taken));
-    return ok({ dealId: d.id, upserts: [{ kind: 'deal', record: withLogs(d, [...d.qaLogs.filter((l) => l.name !== log.name), log], ctx.at), expectedRev: d.rev }], audit: [], inverse: { command: 'RestoreQaLogs', input: { dealId: d.id, logs: d.qaLogs } } });
+    return ok({
+      dealId: d.id,
+      upserts: [{ kind: 'deal', record: withLogs(d, [log], ctx.at), expectedRev: d.rev }],
+      audit: [],
+      inverse: { command: 'RestoreQaLogs', input: { dealId: d.id, logs: d.qaLogs } },
+    });
   },
 });
+
+function sameLogFile(first: Pick<QaLog, 'folder' | 'file'>, second: Pick<QaLog, 'folder' | 'file'>) {
+  return qaLogFolderKey(first.folder) === qaLogFolderKey(second.folder) &&
+    windowsPath(first.file) === windowsPath(second.file);
+}
 
 /**
  * Two deals may share a name, and so may their logs' files: one file is one deal's log, or each would write the other's
@@ -45,9 +61,7 @@ export const KeepQaLog = define({
 export function fileTaken(
   state: { deals: Record<string, Deal> }, dealId: string, file: string, folder: string, next = 'Choose another folder',
 ): string | null {
-  const folderKey = qaLogFolderKey(folder);
-  const fileKey = windowsPath(file);
-  const sameFile = (log: QaLog) => qaLogFolderKey(log.folder) === folderKey && windowsPath(log.file) === fileKey;
+  const sameFile = (log: QaLog) => sameLogFile(log, { folder, file });
   const taken = Object.values(state.deals).find((x) => x.id !== dealId && x.qaLogs.some(sameFile));
   if (!taken) return null;
   // the file named as the other deal holds it, however it was typed here
@@ -56,16 +70,18 @@ export function fileTaken(
   return `${deal} already uses “${named}” in this folder as its Q&A log. ${next}`;
 }
 
+export const qaLogFolderInput = z.object({
+  dealId: DealId,
+  name: z.string().min(1).describe('The name of the linked log'),
+  folder: z.string().min(1).describe('The full path of the folder holding the log'),
+});
+
 /** The folder the log is in, when it has moved; the file keeps its name. What the app wrote stays: it is about the log's cells. */
-export const SetQaLogFolder = define({
-  name: 'SetQaLogFolder',
+export const MoveQaLogFolder = define({
+  name: 'MoveQaLogFolder',
   description: 'Record the folder a deal\'s Q&A log has moved to',
   confirms: false,
-  input: z.object({
-    dealId: DealId,
-    name: z.string().min(1).describe('The name of the log'),
-    folder: z.string().min(1).describe('The folder the log\'s file is now in'),
-  }),
+  input: qaLogFolderInput,
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId]; if (!d) return fail(notFound('Deal not found', input.dealId));

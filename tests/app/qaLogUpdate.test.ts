@@ -3,7 +3,7 @@ import { entriesOf } from '../../src/app/commands/keptVersions';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { RecordQaLogExport, SetQaLogFolder } from '../../src/app/commands/qaLogs';
+import { RecordQaLogExport, MoveQaLogFolder } from '../../src/app/commands/qaLogs';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
   exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, qaLogStatus, updateQaLog,
@@ -32,7 +32,7 @@ const WRITTEN = ok({ status: 'written' as const, archive: 'Portfolio lender requ
 const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
 const apps: RecoveryApp[] = [];
 
-async function fixture(size = 216, linked = true, baselineResponses = 0) {
+async function fixture(size = 216, baselineResponses = 0) {
   const app = recoveryApp();
   apps.push(app);
   const dealId = await recoveryDeal(app);
@@ -44,14 +44,14 @@ async function fixture(size = 216, linked = true, baselineResponses = 0) {
     'Lender A',
   ]);
   const table = { columns: COLUMNS, cols: [0, 1, 2, 3], lines: rows.map((_, index) => index + 2),
-    lastRow: rows.length + 1, rows, stamp: 'first-read', ...(!linked ? { mapping: MAPPING } : {}) };
+    lastRow: rows.length + 1, rows, stamp: 'first-read' };
   const read = vi.fn<QaLogFiles['read']>().mockResolvedValue(ok(table));
   const save = vi.fn<QaLogFiles['save']>().mockResolvedValue(WRITTEN);
   store.services.qaLogs = { ...store.services.qaLogs!, read, save };
   const imported = prepareImport(rows, MAPPING);
   expect(await store.dispatch(ImportQuestions, { dealId, rows: imported.rows }, { quiet: true }))
     .toMatchObject({ ok: true });
-  if (linked) expect(await keepImportedLog(store, dealId, {
+  expect(await keepImportedLog(store, dealId, {
     path: `X:\\Deals\\Portfolio\\${NAME}`, sheet: 'Log', headerRow: 1, columns: COLUMNS,
     mapping: MAPPING, make: true, rows,
   })).toMatchObject({ ok: true });
@@ -95,7 +95,7 @@ it('writes the change and records what the log holds for a full portfolio', asyn
 
 it('takes 150 direct edits and saves the competing app versions in one operation across 2,000 questions', async () => {
   const count = 150;
-  const { store, dealId, table, questions } = await fixture(2_000, true, count);
+  const { store, dealId, table, questions } = await fixture(2_000, count);
   const edits = table.rows.slice(1, count + 1)
     .map(([number, text, , sender]) => [number, text, 'App revision', sender]);
   expect(await store.dispatch(ImportQuestions, { dealId, rows: prepareImport(edits, MAPPING).rows }, { quiet: true }))
@@ -407,7 +407,8 @@ it('cancels a busy retry when the same log name is linked to another folder', as
   const waiting = await updateQaLog(store, dealId);
   expect(waiting.kind).toBe('retrying');
   const name = logOf(store, dealId)!.name;
-  expect(await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:\\Replacement' })).toMatchObject({ ok: true });
+  expect(await store.dispatch(MoveQaLogFolder, { dealId, name, folder: 'X:\\Replacement' }))
+    .toMatchObject({ ok: true });
   const linked = logOf(store, dealId);
   await vi.advanceTimersByTimeAsync(30_000);
   expect(save).toHaveBeenCalledOnce();
@@ -428,7 +429,7 @@ it('leaves the replacement log and app cells alone when reassociated during a sa
   let replacement: ReturnType<typeof logOf>;
   try {
     const name = logOf(store, dealId)!.name;
-    const linked = await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
+    const linked = await store.dispatch(MoveQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
     expect(linked.ok).toBe(true);
     replacement = logOf(store, dealId);
   } finally {
@@ -452,7 +453,7 @@ it('cancels a due retry when its association changes while a direct export is st
   try {
     await vi.advanceTimersByTimeAsync(30_000);
     const name = logOf(store, dealId)!.name;
-    const linked = await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
+    const linked = await store.dispatch(MoveQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
     expect(linked.ok).toBe(true);
   } finally {
     held.finish();
@@ -462,29 +463,5 @@ it('cancels a due retry when its association changes while a direct export is st
   await vi.advanceTimersByTimeAsync(0);
   expect(save).toHaveBeenCalledTimes(2);
   expect(logOf(store, dealId)).toEqual(replacement);
-  expect(qaLogStatus(store, dealId).outcome).toBeUndefined();
-});
-
-it('never retries a newly created workbook against a replacement folder', async () => {
-  const { store, dealId, save } = await fixture(2, false);
-  store.services.fs.pickFolders = async () => ok(['X:/Original']);
-  store.services.qaLogs!.create = async ({ file }) => ok({ file });
-  const held = holdSave(save, BUSY);
-  vi.useFakeTimers();
-  const updating = updateQaLog(store, dealId);
-  await Promise.race([held.entered, updating.then((outcome) => {
-    throw new Error(JSON.stringify(outcome));
-  })]);
-  try {
-    const name = logOf(store, dealId)!.name;
-    expect(await store.dispatch(SetQaLogFolder, { dealId, name, folder: 'X:/Replacement' })).toMatchObject({
-      ok: true,
-    });
-  } finally {
-    held.finish();
-  }
-  await updating;
-  await vi.advanceTimersByTimeAsync(30_000);
-  expect(save.mock.calls.map(([input]) => input.folder)).toEqual(['X:/Original']);
   expect(qaLogStatus(store, dealId).outcome).toBeUndefined();
 });

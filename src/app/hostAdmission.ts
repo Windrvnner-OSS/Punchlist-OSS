@@ -4,7 +4,9 @@ import { signedOut, type Failure, type Result } from '../domain/result';
 export type BeforePlanning<I> = (input: I) => Promise<Result<void>>;
 
 // Indexing progress and the Q&A log's file and exports are recorded even while read-only.
-const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'SetQaLogFolder']);
+const SIGNED_OUT_OK = new Set([
+  'RecordIndexingProgress', 'RecordQaLogExport', 'KeepQaLog', 'MoveQaLogFolder', 'SetQaLogFolder',
+]);
 
 /** #1739: Catalog admission and Store execution use the same read-only guard. */
 export function admissionFailure(readOnly: string | null, name: string, system?: boolean): Failure | undefined {
