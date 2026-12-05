@@ -24,13 +24,33 @@ const outsideAccessOn = {
 };
 
 /**
+ * A test build's host answers model asks from a scripted module instead of the empty stand-in (#1739). The module
+ * exports `standInScript`; the shipped build never has one.
+ * @param {string} script
+ */
+const scriptedStandIn = (script) => ({
+  name: 'scripted-stand-in',
+  enforce: 'pre',
+  /** @param {string} source @param {string} id */
+  transform(source, id) {
+    if (!id.endsWith('/src/host/hostModel.ts')) return;
+    const anchor = "new StandInService(() => '', '')";
+    if (!source.includes(anchor)) throw new Error('hostModel.ts no longer builds the stand-in as expected');
+    const use = `import { standInScript } from ${JSON.stringify(script)};\n`;
+    return use + source.replace(anchor, "new StandInService(standInScript, '')");
+  },
+});
+
+/**
  * Decision (#1739): the shipped program's host talks to the configured model service. Only its build sets this;
  * tests pass `realModel: false` and every other build keeps the stand-in (src/host/hostModel.ts).
  * @param {string} outDir
- * @param {{ realModel?: boolean }} options
+ * @param {{ realModel?: boolean, standIn?: string }} options
  */
-export async function buildCli(outDir = 'dist-cli', { realModel = true } = {}) {
-  const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins: [outsideAccessOn] };
+export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn } = {}) {
+  if (standIn && realModel) throw new Error('a stand-in script is only for the test build (realModel: false)');
+  const plugins = [outsideAccessOn, ...(standIn ? [scriptedStandIn(standIn)] : [])];
+  const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins };
   const entry = (ssr, file, emptyOutDir) => build({
     ...common,
     define: { __REAL_MODEL__: String(realModel) },

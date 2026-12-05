@@ -262,7 +262,7 @@ The layout checks are calibrated to Inter 4.1, which CI installs; Inter 4.0 meas
 `families` chip check.
 
 Run one `npm run check:all` at a time on a shared runner. CPU contention can push the checklist Retry test past
-Vitest's five-second timeout. On Linux with cgroup v2, `cat /sys/fs/cgroup/cpu.max` shows the CPU quota and period.
+Vitest's 30-second timeout. On Linux with cgroup v2, `cat /sys/fs/cgroup/cpu.max` shows the CPU quota and period.
 For example, `400000 100000` allows four cores' worth of CPU time even if the guest exposes five vCPUs. Retry the
 test with one worker when the runner is idle.
 
@@ -464,6 +464,13 @@ published once with a link, so runs at the same moment never share a number); `l
 (from the same prompt or a pipe) to finish it; the account is kept in the host's memory only.
 Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
 processes against a started test host.
+
+The end-to-end proof is `npx vitest run tests/desktop/cliProof`. Each file builds the program with a scripted stand-in
+model (`tests/cli/proof/standIn.ts`, put in at build time by `buildCli(dir, { standIn })`) and runs every command as
+a separate process in a fresh install folder: sign-in, a deal over a data room, a checklist, checks, findings, a
+2,376-question Q&A log, drafting, conversations, exports, the memo, document families, and two PCs whose shared folders
+meet in 120 conflicts. `cliProofGuard.test.ts` fails when a public typed name has no scenario and no stated reason.
+The proof needs LibreOffice for the workbooks; nothing in it calls a real model or service.
 
 ### Local socket transport probe (#1739)
 
