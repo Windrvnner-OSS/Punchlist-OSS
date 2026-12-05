@@ -6,14 +6,16 @@ import { expect, test } from 'vitest';
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { processTimeout } from './hostLifecycleHarness';
 
-test('a build can swap the host stand-in model for a scripted one, and refuses when the stand-in line moved',
-  async () => {
+test('a scripted proof build swaps the stand-in and uses keyword search', async () => {
   mkdirSync('out', { recursive: true });
   const dir = mkdtempSync(path.resolve('out/cli-standin-'));
   try {
     const script = path.resolve('tests/cli/proof/standInMarker.ts');
     await buildCli(dir, { realModel: false, standIn: script });
-    expect(readFileSync(path.join(dir, 'host.mjs'), 'utf8')).toContain('scripted-stand-in-marker');
+    const host = readFileSync(path.join(dir, 'host.mjs'), 'utf8');
+    expect(host).toContain('scripted-stand-in-marker');
+    // The proof fixture has no staged meaning model, so its document search must use the word index.
+    expect(host).toContain('meaningSearch: flag(false,');
     await expect(buildCli(dir, { realModel: true, standIn: script })).rejects.toThrow(/stand-in/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

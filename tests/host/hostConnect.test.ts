@@ -1,6 +1,6 @@
 // @vitest-environment node
 import childProcess, { type ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
+import { EventEmitter, on, once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -368,14 +368,24 @@ function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string) 
   return child;
 }
 
-async function helloFrom(child: ChildProcess) {
-  const exited = once(child, 'exit').then(() => { throw new Error('Host exited during bootstrap'); });
-  for (;;) {
-    const [message] = await Promise.race([once(child, 'message'), exited]);
+async function helloFrom(child: EventEmitter) {
+  // IPC may deliver progress and hello together. Keep listening while the earlier message is handled.
+  for await (const [message] of on(child, 'message', { close: ['exit'] })) {
     if (message?.kind === 'hello') return message;
     if (message?.kind === 'startupFailed') throw new Error(message.message);
   }
+  throw new Error('Host exited during bootstrap');
 }
+
+test('bootstrap receives hello even when IPC delivers it together with progress', async () => {
+  const child = new EventEmitter();
+  const greeting = helloFrom(child);
+  const hello = { kind: 'hello' };
+  child.emit('message', 'opened');
+  child.emit('message', hello);
+  child.emit('exit');
+  await expect(greeting).resolves.toBe(hello);
+});
 
 test('outside access off refuses launch and denies live socket peers without releasing ownership', async () => {
   const spawn = observeLaunch();

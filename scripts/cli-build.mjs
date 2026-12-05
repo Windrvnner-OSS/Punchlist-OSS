@@ -33,6 +33,12 @@ const scriptedStandIn = (script) => ({
   enforce: 'pre',
   /** @param {string} source @param {string} id */
   transform(source, id) {
+    // The scripted proofs have no local model files. Use the word index without changing shipped search (#1823).
+    if (id.endsWith('/src/control.ts')) {
+      const anchor = 'meaningSearch: flag(true';
+      if (!source.includes(anchor)) throw new Error('control.ts no longer declares meaningSearch as expected');
+      return source.replace(anchor, 'meaningSearch: flag(false');
+    }
     if (!id.endsWith('/src/host/hostModel.ts')) return;
     const anchor = "new StandInService(() => '', '')";
     if (!source.includes(anchor)) throw new Error('hostModel.ts no longer builds the stand-in as expected');
