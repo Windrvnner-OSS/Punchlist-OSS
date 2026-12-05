@@ -1424,6 +1424,22 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const wrong = await setup(() => ({ sheet: 'Nowhere', headerRow: 1, fields: {} })).ai.layout!({ fileName: 'log.xlsx', bytes: new Uint8Array(), sheets, fields: ['text'] }); expect(!wrong.ok && wrong.error.message).toBe('No table found');
   });
 
+  it('looks up a model layout tab by case only and preserves its written name', async () => {
+    const sheets = [
+      { name: 'Capital Costs', first: 1, rows: [['Forecast']] },
+      { name: ' Capital  Costs ', first: 1, rows: [['Actual']] },
+    ];
+    const layout = (sheet: string, text: string) => setup(() => ({ sheet, headerRow: 1, fields: { text } }))
+      .ai.layout!({ fileName: 'Model.xlsx', bytes: new Uint8Array(), sheets, fields: ['text'] });
+    expect(await layout(' Capital Costs ', 'Forecast')).toMatchObject({
+      ok: false, error: { message: 'No table found' },
+    });
+    expect(await layout('Unknown', 'Forecast')).toMatchObject({ ok: false, error: { message: 'No table found' } });
+    expect(val(await layout(' CAPITAL  COSTS ', 'Actual'))).toEqual({
+      sheet: ' Capital  Costs ', headerRow: 1, fields: { text: 'Actual' },
+    });
+  });
+
   it('whether an answer addresses a question is judged by the standard model from the two texts alone, and its reason is kept as written', async () => {
     const s = setup(() => ({ verdict: ' Partly ', why: 'It gives the figure the base case uses,\n  not where it comes from.' }));
     const i = { dealId: 'd1', question: 'Which operating assumption does the base case use, and where does it come from?', answer: 'The base case uses 98% availability.' };

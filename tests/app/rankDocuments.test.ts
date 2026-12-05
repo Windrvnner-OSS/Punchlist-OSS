@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { mockAi } from '../../src/adapters/mocks';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { control } from '../../src/control';
@@ -102,7 +103,7 @@ it('dispatches the browser stand-in through the catalog', async () => {
   const result = await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } });
   expect(result).toMatchObject({
     ok: true, value: { data: {
-      items: [{ name: 'Credit.pdf', rank: 1 }, { name: 'Closing.pdf', rank: 2 }],
+      items: [{ name: 'Credit.pdf', rank: 1 }],
       meaningIndex: null,
     } },
   });
@@ -118,4 +119,23 @@ it('keeps a blank query empty in the browser stand-in', async () => {
     items: [], page: 1, pages: 0, total: 0,
     meaningIndex: null,
   }));
+});
+
+it('ranks mock documents by distinct lexical words, not substrings or filler', async () => {
+  const files = [
+    ['Lease_Lease_Lease.pdf', 'Legal'],
+    ['Sublease.pdf', 'Diligence'],
+    ['The.pdf', 'Closing'],
+    ['Consents for leases.pdf', 'Approvals'],
+  ];
+  vi.stubGlobal('__places', Object.fromEntries(files.map(([name, folder]) => [name, [{ name, folder }]])));
+  try {
+    const result = await mockAi({ latency: [0, 0] }).rankDocuments!('deal-1', 'the lease lease consent');
+    expect(result.ok && result.value.meaningIndex).toBe(null);
+    expect(result.ok && result.value.items.map(({ name, rank }) => [name, rank])).toEqual([
+      ['Consents for leases.pdf', 1], ['Lease_Lease_Lease.pdf', 2],
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

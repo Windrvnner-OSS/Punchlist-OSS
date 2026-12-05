@@ -1,36 +1,50 @@
-const collator = new Intl.Collator('en-US', { sensitivity: 'base' });
-const compare = (a: string, b: string) => collator.compare(a.normalize('NFKC'), b.normalize('NFKC'));
+const displayOrder = new Intl.Collator('en-US', { sensitivity: 'base' });
+const NON_ASCII = /[^\x00-\x7f]/;
+const LETTER_RUN = /[\p{L}\p{M}]+/gu;
+const ACCENTED_LETTER = /([\p{Script=Latin}\p{Script=Greek}])(?:(?=\p{M})\p{Diacritic})+/gu;
+const CYRILLIC_CLUSTER = /\p{Script=Cyrillic}\p{M}*/gu;
 
-export const namesMatch = (a: string, b: string): boolean => compare(a.trim(), b.trim()) === 0;
+function foldLetterRun(run: string): string {
+  return run.normalize('NFD')
+    .replace(ACCENTED_LETTER, '$1')
+    .normalize('NFC')
+    // Recompose distinct letters such as Ѓ before removing standalone Cyrillic stress marks (#1889).
+    .replace(CYRILLIC_CLUSTER, (cluster) => cluster.replaceAll('\u0301', ''));
+}
+
+/** Only case and accents affect app name and typed text equality (#262, #1889). */
+export function comparisonKey(text: string): string {
+  if (!NON_ASCII.test(text)) return text.toLowerCase();
+  // Canonical normalization applies only to letters and marks, not written punctuation such as Greek ;.
+  // The same sigma gets the same key at the end of a query and inside a matched word (#1889).
+  return text.replace(LETTER_RUN, foldLetterRun).toLowerCase().replaceAll('ς', 'σ');
+}
+
+export const namesMatch = (a: string, b: string): boolean => comparisonKey(a.trim()) === comparisonKey(b.trim());
 
 export const samePerson = (a: string | undefined, b: string | undefined): boolean =>
   a !== undefined && b !== undefined && namesMatch(a, b);
 
-/** Choose one existing spelling for each group of names in this operation (#262). */
+const literalOrder = (a: string, b: string) => a === b ? 0 : a < b ? -1 : 1;
+
+/** Group by equality, then choose each group's first authored spelling in display order (#262, #1889). */
 export function nameCanon(names: Iterable<string>): (name: string) => string {
-  const ordered = [...new Set(Array.from(names, (name) => name.trim()).filter(Boolean))];
-  ordered.sort((a, b) => compare(a, b) || (a < b ? -1 : 1));
   const representatives = new Map<string, string>();
-  let first = '';
-  for (const name of ordered) {
-    if (!first || !namesMatch(first, name)) first = name;
-    representatives.set(name, first);
+  for (const name of names) {
+    const spelling = name.trim();
+    if (!spelling) continue;
+    const key = comparisonKey(spelling);
+    const first = representatives.get(key);
+    if (first === undefined || (displayOrder.compare(spelling, first) || literalOrder(spelling, first)) < 0) {
+      representatives.set(key, spelling);
+    }
   }
-  return (name) => representatives.get(name.trim()) ?? name.trim();
+  return (name) => representatives.get(comparisonKey(name.trim())) ?? name.trim();
 }
 
-/** The spreadsheet fields that hold party names or workstreams (#262). */
+/** Fields whose values match by name, not byte for byte (#262). */
 export const isNameField = (field: string): boolean =>
-  field === 'askedBy' || field === 'respondedBy' || field === 'workstream';
+  field === 'workstream' || field === 'askedBy' || field === 'respondedBy';
 
-/** An accent on a Latin or Greek letter: the combining marks the collator ignores there, and no other mark. */
-const ACCENT = /([\p{Script=Latin}\p{Script=Greek}])[\u0300-\u0362]+/gu;
-
-/**
- * The party's part of a derived question id (#262): trim edge spaces, then use NFKD to unfold compatibility
- * forms such as ligatures, as NFKC does in `namesMatch`. Strip Latin and Greek accents, lowercase, and write ß as ss.
- * It joins no two names that `namesMatch` keeps apart (a Cyrillic "Й" from "И", a dotless "ı" from "i").
- * A spelling the rule joins by other means (ø and o, kana) gets its own id.
- */
-export const partyIdPart = (name: string): string =>
-  name.trim().normalize('NFKD').replace(ACCENT, '$1').toLowerCase().replaceAll('ß', 'ss');
+/** Derived question IDs use the same comparison key for the party name (#262, #1889). */
+export const partyIdPart = (name: string): string => comparisonKey(name.trim());

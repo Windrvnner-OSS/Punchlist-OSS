@@ -86,7 +86,7 @@ import { UNREAD_REPLY, UNUSABLE_REPLY, UNREACHED, UNUSABLE_ON_IT } from './limit
 import { inParts, partSize, type PartReply, type PartsDone } from './parts';
 import { askAll, askCut, halveForCutOff, LostItems, Refusals, samePrompt, splitCompare } from './sameSplit';
 import type { Compare } from './sameSplit';
-import { tokens, fold, indexWords } from './words';
+import { distinctWordOverlap, fold, searchTerms, tokens } from '../domain/words';
 import type { WordIndex } from './wordIndex';
 import { SENTENCE_CITATIONS } from './agentPrompts';
 import {
@@ -104,7 +104,7 @@ import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
-import { isSheetName } from '../domain/sheets';
+import { findSheet, isSheetName } from '../domain/sheets';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -273,8 +273,6 @@ export const TIMING: Timing = {
 };
 
 
-/** filler words left out when a question is matched to documents (the control file's list) */
-const STOP = new Set(control.lists.searchFiller.map((w) => w.toLowerCase()));   // matched against words in lower case
 
 /** the library's abbreviations, each with the first long name in its group: searched as their long forms too, as a deal's own short names are */
 const libraryShort: Record<string, string> = Object.fromEntries((control.lists.synonyms as string[][]).flatMap((g) => { const long = g.find((m) => /\s/.test(m) || !/^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)); return long ? g.filter((m) => m !== long && /^[A-Z][A-Z0-9&]*[A-Z0-9]s?$/.test(m)).map((m) => [m, long]) : []; }));
@@ -738,7 +736,6 @@ export function nodeAi(o: AiOptions) {
   let offered: Awaited<ReturnType<ModelService['models']>> | null = null;
   const models = async () => (offered ??= await o.service.models());
   // ── the words a search compares ─────────────────────────────────────────────────────────────────────────────────────
-  const kept = (t: string) => tokens(t).filter((w) => !STOP.has(w)).map(fold);
   /** a short name as a search compares it: "O&M" and "PPAs" as "om" and "ppa" */
   const shortKey = (k: string) => fold(tokens(k).join(''));
   /** Short names are learned from paths, so edits to indexed words and descriptions leave the cache valid. */
@@ -754,7 +751,7 @@ export function nodeAi(o: AiOptions) {
     if (cached?.from === from) return;
     const learned = shortNamesIn(paths);
     const entries = Object.entries({ ...learned, ...libraryShort });
-    const map = new Map(entries.map(([key, value]) => [shortKey(key), kept(value)]));
+    const map = new Map(entries.map(([key, value]) => [shortKey(key), searchTerms(value)]));
     shorts.set(dealId, { from, map });
   }
   /**
@@ -764,7 +761,7 @@ export function nodeAi(o: AiOptions) {
   const words = (t: string, dealId?: string): Set<string> => {
     const long = dealId ? shorts.get(dealId)?.map : undefined;
     const out = new Set<string>();
-    for (const w of indexWords(t, STOP)) {
+    for (const w of searchTerms(t)) {
       out.add(w);
       for (const x of long?.get(w) ?? []) out.add(x);
     }
@@ -1388,9 +1385,7 @@ export function nodeAi(o: AiOptions) {
   function score(d: DocRecord, path: string, q: Set<string>, dealId: string): number {
     const terms = [path, d.name, ...(d.words ?? []), d.summary ?? '', ...(d.keywords ?? [])];
     const have = words(terms.join(' '), dealId);
-    let count = 0;
-    for (const word of q) if (have.has(word)) count++;
-    return count;
+    return distinctWordOverlap(q, have);
   }
   /**
    * How well each of a deal's documents answers to these words, by document id. With this PC's word index: name and folder
@@ -3296,7 +3291,9 @@ export function nodeAi(o: AiOptions) {
       const read = await readLayout(spreadsheetLayoutPrompt(i.fileName, i.sheets, i.fields));
       if (!read.ok) return read;
       const reply = read.value;
-      const headerRow = int(reply?.headerRow); const sheet = i.sheets.find((s) => s.name === reply?.sheet) ?? i.sheets.find((s) => typeof reply?.sheet === 'string' && s.name.trim().toLowerCase() === reply.sheet.trim().toLowerCase()); const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
+      const headerRow = int(reply?.headerRow);
+      const sheet = typeof reply?.sheet === 'string' ? findSheet(i.sheets, reply.sheet, ({ name }) => name) : undefined;
+      const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
       if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
       const fields: Record<string, string> = {}; const on = new Set(row.map((c) => c.trim()));
       for (const [k, v] of Object.entries((reply!.fields && typeof reply!.fields === 'object' ? reply!.fields : {}) as Record<string, unknown>)) if (i.fields.includes(k) && typeof v === 'string' && on.has(v.trim())) fields[k] = v.trim();       // only headings that are really in that row

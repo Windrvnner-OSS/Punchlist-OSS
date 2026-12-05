@@ -88,7 +88,9 @@ updates to the next animation frame (#359).
   `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
-  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting).
+  Worksheet names match in any case, with spaces and accents as written. Citing a missing worksheet returns an invalid
+  result, not the first worksheet. Other document commands include
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
@@ -157,8 +159,8 @@ updates to the next animation frame (#359).
 
 Party and workstream equality comes from `src/domain/names.ts`. An operation that needs a lookup key chooses one
 existing spelling per matching group.
-Derived question IDs use the party in lowercase with Latin and Greek accents removed, and
-sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
+Derived question IDs use the same comparison key as name matching.
+Sync compares the three name fields for records with matching IDs. Individual displayed and exported cells keep their
 stored spelling.
 
 ## The control file
@@ -300,8 +302,8 @@ lists the session default, the model in use, and the available models, or saves 
 Dispatch checks policy first, then the Store's sign-in guard for commands and actions that write. Canonical input
 validation takes precedence over a missing or ambiguous reference.
 An exact deal ID can select any loaded header. Lookup by typed name searches the person's deal list, applies the
-"Project " prefix rule, and ignores how many spaces lie between words. If several deals match, the refusal lists
-each ID and stored name.
+"Project " prefix rule and compares names without regard to capitals or accents, but with written inner spaces.
+If several deals match, the refusal lists each ID and stored name.
 Direct read actions and the chat's deal pointer (#1054) match stored names exactly.
 Reference lookup uses deal headers. A command that needs deal records loads them after validation and rechecks sign-in
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with

@@ -21,7 +21,7 @@ async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key:
   const cited = { doc: ref.doc, docId: ref.docId };
   const shown = shownPage(store, key);
   if (!shown) store.setPage(key, 'loading'); // a retry shows the placeholder; a page already shown stays until replaced
-  const result = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
+  const result = await settled(() => store.services.docs.page(dealId, cited, ref.loc));
   store.touchCached(); // opening a document loads it into the store
   // the window shows what state holds: the page, or why there is none (a missing file apart from a failed read)
   if (result.ok) {

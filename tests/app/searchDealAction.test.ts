@@ -3,6 +3,9 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
 import { DEAL_LOAD_FAILED } from '../../src/app/dealLoadFailed';
+import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { resultValue } from '../../src/domain/result';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { AddDealItems } from '../../src/app/commands/checklist';
@@ -11,6 +14,7 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../../src/adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
+import { PORTFOLIO_ASSETS, portfolioQuestions } from '../fixtures/portfolioQuestions';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */
 async function twoDeals() {
@@ -218,4 +222,107 @@ it('does not index an absence marker as a finding word', async () => {
   expect(words.ok && words.value.hits.map((hit) => hit.title)).toContain('Undated permit');
   const marker = await SearchDeal.run(made.store, { dealId, query: 'absent' });
   expect(marker.ok && marker.value.hits.map((hit) => hit.title)).not.toContain('Undated permit');
+});
+
+const literalFindings = [
+  { title: 'Résumé Covenant differs', body: [], doc: 'Résumé Covenant workbook.xlsx' },
+  { title: 'The résumé covenant is missing', body: [], doc: 'Prior résumé covenant report.pdf' },
+  {
+    title: 'Undated covenant', body: ['The résumé covenant has no effective date.'],
+    doc: 'Résumé-covenant waiver.pdf',
+  },
+  { title: 'Résumé', body: ['covenant still unsigned.'], doc: 'Draft résumé  covenant.xlsx' },
+  {
+    title: 'Covenant order', body: ['The covenant résumé sets the wrong date.'],
+    doc: 'Sponsor proRésumé covenant.pdf',
+  },
+  { title: 'Wrong space', body: ['Uses the résumé  covenant.'], doc: 'Financing résumé and covenant.pdf' },
+];
+
+function literalQuestions() {
+  const background = portfolioQuestions();
+  const wordings = [
+    (asset: string) => `Does the résumé covenant apply to the ${asset}?`,
+    (asset: string) => `Show the Résumé-covenant waiver for the ${asset}.`,
+    (asset: string) => `How does the résumé  covenant apply to the ${asset}?`,
+    (asset: string) => `Provide the covenant résumé for the ${asset}.`,
+    (asset: string) => `Provide the proRésumé covenant comparison for the ${asset}.`,
+    (asset: string) => `Does the substitute covenant cover the ${asset}?`,
+    null,
+    (asset: string) => `Confirm the progress and collateral schedule for the ${asset} résumé`,
+    (asset: string) => `Covenant limits for the ${asset} are in the signed agreement, correct?`,
+    null,
+  ];
+  return background.slice(0, 2200).map((ask, index) => {
+    const asset = PORTFOLIO_ASSETS[index % PORTFOLIO_ASSETS.length];
+    const type = index % wordings.length;
+    const wording = wordings[type]?.(asset);
+    // Interleave exact matches and near misses with the portfolio's actual mix of due diligence requests.
+    const text = wording ? `${ask} ${wording}` : ask;
+    return {
+      n: index + 1, text,
+      response: type === 6 ? 'File the résumé covenant with the trustee.'
+        : type === 7 ? 'Covenant approval is still outstanding.' : '',
+      askedBy: 'Buyer', received: '2026-11-01', workstream: 'Financing', priority: 'High' as const,
+      respondedBy: '', responded: '', status: '' as const,
+    };
+  });
+}
+
+async function literalDeal() {
+  const made = make();
+  const dealId = await emptyDeal(made, 'Résumé Covenant');
+  const loc = "'Ratios  · As Filed'!A1";
+  for (const { title, body, doc } of literalFindings) {
+    const sources = [{ doc, docId: mockDocId(dealId, doc), loc }];
+    const result = await made.store.dispatch(CreateFinding, { dealId, title, body, workstream: 'Legal', sources });
+    expect(result.ok).toBe(true);
+  }
+  const itemTexts = [
+    'Check résumé covenant dates', 'Résumé covenant waiver terms', 'Check résumé-covenant approval',
+    'Check résumé  covenant consents', 'Check proRésumé covenant wording',
+  ];
+  const items = itemTexts.map((text) => ({ text, from: [{ layer: 'deal' as const, value: '' }] }));
+  expect((await made.store.dispatch(AddDealItems, { dealId, items, fresh: true })).ok).toBe(true);
+  const rows = literalQuestions();
+  expect((await made.store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+  return { ...made, dealId, loc, rows };
+}
+
+const pairedSearches = [
+  { name: SearchDeal.name, run: (made: Awaited<ReturnType<typeof literalDeal>>, query: string, page?: number) =>
+    SearchDeal.run(made.store, { dealId: made.dealId, query, page }) },
+  { name: SearchAllDeals.name, run: (made: Awaited<ReturnType<typeof literalDeal>>, query: string, page?: number) =>
+    SearchAllDeals.run(made.store, { query, page }) },
+];
+
+it.each(pairedSearches)('$name searches literal fields with stable pages and written titles at deal scale', async ({
+  name, run,
+}) => {
+  const made = await literalDeal();
+  const query = '  RESUME COVENANT ';
+  const first = resultValue(await run(made, query));
+  expect(first.counts).toEqual({ deal: 1, finding: 3, item: 2, question: 440, document: 2 });
+  const hits = [...first.hits];
+  for (let page = 2; page <= Math.ceil(first.total / first.pageSize); page++) {
+    hits.push(...resultValue(await run(made, query, page)).hits);
+  }
+  expect(resultValue(await run(made, query, 10)).hits).toEqual([]);
+  expect(hits).toHaveLength(448);
+  expect(new Set(hits.map(({ key }) => key)).size).toBe(448);
+  const titles = (kind: string) => hits.filter((hit) => hit.kind === kind).map(({ title }) => title);
+  expect(titles('deal')).toEqual(['Project Résumé Covenant']);
+  expect(titles('finding')).toEqual([
+    'Résumé Covenant differs', 'The résumé covenant is missing', 'Undated covenant',
+  ]);
+  expect(titles('item')).toEqual(['Résumé covenant waiver terms', 'Check résumé covenant dates']);
+  const titlesFor = (position: number) => made.rows.filter(({ n }) => n % 10 === position).map(({ text }) => text);
+  expect(titles('question')).toEqual([...titlesFor(1), ...titlesFor(7)]);
+  expect(titles('document')).toEqual(['Résumé Covenant workbook.xlsx', 'Prior résumé covenant report.pdf']);
+  const documentHits = hits.filter(({ kind }) => kind === 'document');
+  expect(documentHits.map(({ at }) => at)).toEqual([made.loc, made.loc]);
+  expect(resultValue(await run(made, '  ')).hits.map(({ kind }) => kind))
+    .toEqual(name === 'SearchAllDeals' ? ['deal'] : []);
+  expect(resultValue(await run(made, '-')).total).toBe(0);
+  expect(resultValue(await run(made, 'dates\nRésumé covenant waiver')).total).toBe(0);
 });

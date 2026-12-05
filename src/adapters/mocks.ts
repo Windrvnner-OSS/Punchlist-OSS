@@ -6,12 +6,13 @@ import { workstreamLabel } from '../domain/order';
  * production backend replaces these with adapters for the same ports.
  */
 import { pageOf } from '../domain/cite';
+import { citedCellPlace } from '../domain/sheets';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../domain/relink';
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
 import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
-import { fold, indexWords } from '../backend/words';
+import { distinctWordOverlap, fold, indexWords, searchTerms } from '../domain/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
 import { mockProgress } from './mockProgress';
@@ -185,10 +186,13 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       // a document that has rotated out of the store is fetched from the data room again: slower, never refused
       if (!cachedIds(opts).includes(id) && (opts.latency?.[1] ?? 400) > 0) await wait(900);
       if (opts.failures?.has('pageMissing')) { await mockLatency(opts)(); return fail({ kind: 'notFound', message: `${doc} could not be found in the deal’s folders` }); }
+      const spreadsheet = /\.xlsx?$/i.test(doc);
+      const place = spreadsheet ? citedCellPlace(loc) : null;
       return gate(opts, 'page', () => {
         loadIntoStore(opts, [id]);
-        if (/\.xlsx?$/i.test(doc)) {
-          const m = /!?([A-Z]+)(\d+)\s*$/.exec(loc); const cell = m ? m[1] + m[2] : undefined; const cr = m ? +m[2] : 12;
+        if (spreadsheet) {
+          const cell = place?.cell;
+          const cr = place ? place.row + 1 : 12;
           const cols = ['A', 'B', 'C', 'D', 'E', 'F']; const rows = [];
           for (let r = Math.max(1, cr - 8); r <= cr + 8; r++) rows.push({ r, cells: cols.map((c, i) => (i === 0 ? (r === cr ? 'Referenced line' : `Line ${r}`) : c + r === cell ? '140.0' : '')) });
           return { kind: 'sheet' as const, name: doc, cols, rows, cell };
@@ -310,16 +314,15 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   async rankDocuments(dealId, query) {
     const listed = await mockDocuments(opts).list!(dealId);
     if (!listed.ok) return listed;
-    const word = query.trim().toLowerCase();
-    if (!word) return ok({ items: [], meaningIndex: null });
-    const matches: typeof listed.value = [];
-    const rest: typeof listed.value = [];
-    for (const row of listed.value) {
-      const { folder, name } = row;
-      const group = `${folder}/${name}`.toLowerCase().includes(word) ? matches : rest;
-      group.push(row);
-    }
-    const items = [...matches, ...rest].map((row, index) => ({ ...row, rank: index + 1 }));
+    // The stand-in has no index, so it uses the real lexical score on the paths it knows (#1889).
+    const terms = new Set(searchTerms(query));
+    const scored = listed.value.map((row) => {
+      const path = `${row.folder}/${row.name}`;
+      return { row, path, score: distinctWordOverlap(terms, new Set(searchTerms(path))) };
+    });
+    const items = scored.filter(({ score }) => score > 0)
+      .sort((left, right) => right.score - left.score || (left.path < right.path ? -1 : left.path > right.path ? 1 : 0))
+      .map(({ row }, index) => ({ ...row, rank: index + 1 }));
     return ok({ items, meaningIndex: null });
   },
   dealBrief: (dealId) => gate(opts, 'dealBrief', async () => {

@@ -9,7 +9,7 @@ import { mockAi, mockDocuments, mockSession, mockFirstPass, systemClock, ulidIds
 import { BrowserLocal } from '../adapters/local';
 import { IndexedKeptImports } from '../adapters/keptImports';
 import { csvCodec } from '../adapters/spreadsheet';
-import { tableFrom, type Sheet } from '../domain/sheets';
+import { readSheetTable, type Sheet } from '../domain/sheets';
 import type { AiSignIn, SpreadsheetCodec, SyncState } from '../ports';
 import { ok, fail } from '../domain/result';
 import { COMMANDS } from '../app/commands/all';
@@ -59,9 +59,7 @@ if (typeof testWindow.__folderWait === 'number') {
 const sheets: SpreadsheetCodec = { ...csvCodec, async read(bytes, name, opts) {
   const given = testWindow.__sheets?.[name];
   if (!given) return csvCodec.read(bytes, name, opts);
-  const t = tableFrom(given, opts);
-  const invalid = { ok: false as const, error: { kind: 'invalid' as const, message: 'The file has no rows' } };
-  return t ? { ok: true, value: t } : invalid;
+  return readSheetTable(given, opts);
 },
 // stand-in for LibreOffice and PDF.js reading a document's text: the demo takes the file's bytes as its text
 async text(bytes) { return { ok: true, value: new TextDecoder().decode(bytes) }; } };

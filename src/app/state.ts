@@ -354,7 +354,8 @@ export function qaListed(
 ): boolean {
   const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0
     : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
-  const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
+  const matches = wordStartMatcher(F.text);
+  const words = [r.text, r.response, r.askedBy, String(r.n)].some(matches);
   return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */

@@ -19,7 +19,7 @@ export function dealRows(state: DealState, view: 'add' | 'rail' | 'home', query 
   const matches = wordStartMatcher(query);
   const rows = Object.values(state.deals).map((deal) => ({ deal, mine: isMine(state, deal.id) }));
   if (view === 'add') {
-    return rows.filter(({ deal }) => matches(`${deal.name} ${deal.counterparty}`))
+    return rows.filter(({ deal }) => matches(deal.name) || matches(deal.counterparty))
       .sort((a, b) => Number(a.mine) - Number(b.mine) || newestFirst(a.deal, b.deal));
   }
   const mine = rows.filter((row) => row.mine);

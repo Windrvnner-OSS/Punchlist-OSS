@@ -235,7 +235,8 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const { sheet, headerRow, layout } = opts;
       const choice = { sheet, headerRow, preserveWhitespace: !!layout };
       const r = await libreOfficeSheets(conv).read(bytes, at.file, choice);
-      if (!r.ok) return r;
+      // A missing linked tab needs the same remapping as any other change to the saved layout (#1889).
+      if (!r.ok) return layout && r.error.kind === 'notFound' ? fail(logLayoutChanged()) : r;
       const t = r.value;
       const resolved = mappingForRead(t, opts);
       if (!resolved.ok) return resolved;

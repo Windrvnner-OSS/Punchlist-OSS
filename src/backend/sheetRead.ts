@@ -2,15 +2,13 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fail, failedWith, invalid, ok, unavailable, type Result } from '../domain/result';
-import { cellPlace, parseCsv } from '../domain/sheets';
+import { citedCellPlace, CSV_SHEET, findSheet, parseCsv } from '../domain/sheets';
 import { decodeText } from '../domain/textEncoding';
 import type { SheetCell, SheetPreviewOptions, SheetRange, SheetReadResult, SheetRectangle } from '../ports/sheetRead';
 import { shortExt, type Converter } from './convert';
-import { sameSheetName, sheetNames } from './xlsxParts';
+import { sheetNames } from './xlsxParts';
 import { displayGridCells, joinDisplayText, readWorkbookSheet, type WorkbookSheet } from './xlsxPreview';
 import { readZip } from './zipParts';
-
-const CSV_SHEET = 'Sheet1';
 
 export function readCsvSheet(bytes: Uint8Array): WorkbookSheet {
   const grid = parseCsv(decodeText(bytes), undefined, { preserveLineBreaks: true });
@@ -25,28 +23,13 @@ export function readCsvSheet(bytes: Uint8Array): WorkbookSheet {
   };
 }
 
-function citationPlace(loc: string) {
-  const address = loc.split(' · ')[0].trim();
-  const separator = address.lastIndexOf('!');
-  const qualifier = address.slice(0, separator).trim();
-  const cell = cellPlace(separator < 0 ? `Sheet!${address}` : address);
-  if (!cell) return null;
-  const quoted = qualifier.startsWith("'") && qualifier.endsWith("'");
-  const sheet = separator < 0 ? undefined : quoted ? cell.sheet.replaceAll("''", "'") : cell.sheet;
-  return { sheet, row: cell.row + 1, column: cell.column + 1 };
-}
-
-function canonicalSheet(names: string[], name: string): string | undefined {
-  return names.find((candidate) => candidate === name) ?? names.find((candidate) => sameSheetName(candidate, name));
-}
-
 function selectSheetName(names: string[], options: SheetPreviewOptions): Result<string> {
-  const place = options.loc === undefined ? undefined : citationPlace(options.loc);
+  const place = options.loc === undefined ? undefined : citedCellPlace(options.loc);
   if (place === null) return fail(invalid('The citation must name one spreadsheet cell.'));
   const requested = options.sheet ?? place?.sheet;
-  const sheet = requested === undefined ? names[0] : canonicalSheet(names, requested);
+  const sheet = requested === undefined ? names[0] : findSheet(names, requested, (name) => name);
   if (sheet === undefined) return fail(invalid('The requested sheet does not exist.'));
-  if (place?.sheet !== undefined && canonicalSheet(names, place.sheet) !== sheet) {
+  if (place?.sheet !== undefined && findSheet(names, place.sheet, (name) => name) !== sheet) {
     return fail(invalid('The citation must name a cell on the selected sheet.'));
   }
   return ok(sheet);
@@ -82,13 +65,16 @@ function cellAt(layout: WorkbookSheet['layout'], row: number, column: number, fo
 
 function readCitation(data: WorkbookSheet, options: SheetPreviewOptions): Result<SheetCell | undefined> {
   if (options.loc === undefined) return ok(undefined);
-  const place = citationPlace(options.loc);
+  const place = citedCellPlace(options.loc);
   if (place === null) return fail(invalid('The citation must name one spreadsheet cell.'));
   const { sheet, sheetNames } = data.layout;
-  if ([options.sheet, place.sheet].some((name) => name !== undefined && canonicalSheet(sheetNames, name) !== sheet)) {
+  const onAnotherSheet = [options.sheet, place.sheet].some((name) =>
+    name !== undefined && findSheet(sheetNames, name, (candidate) => candidate) !== sheet);
+  if (onAnotherSheet) {
     return fail(invalid('The citation must name a cell on the selected sheet.'));
   }
-  const { row, column } = place;
+  const row = place.row + 1;
+  const column = place.column + 1;
   if (row < 1 || row > data.layout.rowCount || column < 1 || column > data.layout.columnCount) {
     return fail(invalid('The cited cell lies outside the sheet.'));
   }

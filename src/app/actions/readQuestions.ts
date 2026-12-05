@@ -38,7 +38,7 @@ export const ListQuestions = defineAction({
       .describe('Which questions: open, answered, closed, changed (by the Q&A log), versions (in two versions) or all'),
     workstream: z.string().optional().describe('Only this workstream (capitals and accents ignored)'),
     text: z.string().optional()
-      .describe('Only questions with a word starting with this in the question, response, asker or number'),
+      .describe('A phrase from a word start in the question, response, asker or number'),
     from: z.string().optional().describe('Only questions asked by this sender (capitals and accents ignored)'),
   }),
   async run(store, input) {
