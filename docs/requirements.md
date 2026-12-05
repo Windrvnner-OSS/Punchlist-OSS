@@ -212,6 +212,10 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   [Session duration](https://docs.aws.amazon.com/singlesignon/latest/userguide/howtosessionduration.html)
   [SigV4 and inference endpoints](https://docs.aws.amazon.com/bedrock/latest/userguide/endpoints.html)
   [API keys](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys-use.html)
+
+  A Bedrock 403 signs you out only if its error type is `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`,
+  or `MissingAuthenticationToken`, with or without the `Exception` suffix. `AccessDeniedException` and other 403s
+  fail only the call.
 - **Endpoints and files.** On Bedrock Runtime, `POST /model/{modelId}/invoke` sends Claude Messages with
   `anthropic_version: bedrock-2023-05-31`. PDFs are complete base64 documents. Text and converted spreadsheets go inline.
   Pasted keys are checked without inference at `POST /model/{modelId}/count-tokens`. Give the key permission for

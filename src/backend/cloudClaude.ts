@@ -104,7 +104,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     let raw = '';
     try {
       reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
-      // A 401 or 403 needs only the status and any explicit credential-expiry header.
+      // A 401 or 403 needs only the status and any explicit credential-error header.
       if (credentialRefused(reply.status) || permissionDenied(reply.status)) {
         void reply.body?.cancel().catch(() => undefined);
       } else if (!busy(reply.status)) {
@@ -143,7 +143,11 @@ async function waitForService(reply: Response | undefined, retries: number, retr
 function refused(provider: Route['provider'], reply: Response, body: string): boolean {
   if (credentialRefused(reply.status)) return true;
   const header = provider === 'bedrock' ? bedrockErrorCode(reply.headers.get('x-amzn-errortype')) : undefined;
-  if (permissionDenied(reply.status)) return /^ExpiredToken(?:Exception)?$/.test(header ?? '');
+  if (permissionDenied(reply.status)) {
+    // A Bedrock 403 signs out only for an explicit credential refusal, not a permission refusal (#1886).
+    return /^(?:ExpiredToken|UnrecognizedClient|InvalidClientTokenId|MissingAuthenticationToken)(?:Exception)?$/
+      .test(header ?? '');
+  }
   if (reply.status !== 400) return false;
   // A coded credential error is different from a mention of the code in an error message (#1886).
   const bodyError = parseCredentialError(body);

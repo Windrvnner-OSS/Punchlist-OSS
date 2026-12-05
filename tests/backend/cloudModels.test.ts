@@ -171,18 +171,47 @@ it('drops an explicitly expired Bedrock credential without replaying it when the
 });
 
 it.each([
-  { provider: 'bedrock', status: 403, headers: new Headers({ 'x-amzn-errortype': 'ExpiredTokenException' }), body: {} },
-  {
-    provider: 'bedrock', status: 403,
-    headers: new Headers({ 'x-amzn-errortype': 'com.amazonaws.bedrock#ExpiredTokenException:http' }), body: {},
-  },
-  { provider: 'bedrock', status: 400, headers: undefined, body: { __type: 'UnrecognizedClientException' } },
-  { provider: 'bedrock', status: 400, headers: undefined, body: { code: 'UnrecognizedClientException' } },
-  {
-    provider: 'vertex', status: 400, headers: undefined,
-    body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } },
-  },
-] as const)('$provider signs in again for an explicit credential error ($status)', async (fixture) => {
+  { code: 'ExpiredTokenException', signsOut: true },
+  { code: 'ExpiredToken', signsOut: true },
+  { code: 'com.amazonaws.bedrock#ExpiredTokenException:http', signsOut: true },
+  { code: 'UnrecognizedClientException', signsOut: true },
+  { code: 'UnrecognizedClient', signsOut: true },
+  { code: 'InvalidClientTokenIdException', signsOut: true },
+  { code: 'InvalidClientTokenId', signsOut: true },
+  { code: 'MissingAuthenticationTokenException', signsOut: true },
+  { code: 'MissingAuthenticationToken', signsOut: true },
+  { code: 'AccessDeniedException', signsOut: false },
+  { code: 'IncompleteSignature', signsOut: false },
+] as const)('Bedrock 403 $code requires sign-in again: $signsOut', async ({ code, signsOut }) => {
+  const fake = standIn('bedrock');
+  const needed = vi.fn(() => {
+    expect(token.signedIn()).toBe(false);
+    token.set('new');
+  });
+  const token = tokenHolder({ token: 'old', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  const headers = { 'x-amzn-errortype': code };
+  fake.rejectNext(Response.json({}, { status: 403, headers }));
+  const result = service.complete({ model: 'fast', prompt: 'q' });
+  if (signsOut) {
+    await expect(result).resolves.toBe('Accepted');
+    expect(needed).toHaveBeenCalledOnce();
+    expect(fake.seen).toHaveLength(2);
+    expectHeaders('bedrock', fake.seen[1].headers, false, 'new');
+  } else {
+    await expect(result).rejects.toMatchObject({ status: 403 });
+    expect(needed).not.toHaveBeenCalled();
+    expect(token.signedIn()).toBe(true);
+    expect(fake.seen).toHaveLength(1);
+  }
+  expectHeaders('bedrock', fake.seen[0].headers, false, 'old');
+});
+
+it.each([
+  { provider: 'bedrock', body: { __type: 'UnrecognizedClientException' } },
+  { provider: 'bedrock', body: { code: 'UnrecognizedClientException' } },
+  { provider: 'vertex', body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } } },
+] as const)('$provider signs in again for an explicit credential error (400)', async (fixture) => {
   const fake = standIn(fixture.provider);
   const needed = vi.fn(() => {
     expect(token.signedIn()).toBe(false);
@@ -190,7 +219,7 @@ it.each([
   });
   const token = tokenHolder({ token: 'old', waitMs: 0, needed });
   const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
-  fake.rejectNext(Response.json(fixture.body, { status: fixture.status, headers: fixture.headers }));
+  fake.rejectNext(Response.json(fixture.body, { status: 400 }));
   await expect(service.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('Accepted');
   expect(needed).toHaveBeenCalledOnce();
   expect(fake.seen).toHaveLength(2);

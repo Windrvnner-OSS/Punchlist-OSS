@@ -574,6 +574,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   when the Store reports sign-out. A headless host keeps its key in memory and fails model calls without waiting (#1739).
 - Decision: A cloud service's saved sign-in holds while its service, address, and sign-in fields stay the same.
   Changing a model ID does not sign it out (#1018).
+- Decision: A Bedrock 403 signs out only for `ExpiredToken`, `UnrecognizedClient`, `InvalidClientTokenId`, or
+  `MissingAuthenticationToken` in the error type header, with or without `Exception`. Other 403s fail the call (#1886).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging
