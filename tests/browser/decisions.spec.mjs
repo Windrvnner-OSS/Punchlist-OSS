@@ -19,8 +19,10 @@ openOnFindings(browser);
 async function start(scheme = 'dark', name = 'Proseware') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, name, ['reports']); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
 }
@@ -244,7 +246,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
 
 // ---- indexing that did not finish is shown as stopped, never assumed done -----------------
 { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: 'light' }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   // the backend refuses to start
   await page.evaluate(() => { window.__fail = { index: true }; });
   await createDeal(page, 'Stalled', ['reports']);

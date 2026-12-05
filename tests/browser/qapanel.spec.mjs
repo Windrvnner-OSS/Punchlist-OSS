@@ -15,8 +15,10 @@ const ROWS = [
   ['Has the interconnection agreement been signed, and what are its conditions?', '', '', '', ''],
 ];
 async function newDeal(page, name, rows = ROWS) {
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, name, ['reports']); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name);
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length === 3, id, { timeout: 30000 });
   await page.evaluate(([dealId, seeds]) => {

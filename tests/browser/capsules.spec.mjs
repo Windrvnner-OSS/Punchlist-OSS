@@ -15,8 +15,10 @@ const LONG_COUNTERPARTY = `Northwind Energy Holdings ${'International LLC and Af
 const cut = (page, sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.getAttribute('aria-label') || e.textContent} ${e.scrollWidth - e.clientWidth}`), sel);
 for (const [w, h] of [[1280, 736], [1024, 640]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', ['reports']); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(([dealId, labels]) => {
     const rows = [{

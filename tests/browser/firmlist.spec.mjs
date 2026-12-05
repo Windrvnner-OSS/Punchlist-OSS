@@ -16,8 +16,10 @@ const browser = await launchChrome();
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware'); await page.waitForSelector('#ov-details');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('#ov-details');
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }
 async function bring(page, file, layer, name, beforeGo = async () => {}) {
@@ -114,7 +116,9 @@ await checkChecklistHeadings(start, say);
     await page.keyboard.press('Escape');
   }
   await createDeal(page, 'Coho', [], { technology: 'LNG' });
-  await page.waitForFunction(() => /Coho/.test(document.querySelector('h1')?.textContent ?? '') && document.querySelector('#pick-technology > button'));
+  await page.waitForFunction(() =>
+    /Coho/.test(document.querySelector('h1')?.textContent ?? '')
+    && document.querySelector('#pick-technology > button'));
   const id = await page.evaluate(() => Object.values(store.get().deals).find((d) => d.name.includes('Coho')).id); await page.evaluate(() => { for (const t of store.get().ui.toasts) store.dismissToast(t.id); });
   const made = await itemsOf(page, id);
   say('a deal created with LNG starts with LNG’s items', made.length === 3 && made.every(([, off]) => !off), JSON.stringify(made));

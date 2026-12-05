@@ -62,19 +62,29 @@ async function withDeals(away, wait, look = {}) {
 const toastText = (page) => page.$$eval('.toast .ttext', (rows) => rows.map((row) => row.textContent).join('|'));
 
 // Nothing flashes while discovery is still running. Then one notice stays and Overview shows the missing rows.
-{ const { ctx, page, ids, folders } = await withDeals({}, 2500);
-  say('scale', folders.length === 46 && Object.keys(ids).length === 12, `${folders.length} folders, ${Object.keys(ids).length} deals`);
-  await page.goto(URL + '#overview-' + ids.Proseware).catch(() => {}); await page.waitForTimeout(800);
+{
+  const { ctx, page, ids, folders } = await withDeals({}, 2500);
+  say('scale', folders.length === 46 && Object.keys(ids).length === 12,
+    `${folders.length} folders, ${Object.keys(ids).length} deals`);
+  await page.goto(URL + '#overview-' + ids.Proseware).catch(() => {});
+  await page.waitForTimeout(800);
   const during = { toast: await toastText(page), missing: await page.evaluate(() => store.get().ui.missingFolders) };
   say('quiet-while-looking', during.toast === '' && during.missing === null, JSON.stringify(during.toast));
-  await page.waitForFunction(() => document.querySelector('.toast .ttext')?.textContent?.includes('on this PC'), null, { timeout: 8000 });
+  await page.waitForFunction(
+    () => document.querySelector('.toast .ttext')?.textContent?.includes('on this PC'), null, { timeout: 8000 },
+  );
   const said = await toastText(page);
-  await page.waitForTimeout(9000);                                       // a notice goes after 8 seconds; this one stays
-  say('missing-folder-notice-stays', said === '46 deal folders aren’t on this PC' && (await toastText(page)) === said && !(await page.$('.toast .tundo')), said);
+  await page.waitForTimeout(9000); // A notice usually goes after 8 seconds. This one stays.
+  say('missing-folder-notice-stays',
+    said === '46 deal folders aren’t on this PC' && (await toastText(page)) === said
+    && !(await page.$('.toast .tundo')),
+    said);
   await page.goto(URL + '#overview-' + ids.Proseware);
   await page.waitForSelector('#ov-docs .dcrow[data-away]');
-  const rows = await page.$$eval('#ov-docs .dcrow[data-away]', (r) => r.map((x) => x.querySelector('.rd')?.textContent ?? ''));
-  say('overview-says-once', rows.length === 7 && rows[0] === 'Not on this PC' && rows.slice(1).every((t) => t === ''), JSON.stringify(rows));
+  const rows = await page.$$eval('#ov-docs .dcrow[data-away]',
+    (rows) => rows.map((row) => row.querySelector('.rd')?.textContent ?? ''));
+  say('overview-says-once', rows.length === 7 && rows[0] === 'Not on this PC' && rows.slice(1).every((t) => t === ''),
+    JSON.stringify(rows));
 
   // A progress refresh keeps the unavailable folder notices and hides the read bars.
   const paths = folders.filter((folder) => folder.dealId === ids.Proseware).map((folder) => folder.folder);
@@ -97,35 +107,64 @@ const toastText = (page) => page.$$eval('.toast .ttext', (rows) => rows.map((row
     refreshed.length === rows.length && refreshed.every(({ text, bar }, index) => text === rows[index] && !bar)
     && !(await page.$('#ov-core')), JSON.stringify(refreshed));
 
-  await ctx.close(); }
+  await ctx.close();
+}
 
 // 8 a slow network drive that answers during the wait: nothing is ever said
-{ const { ctx, page } = await withDeals({ back: 1200 }, 3000);
+{
+  const { ctx, page } = await withDeals({ back: 1200 }, 3000);
   await page.waitForTimeout(4500);
   const quiet = { toast: await toastText(page), missing: await page.evaluate(() => store.get().ui.missingFolders) };
   say('slow-drive-says-nothing', !/on this PC/.test(quiet.toast) && quiet.missing === null, JSON.stringify(quiet));
-  await ctx.close(); }
+  await ctx.close();
+}
 
 // Empty folders are shown in Overview without a missing-folder toast (#663).
 for (const scheme of ['light', 'dark']) for (const size of [[1280, 736], [1024, 640]]) {
-  const { ctx, page, ids } = await withDeals({ empty: 'Proseware' }, 300, { scheme, size }); const tag = `${scheme} ${size.join('x')}`;
+  const { ctx, page, ids } = await withDeals({ empty: 'Proseware' }, 300, { scheme, size });
+  const tag = `${scheme} ${size.join('x')}`;
   await page.waitForTimeout(900);
   const state = await page.evaluate(() => store.get().ui.missingFolders);
-  say(`empty-no-notice (${tag})`, !/on this PC/.test(await toastText(page)) && state?.missing === 0 && state?.empty?.length === 6, JSON.stringify(state?.empty?.length));
+  say(`empty-no-notice (${tag})`,
+    !/on this PC/.test(await toastText(page)) && state?.missing === 0 && state?.empty?.length === 6,
+    JSON.stringify(state?.empty?.length));
   await page.goto(URL + '#overview-' + ids.Proseware);
   await page.waitForSelector('#ov-docs .dcrow[data-empty]');
-  const rows = await page.$$eval('#ov-docs .dcrow[data-empty]', (r) => r.map((x) => x.querySelector('.rd')?.textContent ?? ''));
-  say(`empty-said-once (${tag})`, rows.length === 7 && rows[0] === 'Files not found' && (await page.$eval('#ov-docs .dcrow[data-empty] .rd', (e) => e.title)).startsWith('These folders open but have no files') && rows.slice(1).every((t) => t === '') && !(await page.$('#ov-docs .dcrow[data-empty] .fbar')) && (await page.$$('#ov-docs .dcrow[data-away]')).length === 0, JSON.stringify(rows));
-  const fit = await page.evaluate(() => { const docs = document.getElementById('ov-docs'); return docs.scrollWidth <= docs.clientWidth + 1 && [...docs.querySelectorAll('.dcrow')].every((r) => r.scrollWidth <= r.clientWidth + 1); });
+  const rows = await page.$$eval('#ov-docs .dcrow[data-empty]',
+    (rows) => rows.map((row) => row.querySelector('.rd')?.textContent ?? ''));
+  say(`empty-said-once (${tag})`, rows.length === 7 && rows[0] === 'Files not found'
+    && (await page.$eval('#ov-docs .dcrow[data-empty] .rd', (e) => e.title))
+      .startsWith('These folders open but have no files')
+    && rows.slice(1).every((t) => t === '') && !(await page.$('#ov-docs .dcrow[data-empty] .fbar'))
+    && (await page.$$('#ov-docs .dcrow[data-away]')).length === 0, JSON.stringify(rows));
+  const fit = await page.evaluate(() => {
+    const docs = document.getElementById('ov-docs');
+    return docs.scrollWidth <= docs.clientWidth + 1
+      && [...docs.querySelectorAll('.dcrow')].every((r) => r.scrollWidth <= r.clientWidth + 1);
+  });
   say(`empty-rows-fit (${tag})`, fit);
-  if (process.env.SHOTS) { await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 }).catch(() => {}); await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(800); await page.screenshot({ path: `${process.env.SHOTS}/empty-folder-${scheme}-${size.join('x')}.png` }); }
+  if (process.env.SHOTS) {
+    await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(
+      () => document.getAnimations().every((a) => a.playState !== 'running'), null, { timeout: 5000 },
+    ).catch(() => {});
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${process.env.SHOTS}/empty-folder-${scheme}-${size.join('x')}.png` });
+  }
   if (scheme === 'dark' && size[0] === 1024) {
-    // the drive connects late: the next look at the deal's folders, here on opening it again, takes "Files not found" away
-    await page.evaluate(() => { window.__away = { ...window.__away, empty: [] }; });
-    await page.goto(URL + '#overview-' + ids.Wingtip); await page.waitForTimeout(300);
+    // The drive connects late. Reopening the deal checks its folders and clears "Files not found".
+    await page.evaluate(() => {
+      window.__away = { ...window.__away, empty: [] };
+    });
+    await page.goto(URL + '#overview-' + ids.Wingtip);
+    await page.waitForTimeout(300);
     await page.goto(URL + '#overview-' + ids.Proseware);
-    await page.waitForFunction(() => !document.querySelector('#ov-docs .dcrow[data-empty]') && !!document.getElementById('ov-docs'), null, { timeout: 5000 }).catch(() => {});
-    say('empty-clears-when-files-are-back', (await page.$$('#ov-docs .dcrow[data-empty]')).length === 0, String((await page.$$('#ov-docs .dcrow[data-empty]')).length));
+    await page.waitForFunction(
+      () => !document.querySelector('#ov-docs .dcrow[data-empty]') && !!document.getElementById('ov-docs'),
+      null, { timeout: 5000 },
+    ).catch(() => {});
+    const emptyCount = (await page.$$('#ov-docs .dcrow[data-empty]')).length;
+    say('empty-clears-when-files-are-back', emptyCount === 0, String(emptyCount));
   }
   say(`empty-no-page-errors (${tag})`, page.errors.length === 0, page.errors.join(' | '));
   await ctx.close();

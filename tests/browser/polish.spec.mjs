@@ -9,7 +9,8 @@ const browser = await launchChrome();
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await createDeal(page, 'Datum', ['reports']);
   await page.waitForFunction(() => Object.keys(store.get().findings).length >= 3 && Object.values(store.get().deals)[0].stage === 'ready', null, { timeout: 40000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };

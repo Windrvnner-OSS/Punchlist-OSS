@@ -30,8 +30,10 @@ const WHY = ['Found by the check on Nov 16', 'Response received on Q12', 'Side l
 
 async function setup(w, h, scheme) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Project Proseware'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Project Proseware');
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(async ([dealId, POOL, SUBJ, WHY]) => {
     const repo = store.services.repo; const writes = []; const add = []; let n = 0;

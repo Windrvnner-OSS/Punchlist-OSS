@@ -21,7 +21,8 @@ const OWN_WS = ['Permitting', 'accounting', 'Água e meio'];   // workstreams an
 async function start(size, scheme, room) {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await createDeal(page, 'Proseware', room ? ['reports'] : []);
   await page.waitForSelector('#ov-details');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);

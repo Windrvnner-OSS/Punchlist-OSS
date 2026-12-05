@@ -33,7 +33,8 @@ const shared = [
 ];
 
 const confirmed = [
-  'CreateDeal', 'AddFolders', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
+  'CreateDeal', 'AddFolders', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion',
+  'DeleteFinding', 'RemoveIssuesList',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation', 'ApplyQaImport',
   'CloseSettledQuestions', 'UndoLastImport',
 ];

@@ -54,8 +54,10 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, permissions });
   const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('.dtabs');
   const dealId = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   const ids = await page.evaluate(async (d) => {
     const out = [];

@@ -22,8 +22,10 @@ const slideEnds = (page) => page.waitForFunction(() => !document.querySelector('
   { timeout: 6000 });
 async function setup(w, h, scheme, extra = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, ...extra }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   const [f1, f2] = await page.evaluate(async ([dealId, A, B, HASH, DIRTY, HUGE]) => {
     const now = new Date().toISOString(); const repo = store.services.repo; const ids = ['f_01HZZZZZZZZZZZZZZZZZZZZZZ8', 'f_01HZZZZZZZZZZZZZZZZZZZZZZ9'];
@@ -147,8 +149,11 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
 
 { // a deal named in Arabic keeps the start of its name when cut, and Hebrew or Arabic questions run right to left
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'مشروع الرياح البحرية الكبير في شمال البحر مع شركاء متعددين ومقرضين دوليين'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page,
+    'مشروع الرياح البحرية الكبير في شمال البحر مع شركاء متعددين ومقرضين دوليين');
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(async (d) => { await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'מה יחס הנעילה שהוסכם?', workstream: 'Legal' }); }, id);
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li .q');
@@ -161,7 +166,8 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   // on hover); a question number or page stays whole at the right, and a long sheet cell shows whole or is left to the hover
   for (const [w, h] of [[1280, 736], [1024, 640]]) {
     const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-    await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+    await page.goto(URL);
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
     const made = await page.evaluate(async () => {
       const C = (n) => store.commandNamed(n); const ids = [];
       for (const counterparty of ['Northwind Capital Partners International', 'Tailwind Infrastructure']) { const before = new Set(Object.keys(store.get().deals)); await store.dispatch(C('CreateDeal'), { name: 'Proseware', folders: [], counterparty }, { quiet: true }); ids.push(Object.keys(store.get().deals).find((id) => !before.has(id))); }

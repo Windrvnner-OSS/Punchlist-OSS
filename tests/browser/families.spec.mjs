@@ -115,7 +115,8 @@ async function measureWorkbook(page, index, loc) {
 for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark', 1024, 640], ['light', 1024, 640]]) {
   const tag = `${scheme}-${w}`;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 60000 });
   const id = await page.evaluate(() => Object.keys(store.get().deals)[0]);

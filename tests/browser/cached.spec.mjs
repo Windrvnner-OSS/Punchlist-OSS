@@ -73,9 +73,11 @@ async function retryCitation(page, source, key) {
 
 async function start(scheme, limit) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   if (limit) await page.evaluate((n) => { window.__cacheLimit = n; }, limit);
-  await createDeal(page, 'Proseware', ['reports']); await page.waitForSelector('.dtabs');
+  await createDeal(page, 'Proseware', ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }

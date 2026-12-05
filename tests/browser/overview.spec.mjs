@@ -58,7 +58,10 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- a deal opens on Overview; while indexing it shows the folders counting up and nothing that is not there yet ----
 { const { ctx, page } = await fresh();
-  const id = await createDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports']); await page.waitForSelector('#ov-docs .dcrow');
+  const id = await createDeal(page, 'Proseware', [
+    'C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports',
+  ]);
+  await page.waitForSelector('#ov-docs .dcrow');
   const at = await page.evaluate(() => ({ hash: location.hash, tabs: [...document.querySelectorAll('.dtabs a')].map((a) => a.textContent).join('|'), on: document.querySelector('.dtabs a.on').textContent, trail: document.querySelector('.trail').textContent, row: document.querySelector('.dealrow.on')?.getAttribute('href'), sub: [...document.querySelectorAll('.rail .sub a, .sub a')].map((a) => a.textContent.replace(/\d+$/, '')).join('|'), subOn: document.querySelectorAll('.sub a.on').length }));
   const tabs = at.tabs === 'Overview|Findings|Checklist|Q&A' && at.on === 'Overview';
   const onOverview = at.hash === `#overview-${id}` && tabs;
@@ -66,9 +69,20 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   const listed = at.row === `#overview-${id}` && at.sub === '' && at.subOn === 0;
   say('a-deal-opens-on-overview', onOverview && listed && /^Home›Project Proseware·/.test(at.trail), JSON.stringify(at));
   await page.waitForFunction(() => { const m = /^([\d,]+) of ([\d,]+)/.exec(document.querySelector('#ov-docs .dcrow .rd')?.textContent ?? ''); return m && +m[1].replace(/,/g, '') > 0 && +m[1].replace(/,/g, '') < +m[2].replace(/,/g, ''); }, null, { timeout: 20000 });
-  const ix = await docs(page); const m = ix.map((r) => /^([\d,]+) of ([\d,]+) indexed$/.exec(r.text)); const page0 = await page.evaluate(() => ({ brief: !!document.querySelector('.brieflet'), figs: !!document.getElementById('ov-standing'), core: !!document.getElementById('ov-core'), gaps: !!document.querySelector('.gaps'), line: document.querySelector('.emptyline')?.textContent, cards: !!document.querySelector('.folders') }));
+  const ix = await docs(page);
+  const m = ix.map((r) => /^([\d,]+) of ([\d,]+) indexed$/.exec(r.text));
+  const page0 = await page.evaluate(() => ({
+    brief: !!document.querySelector('.brieflet'),
+    figs: !!document.getElementById('ov-standing'),
+    core: !!document.getElementById('ov-core'),
+    gaps: !!document.querySelector('.gaps'),
+    line: document.querySelector('.emptyline')?.textContent,
+    cards: !!document.querySelector('.folders'),
+  }));
   say('while-indexing-the-folders-count-up', ix.length === 3 && m.every(Boolean) && ix[0].name === '2 folders' && !ix[0].part && ix[1].part && ix[2].part && ix[1].name === 'vdr' && ix[2].name === 'advisor reports' && ix.every((r) => r.live && r.read === 0 && !r.cut) && Math.abs(num(m[0][1]) - num(m[1][1]) - num(m[2][1])) <= num(m[0][2]) * 0.05 && num(m[0][2]) === num(m[1][2]) + num(m[2][2]) && new Set(ix.map((r) => r.bar)).size === 1, JSON.stringify(ix));
-  say('while-indexing-nothing-is-shown-that-is-not-there-yet', !page0.brief && !page0.figs && !page0.core && !page0.gaps && page0.line === 'Indexing' && !page0.cards && await noOverflow(page), JSON.stringify(page0));
+  say('while-indexing-nothing-is-shown-that-is-not-there-yet',
+    !page0.brief && !page0.figs && !page0.core && !page0.gaps && page0.line === 'Indexing' && !page0.cards
+    && await noOverflow(page), JSON.stringify(page0));
   // the Checklist page before anything has been checked
   await page.click('.dtabs a:has-text("Checklist")');
   await page.waitForSelector('#ck-none');
@@ -294,16 +308,24 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- Settings: which page a deal opens on ----
 { const { ctx, page } = await fresh();
-  const id = await createDeal(page, 'Proseware', []); await page.waitForSelector('.emptyline');
+  const id = await createDeal(page, 'Proseware', []);
+  await page.waitForSelector('.emptyline');
   const empty = await page.evaluate(() => ({ hash: location.hash.replace(/-d_.*/, ''), line: document.querySelector('.emptyline').textContent, docs: !!document.getElementById('ov-docs'), figs: !!document.getElementById('ov-standing') }));
-  say('overview-of-a-deal-with-no-folders', empty.hash === '#overview' && empty.line === 'No data room yet.' && !empty.docs && !empty.figs, JSON.stringify(empty));
+  say('overview-of-a-deal-with-no-folders',
+    empty.hash === '#overview' && empty.line === 'No data room yet.' && !empty.docs && !empty.figs,
+    JSON.stringify(empty));
   await page.click('#u-menu'); await page.waitForSelector('#s-landing'); const s0 = await page.evaluate(() => ({ label: document.getElementById('s-landing').closest('.srow').querySelector('.k').textContent, opts: [...document.querySelectorAll('#s-landing button')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`).join('|'), fits: document.querySelector('.sdlg').getBoundingClientRect().bottom <= innerHeight }));
   say('settings-offers-every-page-of-a-deal', s0.label === 'Deals Open On'
     && s0.opts === 'Overview*|Findings|Checklist|Q&A' && s0.fits, JSON.stringify(s0));
   const hrefs = () => page.evaluate(() => ({ row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''), pressed: document.querySelector('#s-landing [aria-pressed="true"]')?.textContent }));
   const seen = []; for (const [k, want] of [['findings', '#deal'], ['checklist', '#checklist'], ['qa', '#qa']]) { await page.click(`#s-landing [data-landing="${k}"]`); const h = await hrefs(); seen.push(`${h.pressed}:${h.row}:${h.row === want}`); }
   await page.click('#s-landing [data-landing="checklist"]'); await page.keyboard.press('Escape'); await page.waitForSelector('.sdlg', { state: 'detached' });
-  await page.goto(URL + '#deals'); await page.waitForSelector('.dealrow'); const home = await page.getAttribute('.dealrow', 'href'); await page.click('.dealrow'); await page.waitForSelector('.ckpage .emptyline'); const landed = await page.evaluate(() => location.hash.replace(/-d_.*/, ''));
+  await page.goto(URL + '#deals');
+  await page.waitForSelector('.dealrow');
+  const home = await page.getAttribute('.dealrow', 'href');
+  await page.click('.dealrow');
+  await page.waitForSelector('.ckpage .emptyline');
+  const landed = await page.evaluate(() => location.hash.replace(/-d_.*/, ''));
   say('every-link-that-opens-a-deal-follows-the-choice', seen.join() === 'Findings:#deal:true,Checklist:#checklist:true,Q&A:#qa:true' && home === `#checklist-${id}` && landed === '#checklist', JSON.stringify({ seen, home, landed }));
   await waitForLocalSetting(page, 'prefs', ['landing'], 'checklist');
   await page.reload();
@@ -312,7 +334,9 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
     row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''),
     pref: store.get().prefs.landing,
   }));
-  const id2 = await createDeal(page, 'Wingtip', ['reports']); await page.waitForSelector('#ck-none'); const made = await page.evaluate(() => location.hash);
+  const id2 = await createDeal(page, 'Wingtip', ['reports']);
+  await page.waitForSelector('#ck-none');
+  const made = await page.evaluate(() => location.hash);
   // the filter chosen on one deal's checklist does not follow the person to another deal
   await page.evaluate(() => store.ui({ checklistFilter: 'gap' })); await page.click('.dealrow:not(.on)'); await page.waitForFunction((i) => !location.hash.endsWith(i) && store.get().ui.route.dealId && store.get().ui.route.dealId !== i, id2); const carried = await page.evaluate(() => store.get().ui.checklistFilter);
   say('a-checklist-filter-stays-with-its-deal', carried === 'all', carried);
@@ -387,7 +411,8 @@ for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024
 
 // ---- while other PCs share the check: the check line names the other person, or "three others" with who on hover ----
 for (const scheme of ['light', 'dark']) { const { ctx, page } = await fresh(scheme);
-  const id = await createDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr']); await page.waitForSelector('#ov-standing', { timeout: 60000 });
+  const id = await createDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr']);
+  await page.waitForSelector('#ov-standing', { timeout: 60000 });
   // the backend says who else is in the check: here a stand-in for its answer, which the line asks for again every few seconds
   await page.evaluate(() => { const ai = store.services.ai; const was = ai.checked.bind(ai); ai.checked = async (d) => { const r = await was(d); return r.ok && window.__checking ? { ok: true, value: { ...r.value, checking: window.__checking } } : r; }; });
   const put = (checking) => page.evaluate(([d, c]) => { window.__checking = c; store.set({ ...store.get(), checks: { ...store.get().checks, [d]: { ...(store.get().checks[d] ?? { at: null, offerDeep: null }), busy: 'quick', checking: c } } }); }, [id, checking]);

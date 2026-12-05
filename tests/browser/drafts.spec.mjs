@@ -6,10 +6,19 @@ const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
 openOnFindings(browser);
-async function fresh() { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready'); return { ctx, page }; }
+async function fresh() {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  return { ctx, page };
+}
 async function dealWithQuestions(page, texts) {
   // a deal with documents: a draft is only ever found in what the first pass read
-  await createDeal(page, 'Draft QA', ['reports']); await page.waitForSelector('.dtabs');
+  await createDeal(page, 'Draft QA', ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-add');

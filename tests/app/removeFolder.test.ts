@@ -75,7 +75,8 @@ describe('removing a folder from a deal', () => {
     await store.dispatch(RemoveFolder, { dealId, path: 'C:\\VDR\\Tech' });
     expect(kept()).toEqual([{ path: 'C:\\VDR\\Tech', label: 'Tech', files: 10, size: '1 MB', indexed: 0, reviewed: 0, at: 1 }]);
     const folder = kept()[0];
-    const r = await store.dispatch(RestoreFolder, { dealId, path: folder.path }); expect(r.ok).toBe(true);
+    const r = await store.dispatch(RestoreFolder, { dealId, path: folder.path });
+    expect(r.ok).toBe(true);
     expect(paths()).toEqual(['C:\\VDR\\Legal', 'C:\\VDR\\Tech', 'C:\\VDR\\Old']);
     expect(store.get().deals[dealId].folders[1]).toMatchObject({ indexed: 0, files: 10 });
     expect(kept()).toEqual([]);

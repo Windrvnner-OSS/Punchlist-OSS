@@ -20,7 +20,8 @@ for (const scheme of ['light', 'dark']) {
     say(`${scheme}:${name}`, ok, JSON.stringify(p));
     if (SHOTS && p) await page.screenshot({ path: `${SHOTS}/surf-${name}-${scheme}.png`, clip: { x: Math.max(0, p.x - 30), y: Math.max(0, p.y - 30), width: Math.min(1280 - Math.max(0, p.x - 30), p.w + 60), height: Math.min(736 - Math.max(0, p.y - 30), p.h + 60) } });
   };
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await createDeal(page, 'Proseware', ['reports']);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });

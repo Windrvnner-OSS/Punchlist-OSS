@@ -72,7 +72,8 @@ try {
       window.__fail = {};
     });
     await page.click('#boot-retry').catch(() => {});
-    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 8000 })
+      .catch(() => {});
     const started = await page.evaluate(() => store.get().boot.stage === 'ready');
     say(
       'a failed start says why and Retry starts the app',
@@ -98,7 +99,8 @@ try {
       window.__fail = {};
     });
     await page.click('#boot-retry').catch(() => {});
-    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 8000 }).catch(() => {});
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 8000 })
+      .catch(() => {});
     const started = await page.evaluate(() => store.get().boot.stage === 'ready');
     say(
       'nobody signed in says so on the start screen, and Retry starts the app',

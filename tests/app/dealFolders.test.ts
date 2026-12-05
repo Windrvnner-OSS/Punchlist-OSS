@@ -26,7 +26,10 @@ async function fixture() {
 }
 
 
-async function createFixtureDeal(store: Awaited<ReturnType<typeof fixture>>['store'], input: Omit<typeof form, 'folders'> & { folders: (typeof debt)[] }) {
+async function createFixtureDeal(
+  store: Awaited<ReturnType<typeof fixture>>['store'],
+  input: Omit<typeof form, 'folders'> & { folders: (typeof debt)[] },
+) {
   const before = new Set(Object.keys(store.get().deals));
   expect((await store.dispatch(CreateDeal, { ...input, indexHere: true })).ok).toBe(true);
   return { deal: Object.values(store.get().deals).find(({ id }) => !before.has(id)) };

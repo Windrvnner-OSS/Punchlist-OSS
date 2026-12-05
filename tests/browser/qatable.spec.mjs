@@ -39,7 +39,8 @@ const view = (page) => page.evaluate(() => { const r = (e) => { const b = e.getB
 for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const id = await newDeal(page, 'Proseware'); await importRows(page, id, ROWS); await toastsGone(page);
 
   // ---- first visit: the full table ----------------------------------------------------------------------------------

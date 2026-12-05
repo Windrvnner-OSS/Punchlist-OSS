@@ -9,9 +9,20 @@ const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, ok ? '' : note); };
 const browser = await launchChrome();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-memo-'));
-async function fresh(scheme = 'light', w = 1280, h = 736) { const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, acceptDownloads: true }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready'); return { ctx, page }; }
+async function fresh(scheme = 'light', w = 1280, h = 736) {
+  const ctx = await browser.newContext({
+    viewport: { width: w, height: h }, colorScheme: scheme, acceptDownloads: true,
+  });
+  const page = await ctx.newPage();
+  page.errors = [];
+  page.on('pageerror', (e) => page.errors.push(e.message));
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  return { ctx, page };
+}
 async function newDeal(page, name) {
-  await createDeal(page, name, ['C:\\Deals\\vdr']); await page.waitForSelector('#ov-checklist', { timeout: 60000 });
+  await createDeal(page, name, ['C:\\Deals\\vdr']);
+  await page.waitForSelector('#ov-checklist', { timeout: 60000 });
   return page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === `Project ${n}`).id, name);
 }
 

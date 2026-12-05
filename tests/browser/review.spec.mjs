@@ -11,10 +11,13 @@ const SHOTS = process.env.SHOTS || '';
 async function start(scheme = 'light', name = 'Proseware') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.console = []; page.bad = [];
   page.on('pageerror', (e) => page.errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') page.console.push(m.text()); }); page.on('response', (r) => { if (r.status() >= 400) page.bad.push(r.status() + ' ' + r.url()); });
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready'); await page.waitForTimeout(600);
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.waitForTimeout(600);
   const loadClean = page.console.length === 0 && page.bad.length === 0 && page.errors.length === 0;
   const icon = await page.evaluate(() => document.querySelector('link[rel="icon"]')?.getAttribute('href'));
-  await createDeal(page, name, ['reports']); await page.waitForSelector('.dtabs');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name), loadClean, icon };
 }
@@ -102,13 +105,19 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
   say('arrows-with-a-menu-open-stay-put', (await page.evaluate(() => location.hash)) === before && !!(await page.$('.stmenu')));
   await page.keyboard.press('Escape');
   // a deal name typed with a space after it is created, opened and indexed
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); await createDeal(page, 'Munson ', ['reports']);
+  await page.goto(URL + '#deals');
+  await page.waitForSelector('#hask');
+  await createDeal(page, 'Munson ', ['reports']);
   await page.waitForFunction(() => /^#deal-/.test(location.hash) && Object.values(store.get().deals).some((d) => d.name === 'Project Munson' && location.hash === '#deal-' + d.id), null, { timeout: 5000 }).catch(() => {});
-  const made = await page.evaluate(() => { const d = Object.values(store.get().deals).find((x) => x.name === 'Project Munson'); return d && { here: location.hash === '#deal-' + d.id }; });
+  const made = await page.evaluate(() => {
+    const d = Object.values(store.get().deals).find((x) => x.name === 'Project Munson');
+    return d && { here: location.hash === '#deal-' + d.id };
+  });
   // progress under way is shown from state.indexing; the deal record is written only when indexing finishes
   await page.waitForFunction(() => { const d = Object.values(store.get().deals).find((x) => x.name === 'Project Munson'); return d && (store.get().indexing[d.id]?.folders ?? d.folders).some((f) => f.indexed > 0); }, null, { timeout: 15000 }).catch(() => {});
   const indexing = await page.evaluate(() => { const d = Object.values(store.get().deals).find((x) => x.name === 'Project Munson'); return d && (store.get().indexing[d.id]?.folders ?? d.folders).map((f) => f.indexed); });
-  say('deal-name-with-a-trailing-space', !!made && made.here && indexing?.[0] > 0 && page.errors.length === 0, JSON.stringify({ made, indexing, errors: page.errors }));
+  say('deal-name-with-a-trailing-space', !!made && made.here && indexing?.[0] > 0 && page.errors.length === 0,
+    JSON.stringify({ made, indexing, errors: page.errors }));
   // deleting a deal raises no error
   const errsBefore = page.errors.length + page.console.length;
   const munson = await page.evaluate(async () => {
@@ -144,7 +153,11 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
 // ---- dates are the person's calendar date (a North American evening is still today)
 { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, timezoneId: 'America/Los_Angeles' }); const page = await ctx.newPage();
   await page.clock.install({ time: new Date('2026-11-10T02:07:00Z') });          // 6:07 pm on Nov 9 in Los Angeles
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready'); await createDeal(page, 'Evening'); await page.clock.runFor(2000); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Evening');
+  await page.clock.runFor(2000);
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   const made = page.evaluate((dealId) => store.dispatch(store.commandNamed('CreateFinding'), { dealId, title: 'Raised this evening', workstream: 'Legal' }), id); await page.clock.runFor(2000); await made;
   await page.waitForFunction(() => Object.values(store.get().findings).length === 1); const fid = await page.evaluate(() => Object.values(store.get().findings)[0].id);
@@ -156,7 +169,8 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
 
 // ---- asking across deals: an answer with citations, and a citation opens the right deal's document
 for (const scheme of ['light', 'dark']) { const { ctx, page, id } = await start(scheme, 'Proseware');
-  await createDeal(page, 'Wingtip', ['vdr export']); await page.waitForSelector('.dtabs');
+  await createDeal(page, 'Wingtip', ['vdr export']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 40000 });
   await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); await page.fill('#hask', 'What needs my attention across the deals?'); await page.press('#hask', 'Enter');
   await page.waitForSelector('.msgs .ai:not(.pending):not(.failed)', { timeout: 10000 });

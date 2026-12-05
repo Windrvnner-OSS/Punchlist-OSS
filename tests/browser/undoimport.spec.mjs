@@ -10,7 +10,8 @@ const SIZE = 1000;
 
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: 'dark' }); const page = await ctx.newPage(); const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
-await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+await page.goto(URL);
+await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
 const id = await page.evaluate(async ([P, T, M]) => {
   await store.dispatch(store.commandNamed('CreateDeal'), { name: 'Proseware', folders: [] }, { quiet: true });
   const d = Object.values(store.get().deals).find((x) => x.name.endsWith('Proseware')).id; await store.loadDeal(d, { gaps: false });

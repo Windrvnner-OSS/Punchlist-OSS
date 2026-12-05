@@ -76,7 +76,8 @@ for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: +(process.env.W || 1440), height: +(process.env.H || 900) }, colorScheme: scheme }); const page = await ctx.newPage();
   await page.route('**/sample-pdf/*', (route) => route.fulfill({ path: reportPdf, contentType: 'application/pdf' }));
   const snap = async (name) => { await page.mouse.move(2, 450); await page.waitForTimeout(600); await page.screenshot({ path: `${outDir}/${name}-${scheme}.jpg`, type: 'jpeg', quality: 90 }); };
-  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   // other deals, so the sidebar looks like a team's
   await page.evaluate(async () => {
     const run = (n, i) => store.dispatch(store.commandNamed(n), i, { quiet: true });

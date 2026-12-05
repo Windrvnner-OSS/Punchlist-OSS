@@ -14,18 +14,29 @@ async function fixture() {
   return { store, dealId, session: createCatalogSession(store, { kind: 'outside' }) };
 }
 
-it('previews folder counts and identifies a copied room through hosted dispatch', async () => {
+it('previews the same combined room twin that creation asks to approve', async () => {
   const { store, dealId, session } = await fixture();
   const path = 'D:/Deals/Copy of Atlas';
+  const paths = [path, 'D:/Deals/Atlas Finance'];
+  const twin = { dealId, files: 163, matched: 163 };
+  const checks: string[][] = [];
   store.services.docs.scanFolder = async () => ok({ files: 163, size: '2.1 GB' });
-  store.services.docs.sameRoom = async () => ok([{ dealId, files: 163, matched: 163 }]);
-  expect(await session.dispatch({ name: 'ScanDealFolder', input: { paths: [path] } })).toEqual({
+  store.services.docs.sameRoom = async (checked) => {
+    checks.push(checked);
+    return ok(checked.length === 2 ? [twin] : []);
+  };
+  expect(await session.dispatch({ name: 'ScanDealFolder', input: { paths } })).toEqual({
     ok: true,
-    value: { kind: 'action', data: [{
-      path, label: 'Copy of Atlas', files: 163, size: '2.1 GB', alreadyListed: false,
-      twin: { dealId, files: 163, matched: 163 },
-    }] },
+    value: { kind: 'action', data: [
+      { path, label: 'Copy of Atlas', files: 163, size: '2.1 GB', alreadyListed: false, twin },
+      { path: paths[1], label: 'Atlas Finance', files: 163, size: '2.1 GB', alreadyListed: false, twin },
+    ] },
   });
+  expect(checks).toEqual([paths]);
+  expect(await session.dispatch({
+    name: 'CreateDeal', input: { name: 'Birch', folders: paths.map((path) => ({ path })) },
+  })).toMatchObject({ ok: true, value: { kind: 'confirmation', affected: [{ id: dealId }] } });
+  expect(checks).toEqual([paths, paths]);
   expect(store.get().deals[dealId].folders).toEqual([]);
 });
 
@@ -119,12 +130,14 @@ it('reports missing folders, finds their local copies, and refuses a stale place
     ok: true, value: { data: [{ folder, reason: 'missing' }, { folder: other, reason: 'missing' }] },
   });
   expect(await session.dispatch({
-    name: 'LocateDealFolder', input: { dealId, folder, path: 'E:/Rooms/Atlas' },
+    name: 'LocateDealFolder', input: { dealId, folder: folder.toLowerCase() + '/', path: 'E:/Rooms/Atlas' },
   })).toMatchObject({ ok: true, value: { data: { candidates: places } } });
   const removal = await session.dispatch({ name: 'RemoveFolder', input: { dealId, path: folder } });
   if (!removal.ok || removal.value.kind !== 'confirmation') throw new Error('Expected an approval receipt');
   expect(await session.confirm(removal.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
-  store.services.docs.placeFolders = async () => { throw new Error('A stale batch must not reach placement'); };
+  store.services.docs.placeFolders = async () => {
+    throw new Error('A stale batch must not reach placement');
+  };
   const placements = places.map(({ folder, local }) => ({ folder, local }));
   expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } })).toMatchObject({
     ok: false, error: { kind: 'conflict' },
@@ -142,8 +155,106 @@ it('uses a selected local copy without changing the recorded folder path', async
     placed.push(...placements);
     return ok(placements.length);
   };
-  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements: [{ folder, local }] } }))
+  const placements = [{ folder: folder.toLowerCase() + '/', local }];
+  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } }))
     .toMatchObject({ ok: true, value: { data: [{ dealId, folder, local, placed: true }] } });
   expect(placed).toEqual([{ dealId, folder, local }]);
   expect(store.get().deals[dealId].folders[0].path).toBe(folder);
+});
+
+it('asks for approval before adding another deal’s room', async () => {
+  const { store, dealId, session } = await fixture();
+  const rooms = [{ path: 'D:/Deals/Copy of Atlas' }];
+  expect(await session.dispatch({ name: 'CreateDeal', input: { name: 'Birch' } })).toMatchObject({ ok: true });
+  const birch = Object.values(store.get().deals).find(({ id }) => id !== dealId)!;
+  store.services.docs.scanFolder = async () => ok({ files: 163, size: '2.1 GB' });
+  store.services.docs.sameRoom = async (_paths, otherDeals) =>
+    ok(otherDeals.includes(dealId) ? [{ dealId, files: 163, matched: 163 }] : []);
+  const preview = await session.dispatch({ name: 'AddFolders', input: { dealId: birch.id, folders: rooms } });
+  expect(preview).toMatchObject({
+    ok: true, value: { kind: 'confirmation', affected: [{ id: birch.id }, { id: dealId }] },
+  });
+  expect(store.get().deals[birch.id].folders).toEqual([]);
+  if (!preview.ok || preview.value.kind !== 'confirmation') throw new Error('Expected an approval receipt');
+  expect(await session.confirm(preview.value.receipt, { kind: 'approve' }))
+    .toMatchObject({ ok: true, value: { kind: 'command' } });
+  expect(store.get().deals[birch.id].folders).toMatchObject([{ ...rooms[0], files: 163, size: '2.1 GB' }]);
+});
+
+it('adds 25 typed folders in order with their scanned counts', async () => {
+  const { store, dealId, session } = await fixture();
+  const folders = Array.from({ length: 25 }, (_, index) => ({ path: `D:/Deals/Atlas/Room ${index + 1}` }));
+  store.services.docs.scanFolder = async () => ok({ files: 16, size: '2 MB' });
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders } }))
+    .toMatchObject({ ok: true, value: { kind: 'command' } });
+  expect(store.get().deals[dealId].folders).toMatchObject(folders.map((folder) => ({
+    ...folder, files: 16, size: '2 MB',
+  })));
+});
+
+it('distinguishes a listed folder from overlapping paths in a preview', async () => {
+  const { store, dealId, session } = await fixture();
+  const path = 'D:/Deals/Atlas/Contracts';
+  store.services.docs.scanFolder = async () => ok({ files: 16, size: '2 MB' });
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders: [{ path }] } }))
+    .toMatchObject({ ok: true });
+  const paths = [path.toLowerCase() + '/', path + '/Signed', 'D:/Deals/Atlas', 'D:/Deals/Finance'];
+  const result = await session.dispatch({ name: 'ScanDealFolder', input: { dealId, paths } });
+  expect(result).toMatchObject({ ok: true, value: { data: [
+    { path: paths[0], alreadyListed: true },
+    { path: paths[1], alreadyListed: false, overlap: 'Signed is inside Contracts, already on this deal' },
+    { path: paths[2], alreadyListed: false, overlap: 'Contracts, already on this deal, is inside Atlas' },
+    { path: paths[3], alreadyListed: false },
+  ] } });
+  if (!result.ok || result.value.kind !== 'action') throw new Error('Expected a scan preview');
+  const rows = result.value.data as { overlap?: string }[];
+  expect(rows.map((row) => row.overlap)).toEqual([
+    undefined, 'Signed is inside Contracts, already on this deal',
+    'Contracts, already on this deal, is inside Atlas', undefined,
+  ]);
+});
+
+it('places the other folders when one local placement fails', async () => {
+  const { store, dealId, session } = await fixture();
+  const placements = ['Contracts', 'Finance', 'Permits'].map((name) => ({
+    folder: `D:/Deals/Atlas/${name}`, local: `E:/Rooms/Atlas/${name}`,
+  }));
+  const folders = placements.map(({ folder }) => ({ path: folder }));
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders } })).toMatchObject({ ok: true });
+  const placed: string[] = [];
+  const error = notFound('Folder moved again', placements[1].local);
+  store.services.docs.placeFolders = async ([placement]) => {
+    if (placement.folder === placements[1].folder) return fail(error);
+    placed.push(placement.folder);
+    return ok(1);
+  };
+  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } })).toMatchObject({
+    ok: true, value: { data: [
+      { dealId, ...placements[0], placed: true },
+      { dealId, ...placements[1], placed: false, error },
+      { dealId, ...placements[2], placed: true },
+    ] },
+  });
+  expect(placed).toEqual([placements[0].folder, placements[2].folder]);
+});
+
+it('rejects duplicate placements for the same recorded folder before moving any folder', async () => {
+  const { store, dealId, session } = await fixture();
+  const folder = 'D:/Deals/Atlas/Contracts';
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders: [{ path: folder }] } }))
+    .toMatchObject({ ok: true });
+  const placed: string[] = [];
+  store.services.docs.placeFolders = async (placements) => {
+    placed.push(...placements.map(({ local }) => local));
+    return ok(placements.length);
+  };
+  const placements = [
+    { folder, local: 'E:/Rooms/Atlas/Contracts' },
+    { folder: folder.toLowerCase() + '/', local: 'F:/Rooms/Atlas/Contracts' },
+  ];
+  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } }))
+    .toMatchObject({
+      ok: false, error: { kind: 'rejected', message: `Deal folder is listed twice: ${placements[1].folder}` },
+    });
+  expect(placed).toEqual([]);
 });
