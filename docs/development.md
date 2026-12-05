@@ -55,6 +55,10 @@ another. The host suites verify install ownership, reconnects, operation recover
 bytes, and what happens when a connection closes before or after a write is admitted. The Windows job also tests
 actual named-pipe authorization and a second Windows user. No test requires a production account.
 
+Run `npx vitest run tests/cli/northProvider.test.ts tests/cli/openaiProvider.test.ts` for the built program's
+provider routes and retries. The tests use the shipping build with provider settings in temporary copies, fake
+credentials, existing stand-ins, and loopback HTTPS. They use OpenSSL to make temporary test certificates.
+
 Run `npx vitest run tests/host/cliProof` for the end-to-end proof. It builds the program with the scripted stand-in
 in `tests/cli/proof/standIn.ts` and runs commands in separate processes against temporary installs. It covers a
 2,376-question Q&A log, document and checklist work, drafting, exports and two PCs with 120 conflicts. The proof
