@@ -25,10 +25,19 @@ function canUpdate(store: Store, dealId: string): boolean {
   return !running && outcome?.kind !== 'retrying';
 }
 
+function hasUnsentEdit(store: Store, log: QaLog, question: Question, previous?: State): boolean {
+  // #1739: A save can make a response reverted during the write differ from the new baseline.
+  if (log.last && log.last !== previous?.deals[question.dealId]?.qaLogs[0]?.last) {
+    return needsSending(store, log, question);
+  }
+  const before = previous?.questions[question.id];
+  return before?.rev !== question.rev && needsSending(store, log, question, before);
+}
+
 /** Collect app edits until the deal has been quiet for one log interval (#1739). */
 function watchAppEdits(store: Store, active: () => boolean) {
   const pending = new Map<string, Pending>();
-  let previous: State['questions'] = {};
+  let previous: State | undefined;
 
   const schedule = (dealId: string, entry: Pending) => {
     entry.cancel();
@@ -52,12 +61,11 @@ function watchAppEdits(store: Store, active: () => boolean) {
 
   const observe = (state: State) => {
     if (!active() || state.boot.stage !== 'ready') return;
-    if (previous === state.questions) return;
+    if (previous?.questions === state.questions && previous.deals === state.deals) return;
     for (const question of Object.values(state.questions)) {
-      const before = previous[question.id];
       const dealId = question.dealId;
       const log = state.deals[dealId]?.qaLogs[0];
-      if (before?.rev === question.rev || !log || !needsSending(store, log, question, before)) continue;
+      if (!log || !hasUnsentEdit(store, log, question, previous)) continue;
       let entry = pending.get(dealId);
       if (!entry) {
         entry = { log, questions: new Set(), cancel: () => {} };
@@ -67,7 +75,7 @@ function watchAppEdits(store: Store, active: () => boolean) {
       entry.questions.add(question.id);
       schedule(dealId, entry);
     }
-    previous = state.questions;
+    previous = state;
   };
 
   const off = store.subscribe(observe);

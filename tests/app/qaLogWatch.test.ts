@@ -79,6 +79,24 @@ it('settles 50 app edits into one archive and one write', async () => {
   expect(rows[0][2]).toBe('50');
 });
 
+it('sends a response reverted to its last saved value during an in-flight save', async () => {
+  const { edit, port, rows } = await fixture();
+  await edit('A');
+  await tick();
+  expect(rows[0][2]).toBe('A');
+
+  const save = port.save.getMockImplementation()!;
+  port.save.mockImplementationOnce(async (request) => {
+    await edit('A');
+    return save(request);
+  });
+  await edit('B');
+  await tick();
+  expect(rows[0][2]).toBe('B');
+  await tick();
+  expect(rows[0][2]).toBe('A');
+});
+
 it('sends a pending app edit to the replacement log after a folder move', async () => {
   const { dealId, edit, port, rows, store } = await fixture();
   const session = createCatalogSession(store, { kind: 'outside' });

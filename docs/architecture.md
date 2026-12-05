@@ -105,7 +105,9 @@ updates to the next animation frame (#359).
   records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
   by wording and sender. New questions get the next main-log numbers in file order. Applying a Q&A import requires one
   approval. The unattended Q&A log poller compares workbook hashes and waits for app edits to settle before updating.
-  It records the bytes each update read or wrote and leaves the previous Changed marks intact on a no-op. An action has
+  It records the bytes each update read or wrote and leaves the previous Changed marks intact on a no-op.
+  When an update records a new baseline, the watcher checks the deal's questions again and schedules any unsent edits.
+  An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   Each public command has one typed name in `src/app/typedNames.ts` (a noun works singular or plural; a row is
