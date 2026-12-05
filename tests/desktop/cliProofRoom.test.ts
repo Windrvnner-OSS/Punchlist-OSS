@@ -67,9 +67,12 @@ test('a file is attached, folders are added, removed, restored and located, and 
     (r) => r.body?.data?.indexing?.indexed === r.body?.data?.indexing?.files);
   // `index` starts a pass only while the deal is indexing; once it is ready the command says so and names the way on
   const indexed = await pc.json('index', '--deal', '1');
-  expect(indexed.body.ok ? indexed.body.data : indexed.body.error).toEqual(
-    expect.objectContaining(indexed.body.ok ? { started: true } : { code: 'rejected' }));
-  expect(indexed.body.ok || indexed.body.error?.message).toMatch(/^(true|The deal is not being indexed)/);
+  if (indexed.body.ok) expect(indexed.body.data).toEqual({ started: true });
+  else {
+    expect(indexed.body.error).toMatchObject({
+      code: 'rejected', message: expect.stringMatching(/^The deal is not being indexed/),
+    });
+  }
   done(await pc.json('edit', 'deals', '--folder', JSON.stringify({ path: second, label: 'Permits' }), '--deal', '1'));
   await approved(pc, 'remove', 'folders', '--path', second, '--deal', '1');
   done(await pc.json('restore', 'folders', '--path', second, '--deal', '1'));
