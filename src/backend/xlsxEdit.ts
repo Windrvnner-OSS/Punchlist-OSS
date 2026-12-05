@@ -4,9 +4,9 @@
  * Every other part (styles, tables' looks, macros, comments, other sheets) is copied byte for byte. LibreOffice, which
  * saves the whole workbook again, is kept for the formats this cannot open (.xls, .ods).
  */
-import type { SheetEdit } from '../domain/sheets';
+import { sameSheetName, type SheetEdit } from '../domain/sheets';
 import {
-  attr, colOf, openingOf, readCellFormats, rels, sameSheetName, unescapeXml, workbookSheetPart,
+  attr, colOf, openingOf, readCellFormats, rels, unescapeXml, workbookSheetPart,
 } from './xlsxParts';
 import { readZip, partText, setPart, writeZip, type ZipPackage } from './zipParts';
 

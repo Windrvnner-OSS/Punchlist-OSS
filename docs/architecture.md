@@ -88,7 +88,9 @@ updates to the next animation frame (#359).
   `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
-  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
+  optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting).
+  Worksheet names match in any case, with spaces and accents as written. Citing a missing worksheet returns an invalid
+  result, not the first worksheet. Other document commands include
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),

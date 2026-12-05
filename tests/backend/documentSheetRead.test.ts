@@ -5,13 +5,19 @@ import path from 'node:path';
 import { expect, it } from 'vitest';
 import { libreOfficeConverter, type Converter } from '../../src/backend/convert';
 import { hashBytes } from '../../src/backend/documents';
+import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
+import { ReadSheet } from '../../src/app/actions/readSheet';
+import { CreateDeal } from '../../src/app/commands/deals';
+import { make } from '../app/dealKit';
 import { resultValue } from '../../src/domain/result';
 import type { SheetPreviewOptions, SheetReadResult, SheetRectangle } from '../../src/ports/sheetRead';
-import { idOf, keepLines, pc, put, tmp } from './docsKit';
+import { idOf, keepLines, pc, pdf, put, standInConverter, tmp } from './docsKit';
 import { pagingWorkbook } from './fixtures/sheetDisplayWorkbook';
 import { hasOffice, soffice } from './officePrerequisites';
 
-function indexedSheet(name: string, bytes: Uint8Array, root = tmp(), convert: Converter | null = null) {
+function indexedSheet(
+  name: string, bytes: Uint8Array, root = tmp(), convert: Converter | null = null, dealId = 'd1',
+) {
   const vdr = path.join(root, 'vdr');
   const file = path.join(vdr, name);
   put(vdr, name, bytes);
@@ -19,9 +25,11 @@ function indexedSheet(name: string, bytes: Uint8Array, root = tmp(), convert: Co
   keepLines(root, [{
     v: 1, pc: 'office', at: '2026-11-01T00:00:00.000Z', docId, hash: hashBytes(bytes),
     name, folder: vdr, rel: name, size: bytes.length,
-  }]);
+  }], dealId);
   const { docs } = pc(root, 'office', undefined, { convert });
-  return { file, read: (options: SheetPreviewOptions = {}) => docs.readSheet('d1', { doc: name, docId }, options) };
+  return { file, docs, docId, read: (options: SheetPreviewOptions = {}) => docs.readSheet(dealId, {
+    doc: name, docId,
+  }, options) };
 }
 
 function expectPage(page: SheetReadResult, whole: SheetReadResult, range: SheetRectangle) {
@@ -30,6 +38,45 @@ function expectPage(page: SheetReadResult, whole: SheetReadResult, range: SheetR
   expect(page.cells).toEqual(whole.cells.filter(({ row, column }) =>
     row >= rows.first && row <= rows.last && column >= columns.first && column <= columns.last));
 }
+
+it('both public sheet reads preserve a cited worksheet containing literal middle dots and spaces', async () => {
+  const { store } = make();
+  await store.boot();
+  await store.dispatch(CreateDeal, { name: 'Project Alder', folders: [] });
+  const dealId = Object.values(store.get().deals)[0].id;
+  const sheet = "Owner's  Costs · Net";
+  const doc = 'Capital model.xlsx';
+  const convert = Object.assign(standInConverter().convert, {
+    sheets: async () => [{ name: sheet, grid: [['Capex', '150']] }],
+  });
+  const { docId, docs } = indexedSheet(doc, pagingWorkbook(1, 2, sheet), tmp(), convert, dealId);
+  store.services.docs.page = docs.page;
+  store.services.docs.readSheet = docs.readSheet;
+  const ref = { dealId, doc, docId };
+  const loc = "'OWNER''S  COSTS · NET'!$B$1";
+  const page = resultValue(await ReadCitedPage.run(store, { ...ref, loc }));
+  expect(page).toMatchObject({ kind: 'sheet', cell: 'B1' });
+  expect(page.kind === 'sheet' && page.rows[0].cells).toEqual(['Capex', '150']);
+  expect(resultValue(await ReadSheet.run(store, { ...ref, loc: loc + ' · cost line' }))).toMatchObject({
+    sheet, cited: { row: 1, column: 2, text: '150' },
+  });
+  expect(resultValue(await ReadSheet.run(store, { ...ref, sheet }))).toMatchObject({ sheet });
+  expect(await ReadSheet.run(store, { ...ref, sheet: 'Unknown' })).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: 'The requested sheet does not exist.' },
+  });
+});
+
+it('the public page action reads a PDF page before its citation suffix', async () => {
+  const { store } = make();
+  await store.boot();
+  await store.dispatch(CreateDeal, { name: 'Project Alder', folders: [] });
+  const dealId = Object.values(store.get().deals)[0].id;
+  const doc = 'Financing terms.pdf';
+  const { docId, docs } = indexedSheet(doc, pdf('Financing terms', 10), tmp(), null, dealId);
+  store.services.docs.page = docs.page;
+  const page = await ReadCitedPage.run(store, { dealId, doc, docId, loc: 'p. 7 · p. 9' });
+  expect(resultValue(page)).toMatchObject({ kind: 'pdf', page: 7 });
+});
 
 it('reads complete CSV sheets and caller-selected ranges at deal scale', async () => {
   const rows = Array.from({ length: 85000 }, (_, index) => {

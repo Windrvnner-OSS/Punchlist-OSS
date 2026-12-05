@@ -1,3 +1,4 @@
+import { findSheet } from '../domain/sheets';
 import { partText, type ZipPackage } from './zipParts';
 
 export const unescapeXml = (text: string) =>
@@ -42,8 +43,6 @@ export function rels(zip: ZipPackage, part: string): Map<string, { type: string;
 }
 
 /** whether two sheet names are one sheet: Excel does not tell names apart by their capitals */
-export const sameSheetName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-
 const WORKBOOK = 'xl/workbook.xml';
 
 /** Read element records in document order, including any nested records of a different name. */
@@ -75,7 +74,7 @@ export function sheetNames(zip: ZipPackage): string[] {
 }
 
 export function workbookSheetPart(zip: ZipPackage, sheet: string): string {
-  const target = workbookSheets(zip).find(({ name, target }) => target && sameSheetName(name, sheet))?.target;
+  const target = findSheet(workbookSheets(zip), sheet, ({ name }) => name)?.target;
   if (target) return target;
   throw new Error(`the file has no sheet named ${sheet}`);
 }

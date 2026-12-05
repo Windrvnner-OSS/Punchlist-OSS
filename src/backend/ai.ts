@@ -100,7 +100,7 @@ import { changeLines, deckCommentLines, notesLines } from './commentLines';
 import type { ChangeList } from './convert';
 import type { DeckComment } from './deckComments';
 import { DIRECT_DECK } from './officeText';
-import { isSheetName } from '../domain/sheets';
+import { findSheet, isSheetName } from '../domain/sheets';
 import type { SpeakerNote } from './officeMarginalia';
 import { chatAgent, type AgentKit, type Sent, type Cited } from './agent';
 import { questionIdsIn, questionsForIds, responseHeader } from './qaRow';
@@ -3308,7 +3308,9 @@ export function nodeAi(o: AiOptions) {
       const read = await readLayout(spreadsheetLayoutPrompt(i.fileName, i.sheets, i.fields));
       if (!read.ok) return read;
       const reply = read.value;
-      const headerRow = int(reply?.headerRow); const sheet = i.sheets.find((s) => s.name === reply?.sheet) ?? i.sheets.find((s) => typeof reply?.sheet === 'string' && s.name.trim().toLowerCase() === reply.sheet.trim().toLowerCase()); const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
+      const headerRow = int(reply?.headerRow);
+      const sheet = typeof reply?.sheet === 'string' ? findSheet(i.sheets, reply.sheet, ({ name }) => name) : undefined;
+      const row = sheet && headerRow !== null ? sheet.rows[headerRow - sheet.first] : undefined;
       if (!sheet || !row) return fail({ kind: 'failed', message: 'No table found' });
       const fields: Record<string, string> = {}; const on = new Set(row.map((c) => c.trim()));
       for (const [k, v] of Object.entries((reply!.fields && typeof reply!.fields === 'object' ? reply!.fields : {}) as Record<string, unknown>)) if (i.fields.includes(k) && typeof v === 'string' && on.has(v.trim())) fields[k] = v.trim();       // only headings that are really in that row
