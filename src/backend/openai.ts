@@ -114,7 +114,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody, path === '/responses');
+      return await readAttempt(response, skipBody, path === '/responses', signal);
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
@@ -123,8 +123,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
   }
 
-  async function readAttempt(response: Response, skipBody: SkipBody | undefined, streamed: boolean): Promise<Attempt> {
-    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed) : undefined;
+  async function readAttempt(
+    response: Response, skipBody: SkipBody | undefined, streamed: boolean, signal: AbortSignal,
+  ): Promise<Attempt> {
+    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal) : undefined;
     if (planned) return planned;
     const { status, ok } = response;
     if ((status === 401 || status === 403) && typeof o.key !== 'string') {

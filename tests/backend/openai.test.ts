@@ -9,7 +9,8 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
-import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
+import { DROP_PHASES, dropReply, failedBody } from './fixtures/transportFailure';
+import { planServer } from './chatgptStandIn';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
@@ -281,6 +282,37 @@ describe('the OpenAI-compatible connector', () => {
     await expect(next).rejects.toMatchObject({ code: 'unreachable' });
     expect(drop.paths).toEqual(['/v1/responses']);
     expect(api.sent).toHaveLength(2);
+  });
+
+  it.each([200, 408])('does not retry a streamed response with status %i whose body times out', async (status) => {
+    const api = planServer([{ text: 'second answer' }]);
+    let attempts = 0;
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (++attempts > 1) return api.fetch(url, init);
+      return failedBody(new DOMException('Timed out', 'TimeoutError'), new Response(null, { status }));
+    };
+    const s = svc(fakeServer(), { route: 'chatgpt', fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(1);
+  });
+
+  it('still retries a streamed request after a received 408', async () => {
+    const api = planServer([{ status: 408, detail: 'try again' }, { text: 'second answer' }]);
+    const s = svc(fakeServer(), { route: 'chatgpt', fetch: api.fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('second answer');
+    expect(api.sent).toHaveLength(2);
+  });
+
+  it('retries a streamed reply whose body terminates before the last event', async () => {
+    const api = planServer([{ text: 'second answer' }]);
+    let attempts = 0;
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (++attempts > 1) return api.fetch(url, init);
+      return dropReply('in the body', new Response());
+    };
+    const s = svc(fakeServer(), { route: 'chatgpt', fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('second answer');
+    expect(attempts).toBe(2);
   });
 
   it.each(DROP_PHASES)('does not resend a file upload when the response drops %s (#454)', async (phase) => {

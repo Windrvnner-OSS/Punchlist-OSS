@@ -6,6 +6,7 @@
  */
 import { SERVICE } from '../control';
 import { tooLong } from './limits';
+import { requestAborted } from './requestRetry';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -41,17 +42,28 @@ type PlanAttempt =
  * is left to the connector's usual handling (undefined). A good answer to a call that streams comes back as the final
  * response, or as a retry when the stream stopped before its last event.
  */
-export async function planAttempt(response: Response, streamed: boolean): Promise<PlanAttempt | undefined> {
-  if (!response.ok) return planFailure(response);
+export async function planAttempt(
+  response: Response, streamed: boolean, signal: AbortSignal,
+): Promise<PlanAttempt | undefined> {
+  if (!response.ok) return planFailure(response, signal);
   if (!streamed) return undefined;
   // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
-  const final = finalResponse(await response.text().catch(() => ''));
+  const final = finalResponse(await planBody(response, signal));
   if (!final) return { kind: 'retry', problem: `${SERVICE} stopped answering` };
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
 
-async function planFailure(response: Response): Promise<PlanAttempt | undefined> {
-  const body = await response.clone().text().catch(() => '');
+async function planBody(response: Response, signal: AbortSignal): Promise<string> {
+  try {
+    return await response.text();
+  } catch (error) {
+    if (signal.aborted || requestAborted(error)) throw error;
+    return '';
+  }
+}
+
+async function planFailure(response: Response, signal: AbortSignal): Promise<PlanAttempt | undefined> {
+  const body = await planBody(response.clone(), signal);
   const code = errorCode(body);
   if (code === USAGE_LIMIT) throw new Error("the plan's usage limit is reached");
   // Busy, sign-in and other failures are the connector's usual handling. Any other refusal ends the call and is
