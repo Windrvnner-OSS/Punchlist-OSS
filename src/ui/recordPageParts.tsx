@@ -137,7 +137,7 @@ function Response({ question, onOpen }: { question: Question; onOpen: (src: Sour
     <>
       <div class="lbl">{answered ? 'Response' : 'Draft response'}</div>
       {/* its sources as chips above the text, as under an answer, up to four documents */}
-      {sources && fewDocuments(sources) && <SourceChips sources={sources} onOpen={onOpen} dealId={question.dealId} />}
+      {sources && fewDocuments(sources) && <SourceChips sources={sources} onOpen={onOpen} />}
       <p class="dtxt" style="white-space:pre-line">
         <Ref text={answered ? question.response : withoutAbsentMarkers(question.draft!.text, question.draft!.sources)}
           sources={answered ? sources ?? [] : question.draft!.sources}

@@ -444,8 +444,8 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
 
 /* ---- small layout fixes ---- */
 /* Dark reading glass needs stronger secondary text over the page glow (#437). */
-:root[data-theme="dark"] body.reading .reading-pane :is(.rsch-chip em,.rsch-chip .dr){color:var(--ink-2)}
-:root[data-theme="dark"] body.reading .reading-pane .rsch-chip:hover :is(em,.dr,.rdg){color:var(--ink)}
+:root[data-theme="dark"] body.reading .reading-pane :is(.rsch-chip em){color:var(--ink-2)}
+:root[data-theme="dark"] body.reading .reading-pane .rsch-chip:hover :is(em,.rdg){color:var(--ink)}
 /* Retry and Resume in a line of text look like the app's other in-line actions */
 /* Retry uses the accent on UI surfaces, and paper ink on a document page. */
 .loadfail .tundo,.ai.failed .tundo{background:none;border:0;padding:0;margin-left:4px;font:inherit;font-weight:500;color:var(--accent);cursor:pointer}
@@ -541,9 +541,6 @@ body.reading.qopen .chatwrap.withdoc .reading-pane{
 @media (max-width:1180px){.twocol.ov .dcrows,.twocol.ov.solo .dcrows,.twocol.ov:not(.solo) .dcrows{grid-template-columns:minmax(0,1fr) 96px auto;column-gap:12px}}
 .dcrow .fbar i.some{min-width:4px}
 /* a document's other places, under its name in reading mode's list; a folder's copies, under its name on Overview */
-.dm-r.also{align-items:first baseline;padding:7px 6px 7px 10px}
-.dm-r .nmw{display:flex;flex-direction:column;min-width:0}
-.alsoat{display:block;margin-top:1px;font-size:12px;line-height:1.4;color:var(--ink-2);font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dcrow .fn .copies{display:block;white-space:normal;line-height:1.35;font-size:12px;color:var(--ink-3);margin-top:1px}
 
 /* the opened queue: rows a pointer can hit */
@@ -819,19 +816,6 @@ body.qopen .g span{text-overflow:clip;mask-image:linear-gradient(to right,#000 c
    window it is about as wide as "All workstreams", so the filter keeps the rest of the row (#430) */
 @container (max-width: 940px){.trk-tools #qa-ws.named{max-width:150px}}
 
-/* ---- a document's drafts: the open draft's date in the reading bar, opening the list of drafts ---- */
-.docnav .drafts{display:inline-flex;align-items:center;gap:6px;width:auto;height:30px;padding:0 10px;border:0;border-radius:999px;background:none;font:inherit;font-size:12.5px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
-.docnav .drafts:hover,.docnav .drafts.on{background:var(--card-hover);color:var(--ink)}
-.docnav .drafts svg{flex:none;color:var(--ink-3)}
-.docnav .docname small{display:block}
-.docmenu.dl{width:360px;margin-left:-180px;grid-template-columns:auto minmax(0,1fr) auto auto}
-.dl .dm-r{width:100%;border:0;background:none;font:inherit;font-size:13px;text-align:left;color:var(--ink)}
-.dl .dm-r:hover{background:color-mix(in srgb,var(--line) 55%,transparent)}
-.dl .dm-r.on{font-weight:500}
-.dl .dt{font-variant-numeric:tabular-nums;padding-right:14px;white-space:nowrap}
-.dl .fo{color:var(--ink-3);font-size:12px;font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dl .nw{color:var(--ink-3);font-size:12px;font-weight:400;padding-left:12px}
-.rsch-chip .dr{color:var(--ink-3);font-size:12px;margin-left:2px}
 /* a blackline's page cited in an answer: what it shows of a change is the model's reading */
 .rsch-chip .rdg,.ced .ctag{display:inline-flex;align-items:center;height:17px;padding:0 6px;margin-left:2px;
   border:1px solid var(--line);border-radius:999px;font-size:11px;line-height:1;color:var(--ink-2)}
@@ -1147,7 +1131,6 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 .mchoice input[type=radio]{position:absolute;left:10px;top:50%;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
 .mchoice label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:-2px}
 .dm-r .dtk{grid-column:3;grid-row:1;display:flex;width:14px;padding-left:10px}
-.dl .dtk{grid-column:4;display:flex;width:14px;padding-left:10px}
 :root[data-theme="dark"] :is(.colmenu .mi:hover,.colmenu .mi.hi,.colmenu label:not(.psearch):hover,.railmenu .mi:hover,
   .dm-r:hover):not(:disabled):not([aria-disabled="true"]){background:var(--mi-hover)}
 /* in forced colors the highlight is Canvas: the chosen row is outlined as well as checked */

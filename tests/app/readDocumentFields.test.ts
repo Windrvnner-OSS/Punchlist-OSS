@@ -54,6 +54,24 @@ describe('document places and cached state', () => {
       .toEqual([['d_5', '2026-03-01', false], ['d_5_old', null, true]]);
   });
 
+  it('reads a document the data room no longer lists, as a citation in a chat can still name it', async () => {
+    const known = (docId: string) => docId === 'd_gone';
+    const made = make({ docs: {
+      list: async () => ok([]),
+      places: async (_deal: string, docId: string) => ok(
+        known(docId) ? [{ folder: 'Archive', name: 'Old SPA.pdf' }] : []),
+      drafts: async (_deal: string, docId: string) => ok(known(docId)
+        ? [{ doc: 'Old SPA.pdf', docId, date: null, folder: 'Archive', gone: true }] : []),
+      cached: async () => ok([]),
+    } });
+    const dealId = await emptyDeal(made);
+    const read = (document: string) => GetDocument.run(made.store, GetDocument.input.parse({ deal: dealId, document }));
+    const gone = await read('d_gone');
+    expect(gone.ok && [gone.value.doc, gone.value.places.length, gone.value.drafts.length])
+      .toEqual(['Old SPA.pdf', 1, 1]);
+    expect((await read('d_nowhere')).ok).toBe(false);
+  });
+
   it('gives each draft of a family its date and place, and only the asked document when one is named', async () => {
     const held: DraftFamily[] = Array.from({ length: 30 }, (_, group) => ({
       name: `Family ${group}`,

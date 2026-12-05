@@ -6,7 +6,6 @@
 import { pageOf, splitCited } from '../domain/cite';
 import { docKey, type Finding, type Source } from '../domain/model';
 import type { DocRef } from './conversations';
-import type { DocPlaceRef, DraftRef } from '../ports';
 
 export { pageOf };
 
@@ -143,35 +142,12 @@ export function readingMenu(docs: DocRef[], index: number | null, aside: DocRef 
   return { sections, current, multipleSections: sections.length > 1 };
 }
 
-/** Alternate names once, in copy order, with every full path kept for the tooltip. */
-export function alternateDocumentPlaces(all: DocPlaceRef[]) {
-  if (all.length < 2) return null;
-  const [first, ...rest] = all;
-  const names = [...new Set(rest.map((place) =>
-    place.folder === first.folder ? place.name : place.folder.split('/').pop() || place.folder))];
-  const paths = rest.map((place) => [...place.folder.split('/').filter(Boolean), place.name]);
-  const singleName = names.length === 1 ? names[0] : null;
-  return { count: names.length, names, singleName, paths };
-}
-
 /** Document navigation and the open citation's position in the list. */
 export function readingNavigation(docs: DocRef[], index: number | null, aside: DocRef | null) {
   const total = docs.length;
   const canStep = aside ? total > 0 : total > 1;
   const position = !aside && canStep ? { number: (index ?? 0) + 1, total } : null;
   return { canStep, position };
-}
-
-/** A document's drafts as shown: none unless it has an earlier or later draft. */
-export const shownDrafts = (drafts: DraftRef[] | undefined) => (drafts && drafts.length > 1 ? drafts : []);
-
-/** The first draft entry for the open document. */
-export const currentDraft = (drafts: DraftRef[], docId: string) => drafts.find((draft) => draft.docId === docId);
-
-/** The chosen current draft when a different family member is open (#1802). */
-export function newerThan(drafts: DraftRef[], docId: string): DraftRef | null {
-  if (!currentDraft(drafts, docId)) return null;
-  return drafts.find((draft) => draft.docId !== docId && draft.current && !draft.gone) ?? null;
 }
 
 /** Whether the document is among the finding's sources: the same document, not merely the same name. */
@@ -189,10 +165,3 @@ export function canAddToSources<F extends Pick<Finding, 'sources'>>(
   if (!finding || file.state === 'pending' || !file.doc || !file.docId) return false;
   return !inSources(finding, file.docId);
 }
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-/** "Apr 15", or with the year "Apr 15, 2026"; a draft whose folder has no date is named by its folder */
-export const draftDate = (d: DraftRef, year = false) => {
-  const m = d.date ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.date) : null;
-  return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}${year ? `, ${m[1]}` : ''}` : d.folder.split('/').pop() || d.folder;
-};

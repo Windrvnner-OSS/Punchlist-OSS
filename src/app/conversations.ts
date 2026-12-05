@@ -52,10 +52,6 @@ export function findCitingPage(docs: DocRef[], current: DocRef, page: number): n
   return docs.findIndex((doc) => docKey(doc) === docKey(current) && citedPageOf(doc.loc) === page);
 }
 
-export function findDraftEntry(docs: DocRef[], docId: string): number {
-  return docs.findIndex((doc) => doc.docId === docId);
-}
-
 /** Coordinates inside the sheet preview, when the citation identifies a cell. */
 export function sheetCitation(cell: string | undefined): { column: string; row: number } | null {
   const match = cell ? /^([A-Z]+)(\d+)$/.exec(cell) : null;

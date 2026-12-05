@@ -9,7 +9,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import {
-  conversationDocs, quoteForPage, findCitingPage, findDoc, findDraftEntry, convKey,
+  conversationDocs, quoteForPage, findCitingPage, findDoc, convKey,
 } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { menuSections, readingNavigation } from '../../src/app/citations';
@@ -117,13 +117,6 @@ describe('reading list lookups', () => {
     expect(findCitingPage(docs, current, 7)).toBe(1);
     expect(findCitingPage(docs, current, 8)).toBe(-1);
     expect(findCitingPage([{ ...current, loc: 'Ops!A1 · p. 7' }], current, 7)).toBe(-1);
-  });
-
-  it('finds the first entry for a picked draft', () => {
-    const docs = [current, { ...current, docId: 'draft' }, { ...current, docId: 'draft', loc: 'p. 9' }];
-
-    expect(findDraftEntry(docs, 'draft')).toBe(1);
-    expect(findDraftEntry(docs, 'missing')).toBe(-1);
   });
 });
 
