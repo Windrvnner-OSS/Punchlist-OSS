@@ -273,7 +273,8 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
     const { doc, docId, loc } = current;
-    void windowCatalog(store).dispatch({ name: 'ReadCitedPage', input: { dealId, doc, docId, loc } });
+    // a page already held is shown again as it is (#1739)
+    void windowCatalog(store).dispatch({ name: 'ReadCitedPage', input: { dealId, doc, docId, loc, reuse: true } });
   }, docChanged);
   // a different document closes the list; done with the frame that shows it, so a key pressed straight after is not
   // undone

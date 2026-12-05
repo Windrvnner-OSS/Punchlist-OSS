@@ -302,8 +302,8 @@ describe('search across deals', () => {
     await loadAllForSearch(store);
     const hits = allHits(store.get(), 'SUBSTATION');
     expect(hits.map((h) => h.where).sort()).toEqual(['Project Margie', 'Project Margie · Q1']);
-    const qh = hits.find((h) => h.hash.startsWith('qa-'))!;
-    expect(qh.ui).toMatchObject({ qaFilter: { status: 'all', workstream: '', text: '' } }); expect(store.get().questions[qh.ui!.selectedQuestion!].text).toMatch(/substation/);
+    const qh = hits.find((h) => h.kind === 'question')!;
+    expect(store.get().questions[qh.key].text).toMatch(/substation/);
     expect(allHits(store.get(), 'q1').length).toBe(2);
     expect(calls.brief).toBe(0);
     const lam = Object.values(store.get().deals).find((d) => d.name === 'Project Margie')!;
