@@ -65,7 +65,7 @@ export const ReviewChecklistImport = defineAction({
     if (!prepared.ok) return prepared;
     const { items, left, omissions, skipped } = prepared.value;
     if (!items.length) return fail(rejected(LIST_HAS_NO_ITEMS));
-    const plan = checklistReviewPlan(store.get().can, items, target, input, null, '');
+    const plan = checklistReviewPlan(store.get().can, items, target, input);
     const result = await reviewChecklistPlan(store, plan);
     if (!result.ok) return result;
     const { review, checked, errors } = result.value;

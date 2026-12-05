@@ -1,7 +1,9 @@
 /** The accepted checklist source and the model's classifications, for replay without another read (#1657). */
 import { z } from 'zod';
-import { readingOf, tableLines, tableRowsAsWritten, textLines, type ListReading } from '../domain/listRead';
-import { checklistCellRows, checklistPaste, tieChecklistLines } from './listRead';
+import { readingOf, textLines, type ListReading } from '../domain/listRead';
+import {
+  checklistCellRows, checklistPaste, checklistSourceLines, checklistWrittenLines, tieChecklistLines,
+} from './listRead';
 
 const positive = z.number().int().positive();
 const text = z.string().describe('The original pasted or extracted text');
@@ -76,8 +78,8 @@ export function checklistReadingData(source: Source, reading: ListReading): Chec
 function sourceProjection(source: Source) {
   if ('rows' in source) {
     return {
-      lines: tableLines(source.columns, source.rows),
-      written: tableRowsAsWritten(source.columns, source.rows),
+      lines: checklistSourceLines(null, source)!,
+      written: checklistWrittenLines(null, source)!,
       cellRows: checklistCellRows(null, source),
     };
   }

@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { defineAction } from '../action';
 import { ListReviewRevisions } from '../commands/checklist';
 import { bringInReviewed, checklistSelection } from '../checklistImport';
+import { initialChoices } from '../checklistChoices';
 import { undoChecklistImport } from '../checklistImportUndo';
 import { checklistDestination, checklistDestinationRefusal } from '../checklistReview';
 import type { ChecklistReviewReading } from '../checklistReadingData';
@@ -73,8 +74,9 @@ async function previewReview(store: Store, input: z.infer<typeof PreviewInput>) 
   const read = await previewReading(store, input);
   if (!read.ok) return read;
   const reading: z.infer<typeof ChecklistReviewReading> = read.value.reading;
-  const { layer, name, bringIn, askSame = true, askReword = store.get().can.reword } = input;
-  return ReviewChecklistImport.run(store, { layer, name, reading, bringIn, askSame, askReword });
+  const { layer, name, bringIn } = input;
+  const choices = initialChoices(input, store.get().can.reword);
+  return ReviewChecklistImport.run(store, { layer, name, reading, bringIn, ...choices });
 }
 
 export const PreviewChecklistImport = defineAction({
