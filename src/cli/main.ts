@@ -138,10 +138,11 @@ async function runEntry(
 ): Promise<number> {
   const { parsed, preset } = typed;
   const entries = row.entries.map((name) => ({ name, inputSchema: schemaOf(deps, name) ?? {} }));
-  const built = chooseRequest(entries, parsed, deps.positionals, preset, chosen.id);
+  const dealWord = entries.some(({ name }) => deps.positionals[name]?.some((word) => DEAL_SLOTS.includes(word)));
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
-  if (!built.ok) return scoped && chosen.id === undefined && /^Missing deal/.test(built.error.message)
-    ? noDealChosen(deps, row, format) : print(deps, chosen.label, row.name, built, format);
+  if (scoped && chosen.id === undefined && !dealWord) return noDealChosen(deps, row, format);
+  const built = chooseRequest(entries, parsed, deps.positionals, preset, chosen.id);
+  if (!built.ok) return print(deps, chosen.label, row.name, built, format);
   const { name, input } = built.value;
   let label = chosen.label;
   const word = deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
