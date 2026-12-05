@@ -66,3 +66,39 @@ office('unresolved points become questions, settled questions close, and the wor
     expect(existsSync(path.join(out, name)) && statSync(path.join(out, name)).size).toBeGreaterThan(1000);
   }
 }, processTimeout * 3);
+
+office('checklist items are listed, added, grouped, turned off and on, and a firm list is brought in', async () => {
+  const list = { layer: 'sector', name: 'Solar', items: [{ text: 'The panels carry a warranty' }, { text: 'The site is surveyed' }] };
+  done(await pc.json('add', 'lists', '--list', JSON.stringify(list)));
+  const wanted = list.items.map((item) => ({ ...item, from: [{ layer: 'sector', value: 'Solar' }] }));
+  done(await pc.json('add', 'items', '--items', JSON.stringify(wanted), '--deal', '1'));
+  const items = done(await pc.json('items', '--deal', '1')).items as { id: string; text: string }[];
+  expect(items.map((item) => item.text)).toEqual(expect.arrayContaining(list.items.map((item) => item.text)));
+  const [one, two] = items.filter((item) => list.items.some((added) => added.text === item.text));
+  done(await pc.json('group', 'items', '--groups', JSON.stringify([{ id: one.id, section: 'Equipment', subsection: 'Panels' }]),
+    '--deal', '1'));
+  expect(done(await pc.json('items', one.id, '--deal', '1'))).toMatchObject({ section: 'Equipment', subsection: 'Panels' });
+  done(await pc.json('disable', 'items', '--off', JSON.stringify([two.id]), '--deal', '1'));
+  expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(1);
+  done(await pc.json('enable', 'items', '--on', JSON.stringify([two.id]), '--deal', '1'));
+  expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(0);
+}, processTimeout * 3);
+
+office('an issues list is previewed, brought in and removed, and an import is undone', async () => {
+  const text = ['Lock-up ratio differs between documents', 'Permit appeal is pending'].join('\n');
+  const preview = done(await pc.json('import', 'issues', '--preview', '--text', text, '--deal', '1'));
+  expect(preview.items).toHaveLength(2);
+  const brought = done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc),
+    '--points', JSON.stringify(preview.items), '--deal', '1'));
+  expect(brought).toMatchObject({ created: 2 });
+  const issues = (await pc.json('findings', '--deal', '1')).body.data.items.filter((f: { title: string }) =>
+    /Lock-up ratio differs between documents|Permit appeal/.test(f.title));
+  expect(issues).toHaveLength(2);
+  // taking the import back removes its findings, and bringing it in again lets the list be removed as a whole
+  done(await pc.json('undo', brought.undo.handle));
+  expect((await pc.json('findings', '--deal', '1')).body.data.items.some((f: { title: string }) =>
+    f.title === 'Permit appeal is pending')).toBe(false);
+  done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc), '--points', JSON.stringify(preview.items),
+    '--deal', '1'));
+  await approved(pc, 'remove', 'issues', '--list', '1', '--deal', '1');
+}, processTimeout * 3);

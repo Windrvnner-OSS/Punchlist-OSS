@@ -114,6 +114,17 @@ export function standInScript(c: Call): string {
     const lines = [...c.prompt.matchAll(/^(\S+): (.+)$/gm)].filter((m) => !m[1].endsWith('.'));
     return json({ items: lines.map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) });
   }
+  // an issues list's file is read as the two points the proof's list holds
+  if (c.prompt.includes('is an issues list: the points one party raises')) {
+    return json({ points: [{ n: '1', text: 'Lock-up ratio differs between documents' }, { n: '2', text: 'Permit appeal is pending' }] });
+  }
+  // an issues list's points each belong to Legal and repeat nothing already raised
+  if (c.prompt.includes('{"points": [{"p": 1, "workstream"')) {
+    const asked = [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => Number(m[1]));
+    const workstream = /"workstream": one of ([^,;]*)/.exec(c.prompt)?.[1] ?? 'Legal';
+    return json({ points: asked.map((p) => ({ p, workstream, same: '' })) });
+  }
+  if (c.prompt.includes('{"same": [1, 3]}')) return json({ same: [] });
   // an answer is taken to address the first open question it is offered, and to answer it in part
   if (c.prompt.includes('{"question": "<an id above>" | "none"}')) {
     return json({ question: /^(q_\w+):/m.exec(c.prompt)?.[1] ?? 'none' });

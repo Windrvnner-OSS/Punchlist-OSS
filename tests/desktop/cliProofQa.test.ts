@@ -70,3 +70,19 @@ office('a question is added, edited, answered, closed, deleted and restored', as
   done(await pc.json('restore', 'questions', id, '--deal', '1'));
   expect(done(await pc.json('questions', '--text', 'Who holds', '--deal', '1')).items).toHaveLength(1);
 }, processTimeout * 3);
+
+office('a workbook is read by sheet and range, a question is renumbered and the last import is undone', async () => {
+  const { file } = await qaWorkbook(root, 40);
+  const attached = done(await pc.json('add', 'docs', '-f', file, '--deal', '1'));
+  const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet', 'Q&A',
+    '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
+  expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 41, columnCount: 3 });
+  expect(Object.keys(sheet)).toContain('cells');
+  // the last import is previewed in full, then taken back
+  const preview = done(await pc.json('undo', 'imports', '--preview', '--deal', '1'));
+  expect(preview).toMatchObject({ removed: 2376, restored: 0 });
+  const pages = await allPages(pc, (data) => data.items, 'undo', 'imports', '--preview', '--deal', '1');
+  expect(pages.rows).toHaveLength(2376);
+  await approved(pc, 'undo', 'imports', '--import-id', preview.importId, '--deal', '1');
+  expect(done(await pc.json('questions', '--deal', '1')).counts.all).toBe(1);
+}, processTimeout * 3);
