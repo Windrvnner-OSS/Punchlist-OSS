@@ -1,4 +1,5 @@
 /** Every action in the catalog. */
+import { AttachChatFile } from './attachChatFile';
 import { AttachSelectedFile } from './attachSelectedFile';
 import { Chat } from './chat';
 import { CheckAnswer } from './checkAnswer';
@@ -44,7 +45,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
-  ReadDocumentFile, ReadSheet, AttachSelectedFile,
+  ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
   ReadCitedPage, ReadSuggestions, Chats, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,

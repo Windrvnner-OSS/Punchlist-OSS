@@ -80,7 +80,7 @@ async function attachOne(
   return ok(undefined);
 }
 
-/** Starts uploads for the later ask -f file intake (#1739). */
+/** Starts window composer uploads. Hosted ask uses AttachChatFile (#1739). */
 export function startAttachments(
   store: Store, target: AttachmentTarget, files: File[], current = () => true, scopeCurrent = () => true,
 ) {

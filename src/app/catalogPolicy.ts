@@ -38,7 +38,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
   ...policyEntries({
     disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true,
-  }, ['Chat']),
+  }, ['Chat', 'AttachChatFile']),
   ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
 
   ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),

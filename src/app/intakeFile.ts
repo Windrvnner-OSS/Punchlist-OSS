@@ -18,7 +18,7 @@ export const stageFirst = () => fail(invalid('stage the file first: pass the fil
 export type TakeIntake = (grant: string) => Result<ImportFile>;
 
 export function hostedIntakeRequired(request: { name: string; input: unknown }): boolean {
-  if (request.name === 'AttachSelectedFile') return true;
+  if (request.name === 'AttachSelectedFile' || request.name === 'AttachChatFile') return true;
   if (request.name !== 'PreviewQaImport') return false;
   const { input } = request;
   return !!input && typeof input === 'object' && !Array.isArray(input) && !Object.hasOwn(input, 'rows');

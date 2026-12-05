@@ -274,8 +274,11 @@ a desktop peer's detach. The Store reserves targets and rechecks the approved re
 writes in its queue. Repository preconditions check read and write revisions at commit.
 An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
 The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
-`PreviewQaImport` and `AttachSelectedFile` consume the grant after input validation, even if the action then fails.
-The host does not read paths from these requests. Native window file selection stays in process (#1739).
+`PreviewQaImport`, `AttachSelectedFile`, and `AttachChatFile` consume the grant after input validation, even if the
+action then fails. The host does not read paths from these requests. Native window file selection stays in process
+(#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file, then passes all returned
+`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, for Home, in the signed-in person's own
+files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
 put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts

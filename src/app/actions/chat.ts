@@ -14,12 +14,20 @@ import { loadedDeal } from './loadedDeal';
 import { GetFinding } from './readFindings';
 import { GetQuestion } from './readQuestions';
 
-const input = z.strictObject({
+export const chatScopeInput = z.strictObject({
   dealId: z.string().min(1).optional().describe('The deal to ask about'),
-  message: z.string().optional().describe('The question to ask'),
   question: z.string().min(1).optional().describe('The Q&A question by number or id'),
   finding: z.string().min(1).optional().describe('The finding by id'),
   allDeals: z.boolean().optional().describe('Ask across your deals from Home'),
+});
+
+const chatAttachment = z.strictObject({
+  doc: z.string().min(1).describe('The document name returned by AttachChatFile'),
+  docId: z.string().min(1).describe('The document id returned by AttachChatFile'),
+});
+const input = chatScopeInput.extend({
+  message: z.string().optional().describe('The question to ask'),
+  attachments: z.array(chatAttachment).optional().describe('Files from AttachChatFile, one call per file'),
   continue: z.boolean().optional().describe('Continue the latest chat in this scope'),
   chat: z.string().min(1).optional().describe('Continue a chat number from chats'),
   model: z.string().min(1).optional().describe('The model that answers; the result names it'),
@@ -29,7 +37,7 @@ const input = z.strictObject({
 });
 type ChatInput = z.infer<typeof input>;
 
-function scopeRefusal(input: ChatInput) {
+export function scopeRefusal(input: ChatInput) {
   if ([input.question, input.finding, input.allDeals].filter(Boolean).length > 1) {
     return rejected('Pass just one of --all-deals, --question or --finding');
   }
@@ -58,11 +66,12 @@ function requestRefusal(state: State, input: ChatInput) {
     if (input.message !== undefined || input.model !== undefined) {
       return rejected('Use --stop or --retry without a message or -m');
     }
+    if (input.attachments !== undefined) return rejected('Use --stop or --retry without attachments');
   } else if (!input.message?.trim()) return rejected('Pass a question to ask');
   return scopeRefusal(input);
 }
 
-async function scopeFor(store: Store, input: ChatInput): Promise<Result<Scope>> {
+export async function scopeFor(store: Store, input: ChatInput): Promise<Result<Scope>> {
   const { dealId, question, finding } = input;
   if (dealId) {
     const ready = await loadedDeal(store, dealId);
@@ -143,7 +152,8 @@ async function controlReply(store: Store, scope: Scope, input: ChatInput) {
 
 async function submitReply(store: Store, scope: Scope, input: ChatInput, live: () => boolean) {
   const text = input.message!;
-  const accepted = await queueConversation(store, { scope: scope, text, model: input.model }, true, live);
+  const { attachments, model } = input;
+  const accepted = await queueConversation(store, { scope, text, model, attachments }, false, live);
   if (!accepted.ok) return accepted;
   if (input.wait !== false) {
     const saved = await accepted.value.done;
@@ -155,7 +165,8 @@ async function submitReply(store: Store, scope: Scope, input: ChatInput, live: (
 
 export const Chat = defineAction({
   name: 'Chat',
-  description: 'Ask a question in a saved chat, or stop or retry an answer',
+  description: 'Ask in a saved chat or stop or retry an answer. ' +
+    'Call AttachChatFile once per file and pass the results to ask.',
   confirms: false,
   input,
   async run(store, input) {
