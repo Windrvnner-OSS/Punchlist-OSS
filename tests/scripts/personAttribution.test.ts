@@ -45,9 +45,12 @@ describe('Dependabot sign-off', () => {
 describe('credits to a person', () => {
   it.each([
     ['project owner', 'decided'],
-    ['project owner', 'approved'],
-    ['current maintainer', 'confirmed'],
-    ['user', 'told us'],
+    ['owner', 'wants'],
+    ['app owner', 'decided'],
+    ['current maintainer', 'said'],
+    ['user', 'asks'],
+    ['user', 'wants'],
+    ['user', 'decides'],
   ])('flags a decision credited to the %s with %s', (role, verb) => {
     expect(personAttributionIn(`The ${role} ${verb} the stripe should be red.`)).toEqual([
       'a decision credited to a person',
@@ -55,13 +58,19 @@ describe('credits to a person', () => {
   });
 
   it('starts a wrapped qualified phrase where it begins', () => {
-    const text = `Summary\r\nThe project\r\n${'owner'} confirmed the draft.\r\n`;
+    const text = `Summary\r\nThe project\r\n${'owner'} decided on the draft.\r\n`;
     expect(personAttributionFindings(text, 'README.md')).toEqual([
       { line: 2, kind: 'a decision credited to a person' },
     ]);
   });
 
   it.each([
+    'Once the user confirmed the dialog, the app deletes it.',
+    'If the user approved the merge, retry.',
+    'when the user said no',
+    'The user told the app to stop.',
+    'The assigned user wants notifications.',
+    'The record owner decides whether to share the file.',
     'The record owner field is required.',
     'The end user confirms the import before the app writes any records.',
     'The assigned user field says whether review is pending.',

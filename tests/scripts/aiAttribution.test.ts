@@ -13,6 +13,7 @@ const site = ['claude', '.ai'].join('');
 const tool = 'Claude';
 const agent = ['Cod', 'ex'].join('');
 const request = 'Requested ' + 'by';
+const repeatedRequests = ['  ', '--', ' - '].map((separator) => request.replace(' ', separator));
 const chatSite = ['chatgpt', '.com'].join('');
 const taskPath = '/codex/tasks/task_e_fixture';
 const refused = [
@@ -20,6 +21,7 @@ const refused = [
   `${request.toLowerCase()}: Tessa Quinn and notes`,
   `${request} Tessa Quinn`,
   `${request.replace(' ', '-')}: Tessa Quinn`,
+  ...repeatedRequests.flatMap((header) => [`${header} Tessa Quinn`, `${header}: Tessa Quinn`]),
   `https://${chatSite}${taskPath}`,
   `*${request} **S***`,
   `**${request}** S`,

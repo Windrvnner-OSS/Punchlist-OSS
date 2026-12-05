@@ -14,7 +14,7 @@ const NOT_PRODUCT_PAGE =
   AFTER_PRODUCT_PAGE + '])';
 
 const LINK_START = '(^|[^A-Za-z0-9.-])(www\\.)?';
-const REQUEST_HEADER = '^[ >_*<]*(<sub>[ >_*<]*)?Requested[ -]by';
+const REQUEST_HEADER = '^[ >_*<]*(<sub>[ >_*<]*)?Requested[ -]+by';
 const REQUEST_KIND = 'a "requested by" header';
 const TITLE_WORD = '[A-Z][a-z]+';
 

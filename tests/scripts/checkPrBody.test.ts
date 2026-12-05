@@ -140,6 +140,7 @@ it('passes a clean pull request with ordinary role prose and allowed addresses',
 });
 
 it.each([
+  'when the user said no',
   'The end user confirms the import before the app writes any records.',
   `${request} email only`,
 ])('allows ordinary workflow wording in a pull request: %s', async (body) => {
@@ -173,8 +174,8 @@ it('names a "requested by" header that has no link', () => {
 
 it('uses the shared patterns for standalone headers, task links, and qualified credits', () => {
   const task = `https://${['chatgpt', '.com'].join('')}/codex/tasks/task_e_fixture`;
-  const credit = `The product ${'owner'} approved the change`;
-  const body = [`${request} Tessa Quinn`, task, credit].join('\n');
+  const credit = `The app ${'owner'} decided on the change`;
+  const body = [`${request.replace(' ', '--')} Tessa Quinn`, task, credit].join('\n');
   expect(attributionFindings(body)).toEqual([
     { line: 1, kind: 'a "requested by" header' },
     { line: 2, kind: 'an AI chat share link' },
