@@ -120,8 +120,8 @@ updates to the next animation frame (#359).
   `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read what the screens showed from the store and
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
   the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals.
-  The documents are every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
-  each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
+  The documents are every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the
+  findings that cite each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
   query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
   id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
   inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and

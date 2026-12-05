@@ -7,8 +7,9 @@ const CHECK_POLL_MS = 3000;
 type CheckSource = Pick<Store, 'get' | 'subscribe' | 'repeat' | 'refreshChecked'>;
 
 /**
- * Reads a deal's check every three seconds while one runs (`busy`) or is shared (`checking`), so a check held back
- * while the PC was out of sync starts once it is back, and a shared check's end shows. Returns the function that stops it.
+ * Reads a deal's check every three seconds while one runs (`busy`) or is shared (`checking`), so a check held
+ * back while the PC was out of sync starts once it is back, and a shared check's end shows.
+ * Returns the function that stops it.
  */
 export function watchChecks(store: CheckSource): () => void {
   const timers = new Map<string, () => void>();
