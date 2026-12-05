@@ -30,6 +30,8 @@ import { isStorableWorkbook, storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { planAttempt, planRequest, unofferedModel } from './chatgptRoute';
+import { planConversations } from './chatgptTalk';
 import { doubled } from './retry';
 
 export interface OpenAiOptions {
@@ -78,7 +80,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const tier = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? o.models[m] : m);
-  const inline = o.route === 'azure' ? inlineDocuments(o.convert) : undefined;
+  const inline = o.route === 'azure' || o.route === 'chatgpt' ? inlineDocuments(o.convert) : undefined;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so a dropped read or delete can share the request's retry budget. */
@@ -108,7 +110,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody);
+      return await readAttempt(response, skipBody, path === '/responses');
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
@@ -117,7 +119,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
   }
 
-  async function readAttempt(response: Response, skipBody?: SkipBody): Promise<Attempt> {
+  async function readAttempt(response: Response, skipBody: SkipBody | undefined, streamed: boolean): Promise<Attempt> {
+    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed) : undefined;
+    if (planned) return planned;
     const { status, ok } = response;
     if ((status === 401 || status === 403) && typeof o.key !== 'string') {
       void response.body?.cancel().catch(() => undefined);
@@ -188,7 +192,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>): Promise<Responding> {
-    const r = await post<Responded>('/responses', { ...payload, max_output_tokens: MAX_TOKENS });
+    const r = await post<Responded>('/responses', o.route === 'chatgpt' ? planRequest(payload) : { ...payload, max_output_tokens: MAX_TOKENS });
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
@@ -224,6 +228,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     inputLimit: () => MAX_INPUT,
     async whoami() { if (!o.who) throw new Error('this server does not say who is signed in'); return { name: o.who }; },
     async models() {
+      if (o.route === 'chatgpt') {
+        const missing = unofferedModel(parseReply(await request('/models')), Object.values(o.models));
+        if (missing) throw new Error(`${SERVICE} does not offer the model '${missing}' to this account`);
+      }
       const ids = [...new Set([o.models.fast, o.models.standard, o.models.thorough])];
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },
@@ -236,7 +244,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
-    async converse(input) {
+    converse: o.route === 'chatgpt' ? planConversations({ ask: respond, parts: inputParts, model: tier }) : async function converse(input) {
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       if (o.api === 'chat') {
