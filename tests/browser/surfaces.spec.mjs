@@ -48,10 +48,6 @@ for (const scheme of ['light', 'dark']) {
   }, id);
   await page.waitForSelector('.md .li');
   await page.click('#qa-cols'); await page.waitForSelector('#colmenu'); await page.waitForTimeout(300); await check('more-menu', '#colmenu');
-  await page.click('#qa-import');
-  await page.waitForSelector('.imdlg');
-  await page.waitForTimeout(400);
-  await check('import-dialog', '.scrim .dlg');
   await page.keyboard.press('Escape');
   await page.click('#u-menu'); await page.waitForSelector('#s-theme'); await page.waitForTimeout(400); await check('settings-dialog', '.scrim .dlg'); await page.keyboard.press('Escape');
   await page.evaluate(() => store.toast('Imported · 4 new · 0 updated', 'done'))

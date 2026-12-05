@@ -41,11 +41,4 @@ describe('the check prompt carries no unrequested bias', () => {
     }
   });
 
-  it('the merge prompt does not cast the writer as a lender’s counsel', async () => {
-    const reply = (c: Call) => (c.prompt.includes('Two people answered it differently') ? { text: 'One answer.' } : {});
-    const s = setup(reply, {});
-    val(await s.ai.merge!({ dealId: 'd1', question: 'Q?', app: 'A', log: 'B' }));
-    const prompt = s.calls.find((c) => c.prompt.includes('Two people answered it differently'))!.prompt;
-    expect(prompt).not.toContain('lender');
-  });
 });

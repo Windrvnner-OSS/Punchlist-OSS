@@ -1,5 +1,6 @@
 import { localYmd, type Question } from '../domain/model';
 import { cellValue, holds, matchRows, readLogCells, type LogWrite } from '../domain/logWrite';
+import { ok } from '../domain/result';
 import type { ImportField } from '../domain/importExport';
 import { TakeFromQaLog } from './commands/qaLogs';
 import type { WrittenTable } from './qaLogFile';
@@ -9,41 +10,35 @@ import type { Store } from './store';
 export const readCells = (store: Store, question: Question, cells: Record<string, string>) =>
   readLogCells(question, cells, localYmd(store.services.clock.now()));
 
-function comparedValues(qs: Question[], taken: Record<string, Record<string, string>>) {
-  const byId = new Map(qs.map((q) => [q.id, q] as const));
-  return Object.fromEntries(Object.entries(taken).flatMap(([id, cells]) => {
-    const q = byId.get(id);
-    return q ? [[id, Object.fromEntries(Object.keys(cells).map((k) => [k, cellValue(q, k as ImportField)]))]] : [];
-  }));
-}
-
 /** Take against the same questions used to plan the update, even if one was deleted during the save (#1392). */
 export async function takeLogEdits(
   store: Store,
   dealId: string,
   questions: Question[],
-  taken: LogWrite['taken'],
+  { taken, displaced }: Pick<LogWrite, 'taken' | 'displaced'>,
   dealRev: number,
-  tracking: Record<'held' | 'now' | 'kept' | 'changed', LogWrite['sent']>,
+  tracking: Record<'held' | 'now' | 'changed', LogWrite['sent']>,
 ) {
+  if (!Object.keys(taken).length) return ok(undefined);
   const before = questions.filter((question) => taken[question.id]);
   const set = Object.fromEntries(before.map((question) => [
     question.id, readCells(store, question, taken[question.id]),
   ]));
-  const expect = comparedValues(questions, taken);
-  const result = await store.dispatch(TakeFromQaLog, { dealId, set, expect, dealRev }, { quiet: true });
+  const source = { questions: Object.fromEntries(before
+    .filter(({ id }) => store.get().questions[id])
+    .map(({ id, rev }) => [id, rev])) };
+  const result = await store.dispatch(TakeFromQaLog, { dealId, set, source, displaced, dealRev }, { quiet: true });
   if (!result.ok) return result;
 
-  const { held, now, kept, changed } = tracking;
+  const { held, now, changed } = tracking;
   for (const previous of before) {
     const id = previous.id;
     const question = store.get().questions[id];
-    for (const [field, value] of Object.entries(taken[id])) {
+    for (const field of Object.keys(taken[id])) {
       if (question && holds(question, field, set[id][field])) {
         (changed[id] ??= {})[field] = cellValue(previous, field as ImportField);
         continue;
       }
-      if (question) (kept[id] ??= {})[field] = value;
       // Only applied takes become the last-written value. A deleted question can be restored later.
       const prior = held[id]?.[field];
       now[id] = { ...now[id] };
@@ -51,32 +46,10 @@ export async function takeLogEdits(
       else now[id][field] = prior;
     }
   }
-  return result;
-}
-
-/** A choice made while saving counts toward the update it answers. */
-export function includeLateLogPicks(
-  questions: Question[], chosen: Set<string>, at: string | undefined, sent: LogWrite['sent'], kept: LogWrite['sent'],
-) {
-  for (const question of questions) {
-    const { id, logPick } = question;
-    if (chosen.has(id) || !logPick || logPick.of !== at) continue;
-    includePickedCells(id, logPick.sent, sent, kept);
-  }
-}
-
-function includePickedCells(
-  id: string, picks: Record<string, string>, sent: LogWrite['sent'], kept: LogWrite['sent'],
-) {
-  for (const [field, value] of Object.entries(picks)) {
-    // A cell changed in the file since the person chose still belongs to the file.
-    const held = kept[id]?.[field];
-    if (held !== undefined && held !== value) continue;
-    sent[id] = { ...sent[id], [field]: value };
-    if (!kept[id]) continue;
-    delete kept[id][field];
-    if (!Object.keys(kept[id]).length) delete kept[id];
-  }
+  const count = Object.entries(displaced).filter(([id, fields]) =>
+    Object.keys(fields).some((field) => changed[id]?.[field] !== undefined)).length;
+  if (!count || result.value.unchanged) return ok(undefined);
+  return ok({ command: 'undo' as const, handle: result.value.opId, count });
 }
 
 /** A clash in the file is reported against the matching app question. */

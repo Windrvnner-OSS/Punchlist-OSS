@@ -10,7 +10,7 @@ export function logHeaders({ columns, cols }: Columns): LogHeader[] {
 }
 
 export function logLayoutChanged() {
-  return rejected('Remap in Import Q&A Log.');
+  return rejected('Review the workbook headings, then run log --adopt again.');
 }
 
 function sameHeadings(previous: LogHeader[], current: LogHeader[]): boolean {

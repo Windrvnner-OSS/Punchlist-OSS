@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
 import {
-  inTwoVersions, logVersionQueue, nextLogVersion, qaEditorWorkstreams, qaPageView, queueView, twoVersionsQueue,
+  qaEditorWorkstreams, qaPageView, queueView, twoVersionsQueue,
   qaRowDraft, qaRowMark,
 } from '../../src/app/qaView';
 import { initialState, type Conflict, type State } from '../../src/app/state';
@@ -42,7 +42,6 @@ function makeQuestion(text: string, n: number): Question {
   if (draftStatus) question.draft = {
     status: draftStatus, text: LOG_RESPONSE, sources: [], forWording: wordingHash(n === 5 ? 'Old text' : text),
   };
-  if (n === 14 || n === 15) question.logPick = { of: n === 14 ? AT : BEFORE, sent: { response: '' } };
   return question;
 }
 
@@ -70,10 +69,6 @@ function fixture(): State {
     last: {
       archive: 'Previous Q&A.csv', at: AT, by: 'Deal team', sent: {},
       changed: { [qid(18)]: { priority: 'Low' }, [qid(19)]: { priority: 'Medium' }, [qid(20)]: { priority: '' } },
-      kept: {
-        [qid(1)]: { status: 'Answered' }, [qid(12)]: { response: LOG_RESPONSE }, [qid(13)]: { response: LOG_RESPONSE },
-        [qid(14)]: { response: LOG_RESPONSE }, [qid(15)]: { response: LOG_RESPONSE },
-      },
     },
   }] });
   state.prefs = { ...state.prefs, qaSeen: { [qid(19)]: AT, [qid(20)]: BEFORE } };
@@ -86,7 +81,7 @@ function filter(state: State, status: State['ui']['qaFilter']['status'], workstr
   state.ui.qaFilter = { status, workstream, text };
 }
 
-it('counts saved statuses, unseen changes, both kinds of versions and eligible drafts across the whole deal', () => {
+it('counts saved statuses, unseen changes and eligible drafts across the whole deal', () => {
   const state = fixture();
   unsavedFields.set(`${qid(9)}:response`, { text: 'Waiting on revised covenants.', base: '', rev: 3 });
   unsavedFields.set(`${qid(10)}:response`, { text: '   ', base: '', rev: 3 });
@@ -97,7 +92,7 @@ it('counts saved statuses, unseen changes, both kinds of versions and eligible d
   expect(page.hasQuestions).toBe(true);
   expect(page.statuses).toEqual([
     { status: 'open', count: 1000 }, { status: 'answered', count: 800 }, { status: 'closed', count: 576 },
-    { status: 'all', count: null }, { status: 'changed', count: 2 }, { status: 'versions', count: 6 },
+    { status: 'all', count: null }, { status: 'changed', count: 2 },
   ]);
   // Pending, current/empty-result drafts, saved responses, blank wording, and differing kept text cost eight drafts.
   expect(page.draftable).toBe(992);
@@ -117,12 +112,12 @@ it('keeps the selection in number order and applies status, workstream and text 
   state.ui.selectedQuestion = qid(250);
   filter(state, 'answered', 'Legal', 'EXECUTED EPC CONTRACT FOR CONTOSO SOLAR');
   expect(view(state)).toMatchObject({ selected: { id: qid(250) }, outsideFilter: qid(250), oneStatus: false });
-  expect(numbers(view(state).list)).toEqual([1, 250, 1081, 1297, 1513, 1729]);
+  expect(numbers(view(state).list)).toEqual([250, 1081, 1297, 1513, 1729]);
   state.dealLoad[DEAL] = 'loading';
   expect(view(state)).toMatchObject({ selected: null, outsideFilter: qid(250) });
   state.ui.selectedQuestion = null;
   filter(state, 'answered');
-  expect(numbers(view(state).list).slice(0, 4)).toEqual([1, 23, 1001, 1002]);
+  expect(numbers(view(state).list).slice(0, 4)).toEqual([23, 1001, 1002, 1003]);
   filter(state, 'closed');
   expect(view(state).list[0].n).toBe(40);
   filter(state, 'all', 'No workstream');
@@ -132,35 +127,17 @@ it('keeps the selection in number order and applies status, workstream and text 
   expect(numbers(view(state).list)).toEqual([18, 20]);
   state.prefs.qaSeen[qid(18)] = AT;
   state.prefs.qaSeen[qid(20)] = AT;
-  expect(view(state).statuses.at(-2)).toEqual({ status: 'changed', count: 0 });
+  expect(view(state).statuses.at(-1)).toEqual({ status: 'changed', count: 0 });
   filter(state, 'all');
-  expect(view(state).statuses.map(({ status }) => status)).toEqual(['open', 'answered', 'closed', 'all', 'versions']);
-  filter(state, 'versions');
-  expect(numbers(view(state).list)).toEqual([1, 12, 15, 23, 40, 1200]);
-  expect(view(state).showResolve).toBe(true);
-  state.deals[DEAL].qaLogs = [];
-  expect(view(state).showResolve).toBe(false);
-  expect(numbers(view(state).list)).toEqual([23, 40, 1200]);
-  state.conflicts = {};
-  expect(view(state).statuses.at(-1)).toEqual({ status: 'versions', count: 0 });
-  expect(view(state).list).toEqual([]);
+  expect(view(state).statuses.map(({ status }) => status)).toEqual(['open', 'answered', 'closed', 'all']);
 });
 
-it.each(['log', 'two-PC'])('keeps Status visible for %s versions with identical saved statuses', (source) => {
+it('keeps Status visible for two-PC conflicts with identical saved statuses', () => {
   const state = fixture();
   for (const question of Object.values(state.questions)) question.status = 'answered';
-  if (source === 'log') state.conflicts = {};
-  else state.deals[DEAL].qaLogs = [];
-
-  filter(state, 'versions');
-  const page = view(state);
-  expect(numbers(page.list)).toEqual(source === 'log' ? [12, 15] : [23, 40, 1200]);
-  expect(new Set(page.list.map((question) => question.status))).toEqual(new Set(['answered']));
-  expect(page.oneStatus).toBe(false);
-
-  state.conflicts = {};
-  state.deals[DEAL].qaLogs = [];
   filter(state, 'answered');
+  expect(view(state).oneStatus).toBe(false);
+  state.conflicts = {};
   const settled = view(state);
   expect(settled.list).toHaveLength(2376);
   expect(settled.oneStatus).toBe(true);
@@ -169,39 +146,27 @@ it.each(['log', 'two-PC'])('keeps Status visible for %s versions with identical 
 it('searches the strip separately, wraps and keeps its place when search hides the current row', () => {
   const state = fixture();
   const scope = { kind: 'question' as const, dealId: DEAL, questionId: qid(2) };
-  filter(state, 'versions', 'Legal', 'no matching table rows');
+  filter(state, 'changed', 'Legal', 'no matching table rows');
   const all = queueView(state, scope);
-  expect(all.shown.map(({ id }) => id)).toEqual([1, 2, 12, 15, 23, 40, 1200].map(qid));
-  expect(all.shown.map(({ done }) => done)).toEqual([false, false, false, false, false, false, true]);
-  expect(all).toMatchObject({ total: 7, position: 1, searchPosition: 1, previousId: qid(1), nextId: qid(12) });
-  state.ui.queueSearch = 'q12 PROVIDE THE DECOMMISSIONING';
+  expect(all.shown.map(({ id }) => id)).toEqual([2, 18, 20].map(qid));
+  expect(all).toMatchObject({ total: 3, position: 0, searchPosition: 0, previousId: qid(20), nextId: qid(18) });
+  state.ui.queueSearch = 'q18';
   const searched = queueView(state, scope);
-  expect(searched.shown.map(({ id }) => id)).toEqual([qid(12), qid(1200)]);
-  expect(searched).toMatchObject({ total: 7, position: 1, searchPosition: -1 });
-  state.ui.queueSearch = '1200 PROVIDE the decom';
-  const exact = queueView(state, scope);
-  expect(exact.shown.map(({ id }) => id)).toEqual([qid(1200)]);
-  expect(exact).toMatchObject({ total: 7, position: 1, searchPosition: -1, previousId: qid(1200), nextId: qid(1200) });
+  expect(searched.shown.map(({ id }) => id)).toEqual([qid(18)]);
+  expect(searched).toMatchObject({ total: 3, position: 0, searchPosition: -1 });
   state.ui.queueSearch = 'outside the log';
-  expect(queueView(state, scope)).toMatchObject({ shown: [], searchPosition: -1, previousId: qid(1), nextId: qid(12) });
+  expect(queueView(state, scope)).toMatchObject({
+    shown: [], searchPosition: -1, previousId: qid(20), nextId: qid(18),
+  });
   state.ui.queueSearch = '';
-  expect(queueView(state, { ...scope, questionId: qid(1200) }).nextId).toBe(qid(1));
+  expect(queueView(state, { ...scope, questionId: qid(20) }).nextId).toBe(qid(18));
 });
 
-it('keeps PC conflicts separate from the log queue and skips records resolved after Resolve opened', () => {
+it('orders the two-PC question conflicts for the stepper', () => {
   const state = fixture();
-  expect(numbers(inTwoVersions(state, DEAL))).toEqual([1, 12, 15]);
   const pc = state.conflicts[qid(40)];
   expect(twoVersionsQueue(state, pc).map(({ id }) => id)).toEqual([23, 40, 1200].map(qid));
   expect(twoVersionsQueue(state, { ...pc, kind: 'deal' })).toEqual([]);
-  expect(logVersionQueue(state, DEAL, qid(23))).toEqual([23, 1, 12, 15].map(qid));
-  const snapshot = logVersionQueue(state, DEAL, qid(1));
-  expect(snapshot).toEqual([1, 12, 15].map(qid));
-  state.questions[qid(12)].response = LOG_RESPONSE;
-  expect(nextLogVersion(state, snapshot, 0)).toBe(qid(15));
-  expect(nextLogVersion(state, snapshot, 2)).toBe(qid(1));
-  delete state.questions[qid(1)];
-  expect(nextLogVersion(state, snapshot, 2)).toBeUndefined();
 });
 
 it('uses Findings order and filters in the shared strip and keeps the selected finding available', () => {

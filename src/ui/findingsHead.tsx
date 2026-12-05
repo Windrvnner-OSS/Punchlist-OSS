@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { findingsView } from '../app/findingsView';
 import { NO_WORKSTREAM } from '../app/state';
@@ -56,9 +55,7 @@ function useFindingsHeadMode(choice: boolean, statuses: ReturnType<typeof findin
  * must, in this order: everything in words; the buttons as icons; the status filter folded into the filter symbol with
  * the buttons back in words; both as icons. Which of these fits is measured, not guessed from the window's width.
  */
-export function FindingsHead({ view, adding, onNew, children }: {
-  view: FindingsView; adding: boolean; onNew: () => void; children: ComponentChildren;
-}) {
+export function FindingsHead({ view, adding, onNew }: { view: FindingsView; adding: boolean; onNew: () => void }) {
   const store = useStore();
   const { filter: FF, many, hasExtraFilters, showStatus: choice, workstreams: wsl } = view;
   const set = (patch: Partial<typeof FF>) => store.ui({ findingFilter: { ...FF, ...patch } });
@@ -102,7 +99,6 @@ export function FindingsHead({ view, adding, onNew, children }: {
       </span>}
       <span class="sp" />
       <NewFindingButton icons={icons} adding={adding} onNew={onNew} />
-      {children}
     </div>
   );
 }

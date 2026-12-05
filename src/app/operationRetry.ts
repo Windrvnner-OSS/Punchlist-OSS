@@ -7,10 +7,9 @@ import {
   isInterrupted, needsNewConfirmation, operationChanged, originalMissing, retainedUndo,
   retryConfirmationRefusal, runningRefusal, withOperationLock, type JournalRecord,
 } from './operationControls';
-import { isCorrelatedQaImport, reopenQaImport, type QaImportReopened } from './qaImport';
 import type { ExecuteOptions, Store } from './store';
 
-type RetryResult = { opId: string; unchanged?: boolean; reopened?: QaImportReopened };
+type RetryResult = { opId: string; unchanged?: boolean };
 type RetryOptions = Pick<ExecuteOptions, 'quietRefusal' | 'admit'> & {
   approved?: { command: Command<any>; input: unknown };
 };
@@ -52,7 +51,7 @@ export class OperationRetry {
       if (refused) return refused;
       const validateRetry: ValidateRetry = (current, currentRevision) =>
         admit(current) ?? (revision === currentRevision ? undefined : operationChanged(opId));
-      return this.replay(operation, opts, validateRetry, actor, !!authorize);
+      return this.replay(operation, opts, validateRetry, actor);
     });
   }
 
@@ -112,13 +111,9 @@ export class OperationRetry {
   }
 
   private async replay(
-    operation: Operation, opts: RetryOptions, validateRetry: ValidateRetry, actor: string | undefined, reopen: boolean,
+    operation: Operation, opts: RetryOptions, validateRetry: ValidateRetry, actor: string | undefined,
   ): Promise<Result<RetryResult>> {
     const { id: opId, command, input } = operation;
-    if (reopen && isCorrelatedQaImport(operation)) {
-      const result = await reopenQaImport(this.store, operation, () => this.recheck(opId, validateRetry));
-      return result.ok ? ok({ opId, reopened: result.value }) : result;
-    }
     const approved = opts.approved;
     const selected = approved ? ok(approved.command) : await retryCommand(this.store, command, input, opId, actor);
     if (!selected.ok) return selected;

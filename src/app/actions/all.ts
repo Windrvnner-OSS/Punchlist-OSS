@@ -48,7 +48,11 @@ import { TeamFolder } from './teamFolder';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from './locateFolders';
 import { ScanDealFolder } from './scanDealFolder';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
-import { UpdateQaLog } from './updateQaLog';
+import { MarkQuestionsSeen } from './markQuestionsSeen';
+import { QaLogStatus } from './qaLogStatus';
+import { PlaceKeptEdit } from './qaLogPlacement';
+import { SetQaLogFolder } from './setQaLogFolder';
+import { RetryQaLog } from './retryQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Chat, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, ListAvailableDeals, GetDeal,
@@ -63,4 +67,6 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog, SignIn, TeamFolder, Model];
+  ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen,
+  QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model,
+];

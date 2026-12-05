@@ -10,7 +10,6 @@
     "tests/app/draftCrossed.test.ts": 24859,
     "tests/app/draftReplyKept.test.ts": 91080,
     "tests/app/issuesListTwoPcs.test.ts": 129442,
-    "tests/app/qaImport.test.ts": 5229,
     "tests/app/qaLogKept.test.ts": 19018,
     "tests/app/qaLogUpdate.test.ts": 6626,
     "tests/app/queuedFieldSaves.test.ts": 8789,
@@ -55,7 +54,6 @@
     "tests/scripts/checkAllowanceHistory.test.ts": 15120,
     "tests/scripts/checkPaneOfGlass.test.ts": 13496,
     "tests/ui/editField.test.tsx": 11702,
-    "tests/ui/keptTextPutBack.test.tsx": 9085,
-    "tests/ui/unchangedImportRecovery.test.tsx": 10440
+    "tests/ui/keptTextPutBack.test.tsx": 9085
   }
 }

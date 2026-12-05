@@ -216,21 +216,6 @@ export function addressesPrompt(question: string, answer: string, whyWords: numb
   ].join('');
 }
 
-export function mergePrompt(question: string, app: string, log: string, cells: string): string {
-  return [
-    `This question was asked on a project-finance deal:\n${asData(question)}\n\n`,
-    'Two people answered it differently.\n',
-    `First version:\n${asData(app)}\n\nSecond version:\n${asData(log)}\n\n`,
-    'Write one answer that reconciles them: every fact from both, each said once, in plain sentences. ',
-    'Where the two disagree, keep the more specific statement ',
-    '(a date, a figure, a document reference) and leave the other out. ',
-    'Do not put the two versions one after the other, do not mention that there were two versions, ',
-    'and add no notes, brackets, placeholders or anything for a person to confirm. ',
-    `Keep it under ${cells} characters: it goes into one Excel cell.\n`,
-    'Reply as JSON: {"text": "…"}',
-  ].join('');
-}
-
 const GIVES_WHAT_ASKED = 'does it give what the question asks for?';
 /** the prompt showing open questions by their permanent ids, never their numbers, to match an answer to one (#1120) */
 export function suggestPrompt(answer: string, questions: { id: string; text: string }[]) {

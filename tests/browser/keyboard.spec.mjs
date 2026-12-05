@@ -147,8 +147,8 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.press('ArrowDown'); const c3 = await page.evaluate(() => document.activeElement.tagName + ':' + (document.activeElement.getAttribute('data-col') ?? ''));
   const colsNow = await page.evaluate(() => JSON.stringify(store.get().prefs.hideCols ?? {}));                     // moving over a checkbox does not check mark it
   await page.keyboard.press('Tab'); await page.waitForSelector('#colmenu', { state: 'detached' }); const cTab = await page.evaluate(() => !document.activeElement?.closest('#colmenu') && document.activeElement !== document.body);
-  const expectedFocus = c1 === '#qa-import' && c2 === 'INPUT:priority' && c3 === 'INPUT:askedBy';
-  say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`, expectedFocus && colsNow === colsWas && cTab,
+  say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`,
+    c1 === 'INPUT' && c2 === 'INPUT:askedBy' && c3 === 'INPUT:response' && colsNow === colsWas && cTab,
     JSON.stringify({ c1, c2, c3, colsWas, colsNow, cTab }));
 
   await toastsGone(page);

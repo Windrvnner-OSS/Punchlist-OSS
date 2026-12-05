@@ -8,9 +8,11 @@ import { CATALOG } from '../../src/app/catalog';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';
+import { sha256Bytes } from '../../src/domain/checklist';
+import { docIdFor } from '../../src/domain/documentId';
 import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
-import { fail, notFound, ok, rejected } from '../../src/domain/result';
+import { fail, notFound, ok, rejected, resultValue } from '../../src/domain/result';
 import type { AiService, DocumentService, IssuePoint } from '../../src/ports';
 import { freshStore, make, largeDeal, operations, refusal } from './dealKit';
 
@@ -42,13 +44,26 @@ async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}
   const points = pointsFor(titles);
   const issuesList = vi.fn<NonNullable<AiService['issuesList']>>(overrides.issuesList ?? (async () => ok({ points })));
   made.store.services.ai.issuesList = issuesList;
-  const attach = vi.fn<DocumentService['attach']>(async () => ok(DOC));
+  const attach = vi.fn<DocumentService['attach']>(async (_dealId, { name, bytes }) =>
+    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) }));
   made.store.services.docs.attach = attach;
+  made.store.services.docs.places = async (_dealId, id) =>
+    ok(id === DOC.docId ? [{ name: DOC.doc, folder: '' }] : []);
   return { ...made, dealId, points, issuesList, attach };
 }
 
 const listed = (store: Store, dealId: string) => dealFindings(store.get(), dealId)
   .filter((finding) => finding.onLists?.some((mark) => mark.doc === DOC.docId));
+
+async function previewList(store: Store, dealId: string) {
+  const text = 'the pasted list';
+  const first = resultValue(await PreviewIssuesList.run(store, { dealId, text }));
+  const rows = [...first.items];
+  for (let page = 2; page <= first.pages; page++) {
+    rows.push(...resultValue(await PreviewIssuesList.run(store, { dealId, text, page })).items);
+  }
+  return { doc: first.doc, rows };
+}
 
 describe('the issues list actions in the catalog', () => {
   it('are both in the catalog and neither asks first', () => {
@@ -63,36 +78,32 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
   it('previews which points join a finding and which make one, and writes no operation', async () => {
     const { store, dealId, points, attach } = await listDeal();
     const before = operations(store);
-    const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
-    expect(attach).toHaveBeenCalledExactlyOnceWith(dealId, {
-      name: 'Pasted issues list.txt', bytes: new TextEncoder().encode('the pasted list'),
-    });
-    expect(preview.ok && preview.value).toMatchObject({ doc: DOC, points });
-    const { raised, fresh } = preview.ok ? preview.value : { raised: [], fresh: [] };
-    expect(raised).toHaveLength(REPEAT_EXISTING + REPEAT_EARLIER);
-    expect(fresh).toHaveLength(POINTS - REPEAT_EXISTING - REPEAT_EARLIER);
-    expect([...raised, ...fresh].sort((a, b) => a - b)).toEqual(Array.from({ length: POINTS }, (_, index) => index));
+    const { rows } = await previewList(store, dealId);
+    expect(attach).not.toHaveBeenCalled();
+    expect(rows).toMatchObject(points);
+    const joined = rows.filter(({ destination, n }) => destination.findingId || destination.point !== n);
+    expect(joined).toHaveLength(REPEAT_EXISTING + REPEAT_EARLIER);
     expect(operations(store)).toBe(before);
     expect(listed(store, dealId)).toEqual([]);
   });
 
   it('applies the preview: created and joined are what the records show, and the model is not asked', async () => {
     const { store, dealId, issuesList } = await listDeal();
-    const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
-    if (!preview.ok) throw new Error(preview.error.message);
-    const { doc, points, raised, fresh } = preview.value;
+    const { doc, rows: points } = await previewList(store, dealId);
+    const joined = REPEAT_EXISTING + REPEAT_EARLIER;
+    const fresh = POINTS - joined;
     const findingsBefore = new Set(dealFindings(store.get(), dealId).map(({ id }) => id));
     issuesList.mockClear();
     const applied = await ApplyIssuesList.run(store, { dealId, doc, points });
     expect(issuesList).not.toHaveBeenCalled();
     if (!applied.ok) throw new Error(applied.error.message);
-    expect(applied.value).toMatchObject({ created: fresh.length, joined: raised.length });
+    expect(applied.value).toMatchObject({ created: fresh, joined });
     expect(store.get().ops[applied.value.opId!]).toBeDefined();
     const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));
     expect(made).toHaveLength(applied.value.created);
-    const marked = listed(store, dealId);
+    const marked = dealFindings(store.get(), dealId).filter(({ onLists }) => onLists?.length);
     expect(marked.filter(({ id }) => findingsBefore.has(id))).toHaveLength(REPEAT_EXISTING);
-    expect(marked.flatMap(({ onLists }) => onLists!).filter(({ doc: id }) => id === DOC.docId)).toHaveLength(POINTS);
+    expect(marked.flatMap(({ onLists }) => onLists!).filter(({ doc: id }) => id === doc.docId)).toHaveLength(POINTS);
     const repeated = made.filter(({ onLists }) => onLists!.length === 2);
     expect(repeated).toHaveLength(REPEAT_EARLIER);
   });
@@ -110,20 +121,21 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
 
   it('makes a finding of a point whose repeated finding was deleted since, counting what it wrote', async () => {
     const { store, dealId } = await listDeal();
-    const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
-    if (!preview.ok) throw new Error(preview.error.message);
-    const { doc, points, raised, fresh } = preview.value;
+    const { doc, rows: points } = await previewList(store, dealId);
+    const joined = REPEAT_EXISTING + REPEAT_EARLIER;
+    const fresh = POINTS - joined;
     const repeated = points[0].same as { finding: string };
     expect(refusal(await store.dispatch(DeleteFinding, { dealId, findingId: repeated.finding }))).toBeNull();
     const findingsBefore = new Set(dealFindings(store.get(), dealId).map(({ id }) => id));
     const applied = await ApplyIssuesList.run(store, { dealId, doc, points });
     if (!applied.ok) throw new Error(applied.error.message);
     // the review's counts were made with the finding there; the apply's are what it wrote
-    expect(applied.value).toMatchObject({ created: fresh.length + 1, joined: raised.length - 1 });
+    expect(applied.value).toMatchObject({ created: fresh + 1, joined: joined - 1 });
     const made = dealFindings(store.get(), dealId).filter(({ id }) => !findingsBefore.has(id));
     expect(made).toHaveLength(applied.value.created);
     expect(made.filter(({ onLists }) => onLists![0].n === points[0].n)).toHaveLength(1);
-    expect(listed(store, dealId).filter(({ id }) => findingsBefore.has(id))).toHaveLength(applied.value.joined
+    expect(dealFindings(store.get(), dealId).filter(({ id, onLists }) => findingsBefore.has(id)
+      && onLists?.length)).toHaveLength(applied.value.joined
       - REPEAT_EARLIER);
   });
 
@@ -159,7 +171,7 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
     const operationsBefore = operations(store);
     const findingsBefore = dealFindings(store.get(), dealId).length;
     const again = await ApplyIssuesList.run(store, { dealId, doc: DOC, points });
-    expect(again.ok && again.value).toEqual({ created: 0, joined: 0 });
+    expect(again.ok && again.value).toMatchObject({ created: 0, joined: 0 });
     expect(again.ok && again.value.opId).toBeUndefined();
     expect(operations(store)).toBe(operationsBefore);
     expect(dealFindings(store.get(), dealId)).toHaveLength(findingsBefore);
@@ -167,12 +179,10 @@ describe('the issues list actions on a deal of 150 findings and a list of 120 po
 
   it('takes the preview\'s own output as the apply\'s input, and refuses a paste of no words', async () => {
     const { store, dealId } = await listDeal();
-    const preview = await PreviewIssuesList.run(store, { dealId, text: 'the pasted list' });
-    if (!preview.ok) throw new Error(preview.error.message);
-    const { doc, points } = preview.value;
+    const { doc, rows: points } = await previewList(store, dealId);
     expect(points.filter((point) => point.same)).toHaveLength(REPEAT_EXISTING + REPEAT_EARLIER);
     const parsed = ApplyIssuesList.input.parse({ dealId, doc, points });
-    expect(parsed.points).toEqual(points);
+    expect(parsed).toMatchObject({ points: points.map(({ destination: _target, waiting: _wait, ...point }) => point) });
     expect(PreviewIssuesList.input.safeParse({ dealId, text: '' })).toMatchObject({ success: false });
     const blank = PreviewIssuesList.input.safeParse({ dealId, text: ' \n ' });
     expect(!blank.success && blank.error.issues[0].message).toBe('Nothing to import');
@@ -220,7 +230,7 @@ describe('the issues list actions on a store that has not loaded the deal', () =
   it('load the deal first, then preview and apply', async () => {
     const { window, dealId, points } = await reopened();
     const preview = await PreviewIssuesList.run(window, { dealId, text: 'the pasted list' });
-    expect(preview.ok && preview.value.raised).toHaveLength(REPEAT_EXISTING + REPEAT_EARLIER);
+    expect(preview.ok && preview.value.total).toBe(POINTS);
     expect(window.get().dealLoad[dealId]).toBe('loaded');
     const applied = await ApplyIssuesList.run(window, { dealId, doc: DOC, points });
     expect(applied.ok && applied.value.joined).toBe(REPEAT_EXISTING + REPEAT_EARLIER);

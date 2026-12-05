@@ -276,10 +276,11 @@ for (const scheme of ['dark', 'light']) {
   await page.evaluate((q) => __peer.edit(q, { ...store.get().questions[q], response: 'Only with the operator’s consent; see section 14.2.' }, { by: 'sroe', from: 'PC B', at: '2026-11-12T16:10:00.000Z' }), sq);
   await page.waitForFunction((q) => !!store.get().conflicts[q], sq);
   await page.evaluate(([d, q]) => store.dispatch(store.commandNamed('ResolveConflict'), { dealId: d, recordId: q, keep: store.get().conflicts[q].versions.find((v) => !v.here).id }, { quiet: true }), [id, sq]);
-  await page.evaluate((d) => store.ui({ dialog: { kind: 'deleted', dealId: d } }), id); await page.waitForSelector('.delrow');
-  const sup = await page.evaluate(() => [...document.querySelectorAll('.delrow')].filter((r) => r.textContent.includes('Yes, with notice to the operator.')).map((r) => r.querySelector('.dmeta').textContent));
-  say(`${scheme}:a-version-not-kept-is-marked-superseded-under-deleted`, sup.length === 1 && /^This PC · Superseded by jdoe · \w{3} \d+, \d+:\d\d\s[AP]M$/.test(sup[0]), JSON.stringify(sup));
-  await page.keyboard.press('Escape'); await page.waitForSelector('.delrow', { state: 'detached' });
+  const sup = await page.evaluate(() => Object.values(store.get().tombstones)
+    .filter((t) => t.snapshot?.response === 'Yes, with notice to the operator.')
+    .map((t) => [t.from, t.edited, t.actor]));
+  say(`${scheme}:a-version-not-kept-is-marked-superseded-under-deleted`,
+    sup.length === 1 && sup[0][0] === 'This PC' && sup[0][1] === true && /^jdoe/.test(sup[0][2]), JSON.stringify(sup));
 
   // ---- emptying a response says so, with Undo -----------------------------------------------------------------
   await page.click('.md .li:has-text("decommissioning bond")'); await page.waitForSelector('.det');

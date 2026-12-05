@@ -23,13 +23,12 @@ import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './action
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, publicRetry, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
+import { numberedIssuesLists } from './issuesList';
+import { dealFindings } from './state';
 import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
-import {
-  isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
-} from './qaImport';
 import { dispatchLateWindowCheckpoint, dispatchReplacementCheckpoint } from './lateWindowCheckpoint';
 import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
@@ -53,10 +52,8 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'reloadWindow' }
   | { kind: 'questionEditor'; actor: string }
-  | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
-  | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
-  | import('./windowResponseMerge').WindowMergeOutcome
+  | import('./windowCloseSettled').WindowCloseRefusal
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -177,16 +174,6 @@ export async function dispatchCatalog(
   } finally {
     session.dispose();
   }
-}
-
-async function dispatchRetainedImport(
-  store: Store, request: CatalogRequest, live: () => boolean,
-): Promise<Result<ActionOutcome>> {
-  const input = retainedQaImportInput.safeParse(request.input);
-  if (!input.success) return actionParseFailure(input.error);
-  const result = await submitRetainedQaImport(store, input.data, live);
-  if (result.ok) return ok({ kind: 'action', data: null });
-  return result.restore ? ok({ kind: 'qaImportRestore', form: result.restore, message: result.error.message }) : result;
 }
 
 const runNoticeInput = z.strictObject({ intentId: z.uuid() });
@@ -355,7 +342,6 @@ async function dispatchWindowAction(
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
   }
-  if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live);
   if (windowOutcome) return windowOutcome;
   if (!hostedPolicy(request.name)?.windowFallback) {
@@ -412,13 +398,12 @@ async function retryOperation(
 ): Promise<Result<ActionOutcome>> {
   const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-    if (context.kind === 'outside' && !publicRetry(operation.command) && !isCorrelatedQaImport(operation)) {
+    if (context.kind === 'outside' && !publicRetry(operation.command)) {
       return fail(notFound('Catalog entry not found', operation.command));
     }
   });
   if (!result.ok) return result;
-  const { reopened, ...command } = result.value;
-  return ok(reopened ?? { kind: 'command', ...command });
+  return ok({ kind: 'command', ...result.value });
 }
 
 async function guardHostedRequest(
@@ -464,6 +449,16 @@ async function executeHostedRequest(store: Store, { entry, policy, input, submis
   return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
 }
 
+function prepareNumberedListRemoval(
+  store: Store, input: { dealId: string; list: number } | { dealId: string; doc: string }, submissionId?: string,
+) {
+  if ('doc' in input) return prepareListRemoval(store, input, submissionId);
+  const { dealId, list } = input;
+  const selected = numberedIssuesLists(dealFindings(store.get(), dealId)).find(({ number }) => number === list);
+  return selected ? prepareListRemoval(store, { dealId, doc: selected.doc }, submissionId)
+    : fail(notFound('Issues list not found', String(list)));
+}
+
 const guardedWorkflows = new Map<string, (
   store: Store, input: any, submissionId?: string,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
@@ -475,7 +470,7 @@ const guardedWorkflows = new Map<string, (
   ['DeleteQuestion', prepareQuestionDelete],
   ['DeleteFinding', prepareFindingDelete],
   ['UseAsResponse', prepareChatResponse],
-  ['RemoveIssuesList', prepareListRemoval],
+  ['RemoveIssuesList', prepareNumberedListRemoval],
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
   ['ApplyQaImport', prepareHostedQaImport],

@@ -19,6 +19,7 @@ import { numbering } from './questions';
 import { matchQuestions, withAccepted, AcceptedMatch } from '../../domain/qaMatch';
 import { sameText, sameWords, type ImportRow } from '../../domain/importExport';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
+import { conflictFor } from '../recordBuckets';
 import { dealQuestions, nextQuestionNumber } from '../state';
 import { key } from '../../domain/checklist';
 import { namesSomeone, sameQuestionExceptRepeatedCells, withImportedCells } from '../../domain/importedCells';
@@ -102,10 +103,25 @@ const revertOf = (
 
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
+// #1739: Rows that would edit a conflicted question or linked finding wait without blocking the rest.
+function markWaitingRow(
+  state: State, existing: Question, row: ImportRow, index: number,
+  rowIds: Map<number, string>, waiting: Set<number>,
+): boolean {
+  const finding = existing.linkedFinding;
+  if (!conflictFor(state, existing.id)
+    && !(finding && row.response.trim() !== '' && conflictFor(state, finding))) return false;
+  rowIds.set(index, existing.id);
+  waiting.add(index);
+  return true;
+}
+
 export interface ImportPlan extends Plan {
   /** Preview metadata lives only on the in-memory plan (#1771). */
   rowIds: Map<number, string>;
   matches: Map<number, string>;
+  /** The rows whose question is waiting on a conflict, by row index (#1739) */
+  waiting: Set<number>;
 }
 
 /**
@@ -168,9 +184,12 @@ export const ImportQuestions = define({
     const linkedOf = (q: Question) => { if (!q.linkedFinding) return undefined; const f = findings.get(q.linkedFinding) ?? state.findings[q.linkedFinding]; if (f && !findingOriginals.has(f.id)) findingOriginals.set(f.id, state.findings[f.id]); return f; };
 
     const rowIds = new Map<number, string>();
+    const waiting = new Set<number>();
     for (const [idx, row] of input.rows.entries()) {
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
-      const id = matchOf.get(idx); let existing = id ? work.get(id) : undefined;
+      const id = matchOf.get(idx);
+      let existing = id ? work.get(id) : undefined;
+      if (existing && markWaitingRow(state, existing, row, idx, rowIds, waiting)) continue;
       if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
         const was = gone.get(id)!;
         const n = numbers.has(was.n) ? ++maxN : was.n;
@@ -252,7 +271,7 @@ export const ImportQuestions = define({
     for (const f of findings.values()) upserts.push({ kind: 'finding', record: f, expectedRev: findingOriginals.get(f.id)!.rev });
     const wroteFindings = [...findings.keys()].map((id) => findingOriginals.get(id)!);
     const updated = restore.length; const back = restored.map((t) => t.id);
-    const preview = { rowIds, matches: matchOf };
+    const preview = { rowIds, matches: matchOf, waiting };
     if (!upserts.length) {
       return ok({ ...preview, upserts, audit: [], message: 'Nothing in the file differs from the log' });
     }
@@ -333,8 +352,9 @@ const NAMED = 50;
  * What "Undo last import" would do now, worked out without writing anything: the confirmation shows it before the person
  * goes ahead, and the command does it. `named` are the numbers of the questions changed since, which stay as they are.
  */
-export function undoLastImportPlan(state: State, dealId: string, includeUnchanged = false) {
+export function undoLastImportPlan(state: State, dealId: string, includeUnchanged = false, importId?: string) {
   const op = lastImport(state, dealId);
+  if (importId !== undefined && op?.id !== importId) return fail(rejected('The last import changed. Review it again'));
   if (!op) return fail(notFound('No import to undo'));
   const parsed = RevertImport.input.safeParse(op.inverse!.input);
   if (!parsed.success) return fail(rejected('This import cannot be undone on this version of Punchlist'));
@@ -360,6 +380,9 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
   return ok({ op, keep, named, left, removed, restored: keep.restore.length });
 }
 
+export const UndoImportId = z.string().min(1).optional()
+  .describe('The reviewed import handle, refused if it is no longer the last import');
+
 /**
  * Takes back the last import, however long ago, as far as it still can. What the import wrote and nobody has
  * changed since is taken back as the notice's Undo would: the questions it added go to Deleted, deleted questions it
@@ -369,13 +392,16 @@ export function undoLastImportPlan(state: State, dealId: string, includeUnchange
  */
 export const UndoLastImport = define({
   name: 'UndoLastImport',
-  description: 'Take back a deal\'s last import, leaving alone any question changed since',
-  // The window asks first: the Undo the last import dialog (src/ui/qa.tsx, mounted in src/ui/app.tsx)
+  description: 'Take back the last Q&A import without overwriting later edits, for example undo imports',
+  // #1739: A named Undo must not silently switch to a newer import.
   confirms: true,
-  input: z.object({ dealId: DealId }),
+  input: z.object({
+    dealId: DealId,
+    importId: UndoImportId,
+  }),
   targets: (s, i) => lastImport(s, i.dealId)?.targets ?? [],
   plan(state, input, ctx) {
-    const w = undoLastImportPlan(state, input.dealId);
+    const w = undoLastImportPlan(state, input.dealId, false, input.importId);
     if (!w.ok) return w;
     const { op, keep, named, removed } = w.value;
     // the notice is one line: the count leads, then the numbers, and what does not fit shows on hover

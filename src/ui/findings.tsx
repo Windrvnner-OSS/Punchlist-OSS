@@ -3,10 +3,9 @@ import { checkpointWindowDraft, windowCatalog } from '../app/windowCatalog';
 import { briefParts, scopeHash } from '../app/conversations';
 import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
-import { ReadOnlyContext } from './editField';
 import { useAppState, useStore, fmtDate, whenText, whenInSentence, useDismiss } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
@@ -28,7 +27,6 @@ import { findingHistory, type FindingHistoryEvent } from '../app/findings';
 import type { Deal, Finding, Source } from '../domain/model';
 import { localYmd, CHECK_REASON } from '../domain/model';
 import { restsOnAllSources } from '../domain/cite';
-import { SERVICE } from '../control';
 import { keptDrafts, hasTexts } from '../app/keptText';
 import { useSaveOut } from './saveOut';
 import {
@@ -127,31 +125,6 @@ export function Brief({ paragraphs, onFinding, marked }: {
 /** when a closed finding was closed, as its row says it: "Closed yesterday", "Closed 3 days ago", "Closed Nov 14" */
 const closedText = (at: string) => `Closed ${whenInSentence(at)}`;
 
-/**
- * The Findings ⋯ menu, matching Q&A's: Import…. New finding stays the one visible button.
- */
-function FindingsMore({ dealId }: { dealId: string }) {
-  const store = useStore();
-  const { can } = useAppState();
-  const [open, setOpen] = useState(false);
-  const wrap = useRef<HTMLSpanElement>(null);
-  useDismiss(open, () => setOpen(false), '.fhead .fmore');
-  // focus the ⋯ button first, so closing the dialog returns there
-  const openDialog = (kind: 'importIssues') => {
-    wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } });
-  };
-  return (
-    <span class="colwrap fmore" ref={wrap}>
-      <button type="button" class={`btn sm ico ${open ? 'on' : ''}`} id="f-more" aria-label="More" title="More"
-        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
-      {open && <div class="colmenu glass" role="menu">
-        {can.issuesList && <button type="button" class="mi" role="menuitem" id="f-import"
-          onClick={() => openDialog('importIssues')}>Import…</button>}
-      </div>}
-    </span>
-  );
-}
-
 /** A finding's status menu, Open or Closed, the current one checked (design.md, Menus). */
 function StatusMenu({ status, choose }: { status: string; choose: (x: 'open' | 'closed') => void }) {
   return <div class="colmenu glass stmenu" role="menu">{(['open', 'closed'] as const).map((x) => (
@@ -202,9 +175,7 @@ export function FindingsSection({ deal: d }: { deal: Deal }) {
   return (
     <>
       <section class={`twocol one ${many ? 'many' : ''}`}><div>
-        <FindingsHead view={view} adding={adding} onNew={() => setAdding(true)}>
-          <FindingsMore dealId={d.id} />
-        </FindingsHead>
+        <FindingsHead view={view} adding={adding} onNew={() => setAdding(true)} />
         {adding && <NewFindingCard deal={d} onDone={() => { setAdding(false); requestAnimationFrame(() => { if (!document.activeElement || document.activeElement === document.body) document.getElementById('f-new')?.focus(); }); }} />}
         <div class={`flags ${many ? 'scroll' : ''}`}>
           {rows.length ? rows.map(({ finding, heading, conflictVersions }) => <Fragment key={finding.id}>

@@ -1,13 +1,10 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
-import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
+import { gate } from '../fixtures/gate';
 import { ok, resultValue } from '../../src/domain/result';
 import type { ChecklistRow } from '../../src/ports';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
-import { processTimeout } from '../desktop/hostLifecycleHarness';
-import { gate } from '../fixtures/gate';
-import { keepResponseLog } from './windowMergeFixture';
 
 test('closes only selected settled questions with one prewrite refresh and Undo', async () => {
   let dealId = '';
@@ -66,7 +63,8 @@ test('closes only selected settled questions with one prewrite refresh and Undo'
     }
     await refuseDeferredCloses(store, dealId, all, rows);
   }, async (options) => { ({ dealId } = await seedCatalogPortfolio(options)); });
-}, processTimeout);
+
+});
 
 async function refuseDeferredCloses(
   store: import('../../src/app/store').Store, dealId: string, questionIds: string[], rows: ChecklistRow[],
@@ -92,55 +90,3 @@ async function refuseDeferredCloses(
     expect(store.get().questions).toEqual(before);
   }
 }
-
-test('starts one merge for the shown log version and drops a reply from a retired session', async () => {
-  const { CreateQuestion, SetResponse } = await import('../../src/app/commands/questions');
-  const { initializeKeptText } = await import('../../src/app/keptText');
-  const { responseMergeView, watchResponseMerges } = await import('../../src/app/drafting');
-  const { deal, make } = await import('./conversationsKit');
-  const reply = gate<ReturnType<typeof mergeReply>>();
-  const merge = vi.fn(() => reply.promise);
-  const { store, local } = make({ ai: { merge } });
-  initializeKeptText(local);
-  try {
-    const dealId = await deal(store);
-    resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'What was signed?' }));
-    const [questionId] = Object.keys(store.get().questions);
-    resultValue(await store.dispatch(SetResponse, { dealId, questionId, response: 'App text' }));
-    const shown = await keepResponseLog(store, dealId, questionId);
-    const catalog = windowCatalog(store);
-    const input = { ...shown, again: false };
-    expect(await catalog.dispatch({ name: 'SelectResponseMerge', input: { ...input, rev: shown.rev - 1 } }))
-      .toMatchObject({ ok: false });
-    expect(merge).not.toHaveBeenCalled();
-    for (const context of [{ kind: 'desktop' }, { kind: 'outside' }] as const) {
-      expect(await createCatalogSession(store, context).dispatch({ name: 'SelectResponseMerge', input }))
-        .toMatchObject({ ok: false, error: { kind: 'notFound' } });
-    }
-    const settled = vi.fn();
-    const stop = watchResponseMerges(settled);
-    try {
-      const select = () => catalog.dispatch({ name: 'SelectResponseMerge', input });
-      expect(resultValue(await select())).toEqual({ kind: 'responseMerge', outcome: 'started' });
-      expect(resultValue(await select())).toEqual({
-        kind: 'responseMerge', outcome: 'reuse', text: undefined, busy: true,
-      });
-      expect(await catalog.dispatch({ name: 'SelectResponseMerge', input: { ...input, again: true } }))
-        .toMatchObject({ ok: false });
-      expect(merge).toHaveBeenCalledExactlyOnceWith({
-        dealId, question: 'What was signed?', app: 'App text', log: 'Log text',
-      });
-      retireWindowCatalog(store);
-      reply.resolve(mergeReply());
-      await vi.waitFor(() => expect(responseMergeView(questionId).busy).toBe(false));
-      expect(responseMergeView(questionId).draft).toBeUndefined();
-    } finally {
-      stop();
-    }
-  } finally {
-    reply.resolve(mergeReply());
-    await store.quiesce();
-  }
-});
-
-const mergeReply = () => ok({ text: 'Merged text' });

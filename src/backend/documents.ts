@@ -16,6 +16,7 @@
  *                 folders.json                                where a deal's folders are on this PC, when not where the deal says
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
+import { docIdFor } from '../domain/documentId';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -188,6 +189,19 @@ const PDF = /\.pdf$/i;
 /** shown and sent as pages: everything that is not a spreadsheet */
 const paged = (name: string) => !isSheetName(name);
 const pdfName = (name: string) => (PDF.test(name) ? name : `${name}.pdf`);
+
+async function previewPdf(name: string, bytes: Uint8Array, convert?: Converter): Promise<Uint8Array> {
+  if (!convert) throw new Error('No document converter is available');
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-preview-'));
+  try {
+    const source = path.join(work, `source${shortExt(name)}`);
+    fs.writeFileSync(source, bytes);
+    const pdf = await convert(source, work, 'preview.pdf', undefined, name);
+    return fs.readFileSync(pdf);
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+}
 /** errors that say a folder may not be opened by this person: that folder's trouble, not the data room's */
 const NO_ENTRY = ['EACCES', 'EPERM'];
 /** each folder's names, kept for one pass over many places: a file where a folder was, a folder this person may not open, or one that could not be listed */
@@ -300,7 +314,7 @@ async function stageVerifiedBytes(directory: string, file: string, bytes: Uint8A
   }
 }
 
-export const docIdFor = (hash: string) => `doc_${hash.slice(0, 24)}`;
+export { docIdFor } from '../domain/documentId';
 
 /** A call that threw: the Punchlist folder is full or out of reach, with the text of what was thrown (#1646). */
 const folderFailure = (error: unknown) => ((error as { code?: string }).code === 'ENOSPC'
@@ -844,6 +858,15 @@ export function nodeDocuments(o: DocumentsOptions) {
       out.push(wantedAt(dealId, d, at));
     }
     return out;
+  }
+
+  /** #1739: Prepare an issues-list source without indexing or recording an attachment. */
+  function wantedPreview({ docId, doc: name }: DocumentRef, bytes: Uint8Array): WantedDoc {
+    const converted = paged(name) && !PDF.test(name);
+    return {
+      docId, name: converted ? pdfName(name) : name,
+      read: () => converted ? oneConversion(() => previewPdf(name, bytes, o.convert)) : bytes,
+    };
   }
 
   function wantedAt(dealId: string, doc: DocRecord, at: string): WantedDoc {
@@ -1897,6 +1920,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     goneRecords,
     familyRecords,
     wanted,
+    wantedPreview,
     /** the text of a cited page or cell, null when it cannot be read just now (`textAt`) */
     pageText: textAt,
     /** Keep what the model said a document is. Written once: a document that already has a summary keeps it. */

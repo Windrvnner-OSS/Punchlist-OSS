@@ -97,11 +97,15 @@ move its rows in `tests/app/coverage/` to `step: 'public'`; `npx vitest run test
 tests/app/coverage.test.ts` fails until all three agree.
 
 The app workflow test runs deal-scale imports, question drafting, folder matching, and Q&A log updates through a
-Store with stand-in ports. Run the test in Node without a window.
+Store with stand-in ports. Run the test in Node without a window. The fake-clock tests in
+`tests/app/qaLogWatch.test.ts` cover automatic log updates, restarts, busy retries, and simultaneous edits.
 
 ```sh
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism
 ```
+
+The Q&A log and file-import command scenarios are listed under [Import and Q&A log coverage](#import-and-qa-log-coverage).
+The hosted tests exercise command dispatch without a window. The same cases define what the built CLI must verify.
 
 The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,000 labelled questions over a seeded room
 of 1,000 documents and 12,000 pages through `AiService.rankDocuments`, and prints, for each class of question, how
@@ -300,15 +304,36 @@ The tests in `tests/app/hostedFolderScan.test.ts` exercise hosted dispatch direc
 Rows files#3 and files#9 were window-only form controls and are removed. The stored folders and indexing counts
 from files#10 remain available through `GetDeal` and `IndexingProgress`.
 
-### Checklist import coverage
+### Import and Q&A log coverage
 
-Checklist imports use the public catalog with the mock backend. The command tests cover these paths.
+Imports and the Q&A log use the public catalog with the mock backend. The command tests cover these paths. The typed
+names are in `src/app/typedNames.ts`.
 
 | Workflow | Public command |
 | --- | --- |
 | Read a file or paste, map worksheet columns, and review omissions, repeats, and wording | `import items --preview` |
 | Apply selected removals and rewordings from a held preview | `import items --preview-handle <handle>` |
+| Page the outcomes of a Q&A import, with waiting rows, without writing | `import questions --preview -f <file>` |
+| Confirm the preview identity, import the rows, and return an Undo handle | `import questions -f <file>` |
+| Page the changes of the last import and the questions changed since | `undo imports --preview` |
+| Confirm and revert the named import; refuse a handle a later import superseded | `undo imports` |
 | Revert the list and unchanged deal operations | `undo imports --checklist <handles>` |
+| Page the points and destinations of an issues list without attaching the source | `import issues --preview` |
+| Import the unblocked points and return Undo; a repeat makes no new changes | `import issues -f <file>` |
+| Confirm removal of a list by its number and return Undo | `remove issues <list>` |
+| Clear Changed for the named questions on this PC only | `mark questions <numbers> seen` |
+| Show the linked file, last update, wait state, pending placements, and Undo for displaced app values | `log` |
+| Restore displaced app values and remove their Deleted entries using the handle from `log` | `undo <handle>` |
+| Start a fresh attempt while the busy log is waiting | `log --retry` |
+| Create the first log in a typed folder, or record a move, and return Undo | `log --folder <path>` |
+| Link an existing spreadsheet; refuse a file linked to another deal | `log --adopt <path>` |
+| Accept an offered row from `log`; refuse a stale file or hash | `place edits` |
+
+The Undo handle in `log` describes the most recent update and is replaced by the next update.
+
+The tests are `tests/app/qaSeenMark.test.ts`, `tests/app/qaLogWatch.test.ts`, `tests/app/qaLogCommands.test.ts`,
+`tests/app/qaImportCatalog.test.ts`, and `tests/app/issuesListCatalog.test.ts`. The built CLI runner must also verify
+typed routing, confirmation, and receipts for each row.
 
 The browser tests cover the firm checklist shelf in Settings and the deal screens that use its lists.
 
