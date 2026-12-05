@@ -4,7 +4,9 @@ import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
-import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
+import {
+  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
+} from './actionConfirmation';
 import {
   prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
@@ -206,10 +208,11 @@ async function dispatchNotice(
 /** #1739: Both hosted transports keep a catalog session for each peer on its current Store. */
 export function createCatalogSession(
   store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
+  receipts?: ReceiptLifetime,
 ) {
   const isWindow = context.kind === 'desktop' && context.window;
   const refusal = () => isWindow ? folderAdmission(store) : undefined;
-  const confirmations = confirmationRegistry(signal, () => !refusal());
+  const confirmations = confirmationRegistry(signal, () => !refusal(), receipts);
   let disposed = false;
   const live = () => confirmations.live() && !store.quiescing;
   const admitted = mode === 'inProcess' ? confirmations.live : live;
