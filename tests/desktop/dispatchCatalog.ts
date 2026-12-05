@@ -41,7 +41,7 @@ const sharedNames = [
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
-  'GetChecklistItem', 'ListOfferedItems', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
+  'GetChecklistItem', 'ListOfferedItems', 'History', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet',
 ];

@@ -20,6 +20,7 @@ import { ExportQuestions } from './exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
 import { OpenGaps } from './openGaps';
+import { History } from './readAudit';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
 import { GetDeal, ListDeals } from './readDeals';
@@ -44,7 +45,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet,
-  ReadCitedPage, ReadSuggestions, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
+  ReadCitedPage, ReadSuggestions, History, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
