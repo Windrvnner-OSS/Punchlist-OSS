@@ -8,8 +8,7 @@ import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
-import { retryDroppedRequest } from './requestRetry';
-import { doubled } from './retry';
+import { busyWait, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -112,7 +111,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       reply = undefined;
     }
     if (!reply || busy(reply.status)) {
-      await waitForService(reply, retries, o.retryMs ?? 1000);
+      await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS);
       retries++;
       continue;
     }
@@ -133,7 +132,7 @@ async function waitForService(reply: Response | undefined, retries: number, retr
   const delay = reply?.headers.get('retry-after');
   void reply?.body?.cancel().catch(() => undefined);
   if (retries >= control.limits.aiRetries) throw unreachable(`${SERVICE} could not be reached.`);
-  await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : doubled(retryMs, retries));
+  await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));
 }
 
 function refused(reply: Response, body: string): boolean {

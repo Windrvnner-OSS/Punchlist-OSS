@@ -315,9 +315,11 @@ The reference titles below are from Cohere's North documentation.
   Punchlist checks these identifiers when it connects. See **Managing models and providers**.
 - **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
   The app sends `limits.outputTokens` or the model's own `max_tokens` from `/v2/models` when that is smaller.
-  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. When North is busy (408, 429, or 503), the app
-  waits as North asks, for up to `limits.busyTries` tries (default 3). A dropped read, delete, or inference request that
-  does not continue a stored conversation is retried up to `limits.dropTries` times.
+  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. North's busy responses (408, 429, and 5xx)
+  are tried up to `limits.busyTries` total times (default 3). The app honors a numeric `Retry-After` or North's
+  reported wait, up to a minute. With no guidance, it waits one second, doubling after each retry up to a minute.
+  A dropped read, delete, or inference request that does not continue a stored conversation is retried up to
+  `limits.dropTries` additional times.
   North's My files has a 100 MB total limit. See **Supported files**. The app's separate `limits.storedFiles` limit
   counts files, so large files may reach North's limit first.
 - **Control file:** Set the following values.

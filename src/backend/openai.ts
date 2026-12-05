@@ -29,10 +29,9 @@ import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
-import { retryDroppedRequest } from './requestRetry';
+import { busyWait, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
-import { doubled } from './retry';
 
 export interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
@@ -144,7 +143,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     return { kind: 'reply', reply: { ok, status, text } };
   }
   const wait = (tries: number, after?: string | null) => {
-    const delay = after && +after >= 0 ? Math.min(+after * 1000, 60_000) : doubled(o.retryMs ?? 1000, tries);
+    const delay = busyWait(tries, o.retryMs ?? REQUEST_RETRY_FIRST_MS, retryAfterMs(after));
     return new Promise((res) => setTimeout(res, delay));
   };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */

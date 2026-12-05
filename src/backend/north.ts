@@ -20,7 +20,7 @@
  *
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
  * a kept conversation only retry a connection that never opened. An exhausted drop budget or a request that
- * takes longer than `timeoutMs` is `code: 'unreachable'`. A 408, 429 or 503 is retried after the wait North asks for
+ * takes longer than `timeoutMs` is `code: 'unreachable'`. A 408, 429 or 5xx is retried after the wait North asks for
  * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. Any other error fails that
  * one call with North's own message and error code.
  */
@@ -28,7 +28,9 @@ import { toolCall, type ConverseInput, type Conversed, type ModelService } from 
 import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { requestAborted, retryDroppedRequest } from './requestRetry';
+import {
+  busyWait, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS, retryAfterMs, retryDroppedRequest,
+} from './requestRetry';
 import { doubled } from './retry';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
@@ -49,7 +51,7 @@ export interface NorthOptions {
   sleep?: (ms: number) => Promise<void>;
   /** how often an upload is looked at while North processes it, and for how long at most */
   pollMs?: number; processMs?: number;
-  /** tries of a call North says is busy (429, 503) before it counts as unreachable */
+  /** total attempts on a busy response (408, 429, 5xx) before it counts as unreachable */
   busyTries?: number;
   /** times a call whose connection dropped is tried again before it counts as unreachable; 2 unless set */
   dropTries?: number;
@@ -122,7 +124,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
         const mayReplay = !reply || method !== 'POST' || inference;
         if (mayReplay && !init.signal.aborted && retryDroppedRequest(error, method, inference)
           && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
-          await sleep(doubled(1000, dropped - 1));
+          await sleep(doubled(REQUEST_RETRY_FIRST_MS, dropped - 1));
           continue;
         }
         throw unreachable((error as Error).message);
@@ -130,7 +132,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       const e = await failure(reply, init.signal);
       if (e.status === 401) { o.token.refused(token); continue; }        // signed out or expired: wait for a sign-in, then again
       if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
-        await sleep(Math.min(e.retryAfterMs ?? 1000 * 2 ** busy, 60_000));
+        await sleep(Math.min(busyWait(busy - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
         continue;
       }
       if (e.retryable) throw Object.assign(e, { code: 'unreachable' });
@@ -244,13 +246,15 @@ function textOf(content: unknown): string {
 async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   let b: { error_code?: string; message?: string; is_retryable?: boolean; details?: { retry_after_seconds?: number } } = {};
   try {
-    b = await r.json();
+    b = (await r.json()) ?? {};
   } catch (error) {
     if (signal.aborted || requestAborted(error)) throw unreachable((error as Error).message);
     // When the body is missing or not North's shape, the status says enough.
   }
+  const { status } = r;
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
-  const after = Number(r.headers.get('retry-after') ?? b.details?.retry_after_seconds);
-  const retryable = b.is_retryable ?? (r.status === 408 || r.status === 429 || r.status === 503);
-  return new NorthError(`${SERVICE} said ${r.status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`, r.status, code, retryable, Number.isFinite(after) ? after * 1000 : undefined);
+  const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
+  const retryable = status === 408 || status === 429 || status >= 500 || b.is_retryable === true;
+  const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`;
+  return new NorthError(message, status, code, retryable, after);
 }

@@ -54,6 +54,47 @@ const answer = () => json({
 });
 
 describe('North inference transport', () => {
+  it.each([
+    [408, 3, {}], [429, 3, {}], [500, 3, { is_retryable: false }],
+    [502, 3, null], [503, 1, {}], [504, 3, {}],
+  ])('reports busy status %i as unreachable after %i attempts', async (status, busyTries, body) => {
+    let attempts = 0;
+    const north = service(async (_url, init) => {
+      expect(init?.method).toBe('POST');
+      attempts++;
+      return json(body, status);
+    }, { busyTries, sleep: async () => {} });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable', status });
+    expect(attempts).toBe(busyTries);
+  });
+
+  it.each([
+    ['no guidance', null, {}, [1000, 2000]],
+    ['zero seconds', '0', {}, [0, 0]],
+    ['body guidance', null, { details: { retry_after_seconds: 5 } }, [5000, 5000]],
+    ['invalid guidance', '-1', {}, [1000, 2000]],
+    ['long guidance', '120', {}, [60_000, 60_000]],
+  ])('waits between busy replies with %s', async (_label, header, body, expected) => {
+    const waits: number[] = [];
+    const north = service(async () => {
+      const reply = json(body, 503);
+      if (header !== null) reply.headers.set('Retry-After', header);
+      return reply;
+    }, { busyTries: 3, sleep: async (ms) => { waits.push(ms); } });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(waits).toEqual(expected);
+  });
+
+  it('does not retry an ordinary 400', async () => {
+    let attempts = 0;
+    const north = service(async () => {
+      attempts++;
+      return json({ error_code: 'bad_request', message: 'invalid parameter' }, 400);
+    });
+    await expect(north.complete(question)).rejects.toMatchObject({ status: 400, northCode: 'bad_request' });
+    expect(attempts).toBe(1);
+  });
+
   it.each(DROP_PHASES)('retries a new inference request whose reply drops %s', async (phase) => {
     let attempts = 0;
     const north = service(async () => ++attempts === 1 ? dropReply(phase, answer()) : answer());
@@ -102,9 +143,9 @@ describe('North inference transport', () => {
     expect(uploads).toEqual(['%PDF-1.7 memo']);
   });
 
-  it('still retries a received 408', async () => {
+  it.each([408, 502])('recovers after a single busy reply with status %i', async (status) => {
     let attempts = 0;
-    const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, 408) : answer());
+    const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, status) : answer());
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(attempts).toBe(2);
   });

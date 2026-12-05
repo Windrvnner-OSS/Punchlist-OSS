@@ -1,3 +1,19 @@
+import { doubled } from './retry';
+
+export const REQUEST_RETRY_FIRST_MS = 1000;
+export const RETRY_AFTER_MAX_MS = 60_000;
+
+/** Numeric service guidance uses seconds. Zero requests an immediate retry. */
+export function retryAfterMs(seconds: string | number | null | undefined): number | undefined {
+  if (seconds == null || (typeof seconds === 'string' && !seconds.trim())) return undefined;
+  const value = Number(seconds);
+  return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined;
+}
+
+export function busyWait(retry: number, firstMs: number, afterMs?: number): number {
+  return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
+}
+
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 
 /** Fetch and the SDK can each wrap the underlying transport error. */
