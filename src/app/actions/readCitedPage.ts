@@ -8,16 +8,25 @@ import { settled } from '../settled';
 import type { Store } from '../store';
 
 type PageRef = { doc: string; docId: string; loc: string };
+
+/** The page the window already shows, if the key holds a loaded one rather than a placeholder or an error. */
+function shownPage(store: Store, key: string): PageView | null {
+  const held = store.get().pages[key];
+  const loaded = !!held && held !== 'loading' && held.kind !== 'failed' && held.kind !== 'missing';
+  return loaded ? (held as PageView) : null;
+}
 const reading = new WeakMap<Store, Map<string, Promise<Result<PageView>>>>();
 
 async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key: string): Promise<Result<PageView>> {
   const cited = { doc: ref.doc, docId: ref.docId };
+  const shown = shownPage(store, key);
+  if (!shown) store.setPage(key, 'loading'); // a retry shows the placeholder; a page already shown stays until replaced
   const result = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
   store.touchCached(); // opening a document loads it into the store
   // the window shows what state holds: the page, or why there is none (a missing file apart from a failed read)
   if (result.ok) {
     store.setPage(key, result.value);
-  } else {
+  } else if (!shown) {
     const kind = result.error.kind === 'notFound' ? 'missing' : 'failed';
     store.setPage(key, { kind, message: result.error.message });
   }

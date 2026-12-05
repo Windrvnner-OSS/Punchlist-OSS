@@ -71,3 +71,50 @@ test('two reads of the same page at once share one read of the document', async 
     await store.quiesce();
   }
 });
+
+test('a retry shows the page as loading until the read settles', async () => {
+  const release = deferred<void>();
+  const page = vi.fn()
+    .mockResolvedValueOnce(fail({ kind: 'notFound', message: 'Page missing' }))
+    .mockImplementationOnce(async () => {
+      await release.promise;
+      return ok({ kind: 'pdf', url: 'opaque-page-token', page: 1 } satisfies PageView);
+    });
+  const { store } = make({ docs: { page } });
+  const dealId = await deal(store);
+  const input = read(dealId, 'p. 1');
+  const key = pageKeyFor(dealId, input);
+  const session = createCatalogSession(store, { kind: 'desktop', window: true });
+  try {
+    await session.dispatch({ name: 'ReadCitedPage', input });
+    const retry = session.dispatch({ name: 'ReadCitedPage', input });
+    await vi.waitFor(() => expect(store.get().pages[key]).toBe('loading'));
+    release.resolve();
+    await retry;
+    expect(store.get().pages[key]).toMatchObject({ kind: 'pdf' });
+  } finally {
+    session.dispose();
+    await store.quiesce();
+  }
+});
+
+test('reading a page again keeps the page the window already shows when the new read fails', async () => {
+  const shown = { kind: 'pdf', url: 'opaque-page-token', page: 1 } satisfies PageView;
+  const page = vi.fn()
+    .mockResolvedValueOnce(ok(shown))
+    .mockResolvedValueOnce(fail({ kind: 'notFound', message: 'Page missing' }));
+  const { store } = make({ docs: { page } });
+  const dealId = await deal(store);
+  const input = read(dealId, 'p. 1');
+  const key = pageKeyFor(dealId, input);
+  const session = createCatalogSession(store, { kind: 'desktop', window: true });
+  try {
+    await session.dispatch({ name: 'ReadCitedPage', input });
+    const again = await session.dispatch({ name: 'ReadCitedPage', input });
+    expect(again).toMatchObject({ ok: false });
+    expect(store.get().pages[key]).toEqual(shown);
+  } finally {
+    session.dispose();
+    await store.quiesce();
+  }
+});
