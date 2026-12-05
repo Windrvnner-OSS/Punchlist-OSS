@@ -31,10 +31,11 @@ const fileNames = [
   'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
   'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
   'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
+  'RequestDraft', 'AddUnresolved',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-  'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
+  'CloseSettledQuestions', 'SetResponse', 'RestoreQuestion', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
   'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions', 'UndoLastImport',
   'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
