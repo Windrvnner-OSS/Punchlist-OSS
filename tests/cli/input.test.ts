@@ -2,7 +2,7 @@
 import { expect, test } from 'vitest';
 import { describeCatalog } from '../../src/app/catalog';
 import { parseArgv } from '../../src/cli/argv';
-import { booleanFlagNames, buildInput, type InputSpec } from '../../src/cli/input';
+import { booleanFlagNames, buildInput, chooseRequest, type InputSpec } from '../../src/cli/input';
 
 const schemas = new Map(describeCatalog('outside').map((entry) => [entry.name, entry.inputSchema]));
 const schemaOf = (name: string) => schemas.get(name)!;
@@ -73,4 +73,26 @@ test('a flag the row presets is applied and a boolean flag sets true', () => {
 
 test('the boolean flag names come from the schemas', () => {
   expect(booleanFlagNames([filtered])).toEqual(new Set(['preview']));
+});
+
+const text = { type: 'string' };
+const listAndGet = [
+  { name: 'ListQuestions', inputSchema: { properties: { deal: text, page: { type: 'integer' } }, required: ['deal'] } },
+  { name: 'GetQuestion', inputSchema: { properties: { deal: text, question: text }, required: ['deal', 'question'] } },
+];
+const positionals = { GetQuestion: ['question'] };
+
+function choose(argv: string[]) {
+  const parsed = parseArgv(argv, { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error(parsed.error.message);
+  return chooseRequest(listAndGet, parsed.value, positionals, {}, 'd_1');
+}
+
+test('with no word the list entry is chosen and with an id the read of one is chosen', () => {
+  expect(choose([])).toEqual({ ok: true, value: { name: 'ListQuestions', input: { deal: 'd_1' } } });
+  expect(choose(['12'])).toEqual({ ok: true, value: { name: 'GetQuestion', input: { deal: 'd_1', question: '12' } } });
+});
+
+test('when no entry takes the words the last refusal is returned', () => {
+  expect(choose(['1', '2'])).toMatchObject({ ok: false, error: { message: expect.stringContaining('"2"') } });
 });

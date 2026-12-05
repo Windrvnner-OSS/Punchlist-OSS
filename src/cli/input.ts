@@ -80,7 +80,7 @@ export function buildInput(
   if (!positional.ok) return positional;
   const value: Record<string, unknown> = { ...positional.value };
   const slot = DEAL_SLOTS.find((name) => name in properties);
-  if (slot && deal !== undefined) value[slot] = deal;
+  if (slot && deal !== undefined && !(slot in value)) value[slot] = deal;
   const flags = new Map<string, string[]>(Object.entries(spec.flags ?? {}).map(([name, v]) => [name, [v]]));
   for (const [name, values] of parsed.flags) flags.set(name, values);
   for (const name of parsed.booleans) flags.set(name, ['true']);
@@ -89,4 +89,30 @@ export function buildInput(
     if (!set.ok) return set;
   }
   return ok(value);
+}
+
+export interface EntryChoice { name: string; inputSchema: object }
+type PositionalsByEntry = Readonly<Record<string, readonly string[]>>;
+
+/**
+ * One typed name can stand for a list and a read of one, or a preview and an apply. The first entry whose input the
+ * typed words fill completely is the one to call, so `questions` lists and `questions 12` reads one (#1739).
+ */
+export function chooseRequest(
+  entries: readonly EntryChoice[], parsed: Parsed, positionals: PositionalsByEntry,
+  flags: Readonly<Record<string, string>>, deal?: string,
+): Result<{ name: string; input: Record<string, unknown> }> {
+  let refusal: Result<never> = fail(invalid('Nothing to run'));
+  for (const { name, inputSchema } of entries) {
+    const built = buildInput(inputSchema, parsed, { positionals: positionals[name], flags }, deal);
+    if (!built.ok) {
+      refusal = built;
+      continue;
+    }
+    const required = (inputSchema as { required?: string[] }).required ?? [];
+    const missing = required.filter((property) => !(property in built.value));
+    if (missing.length === 0) return ok({ name, input: built.value });
+    refusal = fail(invalid(`Missing ${missing.join(', ')}`));
+  }
+  return refusal;
 }
