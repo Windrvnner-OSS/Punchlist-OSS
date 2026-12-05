@@ -165,3 +165,16 @@ it('treats a request that is only spaces or a period as padding, not an item', a
     ok: true, value: { items: [{ text: 'Lease', section: 'Legal' }], skipped: 2, left: [] },
   });
 });
+
+it('keeps requests as written when one item\'s text is another item\'s earlier wording', async () => {
+  const store = await checklist([
+    { text: 'Provide all executed leases.', section: 'Legal', was: 'Provide leases.' },
+    { text: 'Provide leases.', section: 'Property' },
+  ]);
+  const file = path.join(root, 'earlier.csv');
+  fs.writeFileSync(file, 'No.,Section,Request\n1,Legal,Provide all executed leases.\n2,Property,Provide leases.\n');
+  const preview = await PreviewChecklistImport.run(store, { ...choices, path: file });
+  expect(preview).toMatchObject({ ok: true, value: { useReword: [] } });
+  expect(preview.ok && preview.value.items.map((item) => item.text))
+    .toEqual(['Provide all executed leases.', 'Provide leases.']);
+});

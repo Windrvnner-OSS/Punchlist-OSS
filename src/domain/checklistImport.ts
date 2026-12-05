@@ -127,8 +127,10 @@ export function earlierRewordings(
     if (seen !== undefined && key(seen) !== key(it.text)) several.add(key(it.was));
     if (seen === undefined) by.set(key(it.was), it.text);
   }
+  // a row that reads exactly as an item the list holds now is that item, not an old wording of another
+  const current = new Set((before ?? []).map((it) => key(it.text)));
   return items.flatMap((it, at) => {
-    const text = several.has(key(it.text)) ? undefined : by.get(key(it.text));
+    const text = several.has(key(it.text)) || current.has(key(it.text)) ? undefined : by.get(key(it.text));
     return text === undefined ? [] : [{ at, text }];
   });
 }
