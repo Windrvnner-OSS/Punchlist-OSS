@@ -284,11 +284,16 @@ publication restarts that window. Preference patches project after acknowledgmen
 folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
 
 Clients reach sign-in through `catalog.dispatch` on inherited IPC or the enabled local socket (#1739). Send `SignIn`
-with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, and
-`sso: true` requests single sign-on where the sign-in service supports it. The command returns status only and excludes
-the key from retained submissions and the operation journal. A refused key or unreachable check keeps the active key.
+with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, `sso: true`
+requests single sign-on where the sign-in service supports it, and `callback` supplies, from hidden input, the address
+the browser ended on to finish an account sign-in that waits for approval. The command returns status only, with the
+`link` to approve while an account sign-in waits, and excludes the key and the address from retained submissions and
+the operation journal. A refused key or unreachable check keeps the active key.
 The Node host shares one token holder between `hostSignIn` and `hostModel`, including across folder switches. It keeps
-the key in memory only, and a signed-out model call fails without waiting for a window. `TeamFolder` reads or changes
+the key in memory only, and a signed-out model call fails without waiting for a window. With the ChatGPT account
+service and single sign-on on, the host keeps one pending account sign-in (`src/host/chatgptHostSignIn.ts`): a newer
+one replaces it, it ends on the loopback callback, a pasted address, a decline or the wait, and the account (not the
+key) is kept in memory only and renewed from its refresh token. `TeamFolder` reads or changes
 the shared folder on this PC. The host waits until the switch reply is sent before retiring the old runtime. `Model`
 lists the session default, the model in use, and the available models, or saves a preferred model on this PC.
 
@@ -737,6 +742,14 @@ flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from 
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 
+Each completed model run, including one that ends in failure after making calls, appends one line to
+`usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
+split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
+
+`punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
+`--since` to filter. Damaged lines are reported separately from the totals. Calls with no token counts are marked
+`unreported`. If an append fails, the run is shown with the write error until this app session ends.
+
 ## UI rules
 
 - Components read state with `useAppState()` and change records only through `store.dispatch(Command, input)`.
@@ -761,7 +774,6 @@ The following can't be tested here: OneDrive itself, the real model service, and
 ## Known limits
 
 - The installer needs Windows (or Wine) to build, and it isn't signed. Shipping LibreOffice needs a Windows copy of it in `vendor/libreoffice`.
-- `composeBackend` doesn't yet pass `usage` through to the AI runners.
 - There is no migration code: a record that needs a newer schema is read-only.
 - A component that throws an error while rendering is not caught.
 - When two people sign in to one PC, each runs their own copy of the app.

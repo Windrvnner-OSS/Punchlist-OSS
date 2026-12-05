@@ -13,6 +13,7 @@ import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
+import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
 import type { Seen, Transaction, Version } from './transactions';
 export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
@@ -83,6 +84,7 @@ export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIn
 export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
 export interface AiService {
+  usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
   rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocuments>>;
 
@@ -563,6 +565,8 @@ export interface SignInStatus {
   problem?: string;
   /** Changes whenever a sign-in or key replaces the one in use; the app loads the session again when it does. */
   revision?: number;
+  /** where to approve an account sign-in that waits for the person */
+  link?: string;
 }
 
 /**
@@ -572,11 +576,14 @@ export interface SignInStatus {
 export interface AiSignIn {
   /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
-  /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
+  /** single sign-on: the provider's sign-in page in the app's own window, the token taken from the SSO site's cookie;
+   *  on the host with an account, the status then carries the link to approve */
   signIn(): Promise<Result<void>>;
   /** use an API key the person pasted, once the service has accepted it; it is kept like a token from single sign-on.
    *  A refused key fails as `invalid`, no answer as `unreachable`; either way the key in use stays. */
   paste(token: string): Promise<Result<void>>;
+  /** finish a waiting account sign-in with the address the browser ended on; absent where not offered */
+  complete?(address: string): Promise<Result<void>>;
 }
 
 export interface Clock { now(): string }

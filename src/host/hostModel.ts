@@ -11,14 +11,14 @@ const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_MODEL__;
 export function hostModel(holder: SignInToken) {
   const service = new StandInService(() => '', '');
   const complete = service.complete.bind(service);
-  service.complete = async (input) => {
+  service.complete = async (input, report) => {
     await holder.get();
-    return complete(input);
+    return complete(input, report);
   };
   const converse = service.converse.bind(service);
-  service.converse = async (input) => {
+  service.converse = async (input, report) => {
     await holder.get();
-    return converse(input);
+    return converse(input, report);
   };
   return service;
 }

@@ -460,9 +460,18 @@ when used wrongly and 3 when a big action waits for `--approve <receipt>`; a rec
 until `limits.receiptMinutes` has passed. At a terminal the stages of a big action are answered on the same connection
 instead, and deleting a deal is answered only there. `open <deal>` saves the deal's id in `cli.json` in the install
 home, and a deal's list number is kept in the append-only `deal-numbers` folder there (each change is a whole file
-published once with a link, so runs at the same moment never share a number); `login` reads the key from a hidden prompt (shown on stderr) or a pipe.
+published once with a link, so runs at the same moment never share a number); `login` reads the key from a hidden prompt (shown on stderr) or a pipe. With the ChatGPT account service,
+`login --sso` starts the account sign-in and prints its link, and `login --callback` reads the address the browser ended on
+(from the same prompt or a pipe) to finish it; the account is kept in the host's memory only.
 Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
 processes against a started test host.
+
+The end-to-end proof is `npx vitest run tests/desktop/cliProof`. Each file builds the program with a scripted stand-in
+model (`tests/cli/proof/standIn.ts`, put in at build time by `buildCli(dir, { standIn })`) and runs every command as
+a separate process in a fresh install folder: sign-in, a deal over a data room, a checklist, checks, findings, a
+2,376-question Q&A log, drafting, conversations, exports, the memo, document families, and two PCs whose shared folders
+meet in 120 conflicts. `cliProofGuard.test.ts` fails when a public typed name has no scenario and no stated reason.
+The proof needs LibreOffice for the workbooks; nothing in it calls a real model or service.
 
 ### Local socket transport probe (#1739)
 
