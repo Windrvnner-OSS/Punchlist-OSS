@@ -16,7 +16,7 @@ export function planConversations(deps: {
   parts: (files: string[] | undefined, prompt: string) => unknown[];
   model: (tier: string) => string;
 }) {
-  const talks = new Map<string, Item[]>();
+  const talks = new Map<string, { items: Item[]; instructions?: string }>();
   let count = 0;
   return async function converse(input: ConverseInput): Promise<Conversed> {
     if (input.tools) {
@@ -27,12 +27,15 @@ export function planConversations(deps: {
     const kept = id ? talks.get(id) : undefined;
     if (id && !kept) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' });
     if (!id) id = `plan_talk_${++count}_${Date.now().toString(36)}`;
-    const said: Item[] = [...(kept ?? []), { role: 'user', content: deps.parts(input.files, input.prompt) }];
+    const said: Item[] = [...(kept?.items ?? []), { role: 'user', content: deps.parts(input.files, input.prompt) }];
+    // the app sends its instructions on the first turn only, so they are kept and resent with every turn
+    const instructions = input.system ?? kept?.instructions;
     const reply = await deps.ask({
-      model: deps.model(input.model), ...(input.system ? { instructions: input.system } : {}), input: said,
+      model: deps.model(input.model), ...(instructions ? { instructions } : {}), input: said,
     });
     // kept only once the turn is whole
-    talks.set(id, [...said, { role: 'assistant', content: [{ type: 'output_text', text: reply.text }] }]);
+    const items = [...said, { role: 'assistant', content: [{ type: 'output_text', text: reply.text }] }];
+    talks.set(id, { items, ...(instructions ? { instructions } : {}) });
     return { text: reply.text, conversation: id, ...(reply.tokens !== undefined ? { tokens: reply.tokens } : {}) };
   };
 }

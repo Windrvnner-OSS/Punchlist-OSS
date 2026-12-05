@@ -64,6 +64,13 @@ describe('the ChatGPT account route', () => {
     expect(JSON.stringify(last)).not.toContain('previous_response_id');
   });
 
+  it('resends the first turn\'s instructions on every later turn, as the app sends them only once', async () => {
+    const { server, s } = service([]);
+    const first = await s.converse!({ model: 'standard', system: 'Reply as JSON.', prompt: 'one' });
+    await s.converse!({ model: 'standard', prompt: 'two', conversation: first.conversation });
+    expect(posts(server).at(-1)!.body.instructions).toBe('Reply as JSON.');
+  });
+
   it('says a conversation is gone when this app does not hold it, so the app starts a new one', async () => {
     const { s } = service([]);
     await expect(s.converse!({ model: 'standard', prompt: 'hi', conversation: 'talk_unknown' }))
