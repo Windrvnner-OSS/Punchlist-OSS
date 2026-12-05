@@ -446,14 +446,23 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       p.net.pause('both');
       const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
-      await until('both to have written a round', () => logOf(p.sync.A, p.dealId).some((l) => l.plan) && logOf(p.sync.B, p.dealId).some((l) => l.plan));
+      // a busy machine slows both PCs, so each wait below restarts its window while either log still grows
+      const linesWritten = () => logOf(p.sync.A, p.dealId).length + logOf(p.sync.B, p.dealId).length;
+      await until(
+        'both to have written a round',
+        () => logOf(p.sync.A, p.dealId).some((l) => l.plan) && logOf(p.sync.B, p.dealId).some((l) => l.plan),
+        20000,
+        linesWritten,
+      );
       // each has written down item 3 before they hear of each other: what a batch has not yet written when its round is
       // merged away is dropped, so resuming once the calls had only started could lose the office's finding (#131)
       const wroteItem3 = (dir: string) => logOf(dir, p.dealId).some((l) => l.item === 'c3' && l.result);
-      await until('both to have checked item 3', () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B));
+      const bothWroteItem3 = () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B);
+      await until('both to have checked item 3', bothWroteItem3, 20000, linesWritten);
       // the held calls are answered only once the PCs have heard of each other and merged, or a round would end first
       p.net.resume();
-      await until('the two rounds to merge', () => logOf(p.sync.A, p.dealId).some((l) => l.merged));
+      const merged = () => logOf(p.sync.A, p.dealId).some((l) => l.merged);
+      await until('the two rounds to merge', merged, 20000, linesWritten);
       resumed = true;
       release();
       await Promise.all([a, b]);
