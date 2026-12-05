@@ -4,9 +4,8 @@ import { useAppState, useStore, nameDir, fmtDate } from './hooks';
 import { recoveredParts } from '../app/recovered';
 import { Icon } from './icons';
 import { localYmd, type Deal } from '../domain/model';
-import { versionsWord, DEAL_PAGES, pageHash, type Landing, askAbout, deleteWaits } from '../app/state';
+import { versionsWord, DEAL_PAGES, pageHash, type Landing, deleteWaits } from '../app/state';
 import { FindingsSection } from './findings';
-import { Composer } from './conversation';
 import { dealNameRoom, GROUP_LABEL } from '../app/commands/deals';
 import { MoreMenu, MenuItem } from './moreMenu';
 import { Pick } from './qa';
@@ -60,7 +59,7 @@ function dealFactWords(fact: DealFact): string {
   return fact.indexed ? 'Indexing stopped' : 'Indexing not started';
 }
 
-export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: Deal; route: Landing; placeholder: string; noAsk?: boolean }) {
+export function PageTop({ deal: d, route }: { deal: Deal; route: Landing }) {
   const store = useStore(); const s = useAppState();
   const tabCounts = {
     findings: findingCounts(s, d.id).open,
@@ -101,8 +100,6 @@ export function PageTop({ deal: d, route, placeholder, noAsk = false }: { deal: 
         })}</div>
         <DealActions deal={d} renaming={rename.field.editing} rename={() => rename.field.open()} />
       </div>
-      {/* on Q&A an open question takes the ask box's place, at the top of the page (design G) */}
-      {!noAsk && <div class="askslot"><Composer scope={{ kind: 'deal', dealId: d.id }} launch="deal" placeholder={placeholder} /></div>}
       {clash && <ConflictView conflict={clash} />}
     </>
   );
@@ -273,7 +270,7 @@ export function DealPage({ dealId }: { dealId: string }) {
   const { noRoom, waiting, showIndexing } = dealFirstPassStatus(s, d);
   return (
     <div class="home top wide">
-      <PageTop deal={d} route="findings" placeholder={askAbout(d.name)} />
+      <PageTop deal={d} route="findings" />
       <Stalled deal={d} />
       {noRoom ? <NoRoom deal={d} />
         : showIndexing ? <p class="emptyline" title={INDEXING_TIP}>{INDEXING_LINE}</p>

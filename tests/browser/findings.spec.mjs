@@ -16,7 +16,16 @@ async function indexedDeal(page, name = 'Proseware') {
 { const { ctx, page } = await fresh();
   const id = await indexedDeal(page);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3);
-  const info = await page.evaluate(() => ({ rows: document.querySelectorAll('.flagrow').length, brief: !!document.querySelector('.brieflet'), gaps: !!document.querySelector('.gaps'), docs: !!document.querySelector('.dcrow'), tab: document.querySelector('.dtabs a.on').textContent, tabs: [...document.querySelectorAll('.dtabs a')].map((a) => a.textContent).join('|'), full: document.querySelector('.flags').getBoundingClientRect().width / document.querySelector('.askslot').getBoundingClientRect().width }));
+  const info = await page.evaluate(() => ({
+    rows: document.querySelectorAll('.flagrow').length,
+    brief: !!document.querySelector('.brieflet'),
+    gaps: !!document.querySelector('.gaps'),
+    docs: !!document.querySelector('.dcrow'),
+    tab: document.querySelector('.dtabs a.on').textContent,
+    tabs: [...document.querySelectorAll('.dtabs a')].map((a) => a.textContent).join('|') ,
+    full: document.querySelector('.flags').getBoundingClientRect().width
+      / document.querySelector('.headrow').getBoundingClientRect().width,
+  }));
   say('first-pass-findings', info.rows === 3 && !info.brief && !info.gaps && !info.docs && info.tab === 'Findings3 open' && info.tabs === 'Overview|Findings3 open|Checklist|Q&A' && info.full > 0.99, JSON.stringify(info));
   await page.click('.dtabs a:has-text("Overview")'); await page.waitForSelector('.gaps li', { timeout: 5000 });
   const ov = await page.evaluate(() => ({ brief: !!document.querySelector('.brieflet'), gaps: document.querySelectorAll('.gaps li').length, tab: document.querySelector('.dtabs a.on').textContent, rows: document.querySelectorAll('.flagrow').length }));

@@ -21,7 +21,7 @@ function measureChips(chips) {
     const location = chip.querySelector('em');
     const tag = chip.querySelector('.rdg');
     const bounds = chip.getBoundingClientRect();
-    const column = chip.closest('.msgs').getBoundingClientRect();
+    const column = chip.closest('.opening').getBoundingClientRect();
     const nameOverflow = name.scrollWidth - name.clientWidth;
     const locationGap = location.getBoundingClientRect().left - lastNamePart.getBoundingClientRect().right;
     const textBounds = (part) => {
@@ -53,30 +53,6 @@ function measureChips(chips) {
       detailsFit: [location, tag].filter(Boolean).every(textFits),
     };
   }));
-}
-
-async function chipsInReadingMode(page, selected, shot) {
-  const chips = page.locator('.msgs .ai:not(.pending) .rsch-chip');
-  await chips.nth(selected).click();
-  await page.waitForSelector('.docpanel .page:not(.ph-page)');
-  // Let the layout settle after the reader opens and narrows the conversation.
-  await page.waitForTimeout(500);
-  const measurements = await measureChips(chips);
-  if (shot) {
-    const viewport = page.viewportSize();
-    await page.setViewportSize({ ...viewport, width: viewport.width + 1 });
-    await page.setViewportSize(viewport);
-    await page.screenshot({ path: shot, animations: 'disabled' });
-  }
-  const hover = measurements.findIndex((chip) => chip.shortened);
-  let tooltip = '';
-  if (hover >= 0) {
-    await chips.nth(hover).locator('.docnm').hover();
-    await page.waitForSelector('.tip');
-    tooltip = await page.textContent('.tip');
-    await page.mouse.move(2, 2);
-  }
-  return { measurements, tooltip, fullName: measurements[hover]?.name ?? '' };
 }
 
 async function workbookChip(page, index, loc) {
@@ -152,16 +128,6 @@ for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark'
   // and back to the newest from the list: the cited page again
   await page.click('#doc-drafts'); await page.locator('.dl .dm-r').first().click(); await page.waitForFunction(() => !document.querySelector('.docnav .docname small'));
   say(`${tag}:back-to-newest-at-its-citation`, await page.evaluate(() => document.querySelector('.docnav .loc').textContent === 'p. 142' && store.get().ui.docAside === null));
-  // 4 an answer that cites a blackline: its chip says "reading", the tooltip says why, and it fits the column
-  await page.goto(URL + `#overview-${id}`); await page.waitForSelector('#hask');
-  await page.fill('#hask', 'What changed in the lock-up ratio in the latest draft?');
-  await page.press('#hask', 'Enter');
-  await page.waitForSelector('.msgs .ai:not(.pending) .rsch-chip', { timeout: 15000 }); await page.waitForTimeout(300);
-  const chips = await page.evaluate(() => [...document.querySelectorAll('.msgs .ai:not(.pending) .rsch-chip')].map((c) => { const r = c.querySelector('.rdg'); const b = c.getBoundingClientRect(), m = document.querySelector('.msgs').getBoundingClientRect(); return [c.querySelector('.docnm')?.textContent ?? c.textContent, r?.textContent ?? '', r?.title ?? '', b.right <= m.right + 1 && b.height <= 30]; }));
-  say(`${tag}:blackline-chip-reading`, chips.length === 2 && chips[0][1] === 'reading'
-    && /AI's reading/.test(chips[0][2]) && chips[1][1] === '' && chips.every((c) => c[3]), JSON.stringify(chips));
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/D-reading-${tag}.png` });
-  const blackline = await chipsInReadingMode(page, 0, SHOTS && `${SHOTS}/441-${tag}.png`);
   const taggedWorkbooks = [];
   // On main, only the funding model's pill edge has 5px of overflow. Both tags' text fits.
   for (const [loc, maxOverflow] of [["'DEBT FUNDING MODEL'!AA15", 5], ["'DEBT SERVICE MODEL'!AA15", 0]]) {
@@ -170,23 +136,13 @@ for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark'
   }
   const wideTagged = await measureWorkbook(page, 0, "'WORKING CAPITAL RECONCILIATION'!XFD1048576");
   const wideUntagged = await measureWorkbook(page, 1, "'WORKING CAPITAL RECONCILIATION'!Z515");
-  const shown = blackline.measurements;
-  const details = shown.map(({ name, location, tag: badge }) => [name, location, badge]);
-  const expected = [
-    ['Credit agreement (blackline).pdf', 'p. 12', 'reading'],
-    ['Credit agreement (draft 1).pdf', 'p. 142', ''],
-  ];
-  say(`${tag}:chip-places-and-tags-stay-whole-in-reading-mode`,
-    JSON.stringify(details) === JSON.stringify(expected)
-    && shown.every(({ fits, detailsFit, ellipsis, label, name, location }) =>
-      fits && detailsFit && ellipsis && label === `Open ${name}, ${location}`)
-    && [blackline].every(({ tooltip, fullName }) => fullName && tooltip === fullName)
-    && taggedWorkbooks.every(({ chipOverflow, maxOverflow, detailsFit, tag: badge, tooltip }) =>
+  say(`${tag}:workbook-chip-places-and-tags-stay-whole-in-reading-mode`,
+    taggedWorkbooks.every(({ chipOverflow, maxOverflow, detailsFit, tag: badge, tooltip }) =>
       chipOverflow <= maxOverflow && detailsFit && badge === 'reading' && tooltip)
     // The long locations already overflow on main (#818). The tooltip should still work without adding overflow.
     && wideTagged.tag === 'reading' && wideTagged.tooltip && wideTagged.chipOverflow <= 135
     && wideUntagged.tag === '' && wideUntagged.tooltip && wideUntagged.chipOverflow <= 12,
-    JSON.stringify({ blackline, taggedWorkbooks, wideTagged, wideUntagged }));
+    JSON.stringify({ taggedWorkbooks, wideTagged, wideUntagged }));
   say(`${tag}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }

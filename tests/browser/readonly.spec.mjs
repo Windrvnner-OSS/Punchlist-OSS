@@ -17,8 +17,6 @@ const id = await page.evaluate(async () => {
   await run('ImportQuestions', { dealId, rows }); store.ui({ toasts: [] }); return dealId;
 });
 await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li');
-// something typed in the ask box before the sign-in lapses
-await page.click('#hask'); await page.keyboard.type('Which consents are outstanding?');
 // a change with its Undo on offer when the sign-in lapses
 const undoOp = await page.evaluate(async (d) => { const r = await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'Undo me later' }, { quiet: true }); return r.value.opId; }, id);
 await page.evaluate(() => { window.__signin.signedIn = false; }); await page.waitForSelector('#signin-bar', { timeout: 6000 });
@@ -53,20 +51,16 @@ say('local-preference-retries-while-signed-out-with-no-deal-write', await page.e
 await openDealMenu(page);
 const controls = [
   '#qa-draftall', '#qa-add', '#deal-check', '#deal-memo', '#deal-rename', '.ddel', '#deal-group', '#new-deal',
-  '.askbox .send',
 ];
 const off = await page.evaluate((list) => list.map((s) => [s, document.querySelector(s)?.disabled]), controls);
 await page.keyboard.press('Escape');
 await page.waitForSelector('#deal-menu', { state: 'detached' });
 say('change-and-ai-controls-are-off', off.every(([, d]) => d === true), JSON.stringify(off));
-const why = await page.evaluate(() => [document.querySelector('#qa-add').closest('.needs')?.title, document.querySelector('.askbox .send').closest('.needs')?.title]);
+const why = await page.evaluate(() => [document.querySelector('#qa-add').closest('.needs')?.title]);
 say('the-reason-is-on-hover', why.every((t) => t === 'Sign in to Intelligence to make changes'), JSON.stringify(why));
 say('reading-still-works',
   await page.evaluate(() => { const f = document.querySelector('input[aria-label="Filter questions"]'),
   w = document.querySelector('#qa-ws'); return !!f && !!w && !f.disabled && !w.disabled; }));
-say('typed-ask-text-is-kept', (await page.inputValue('#hask')) === 'Which consents are outstanding?');
-await page.keyboard.press('Enter'); await page.waitForTimeout(300);
-say('enter-sends-nothing-and-keeps-the-text', (await page.inputValue('#hask')) === 'Which consents are outstanding?' && (await page.evaluate(() => location.hash)).startsWith('#qa-'));
 const refused = await page.evaluate((d) => store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'Blocked?' }, { quiet: true }), id);
 say('the-store-refuses-a-change', !refused.ok && refused.error.message === 'Sign in to Intelligence to make changes');
 // Sign in on the bar opens Settings at its sign-in row; a refused key stays; a good one signs in and everything comes back
@@ -85,9 +79,8 @@ const undoId = await page.evaluate(() => Object.values(store.get().questions)
 await page.click('.toast:has-text("Question added") .tundo');
 await waitForSavedRecord(page, 'question', undoId, null);
 say('signed-in-the-undo-goes-through', await page.evaluate(() => !Object.values(store.get().questions).some((q) => q.text === 'Undo me later' && !q.deletedAt)));
-const back = await page.evaluate(() => ['#qa-add', '#new-deal', '.askbox .send'].map((s) => document.querySelector(s)?.disabled));
+const back = await page.evaluate(() => ['#qa-add', '#new-deal'].map((s) => document.querySelector(s)?.disabled));
 say('signed-in-again-everything-is-back', back.every((d) => d === false) && !(await page.$('#u-ro')), JSON.stringify(back));
-say('the-ask-text-is-still-there', (await page.inputValue('#hask')) === 'Which consents are outstanding?');
 // a deal name being typed when the sign-in lapses is kept on this PC as it is typed; the box gives the page back, and
 // "Rename not saved" opens it again on purpose; after sign-in it is saved
 await openRename(page);

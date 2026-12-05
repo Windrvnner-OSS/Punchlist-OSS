@@ -62,12 +62,6 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     await page.click('.flagrow');
     await page.waitForSelector('.opening .ref .rb');
     await checkPop(page, name('finding'), '.opening .ref .pop', '.opening .ref .rb');
-    await page.goto(`${URL}#chat-${dealId}`);
-    await page.waitForSelector('#pask');
-    await page.fill('#pask', 'What are the three biggest issues?');
-    await page.press('#pask', 'Enter');
-    await page.waitForSelector('.msgs .ai:not(.pending):not(.failed)', { timeout: 8000 });
-    await checkPop(page, name('deal-conversation'), '.msgs .ai .ref .pop', '.msgs .ai .ref .rb');
     await page.goto(`${URL}#qa-${dealId}`);
     await page.waitForSelector('#qa-add');
     await page.click('#qa-add');

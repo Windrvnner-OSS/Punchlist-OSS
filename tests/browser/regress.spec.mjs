@@ -14,20 +14,6 @@ async function start(name = 'Datum') {
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }
 
-{ // a finding with no sources must not break later answers about the deal.
-  // Mockup: "Add as finding" on an answer without sources made a finding whose missing source crashed the next deal answer.
-  const { ctx, page, id } = await start();
-  const made = await page.evaluate(async (d) => { const r = await store.dispatch(store.commandNamed('CreateFinding'), { dealId: d, title: 'Raised by hand, with nothing cited', workstream: 'Legal', body: ['No document is cited for this.'] }); return r.ok && Object.values(store.get().findings).find((f) => f.title.startsWith('Raised by hand')); }, id);
-  await page.goto(URL + '#deal-' + id); await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 4);
-  const listed = await page.evaluate(() => [...document.querySelectorAll('.flagrow')].some((r) => /Raised by hand/.test(r.textContent)));
-  await page.goto(URL + '#chat-' + id); await page.waitForSelector('#pask'); await page.fill('#pask', 'What are the three biggest issues?'); await page.press('#pask', 'Enter');
-  await page.waitForSelector('.msgs .ai:not(.pending)', { timeout: 15000 }); await page.waitForTimeout(300);
-  const answer = await page.evaluate(() => { const a = document.querySelector('.msgs .ai'); return { failed: a.classList.contains('failed'), text: a.textContent.length, boot: document.body.classList.contains('booting') }; });
-  await page.goto(URL + `#finding-${id}-${made.id}`); await page.waitForSelector('.opening .qtxt'); const opened = await page.textContent('.opening .qtxt');
-  say('a finding with no sources does not break the deal’s answers or its own page', made && made.sources.length === 0 && listed && !answer.failed && answer.text > 20 && !answer.boot && /Raised by hand/.test(opened) && page.errors.length === 0, JSON.stringify({ answer, errors: page.errors }));
-  await ctx.close();
-}
-
 { // opened while the backend cannot be reached, partway through indexing. Once the app has started, indexing
   // picks up where it stopped and the first pass follows, with no reload (it stayed at "Indexing · 0 of n" with no Resume).
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));

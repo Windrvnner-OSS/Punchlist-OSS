@@ -5,7 +5,7 @@ import type { Layer } from '../domain/checklist';
 import { Icon } from './icons';
 import { AI_LABEL } from '../control';
 import type { Deal } from '../domain/model';
-import { askAbout, dealHash, dealTwin, type UiState, pageHash } from '../app/state';
+import { dealHash, dealTwin, type UiState, pageHash } from '../app/state';
 import {
   checklistListCounts, checklistStandingCounts, checklistStandingParts, findingCounts, questionCounts,
 } from '../app/dealCounts';
@@ -36,7 +36,7 @@ export function OverviewPage({ dealId }: { dealId: string }) {
   const { waiting, noRoom, showIndexing, gaps } = overviewStatus(s, d);
   return (
     <div class="home top wide">
-      <PageTop deal={d} route="overview" placeholder={askAbout(d.name)} />
+      <PageTop deal={d} route="overview" />
       <Details deal={d} />
       <Stalled deal={d} />
       {noRoom ? <NoRoom deal={d} /> : <>

@@ -59,24 +59,6 @@ export const titleOf = (page, fid) => page.evaluate((f) => store.get().findings[
 export const titled = (page, dealId, title) => page.evaluate(([d, t]) => Object.values(store.get().findings)
   .filter((f) => f.dealId === d && f.title === t && !f.deleted), [dealId, title]);
 
-/** opens an answer's Add as question ('q') or Add as finding ('f') card under the answer at `nth` */
-export const openAdd = async (page, which, nth = 0) => {
-  const name = which === 'q' ? 'Add as question' : 'Add as finding';
-  await page.click(`.msgs .ai >> nth=${nth} >> .acts button[aria-label="${name}"]`);
-  await page.waitForSelector(which === 'q' ? '#aq-text' : '#af-title');
-};
-/** what an open card holds */
-export const cardHolds = (page, which) => page.evaluate((w) => ({
-  text: document.querySelector(w === 'q' ? '#aq-text' : '#af-title')?.value ?? null,
-  ws: document.querySelector(w === 'q' ? '#aq-ws' : '#af-ws')?.value ?? null,
-}), which);
-/** asks the deal a question and waits for the answer at `nth` */
-export const ask = async (page, words, nth) => {
-  await page.fill('#pcomposer textarea, #hask', words);
-  await page.keyboard.press('Enter');
-  await page.waitForSelector(`.msgs .ai:not(.pending):not(.failed) >> nth=${nth}`, { timeout: 15000 });
-};
-
 // Show a completed check naming a different finding for the same item.
 export function recheckFinding(page, dealId, itemId, findingId) {
   return page.evaluate(([dealId, itemId, findingId]) => {

@@ -1,4 +1,3 @@
-import { followUp } from './followUp.mjs';
 import { waitForSavedRecord } from './savedState.mjs';
 
 export async function checkDecisionDetails({ start, browser, URL, say, addQ, apart, toastsGone }) {
@@ -18,7 +17,6 @@ async function checkDealDetails(start, URL, say, addQ) {
   await checkFolderRemovalAndUndo(page, id, say, removeButton);
   await checkFolderRestoreFromRow(page, id, say);
   await checkFolderRestoreByPath(page, id, URL, say);
-  await checkChatCitationsAndActions(page, say);
   await checkQuestionOutsideFilter(page, id, URL, say, addQ);
   await ctx.close();
 }
@@ -176,53 +174,7 @@ async function checkFolderRestoreByPath(page, id, URL, say) {
   await page.waitForSelector('.fhead');
 }
 
-async function checkChatCitationsAndActions(page, say) {
-  // a chat answer carries a citation per sentence, like a finding
-  await page.click('.flagrow');
-  await followUp(page, 'Why does this matter?');
-  await page.waitForSelector('.msgs .ai:not(.pending):not(.failed) .ref .rb', { timeout: 10000 });
-  const cited = await page.evaluate(() => ({
-    refs: document.querySelectorAll('.msgs .ai .ref .rb').length,
-    raw: /\[\d+\]/.test(document.querySelector('.msgs .ai').textContent),
-    srcs: store
-      .get()
-      .threads[Object.keys(store.get().threads)[0]].at(-1)
-      .sources.map((s) => s.doc),
-  }));
-  await page.locator('.msgs .ai .ref .rb').nth(1).click();
-  await page.waitForSelector('.docnav', { timeout: 6000 });
-  const opened = await page.evaluate(() => document.querySelector('#doc-menu')?.textContent ?? '');
-  // what you sent is on the right and as wide as its words; the answer starts at the left edge
-  const sides = await page.evaluate(messageSides);
-  // "as wide as its words": the bubble holds its text and its padding, nothing more, whatever the font's widths
-  const hugs = Math.abs(sides.spare) <= 2 && sides.meWidth < 260;
-  const onRight = sides.meRight === 0 && sides.meLeftGap > 0;
-  say('my-message-is-on-the-right', onRight && hugs && sides.aiLeft === 0, JSON.stringify(sides));
-  say('chat-answer-cites-each-sentence',
-    cited.refs >= 2 && !cited.raw && opened.includes(cited.srcs[1]),
-    JSON.stringify({ cited, opened }));
-  await page.keyboard.press('Escape');
-  await page.waitForFunction(() => store.get().ui.doc == null && store.get().ui.docAside == null);
-  await page.mouse.move(700, 70); // off the sentence, so its citation popup closes
-  await page.evaluate(() => {
-    const c = document.querySelector('.chat');
-    c.scrollTop = c.scrollHeight;
-  });
-  await page.waitForTimeout(200);
-  const reach = await page.evaluate(() => {
-    const b = [...document.querySelectorAll('.msgs .ai .acts button')]
-      .find((x) => x.getAttribute('aria-label') === 'Add as question')
-      .getBoundingClientRect();
-    const c = document.getElementById('pcomposer').getBoundingClientRect();
-    return b.bottom <= c.top;
-  });
-  say('answer-actions-clear-the-composer-when-scrolled-to-the-end', reach);
-  await page.click('.msgs .ai .acts button[aria-label="Add as question"]');
-  await page.waitForSelector('.card.addq textarea');
-  say('markers-stay-out-of-a-question-made-from-an-answer',
-    !/\[\d+\]/.test(await page.inputValue('.card.addq textarea'))
-  );
-}
+
 
 async function checkQuestionOutsideFilter(page, id, URL, say, addQ) {
   // the open question that stops matching the filter stays, and says so
@@ -464,26 +416,4 @@ async function checkRemovedFolderContrast(start, URL, say, toastsGone) {
     say(`${scheme}:removed-folder-text-meets-4.5`, r.path >= 4.5 && r.label >= 4.5, JSON.stringify(r));
     await ctx.close();
   }
-}
-
-/** Where the sent message and the answer sit in the conversation column, and the sent bubble's width beyond its
- *  text and padding (runs in the page). */
-function messageSides() {
-  const meEl = document.querySelector('.msgs .me');
-  const me = meEl.getBoundingClientRect();
-  const ai = document.querySelector('.msgs .ai').getBoundingClientRect();
-  const col = document.querySelector('.msgs').getBoundingClientRect();
-  const text = document.createRange();
-  text.selectNodeContents(meEl);
-  const css = getComputedStyle(meEl);
-  const edges = ['paddingLeft', 'paddingRight', 'borderLeftWidth', 'borderRightWidth'];
-  const inset = edges.reduce((sum, name) => sum + parseFloat(css[name]), 0);
-  return {
-    meRight: Math.round(col.right - me.right),
-    meLeftGap: Math.round(me.left - col.left),
-    meWidth: Math.round(me.width),
-    col: Math.round(col.width),
-    aiLeft: Math.round(ai.left - col.left),
-    spare: Math.round(me.width - text.getBoundingClientRect().width - inset),
-  };
 }

@@ -145,7 +145,7 @@ try {
     await waitForSavedRecord(page, 'question', qid, { status: 'closed' });
     await page.goto(URL + '#deals');
     await page.reload();
-    await page.waitForSelector('#hask');
+    await page.waitForSelector('#new-deal');
     say('search-starts-unloaded', await page.evaluate(() => Object.keys(store.get().questions).length === 0));
     // search is the field in the rail: Ctrl K puts the cursor in it, nothing opens in the middle of the window,
     // the app stays live
@@ -172,7 +172,6 @@ try {
       JSON.stringify(p0),
     );
     const glass = await page.evaluate(() => [
-      getComputedStyle(document.querySelector('.askbox.glass')).backdropFilter,
       getComputedStyle(document.querySelector('.rail')).backdropFilter,
     ]);
     say(
@@ -336,14 +335,14 @@ try {
     await page.waitForFunction(() => store.get().ui.doc == null);
     // Escape hands the cursor back to where it came from
     await page.goto(URL + '#deals');
-    await page.waitForSelector('#hask');
-    await page.focus('#hask');
+    await page.waitForSelector('#new-deal');
+    await page.focus('#new-deal');
     await page.keyboard.press('Control+k');
     await page.waitForFunction(() => document.activeElement?.id === 'pal-in');
     await page.keyboard.press('Escape');
     say(
       'search-escape-returns-focus',
-      (await focusId(page)) === 'hask' && !(await page.evaluate(() => store.get().ui.palette)),
+      (await focusId(page)) === 'new-deal' && !(await page.evaluate(() => store.get().ui.palette)),
       await focusId(page),
     );
     await page.keyboard.press('Control+k');

@@ -2,7 +2,6 @@
 import { addQuestion } from './addQuestion.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { followUp } from './followUp.mjs';
 import { savedCount, waitForNoSavedChange, waitForSavedRecord } from './savedState.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = [];
@@ -297,7 +296,7 @@ try {
   await page.waitForSelector(`.addrow[data-deal="${dealId}"] .yours`);
   await page.keyboard.press('Escape'); await page.waitForFunction(() => [...document.querySelectorAll('.rail .grp-h .cnt')].some((c) => c.textContent === '1'));
   const inRail = await page.evaluate(() => [...document.querySelectorAll('.rail .grp-h .cnt')].some((c) => c.textContent === '1'));
-  const homeBare = await page.evaluate(() => !document.querySelector('.home a[href]') && !document.querySelector('.home section'));   // Home is the composer alone
+  const homeBare = await page.evaluate(() => !document.querySelector('.home a[href], .home section'));
   await page.click('#toast .tundo'); await page.waitForSelector('#fr-new');
   say('add-deal', /Add Deal/.test(firstRun) && none && inRail && homeBare,
     JSON.stringify({ firstRun, none, inRail, homeBare }));
@@ -348,8 +347,6 @@ try {
   say('copies-on-overview', ov.copies === '15 copies counted once' && new RegExp(`^[\\d,]+ of ${(ov.of - 15).toLocaleString()} read$`).test(ov.rd), JSON.stringify(ov));
   const fid = await page.evaluate((d) => Object.values(store.get().findings).find((f) => f.dealId === d).id, dealId);
   await page.goto(`${URL}#finding-${dealId}-${fid}`);
-  await followUp(page, 'Why does this matter?');
-  await page.waitForSelector('.msgs .ai:not(.pending):not(.failed) .acts', { timeout: 15000 });
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docpanel');
   await page.evaluate(() => { const name = document.querySelector('#doc-menu .dn b').textContent.trim(); window.__places = { [name]: [{ folder: 'reports', name }, { folder: 'reports/09 Superseded', name }, { folder: 'reports/Archive', name: 'TA report.pdf' }] }; });
   await page.click('#doc-menu'); await page.waitForSelector('.dm-r .alsoat', { timeout: 10000 });

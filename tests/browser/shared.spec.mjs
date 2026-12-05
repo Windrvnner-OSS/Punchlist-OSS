@@ -191,10 +191,12 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:choosing-the-deal-version-frees-its-details`, dkept.cp === 'Northwind Energy' && dkept.shown === 'Northwind Energy' && !dkept.ro, JSON.stringify(dkept));
   await toastsGone(page);
 
-  // ---- Home is the composer alone, even with other PCs and records in two versions ----------------------------
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask');
+  // ---- Home has no dashboard, even with other PCs and records in two versions ----------------------------
+  await page.goto(URL + '#deals'); await page.waitForSelector('#new-deal');
   const home = await page.evaluate(() => ({ sections: document.querySelectorAll('.home section').length, text: document.querySelector('.home').innerText.replace(/\s+/g, ' ').trim(), clashes: Object.keys(store.get().conflicts).length, peers: store.get().sync?.peers.length }));
-  say(`${scheme}:home-is-the-composer-alone-with-other-pcs`, home.sections === 0 && home.clashes > 0 && home.peers > 0 && !/other PCs|versions/i.test(home.text), JSON.stringify(home));
+  say(`${scheme}:home-has-no-dashboard-with-other-pcs`,
+    home.sections === 0 && home.clashes > 0 && home.peers > 0 && !/other PCs|versions/i.test(home.text),
+    JSON.stringify(home));
 
   // ---- a change from another PC that waits on one that has not arrived stops nothing: the deal stays editable ----------------------------------
   await page.evaluate(([x, d]) => __peer.sync(x), [SYNC([id]), id]);

@@ -6,6 +6,7 @@ import { inputSchemaOf } from '../../src/app/commandSchema';
 import { type ActionOutcome, createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import type { Store } from '../../src/app/store';
 import { fail, ok, resultValue } from '../../src/domain/result';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { RunningHost } from '../../src/host/lifecycle';
 import * as runtime from '../../src/host/runtime';
 import type { RecordKind } from '../../src/domain/model';
@@ -21,7 +22,7 @@ const privateNames = [
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
   'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
-  'WriteFamilyLinks',
+  'WriteFamilyLinks', 'Chat', 'Chats',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
@@ -39,7 +40,7 @@ const sharedNames = [
   'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions', 'UndoLastImport',
   'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
-  'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
+  'ChecklistStanding', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
   'GetChecklistItem', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
@@ -219,7 +220,7 @@ async function expectCanonicalFailures(store: Store) {
     { name: 'EditQuestionField', input: { questionId: 4, field: 'unknown' } },
     { name: 'AddUnresolved', input: { add: [], link: [] } },
     { name: 'PreviewIssuesList', input: { text: '  ' } },
-    { name: 'Ask', input: { message: 4 } },
+    { name: 'GetDeal', input: { deal: 4 } },
   ];
   for (const { name, input } of failures) {
     const entry = catalog.CATALOG.find((candidate) => candidate.name === name)!;
@@ -248,17 +249,25 @@ test('catalog admission keeps missing and non-string input and the literal firm-
   }));
 }, processTimeout);
 
-test('catalog Ask with no deal reference uses the signed-in person’s deal list', async () => {
+test('one desktop catalog peer can read a saved answer from another on the same host', async () => {
   await withCatalogHost(async (host) => {
+    const runtime = host.active()!;
     const data = { text: 'The agreement is available.', sources: [] };
-    const answer = vi.spyOn(host.active()!.backend.ai, 'answer').mockResolvedValue(ok(data));
+    const answer = vi.spyOn(runtime.backend.ai, 'answer').mockResolvedValue(ok(data));
+    const first = createCatalogPeer('desktop', new AbortController().signal);
+    const second = createCatalogPeer('desktop', new AbortController().signal);
     try {
-      await noCatalogEffects(host, async (store) => {
-        const request = { name: 'Ask', input: { message: 'Is the agreement available?' } };
-        expect(await dispatchCatalog(store, request, outside)).toEqual(ok({ kind: 'action', data }));
-        expect(answer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ dealIds: [id(0)] }));
-        expect(answer.mock.calls[0][0]).not.toHaveProperty('dealId');
+      const asked = await first(runtime, { method: 'catalog.dispatch', payload: {
+        name: 'Chat', input: { allDeals: true, message: 'Is the agreement available?' },
+      } });
+      expect(asked).toMatchObject({ ok: true, value: { data: { ...data, state: 'done' } } });
+      const read = await second(runtime, { method: 'catalog.dispatch', payload: {
+        name: 'Chats', input: { chat: '1' },
+      } });
+      expect(read).toMatchObject({
+        ok: true, value: { data: { messages: [{ role: 'me' }, { role: 'ai', ...data }] } },
       });
+      expect(answer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ dealIds: [id(0)] }));
     } finally {
       answer.mockRestore();
     }

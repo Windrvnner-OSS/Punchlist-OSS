@@ -33,8 +33,6 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
   // ---- Escape closes a menu, only the menu, and hands focus back
   await page.click('#f-status'); await page.waitForSelector('.stmenu'); await page.keyboard.press('Escape');
   say('escape-closes-status-menu', !(await page.$('.stmenu')) && (await page.evaluate(() => document.activeElement?.id)) === 'f-status' && /^#finding-/.test(await page.evaluate(() => location.hash)));
-  await page.click('#pcomposer .mwrap button'); await page.waitForSelector('.mmenu'); await page.keyboard.press('Escape');
-  say('escape-closes-model-menu', !(await page.$('.mmenu')) && await page.evaluate(() => !!document.activeElement?.closest('.mwrap')));
 
   // ---- the reading list is the finding's own evidence
   await page.click('.opening .dtxt .ref .rb'); await page.waitForSelector('#doc-close', { state: 'attached' }); await page.waitForSelector('.docpanel .page:not(.ph-page)');
@@ -48,18 +46,6 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
   say('escape-closes-the-list-not-the-document', !(await page.$('.docmenu')) && !!(await page.$('#doc-close')) && (await page.evaluate(() => document.activeElement?.id)) === 'doc-menu');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.docpanel'));
 
-  // ---- a follow-up answer cites other documents: they open on their own and do not join the list
-  await page.evaluate(([dealId, fid]) => { const other = Object.values(store.get().findings).find((x) => x.id !== fid && x.sources.some((s) => /\.xlsx$/.test(s.doc))); const now = new Date().toISOString(); store.setThread(`f:${dealId}:${fid}`, [{ id: 'm1', role: 'me', text: 'What does the model assume for the lock-up test?', state: 'done', at: now }, { id: 'm2', role: 'ai', text: 'The base case tests it at the higher ratio.', sources: [other.sources.find((s) => /\.xlsx$/.test(s.doc))], state: 'done', at: now }]); }, [id, f.id]);
-  await page.waitForSelector('.msgs .ai .ref .rb'); await page.click('.msgs .ai .ref .rb'); await page.waitForSelector('.docpanel .sheet');
-  const aside = await page.evaluate(() => ({ name: document.querySelector('.docnav .docnm').textContent, cnt: document.querySelector('.docnav .cnt')?.textContent ?? null, prevOff: document.getElementById('doc-prev').disabled, ui: [store.get().ui.doc, !!store.get().ui.docAside] }));
-  say('answer-citation-opens-on-its-own', aside.name === 'Financial model.xlsx' && aside.cnt === null && !aside.prevOff && aside.ui[0] === null && aside.ui[1], JSON.stringify(aside));
-  await page.click('#doc-menu'); await page.waitForSelector('.docmenu');
-  const list1 = await page.evaluate(() => ({ heads: [...document.querySelectorAll('.docmenu .dm-h')].map((h) => h.textContent), rows: [...document.querySelectorAll('.docmenu .dm-r')].map((r) => [r.querySelector('.docnm').textContent, r.classList.contains('on')]) }));
-  say('list-shows-it-apart-under-the-question-asked', list1.heads.join('|') === 'The finding|What does the model assume for the lock-up test?' && list1.rows.length === 3 && list1.rows[2][0] === 'Financial model.xlsx' && list1.rows[2][1] && !list1.rows[0][1], JSON.stringify(list1));
-  await page.mouse.move(640, 80); await page.waitForTimeout(250); await shot(page, 'list-aside-light', ['.docmenu', '.docnav']);
-  await page.keyboard.press('Escape'); await page.click('#doc-next'); await page.waitForFunction(() => store.get().ui.doc === 0 && !store.get().ui.docAside);
-  say('arrows-step-back-into-the-findings-sources', (await page.textContent('.docnav .cnt')) === 'Citation 1 of 2');
-  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('.docpanel'));
   say('no-page-errors-1', page.errors.length === 0, JSON.stringify(page.errors));
 
   // ---- drafts: questions the findings bear on get a draft; an unrelated one honestly does not
@@ -101,7 +87,17 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
   say('arrows-with-a-menu-open-stay-put', (await page.evaluate(() => location.hash)) === before && !!(await page.$('.stmenu')));
   await page.keyboard.press('Escape');
   // a deal name typed with a space after it is created, opened and indexed
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); await page.click('#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', 'Munson '); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create');
+  await page.goto(URL + '#deals');
+  await page.waitForSelector('#new-deal');
+  await page.click('#new-deal');
+  await page.waitForSelector('#nd-name, #add-new');
+  if (await page.$('#add-new')) await page.click('#add-new');
+  await page.fill('#nd-name', 'Munson ');
+  await page.click('#nd-paste');
+  await page.fill('#nd-path', 'reports');
+  await page.press('#nd-path', 'Enter');
+  await page.waitForSelector('.ndrow');
+  await page.click('#nd-create');
   await page.waitForFunction(() => /^#deal-/.test(location.hash) && Object.values(store.get().deals).some((d) => d.name === 'Project Munson' && location.hash === '#deal-' + d.id), null, { timeout: 5000 }).catch(() => {});
   const made = await page.evaluate(() => { const d = Object.values(store.get().deals).find((x) => x.name === 'Project Munson'); return d && { here: location.hash === '#deal-' + d.id, dialog: !!document.querySelector('#nd-name') }; });
   // progress under way is shown from state.indexing; the deal record is written only when indexing finishes
@@ -154,25 +150,6 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
   await page.waitForFunction(() => /reviewed by/.test(document.querySelector('.fmeta > span')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
   const txt = await page.evaluate(() => ({ meta: document.querySelector('.fmeta')?.textContent, review: /reviewed by [^·]+/.exec(document.querySelector('.fmeta > span')?.textContent || '')?.[0] ?? '' }));
   say('evening-dates-are-today-not-tomorrow', /Nov 9/.test(txt.meta) && !/Nov 10/.test(txt.meta) && /Nov 9/.test(txt.review) && !/Nov 10/.test(txt.review), JSON.stringify(txt));
-  await ctx.close(); }
-
-// ---- asking across deals: an answer with citations, and a citation opens the right deal's document
-for (const scheme of ['light', 'dark']) { const { ctx, page, id } = await start(scheme, 'Proseware');
-  await page.click('#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', 'Wingtip'); await page.click('#nd-paste'); await page.fill('#nd-path', 'vdr export'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
-  await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 40000 });
-  await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); await page.fill('#hask', 'What needs my attention across the deals?'); await page.press('#hask', 'Enter');
-  await page.waitForSelector('.msgs .ai:not(.pending):not(.failed)', { timeout: 10000 });
-  const ans = await page.evaluate(() => { const m = Object.entries(store.get().threads).find(([k]) => k.startsWith('all:'))[1].at(-1); return { text: m.text, n: (m.sources || []).length, deals: (m.sources || []).map((s) => s.dealId), linked: !!document.querySelector('.msgs .ai .ref .rb') }; });
-  say(`${scheme}:across-deals-answers-with-citations`, /6 open findings across 2 deals/.test(ans.text) && ans.n === 2 && ans.deals.every(Boolean) && ans.linked, JSON.stringify(ans));
-  await page.click('.msgs .ai .ref .rb'); await page.waitForSelector('#doc-close', { state: 'attached', timeout: 5000 }).catch(() => {}); await page.waitForSelector('.docpanel .page:not(.ph-page), .docpanel .sheet', { timeout: 8000 }).catch(() => {});
-  const rd = await page.evaluate(() => ({ open: !!document.querySelector('.docpanel'), err: !!document.getElementById('doc-error'), name: document.querySelector('.docnav .docnm')?.textContent, reading: document.body.classList.contains('reading') }));
-  say(`${scheme}:across-deals-citation-opens`, rd.open && !rd.err && !!rd.name && rd.reading, JSON.stringify(rd));
-  await page.click('#doc-menu'); await page.waitForSelector('.docmenu');
-  const heads = await page.evaluate(() => [...document.querySelectorAll('.docmenu .dm-h')].map((h) => h.textContent));
-  say(`${scheme}:deal-conversations-are-grouped-by-question`, heads.join() === 'What needs my attention across the deals?', heads.join());
-  await page.mouse.move(640, 80); await page.waitForTimeout(250); await shot(page, `list-chat-${scheme}`, ['.docmenu', '.docnav']);
-  if (scheme === 'dark') { await page.keyboard.press('Escape'); await page.keyboard.press('Escape'); const f = await page.evaluate(() => { const x = Object.values(store.get().findings)[0]; return [x.dealId, x.id]; }); await page.goto(`${URL}#finding-${f[0]}-${f[1]}`); await page.waitForSelector('.opening .dtxt .ref .rb'); await page.click('.opening .dtxt .ref .rb'); await page.waitForSelector('.docpanel .page:not(.ph-page), .docpanel .sheet'); await page.click('#doc-menu'); await page.waitForSelector('.docmenu'); await page.mouse.move(640, 80); await page.waitForTimeout(250); await shot(page, 'list-finding-dark', ['.docmenu', '.docnav']); }
-  say(`${scheme}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 
 await browser.close();

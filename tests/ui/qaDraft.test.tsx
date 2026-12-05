@@ -4,7 +4,7 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import './keptTextSession';
 import { ConflictView } from '../../src/ui/conflict';
-import { QuestionOpening } from '../../src/ui/conversationParts';
+import { QuestionOpening } from '../../src/ui/recordPageParts';
 import { QaPage } from '../../src/ui/qa';
 import { StoreContext } from '../../src/ui/hooks';
 import { RequestDraft } from '../../src/app/commands/drafts';
