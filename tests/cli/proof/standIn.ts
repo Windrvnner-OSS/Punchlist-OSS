@@ -76,6 +76,13 @@ function readList(c: Call) {
   return { lines: { section: named(true), subsection: [], item: named(false), more: [], columns: [], left: [] } };
 }
 
+/** the chat agent: it searches the documents once, then answers citing the first document the results name */
+function chatTurn(c: Call) {
+  const [id] = c.prompt.match(new RegExp(DOC, 'g')) ?? [];
+  if (!id && !c.prompt.includes('You searched')) return { tool: 'search', what: 'documents', query: 'lock-up' };
+  return { text: 'The lock-up is 1.25x in the agreement. [1]', sources: id ? [quotedPage(id, 1, 'lock-up')] : [] };
+}
+
 /** the model's reply to one ask, as text (a JSON string for every structured ask) */
 export function standInScript(c: Call): string {
   const json = (value: unknown) => JSON.stringify(value);
@@ -89,6 +96,7 @@ export function standInScript(c: Call): string {
   if (c.prompt.includes('due diligence checklist for project-finance deals was pasted or imported')) {
     return json(readList(c));
   }
+  if (c.system?.includes('You are researching a question about a project-finance deal')) return json(chatTurn(c));
   if (c.system?.includes('You are checking a batch of due-diligence')) return json(agent(c));
   if (itemsOfCheck(c).length) return json(checkItems(c));
   if (c.prompt.includes('Which of them could the new documents change?')) return json({ items: [], findings: [] });
