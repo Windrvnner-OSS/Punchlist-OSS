@@ -67,6 +67,8 @@ export async function startMeasurementTrace(page) {
 }
 
 const longTaskPrefix = 'view:long:';
+// The Long Tasks API reports a task from 50 ms; the same bound marks a stalled display frame.
+const frameStallMs = 50;
 
 function displayInterval(event, renderer) {
   if (event.pid !== renderer || event.name !== 'ExternalBeginFrameSource::OnBeginFrame') return 0;
@@ -77,6 +79,7 @@ export function parseTrace(events) {
   const marks = {};
   const screenshots = [];
   const stalls = [];
+  const frameStalls = [];
   const renderer = events.find(({ name }) => name.startsWith('view:') && !name.startsWith(longTaskPrefix))?.pid;
   const intervals = [];
   for (const event of events) {
@@ -84,6 +87,8 @@ export function parseTrace(events) {
     if (event.name === 'Screenshot' && event.args?.snapshot) screenshots.push({ at, data: event.args.snapshot });
     const interval = displayInterval(event, renderer);
     if (interval > 0) intervals.push(interval);
+    // #1739: A begin-frame gap past the long-task bound means the display pipeline stalled, even with no renderer task.
+    if (interval > frameStallMs) frameStalls.push({ at: at - interval, ms: interval });
     if (event.name.startsWith(longTaskPrefix)) {
       // #1739: Preserve stall marks when the other timing marks needed to identify the renderer are missing.
       if (renderer === undefined || event.pid === renderer) {
@@ -95,5 +100,6 @@ export function parseTrace(events) {
   }
   screenshots.sort((first, second) => first.at - second.at);
   stalls.sort((first, second) => first.at - second.at);
-  return { marks, screenshots, intervals, stalls };
+  frameStalls.sort((first, second) => first.at - second.at);
+  return { marks, screenshots, intervals, stalls, frameStalls };
 }
