@@ -129,7 +129,8 @@ export const dealRecords: CoverageRow[] = [
     command: 'edit deals', step: 'public',
   },
   {
-    id: 'dealRecords#27', what: 'See the names of the firm lists offered in the pick', command: 'status', step: 'public',
+    id: 'dealRecords#27', what: 'See the names of the firm lists offered in the pick', command: 'status',
+    step: 'public',
   },
   {
     id: 'dealRecords#28a', what: 'Standing bars: Findings, Checklist and Q&A counts', command: 'items', step: 'public',
@@ -192,7 +193,8 @@ export const dealRecords: CoverageRow[] = [
     command: 'questions', step: 'public',
   },
   {
-    id: 'dealRecords#39', what: 'Filter questions by status tab, workstream and words', command: 'questions', step: 'public',
+    id: 'dealRecords#39', what: 'Filter questions by status tab, workstream and words', command: 'questions',
+    step: 'public',
   },
   {
     id: 'dealRecords#40', what: 'Row click, arrow keys, Home, End, Page keys, Enter and Escape on the question table',

@@ -80,7 +80,8 @@ export const dealRecords2: CoverageRow[] = [
     command: 'findings', step: 'public',
   },
   {
-    id: 'dealRecords#76', what: 'Filter findings by status, workstream and reviewed', command: 'findings', step: 'public',
+    id: 'dealRecords#76', what: 'Filter findings by status, workstream and reviewed', command: 'findings',
+    step: 'public',
   },
   {
     id: 'dealRecords#77', what: 'New Finding card and Create Finding', command: 'add findings', step: 'public',
@@ -153,7 +154,8 @@ export const dealRecords2: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#92b', what: 'See how many of the firm\'s items are not on this deal', command: 'items', step: 'public',
+    id: 'dealRecords#92b', what: 'See how many of the firm\'s items are not on this deal', command: 'items',
+    step: 'public',
   },
   {
     id: 'dealRecords#93', what: 'Add All Unresolved to Q&A from the checklist menu', command: 'add unresolved',
@@ -210,7 +212,8 @@ export const dealRecords2: CoverageRow[] = [
     reason: 'Menus and formatting stay in the window.',
   },
   {
-    id: 'dealRecords#105', what: 'Open a cited page in the document panel, and retry', command: 'read pages', step: 'public',
+    id: 'dealRecords#105', what: 'Open a cited page in the document panel, and retry', command: 'read pages',
+    step: 'public',
   },
   {
     id: 'dealRecords#106', what: 'Previous and next citation, close, zoom, page turn, Find in document, page keys',
