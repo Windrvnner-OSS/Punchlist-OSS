@@ -178,7 +178,7 @@ it.each(['desktop', 'node', 'together', ...(process.platform === 'linux' ? ['abs
     const recovered = await starter(profile, 'desktop');
     expect(await recovered.send()).toBe('startup entered');
     await closeStarter(recovered);
-  }, 30_000,
+  }, processTimeout,
 );
 
 it('failed startup releases ownership', async () => {
