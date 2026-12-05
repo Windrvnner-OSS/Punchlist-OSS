@@ -561,6 +561,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The model service sits behind one connector interface, chosen by `models.service`.
 - Decision: `SignIn` accepts an API key, starts single sign-on where the desktop supports it, or reports status. The
   control file switches each sign-in method on or off. A refused or unreachable key check keeps the current key (#1739).
+- Decision: The ChatGPT account service signs in with single sign-on only, through the official sign-in for
+  open-source apps. In the desktop app its host id, client id and refresh token are kept encrypted on this PC apart from
+  the access token; the standalone host keeps them in memory only. A refresh runs before the browser opens again (#1739).
+- Decision: The standalone program signs in with the account through `SignIn`: `sso` starts it and the status carries
+  the link to approve, and `callback` finishes it with the address the browser ended on, read from hidden input (#1739).
+- Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
+  conversation, sends documents inline, and takes no native tool calls (#1739).
+- Decision: One fast, standard and thorough model setting in the control file applies to every provider. The API
+  address, API style and OAuth client ID are single settings too (`models.address`, `models.api`, `signIn.clientId`)
+  (#1739).
 - Decision: The desktop keeps credentials encrypted on this PC. When signed out, it keeps typed work and is read-only
   when the Store reports sign-out. A headless host keeps its key in memory and fails model calls without waiting (#1739).
 - Decision: A cloud service's saved sign-in holds while its service, address, and sign-in fields stay the same.

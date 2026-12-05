@@ -179,21 +179,23 @@ describe('the control file', () => {
   it('binds a cloud sign-in to the address and sign-in fields, not to the model IDs', () => {
     const azure = (change: (c: Record<string, Record<string, unknown>>) => void = () => {}) => edited((c) => {
       c.models.service = 'azure';
-      Object.assign(c.azure, { address: 'https://a.example.test/openai/v1', tenant: 't', clientId: 'c' });
-      c.azure.standard = 'm1';
+      c.models.address = 'https://a.example.test/openai/v1';
+      Object.assign(c.azure, { tenant: 't' });
+      c.signIn.clientId = 'c';
+      c.models.standard = 'm1';
       change(c);
     });
     const bound = signInBinding(azure());
-    expect(signInBinding(azure((c) => { c.azure.standard = 'm2'; c.azure.fast = 'm3'; }))).toBe(bound);
-    expect(signInBinding(azure((c) => { c.azure.address = 'https://b.example.test/openai/v1'; }))).not.toBe(bound);
-    expect(signInBinding(azure((c) => { c.azure.clientId = 'other'; }))).not.toBe(bound);
+    expect(signInBinding(azure((c) => { c.models.standard = 'm2'; c.models.fast = 'm3'; }))).toBe(bound);
+    expect(signInBinding(azure((c) => { c.models.address = 'https://b.example.test/openai/v1'; }))).not.toBe(bound);
+    expect(signInBinding(azure((c) => { c.signIn.clientId = 'other'; }))).not.toBe(bound);
     expect(signInBinding(edited((c) => { c.models.service = 'claude'; }))).toBeUndefined();
   });
   it.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('validates the %s route at startup', (provider) => {
     const apiKeyOnly = edited((c) => {
       c.models.service = provider;
       c.signIn.sso = false;
-      Object.assign(c[provider], {
+      Object.assign(c.models, {
         address: {
           gateway: 'https://gateway.example.test/v1',
           azure: 'https://azure.example.test/openai/v1',
@@ -202,35 +204,80 @@ describe('the control file', () => {
         }[provider],
         fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model',
       });
+      c.models.api = provider === 'gateway' ? 'chat' : 'responses';
       c.bedrock.region = 'us-east-1';
     });
     expect(checkControl(apiKeyOnly)).toEqual([]);
-    const incomplete = { ...apiKeyOnly, signIn: { sso: true, apiKey: false } };
-    expect(checkControl(incomplete)[0]).toContain(`models.service '${provider}' needs ${provider}.`);
+    const incomplete = { ...apiKeyOnly, signIn: { ...apiKeyOnly.signIn, sso: true, apiKey: false } };
+    expect(checkControl(incomplete)[0]).toContain(`models.service '${provider}' needs `);
     const configured = {
       ...incomplete,
+      signIn: { ...incomplete.signIn, clientId: '00000000-0000-0000-0000-000000000002' },
       gateway: {
         ...incomplete.gateway, authorize: 'https://sso.example.test/authorize', token: 'https://sso.example.test/token',
-        clientId: 'public-client', scope: 'models',
+        scope: 'models',
       },
       azure: {
         ...incomplete.azure, tenant: '00000000-0000-0000-0000-000000000001',
-        clientId: '00000000-0000-0000-0000-000000000002',
       },
       bedrock: {
         ...incomplete.bedrock, ssoRegion: 'us-east-1', startUrl: 'https://example.awsapps.com/start',
         account: '000000000000', role: 'ModelUser',
       },
-      vertex: { ...incomplete.vertex, clientId: 'desktop-client' },
     };
     expect(checkControl(configured)).toEqual([]);
     expect(checkControl({
-      ...configured, [provider]: { ...configured[provider], address: 'http://models.example.test' },
-    })[0]).toMatch(/^\w+\.address must be (?:an )?https/i);
+      ...configured, models: { ...configured.models, address: 'http://models.example.test' },
+    })[0]).toMatch(/^models\.address must be (?:an )?https/i);
   });
 
+  describe('the ChatGPT account service', () => {
+    const chatgpt = (change: (c: Record<string, Record<string, unknown>>) => void = () => {}) => edited((c) => {
+      c.models.service = 'chatgpt';
+      c.signIn.apiKey = false;
+      change(c);
+    });
+    it('needs no settings of its own: the service address is fixed in code, the models are the shared ones', () => {
+      expect(checkControl(chatgpt())).toEqual([]);
+      expect('chatgpt' in control).toBe(false);
+      expect(checkControl(chatgpt((c) => { c.models.standard = ''; })))
+        .toEqual(['models.standard must be text of 1 to 200 characters.']);
+    });
+    it('signs in with the account only: the API key method must be off and single sign-on on', () => {
+      expect(checkControl(chatgpt((c) => { c.signIn.apiKey = true; })))
+        .toEqual(["signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account."]);
+      expect(checkControl(chatgpt((c) => { c.signIn.sso = false; })).join('\n'))
+        .toContain('signIn.sso and signIn.apiKey cannot both be off');
+    });
+    it('binds a saved sign-in to the service, not to the model names', () => {
+      const bound = signInBinding(chatgpt());
+      expect(bound).toBeDefined();
+      expect(signInBinding(chatgpt((c) => { c.models.fast = 'other'; }))).toBe(bound);
+    });
+  });
+  it('checks each provider\'s address and Azure client ID at startup', () => {
+    const route = (provider: string, address: string, clientId = '') => edited((c) => {
+      c.models.service = provider;
+      c.models.address = address;
+      c.signIn.sso = false;
+      c.signIn.clientId = clientId;
+      c.bedrock.region = 'us-east-1';
+    });
+    const bad: [string, string, string?][] = [
+      ['bedrock', 'https://bedrock.example.test/wrong'],
+      ['azure', 'https://azure.example.test/other'],
+      ['azure', 'https://azure.example.test/openai/v1?'],
+      ['azure', 'https://azure.example.test/openai/v1', 'not-a-uuid'],
+      ['vertex', 'https://vertex.example.test/v1/projects/p/locations/global/publishers/other'],
+      ['vertex', 'https://vertex.example.test/v1/projects/p/locations/global/publishers/anthropic/models#'],
+      ['north', 'https://north.example.com/login'],
+    ];
+    for (const [provider, address, clientId] of bad) {
+      expect(checkControl(route(provider, address, clientId)), `${provider} ${address}`).toHaveLength(1);
+    }
+  });
   it('takes a North address and SSO site as https and a host only, or empty while not set', () => {
-    for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) expect(checkControl(edited((c) => { c.north.address = ok; c.north.ssoSite = ok; }))).toEqual([]);
+    for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) expect(checkControl(edited((c) => { c.models.address = ok; c.north.ssoSite = ok; }))).toEqual([]);
     for (const bad of ['http://north.example.com', 'https://north.example.com/', 'https://north.example.com/login', 'north.example.com']) {
       expect(checkControl(edited((c) => { c.north.ssoSite = bad; })), bad).toHaveLength(1);
     }
@@ -282,15 +329,14 @@ describe('the control file', () => {
     for (const bad of ['Team/Punchlist', 'a:b', '..']) expect(checkControl(edited((c) => { c.desktop.sharedFolder = bad; })), bad).toHaveLength(1);
   });
 
-  /** North's model names, which have no default */
+  /** the three model names every service reads */
   const named = (c: Record<string, Record<string, unknown>>) => {
-    Object.assign(c.models, { northFast: 'f', northStandard: 's', northThorough: 't' });
+    Object.assign(c.models, { fast: 'f', standard: 's', thorough: 't' });
   };
   it('checks values that depend on each other', () => {
     expect(checkControl(edited((c) => { c.timings.roundRenew = c.timings.roundLapse; }))[0]).toMatch(/^timings\.roundRenew must be shorter/);
     expect(checkControl(edited((c) => { c.models.service = 'north'; }))).toEqual([
-      "models.service 'north' needs north.address set.",
-      "models.service 'north' needs models.northFast, models.northStandard and models.northThorough set.",
+      "models.service 'north' needs models.address set.",
       'signIn.sso on North needs north.ssoSite set (or turn signIn.sso off).',
     ]);
     expect(
@@ -298,7 +344,7 @@ describe('the control file', () => {
         edited((c) => {
           c.models.service = 'north';
           named(c);
-          c.north.address = 'https://north.example.com';
+          c.models.address = 'https://north.example.com';
           c.signIn.sso = false;
         }),
       ),
@@ -308,19 +354,16 @@ describe('the control file', () => {
         edited((c) => {
           c.models.service = 'north';
           named(c);
-          c.north.address = 'https://north.example.com';
+          c.models.address = 'https://north.example.com';
           c.north.ssoSite = 'https://sso.example.com';
         }),
       ),
     ).toEqual([]);
-    expect(checkControl(edited((c) => { c.models.service = 'openai'; c.openai.address = 'https://models.example.com/v1'; c.models.openaiFast = 'small'; }))).toEqual(["models.service 'openai' needs openai.address, models.openaiFast, models.openaiStandard and models.openaiThorough set."]);
-    expect(checkControl(edited((c) => { c.models.service = 'openai'; c.openai.address = 'https://models.example.com/v1'; c.models.openaiFast = 'small'; c.models.openaiStandard = 'mid'; c.models.openaiThorough = 'large'; }))).toEqual([]);
+    expect(checkControl(edited((c) => { c.models.service = 'openai'; }))).toEqual(["models.service 'openai' needs models.address set."]);
+    expect(checkControl(edited((c) => { c.models.service = 'openai'; c.models.address = 'https://models.example.com/v1'; }))).toEqual([]);
     const openAiWithoutKey = edited((c) => {
       c.models.service = 'openai';
-      c.openai.address = 'https://models.example.com/v1';
-      c.models.openaiFast = 'small';
-      c.models.openaiStandard = 'mid';
-      c.models.openaiThorough = 'large';
+      c.models.address = 'https://models.example.com/v1';
       c.signIn.apiKey = false;
     });
     const claudeWithoutKey = edited((c) => { c.models.service = 'claude'; c.signIn.apiKey = false; });
@@ -335,7 +378,7 @@ describe('the control file', () => {
         edited((c) => {
           c.models.service = 'north';
           named(c);
-          c.north.address = 'https://north.example.com';
+          c.models.address = 'https://north.example.com';
           c.north.ssoSite = 'https://sso.example.com';
           c.signIn.apiKey = false;
         }),

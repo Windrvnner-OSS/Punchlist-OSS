@@ -7,13 +7,13 @@ import { providerSignIn } from '../../src/desktop/providerSignIn';
 const GATEWAY = {
   ...control.gateway,
   authorize: 'https://identity.example.test/authorize', token: 'https://identity.example.test/token',
-  clientId: 'public-client', scope: 'models',
+  scope: 'models',
 };
-const AZURE = { ...control.azure, tenant: 'test-tenant', clientId: 'azure-client' };
-const VERTEX = { ...control.vertex, clientId: 'google-client' };
+const AZURE = { ...control.azure, tenant: 'test-tenant' };
+const CLIENT_IDS = { gateway: 'public-client', azure: 'azure-client', vertex: 'google-client' } as const;
 
 const OAUTH = {
-  gateway: [GATEWAY.authorize, GATEWAY.token, GATEWAY.scope, GATEWAY.clientId],
+  gateway: [GATEWAY.authorize, GATEWAY.token, GATEWAY.scope, CLIENT_IDS.gateway],
   azure: [
     'https://login.microsoftonline.com/test-tenant/oauth2/v2.0/authorize',
     'https://login.microsoftonline.com/test-tenant/oauth2/v2.0/token',
@@ -28,7 +28,8 @@ const OAUTH = {
 describe.each(['gateway', 'azure', 'vertex'] as const)('%s OAuth', (service) => {
   it('exchanges only the state-matched loopback code and records its lifetime', async () => {
     const c: Control = {
-      ...control, models: { ...control.models, service }, gateway: GATEWAY, azure: AZURE, vertex: VERTEX,
+      ...control, models: { ...control.models, service }, gateway: GATEWAY, azure: AZURE,
+      signIn: { ...control.signIn, clientId: CLIENT_IDS[service] },
     };
     const [authorize, token, scope, clientId] = OAUTH[service];
     let challenge: string | null = null;
@@ -130,4 +131,13 @@ it('exchanges AWS device approval for the configured account and role', async ()
   };
   const result = await providerSignIn(c)!({ fetch: standIn, openBrowser, signal: AbortSignal.timeout(4000) });
   expect(result).toEqual({ token: JSON.stringify(role), kind: 'sso', expiresAt: expiry });
+});
+
+describe('the ChatGPT account service', () => {
+  const chatgpt: Control = { ...control, models: { ...control.models, service: 'chatgpt' } };
+  it('signs in through the account flow once it has somewhere to keep its session', () => {
+    expect(providerSignIn(chatgpt)).toBeUndefined();
+    const store = { read: () => undefined, write: () => undefined };
+    expect(providerSignIn(chatgpt, { store })).toBeTypeOf('function');
+  });
 });

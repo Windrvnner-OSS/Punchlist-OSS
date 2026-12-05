@@ -30,6 +30,8 @@ import { isStorableWorkbook, storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
+import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
+import { planConversations } from './chatgptTalk';
 import { doubled } from './retry';
 
 export interface OpenAiOptions {
@@ -38,7 +40,7 @@ export interface OpenAiOptions {
   /** which API to ask on: the Responses API (the default), or chat completions for a server without it */
   api?: 'responses' | 'chat';
   /** Azure Responses uses resource keys and inline PDFs. The gateway also uses the authenticated stand-alone route. */
-  route?: 'azure' | 'gateway';
+  route?: 'azure' | 'gateway' | 'chatgpt';
   /** the API key, or where the person's signed-in key comes from: calls wait while there is none */
   key: string | SignInToken;
   /** the model for each tier, as the server names them */
@@ -78,7 +80,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   // room for a reply, and for a request (control: limits.outputTokens, limits.inputTokens): see claude.ts
   const { output: MAX_TOKENS, input: MAX_INPUT } = limitsOf();
   const tier = (m: string) => (m === 'fast' || m === 'standard' || m === 'thorough' ? o.models[m] : m);
-  const inline = o.route === 'azure' ? inlineDocuments(o.convert) : undefined;
+  const inline = o.route === 'azure' || o.route === 'chatgpt' ? inlineDocuments(o.convert) : undefined;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so a dropped read or delete can share the request's retry budget. */
@@ -108,7 +110,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody);
+      return await readAttempt(response, skipBody, path === '/responses');
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
@@ -117,7 +119,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
   }
 
-  async function readAttempt(response: Response, skipBody?: SkipBody): Promise<Attempt> {
+  async function readAttempt(response: Response, skipBody: SkipBody | undefined, streamed: boolean): Promise<Attempt> {
+    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed) : undefined;
+    if (planned) return planned;
     const { status, ok } = response;
     if ((status === 401 || status === 403) && typeof o.key !== 'string') {
       void response.body?.cancel().catch(() => undefined);
@@ -188,7 +192,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>): Promise<Responding> {
-    const r = await post<Responded>('/responses', { ...payload, max_output_tokens: MAX_TOKENS });
+    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS));
+    rejectTooLong(o.route, r);
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
@@ -212,6 +217,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     return { text, calls, message: { role: 'assistant', content: text || null, ...(c.message?.tool_calls?.length ? { tool_calls: c.message.tool_calls } : {}) }, ...(tokens !== undefined ? { tokens } : {}) };
   }
 
+  const planTalk = planConversations({ ask: respond, parts: inputParts, model: tier });
+
   return {
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
     async checkSignIn() {
@@ -224,6 +231,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     inputLimit: () => MAX_INPUT,
     async whoami() { if (!o.who) throw new Error('this server does not say who is signed in'); return { name: o.who }; },
     async models() {
+      if (o.route === 'chatgpt') assertOffered(parseReply(await request('/models')), Object.values(o.models));
       const ids = [...new Set([o.models.fast, o.models.standard, o.models.thorough])];
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },
@@ -237,6 +245,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
     async converse(input) {
+      if (o.route === 'chatgpt') return planTalk(input);
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       if (o.api === 'chat') {
@@ -309,7 +318,16 @@ type ListedFiles = {
   last_id?: string;
 };
 /** what the Responses API sends back, as much of it as this connector reads */
-type Responded = { id: string; status?: string; incomplete_details?: { reason?: string } | null; error?: { message?: string } | null; output?: { type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+type Responded = {
+  id: string;
+  status?: string;
+  incomplete_details?: { reason?: string } | null;
+  error?: { message?: string; code?: string } | null;
+  output?: {
+    type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string;
+  }[];
+  usage?: { input_tokens?: number; output_tokens?: number };
+};
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };
 

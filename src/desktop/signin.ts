@@ -26,6 +26,7 @@ import { pastedKey, validateKey, type KeyProbe } from '../backend/keyCheck';
 import type { BrowserSignIn } from './oauth';
 import { ssoTries, tokenFile } from './token';
 import { browserSignInPrompt, northSignInPrompt } from './signInWindows';
+import { sessionFile } from './chatgptSession';
 
 const CREDENTIAL_FILE_PREFIX = 'punchlist-credential-v1\n';
 
@@ -34,7 +35,7 @@ export interface SignInOptions {
   /** Browser-mediated OAuth or IAM Identity Center sign-in, and the deployment it belongs to. */
   browserSignIn?: (io: BrowserSignIn) => Promise<Credential>;
   binding?: string;
-  /** North's address and SSO site (control: north.address, north.ssoSite) */
+  /** North's address and SSO site (control: models.address, north.ssoSite) */
   address: string; ssoSite: string;
   /** which ways of signing in are offered (control: signIn.sso, signIn.apiKey) */
   sso: boolean; apiKey: boolean;
@@ -135,12 +136,18 @@ function atExpiry(credential: Credential, expire: () => void) {
   return setTimeout(expire, Math.min(Math.max(at - Date.now(), 0) + 100, 2 ** 31 - 1));
 }
 
+/** Electron's encryption for this Windows user */
+const thisUser = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (value: string) => safeStorage.encryptString(value),
+  decrypt: (bytes: Buffer) => safeStorage.decryptString(bytes),
+};
+
+/** where the ChatGPT account sign-in keeps its host id, client id and refresh token (#1739) */
+export const chatgptSession = (dir: string) => sessionFile(dir, thisUser);
+
 function keptSignIn(o: SignInOptions) {
-  const kept = tokenFile(o.dir, {
-    available: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (value) => safeStorage.encryptString(value),
-    decrypt: (bytes) => safeStorage.decryptString(bytes),
-  }, `${o.provider}-token.bin`);
+  const kept = tokenFile(o.dir, thisUser, `${o.provider}-token.bin`);
   return {
     saved: readSignIn(kept.read(), o),
     write(credential: Credential) {

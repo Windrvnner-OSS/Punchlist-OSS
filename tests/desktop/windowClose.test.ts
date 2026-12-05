@@ -62,7 +62,7 @@ it('refuses a checkpoint when an unreadable import store holds new choices in me
   expect(checkpointWindow(() => true)).toBe(true);
   expect(write).toHaveBeenCalledTimes(2);
   expect(write).toHaveBeenLastCalledWith([{ key: 'qa:deal', part: 'choices', value: { mode: 'append' } }]);
-}, processTimeout);
+});
 
 it('preserves the checkpoint refusal for choices made during a retained read that fails', async () => {
   vi.resetModules();
@@ -75,7 +75,7 @@ it('preserves the checkpoint refusal for choices made during a retained read tha
   read.resolve('unavailable');
   await imports.keptImportsReady;
   expect(checkpointWindow(() => true)).toBe(false);
-}, processTimeout);
+});
 
 it('leaves checkpoint policy to the shared acknowledgment callback', async () => {
   vi.resetModules();
@@ -91,4 +91,4 @@ it('leaves checkpoint policy to the shared acknowledgment callback', async () =>
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   expect(flushFields).toHaveBeenCalledOnce();
   expect(write).not.toHaveBeenCalled();
-}, processTimeout);
+});

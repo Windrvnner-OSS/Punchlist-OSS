@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect, onTestFinished, test } from 'vitest';
 import { stageDesktopFixture } from './desktopFixture';
+import { processTimeout } from './hostLifecycleHarness';
 
 test('stages the supplied desktop artifact when its source checkout is unavailable', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'desktop-fixture-'));
@@ -28,4 +29,4 @@ test('stages the supplied desktop artifact when its source checkout is unavailab
   expect(staged).toContain('fallback: process.env.PUNCHLIST_DESKTOP_FIXTURE_KEY');
   expect(readFileSync(path.join(dist, 'main.mjs'), 'utf8')).toBe(main);
   expect(readFileSync(path.join(app, 'dist-desktop/preload.cjs'), 'utf8')).toContain('supplied preload');
-});
+}, processTimeout);

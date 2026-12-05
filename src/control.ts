@@ -66,13 +66,6 @@ const site = (value: string, note: string): Entry<string> => ({
     catch { return 'must be a web address like https://north.example.com, or empty while not set'; }
   },
 });
-/** a full https:// web address (a path is fine), or '' while it is not set */
-const link = (value: string, note: string): Entry<string> => ({
-  value, note, problem: (v) => {
-    if (v === '') return null;
-    try { return new URL(v).protocol === 'https:' ? null : 'must start with https://'; } catch { return 'must be a web address starting with https://, or empty while not set'; }
-  },
-});
 function matchingEntries(names: string[]): string | null {
   for (const [index, name] of names.entries()) {
     const earlier = names.slice(0, index).find((candidate) => namesMatch(candidate, name));
@@ -132,10 +125,10 @@ const color = (value: string, note: string): Entry<string> => ({ value, note, pr
 /** a folder name Windows accepts */
 const folderName = (v: string) => /[\\/:*?"<>|]/.test(v) || v === '.' || v === '..' ? 'must be a folder name: none of \\ / : * ? " < > |, and not . or ..' : null;
 
-export type CloudProvider = 'gateway' | 'azure' | 'bedrock' | 'vertex';
+export type CloudProvider = 'gateway' | 'azure' | 'bedrock' | 'vertex' | 'chatgpt';
 export type ModelProvider = 'claude' | 'north' | 'openai' | CloudProvider;
 
-const cloudProviders: readonly CloudProvider[] = ['gateway', 'azure', 'bedrock', 'vertex'];
+const cloudProviders: readonly CloudProvider[] = ['gateway', 'azure', 'bedrock', 'vertex', 'chatgpt'];
 export const isCloudProvider = (provider: ModelProvider): provider is CloudProvider =>
   cloudProviders.some((name) => name === provider);
 
@@ -144,21 +137,21 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (value.startsWith('https://') && !url.username && !url.password && !url.search && !url.hash) return null;
+    if (value.startsWith('https://') && !url.username && !url.password && !/[?#]/.test(value)) return null;
   } catch { /* the address is malformed */ }
   return 'must be an HTTPS address without credentials, a query or a fragment';
 });
+
+/** An address that is only a host, like https://north.example.com (North and the Bedrock Runtime origin). */
+const hostOnly = (address: string) => new URL(address).origin === address;
+
+/** The shipped model names for the three tiers (decision: one setting for every service). */
+const DEFAULT_TIERS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 
 const uuidProblem = (value: string) => !value || /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value)
   ? null : 'must be a UUID';
 const awsRegionProblem = (value: string) => !value || /^[a-z]{2}(?:-[a-z0-9]+)+-\d+$/.test(value)
   ? null : 'must be an AWS region such as us-east-1';
-
-const modelTiers = {
-  fast: text('', 'Model ID for fast sorting and search.', 0, 200),
-  standard: text('', 'Model ID for answers and drafts.', 0, 200),
-  thorough: text('', 'Model ID for the thorough fallback.', 0, 200),
-};
 
 // ---- the values -----------------------------------------------------------------------------------------------------
 
@@ -220,81 +213,55 @@ const SPEC = {
     ),
   },
   north: {
-    address: site('', "The North instance's address, like https://north.example.com. Empty until set."),
     ssoSite: site('', 'The exact site whose sign-in cookie the app takes as the North token. Empty until set.'),
     hostedTools: words([], "North's own tools, by their registry names, sent with the chat agent's tools in hybrid and native modes, so that North still reads the attached files: a call that lists tools does not use North's default tools. North's reference does not name them; `npm run ai:check -- north` lists the ones its agents show.", 0, 20),
   },
-  openai: {
-    address: link(
-      '',
-      "The OpenAI-compatible server's API root, like https://models.example.com/v1, for " +
-        "models.service 'openai'. Empty until set.",
-    ),
-    api: choice<'responses' | 'chat'>('responses', "How the app asks that server: 'responses' (the Responses API, which keeps a chat's conversation on the server and reads documents of any kind by file id) or 'chat' (chat completions, for a server without it: the app keeps the conversation and resends it, and documents other than PDFs go in the message as text).", ['responses', 'chat']),
-  },
   gateway: {
-    address: endpoint('The organization’s OpenAI-compatible API root.'),
-    api: choice<'responses' | 'chat'>('chat', 'The OpenAI-compatible inference API.', ['responses', 'chat']),
     authorize: endpoint('The organization’s OAuth authorization endpoint.'),
     token: endpoint('The organization’s OAuth token endpoint.'),
-    clientId: text('', 'The public OAuth client ID.', 0, 300),
     scope: text('', 'The OAuth scope or scopes that grant gateway access, separated by spaces.', 0, 500),
-    ...modelTiers,
   },
   azure: {
-    address: endpoint('The Azure OpenAI Responses API root, ending in /openai/v1.'),
     tenant: text('', 'The Microsoft Entra directory tenant ID.', 0, 36, uuidProblem),
-    clientId: text('', 'The Microsoft Entra public client application ID.', 0, 36, uuidProblem),
-    ...modelTiers,
   },
   bedrock: {
-    address: site('', 'The Bedrock Runtime HTTPS origin for the inference region.'),
     region: text('', 'The AWS region of the Bedrock Runtime endpoint.', 0, 32, awsRegionProblem),
-    probeModel: text('', 'An in-region Claude model supporting CountTokens. Empty uses bedrock.standard.', 0, 200),
+    probeModel: text('', 'An in-region Claude model supporting CountTokens. Empty uses models.standard.', 0, 200),
     ssoRegion: text('', 'The AWS region that hosts IAM Identity Center.', 0, 32, awsRegionProblem),
     startUrl: endpoint('The IAM Identity Center AWS access portal start URL.'),
     account: text('', 'The 12-digit AWS account ID assigned to the user.', 0, 12,
       (value) => !value || /^\d{12}$/.test(value) ? null : 'must be a 12-digit AWS account ID'),
     role: text('', 'The IAM Identity Center role or permission set assigned to the user.', 0, 64,
       (value) => !value || /^[\w+=,.@-]+$/.test(value) ? null : 'must be an AWS role name'),
-    ...modelTiers,
   },
   vertex: {
-    address: endpoint('The Vertex AI project and location URL, ending in /publishers/anthropic/models.'),
-    clientId: text('', 'The Google Cloud Desktop app OAuth client ID.', 0, 300),
-    ...modelTiers,
   },
   models: {
     service: choice<ModelProvider>(
       'claude',
-      'The model service: direct Claude or OpenAI, North, a gateway, Azure OpenAI, Bedrock, or Vertex AI.',
+      'The model service: direct Claude or OpenAI, North, a gateway, Azure OpenAI, Bedrock, Vertex AI, ' +
+        'or a ChatGPT account.',
       ['claude', 'north', 'openai', ...cloudProviders],
     ),
-    northFast: text(
-      '',
-      "North's name for the fast model: the many cheap sorting jobs, and the search helper. Empty until set.",
-      0,
-      100,
+    address: endpoint(
+      "The model service's API root, like https://models.example.com/v1, for North (the host only, like " +
+        'https://north.example.com), OpenAI-compatible servers, a gateway, Azure OpenAI (ending in /openai/v1), ' +
+        'Bedrock (the Runtime origin) and Vertex AI (ending in /publishers/anthropic/models). ' +
+        'Not used by Claude or a ChatGPT account. Empty until set.',
     ),
-    northStandard: text(
-      '',
-      "North's name for the standard model: answering, drafts, " +
-        'confirming what the fast model flags. Empty until set.',
-      0,
-      100,
+    api: choice<'responses' | 'chat'>(
+      'responses',
+      "How the app asks an OpenAI-compatible server or gateway: 'responses' (the Responses API, which keeps a " +
+        "chat's conversation on the server and reads documents of any kind by file id) or 'chat' (chat " +
+        'completions, for a server without it: the app keeps the conversation and resends it, and documents other ' +
+        'than PDFs go in the message as text).',
+      ['responses', 'chat'],
     ),
-    northThorough: text(
-      '',
-      "North's name for the thorough model: used only after the standard model fails twice. Empty until set.",
-      0,
-      100,
+    fast: text(DEFAULT_TIERS.fast, 'Model name for fast sorting and search, for whichever service is used.', 1, 200),
+    standard: text(DEFAULT_TIERS.standard, 'Model name for answers and drafts, for whichever service is used.', 1, 200),
+    thorough: text(
+      DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200,
     ),
-    claudeFast: text('claude-haiku-5-5', 'The fast model on the Claude API.', 1, 100),
-    claudeStandard: text('claude-sonnet-5-5', 'The standard model on the Claude API.', 1, 100),
-    claudeThorough: text('claude-opus-5-5', 'The thorough model on the Claude API.', 1, 100),
-    openaiFast: text('', "The OpenAI-compatible server's name for the fast model. Empty until set.", 0, 100),
-    openaiStandard: text('', "Its name for the standard model. Empty until set.", 0, 100),
-    openaiThorough: text('', "Its name for the thorough model. Empty until set.", 0, 100),
     toolCalls: choice<'inline' | 'hybrid' | 'native'>(
       'inline',
       "How the chat agent calls its tools: 'inline' (asked for as JSON in the reply; the default), 'hybrid' (the " +
@@ -304,13 +271,18 @@ const SPEC = {
     ),
   },
   picker: {
-    fast: flag(true, 'Offer Fast in the model picker (conversations, and Default model in Settings). The model behind it is models.claudeFast, models.northFast or models.openaiFast.'),
-    standard: flag(true, 'Offer Standard in the model picker. The model behind it is models.claudeStandard, models.northStandard or models.openaiStandard.'),
-    thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.claudeThorough, models.northThorough or models.openaiThorough.'),
+    fast: flag(
+      true,
+      'Offer Fast in the model picker (conversations, and Default model in Settings). ' +
+        'The model behind it is models.fast.',
+    ),
+    standard: flag(true, 'Offer Standard in the model picker. The model behind it is models.standard.'),
+    thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.thorough.'),
   },
   signIn: {
     sso: flag(true, "Offer single sign-on: available on North and the configured gateway or cloud providers."),
     apiKey: flag(true, 'Offer signing in with a provider API key or a North developer token.'),
+    clientId: text('', 'The public OAuth client ID of the gateway, Azure (a UUID) or Vertex AI sign-in.', 0, 300),
   },
   blackline: {
     pipeline: choice<'A' | 'B'>(
@@ -698,12 +670,22 @@ page pages www http https com`.split(/\s+/),
   },
 };
 
+/** The values a provider's single sign-on needs, as control paths. */
 const ssoFields = {
-  gateway: ['authorize', 'token', 'clientId', 'scope'],
-  azure: ['tenant', 'clientId'],
-  bedrock: ['ssoRegion', 'startUrl', 'account', 'role'],
-  vertex: ['clientId'],
+  gateway: ['gateway.authorize', 'gateway.token', 'signIn.clientId', 'gateway.scope'],
+  azure: ['azure.tenant', 'signIn.clientId'],
+  bedrock: ['bedrock.ssoRegion', 'bedrock.startUrl', 'bedrock.account', 'bedrock.role'],
+  vertex: ['signIn.clientId'],
+  chatgpt: [],
 } as const;
+
+const valueAt = (c: Control, path: string): unknown => {
+  const [group, key] = path.split('.');
+  return (c as unknown as Record<string, Record<string, unknown>>)[group][key];
+};
+
+/** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use models.address. */
+const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
 /**
  * What a cloud service's saved sign-in belongs to: the service, its address and its sign-in fields. A change to any of
@@ -712,28 +694,30 @@ const ssoFields = {
 export function signInBinding(c: Control): string | undefined {
   const provider = c.models.service;
   if (!isCloudProvider(provider)) return undefined;
-  const settings = c[provider] as Record<string, unknown>;
-  const fields = ['address', ...ssoFields[provider]].map((field) => [field, settings[field]]);
-  return JSON.stringify({ provider, ...Object.fromEntries(fields) });
+  const paths = [...(needsAddress(provider) ? ['models.address'] : []), ...ssoFields[provider]];
+  return JSON.stringify({ provider, ...Object.fromEntries(paths.map((path) => [path, valueAt(c, path)])) });
 }
 
 function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
   if (!isCloudProvider(provider)) return null;
-  const settings = c[provider];
-  const required = ['address', 'fast', 'standard', 'thorough'];
-  if (provider === 'bedrock') required.push('region');
+  const required: string[] = needsAddress(provider) ? ['models.address'] : [];
+  if (provider === 'bedrock') required.push('bedrock.region');
   if (c.signIn.sso) required.push(...ssoFields[provider]);
-  const missing = required.filter((key) => !(settings as Record<string, unknown>)[key]);
-  if (missing.length) {
-    const fields = missing.map((key) => `${provider}.${key}`).join(', ');
-    return `models.service '${provider}' needs ${fields} set`;
+  const missing = required.filter((path) => !valueAt(c, path));
+  if (missing.length) return `models.service '${provider}' needs ${missing.join(', ')} set`;
+  const azureIdProblem = provider === 'azure' ? uuidProblem(c.signIn.clientId) : null;
+  if (azureIdProblem) return `signIn.clientId ${azureIdProblem} with azure`;
+  if (!needsAddress(provider)) return null;
+  if (provider === 'bedrock' && !hostOnly(c.models.address)) {
+    return 'models.address must be a host name only with bedrock, like https://bedrock-runtime.us-east-1.amazonaws.com';
   }
-  const path = new URL(settings.address).pathname.replace(/\/$/, '');
-  if (provider === 'azure' && path !== '/openai/v1') return 'azure.address must end in /openai/v1';
+  const path = new URL(c.models.address).pathname.replace(/\/$/, '');
+  if (provider === 'azure' && path !== '/openai/v1') return 'models.address must end in /openai/v1 with azure';
   const vertexRoot = /^\/v1\/projects\/[\w-]+\/locations\/[\w-]+\/publishers\/anthropic\/models$/;
   if (provider === 'vertex' && !vertexRoot.test(path)) {
-    return 'vertex.address must include /v1/projects/PROJECT/locations/LOCATION/publishers/anthropic/models';
+    return 'models.address must include /v1/projects/PROJECT/locations/LOCATION/publishers/anthropic/models ' +
+      'with vertex';
   }
   return null;
 }
@@ -744,13 +728,15 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
   // Direct services still require a key.
+  (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
+    : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",
   (c) => c.models.service === 'north' || isCloudProvider(c.models.service) || c.signIn.apiKey ? null
     : `signIn.apiKey cannot be off with models.service '${c.models.service}': that service requires an API key`,
-  (c) => c.models.service !== 'north' || c.north.address ? null : "models.service 'north' needs north.address set",
-  // North's model names differ from one instance to the next, so they have no default
-  (c) => c.models.service !== 'north' || (c.models.northFast && c.models.northStandard && c.models.northThorough) ? null
-    : "models.service 'north' needs models.northFast, models.northStandard and models.northThorough set",
-  (c) => c.models.service !== 'openai' || (c.openai.address && c.models.openaiFast && c.models.openaiStandard && c.models.openaiThorough) ? null : "models.service 'openai' needs openai.address, models.openaiFast, models.openaiStandard and models.openaiThorough set",
+  (c) => c.models.service !== 'north' && c.models.service !== 'openai' || c.models.address ? null
+    : `models.service '${c.models.service}' needs models.address set`,
+  // North takes the host only, like https://north.example.com
+  (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
+    : 'models.address must be a host name only with north, like https://north.example.com',
   (c) => c.models.service !== 'north' || !c.signIn.sso || c.north.ssoSite ? null : "signIn.sso on North needs north.ssoSite set (or turn signIn.sso off)",
   (c) => c.limits.outputTokens < c.limits.inputTokens ? null : 'limits.outputTokens must be less than limits.inputTokens',
   (c) => c.timings.roundRenew < c.timings.roundLapse ? null : 'timings.roundRenew must be shorter than timings.roundLapse, or a live PC would be taken for gone',

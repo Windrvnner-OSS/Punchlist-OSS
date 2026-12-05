@@ -1,6 +1,6 @@
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { createHash, randomBytes } from 'node:crypto';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type { Credential } from '../backend/signInToken';
@@ -9,6 +9,11 @@ export interface BrowserSignIn {
   openBrowser: (url: string) => Promise<void>;
   signal: AbortSignal;
   fetch?: typeof fetch;
+  /**
+   * Hands over a function that finishes the sign-in with the address the browser ended on, for a person whose browser
+   * cannot reach the loopback (#1739). It returns whether the address was taken; it is taken once.
+   */
+  pasted?: (submit: (address: string) => boolean) => void;
 }
 
 export interface OAuthOptions {
@@ -18,10 +23,22 @@ export interface OAuthOptions {
   scope: string;
   prompt?: string;
   redirectHost?: 'localhost';
+  /** the callback's path; '/' unless the provider fixes another (#1739) */
+  redirectPath?: string;
+  /** a port to try first; another free one is used when it is taken (#1739) */
+  preferredPort?: number;
+  /** more parameters on the authorization address */
+  extraAuthorize?: Record<string, string>;
 }
 
+/** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
+export interface Authorization { code: string; redirectUri: string; clientId: string | null }
+
+/** how long a browser sign-in waits for the person to finish it */
+export const SIGN_IN_WAIT_MS = 10 * 60_000;
+
 const HOST = '127.0.0.1';
-const nonce = () => randomBytes(32).toString('base64url');
+export const nonce = () => randomBytes(32).toString('base64url');
 
 export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<Credential> {
   const verifier = nonce();
@@ -47,48 +64,92 @@ export async function oauthSignIn(o: OAuthOptions, io: BrowserSignIn): Promise<C
   return { token, kind: 'sso', expiresAt };
 }
 
-async function authorize(o: OAuthOptions, io: BrowserSignIn, verifier: string, state: string) {
+export async function authorize(
+  o: OAuthOptions, io: BrowserSignIn, verifier: string, state: string,
+): Promise<Authorization> {
   io.signal.throwIfAborted();
-  let redirectUri = '';
-  let deliver!: (code: string) => void;
+  const path = o.redirectPath ?? '/';
+  let origin = '';
+  let deliver!: (result: Delivered) => void;
   let failed!: (reason: unknown) => void;
-  const result = new Promise<string>((resolve, reject) => { deliver = resolve; failed = reject; });
+  type Delivered = Omit<Authorization, 'redirectUri'>;
+  const result = new Promise<Delivered>((resolve, reject) => { deliver = resolve; failed = reject; });
+  let settled = false;
+  /** what a callback address holds for this sign-in: its code, a refusal, or nothing that is ours (#1739) */
+  const read = (url: URL): 'code' | 'declined' | 'foreign' => {
+    if (url.pathname !== path || url.searchParams.get('state') !== state) return 'foreign';
+    return url.searchParams.get('code') ? 'code' : 'declined';
+  };
+  const finish = (url: URL, outcome: 'code' | 'declined') => {
+    settled = true;
+    if (outcome === 'code') {
+      deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
+    }
+    else failed(new Error('Sign-in was declined.'));
+  };
   const server = createServer((req, res) => {
-    if (!redirectUri || req.method !== 'GET' || req.headers.host !== new URL(redirectUri).host
+    if (!origin || req.method !== 'GET' || req.headers.host !== new URL(origin).host
       || !req.url?.startsWith('/')) { res.writeHead(404).end(); return; }
-    const url = new URL(`${redirectUri}${req.url}`);
-    if (url.pathname !== '/' || url.searchParams.get('state') !== state) {
+    const url = new URL(`${origin}${req.url}`);
+    const outcome = read(url);
+    if (outcome === 'foreign') {
       res.writeHead(400).end('This is not the sign-in requested by Punchlist.');
       return;
     }
-    const code = url.searchParams.get('code');
     res.writeHead(200, {
       'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', connection: 'close',
     });
-    res.end(code ? 'Return to Punchlist to finish signing in.' : 'Sign-in was declined. Return to Punchlist to retry.');
-    if (code) deliver(code);
-    else failed(new Error('Sign-in was declined.'));
+    res.end(outcome === 'code' ? 'Return to Punchlist to finish signing in.' : 'Sign-in was declined. Return to Punchlist to retry.');
+    if (!settled) finish(url, outcome);
+  });
+  io.pasted?.((address) => {
+    // only the path and query count: the person's machine may show another host and port
+    const url = parsed(address);
+    if (!url || settled || read(url) === 'foreign' || !(url.searchParams.get('code') || url.searchParams.has('error'))) {
+      return false;
+    }
+    finish(url, read(url) as 'code' | 'declined');
+    return true;
   });
   const cancel = () => failed(new Error('Sign-in was closed or timed out.'));
   io.signal.addEventListener('abort', cancel, { once: true });
   // The callback or cancellation can arrive while the OS is still opening the browser.
   void result.catch(() => {});
   try {
-    server.listen(0, HOST);
-    await once(server, 'listening', { signal: io.signal });
-    redirectUri = `http://${o.redirectHost ?? HOST}:${(server.address() as AddressInfo).port}`;
+    await listen(server, o.preferredPort, io.signal);
+    origin = `http://${o.redirectHost ?? HOST}:${(server.address() as AddressInfo).port}`;
+    const redirectUri = path === '/' ? origin : `${origin}${path}`;
     const url = new URL(o.authorize);
     const challenge = createHash('sha256').update(verifier).digest('base64url');
     const parameters = {
       client_id: o.clientId, redirect_uri: redirectUri, scope: o.scope, response_type: 'code',
       state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),
+      ...o.extraAuthorize,
     };
     for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
     void io.openBrowser(url.href).catch(failed);
-    return { code: await result, redirectUri };
+    return { ...await result, redirectUri };
   } finally {
     io.signal.removeEventListener('abort', cancel);
     server.close();
     if (io.signal.aborted) server.closeAllConnections();
   }
+}
+
+/** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
+function parsed(address: string): URL | undefined {
+  const typed = address.trim();
+  try { return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`); } catch { return undefined; }
+}
+
+/** Listens on the preferred port, or on any free one when it is taken. */
+async function listen(server: Server, preferred: number | undefined, signal: AbortSignal) {
+  if (preferred !== undefined) {
+    server.listen(preferred, HOST);
+    try { await once(server, 'listening', { signal }); return; } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error;
+    }
+  }
+  server.listen(0, HOST);
+  await once(server, 'listening', { signal });
 }
