@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -57,22 +58,11 @@ export async function fresh(browser, opts = {}) {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
-  await page.waitForSelector('#fr-new, #ov-standing', { timeout: 10000 });
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return { ctx, page };
 }
 export const newDeal = async (page, name, folder = '') => {
-  await page.click('#fr-new, #new-deal');
-  await page.waitForSelector('#nd-name, #add-new');
-  if (await page.$('#add-new')) await page.click('#add-new');
-  await page.fill('#nd-name', name);
-  if (folder) {
-    await page.click('#nd-paste');
-    await page.fill('#nd-path', folder);
-    await page.press('#nd-path', 'Enter');
-    await page.waitForSelector('.ndrow');
-  }
-  await page.click('#nd-create');
-  await page.waitForSelector('#nd-create', { state: 'detached' });
+  await createDeal(page, name, folder ? [folder] : []);
   await page.waitForSelector('.dtabs');
   return page.evaluate(
     (n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id,

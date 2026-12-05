@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Long values in capsules (design.md, Editable values): a capsule is as wide as its value, never cut. In the Q&A
 // header the details that do not fit on the top line go onto lines under it, each starting at the header's left edge, 10px apart,
 // with Q1, the status and the buttons staying on the top line; a list opens under its own capsule on whichever line it is; and
@@ -14,8 +15,8 @@ const LONG_COUNTERPARTY = `Northwind Energy Holdings ${'International LLC and Af
 const cut = (page, sel) => page.evaluate((sel) => [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.getAttribute('aria-label') || e.textContent} ${e.scrollWidth - e.clientWidth}`), sel);
 for (const [w, h] of [[1280, 736], [1024, 640]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']); await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(([dealId, labels]) => {
     const rows = [{

@@ -117,7 +117,7 @@ describe('the schema walk', () => {
 // Every shape a confirm takes in src/ui: the app's confirm, the footer that asks before leaving an import, the
 // dialogs and prompts that stand in for it, and a button that asks again ("Draft 3 · confirm").
 const CONFIRM_SHAPES = new RegExp([
-  '<AskFirst', '<LeaveFoot', '<TwinConfirm', '<UndoImportDialog', '<RemoveDealDialog', '<DeleteDealDialog',
+  '<AskFirst', '<LeaveFoot', '<UndoImportDialog', '<RemoveDealDialog', '<DeleteDealDialog',
   '<ReplacePrompt', 'role="alertdialog"', '· Confirm', '· confirm',
 ].join('|'), 'g');
 
@@ -131,11 +131,9 @@ const ask = (file: string, shape: string, guards: string, count = 1): Ask =>
 const ASKS_OF_COMMANDS: [string, Ask][] = [
   ['DeleteQuestion', ask('questionRecordActions.tsx', '<AskFirst', 'Delete on a question')],
   ['DeleteFinding', ask('findings.tsx', '<AskFirst', 'Delete on a finding')],
-  ['RemoveFolder', ask('dialogs.tsx', '<AskFirst', 'Remove a folder')],
   ['RemoveIssuesList', ask('deleted.tsx', '<AskFirst', 'Remove an issues list')],
   ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
   ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
-  ['CreateDeal', ask('dialogs.tsx', '<TwinConfirm', 'Create a deal that has a twin, with or without folders', 2)],
   ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
   ['UndoLastImport', ask('app.tsx', '<UndoImportDialog', 'Undo the last import')],
   ['UseAsResponse', ask('answer.tsx', '<ReplacePrompt', 'Replace the response')],
@@ -183,7 +181,7 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
   return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
 }
 
-const HOSTED_CONFIRMATIONS = ['AddFolders', 'ApplyQaImport', 'CloseSettledQuestions'];
+const HOSTED_CONFIRMATIONS = ['AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder'];
 
 describe('entries that ask first', () => {
   it('are exactly the commands marked as confirming', () => {

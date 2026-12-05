@@ -203,24 +203,14 @@ async function preview(session: Session, request: Request) {
   return result;
 }
 
-test('RemoveFolder leaves the original folder in Removed after approval', async () => {
+test('the window catalog no longer offers RemoveFolder', async () => {
   await usingWindow(async ({ store }, session) => {
     await store.boot();
-    const folder = { path: 'C:\\Room', label: 'Room', files: 1, size: '1 MB' };
+    const folder = { path: 'C:/Room', label: 'Room', files: 1, size: '1 MB' };
     resultValue(await store.dispatch(CreateDeal, { name: 'Folder', folders: [folder] }));
-    const before = Object.values(store.get().deals)[0];
-    const input = { dealId: before.id, path: folder.path };
-    const other = await deal(store, 'Other');
-    expect(await session.dispatch({ name: 'RemoveFolder', input: { ...input, dealId: other } })).toMatchObject({
-      ok: false, error: { kind: 'notFound' },
-    });
-    const shown = await preview(session, { name: 'RemoveFolder', input });
-    expect(shown.impact).toMatchObject({ path: folder.path, label: folder.label });
-    expect(store.get().deals[before.id]).toEqual(before);
-    expect(resultValue(await session.confirm(shown.receipt, { kind: 'approve' })).kind).toBe('command');
-    expect(store.get().deals[before.id]).toMatchObject({ folders: [], removed: [
-      expect.objectContaining(before.folders[0]),
-    ] });
+    const [dealId] = Object.keys(store.get().deals);
+    const result = await session.dispatch({ name: 'RemoveFolder', input: { dealId, path: folder.path } });
+    expect(result).toMatchObject({ ok: false, error: { kind: 'notFound', message: 'Catalog entry not found' } });
   });
 });
 

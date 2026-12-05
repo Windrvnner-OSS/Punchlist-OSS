@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Small layout and look fixes, each checked on the built app: the numbers are the GitHub issues they answer.
 import { launchChrome } from './chrome.mjs';
 import { openRename } from './dealMenu.mjs';
@@ -8,34 +9,10 @@ const browser = await launchChrome();
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Datum'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
+  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Datum', ['reports']);
   await page.waitForFunction(() => Object.keys(store.get().findings).length >= 3 && Object.values(store.get().deals)[0].stage === 'ready', null, { timeout: 40000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
-}
-
-{ // New Deal uses en-US file counts even when the browser locale is German (#699)
-  const page = await browser.newPage({ locale: 'de-DE' });
-  await page.goto(URL);
-  await page.click('#fr-new');
-  await page.evaluate(() => {
-    store.services.docs.scanFolder = async (path) => ({
-      ok: true,
-      value: { files: path === 'Contracts' ? 1 : 1277, size: '0.0 GB' },
-    });
-  });
-  await page.click('#nd-paste');
-  const counts = page.locator('.ndrow .cnt');
-  for (const [index, path] of ['Contracts', 'Data room'].entries()) {
-    await page.fill('#nd-path', path);
-    await page.press('#nd-path', 'Enter');
-    await counts.nth(index).waitFor();
-  }
-  const shown = await counts.allTextContents();
-  const expected = ['1 file · 0.0 GB', '1,277 files · 0.0 GB'];
-  say('699:new-deal-folder-counts-use-en-US-and-singular-file',
-    shown.length === expected.length && shown.every((count, index) => count === expected[index]), shown.join(' | '));
-  await page.close();
 }
 
 for (const scheme of ['dark', 'light']) {

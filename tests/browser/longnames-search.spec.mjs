@@ -165,7 +165,7 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     const ctx = await browser.newContext({ viewport: { width, height }, colorScheme });
     const page = await ctx.newPage();
     await page.goto(URL);
-    await page.waitForSelector('#fr-new');
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
     await seedSearchLabels(page);
     if (width === 1280 && colorScheme === 'dark') await loadSearchLog(page);
     await page.goto(URL + '#deals');

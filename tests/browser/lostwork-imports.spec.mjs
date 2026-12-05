@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 import { waitForKeptImport } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -18,9 +19,7 @@ try {
     // again picks it up, the column choices included. Only "start over", which asks first, or the import itself
     // lets it go
     const { ctx, page } = await open();
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Mapping');
-    await page.click('#nd-create');
+    await createDeal(page, 'Mapping');
     await page.waitForSelector('.dtabs');
     const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
     await page.goto(URL + '#qa-' + id);
@@ -221,11 +220,7 @@ try {
     await waitForKeptImport(page, `qa:${id}`, { table: { name: file.name } });
     await page.keyboard.press('Escape');
     await page.waitForSelector('.imdlg', { state: 'detached' });
-    await page.evaluate(() => store.ui({ newDeal: { name: '', folders: [], error: '', busy: false } }));
-    await page.fill('#nd-name', 'Other');
-    await page.click('#nd-create');
-    await page.waitForSelector('#nd-create', { state: 'detached' });
-    const other = await page.evaluate((d) => Object.values(store.get().deals).find((x) => x.id !== d).id, id);
+    const other = await createDeal(page, 'Other');
     await page.goto(URL + '#qa-' + other);
     await page.waitForSelector('#qa-add');
     await openImport();
@@ -248,9 +243,7 @@ try {
     // a kept import this build cannot use opens as a new import rather than not at all; a failed import keeps
     // the check marks as they were when it failed, and they are not open to change while it runs
     const { ctx, page } = await open();
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Broken');
-    await page.click('#nd-create');
+    await createDeal(page, 'Broken');
     await page.waitForSelector('.dtabs');
     const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
     const title = 'Change of control definition omits the sponsor fund vehicles';

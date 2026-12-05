@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 import { savedCount, waitForKeptDraft, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -5,9 +6,9 @@ const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
 openOnFindings(browser);
-async function fresh() { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(URL); await page.waitForSelector('#fr-new'); return { ctx, page }; }
+async function fresh() { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready'); return { ctx, page }; }
 async function indexedDeal(page, name = 'Proseware') {
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, name, ['reports']); await page.waitForSelector('.dtabs');
   await page.waitForSelector('.flagrow', { timeout: 30000 });
   return page.evaluate(() => Object.values(store.get().deals)[0].id);
 }
@@ -144,7 +145,7 @@ async function checkDeletedEdit(page, dealId, title, remove, reload = false) {
   await ctx.close(); }
 
 // 3 the findings heading is one row that gives up only what it must; checking everything again marks findings for a person and changes nothing else
-for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(URL); await page.waitForSelector('#fr-new');
+for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message)); await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const id = await indexedDeal(page); await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3);
   const over = async () => { await page.click('.dtabs a:has-text("Overview")'); await page.waitForSelector('#ov-standing'); }; const finds = async () => { await page.click('.dtabs a:has-text("Findings")'); await page.waitForSelector('.fhead'); };
   const head = () => page.evaluate(() => { const h = document.querySelector('.fhead'); const r = h.getBoundingClientRect(); const kids = [...h.children].filter((k) => k.getBoundingClientRect().width > 0);
@@ -306,9 +307,7 @@ for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({
 {
   const { ctx, page } = await fresh();
   const name = 'Project Full Circle';
-  await page.click('#fr-new');
-  await page.fill('#nd-name', name);
-  await page.click('#nd-create');
+  await createDeal(page, name);
   const notice = page.locator('#toast .tg path').first();
   const noticeText = (message) => page.waitForFunction((text) =>
     document.querySelector('#toast .ttext')?.textContent === text, message);

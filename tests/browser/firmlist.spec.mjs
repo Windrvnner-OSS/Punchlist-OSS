@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The firm's checklist: bringing a list in from Settings, its review, the pick lists on Overview, and Undo.
 // Runs on the mock services, whose rewording and duplicate check stand in for the fast model.
 import { checkFirmListReview } from './firmListReviewChecks.mjs';
@@ -15,8 +16,8 @@ const browser = await launchChrome();
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-create'); await page.waitForSelector('#ov-details');
+  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware'); await page.waitForSelector('#ov-details');
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }
 async function bring(page, file, layer, name, beforeGo = async () => {}) {
@@ -99,7 +100,7 @@ await checkChecklistHeadings(start, say);
   await ctx.close();
 }
 
-{ // The New deal form picks from the firm's lists, with search once there are many; changing a list offers to turn off the old one's items
+{ // Changing a list offers to turn off the old one's items
   const { ctx, page } = await start();
   const lng = itemDocument('LNG', [
     'LNG supply agreement executed', 'Marine terminal permits in place', 'Insurance is in place',
@@ -112,13 +113,8 @@ await checkChecklistHeadings(start, say);
     await bring(page, itemDocument(name, [`${name} study reviewed`]), 'technology', name);
     await page.keyboard.press('Escape');
   }
-  await page.click('#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', 'Coho'); await page.click('#nd-technology > button'); await page.waitForSelector('#nd-technology-menu input');
-  const searchFirst = await page.evaluate(() => document.activeElement?.matches('#nd-technology-menu input'));
-  await page.keyboard.type('ln'); const shown = await page.$$eval('#nd-technology-menu .scroll [data-pick]', (b) => b.map((x) => x.dataset.pick));
-  await page.keyboard.press('Escape'); const keptDialog = !!(await page.$('#nd-name')) && !(await page.$('#nd-technology-menu'));
-  await page.click('#nd-technology > button'); await page.keyboard.type('lng'); await page.keyboard.press('Enter');
-  say('New deal: 9 lists open on a search box, typing narrows them, Escape closes only the menu, Enter picks the first', searchFirst && JSON.stringify(shown) === '["LNG"]' && keptDialog && (await page.textContent('#nd-technology > button')) === 'LNG', JSON.stringify({ searchFirst, shown, keptDialog }));
-  await page.click('#nd-create'); await page.waitForFunction(() => /Coho/.test(document.querySelector('h1')?.textContent ?? '') && document.querySelector('#pick-technology > button'));
+  await createDeal(page, 'Coho', [], { technology: 'LNG' });
+  await page.waitForFunction(() => /Coho/.test(document.querySelector('h1')?.textContent ?? '') && document.querySelector('#pick-technology > button'));
   const id = await page.evaluate(() => Object.values(store.get().deals).find((d) => d.name.includes('Coho')).id); await page.evaluate(() => { for (const t of store.get().ui.toasts) store.dismissToast(t.id); });
   const made = await itemsOf(page, id);
   say('a deal created with LNG starts with LNG’s items', made.length === 3 && made.every(([, off]) => !off), JSON.stringify(made));

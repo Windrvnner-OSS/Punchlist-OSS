@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 import { addQuestion } from './addQuestion.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -30,14 +31,7 @@ try {
   // ---- 3 findings export, settings, search ----------------------------------------------
   {
     const { ctx, page } = await fresh({ colorScheme: 'dark' });
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Proseware');
-    await page.click('#nd-paste');
-    await page.fill('#nd-path', 'reports');
-    await page.press('#nd-path', 'Enter');
-    await page.waitForSelector('.ndrow');
-    await page.click('#nd-create');
-    await page.waitForSelector('#nd-create', { state: 'detached' });
+    await createDeal(page, 'Proseware', ['reports']);
     await page.waitForSelector('.dtabs');
     await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, {
       timeout: 30000,

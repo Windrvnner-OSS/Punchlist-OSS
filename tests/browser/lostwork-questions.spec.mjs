@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import { dealOnFindings, open as openPage, URL } from './lostworkSetup.mjs';
@@ -434,9 +435,7 @@ try {
   {
     // #931: a reload while the master checklist is written keeps the paste and its review
     const { ctx, page } = await open();
-    await page.click('#fr-new');
-    await page.fill('#nd-name', 'Proseware');
-    await page.click('#nd-create');
+    await createDeal(page, 'Proseware');
     await page.waitForSelector('#u-menu');
     await checkChecklistPasteReload(page, say);
     say('#931 no page errors', !page.errors.length, JSON.stringify(page.errors));

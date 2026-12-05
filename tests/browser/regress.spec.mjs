@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Reported bugs that need a real screen, each scenario set up in this app.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -8,8 +9,8 @@ openOnFindings(browser);
 async function start(name = 'Datum') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: 'dark' }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']); await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }
@@ -32,8 +33,8 @@ async function start(name = 'Datum') {
   // picks up where it stopped and the first pass follows, with no reload (it stayed at "Indexing · 0 of n" with no Resume).
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await ctx.addInitScript(() => { if (sessionStorage.getItem('downOnce')) { sessionStorage.removeItem('downOnce'); window.__down = true; } });
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
+  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => { const d = Object.values(store.get().deals)[0]; const f = d && store.get().indexing[d.id]?.folders[0]; return f && f.indexed > 0 && f.indexed < f.files; }, null, { timeout: 15000 });
   await page.evaluate(() => sessionStorage.setItem('downOnce', '1')); await page.reload(); await page.waitForSelector('.netbar', { timeout: 8000 });
   const offline = await page.evaluate(() => store.get().boot.stage);

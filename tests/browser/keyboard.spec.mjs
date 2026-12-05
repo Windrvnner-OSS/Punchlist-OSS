@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Keyboard and reading aids, driven the way a person without a mouse would: Tab, arrows, Enter, Escape.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -9,8 +10,8 @@ openOnFindings(browser);
 async function start(scheme = 'dark', name = 'Proseware') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL); await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']); await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
 }
@@ -156,51 +157,8 @@ for (const scheme of ['dark', 'light']) {
   await page.keyboard.type('Project Pros');
   const ddTyped = await page.inputValue('#dd-name'); await page.keyboard.press('Escape'); await page.waitForSelector('#dd-name', { state: 'detached' });
   say(`${scheme}:delete-deal-opens-in-its-name-field`, ddTyped === 'Project Pros', ddTyped);
-  await page.goto(URL + '#overview-' + id); await page.waitForSelector('#f-folders'); await page.focus('#f-folders'); await page.keyboard.press('Enter'); await page.waitForSelector('#nd-title');
-  const fdFocus = await active(page);
-  await page.waitForFunction((dealId) => store.get().deals[dealId]?.stage === 'ready', id, { timeout: 30000 });
-  for (const files of [0, 1, 2]) {
-    await page.evaluate(async ([dealId, count]) => {
-      const deal = store.get().deals[dealId];
-      const folders = deal.folders.map((folder, i) => i ? folder : { ...folder, files: count, indexed: count });
-      await store.dispatch(store.commandNamed('RecordIndexingProgress'), {
-        dealId, folders, log: deal.log, done: true,
-      }, { quiet: true });
-    }, [id, files]);
-    const expected = `${files} ${files === 1 ? 'file' : 'files'}`;
-    await page.waitForFunction((text) => document.querySelector('#folders .cnt')?.textContent === text, expected);
-    const countText = await page.$eval('#folders .cnt', (e) => e.textContent);
-    say(`${scheme}:folder-count-uses-the-right-singular-${files}`, countText === expected, countText);
-  }
-  for (const files of [0, 1, 2]) {
-    await page.evaluate((count) => {
-      const ui = store.get().ui;
-      store.ui({ newDeal: { ...ui.newDeal, folders: [{
-        path: 'incoming', label: 'incoming', files: count, size: '0.0 GB',
-      }] } });
-    }, files);
-    const expected = `${files} ${files === 1 ? 'file' : 'files'} · 0.0 GB`;
-    await page.waitForFunction((text) =>
-      document.querySelector('#folders-waiting .cnt')?.textContent === text, expected);
-    const waitingCount = await page.$eval('#folders-waiting .cnt', (e) => e.textContent);
-    say(`${scheme}:waiting-folder-count-uses-the-right-singular-${files}`, waitingCount === expected, waitingCount);
-  }
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('#nd-title', { state: 'detached' });
-  say(`${scheme}:folders-opens-on-choose-folders`, fdFocus === '#nd-browse' && (await active(page)) === '#f-folders', JSON.stringify({ fdFocus, back: await active(page) }));
-  await page.focus('#new-deal');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#add-new');
-  await page.focus('#add-new');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#nd-name');
-  await page.focus('#nd-paste');
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('#nd-path:focus');
-  const pathPlaceholder = await page.getAttribute('#nd-path', 'placeholder');
-  say(`${scheme}:paste-path-shows-atlas-1370`, pathPlaceholder === 'C:\\Deals\\Atlas\\VDR export', pathPlaceholder);
-  const pasteFocus = await active(page); await page.keyboard.press('Escape'); await page.waitForSelector('#nd-title', { state: 'detached' });
-  say(`${scheme}:paste-a-path-puts-the-focus-in-its-field`, pasteFocus === '#nd-path', pasteFocus);
+  await page.goto(URL + '#overview-' + id);
+  await page.waitForSelector('#deal-more');
   // Check again from the deal's ⋯ menu: the focus goes back to the ⋯ and stays there while the check runs and after
   const onMore = () => page.evaluate(() => document.activeElement === document.getElementById('deal-more'));
   await page.focus('#deal-more'); await page.keyboard.press('Enter'); await page.waitForSelector('#deal-check'); await page.focus('#deal-check'); await page.keyboard.press('Enter'); await page.waitForSelector('#ov-check button[aria-disabled="true"]');

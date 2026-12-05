@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The Overview page a deal opens on, the Checklist page behind its figures, and the Settings choice of which page a deal opens on.
 // This suite does not choose a page first: it tests what happens when nothing has been chosen.
 import { waitForLocalSetting } from './savedState.mjs';
@@ -12,14 +13,8 @@ async function fresh(scheme = 'light', w = 1280, h = 736, locale = 'en-US') {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
-  await page.waitForSelector('#fr-new');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return { ctx, page };
-}
-async function newDeal(page, name, paths, button = '#fr-new') {
-  await page.click(button); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', name);
-  if (paths.length) { await page.click('#nd-paste'); for (let i = 0; i < paths.length; i++) { await page.fill('#nd-path', paths[i]); await page.press('#nd-path', 'Enter'); await page.waitForFunction((n) => document.querySelectorAll('.ndrow').length === n, i + 1); } }
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
-  return page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === `Project ${n}`).id, name);
 }
 const num = (s) => +s.replace(/,/g, '');
 // a document bar's width moves to its share over half a second: its length is read once it has got there (#695)
@@ -63,7 +58,7 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- a deal opens on Overview; while indexing it shows the folders counting up and nothing that is not there yet ----
 { const { ctx, page } = await fresh();
-  const id = await newDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports']); await page.waitForSelector('#ov-docs .dcrow');
+  const id = await createDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports']); await page.waitForSelector('#ov-docs .dcrow');
   const at = await page.evaluate(() => ({ hash: location.hash, tabs: [...document.querySelectorAll('.dtabs a')].map((a) => a.textContent).join('|'), on: document.querySelector('.dtabs a.on').textContent, trail: document.querySelector('.trail').textContent, row: document.querySelector('.dealrow.on')?.getAttribute('href'), sub: [...document.querySelectorAll('.rail .sub a, .sub a')].map((a) => a.textContent.replace(/\d+$/, '')).join('|'), subOn: document.querySelectorAll('.sub a.on').length }));
   const tabs = at.tabs === 'Overview|Findings|Checklist|Q&A' && at.on === 'Overview';
   const onOverview = at.hash === `#overview-${id}` && tabs;
@@ -71,9 +66,9 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
   const listed = at.row === `#overview-${id}` && at.sub === '' && at.subOn === 0;
   say('a-deal-opens-on-overview', onOverview && listed && /^Home›Project Proseware·/.test(at.trail), JSON.stringify(at));
   await page.waitForFunction(() => { const m = /^([\d,]+) of ([\d,]+)/.exec(document.querySelector('#ov-docs .dcrow .rd')?.textContent ?? ''); return m && +m[1].replace(/,/g, '') > 0 && +m[1].replace(/,/g, '') < +m[2].replace(/,/g, ''); }, null, { timeout: 20000 });
-  const ix = await docs(page); const m = ix.map((r) => /^([\d,]+) of ([\d,]+) indexed$/.exec(r.text)); const page0 = await page.evaluate(() => ({ brief: !!document.querySelector('.brieflet'), figs: !!document.getElementById('ov-standing'), core: !!document.getElementById('ov-core'), gaps: !!document.querySelector('.gaps'), line: document.querySelector('.emptyline')?.textContent, folders: !!document.getElementById('f-folders'), cards: !!document.querySelector('.folders') }));
+  const ix = await docs(page); const m = ix.map((r) => /^([\d,]+) of ([\d,]+) indexed$/.exec(r.text)); const page0 = await page.evaluate(() => ({ brief: !!document.querySelector('.brieflet'), figs: !!document.getElementById('ov-standing'), core: !!document.getElementById('ov-core'), gaps: !!document.querySelector('.gaps'), line: document.querySelector('.emptyline')?.textContent, cards: !!document.querySelector('.folders') }));
   say('while-indexing-the-folders-count-up', ix.length === 3 && m.every(Boolean) && ix[0].name === '2 folders' && !ix[0].part && ix[1].part && ix[2].part && ix[1].name === 'vdr' && ix[2].name === 'advisor reports' && ix.every((r) => r.live && r.read === 0 && !r.cut) && Math.abs(num(m[0][1]) - num(m[1][1]) - num(m[2][1])) <= num(m[0][2]) * 0.05 && num(m[0][2]) === num(m[1][2]) + num(m[2][2]) && new Set(ix.map((r) => r.bar)).size === 1, JSON.stringify(ix));
-  say('while-indexing-nothing-is-shown-that-is-not-there-yet', !page0.brief && !page0.figs && !page0.core && !page0.gaps && page0.line === 'Indexing' && page0.folders && !page0.cards && await noOverflow(page), JSON.stringify(page0));
+  say('while-indexing-nothing-is-shown-that-is-not-there-yet', !page0.brief && !page0.figs && !page0.core && !page0.gaps && page0.line === 'Indexing' && !page0.cards && await noOverflow(page), JSON.stringify(page0));
   // the Checklist page before anything has been checked
   await page.click('.dtabs a:has-text("Checklist")');
   await page.waitForSelector('#ck-none');
@@ -299,16 +294,16 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- Settings: which page a deal opens on ----
 { const { ctx, page } = await fresh();
-  const id = await newDeal(page, 'Proseware', []); await page.waitForSelector('#add-first-folder');
+  const id = await createDeal(page, 'Proseware', []); await page.waitForSelector('.emptyline');
   const empty = await page.evaluate(() => ({ hash: location.hash.replace(/-d_.*/, ''), line: document.querySelector('.emptyline').textContent, docs: !!document.getElementById('ov-docs'), figs: !!document.getElementById('ov-standing') }));
-  say('overview-of-a-deal-with-no-folders', empty.hash === '#overview' && empty.line === 'No data room yet. Add folders' && !empty.docs && !empty.figs, JSON.stringify(empty));
+  say('overview-of-a-deal-with-no-folders', empty.hash === '#overview' && empty.line === 'No data room yet.' && !empty.docs && !empty.figs, JSON.stringify(empty));
   await page.click('#u-menu'); await page.waitForSelector('#s-landing'); const s0 = await page.evaluate(() => ({ label: document.getElementById('s-landing').closest('.srow').querySelector('.k').textContent, opts: [...document.querySelectorAll('#s-landing button')].map((b) => `${b.textContent}${b.getAttribute('aria-pressed') === 'true' ? '*' : ''}`).join('|'), fits: document.querySelector('.sdlg').getBoundingClientRect().bottom <= innerHeight }));
   say('settings-offers-every-page-of-a-deal', s0.label === 'Deals Open On'
     && s0.opts === 'Overview*|Findings|Checklist|Q&A' && s0.fits, JSON.stringify(s0));
   const hrefs = () => page.evaluate(() => ({ row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''), pressed: document.querySelector('#s-landing [aria-pressed="true"]')?.textContent }));
   const seen = []; for (const [k, want] of [['findings', '#deal'], ['checklist', '#checklist'], ['qa', '#qa']]) { await page.click(`#s-landing [data-landing="${k}"]`); const h = await hrefs(); seen.push(`${h.pressed}:${h.row}:${h.row === want}`); }
   await page.click('#s-landing [data-landing="checklist"]'); await page.keyboard.press('Escape'); await page.waitForSelector('.sdlg', { state: 'detached' });
-  await page.goto(URL + '#deals'); await page.waitForSelector('.dealrow'); const home = await page.getAttribute('.dealrow', 'href'); await page.click('.dealrow'); await page.waitForSelector('.ckpage #add-first-folder'); const landed = await page.evaluate(() => location.hash.replace(/-d_.*/, ''));
+  await page.goto(URL + '#deals'); await page.waitForSelector('.dealrow'); const home = await page.getAttribute('.dealrow', 'href'); await page.click('.dealrow'); await page.waitForSelector('.ckpage .emptyline'); const landed = await page.evaluate(() => location.hash.replace(/-d_.*/, ''));
   say('every-link-that-opens-a-deal-follows-the-choice', seen.join() === 'Findings:#deal:true,Checklist:#checklist:true,Q&A:#qa:true' && home === `#checklist-${id}` && landed === '#checklist', JSON.stringify({ seen, home, landed }));
   await waitForLocalSetting(page, 'prefs', ['landing'], 'checklist');
   await page.reload();
@@ -317,7 +312,7 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
     row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''),
     pref: store.get().prefs.landing,
   }));
-  const id2 = await newDeal(page, 'Wingtip', ['reports'], '#new-deal'); await page.waitForSelector('#ck-none'); const made = await page.evaluate(() => location.hash);
+  const id2 = await createDeal(page, 'Wingtip', ['reports']); await page.waitForSelector('#ck-none'); const made = await page.evaluate(() => location.hash);
   // the filter chosen on one deal's checklist does not follow the person to another deal
   await page.evaluate(() => store.ui({ checklistFilter: 'gap' })); await page.click('.dealrow:not(.on)'); await page.waitForFunction((i) => !location.hash.endsWith(i) && store.get().ui.route.dealId && store.get().ui.route.dealId !== i, id2); const carried = await page.evaluate(() => store.get().ui.checklistFilter);
   say('a-checklist-filter-stays-with-its-deal', carried === 'all', carried);
@@ -334,7 +329,7 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
 
 // ---- both themes, at the usual window and the smallest one: nothing is cut off and nothing spills ----
 for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024, 640]]) { const { ctx, page } = await fresh(scheme, w, h); const tag = `${scheme}-${w}`;
-  const id = await newDeal(page, 'Proseware', [
+  const id = await createDeal(page, 'Proseware', [
     'C:\\Deals\\Proseware\\vdr', 'C:\\Deals\\Proseware\\advisor reports',
   ]);
   await page.waitForSelector('#ov-checklist', { timeout: 60000 });
@@ -358,18 +353,27 @@ for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024
   say(`overview-fits-${tag}`, !lay.title && !lay.names && lay.tabsOneRow && lay.headRow && lay.three && lay.headsFit && cols.every((x) => x.fits) && new Set(cols.map((x) => x.barTop)).size === 1 && lay.colsApart && lay.heads && lay.inView && await noOverflow(page) && new Set(lay.colors.slice(0, 3)).size === 3 && lay.colors[3] === lay.colors[2] && lay.colors[4] === lay.colors[0] && lay.colors.every((c) => c !== 'rgba(0, 0, 0, 0)'), JSON.stringify({ lay, cols }));
   await page.evaluate(async (dealId) => {
     const state = store.get();
-    const matchId = 'd_shared_room';
-    const match = { ...state.deals[dealId], id: matchId, name: 'Project Wingtip', folders: [] };
-    store.set({ ...state, deals: { ...state.deals, [matchId]: match } });
-    window.__alsoIn = { [dealId]: [{ dealId: matchId, docs: 600, of: 1000 }] };
+    const original = state.deals[dealId];
+    const matches = [
+      { ...original, id: 'd_shared_room', counterparty: 'Northwind', folders: [] },
+      { ...original, id: 'd_overlap', name: 'Project Wingtip', folders: [] },
+      { ...original, id: 'd_third_match', name: 'Project Coho', folders: [] },
+    ];
+    const deals = Object.fromEntries(matches.map((match) => [match.id, match]));
+    store.set({ ...state, deals: { ...state.deals, ...deals } });
+    window.__alsoIn = { [dealId]: matches.map((match, index) => ({
+      dealId: match.id, docs: 600 - index, of: 1000,
+    })) };
     await store.refreshProgress(dealId);
   }, id);
   await page.waitForSelector('#ov-docs .dcrow.also');
   const also = await page.$$eval('#ov-docs .dcrow.also', (rows) => rows.map((row) => ({
     name: row.querySelector('.an').textContent, text: row.querySelector('.rd').textContent,
+    twin: Boolean(row.querySelector('.copies')),
   })));
-  say(`also-in-stays-below-the-folder-counts-${tag}`,
-    also.length === 1 && also[0].name === 'Also in Project Wingtip' && also[0].text === '600 of 1,000 files'
+  say(`the-first-two-overlaps-stay-below-the-folder-counts-${tag}`,
+    also.length === 2 && also[0].name === 'Also in Project Proseware' && also[0].text === '600 of 1,000 files'
+    && also[0].twin && also[1].name === 'Also in Project Wingtip'
     && await page.locator('#ov-docs .dcrow:last-child.also').count() === 1 && !(await page.$('#ov-core')),
     JSON.stringify(also));
   await page.click('#ov-checklist .nm'); await page.waitForSelector('#ck-rows .ckrow'); const ck = await page.evaluate(() => ({ filterInside: document.getElementById('ck-filter').getBoundingClientRect().right <= document.querySelector('.ckpage').getBoundingClientRect().right + 1, sameRow: Math.abs(document.getElementById('ck-filter').getBoundingClientRect().top + document.getElementById('ck-filter').getBoundingClientRect().height / 2 - document.querySelector('.ckpage [role=heading]').getBoundingClientRect().top - document.querySelector('.ckpage [role=heading]').getBoundingClientRect().height / 2) < 8, marks: [...document.querySelectorAll('#ck-rows .ckrow')].slice(0, 6).every((r2) => r2.querySelector('.mk').getBoundingClientRect().right <= r2.querySelector('.it').getBoundingClientRect().left) }));
@@ -383,7 +387,7 @@ for (const scheme of ['light', 'dark']) for (const [w, h] of [[1280, 736], [1024
 
 // ---- while other PCs share the check: the check line names the other person, or "three others" with who on hover ----
 for (const scheme of ['light', 'dark']) { const { ctx, page } = await fresh(scheme);
-  const id = await newDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr']); await page.waitForSelector('#ov-standing', { timeout: 60000 });
+  const id = await createDeal(page, 'Proseware', ['C:\\Deals\\Proseware\\vdr']); await page.waitForSelector('#ov-standing', { timeout: 60000 });
   // the backend says who else is in the check: here a stand-in for its answer, which the line asks for again every few seconds
   await page.evaluate(() => { const ai = store.services.ai; const was = ai.checked.bind(ai); ai.checked = async (d) => { const r = await was(d); return r.ok && window.__checking ? { ok: true, value: { ...r.value, checking: window.__checking } } : r; }; });
   const put = (checking) => page.evaluate(([d, c]) => { window.__checking = c; store.set({ ...store.get(), checks: { ...store.get().checks, [d]: { ...(store.get().checks[d] ?? { at: null, offerDeep: null }), busy: 'quick', checking: c } } }); }, [id, checking]);
@@ -410,7 +414,7 @@ for (const scheme of ['light', 'dark']) { const { ctx, page } = await fresh(sche
 // Fill the rendered state with deal-scale counts without indexing thousands of files or writing thousands of records.
 for (const [scheme, width, height] of [['light', 1280, 736], ['dark', 1024, 640]]) {
   const { ctx, page } = await fresh(scheme, width, height, 'de-DE');
-  const id = await newDeal(page, 'Large deal', []);
+  const id = await createDeal(page, 'Large deal', []);
   await page.waitForFunction((dealId) => {
     const { dealLoad, progress, checklists } = store.get();
     return dealLoad[dealId] === 'loaded' && progress[dealId] && checklists[dealId];

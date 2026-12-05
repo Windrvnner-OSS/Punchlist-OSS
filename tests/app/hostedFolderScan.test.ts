@@ -38,6 +38,14 @@ it('returns a typed refusal when the folder cannot be read', async () => {
   });
 });
 
+it('creates a deal through hosted dispatch with no folder input', async () => {
+  const { store, session } = await fixture();
+  const result = await session.dispatch({ name: 'CreateDeal', input: { name: 'Birch' } });
+  expect(result).toMatchObject({ ok: true, value: { kind: 'command' } });
+  const deal = Object.values(store.get().deals).find(({ name }) => name === 'Project Birch');
+  expect(deal?.folders).toEqual([]);
+});
+
 it('creates a deal with 25 typed folders in order using their scanned counts', async () => {
   const { store, session } = await fixture();
   const folders = Array.from({ length: 25 }, (_, index) => ({ path: `D:/Deals/Birch/Room ${index + 1}` }));
@@ -121,4 +129,21 @@ it('reports missing folders, finds their local copies, and refuses a stale place
   expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements } })).toMatchObject({
     ok: false, error: { kind: 'conflict' },
   });
+});
+
+it('uses a selected local copy without changing the recorded folder path', async () => {
+  const { store, dealId, session } = await fixture();
+  const folder = 'D:/Deals/Atlas/Contracts';
+  const local = 'E:/Rooms/Atlas/Contracts';
+  expect(await session.dispatch({ name: 'AddFolders', input: { dealId, folders: [{ path: folder }] } }))
+    .toMatchObject({ ok: true });
+  const placed: { dealId: string; folder: string; local: string }[] = [];
+  store.services.docs.placeFolders = async (placements) => {
+    placed.push(...placements);
+    return ok(placements.length);
+  };
+  expect(await session.dispatch({ name: 'UseLocatedFolders', input: { dealId, placements: [{ folder, local }] } }))
+    .toMatchObject({ ok: true, value: { data: [{ dealId, folder, local, placed: true }] } });
+  expect(placed).toEqual([{ dealId, folder, local }]);
+  expect(store.get().deals[dealId].folders[0].path).toBe(folder);
 });
