@@ -9,6 +9,7 @@ import { dealQuestions } from '../../src/app/state';
 import { control } from '../../src/control';
 import { prepareImport } from '../../src/domain/importExport';
 import { fail, ok, rejected } from '../../src/domain/result';
+import { val } from '../backend/reviewKit';
 import { files, importedLog, LOG, PATH } from './qaLogFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 
@@ -103,6 +104,36 @@ it('reads once for a changed stamp and not again for the same bytes', async () =
   await tick();
   expect(port.read).toHaveBeenCalledTimes(1);
   expect(port.stamp).toHaveBeenCalledTimes(2);
+});
+
+it('merges a retained edit within one poll of eligibility without a new workbook stamp', async () => {
+  const { edit, port, rows } = await fixture();
+  const settleDelay = 60_000;
+  const eligibleAt = Date.now() + settleDelay;
+  const name = 'retained.old';
+  const read = port.read.getMockImplementation()!;
+  const settle = vi.fn(async () => ok({ gone: [name] }));
+  Object.assign(port, { settle });
+  port.read.mockImplementation(async (...args) => {
+    const result = await read(...args);
+    if (!result.ok) return result;
+    if (Date.now() < eligibleAt) return ok({ ...result.value, retainedRetryAfter: settleDelay });
+    return ok({ ...result.value, retainedRetryAfter: settleDelay, kept: {
+      files: [{ name, hash: 'retained', steps: true }], clashes: [],
+      steps: [{ kind: 'cell' as const, row: 1, col: 2, value: 'Retained response' }],
+    } });
+  });
+
+  await edit('App response');
+  await tick();
+  expect(rows[0][2]).toBe('App response');
+  const stamp = await port.stamp();
+  await vi.advanceTimersByTimeAsync(settleDelay + control.timings.logRetryEvery);
+  expect(port.save).toHaveBeenLastCalledWith(expect.objectContaining({ stamp: val(stamp) }));
+  expect(rows[0][2]).toBe('Retained response');
+  expect(settle).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(settleDelay + control.timings.logRetryEvery);
+  expect(port.read).toHaveBeenCalledTimes(2);
 });
 
 it('retries a busy workbook only up to the retry limit', async () => {

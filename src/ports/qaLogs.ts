@@ -33,6 +33,8 @@ export interface QaLogFiles {
     lines: number[];
     lastRow: number;
     stamp: string;
+    /** Delay before checking again for retained edits, even when the workbook bytes do not change. */
+    retainedRetryAfter?: number;
     kept?: {
       files: { name: string; hash: string; left?: true; clashes?: number[]; steps?: true }[];
       steps: SheetEdit[];

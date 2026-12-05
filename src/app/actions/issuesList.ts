@@ -8,6 +8,8 @@ import {
   readIssuesList, readPastedIssuesList, reviewIssuesList, type ReadIssuesList,
 } from '../issuesList';
 import { fail, ok, rejected } from '../../domain/result';
+import { intakeSource, selectedIntake } from '../intakeFile';
+import { settled } from '../settled';
 import { dealFindings } from '../state';
 import type { Store } from '../store';
 import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
@@ -113,12 +115,16 @@ async function readPreview(store: Store, input: Source) {
   const { dealId } = input;
   const loaded = await loadedDeal(store, dealId);
   if (!loaded.ok) return loaded;
-  const source = 'path' in input ? input.path : pastedIssuesSource(input.text);
+  const source = 'path' in input ? intakeSource(input) : pastedIssuesSource(input.text);
   const read = await previewIssuesSource(store, dealId, source);
-  return read.ok ? ok(previewSnapshot(store, dealId, read.value)) : read;
+  return read.ok ? ok({ ...previewSnapshot(store, dealId, read.value), file: read.value.file }) : read;
 }
 
-type PreviewRead = { key: string; pending: ReturnType<typeof readPreview> };
+type PreviewRead = {
+  key: string;
+  pending: ReturnType<typeof readPreview>;
+  attachment?: ReturnType<Store['services']['docs']['attach']>;
+};
 const previews = new WeakMap<Store, Map<string, PreviewRead>>();
 
 // #1739: Later pages use the same model read and destinations. Page 1 starts a fresh review.
@@ -128,7 +134,7 @@ async function readPreviewPage(store: Store, input: Source) {
   const byDeal = previews.get(store) ?? new Map<string, PreviewRead>();
   previews.set(store, byDeal);
   const prior = byDeal.get(dealId);
-  if (page > 1 && prior?.key === key) return prior.pending;
+  if (page > 1 && !selectedIntake(input) && prior?.key === key) return prior.pending;
   const pending = readPreview(store, input);
   byDeal.set(dealId, { key, pending });
   const read = await pending;
@@ -145,8 +151,8 @@ export const PreviewIssuesList = defineAction({
   async run(store, input) {
     const read = await readPreviewPage(store, input);
     if (!read.ok) return read;
-    const { items, ...preview } = read.value;
-    return ok({ ...preview, ...paged(items, input.page) });
+    const { doc, items, list, waiting } = read.value;
+    return ok({ doc, list, waiting, ...paged(items, input.page) });
   },
 });
 
@@ -172,6 +178,21 @@ async function applyList(store: Store, dealId: string, list: ReadIssuesList, sep
   });
 }
 
+/** #1739: Reuse the exact file the preview read, including a consumed file grant. */
+async function attachPreview(store: Store, dealId: string, doc: ReadIssuesList['doc']) {
+  const preview = previews.get(store)?.get(dealId);
+  const read = await preview?.pending;
+  if (preview && read?.ok && read.value.doc.docId === doc.docId && read.value.doc.doc === doc.doc) {
+    const attached = preview.attachment ??= settled(() => store.services.docs.attach(dealId, read.value.file));
+    const result = await attached;
+    if (!result.ok && preview.attachment === attached) preview.attachment = undefined;
+    return result;
+  }
+  const places = await settled(() => store.services.docs.places(dealId, doc.docId));
+  return places.ok && places.value.length ? ok(doc)
+    : fail(rejected('Preview the issues list again before importing.'));
+}
+
 /** Apply reads a typed file itself, or takes the points and choices from a preview. */
 export const ApplyIssuesList = defineAction({
   name: 'ApplyIssuesList',
@@ -187,10 +208,13 @@ export const ApplyIssuesList = defineAction({
     if (refused) return refused;
     if ('points' in input) {
       if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
-      return applyList(store, dealId, input, input.separate);
+      if (!input.points.length) return fail(rejected(NOTHING_TO_IMPORT));
+      const attached = await attachPreview(store, dealId, input.doc);
+      if (!attached.ok) return attached;
+      return applyList(store, dealId, { ...input, doc: attached.value }, input.separate);
     }
     const read = 'path' in input
-      ? await readIssuesList(store, dealId, input.path)
+      ? await readIssuesList(store, dealId, intakeSource(input))
       : await readPastedIssuesList(store, dealId, input.text);
     if (!read.ok) return read;
     return applyList(store, dealId, read.value);

@@ -5,7 +5,7 @@ import { ImportIssuesList } from '../../src/app/commands/issuesList';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealFindings } from '../../src/app/state';
 import { control } from '../../src/control';
-import { ok } from '../../src/domain/result';
+import { fail, notFound, ok } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';
 import { val } from '../backend/reviewKit';
 import { deferred } from '../desktop/hostLifecycleHarness';
@@ -19,10 +19,16 @@ const points = Array.from({ length: 500 }, (_, at) => ({
 }));
 
 async function listDeal() {
-  let attaches = 0;
+  const attached = new Map<string, Uint8Array>();
+  const attach = vi.fn(async (_dealId: string, source: typeof file) => {
+    attached.set(doc.docId, source.bytes);
+    return ok(doc);
+  });
+  const readPath = vi.fn(async () => ok(file));
   const app = make({
-    fs: { readPath: async () => ok(file) },
-    docs: { attach: async () => { attaches++; return ok(doc); } },
+    fs: { readPath },
+    docs: { attach, places: async (_dealId, docId) => attached.has(docId)
+      ? ok([{ name: file.name, folder: '' }]) : fail(notFound('Document not attached')) },
   });
   const { store } = app;
   const dealId = await emptyDeal(app);
@@ -36,11 +42,11 @@ async function listDeal() {
   store.services.ai.issuesList = read;
   const peer = createCatalogSession(store, { kind: 'outside' });
   const dispatch = (name: string, input: object = {}) => peer.dispatch({ name, input: { dealId, ...input } });
-  return { ...app, dealId, finding, peer, dispatch, read, attaches: () => attaches };
+  return { ...app, dealId, finding, peer, dispatch, read, readPath, attach };
 }
 
 it('pages all 500 points with destinations without attaching the file or writing records', async () => {
-  const { store, repo, dealId, finding, dispatch, read, attaches } = await listDeal();
+  const { store, repo, dealId, finding, dispatch, read, attach } = await listDeal();
   const before = operations(store);
   const durable = await repo.list('finding', dealId);
   const pages = Math.ceil(points.length / control.limits.searchPage);
@@ -56,9 +62,30 @@ it('pages all 500 points with destinations without attaching the file or writing
   expect(rows[0]).toMatchObject({ n: '1', destination: { findingId: finding.id } });
   expect(rows[499]).toMatchObject({ n: '500', destination: { point: '500' } });
   expect(read).toHaveBeenCalledOnce();
-  expect(attaches()).toBe(0);
+  expect(attach).not.toHaveBeenCalled();
   expect(operations(store)).toBe(before);
   expect(await repo.list('finding', dealId)).toEqual(durable);
+});
+
+it.each(['typed path', 'one-use file grant'])('attaches the preview source once from a %s', async (sourceType) => {
+  const { store, dealId, peer, dispatch, read, readPath, attach } = await listDeal();
+  const take = vi.fn().mockReturnValueOnce(ok({
+    name: file.name, arrayBuffer: async () => file.bytes.buffer,
+  }));
+  const preview = val(sourceType === 'typed path'
+    ? await dispatch('PreviewIssuesList', { path })
+    : await peer.dispatch({ name: 'PreviewIssuesList', input: { path, dealId }, fileGrant: 'staged' }, take));
+  if (preview.kind !== 'action') throw new Error('Expected a preview');
+  const { doc: source, items } = preview.data as { doc: typeof doc; items: unknown[] };
+  expect(attach).not.toHaveBeenCalled();
+  const resolve = () => store.services.docs.places(dealId, source.docId);
+  expect(await resolve()).toMatchObject({ ok: false });
+  expect(await dispatch('ApplyIssuesList', { doc: source, points: items })).toMatchObject({ ok: true });
+  expect(attach).toHaveBeenCalledExactlyOnceWith(dealId, file);
+  expect(await resolve()).toMatchObject({ ok: true });
+  expect(readPath).toHaveBeenCalledTimes(sourceType === 'typed path' ? 1 : 0);
+  expect(take).toHaveBeenCalledTimes(sourceType === 'typed path' ? 0 : 1);
+  expect(read).toHaveBeenCalledOnce();
 });
 
 it('leaves a conflicted destination waiting and imports the other points', async () => {

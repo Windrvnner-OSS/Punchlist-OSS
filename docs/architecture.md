@@ -622,7 +622,8 @@ A deal's checklist is made up of its own item records, linked to the findings an
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
   `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
-  `timings.logRetryEvery`. It runs without a window or an update button. `log` shows status and pending placements.
+  `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
+  stays unchanged. It runs without a window or an update button. `log` shows status and pending placements.
   `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
   `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
@@ -645,9 +646,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handles.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
-  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` (a typed path or pasted text) pages the points and
-  destinations from one preview without writing deal records or attaching the file. Apply attaches the source, uses the same join
-  rules in `src/app/issuesListJoins.ts`, and refuses if its destinations changed while queued. Points on findings
+  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` pages the points and destinations
+  without writing deal records or attaching the file. Applying previewed points attaches the exact bytes the preview
+  read without another model call. Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its
+  destinations changed while queued. Points on findings
   in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
   Findings or the preview and confirms the removal before dispatching it.
 - **An import in progress** (the file, reading, and choices) is kept on each PC,

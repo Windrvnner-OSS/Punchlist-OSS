@@ -98,10 +98,13 @@ export function watchQaLogs(store: Store): () => void {
       if (!log || !canUpdate(store, deal.id)) continue;
       const stamp = await settled(() => files.stamp({ folder: log.folder, file: log.file }));
       if (!active() || logOf(store, deal.id) !== log || !canUpdate(store, deal.id)) continue;
-      const seen = qaLogStatus(store, deal.id).stamp ?? log.last?.stamp;
+      const status = qaLogStatus(store, deal.id);
+      const seen = status.stamp ?? log.last?.stamp;
+      const retainedDue = status.retainedRetryAt !== undefined && Date.now() >= status.retainedRetryAt;
       // An unknown initial stamp must not send an app burst before it settles.
-      if (stamp.ok && stamp.value !== seen && (seen || !edits.pending.has(deal.id))) {
-        await updateQaLog(store, deal.id, { observedStamp: stamp.value });
+      const changed = stamp.ok && stamp.value !== seen && (seen || !edits.pending.has(deal.id));
+      if (stamp.ok && (changed || retainedDue)) {
+        await updateQaLog(store, deal.id, { observedStamp: stamp.value, retainedFollowUp: !changed });
       } else if (store.get().dealLoad[deal.id] !== 'loaded') {
         // Boot reads deal headers only. Load the questions to recover any unsent edits after a restart.
         await store.loadDeal(deal.id, { gaps: false });

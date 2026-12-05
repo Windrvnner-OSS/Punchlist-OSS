@@ -177,7 +177,7 @@ function newLogName(store: Store, deal: Deal) {
   return `${deal.name}${twin ? ` (${twin})` : ''} Q&A log`;
 }
 
-type WriteResult = ExportResult & { retryLink?: QaLog };
+type WriteResult = ExportResult & { retryLink?: QaLog; retainedRetryAfter?: number };
 
 export function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
   if (!current) return false;
@@ -222,17 +222,19 @@ async function writeLogFile(
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
   const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
-  const stamp = read.value.table.stamp;
-  if (!written.ok) return { ...written, stamp };
+  const { stamp, retainedRetryAfter } = read.value.table;
+  if (!written.ok) return { ...written, stamp, retainedRetryAfter };
   // #1739: A busy save retries the association it used, including one created by this update.
-  if (written.value.status === 'later') return { ...ok(written.value), retryLink: log, stamp };
+  if (written.value.status === 'later') return { ...ok(written.value), retryLink: log, stamp, retainedRetryAfter };
   if (written.value.status === 'canceled') return { ...ok(current() ? written.value : changedLog), stamp };
   const saved = savedLogWrite(written.value, prior);
-  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, saved);
+  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, saved)
+    .catch((error: unknown): WriteResult & { retryTake?: true } =>
+      ({ ...fail({ kind: 'failed', message: errorText(error) }), stamp: saved.stamp }));
   if (!finished.ok && finished.retryTake && tries > 1 && current() && !store.quiescing) {
     return writeLogFile(store, dealId, place, files, log, tries - 1, saved.archive ? saved : undefined);
   }
-  return { ...finished, stamp: finished.stamp ?? saved.stamp };
+  return { ...finished, stamp: finished.stamp ?? saved.stamp, retainedRetryAfter };
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
@@ -246,12 +248,13 @@ export type QaLogStatusData =
   | { kind: 'retryLimit'; minutes: number }
   | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number };
 
-type UpdateOptions = { place?: PlaceKept; observedStamp?: string };
+type UpdateOptions = { place?: PlaceKept; observedStamp?: string; retainedFollowUp?: boolean };
 type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number };
 type LogStatus = Pick<ExportResult, 'undo' | 'stamp'> & {
   linked: QaLog;
   outcome: QaLogStatusData;
   lastStamp?: string;
+  retainedRetryAt?: number;
 };
 type LogUpdates = {
   running: Map<string, Promise<void>>;
@@ -266,7 +269,10 @@ export function qaLogStatus(store: Store, dealId: string) {
   const log = logOf(store, dealId);
   const current = status && sameLogLink(log, status.linked) ? status : undefined;
   const stamp = current?.lastStamp === log?.last?.stamp ? current?.stamp : undefined;
-  return { running: updates?.running.has(dealId) ?? false, outcome: current?.outcome, stamp, undo: current?.undo };
+  return {
+    running: updates?.running.has(dealId) ?? false, outcome: current?.outcome, stamp, undo: current?.undo,
+    retainedRetryAt: current?.retainedRetryAt,
+  };
 }
 
 async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (updates: LogUpdates) => Promise<T>) {
@@ -339,7 +345,9 @@ async function attemptQaLog(
     const outcome = updateOutcome(store, dealId, options, updates, result, automatic ? queued?.tries ?? 0 : 0);
     if (!stale) {
       const association = linked ?? result.retryLink ?? logOf(store, dealId);
-      const status = { stamp: result.stamp ?? seen, undo: result.undo };
+      const retainedRetryAt = !options.retainedFollowUp && result.retainedRetryAfter !== undefined
+        ? Date.now() + result.retainedRetryAfter : undefined;
+      const status = { stamp: result.stamp ?? seen, undo: result.undo, retainedRetryAt };
       recordLogOutcome(store, dealId, updates, association, outcome, status);
     }
     return outcome;
@@ -358,12 +366,13 @@ function replaceWaitingUpdate(updates: LogUpdates, dealId: string, original?: Qa
 
 function recordLogOutcome(
   store: Store, dealId: string, updates: LogUpdates, linked: QaLog | undefined,
-  outcome: QaLogStatusData, { stamp, undo }: Pick<ExportResult, 'stamp' | 'undo'>,
+  outcome: QaLogStatusData, { stamp, undo, retainedRetryAt }: Pick<LogStatus, 'stamp' | 'undo' | 'retainedRetryAt'>,
 ) {
   const current = logOf(store, dealId);
   if (!linked || !sameLogLink(current, linked)) return;
   updates.status.set(dealId, {
-    linked, outcome, undo, stamp: stamp ?? qaLogStatus(store, dealId).stamp, lastStamp: current?.last?.stamp,
+    linked, outcome, undo, retainedRetryAt,
+    stamp: stamp ?? qaLogStatus(store, dealId).stamp, lastStamp: current?.last?.stamp,
   });
 }
 

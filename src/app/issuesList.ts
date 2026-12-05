@@ -36,7 +36,8 @@ export async function previewIssuesSource(store: Store, dealId: string, source: 
   if (!opened.ok) return opened;
   const { bytes, name } = opened.value;
   const doc = { doc: name, docId: docIdFor(sha256Bytes(bytes)) };
-  return readPoints(store, dealId, doc, bytes);
+  const read = await readPoints(store, dealId, doc, bytes);
+  return read.ok ? ok({ ...read.value, file: opened.value }) : read;
 }
 
 async function readPoints(store: Store, dealId: string, doc: DocumentRef, bytes?: Uint8Array) {

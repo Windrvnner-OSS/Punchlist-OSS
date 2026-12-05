@@ -8,6 +8,8 @@ import { CATALOG } from '../../src/app/catalog';
 import { NOTHING_TO_IMPORT } from '../../src/app/commands/importQuestions';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { Undo } from '../../src/app/commands/undo';
+import { sha256Bytes } from '../../src/domain/checklist';
+import { docIdFor } from '../../src/domain/documentId';
 import type { Store } from '../../src/app/store';
 import { dealFindings } from '../../src/app/state';
 import { fail, notFound, ok, rejected, resultValue } from '../../src/domain/result';
@@ -42,8 +44,11 @@ async function listDeal(overrides: { issuesList?: AiService['issuesList'] } = {}
   const points = pointsFor(titles);
   const issuesList = vi.fn<NonNullable<AiService['issuesList']>>(overrides.issuesList ?? (async () => ok({ points })));
   made.store.services.ai.issuesList = issuesList;
-  const attach = vi.fn<DocumentService['attach']>(async () => ok(DOC));
+  const attach = vi.fn<DocumentService['attach']>(async (_dealId, { name, bytes }) =>
+    ok({ doc: name, docId: docIdFor(sha256Bytes(bytes)) }));
   made.store.services.docs.attach = attach;
+  made.store.services.docs.places = async (_dealId, id) =>
+    ok(id === DOC.docId ? [{ name: DOC.doc, folder: '' }] : []);
   return { ...made, dealId, points, issuesList, attach };
 }
 
