@@ -27,11 +27,16 @@ const SAME = new Map<number, string>([
 ]);
 const doc = { doc: 'Issues List – Sponsor counsel (Nov 14).pdf', docId: 'doc_0123456789abcdef01234567' };
 const rec = [{ docId: doc.docId, name: doc.doc }] as never;
+const pointsAsked = (c: Call) => {
+  const named = /For each of points ([P\d, ]+):/.exec(c.prompt);
+  return named
+    ? named[1].split(', ').map((x) => +x.slice(1))
+    : [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
+};
 /** the sorter: titles every point asked about, and says what it repeats */
 function sorter(o: { cutSortOver?: number; skip?: number } = {}) {
   return (c: Call) => {
-    const named = /For each of points ([P\d, ]+):/.exec(c.prompt); const shown = [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
-    const asked = named ? named[1].split(', ').map((x) => +x.slice(1)) : shown;
+    const asked = pointsAsked(c);
     if (o.cutSortOver && asked.length > o.cutSortOver) throw Object.assign(new Error('cut off'), { code: 'cutoff' });
     // a finding the call does not show (another share's) is not named (#1162)
     const sameAs = (p: number) => {
@@ -189,6 +194,16 @@ describe('reading an issues list', () => {
     expect(t.r.ok).toBe(false);
     expect(t.s.calls.filter(isSort).length).toBe(4);                                     // the whole, then that one point three times
   });
+  it.each([{ retries: 0, tries: 1 }, { retries: 2, tries: 3 }])(
+    'uses $tries attempts for an unusable sorting reply when retries are set to $retries',
+    async ({ retries, tries }) => {
+      const sort = () => ({ points: { p: 1, workstream: 'Legal' } });
+      const { n, s } = await read(stand(plain(3), { sort }), retries);
+      expect(n).toBe(UNREAD_REPLY);
+      expect(s.calls.filter(isSort)).toHaveLength(tries);
+      expect(s.all).toHaveLength(1 + tries);
+    },
+  );
   it('a workstream not the firm’s is left blank, for a person, rather than failing the list', async () => {
     const { r } = await read(stand([{ n: '1', text: 'A point.' }], { sort: () => ({ points: [{ p: 1, title: 'A point', workstream: 'Environmental' }] }) }));
     expect(val(r).points[0].workstream).toBe('');
@@ -308,19 +323,34 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     expect(val(r).points[3].same).toEqual({ finding: 'f5' });
   });
 
+  it('keeps complete sorting rows before the last row of a cut-off reply', async () => {
+    let tries = 0;
+    const sort = (call: Call) => ++tries > 1 ? sorter()(call)
+      : '{"points":[{"p":1,"workstream":"Financial","same":"f5"},{"p":2,"workstream":"Legal","same":"f6"}';
+    const { r, s, sorts } = await sortWith(sort);
+    const points = val(r).points;
+    expect(sorts.slice(1).flatMap(pointsAsked)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(points[0]).toMatchObject({ workstream: 'Financial', same: { finding: 'f5' } });
+    expect(points[1].workstream).toBe('Financial');
+    expect(points[1].same).toBeUndefined();
+    expect(s.fixCalls).toEqual([]);
+  });
+
   it('never takes an id it was not shown from a cut-off reply: the points are asked again (#1162)', async () => {
     let n = 0;
     const sort = (c: Call) => {
       n++;
-      const shown = [...c.prompt.matchAll(/^P(\d+): /gm)].map((m) => +m[1]);
-      const row = (p: number, same: string) => ({ p, workstream: 'Legal', same });
-      if (n > 1) return { points: shown.map((p) => row(p, p === 4 ? 'f5' : '')) };
-      const whole = shown.slice(0, 5).map((p) => JSON.stringify(row(p, p === 4 ? 'f9999' : '')));
-      return `{"points": [${whole.join(', ')}, {"p": 6, "workst`;
+      const asked = pointsAsked(c);
+      const row = (p: number, same: string) => ({ p, workstream: n === 1 ? 'Financial' : 'Legal', same });
+      if (n > 1) return { points: asked.map((p) => row(p, p === 4 ? 'f5' : '')) };
+      const points = asked.slice(0, 6).map((p) => row(p, p === 4 ? 'f9999' : ''));
+      throw cutOff('cut off', JSON.stringify({ points }).slice(0, -2));
     };
-    const { r, sorts } = await sortWith(sort);
-    expect(sorts.length).toBeGreaterThan(1);
+    const { r, s, sorts } = await sortWith(sort);
+    expect(sorts.slice(1).flatMap(pointsAsked)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    expect(val(r).points[0].workstream).toBe('Legal');
     expect(val(r).points[3].same).toEqual({ finding: 'f5' });
+    expect(s.fixCalls).toEqual([]);
   });
 
   it('sizes each share of 2,000 findings with their ids counted, so every call stays within the budget', async () => {

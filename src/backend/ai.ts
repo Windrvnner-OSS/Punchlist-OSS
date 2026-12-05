@@ -1095,6 +1095,24 @@ export function nodeAi(o: AiOptions) {
     return rows;
   }
 
+  /** The last entry of a cut-off reply may itself be cut short (#1162). */
+  const cutIssueArray = <T = unknown>(error: unknown, field: IssueArrayField): T[] => {
+    const partial = (error as { partial?: Record<string, unknown> | null }).partial;
+    return issueArray<T>(partial, field)?.slice(0, -1) ?? [];
+  };
+
+  type SortedIssuePoint = { p?: unknown; workstream?: unknown; same?: unknown };
+  async function askIssueSort(input: Ask, unusable: ReturnType<typeof sameUnusable>): Promise<SortedIssuePoint[]> {
+    try {
+      return await askIssueArray<SortedIssuePoint>({ ...input, unusable }, 'points');
+    } catch (error) {
+      if (!isCutOff(error)) throw error;
+      const points = cutIssueArray<SortedIssuePoint>(error, 'points');
+      // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
+      return unusable(JSON.stringify({ points })) ? [] : points;
+    }
+  }
+
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
    * point with the words the list gives it and the number or reference the list gives it (#1026). The reply is
@@ -3255,26 +3273,28 @@ export function nodeAi(o: AiOptions) {
           }
           return true;
         }
-        let reply: { points?: unknown } | null = null; const own = new Set(mine);
+        let rows: SortedIssuePoint[];
+        const own = new Set(mine);
         const prompt = promptOf(mine, level, share);
-        const input: Ask = { kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt,
-          unusable: sameUnusable(i.findings, share) };
-        try { reply = await tried(() => askJson(input, ['points'])); }
-        catch (e) {
-          if (isTooLong(e)) { if (level < 2) return ask(mine, halves, level + 1); if (mine.length > 1) return halved(); }
-          if ((e as { code?: string })?.code !== 'cutoff') throw e;
+        const input: Ask = { kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt };
+        try {
+          rows = await askIssueSort(input, sameUnusable(i.findings, share));
+        } catch (error) {
+          if (!isTooLong(error)) throw error;
+          if (level < 2) return ask(mine, halves, level + 1);
+          if (mine.length > 1) return halved();
+          throw error;
         }
         const missing = new Set(mine);
-        type Sorted = { p?: unknown; workstream?: unknown; same?: unknown };
-        if (reply && Array.isArray(reply.points)) for (const r of reply.points as Sorted[]) {
-          const k = (int(r?.p) ?? 0) - 1;
+        for (const row of rows) {
+          const k = (int(row?.p) ?? 0) - 1;
           // none of the firm's: left blank for a person, as a new finding's is (decisions)
-          const proposedWorkstream = clean(r?.workstream);
+          const proposedWorkstream = clean(row?.workstream);
           const workstream = i.workstreams.find((name) => namesMatch(name, proposedWorkstream)) ?? '';
           if (!own.has(k)) continue;
           // the finding's title is the point's own text, never a model's wording (#1026)
           const title = points[k].text;
-          const same = sameOf(i.findings, r?.same, k, share);
+          const same = sameOf(i.findings, row?.same, k, share);
           // a point asked about with several shares keeps its first title, and the first thing any share says it repeats
           const had = sorted.get(k);
           if (!had) sorted.set(k, { title, workstream, ...(same ? { same } : {}) }); else if (!had.same && same) had.same = same;
