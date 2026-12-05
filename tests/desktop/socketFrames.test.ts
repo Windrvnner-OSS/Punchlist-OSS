@@ -1,9 +1,60 @@
-import { duplexPair, PassThrough } from 'node:stream';
-import { expect, test } from 'vitest';
+import { Duplex, duplexPair, PassThrough } from 'node:stream';
+import { afterEach, expect, test, vi } from 'vitest';
 import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 
 const client = { kind: 'hello', version: WIRE_VERSION, installId: 'install', epoch: null } as const;
 const host = { ...client, epoch: 'epoch' };
+
+afterEach(() => { vi.useRealTimers(); });
+
+async function atHelloDeadline(result: Promise<unknown>) {
+  const settled = result.catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(5_000);
+  return Promise.race([settled, Promise.resolve('still waiting')]);
+}
+
+test('the hello deadline settles a stalled read even after the write completes', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const [peer, remote] = duplexPair();
+  try {
+    const result = handshake(peer, readFrames(peer), client);
+    expect((await readFrames(remote).next()).value).toEqual(client);
+    expect(await atHelloDeadline(result)).toMatchObject({ code: 'ETIMEDOUT' });
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
+
+test('the hello deadline settles a stalled write after a valid hello arrives', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const peer = new Duplex({ read() {}, write() {} });
+  try {
+    peer.push(`${JSON.stringify(host)}\n`);
+    const result = handshake(peer, readFrames(peer), client);
+    expect(await atHelloDeadline(result)).toMatchObject({ code: 'ETIMEDOUT' });
+  } finally {
+    peer.destroy();
+  }
+});
+
+test('a successful hello clears its deadline and leaves the socket useful', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const [peer, remote] = duplexPair();
+  try {
+    const frames = readFrames(peer);
+    remote.write(`${JSON.stringify(host)}\n`);
+    await expect(handshake(peer, frames, client)).resolves.toEqual(host);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(5_000);
+    const reply = { kind: 'response', id: 'catalog request', payload: null } as const;
+    await writeFrame(remote, reply);
+    expect((await frames.next()).value).toEqual(reply);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
 
 test('the first-frame allowance leaves a coalesced catalog request intact', async () => {
   const [peer, remote] = duplexPair();

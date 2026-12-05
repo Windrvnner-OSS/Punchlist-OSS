@@ -1,6 +1,7 @@
 import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
+import { control } from '../control';
 
 export const WIRE_VERSION = 3;
 export const MAX_HELLO_BYTES = 4 * 1024;
@@ -65,7 +66,7 @@ export function validateHello(input: unknown, local: Hello): Hello {
   return remote;
 }
 
-export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>, local: Hello): Promise<Hello> {
+async function exchangeHello(peer: Duplex, frames: AsyncIterator<WireFrame>, local: Hello): Promise<Hello> {
   const incoming = frames.next();
   const [{ value, done }, written] = await Promise.all([
     incoming,
@@ -75,6 +76,20 @@ export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>, 
   if (done) throw Object.assign(new Error('Peer closed before hello'), { code: 'EOF' });
   if (written) throw written;
   return validateHello(value, local);
+}
+
+export async function handshake(peer: Duplex, frames: AsyncIterator<WireFrame>, local: Hello): Promise<Hello> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(Object.assign(new Error('Socket hello timed out'), { code: 'ETIMEDOUT' }));
+    }, control.timings.hostHello);
+  });
+  try {
+    return await Promise.race([exchangeHello(peer, frames, local), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const utf8 = new TextDecoder('utf-8', { fatal: true });
