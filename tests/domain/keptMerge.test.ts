@@ -6,6 +6,12 @@ import { mergeKept } from '../../src/domain/keptMerge';
 import { N, table, after } from './keptMergeTables';
 import { scaleQuestionText } from '../fixtures/qaScale';
 
+// In the reordered log fixture, the current response wins every row changed on both sides.
+function mergedResponseAt(number: number): string {
+  if (number % 8 === 0) return `Current response for ${number}`;
+  return number % 3 === 0 ? `Kept response for ${number}` : '';
+}
+
 const HEAD = ['No.', 'Question', 'Response', 'Notes'];
 const q = (i: number) => `Question ${i}: please confirm item ${i}.`;
 const grid = () => [HEAD, ...Array.from({ length: N }, (_, k) => [String(k + 1), q(k + 1), '', ''])];
@@ -393,10 +399,8 @@ describe('an edit kept aside, merged into the log', () => {
       [String(index + 1), scaleQuestionText(index), '', ''])];
     const kept = base.map((row) => [...row]);
     const log = base.map((row) => [...row]);
-    for (let number = 1; number <= total; number++) {
-      if (number % 3 === 0) kept[number][2] = `Kept response for ${number}`;
-      if (number % 8 === 0) log[number][2] = `Current response for ${number}`;
-    }
+    for (let number = 3; number <= total; number += 3) kept[number][2] = `Kept response for ${number}`;
+    for (let number = 8; number <= total; number += 8) log[number][2] = `Current response for ${number}`;
     const reversed = [HEAD, ...log.slice(1).reverse()];
     const merged = mergeKept(table(base), table(kept), table(reversed), 'Question', undefined, undefined, 'No.');
     expect(merged).toMatchObject({ cells: 700, added: 0, left: 0, ask: [] });
@@ -410,10 +414,10 @@ describe('an edit kept aside, merged into the log', () => {
     expect(responses.size).toBe(total);
     for (let number = 1; number <= total; number++) {
       const text = base[number][1];
-      const expected = number % 8 === 0 ? `Current response for ${number}`
-        : number % 3 === 0 ? `Kept response for ${number}` : '';
-      expect(responses.get(text), text).toBe(expected);
-      if (number % 24 === 0) expect(kept[number][2], text).toBe(`Kept response for ${number}`);
+      expect(responses.get(text), text).toBe(mergedResponseAt(number));
+    }
+    for (let number = 24; number <= total; number += 24) {
+      expect(kept[number][2], base[number][1]).toBe(`Kept response for ${number}`);
     }
   });
 
