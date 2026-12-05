@@ -6,6 +6,7 @@ import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Result } from '../domain/result';
 import { parseArgv, type Parsed } from './argv';
+import { chatWithFiles } from './chatFiles';
 import { confirmHere } from './confirm';
 import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, healState, type DealRow, type NumberedDeal,
@@ -52,6 +53,8 @@ interface Command {
   base?: number;
   /** `--file`: the path of a file the command reads. */
   file?: string;
+  /** Every `--file` typed, in order: an ask may attach several. */
+  files: string[];
 }
 
 interface Context extends Command {
@@ -214,7 +217,15 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const { value } = parsed;
   const base = readBase(ownsBase ? undefined : flag(value, 'base'));
   if (!base.ok) return report.usage(row.name, base.error.message);
-  const command = { row, args, preset, deal: flag(value, 'deal'), base: base.value, file: flag(value, 'file') };
+  const command = {
+    row,
+    args,
+    preset,
+    deal: flag(value, 'deal'),
+    base: base.value,
+    file: flag(value, 'file'),
+    files: value.flags.get('file') ?? [],
+  };
   return { kind: asked ? 'help' : 'run', command };
 }
 
@@ -372,6 +383,10 @@ async function sendRequest(
  */
 async function attachFile(context: Context, request: CatalogRequest): Promise<CatalogRequest | number> {
   const { report, row, client, file: typedFile } = context;
+  if (request.name === 'Chat' && context.files.length > 0) {
+    const chat = await chatWithFiles(client, request, context.files);
+    return chat.ok ? chat.value : report.show(row.name, null, chat);
+  }
   const input = request.input as Record<string, unknown>;
   const typedPath = typeof input.path === 'string' ? input.path : undefined;
   if (typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath) {
