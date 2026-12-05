@@ -13,12 +13,12 @@ import { stageFileAtPath } from '../../src/host/stageFile';
 import { deal, make } from '../app/conversationsKit';
 import { pc } from '../backend/docsKit';
 
-function hostedFiles(root: string, service?: StandInService) {
+function filesOnPeer(
+  root: string, peer: ReturnType<typeof createCatalogPeer>, retired: AbortSignal, service?: StandInService,
+) {
   const { docs } = pc(root, 'office', service, { folders: [] });
   const { store } = make({ docs });
-  const controller = new AbortController();
-  const runtime = { store, retired: controller.signal } as FolderRuntime;
-  const peer = createCatalogPeer('outside', controller.signal);
+  const runtime = { store, retired } as FolderRuntime;
   const client = { catalog: {
     async stageFile({ name, bytes }: { name: string; bytes: Uint8Array }) {
       return await peer(runtime, { method: 'catalog.stageFile', payload: { name }, bytes }) as
@@ -29,12 +29,20 @@ function hostedFiles(root: string, service?: StandInService) {
     dispatch: (payload: CatalogRequest) =>
       peer(runtime, { method: 'catalog.dispatch', payload }) as Promise<Result<ActionOutcome>>,
   };
-  return { store, client, session, close: () => controller.abort() };
+  return { store, client, session, runtime };
+}
+
+function hostedFiles(root: string, service?: StandInService) {
+  const controller = new AbortController();
+  const peer = createCatalogPeer('outside', controller.signal);
+  return { ...filesOnPeer(root, peer, controller.signal, service), close: () => controller.abort() };
 }
 
 test('stages each typed file separately and sends both in one hosted chat', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
-  const { store, client, session, close } = hostedFiles(root);
+  const controller = new AbortController();
+  const peer = createCatalogPeer('outside', controller.signal);
+  const { store, client, session, runtime } = filesOnPeer(root, peer, controller.signal);
   try {
     const dealId = await deal(store);
     const attachments = [];
@@ -42,8 +50,12 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
       const source = path.join('tests/fixtures/data-room-away/e2e/Legal A', doc);
       const { fileGrant } = resultValue(await stageFileAtPath(client, source));
       const docId = docIdFor(hashBytes(readFileSync(source)));
-      const attached = resultValue(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }));
-      expect(attached).toEqual({ kind: 'action', data: { doc, docId } });
+      const result = await peer(runtime, {
+        method: 'catalog.dispatch',
+        payload: { name: 'AttachChatFile', input: { dealId }, fileGrant },
+      });
+      expect(result).toEqual({ ok: true, value: { kind: 'action', data: { doc, docId } } });
+      const attached = resultValue(result as Result<ActionOutcome>);
       if (attached.kind !== 'action') throw new Error('Expected an attachment');
       attachments.push(attached.data);
       expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }))
@@ -58,7 +70,7 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
     expect(await session.dispatch({ name: 'Chats', input: { deal: dealId, chat: '1' } }))
       .toMatchObject({ ok: true, value: { data: { messages: [{ attached: attachments }, { role: 'ai' }] } } });
   } finally {
-    close();
+    controller.abort();
     rmSync(root, { recursive: true, force: true });
   }
 });
