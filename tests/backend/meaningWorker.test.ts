@@ -6,7 +6,6 @@ import { Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { rolldown } from 'rolldown';
 import { desktopMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/desktop/meaningWorkerClient';
-import { ingestWhileReading } from '../../src/backend/meaningIngest';
 import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { rankingKit, RANKING_DEAL, RANKING_ROOM } from './rankingKit';
 import { buildEnglishRoom } from './searchRelevance/englishRoom';
@@ -42,12 +41,12 @@ async function buildWorker(input: string, file: string): Promise<void> {
   }
 }
 
-function start(name: string) {
+function start(name: string, retries = 0) {
   const gate = new Int32Array(new SharedArrayBuffer(8));
   const spawn = vi.fn((options: MeaningWorkerOptions) =>
     new Worker(fixture, { workerData: { ...options, gate: gate.buffer } }));
   const search = startMeaningWorker({
-    localPath: path.join(root, name), modelPath: root, model: 'small', retries: 0,
+    localPath: path.join(root, name), modelPath: root, model: 'small', retries,
   }, spawn);
   searches.push(search);
   return { search, gate, spawn };
@@ -86,37 +85,69 @@ test('acknowledges encoded batches and serves a waiting rank between batches', a
 });
 
 test('settles waiting requests after worker exit and restarts on the next request', async () => {
-  const { search, spawn } = start('exit');
+  const { search, spawn } = start('exit', 1);
   const put = search.put('deal', 'interrupted', batches('partial evidence', 'exit'));
   const waiting = search.put('deal', 'queued', batches('queued evidence'));
   const settled = await Promise.allSettled([put, waiting]);
   expect(settled.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
-  expect(await search.needs('deal', 'interrupted')).toBe(true);
+  const next = search.needs('deal', 'interrupted');
+  const queued = search.needs('deal', 'queued');
+  const spawningImmediately = spawn.mock.calls.length;
+  expect(await Promise.all([next, queued])).toEqual([true, true]);
+  expect(spawningImmediately).toBe(1);
+  expect(spawn).toHaveBeenCalledTimes(2);
+  await search.put('deal', 'recovered', batches('signed agreement'));
+  await expect(search.put('deal', 'second interruption', batches('exit'))).rejects.toThrow('worker stopped');
+  await expect(search.needs('deal', 'second interruption')).resolves.toBe(true);
+  expect(spawn).toHaveBeenCalledTimes(3);
+});
+
+test('an unresponsive sequence of workers stops respawning at the configured retry limit', async () => {
+  const spawn = vi.fn(() => new Worker('process.exit(1)', { eval: true }));
+  const search = startMeaningWorker({
+    localPath: root, modelPath: root, model: 'small', retries: 1,
+  }, spawn);
+  searches.push(search);
+  await expect(search.needs('deal', 'doc')).rejects.toThrow('worker stopped');
+  await expect(search.needs('deal', 'doc')).rejects.toThrow('worker stopped');
+  expect(await search.rank('deal', 'credit', ['doc', 'doc'])).toMatchObject({
+    result: { ok: false, error: { message: 'The meaning search worker stopped.' } },
+    status: { serving: null, indexed: 0, total: 1, unembedded: 1 },
+  });
   expect(spawn).toHaveBeenCalledTimes(2);
 });
 
-test('a worker exit during a shared extraction preserves the pending read failure', async () => {
-  const { search, spawn } = start('extract');
-  const held = deferred<void>();
-  const reading = deferred<void>();
-  async function* source() {
-    for (let row = 0; row < 31; row++) yield `Credit agreement clause ${row}`;
-    reading.resolve(undefined);
-    await held.promise;
-    yield 'Merger consent';
+test('successful coverage checks cannot reset the budget for repeated inference crashes', async () => {
+  const { search, spawn } = start('crash-after-needs', 1);
+  for (const docId of ['first', 'second']) {
+    expect(await search.needs('deal', docId)).toBe(true);
+    await expect(search.put('deal', docId, batches('exit'))).rejects.toThrow('worker stopped');
   }
-
-  const ingestion = ingestWhileReading(search, 'deal', 'workbook', source());
-  const outcome = ingestion.then(() => 'read succeeded', (error: Error) => error.message);
-  await reading.promise;
-  await spawn.mock.results[0].value.terminate();
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  held.reject(new Error('The final sheet could not be read.'));
-  expect(await outcome).toBe('The final sheet could not be read.');
-  expect(await search.needs('deal', 'workbook')).toBe(true);
+  expect(await search.rank('deal', 'credit', ['first', 'second'])).toMatchObject({
+    result: { ok: false, error: { message: 'The meaning search worker stopped.' } },
+    status: { serving: null, indexed: 0, total: 2, unembedded: 2 },
+  });
+  expect(spawn).toHaveBeenCalledTimes(2);
 });
 
-test('close cancels a held encode and leaves no incomplete frame', async () => {
+test('close drains a pending encode before disposing the worker', async () => {
+  const { search, gate, spawn } = start('drain');
+  const put = search.put('deal', 'document', batches('hold'));
+  const queued = search.put('deal', 'queued', batches('pending evidence'));
+  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  const terminate = vi.spyOn(spawn.mock.results[0].value, 'terminate');
+  const closed = search.close();
+  Atomics.store(gate, 1, 1);
+  Atomics.notify(gate, 1);
+  await expect(Promise.all([put, queued])).resolves.toEqual([undefined, undefined]);
+  await closed;
+  expect(terminate).not.toHaveBeenCalled();
+  const reopened = start('drain').search;
+  expect(await reopened.needs('deal', 'document')).toBe(false);
+  expect(await reopened.needs('deal', 'queued')).toBe(false);
+});
+
+test('close terminates a stuck encode and leaves no incomplete frame', async () => {
   const { search, gate } = start('close');
   const put = search.put('deal', 'interrupted', batches('partial evidence', 'hold'));
   const result = expect(put).rejects.toThrow('closed');

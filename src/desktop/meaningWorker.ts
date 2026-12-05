@@ -52,6 +52,8 @@ export function serveMeaningWorker(options: MeaningWorkerOptions, encoder: Meani
       reply({ id, value: await handle(search, request) });
     } catch (error) {
       reply({ id, error: errorText(error) });
+    } finally {
+      if (request.kind === 'close') port.close();
     }
   });
 }

@@ -97,12 +97,12 @@ it('dispatches the browser stand-in through the catalog', async () => {
   const made = make();
   const deal = await emptyDeal(made);
   const catalog = createCatalogSession(made.store, { kind: 'outside' });
-  await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
   await made.store.services.docs.attach(deal, { name: 'Closing.pdf', bytes: new Uint8Array([2]) });
+  await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
   const result = await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } });
   expect(result).toMatchObject({
     ok: true, value: { data: {
-      items: [{ name: 'Credit.pdf', rank: 1 }],
+      items: [{ name: 'Credit.pdf', rank: 1 }, { name: 'Closing.pdf', rank: 2 }],
       meaningIndex: null,
     } },
   });

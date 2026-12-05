@@ -1,5 +1,6 @@
 import { on } from 'node:events';
 import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { MessageChannel, type MessagePort, Worker } from 'node:worker_threads';
 import { control, type Control } from '../control';
 import type { MeaningModel } from '../domain/meaningSearch';
@@ -28,20 +29,34 @@ interface WaitingCall {
   reject(error: Error): void;
 }
 
+const RESPAWN_DELAY_MS = 100;
+const CLOSE_TIMEOUT_MS = 1_000;
+const workerStopped = () => new Error('The meaning search worker stopped.');
+const searchClosed = () => new Error('Meaning search is closed.');
+
 class WorkerConnection {
   private readonly pending = new Map<number, WaitingCall>();
+  private readonly exited: Promise<void>;
   private nextId = 0;
   private stopped?: Error;
+  private drained?: () => void;
 
   constructor(private readonly worker: Worker) {
     worker.on('message', (reply: MeaningReply) => {
       const call = this.pending.get(reply.id);
+      if (!call) return;
       this.pending.delete(reply.id);
-      if ('error' in reply) call?.reject(new Error(reply.error));
-      else call?.resolve(reply.value);
+      if ('error' in reply) call.reject(new Error(reply.error));
+      else call.resolve(reply.value);
+      if (!this.pending.size) this.drained?.();
     });
-    worker.on('error', () => this.stop(new Error('The meaning search worker stopped.')));
-    worker.on('exit', () => this.stop(new Error('The meaning search worker stopped.')));
+    worker.on('error', () => this.stop(workerStopped()));
+    this.exited = new Promise<void>((resolve) => {
+      worker.once('exit', () => {
+        this.stop(workerStopped());
+        resolve();
+      });
+    });
   }
 
   get alive(): boolean {
@@ -52,6 +67,7 @@ class WorkerConnection {
     this.stopped ??= error;
     for (const call of this.pending.values()) call.reject(this.stopped);
     this.pending.clear();
+    this.drained?.();
   }
 
   request<T>(request: MeaningRequest): Promise<T> {
@@ -69,12 +85,31 @@ class WorkerConnection {
   }
 
   async close(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
     try {
-      if (this.alive && !this.pending.size) await this.request({ kind: 'close' });
+      const timeout = new Promise<false>((resolve) => {
+        timer = setTimeout(() => resolve(false), CLOSE_TIMEOUT_MS);
+      });
+      closed = await Promise.race([this.closeGracefully(), timeout]);
     } finally {
-      this.stop(new Error('Meaning search is closed.'));
-      await this.worker.terminate();
+      clearTimeout(timer);
+      if (!closed) {
+        this.stop(searchClosed());
+        await this.worker.terminate();
+      }
     }
+  }
+
+  private async closeGracefully(): Promise<true> {
+    if (this.pending.size) {
+      await new Promise<void>((resolve) => {
+        this.drained = resolve;
+      });
+    }
+    if (this.alive) await this.request({ kind: 'close' });
+    await this.exited;
+    return true;
   }
 }
 
@@ -84,20 +119,49 @@ const spawnWorker = (options: MeaningWorkerOptions) =>
 export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnWorker): MeaningSearch {
   let connection: WorkerConnection | undefined;
   let closing: Promise<void> | undefined;
+  let started = false;
+  let respawns = 0;
+  let replacement: Promise<WorkerConnection> | undefined;
+
+  const connect = () => {
+    started = true;
+    connection = new WorkerConnection(spawn(options));
+    return connection;
+  };
+
+  const respawn = async () => {
+    try {
+      await sleep(RESPAWN_DELAY_MS);
+      if (closing) throw searchClosed();
+      respawns++;
+      return connect();
+    } finally {
+      replacement = undefined;
+    }
+  };
 
   const request = async <T>(call: MeaningRequest): Promise<T> => {
-    if (closing) throw new Error('Meaning search is closed.');
-    if (!connection?.alive) connection = new WorkerConnection(spawn(options));
-    return connection.request<T>(call);
+    if (closing) throw searchClosed();
+    if (connection?.alive) return connection.request<T>(call);
+    if (!started) return connect().request<T>(call);
+    if (!replacement && respawns >= options.retries) throw workerStopped();
+    const next = await (replacement ??= respawn());
+    if (closing) throw searchClosed();
+    return next.request<T>(call);
   };
 
   return {
     needs: (dealId, docId) => request({ kind: 'needs', dealId, docId }),
-    put: (dealId, docId, batches) => sendDocument(batches, (port) => request({ kind: 'put', dealId, docId, port })),
+    async put(dealId, docId, batches) {
+      await sendDocument(batches, (port) => request({ kind: 'put', dealId, docId, port }));
+      respawns = 0;
+    },
     cover: (dealId, coverage) => request({ kind: 'cover', dealId, coverage }),
     async rank(dealId, query, docIds): Promise<MeaningRanking> {
       try {
-        return await request({ kind: 'rank', dealId, query, docIds });
+        const ranked = await request<MeaningRanking>({ kind: 'rank', dealId, query, docIds });
+        if (ranked.result.ok) respawns = 0;
+        return ranked;
       } catch (error) {
         const total = new Set(docIds).size;
         return {

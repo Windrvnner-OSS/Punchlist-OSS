@@ -313,8 +313,15 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
     const listed = await mockDocuments(opts).list!(dealId);
     if (!listed.ok) return listed;
     const word = query.trim().toLowerCase();
-    const rows = listed.value.filter(({ name, folder }) => word && `${folder}/${name}`.toLowerCase().includes(word));
-    const items = rows.map((row, index) => ({ ...row, rank: index + 1 }));
+    if (!word) return ok({ items: [], meaningIndex: null });
+    const matches: typeof listed.value = [];
+    const rest: typeof listed.value = [];
+    for (const row of listed.value) {
+      const { folder, name } = row;
+      const group = `${folder}/${name}`.toLowerCase().includes(word) ? matches : rest;
+      group.push(row);
+    }
+    const items = [...matches, ...rest].map((row, index) => ({ ...row, rank: index + 1 }));
     return ok({ items, meaningIndex: null });
   },
   dealBrief: (dealId) => gate(opts, 'dealBrief', async () => {
