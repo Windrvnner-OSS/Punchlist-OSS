@@ -145,6 +145,21 @@ it('retries the unphrased points after a phrased one settled, and keeps what the
   expect(ready.points.some(({ text }) => text === missing)).toBe(true);
 });
 
+it('reads the checklist before it checks the points to retry, so a saved preview still retries', async () => {
+  const missing = questionFor(ITEMS[4].t);
+  let available = false;
+  const env = await fixture((call) => {
+    const items = reply(call);
+    return { items: items.filter((item) => available || item.text !== missing) };
+  });
+  const { store, dealId } = env;
+  const { preview } = await previewOf(env);
+  (store as any).set({ ...store.get(), checklists: {} });
+  available = true;
+  const answer = val(await RetryUnresolved.run(store, retryRequest(dealId, preview)));
+  expect(retriedPreview(preview, answer).out).toEqual([]);
+});
+
 it('refuses a retry for a point that is no longer unresolved, and changes nothing', async () => {
   const env = await fixture((call) => ({ items: reply(call) }));
   const { store, dealId } = env;

@@ -106,6 +106,8 @@ export const RetryUnresolved = defineAction({
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
     if (!loaded.ok) return loaded;
+    // the points are checked against the checklist's gaps, so it is read first, as the apply does
+    await store.refreshChecklist(input.dealId);
     const current = currentPoints(store, input);
     if (!current.ok) return current;
     const retried = await retryUnresolved(store, input.dealId, current.value.out);
