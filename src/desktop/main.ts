@@ -163,7 +163,7 @@ async function start() {
   app.on('will-quit', (e) => { signin?.close(); if (quitting) return; quitting = true; if (!backend && !keeper.changing()) return; e.preventDefault(); void keeper.close().finally(() => app.exit(0)); });
   signin = aiSignIn({
     provider: control.models.service,
-    address: control.north.address,
+    address: control.models.address,
     ssoSite: control.north.ssoSite,
     sso: control.signIn.sso,
     apiKey: control.signIn.apiKey,

@@ -43,8 +43,9 @@ it('signs in by command, asks the model, renews at expiry, and keeps the session
   const fetcher: typeof fetch = (url, init) =>
     String(url).startsWith(ISSUER) ? identity.fetch(url, init) : model.fetch(url, init);
   const config: Control = {
-    ...control, models: { ...control.models, service: 'chatgpt' }, signIn: { sso: true, apiKey: false },
-    chatgpt: { fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
+    ...control,
+    models: { ...control.models, service: 'chatgpt', fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
+    signIn: { ...control.signIn, sso: true, apiKey: false },
   };
   const options = () => ({
     provider: 'chatgpt' as const, address: '', ssoSite: '', sso: true, apiKey: false, binding: 'chatgpt-1', dir,
