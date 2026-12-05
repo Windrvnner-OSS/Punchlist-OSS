@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { catalogPolicy, hostedPolicy, mcpEnabled } from '../../src/app/catalogPolicy';
-import { TYPED_NAMES } from '../../src/app/typedNames';
+import { entryFor, TYPED_NAMES } from '../../src/app/typedNames';
 
 const policyNames = new Set(catalogPolicy.map(([name]) => name));
 const isPublic = (entry: string) => hostedPolicy(entry) !== undefined;
@@ -48,4 +48,35 @@ test('the MCP flag is on unless a command turns it off', () => {
   expect(mcpEnabled('ListQuestions')).toBe(true);
   expect(mcpEnabled('Ask')).toBe(false);
   expect(mcpEnabled('NoSuchCommand')).toBe(false);
+});
+
+const rowNamed = (name: string) => TYPED_NAMES.find((row) => row.name === name)!;
+
+test('a row that names several public entries says which one each call runs, and none shadows another', () => {
+  for (const row of TYPED_NAMES) {
+    if (row.entries.length < 2 || row.planned) continue;
+    expect(row.by?.map(({ entry }) => entry).sort(), row.name).toEqual([...row.entries].sort());
+    for (const pick of row.by ?? []) {
+      const { ids = 'none', flag } = pick.when ?? {};
+      const use = { ids: ids === 'some' ? 'one' : ids, flags: flag ? [flag] : [] } as const;
+      expect(entryFor(row, use), `${row.name}: ${pick.entry}`).toBe(pick.entry);
+    }
+  }
+});
+
+test.each([
+  ['docs', { ids: 'one' }, 'GetDocument'],
+  ['docs', { ids: 'none', flags: ['query'] }, 'RankDocuments'],
+  ['docs', { ids: 'none' }, 'ListDocuments'],
+  ['deals', { ids: 'one' }, 'GetDeal'],
+  ['mark questions', { ids: 'many' }, 'SetQuestionsStatus'],
+  ['mark questions', { ids: 'one' }, 'SetQuestionStatus'],
+  ['undo imports', { ids: 'none', flags: ['preview'] }, 'PreviewUndoLastImport'],
+  ['undo imports', { ids: 'none' }, 'UndoLastImport'],
+  ['import questions', { ids: 'none', flags: ['preview'] }, 'PreviewQaImport'],
+  ['close settled', { ids: 'none' }, 'CloseSettledQuestions'],
+  ['add unresolved', { ids: 'none', flags: ['preview'] }, 'PreviewUnresolved'],
+  ['status', { ids: 'none' }, undefined],
+] as const)('%s with %j runs %s', (name, use, entry) => {
+  expect(entryFor(rowNamed(name), { flags: [], ...use })).toBe(entry);
 });
