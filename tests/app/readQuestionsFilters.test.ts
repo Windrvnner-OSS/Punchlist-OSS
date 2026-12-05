@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { queueView } from '../../src/app/qaView';
 import { dealQuestions, qaWorkstreamChoices } from '../../src/app/state';
 import { emptyDeal, make, QUESTIONS } from './dealKit';
 
@@ -76,7 +77,7 @@ describe('ListQuestions filters', () => {
     expect(legal.counts.all).toBe(rows.length);
   });
 
-  it('filters by words at the start of a word in the question, response, asker and number', async () => {
+  it('filters by phrases from a word start in the question, response, asker or number', async () => {
     const { made, dealId } = await deal();
     const withResponse = QUESTIONS - Math.ceil(QUESTIONS / STATUSES.length);
     expect((await list(made, dealId, { text: 'consent' })).total).toBe(withResponse);
@@ -148,3 +149,27 @@ async function collect(made: ReturnType<typeof make>, dealId: string, filter: ob
   for (let page = 2; page <= first.pages; page++) rows.push(...(await list(made, dealId, filter, page)).items);
   return rows;
 }
+
+it('lists the queue title or displayed number without matching an answer', async () => {
+  const { made, dealId } = await deal();
+  const typedNumber = await list(made, dealId, { queueText: 'Q12' });
+  const expected = [12, ...Array.from({ length: 10 }, (_, index) => 120 + index),
+    ...Array.from({ length: 100 }, (_, index) => 1200 + index)];
+  expect(typedNumber.total).toBe(expected.length);
+  const items = [...typedNumber.items];
+  for (let page = 2; page <= typedNumber.pages; page++) {
+    items.push(...(await list(made, dealId, { queueText: 'Q12' }, page)).items);
+  }
+  expect(items.map(({ n }) => n)).toEqual(expected);
+  expect((await list(made, dealId, { queueText: '12' })).items.map(({ n }) => n))
+    .toEqual(expected.slice(0, typedNumber.items.length));
+  const state = made.store.get();
+  state.ui.qaFilter.status = 'all';
+  state.ui.queueSearch = 'Q12';
+  const shown = queueView(state, { kind: 'question', dealId, questionId: items[0].id }).shown;
+  expect(shown.map(({ id }) => id)).toEqual(items.map(({ id }) => id));
+  expect((await list(made, dealId, { queueText: 'lease-clause' })).total).toBe(0);
+  expect((await list(made, dealId, { queueText: 'léase clause' })).total).toBe(QUESTIONS);
+  expect((await list(made, dealId, { queueText: 'with consent' })).total).toBe(0);
+  expect((await list(made, dealId, { text: 'with consent' })).total).toBeGreaterThan(0);
+});

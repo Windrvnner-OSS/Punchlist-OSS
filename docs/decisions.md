@@ -300,7 +300,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `ask` waits for the reply unless told not to (#1739).
 - Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
   and accents and count spaces and punctuation within the phrase. "Contrac" finds "contract", "cat" does not
-  find "location", and "lock up" does not find "lock-up". The question finder's number lookup stays separate (#1889).
+  find "location", and "lock up" does not find "lock-up". The question finder's number lookup stays separate.
+  ListQuestions and ListFindings accept the queue's title filter, also matching displayed numbers for questions (#1889).
 - Saved conversations are listed newest activity first by `chats`. The window has no Past Conversations menu
   (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`

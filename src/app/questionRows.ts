@@ -2,6 +2,7 @@
 import type { Question } from '../domain/model';
 import { nameCanon, namesMatch } from '../domain/names';
 import { byName } from '../domain/order';
+import { queueTextMatcher } from '../domain/suggest';
 import {
   dealQuestions, qaChanged, qaListed, qaVersions, qaWorkstreamChoices, sharedNumbers, type QaListStatus, type State,
 } from './state';
@@ -10,6 +11,7 @@ export interface QuestionFilter {
   status?: QaListStatus;
   workstream?: string;
   text?: string;
+  queueText?: string;
   from?: string;
 }
 
@@ -48,10 +50,12 @@ export function qaStatusCounts(state: State, rows: Question[]): QaStatusCounts {
 
 /** The deal's questions under every part of the filter but its status (`from` follows the app's name rule, #262). */
 function listedApartFromStatus(state: State, dealId: string, filter: QuestionFilter): Question[] {
-  const { workstream = '', text = '', from } = filter;
+  const { workstream = '', text = '', from, queueText } = filter;
+  const matchesQueue = queueTextMatcher(queueText);
   return dealQuestions(state, dealId).filter((question) => (
     qaListed(state, question, { status: 'all', workstream, text })
     && (!from || namesMatch(question.askedBy, from))
+    && matchesQueue(question.text, `Q${question.n}`)
   ));
 }
 

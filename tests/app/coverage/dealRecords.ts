@@ -193,7 +193,9 @@ export const dealRecords: CoverageRow[] = [
     command: 'questions', step: 'public',
   },
   {
-    id: 'dealRecords#39', what: 'Filter questions by status tab, workstream and words', command: 'questions',
+    id: 'dealRecords#39',
+    what: 'Filter questions by status, workstream, text, or the queue title and number search',
+    command: 'questions',
     step: 'public',
   },
   {
