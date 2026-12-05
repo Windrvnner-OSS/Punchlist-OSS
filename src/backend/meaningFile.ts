@@ -97,7 +97,7 @@ function copyRecord(source: number, target: number, record: RecordFrames, block:
   }
 }
 
-function compact(file: string, records: Iterable<RecordFrames>): void {
+function compact(file: string, records: Iterable<RecordFrames>, generation: number): void {
   const folder = nodeFolder(path.dirname(file));
   const name = path.basename(file);
   const temporary = temporaryFileName(name);
@@ -105,6 +105,7 @@ function compact(file: string, records: Iterable<RecordFrames>): void {
     usingFile(file, 'r', (source) => usingFile(path.join(path.dirname(file), temporary), 'wx', (target) => {
       const block = Buffer.allocUnsafe(BLOCK_BYTES);
       for (const record of records) copyRecord(source, target, record, block);
+      if (generation) writeFrame(target, fs.fstatSync(target).size, { kind: 'complete', generation }, EMPTY);
       fs.fsyncSync(target);
     }));
     folder.move(temporary, name);
@@ -224,7 +225,7 @@ class VectorFile implements MeaningFile {
     const live = [...this.records.docs].filter(([id]) => liveIds.has(id));
     const bytes = live.reduce((size, [, record]) => size + record.end - record.start, 0);
     if (bytes + this.records.sealBytes === fs.statSync(this.file).size) return false;
-    compact(this.file, live.map(([, record]) => record));
+    compact(this.file, live.map(([, record]) => record), this.records.generation);
     this.records = this.read();
     for (const id of this.cached.keys()) if (!liveIds.has(id)) this.forget(id);
     return true;

@@ -124,6 +124,8 @@ it('recovers the latest complete generation when both files survive retirement',
   expect((await start().rank(dealId, 'Loan maturity', amended)).status).toEqual({
     serving: 'small', indexed: 1, total: 2, unembedded: 0,
   });
+  // The formerly serving model is requested again and can reuse its surviving rows.
+  expect(fs.existsSync(oldFile)).toBe(true);
 });
 
 it('keeps a held previous generation if the published replacement is damaged', async () => {
@@ -168,4 +170,58 @@ it('keeps the serving generation when every candidate document is locked and the
   await replacement.cover(dealId, { docIds: ids, unreadableIds: ids, completeListing: true });
   expect((await replacement.rank(dealId, 'Loan maturity', ids)).status?.serving).toBe('medium');
   expect(await replacement.needs(dealId, ids[0])).toBe(false);
+});
+
+it('recovers and retires the older model after compacting a serving generation', async () => {
+  const original = start();
+  await fill(original);
+  await original.close();
+
+  const oldFile = path.join(localPath, `meaning1-medium-${dealId}.bin`);
+  const manifest = path.join(localPath, `meaning-manifest-${dealId}.json`);
+  const remove = fs.rmSync.bind(fs);
+  const held = vi.spyOn(fs, 'rmSync').mockImplementation((file, options) => {
+    if (file === oldFile) throw new Error('File held by another process');
+    remove(file, options);
+  });
+  try {
+    const replacement = start('small');
+    await fill(replacement);
+    await replacement.cover(dealId, { docIds: [ids[0], 'new-doc'], completeListing: true });
+    await replacement.close();
+  } finally {
+    held.mockRestore();
+  }
+
+  expect(fs.existsSync(oldFile)).toBe(true);
+  fs.writeFileSync(manifest, 'garbage');
+  const recovered = start('small');
+  expect(await recovered.rank(dealId, 'Loan maturity', ids)).toEqual({
+    result: { ok: true, value: new Map([[ids[0], 1]]) },
+    status: { serving: 'small', indexed: 1, total: 2, unembedded: 1 },
+  });
+  expect(fs.existsSync(oldFile)).toBe(false);
+});
+
+it.each(['medium', 'small'] as const)('keeps the serving file on an empty listing requesting %s', async (model) => {
+  const original = start();
+  await fill(original);
+  await original.close();
+  const file = path.join(localPath, `meaning1-medium-${dealId}.bin`);
+  const before = fs.statSync(file).size;
+
+  const index = start(model);
+  await index.cover(dealId, { docIds: [], completeListing: true });
+  expect(fs.statSync(file).size).toBe(before);
+  expect((await index.rank(dealId, 'Loan maturity', ids)).status).toMatchObject({
+    serving: 'medium', unembedded: 0,
+  });
+
+  await index.cover(dealId, { docIds: [ids[0]], completeListing: false });
+  expect(fs.statSync(file).size).toBe(before);
+  if (model === 'small') await index.put(dealId, ids[0], passages());
+  await index.cover(dealId, { docIds: [ids[0]], completeListing: true });
+  expect((await index.rank(dealId, 'Loan maturity', ids)).result).toEqual({
+    ok: true, value: new Map([[ids[0], 1]]),
+  });
 });

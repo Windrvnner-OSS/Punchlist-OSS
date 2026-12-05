@@ -154,13 +154,16 @@ class LocalMeaningIndex implements MeaningSearch {
     const otherGeneration = (await this.file(dealId, other)).generation();
     if (!requestedGeneration && !otherGeneration) return manifest;
     const model = requestedGeneration >= otherGeneration ? requested : other;
-    const recovered = { version: MEANING_MANIFEST_VERSION, model } as const;
+    // Only an older verified generation of an unrequested model is known to be superseded.
+    const superseded = model === requested && otherGeneration && otherGeneration < requestedGeneration
+      ? other : undefined;
+    const recovered = { version: MEANING_MANIFEST_VERSION, model, superseded } as const;
     try {
       this.saveManifest(dealId, recovered);
     } catch {
       // The verified generation can still serve if the manifest cannot be rewritten yet.
     }
-    return recovered;
+    return this.retire(dealId, recovered);
   }
 
   async needs(dealId: string, docId: string): Promise<boolean> {
@@ -205,7 +208,9 @@ class LocalMeaningIndex implements MeaningSearch {
 
   async cover(dealId: string, coverage: MeaningCoverage): Promise<void> {
     this.checkOpen();
-    if (!coverage.completeListing) return;
+    // #1823: An empty eligible inventory does not authorize pruning or publishing a replacement.
+    // Remove departed documents only when a complete, non-empty inventory omits them.
+    if (!coverage.completeListing || !coverage.docIds.length) return;
     const liveIds = new Set(coverage.docIds);
     const unreadable = new Set(coverage.unreadableIds);
     await this.ingests(() => this.state(async () => {
