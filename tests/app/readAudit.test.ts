@@ -56,6 +56,23 @@ describe('History', () => {
     expect(asked.ok && asked.value.standing).toBeNull();
   });
 
+  it('gives a finding its previous version and the review it cleared', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const finding = dealFindings(made.store.get(), dealId)[6];
+    const base = { recordId: finding.id, dealId, actor: 'adoe', at: '2026-11-17T10:00:00.000Z' };
+    const review = { by: 'sroe', at: '2026-11-16T10:00:00.000Z' };
+    const entries = [
+      { ...base, kind: 'reassessed', opId: 'op_update', from: ['The old [2] words.'], to: ['The new words.'] },
+      { ...base, kind: 'unreviewed', opId: 'op_update', from: review },
+    ];
+    made.repo.audit = (async () => ({ ok: true, value: entries })) as never;
+    const history = await read(made, dealId, 'finding', finding.id);
+    expect(history.ok && history.value.standing).toMatchObject({
+      previous: { at: base.at, text: 'The old words.' }, previousReview: review,
+    });
+  });
+
   it('reads the history again each time, as another PC may have added to it', async () => {
     const made = make();
     const dealId = await largeDeal(made);

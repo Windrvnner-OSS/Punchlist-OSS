@@ -49,7 +49,3 @@ it('marks the document when its second citation has an unconfirmed quote', () =>
   expect(host.querySelectorAll('.pop .qmark')).toHaveLength(1);
 });
 
-const findingId = 'f_00000000000000000000000000';
-const _dealId = 'd1';
-const _at = '2026-01-01T00:00:00.000Z';
-const _finding = { id: findingId, title: 'The margin', sources: [] };

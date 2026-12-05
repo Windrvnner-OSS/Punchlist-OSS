@@ -12,9 +12,7 @@ const READING_TIP = `From a blackline: the ${AI_LABEL}'s reading of its markup. 
  * The sources as compact one-line chips, one per page cited, in their order: under an answer, and above a finding's
  * or a question's text so every chat shows its sources the same way.
  */
-export function SourceChips({ sources, onOpen, dealId }: {
-  sources: Source[]; onOpen?: (s: Source) => void; dealId?: string;
-}) {
+export function SourceChips({ sources, onOpen }: { sources: Source[]; onOpen?: (s: Source) => void }) {
   const chips = sourceChips(sources);
   if (!chips.length) return null;
   return (

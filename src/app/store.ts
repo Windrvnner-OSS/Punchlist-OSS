@@ -1434,9 +1434,8 @@ export class Store {
   });
 
   /** History for one record, loaded on demand; `refresh` reads it again, as another PC may have added to it. */
-  loadAudit(recordId: string, rev?: number, refresh = false) {
-    return rev === undefined ? this.auditHistory.load(recordId, refresh)
-      : this.auditHistory.load(recordId, true, { rev, current: () => this.state.questions[recordId]?.rev === rev });
+  loadAudit(recordId: string, refresh = false) {
+    return this.auditHistory.load(recordId, refresh);
   }
 
   /** Undo the operation named, as its own operation. */

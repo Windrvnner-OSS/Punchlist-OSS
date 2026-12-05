@@ -40,7 +40,7 @@ export const History = defineAction({
     if (!deal.ok) return deal;
     const id = recordIdOf(store, deal.value.id, input.kind, input.record);
     if (!id.ok) return id;
-    const read = await store.loadAudit(id.value, undefined, true);
+    const read = await store.loadAudit(id.value, true);
     if (!read.ok) return read;
     // every field of each entry, the document or record it refers to (`ref`) included
     const newestFirst = [...read.value].reverse();

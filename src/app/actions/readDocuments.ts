@@ -86,6 +86,20 @@ export const ListDocuments = defineAction({
   },
 });
 
+/**
+ * A document the data room no longer lists, as a chat or Q&A citation can still name it: it is read by its id, named by
+ * a place or draft that still knows it, and not found only when nothing does (#1739).
+ */
+async function unlistedDocument(store: Store, dealId: string, docId: string): Promise<Result<DocumentRow>> {
+  const docs = store.services.docs;
+  const places = await settled(() => docs.places(dealId, docId));
+  if (!places.ok) return places;
+  const drafts = await settled(() => docs.drafts(dealId, docId));
+  if (!drafts.ok) return drafts;
+  const name = places.value[0]?.name ?? drafts.value.find((draft) => draft.docId === docId)?.doc;
+  return name === undefined ? fail(notFound('Document not found', docId)) : ok({ docId, doc: name, findings: [] });
+}
+
 export const GetDocument = defineAction({
   name: 'GetDocument',
   description: "Read one document in a deal's data room by its id, with the findings that cite it",
@@ -96,11 +110,12 @@ export const GetDocument = defineAction({
     if (!deal.ok) return deal;
     const documents = await dealDocuments(store, deal.value.id);
     if (!documents.ok) return documents;
-    const found = documents.value.find((row) => row.docId === input.document);
-    if (!found) return fail(notFound('Document not found', input.document));
-    const row = await placed(store, deal.value.id, [found]);
+    const listed = documents.value.find((row) => row.docId === input.document);
+    const found = listed ? ok(listed) : await unlistedDocument(store, deal.value.id, input.document);
+    if (!found.ok) return found;
+    const row = await placed(store, deal.value.id, [found.value]);
     if (!row.ok) return row;
-    const drafts = await settled(() => store.services.docs.drafts(deal.value.id, found.docId));
+    const drafts = await settled(() => store.services.docs.drafts(deal.value.id, found.value.docId));
     return drafts.ok ? ok<PlacedDocument & { drafts: DraftRef[] }>({ ...row.value[0], drafts: drafts.value }) : drafts;
   },
 });

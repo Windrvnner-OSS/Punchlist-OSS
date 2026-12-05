@@ -418,7 +418,7 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
         {/* the note for closing or reopening opens under the title, so the title stays where it was */}
         {note && <div class="fnote" data-holds-work onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setNoteState(null); requestAnimationFrame(() => document.getElementById('f-status')?.focus()); } }}><div class="lbl">{note.status === 'open' ? 'Reopen' : 'Mark closed'}</div><textarea maxLength={TEXT_MAX} id="fnote-text" rows={2} placeholder="Note (optional)" aria-label="Note" ref={(el) => { if (el && !el.dataset.f) { el.dataset.f = '1'; el.focus(); } }} value={note.text} onInput={(e) => setNote({ ...note, text: (e.currentTarget as HTMLTextAreaElement).value })} /><div class="cacts"><button type="button" class="btn sm pri" id="fnote-save" onClick={() => void commit(note.status, note.text)}>Save</button><button type="button" class="btn sm" onClick={() => setNote(null)}>Cancel</button></div></div>}
         {/* up to four documents, its sources as chips above the detail, as under an answer */}
-        {!busy && !listed && <SourceChips sources={f.sources} onOpen={onOpen} dealId={dealId} />}
+        {!busy && !listed && <SourceChips sources={f.sources} onOpen={onOpen} />}
         {busy ? <div class="ai pending" aria-label="Updating"><span class="dots"><i /><i /><i /></span></div>
           : f.body.map((b, i) => <p class="dtxt" key={i}><Cited text={b} sources={f.sources} onOpen={onOpen}
             whole={whole} onMore={listed ? showSources : undefined} /></p>)}
