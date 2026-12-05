@@ -66,6 +66,26 @@ describe('SearchAllDeals', () => {
     expect(result.value.total).toBe(2);
   });
 
+  it('returns the readable deals\' hits and names each deal it could not read', async () => {
+    const made = make();
+    const deals = await dealsOf(made, ['Alpha', 'Beta']);
+    for (const deal of deals) {
+      await made.store.loadDeal(deal.id);
+      const input = { dealId: deal.id, title: `Lease issue in ${deal.name}`, workstream: 'Legal' };
+      await made.store.dispatch(CreateFinding, input, { quiet: true });
+    }
+    const list = made.repo.list.bind(made.repo);
+    made.repo.list = (async (kind: any, owner?: string) => (
+      owner === deals[1].id ? { ok: false, error: { kind: 'failed', message: 'disk on fire' } } : list(kind, owner)
+    )) as any;
+    made.store.get().dealLoad = {};
+    const result = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'lease issue' }));
+    expect(result.ok && result.value.hits.map((hit) => hit.dealId)).toContain(deals[0].id);
+    expect(result.ok && result.value.unread).toEqual([
+      { dealId: deals[1].id, deal: deals[1].name, kind: 'unreachable', message: expect.any(String) },
+    ]);
+  });
+
   it('pages a long result and matches nothing for an empty query', async () => {
     const made = make();
     const deals = await dealsOf(made, ['Alpha', 'Beta']);

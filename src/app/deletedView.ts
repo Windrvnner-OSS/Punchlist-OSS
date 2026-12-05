@@ -87,28 +87,3 @@ export function deletedIssuesLists(state: ListsState, dealId: string) {
     return { ...list, title, twin: twins.length > 0, when, revision };
   });
 }
-
-/** The confirmation uses the same removal impact as the command (#410). */
-export function issuesListRemoval(list: ReturnType<typeof deletedIssuesLists>[number], dealId: string) {
-  const details = [list.when && `imported ${list.when}`, list.revision && `revision ${list.revision}`]
-    .filter(Boolean).join(' · ');
-  const name = list.twin && details ? `${list.list} (${details})` : list.list;
-  const { made, joined } = { made: list.made.length, joined: list.joined.length };
-  const input = { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
-  return { ask: `Remove ${name}?`, text: removalWords(made, joined), input };
-}
-
-function removalWords(made: number, joined: number): string {
-  const deleted = made === 0 ? 'No findings go to Deleted.'
-    : `${made.toLocaleString('en-US')} ${made === 1 ? 'finding goes' : 'findings go'} to Deleted.`;
-  const marks = joined
-    ? ` Marks are removed from ${joined.toLocaleString('en-US')} ${joined === 1 ? 'finding' : 'findings'}.` : '';
-  return deleted + marks;
-}
-
-/** Whether the confirmation's deal is the open one and the list it names is still there. */
-export function removalTargetPresent(
-  lists: readonly { doc: string }[], dealId: string, input: { dealId: string; doc: string },
-) {
-  return input.dealId === dealId && lists.some((list) => list.doc === input.doc);
-}
