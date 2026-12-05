@@ -645,17 +645,21 @@ matches its wording. `ReadSuggestions` returns the kept entries through the cata
 facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
 of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
 A suggestion retry saves the same fact to the conversation log.
-`KeepSuggestionProposal` is available only through the window catalog.
+
+The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question before the answer
+worker runs and waits by default. Answers for one chat run in order. The saved reply names the model tier, and a
+read of a running reply uses the host's live research steps. `Chats` pages saved chats with `limits.searchPage`
+and reads the full transcript by key or per-scope number. A finding or question has one unnumbered chat. The
+private `Ask` action only calls the model for the worker. File paths are not accepted by `Chat` yet (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open
 questions take more than one call, they are asked in parts (`inParts`) and every question any part names is kept. A
 reply naming an id it was not shown, or no id and not "none", is a failed reply and is asked again (`namesOnlyShown`);
 code keeps only ids it offered. Each proposal is saved with the question's text as asked
-(`src/app/suggestedQuestion.ts`). The card under the answer shows proposals for questions that are still open with
-exactly that text (`stillAsks`), whose response is absent from the conversation, and whose suggestion is still active.
-Each card offers **Check**, **Use as Response**, and **Not this one**. **Check** saves the model's verdict for that
-wording, and **Not this one** saves the dismissal (#1120).
+(`src/app/keepProposal.ts`). The worker saves proposals directly, with the same freshness checks as the
+catalog's suggestion actions. Chat results return the conversation, answer and question ids for checking or
+dismissing suggestions. Checking keeps the verdict for that wording and dismissing puts it away (#1120).
 
 ## UI rules
 

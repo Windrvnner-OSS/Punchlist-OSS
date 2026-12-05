@@ -28,17 +28,7 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 
 - **Shell:** The window is a grid of the sidebar (236px; 208px at 1180px wide and narrower) and the page, 12px apart and 12px from the window edge (`--gap`). Any screenshot shows it.
 - **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Search (Ctrl K) as a field, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
-- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview, Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the trail, the header row, the ask box, and the content. There, the ask box runs the full width, stays one line until it is used, and grows in place (option A). A deal page opens with the trail, the breadcrumb path at the top (Home › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked date, Deal Memo…, Rename, and, set apart, Delete Deal… While the memo is being made, ⋯ spins and its memo item reads "Making the deal memo…" and is turned off. A 1px `--line` rule runs under the header row, and the open tab has a 2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height; scrolling up, or reaching the top, brings it back. The trail, ask box, controls, and column heads stay, and the trail's page name is then `--ink`, 500, standing in for the tabs (design C).
-- **Ask box:** The ask box sits under the header on every deal page. Until it is used, it is one line with a 999px radius
-  (03). On Q&A, an open question's panel takes its place. Once open, it is the same composer as Home's (04) and a
-  conversation's (06), with a 22px radius, 14px padding all around, 15px text on one line until more is typed, and 32px
-  buttons and send.
-- **Slash commands:** "/" at the start of an empty composer opens a glass panel as wide as the box, 8px from it: under
-  a Home or deal page's ask box, over a conversation's composer. Each row shows its `/command` in 14px monospace over a
-  one-line 13px `--ink-2` description; the row the arrows reached (`.hi`) has the `--card-hover` fill, the first at
-  open. The focus stays in the box: arrows move, Enter picks, Escape closes. **Log Question** puts a `.chip.att` chip
-  at the head of the box, with × to take it off. An action the AI offers is one `.btn sm` button 10px under the
-  answer's actions.
+- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview, Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the trail, the header row, and the content. A deal page opens with the trail, the breadcrumb path at the top (Home › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked date, Deal Memo…, Rename, and, set apart, Delete Deal… While the memo is being made, ⋯ spins and its memo item reads "Making the deal memo…" and is turned off. A 1px `--line` rule runs under the header row, and the open tab has a 2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height; scrolling up, or reaching the top, brings it back. The trail, controls, and column heads stay, and the trail's page name is then `--ink`, 500, standing in for the tabs (design C).
 - **Side pane:** The open item on Checklist sits in a glass pane beside the list, with its top on the list's top line and its bottom on the sidebar's bottom line (08). The open question on Q&A takes a glass panel across the top (09).
 - **Reading mode:** A demo PDF without a preview shows “Page preview unavailable.” in
   `--paper-ink` below the title. The paper still shows its page number, and the reading controls stay in place (#443).
@@ -67,7 +57,7 @@ Punchlist uses one type family, the computer's own interface font, as native app
 | Column heads | 600, `--ink-2`, Apple title style | 11px |
 | Trail, meta lines | 400, `--ink-2` | 12–13px |
 
-The table gives the default sizes. [Controls](#controls) specifies 12.5px for composer buttons and native selects.
+The table gives the default sizes. [Controls](#controls) specifies 12.5px for native selects.
 Overview progress counts and source popover rows also use 12.5px as specified in their sections.
 
 Numbers that line up use tabular figures (`.num`). All text is en-US.
@@ -130,11 +120,7 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   `--line` edge), the count in 12.5px tabular `--ink-3` (“3 of 17”, “Searching…”, “No matches”), 30px previous
   and next buttons, and close. The matches are a `--paper-hl` wash on the page; the current one is `--paper-mark`
   at 55%.
-- **Reading mode:** The conversation pane and follow-up composer use pane glass at `--r-pane`. The sticky trail keeps
-  its solid backing over the scrolling thread. Conversation content stops above the composer and keeps its place
-  from the end when the composer resizes. The pane's glass shows behind and below the composer. Its shadow extends
-  into the surrounding gaps. In dark, the placeholder and research details use stronger text tokens over glass
-  and the document page's glow (#437, #438, #442).
+- **Reading mode:** The record pane uses pane glass at `--r-pane`. The sticky trail keeps its solid backing.
 - **Radii:** Panes and dialogs are 22px (`--r-pane`); cards, search results, and the connection card 14px (`--r-card`); menus 12px; fields, selects, and list rows 9px (`--r-ctl`); and menu items and tooltips 8px. Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, the closed ask box, and notices are full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy them: the sidebar's `+` (8px), a sidebar deal's more button (7px), a New deal folder's × (6px), and `.colmenu .fb` (7px) (#622). Other built shapes with their own radii (the account row 10px, the search box 18px, Past conversations 16px, a sent message 16px, and research chips 8px) are not patterns for controls.
 - **Shadows:** `--shadow` is for panes; `--shadow-pop` for menus, popovers, search results, the connection card, notices, and tooltips; and `--shadow-dlg` for dialogs. In dark, a document page carries a faint glow (`--shadow-sheet`).
 - **Motion:** `--fast` is 160ms, `--base` 260ms, and `--slow` 420ms, all on `cubic-bezier(.2,.7,.2,1)`. Dialogs fade and lift 10px; buttons press to 97%. The system's reduced-motion setting turns all of it off.
@@ -150,7 +136,6 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 | Small button in a section-label row (Findings' New finding and ⋯, Overview's Check again line; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
 | Button beside a 32px field (`.ndpaste`, New deal's Add) | 32px | 10px | 999px | 12px / 500 | |
 | Composer button (`.scopebtn`: Attach, Standard, Past conversations) | 32px; 30px in a closed deal-page ask box | 11px | 999px | 12.5px / 400, `--ink-2` | 13px, 6px gap |
-| Send | 36×36 in a closed ask box; 32×32 in an open composer | none set; icon centered by grid | 999px | | 16px, `--accent-ink` on `--accent` |
 | Main action `.btn.pri` | as its size above | as above | 999px | `--accent-ink` | |
 | Icon button `.btn.sm.ico` | 28×28 | 0 | 999px | | 15px, `--ink`, delete `--ink-3` (close in a pane 14px, More 16px) |
 | Dialog × (`.sdlg .x`) | 30×30 | | 999px | | 15px |
@@ -315,9 +300,9 @@ All at 1280×736, in [docs/design/](design/), `-dark.jpg` and `-light.jpg`, take
 | 01 | First run | Empty state: the heading and its main action alone |
 | 02 | New deal dialog | Form dialog |
 | 03 | Overview | Header row, tabs, ask box, figures, section labels |
-| 04 | Home | The question and the composer at the window's vertical center, example questions fading in its box; the same composer as a deal page's open box, Attach included |
+| 04 | Home | Home, with deal navigation in the sidebar |
 | 05 | Findings | List rows with stripes, header actions |
-| 06 | Finding | Slim rail, the finding and its item, conversation, suggested open question, composer |
+| 06 | Finding | Slim rail, the finding and its item |
 | 07 | Reading mode | Page as paper, reading bar |
 | 08 | Checklist | Side pane in the sidebar's glass, segmented filter |
 | 09 | Q&A, question open | Glass panel across the top, main action filled |
