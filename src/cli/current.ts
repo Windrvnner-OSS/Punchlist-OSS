@@ -3,12 +3,14 @@ import path from 'node:path';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
+import { withStateLock } from './stateLock';
 
 export interface DealRow { id: string; name: string }
 export type NumberedDeal = DealRow & { number: number };
 export type ReadDeals = (page: number) => Promise<Result<Page<DealRow>>>;
 
 const STATE_FILE = 'cli.json';
+const lockOf = (home: string) => path.join(home, `${STATE_FILE}.lock`);
 
 /** Every deal, in the host's order across all pages, numbered from 1 as `deals` prints them (#1739). */
 export async function allDeals(read: ReadDeals): Promise<Result<NumberedDeal[]>> {
@@ -86,13 +88,15 @@ function writeState(home: string, state: State): Result<void> {
 
 /** `open` replaces a damaged state file, as its error tells the person to do. */
 export function healState(home: string): Result<void> {
-  return readState(home).ok ? ok(undefined) : writeState(home, { deals: [] });
+  return withStateLock(lockOf(home), () => (readState(home).ok ? ok(undefined) : writeState(home, { deals: [] })));
 }
 
 /** The deal `open` chose, saved in the install's home so later commands in this program use it. */
 export function saveOpenedDeal(home: string, id: string): Result<void> {
-  const state = readState(home);
-  return writeState(home, { deals: state.ok ? state.value.deals : [], deal: id });
+  return withStateLock(lockOf(home), () => {
+    const state = readState(home);
+    return writeState(home, { deals: state.ok ? state.value.deals : [], deal: id });
+  });
 }
 
 /**
@@ -100,6 +104,10 @@ export function saveOpenedDeal(home: string, id: string): Result<void> {
  * takes the next number and a deleted deal's number stays unused, so a number never names another deal later.
  */
 export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Result<NumberedDeal[]> {
+  return withStateLock(lockOf(home), () => numberDeals(home, listed));
+}
+
+function numberDeals(home: string, listed: readonly NumberedDeal[]): Result<NumberedDeal[]> {
   const state = readState(home);
   if (!state.ok) return state;
   const known = state.value.deals;
