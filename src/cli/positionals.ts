@@ -5,6 +5,7 @@
  */
 export const POSITIONALS: Readonly<Record<string, readonly string[]>> = {
   GetDeal: ['deal'],
+  Chats: ['chat'],
   DeleteDeal: ['dealId'],
   GetQuestion: ['question'],
   GetFinding: ['finding'],

@@ -15,3 +15,7 @@ test('every positional names a property its public entry really has', () => {
 test('search takes its query as a word whichever scope the flags pick', () => {
   expect(POSITIONALS.SearchAllDeals).toEqual(POSITIONALS.SearchDeal);
 });
+
+test('chats takes the saved chat to read as a word', () => {
+  expect(POSITIONALS.Chats).toEqual(['chat']);
+});
