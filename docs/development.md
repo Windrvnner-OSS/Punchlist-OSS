@@ -288,7 +288,7 @@ Checklist imports use the public catalog with the mock backend. The command test
 | --- | --- |
 | Read a file or paste, map worksheet columns, and review omissions, repeats, and wording | `import items --preview` |
 | Apply selected removals and rewordings from a held preview | `import items --preview-handle <handle>` |
-| Revert the list and unchanged deal operations | `undo imports <handles>` |
+| Revert the list and unchanged deal operations | `undo imports --checklist <handles>` |
 
 The browser tests cover the firm checklist shelf in Settings and the deal screens that use its lists.
 

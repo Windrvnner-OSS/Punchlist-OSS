@@ -14,7 +14,7 @@ it('applies and undoes a 2,376-item checklist used by 101 deals', async () => {
   expect(items).toMatchObject({ total: 2376, pages: 96 });
   const applied = actionData<Applied>(await app.apply(preview, { remove: [2375], useReword: [1] }));
   expect(applied).toMatchObject({ items: 239875, deals: 101, missed: [], undo: {
-    command: 'undo imports', target: generalId, count: 239876,
+    command: 'undo imports --checklist', target: generalId, count: 239876,
   } });
   const state = app.store.get();
   expect(applied.undo.handles).toHaveLength(102);
