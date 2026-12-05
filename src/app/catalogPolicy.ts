@@ -59,7 +59,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
-  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['ApplyQaImport']),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
+    'ApplyQaImport', 'AttachSelectedFile',
+  ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
     'CloseSettledQuestions', 'UndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
