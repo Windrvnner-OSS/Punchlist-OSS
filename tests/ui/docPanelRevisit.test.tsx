@@ -34,7 +34,7 @@ const refs = [
 ];
 
 it('reads each document once however often the person steps between them', async () => {
-  const page = vi.fn(async (_deal: string, cited: { doc: string }) => ok(sheet(cited.doc)));
+  const page = vi.fn(async (_deal: string, cited: { doc: string; docId: string }) => ok(sheet(cited.doc)));
   const made = make({ docs: { page } });
   const dealId = await emptyDeal(made);
   const host = document.createElement('div');
