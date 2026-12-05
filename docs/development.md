@@ -384,14 +384,17 @@ These rules hold for every batch, in addition:
 
 ### The `punchlist` program (#1739)
 
-`npm run cli:build` builds `dist-cli/punchlist.mjs`. Run it with Node 22 (`node dist-cli/punchlist.mjs --help`); it
-connects to the host on this PC as an outside client, so the build's control file must have `desktop.outsideAccess`
-on. Command names, flags and help come from the typed-name table (`src/app/typedNames.ts`) and the catalog's input
-schemas; `src/cli/positionals.ts` lists the words each entry takes after its name. `--format json` prints
-`{ok, command, deal, data}`; a refusal prints `{ok:false, error:{code, message, fix}}`. The exit code is 0 when done,
-1 when refused or failed, 2 when used wrongly and 3 when a big action waits for `--approve <receipt>` (at a terminal
-the stages are answered on the same connection instead). `open <deal>` saves the deal's id in `cli.json` in the install
-home; `login` reads the key from a hidden prompt or a pipe.
+`npm run cli:build` builds `dist-cli/punchlist.mjs` and the `host.mjs` it starts, together, so they share one catalog.
+Run it with Node 22 (`node dist-cli/punchlist.mjs --help`). The program connects to the host on this PC as an outside
+client, so the build turns `desktop.outsideAccess` on for these two files only; the control file's default stays off.
+Command names, flags and help come from the typed-name table (`src/app/typedNames.ts`) and the catalog's input
+schemas; `src/cli/positionals.ts` lists the words each entry takes after its name. A flag the command does not take, or
+a flag with no value, is a usage error (exit 2) and nothing is sent. `--format json` prints `{ok, command, deal, data}`;
+a refusal prints `{ok:false, error:{code, message, fix}}`. The exit code is 0 when done, 1 when refused or failed, 2
+when used wrongly and 3 when a big action waits for `--approve <receipt>`; a receipt can be approved by a later run
+until `limits.receiptMinutes` has passed. At a terminal the stages of a big action are answered on the same connection
+instead, and deleting a deal is answered only there. `open <deal>` saves the deal's id in `cli.json` in the install
+home; `login` reads the key from a hidden prompt (shown on stderr) or a pipe.
 Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
 processes against a started test host.
 
