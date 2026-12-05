@@ -152,6 +152,12 @@ export function orderChecklistRows(checklist: ReturnType<typeof checklistRows>, 
   return rows.sort((a, b) => standingOrder.indexOf(kinds.get(a.id)!) - standingOrder.indexOf(kinds.get(b.id)!));
 }
 
+/** The rows in the order the Checklist lists them: grouped by list and section when the deal has its own items. */
+export function listedChecklistRows(state: State, checklist: ReturnType<typeof checklistRows>, rows: ChecklistRow[]) {
+  const ordered = orderChecklistRows(checklist, rows);
+  return checklist.itemOrder.size ? placeRows(state, ordered).map(({ row }) => row) : ordered;
+}
+
 /** With no deal items, group the ordered rows by standing. A single-status filter supplies its own heading. */
 function byStanding(kept: ChecklistRow[], checklist: ReturnType<typeof checklistRows>, on: Filter) {
   const kind = (row: ChecklistRow) => checklist.kinds.get(row.id)!;
