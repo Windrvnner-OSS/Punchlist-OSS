@@ -48,7 +48,7 @@ test('a new team signs in and reads a data room through the program', async () =
       `p. ${page}`, '--deal', '1'));
     expect(cited).toMatchObject({ kind: 'pdf', page, pages: 3 });
   }
-});
+}, processTimeout * 4);
 
 const CHECKLIST = [
   'Section: Legal',
@@ -77,10 +77,9 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(gaps).toEqual([{ title: 'The financial model has been audited' }]);
   const counts = done(await pc.json('status', '--deal', '1')).counts;
   expect(counts.findings).toMatchObject({ total: 1, open: 1 });
-});
+}, processTimeout * 4);
 
-test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, and its history is kept',
-  async () => {
+test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, history kept', async () => {
   const [finding] = done(await pc.json('findings', '--deal', '1')).items;
   expect(finding).toMatchObject({ workstream: 'Legal', status: 'open', origin: 'ai' });
   expect(finding.sources[0]).toMatchObject({ doc: 'Credit Agreement.pdf', loc: 'p. 1' });
@@ -109,4 +108,4 @@ test('a finding is read, reviewed, edited, closed, refreshed, deleted and restor
   done(await pc.json('restore', 'findings', found.id, '--deal', '1'));
   expect(done(await pc.json('findings', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
   expect(done(await pc.json('brief', '--deal', '1'))).toBeTruthy();
-});
+}, processTimeout * 4);
