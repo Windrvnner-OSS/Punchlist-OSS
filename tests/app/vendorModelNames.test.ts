@@ -8,9 +8,9 @@ import type { ModelService } from '../../src/backend/service';
 import { nodeSession } from '../../src/backend/session';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { Mem } from '../adapters/memRepo';
-import { screenVendorMatches, srcSources, VENDOR } from './vendorNamesKit';
+import { screenVendorProblems, srcSources } from './vendorNamesKit';
 // @ts-expect-error the script is plain JavaScript
-import { allowanceProblems, decisionEntries } from '../../scripts/allowance.mjs';
+import { decisionEntries } from '../../scripts/allowance.mjs';
 
 const vendorTiers = { fast: 'gpt-model', standard: 'gpt-plain', thorough: 'gpt-plain' };
 const allTiers = { fast: true, standard: true, thorough: true };
@@ -23,13 +23,12 @@ async function shownModels(service: Pick<ModelService, 'models' | 'whoami'>, pic
 
 describe('vendor names in screen code and in the shown model list', () => {
   it('accounts for each vendor name in screen code', () => {
-    const found = screenVendorMatches(srcSources(), (file) => readFileSync(file, 'utf8'));
     const allowance = JSON.parse(readFileSync('scripts/vendor-names-allowance.json', 'utf8'));
     const options = {
       decisions: decisionEntries(readFileSync('docs/decisions.md', 'utf8')),
       verified: JSON.parse(readFileSync('scripts/verified-decisions.json', 'utf8')),
     };
-    expect(allowanceProblems(found, allowance, options)).toEqual([]);
+    expect(screenVendorProblems(srcSources(), (file) => readFileSync(file, 'utf8'), allowance, options)).toEqual([]);
   });
 
   it('uses tier labels for known models and for a custom identifier', async () => {
