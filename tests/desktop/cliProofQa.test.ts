@@ -25,22 +25,30 @@ afterAll(async () => {
 });
 
 let questions: string[] = [];
+let file = '';
+let previewId = '';
 
-office('a 2,376-question log is previewed in full and imported', async () => {
+office('a 2,376-question log is previewed', async () => {
   pc = profile(program.file, path.join(root, 'pc'), { PUNCHLIST_PROOF_UNHANDLED: path.join(root, 'unhandled.jsonl') });
   await startTeam(pc, root, writeDataRoom(root));
   const made = await qaWorkbook(root);
-  const { file } = made;
+  file = made.file;
   questions = made.questions;
 
   const preview = done(await pc.json('import', 'questions', '--preview', '-f', file, '--deal', '1'));
   expect(preview).toMatchObject({ created: questions.length, updated: 0, skipped: 0, total: questions.length });
-  // the preview lists every row, a page at a time, as the screen does
+  previewId = preview.previewId;
+}, processTimeout * 6);
+
+// every page of a preview is worked out from the whole workbook again (about a second each here, three on the
+// Windows runner), so the 96 pages of this list are a test of their own with a budget to match
+office('the preview lists every row, a page at a time, as the screen does', async () => {
   const rows = await allPages(pc, (data) => data.items, 'import', 'questions', '--preview', '-f', file, '--deal', '1');
   expect(rows.rows.map((row: { n: number }) => row.n)).toEqual(questions.map((_, at) => at + 1));
+}, processTimeout * 12);
 
-  const imported = await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal',
-    '1');
+office('the previewed log is imported', async () => {
+  const imported = await approved(pc, 'import', 'questions', '-f', file, '--preview-id', previewId, '--deal', '1');
   expect(imported.data).toMatchObject({ created: questions.length, updated: 0 });
   expect(imported.affected).toHaveLength(questions.length);
 }, processTimeout * 6);
