@@ -129,19 +129,67 @@ test('at a terminal a deal delete is answered stage by stage on one connection, 
   expect(out.join('')).not.toContain('undo');
 });
 
-test('login reads the key from the pipe, prompts on stderr, and prints it nowhere, even in a refusal', async () => {
-  const { go, calls, out, err, home } = setup({ stdin: 'sk-secret-123\n' });
+const isSignInStatus = (request: CatalogRequest) =>
+  request.name === 'SignIn' && (request.input as { status?: boolean }).status === true;
+
+test('login reads status before it reads an enabled key from the pipe and never prints the key', async () => {
+  const fixture = setup({ stdin: 'sk-secret-123\n', reply(request) {
+    if (isSignInStatus(request)) expect(fixture.stdin.readableEnded).toBe(false);
+  } });
+  const { go, calls, out, err, home } = fixture;
   expect(await go('login', '--format', 'json')).toBe(0);
-  expect(calls.at(-1)).toEqual({ name: 'SignIn', input: { key: 'sk-secret-123' } });
+  expect(calls).toEqual([
+    { name: 'SignIn', input: { status: true } },
+    { name: 'SignIn', input: { key: 'sk-secret-123' } },
+  ]);
   expect(JSON.parse(out.join('')).ok).toBe(true);
   expect(out.join('') + err.join('')).not.toContain('sk-secret-123');
   for (const file of readdirSync(home)) expect(readFileSync(path.join(home, file), 'utf8')).not.toContain('sk-secret');
+});
+
+test('login never prints a refused key', async () => {
   const refused = setup({
-    stdin: 'sk-secret-456\n', reply: () => fail(invalid('The key sk-secret-456 was not accepted')),
+    stdin: 'sk-secret-456\n',
+    reply: (request) => isSignInStatus(request) ? undefined : fail(invalid('The key sk-secret-456 was not accepted')),
   });
   expect(await refused.go('login', '--format', 'json')).toBe(1);
   expect(refused.out.join('') + refused.err.join('')).not.toContain('sk-secret-456');
   expect(refused.out.join('')).toContain('not accepted');
+});
+
+test.each([
+  { signedIn: false, sso: true, apiKey: false },
+  { signedIn: false, sso: true, apiKey: 'true' },
+  { signedIn: false, sso: true },
+  undefined,
+])('login shows status without prompting for a key when given %j', async (data) => {
+  const { go, calls, out, err, stdin } = setup({ stdin: 'sk-unused\n', tty: true, reply: () => action(data) });
+  expect(await go('login', '--format', 'json')).toBe(0);
+  expect(calls).toEqual([{ name: 'SignIn', input: { status: true } }]);
+  expect(JSON.parse(out.join(''))).toMatchObject({ ok: true, command: 'login' });
+  expect(JSON.parse(out.join('')).data).toEqual(data);
+  expect(err.join('')).toBe('');
+  expect(stdin.readableEnded).toBe(false);
+});
+
+test('login shows a status refusal without prompting', async () => {
+  const { go, calls, out, err, stdin } = setup({
+    stdin: 'sk-unused\n', tty: true, reply: () => fail(invalid('Sign-in status could not be read.')),
+  });
+  expect(await go('login', '--format', 'json')).toBe(1);
+  expect(calls).toEqual([{ name: 'SignIn', input: { status: true } }]);
+  expect(JSON.parse(out.join('')).error.message).toBe('Sign-in status could not be read.');
+  expect(err.join('')).toBe('');
+  expect(stdin.readableEnded).toBe(false);
+});
+
+test('login --status does not ask for a key even when key sign-in is enabled', async () => {
+  const { go, calls, out, err, stdin } = setup({ stdin: 'sk-unused\n', tty: true });
+  expect(await go('login', '--status', '--format', 'json')).toBe(0);
+  expect(calls).toEqual([{ name: 'SignIn', input: { status: true } }]);
+  expect(JSON.parse(out.join('')).data.apiKey).toBe(true);
+  expect(err.join('')).toBe('');
+  expect(stdin.readableEnded).toBe(false);
 });
 
 test('login --sso starts the account sign-in and says where to go next, without reading a key', async () => {

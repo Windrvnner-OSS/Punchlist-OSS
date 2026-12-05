@@ -260,10 +260,12 @@ async function login(context: Context): Promise<number> {
   if ([sso, callback, status].filter(Boolean).length > 1) {
     return report.usage(row.name, 'Use one of --sso, --callback or --status.');
   }
-  if (status) {
-    return report.show(row.name, null, await client.dispatch({ name: row.entries[0], input: { status: true } }));
-  }
   if (sso) return startAccountSignIn(context);
+  if (!callback) {
+    const result = await client.dispatch({ name: row.entries[0], input: { status: true } });
+    const apiKey = result.ok ? (result.value as { data?: { apiKey?: unknown } }).data?.apiKey : undefined;
+    if (status || apiKey !== true) return report.show(row.name, null, result);
+  }
   const label = callback ? 'Sign-in address: ' : 'API key: ';
   const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
   if (!secret.ok) return report.show(row.name, null, secret);

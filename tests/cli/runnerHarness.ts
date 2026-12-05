@@ -23,7 +23,7 @@ export const descriptions = [
   entry('GetNote', { deal: text, note: text }, ['deal', 'note']),
   entry('RankNotes', { deal: text, query: text }, ['deal', 'query']),
   entry('ListNotes', { deal: text }, ['deal']),
-  entry('SignIn', { key: text, sso: { type: 'boolean' }, callback: text }),
+  entry('SignIn', { key: text, sso: { type: 'boolean' }, callback: text, status: { type: 'boolean' } }),
   entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
   entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
   entry('AttachSelectedFile', { dealId: text }, ['dealId']),
@@ -124,6 +124,9 @@ export function setup(options: Options = {}) {
       calls.push(request);
       const given = options.reply?.(request);
       if (given) return given;
+      if (request.name === 'SignIn' && (request.input as { status?: boolean }).status) {
+        return action({ signedIn: false, sso: false, apiKey: true });
+      }
       if (request.name === 'ListDeals') return dealPage((request.input as { page: number }).page);
       return emptyPage;
     },
@@ -142,6 +145,6 @@ export function setup(options: Options = {}) {
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
   const wrote = (name: string) => calls.filter((call) => call.name === name);
-  return { go, calls, confirms, out, err, home, wrote, staged };
+  return { go, calls, confirms, out, err, home, wrote, staged, stdin };
 }
 
