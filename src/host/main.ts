@@ -8,7 +8,7 @@ import { assertControl, control } from '../control';
 import { modelService } from '../desktop/model';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
-import { hostModel } from './hostModel';
+import { hostService } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
@@ -220,12 +220,13 @@ async function main() {
   let accept = rejectPeer;
   const { value: host, owner } = await startOwned(install, async () => {
     const { localPath, workPath, libreOfficeProfile } = install.places();
+    const convert = libreOfficeConverter({ soffice, profile: libreOfficeProfile });
     return resultValue(await startHost({
       install,
       backendOptions: (sharedPath, person) => ({
         sharedPath, localPath, workPath, person, label: 'Test host', user: () => 'Test user',
-        service: hostModel(holder),
-        convert: libreOfficeConverter({ soffice, profile: libreOfficeProfile }),
+        service: hostService(holder, convert),
+        convert,
       }),
       storeServices: hostServices,
       signin,

@@ -1,7 +1,13 @@
-import { StandInService } from '../backend/service';
+import { StandInService, type ModelService } from '../backend/service';
 import type { SignInToken } from '../backend/signInToken';
+import type { Converter } from '../backend/convert';
+import { modelService } from '../desktop/model';
 
-/** The test host keeps its stand-in responses, but requires the shared sign-in for model calls (#1739). */
+/** Set to true by the `punchlist` program's build only (scripts/cli-build.mjs); tests and other builds leave it out. */
+declare const __REAL_MODEL__: boolean | undefined;
+const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_MODEL__;
+
+/** The test stand-in responses, but model calls still need the shared sign-in (#1739). */
 export function hostModel(holder: SignInToken) {
   const service = new StandInService(() => '', '');
   const complete = service.complete.bind(service);
@@ -15,4 +21,12 @@ export function hostModel(holder: SignInToken) {
     return converse(input);
   };
   return service;
+}
+
+/**
+ * Decision (#1739): the shipped program talks to the configured model service with the shared sign-in; every other
+ * build keeps the stand-in for tests.
+ */
+export function hostService(holder: SignInToken, convert?: Converter, real = realBuild()): ModelService {
+  return real ? modelService({ token: holder, convert }).service : hostModel(holder);
 }
