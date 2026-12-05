@@ -1,5 +1,5 @@
 // The built `punchlist` program, run as separate processes in a fresh profile (#1739).
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -44,7 +44,22 @@ export function profile(
     const result = await run([...argv, '--format', 'json']);
     return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
   };
-  return { run, json, home, invoked };
+  /** Run a command on a terminal, as a person does, typing each answer the program asks for in turn. */
+  const terminal = (answers: string[], ...argv: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
+    const name = typedNameOf(argv);
+    const command = ['node', file, ...argv].join(' ');
+    const child = spawn('script', ['-qec', command, '/dev/null'], { env: { ...process.env, PUNCHLIST_HOME: home, ...env } });
+    let out = '';
+    child.stdout.on('data', (chunk) => { out += chunk; });
+    for (const [at, answer] of answers.entries()) setTimeout(() => child.stdin.write(`${answer}\n`), 3000 + at * 2000);
+    const giveUp = setTimeout(() => child.kill(), 30000);
+    child.on('close', (code) => {
+      clearTimeout(giveUp);
+      if (name && code === 0) invoked.add(name);
+      resolve({ code, out });
+    });
+  });
+  return { run, json, terminal, home, invoked };
 }
 
 /** The program starts its host and leaves it running, so a test stops the hosts started under its folder. */
