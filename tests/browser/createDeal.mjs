@@ -1,7 +1,8 @@
 /** Seed a deal without using a window form, then open it at the configured landing page. */
-export async function createDeal(page, name, paths = [], details = {}) {
+/** `quiet: false` keeps the "created" notice, as a person creating a deal sees it. */
+export async function createDeal(page, name, paths = [], details = {}, { quiet = true } = {}) {
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  return page.evaluate(async ({ name, paths, details }) => {
+  return page.evaluate(async ({ name, paths, details, quiet }) => {
     const store = window.store;
     const folders = [];
     for (const path of paths) {
@@ -10,7 +11,7 @@ export async function createDeal(page, name, paths = [], details = {}) {
       folders.push({ path, label: path.split(/[\\/]/).filter(Boolean).at(-1), ...scan.value });
     }
     const input = { name, folders, ...(paths.length ? { indexHere: true } : {}), ...details };
-    const result = await store.dispatch(store.commandNamed('CreateDeal'), input, { quiet: true });
+    const result = await store.dispatch(store.commandNamed('CreateDeal'), input, { quiet });
     if (!result.ok) throw new Error(result.error.message);
     const state = store.get();
     const operation = state.ops[result.value.opId];
@@ -19,5 +20,5 @@ export async function createDeal(page, name, paths = [], details = {}) {
     const landing = state.prefs.landing;
     location.hash = (landing === 'findings' ? 'deal' : landing) + '-' + dealId;
     return dealId;
-  }, { name, paths, details });
+  }, { name, paths, details, quiet });
 }

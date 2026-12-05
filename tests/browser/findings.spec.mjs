@@ -322,7 +322,7 @@ for (const scheme of ['light', 'dark']) {
 {
   const { ctx, page } = await fresh();
   const name = 'Project Full Circle';
-  await createDeal(page, name);
+  await createDeal(page, name, [], {}, { quiet: false });
   const notice = page.locator('#toast .tg path').first();
   const noticeText = (message) => page.waitForFunction((text) =>
     document.querySelector('#toast .ttext')?.textContent === text, message);
