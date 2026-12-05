@@ -18,8 +18,8 @@ import { installIdentity, startOwned } from './ownership';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
 import {
-  isCatalogMethod, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
-  type Hello, type WireFrame,
+  isCatalogMethod, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, requestMethods, validateHello, WIRE_VERSION,
+  writeFrame, type Hello, type WireFrame,
 } from './socketFrames';
 
 const privateRequest = z.strictObject({
