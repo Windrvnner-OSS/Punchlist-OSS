@@ -30,7 +30,7 @@ import { isStorableWorkbook, storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { retryDroppedRequest } from './requestRetry';
-import { planAttempt, planRequest, unofferedModel } from './chatgptRoute';
+import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 import { doubled } from './retry';
 
@@ -192,11 +192,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>): Promise<Responding> {
-    const body = o.route === 'chatgpt' ? planRequest(payload) : { ...payload, max_output_tokens: MAX_TOKENS };
-    const r = await post<Responded>('/responses', body);
-    if (r.status === 'failed' && r.error?.code === 'context_length_exceeded') {
-      throw tooLong(`${SERVICE} said the request is too long`);
-    }
+    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS));
+    rejectTooLong(o.route, r);
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
@@ -234,10 +231,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     inputLimit: () => MAX_INPUT,
     async whoami() { if (!o.who) throw new Error('this server does not say who is signed in'); return { name: o.who }; },
     async models() {
-      if (o.route === 'chatgpt') {
-        const missing = unofferedModel(parseReply(await request('/models')), Object.values(o.models));
-        if (missing) throw new Error(`${SERVICE} does not offer the model '${missing}' to this account`);
-      }
+      if (o.route === 'chatgpt') assertOffered(parseReply(await request('/models')), Object.values(o.models));
       const ids = [...new Set([o.models.fast, o.models.standard, o.models.thorough])];
       return { models: ids.map((id) => ({ id, name: id })), default: o.models.standard, ...o.models };
     },

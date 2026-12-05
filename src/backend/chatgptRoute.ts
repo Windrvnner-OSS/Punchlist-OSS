@@ -5,6 +5,7 @@
  * with its completed event.
  */
 import { SERVICE } from '../control';
+import { tooLong } from './limits';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -118,4 +119,22 @@ export function unofferedModel(catalog: unknown, wanted: string[]): string | und
   const listed = (catalog as { models?: { slug?: string; visibility?: string }[] }).models ?? [];
   const offered = new Set(listed.filter((m) => m.visibility === 'list').map((m) => m.slug));
   return wanted.find((model) => !offered.has(model));
+}
+
+/** the Responses body for a route: the plan route's own rules (#1739), else the usual output cap */
+export function replyBody(route: string | undefined, payload: Record<string, unknown>, cap: number) {
+  return route === 'chatgpt' ? planRequest(payload) : { ...payload, max_output_tokens: cap };
+}
+
+/** A reply that failed for length is told apart from other failures, so the app can send less (#1739). */
+export function rejectTooLong(route: string | undefined, reply: { status?: string; error?: { code?: string } | null }) {
+  if (route === 'chatgpt' && reply.status === 'failed' && reply.error?.code === 'context_length_exceeded') {
+    throw tooLong(`${SERVICE} said the request is too long`);
+  }
+}
+
+/** Stops with a plain message when the account is not offered a model the app is set to use (#1739). */
+export function assertOffered(catalog: unknown, wanted: string[]): void {
+  const missing = unofferedModel(catalog, wanted);
+  if (missing) throw new Error(`${SERVICE} does not offer the model '${missing}' to this account`);
 }
