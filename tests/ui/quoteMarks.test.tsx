@@ -7,7 +7,6 @@ import { realTime } from '../../src/app/storeTime';
 import { StoreContext } from '../../src/ui/hooks';
 import { Cited } from '../../src/ui/findings';
 import { hideTip } from '../../src/ui/tip';
-import { DeletedDialog } from '../../src/ui/deleted';
 import type { Scope } from '../../src/app/conversations';
 
 const store = { ...realTime, get: () => ({ cached: {} }), subscribe: () => () => {} } as unknown as Store;
@@ -56,31 +55,3 @@ const findingId = 'f_00000000000000000000000000';
 const dealId = 'd1';
 const at = '2026-01-01T00:00:00.000Z';
 const finding = { id: findingId, title: 'The margin', sources: [] };
-
-it('hides absence markers in a deleted finding version preview', () => {
-  const host = document.createElement('div');
-  const note = {
-    id: findingId, dealId, kind: 'finding', at, actor: 'Reviewer', from: 'PC',
-    snapshot: { ...finding, body: ['The reset date is unknown. [absent]'] },
-  };
-  const deletedStore = {
-    ...store,
-    get: () => ({ findings: {}, questions: {}, tombstones: { [findingId]: note }, ui: {} }),
-  } as unknown as Store;
-  vi.stubGlobal('ResizeObserver', class {
-    observe() {}
-    disconnect() {}
-  });
-  try {
-    render(
-      <StoreContext.Provider value={deletedStore}>
-        <DeletedDialog dealId={dealId} />
-      </StoreContext.Provider>,
-      host,
-    );
-    expect(host.querySelector('.dresp')?.textContent).toBe('The reset date is unknown.');
-  } finally {
-    render(null, host);
-    vi.unstubAllGlobals();
-  }
-});

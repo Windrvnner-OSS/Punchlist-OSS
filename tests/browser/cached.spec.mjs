@@ -172,12 +172,6 @@ for (const scheme of ['dark', 'light']) {
   await settled(); const before = await page.evaluate(() => Object.keys(store.get().cached).sort().join());
   await page.reload(); await page.waitForSelector('.opening'); await page.waitForFunction(() => Object.keys(store.get().cached).length === 2, null, { timeout: 5000 }).catch(() => {}); await settled();
   say(`${scheme}:loaded-set-survives-reload`, (await page.evaluate(() => Object.keys(store.get().cached).sort().join())) === before);
-  // search marks loaded documents only
-  await page.keyboard.press('Control+k'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); await page.keyboard.type('.pdf'); await page.waitForFunction(() => document.querySelectorAll('#pal-res button:not(.pmore)').length >= 4);
-  const hits = await page.evaluate(() => { const c = store.get().cached; const all = Object.values(store.get().findings).flatMap((f) => f.sources); return [...document.querySelectorAll('#pal-res button:not(.pmore)')].map((b) => { const name = b.querySelector('.ttl').firstChild.textContent; const src = all.find((s) => s.doc === name); return [name, !!b.querySelector('.cmark'), !!c[src.docId]]; }); });
-  say(`${scheme}:search-marks-only-loaded`, hits.length >= 4 && hits.every(([, shown, loaded]) => shown === loaded) && hits.some(([, shown]) => shown) && hits.some(([, shown]) => !shown), JSON.stringify(hits));
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/cached-search-${scheme}.png`, clip: { x: 300, y: 70, width: 680, height: 330 } });
-  await page.keyboard.press('Escape');
   // a file the backend cannot find: its message, in place of the page
   await page.evaluate(() => { window.__fail = { pageMissing: true }; });
   await openFindingById(split.loaded);

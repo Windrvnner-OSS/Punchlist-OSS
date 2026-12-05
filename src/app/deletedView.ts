@@ -73,16 +73,6 @@ export function deletedRows(notes: ShownNote[]): DeletedRow[] {
   ]).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Group labels show once Deleted holds more than one group, or a removed list beside a group (#1397). */
-export const showsGroupLabels = (groupCount: number, listCount: number) => groupCount > 1 || listCount > 0;
-
-export function deletedGroups(state: DeletedState, dealId: string) {
-  const rows = deletedRows(visibleDeletedNotes(state, dealId));
-  return (['finding', 'question'] as const).map((kind) => ({
-    kind, rows: rows.filter((row) => row.t.kind === kind),
-  })).filter(({ rows }) => rows.length);
-}
-
 /** Distinguish revisions by import time and number those with the same displayed name and time. */
 export function deletedIssuesLists(state: ListsState, dealId: string) {
   const lists = removableIssuesLists(state, dealId);
@@ -96,35 +86,4 @@ export function deletedIssuesLists(state: ListsState, dealId: string) {
     const revision = tied.length > 1 ? tied.indexOf(list) + 1 : undefined;
     return { ...list, title, twin: twins.length > 0, when, revision };
   });
-}
-
-/** The confirmation uses the same removal impact as the command (#410). */
-export function issuesListRemoval(list: ReturnType<typeof deletedIssuesLists>[number], dealId: string) {
-  const details = [list.when && `imported ${list.when}`, list.revision && `revision ${list.revision}`]
-    .filter(Boolean).join(' · ');
-  const name = list.twin && details ? `${list.list} (${details})` : list.list;
-  const { made, joined } = { made: list.made.length, joined: list.joined.length };
-  const input = { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
-  return { ask: `Remove ${name}?`, text: removalWords(made, joined), input };
-}
-
-function removalWords(made: number, joined: number): string {
-  const deleted = made === 0 ? 'No findings go to Deleted.'
-    : `${made.toLocaleString('en-US')} ${made === 1 ? 'finding goes' : 'findings go'} to Deleted.`;
-  const marks = joined
-    ? ` Marks are removed from ${joined.toLocaleString('en-US')} ${joined === 1 ? 'finding' : 'findings'}.` : '';
-  return deleted + marks;
-}
-
-export function issuesListRemovalWords(impact: unknown): string {
-  if (typeof impact !== 'object' || !impact || !('removed' in impact) || !('joined' in impact)) return '';
-  const { removed, joined } = impact;
-  return typeof removed === 'number' && typeof joined === 'number' ? removalWords(removed, joined) : '';
-}
-
-/** Whether the confirmation's deal is the open one and the list it names is still there. */
-export function removalTargetPresent(
-  lists: readonly { doc: string }[], dealId: string, input: { dealId: string; doc: string },
-) {
-  return input.dealId === dealId && lists.some((list) => list.doc === input.doc);
 }

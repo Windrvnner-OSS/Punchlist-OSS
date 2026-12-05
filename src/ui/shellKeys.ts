@@ -19,11 +19,6 @@ function shellKey(event: KeyboardEvent, store: Store, catalog: WindowCatalog) {
   const typing = target.matches?.('input, textarea, select') || target.isContentEditable;
   const state = store.get().ui;
   const shortcut = (event.ctrlKey || event.metaKey) && !event.altKey;
-  if (shortcut && event.key.toLowerCase() === 'k') {
-    event.preventDefault();
-    togglePalette(store, state.palette);
-    return;
-  }
   if (shortcut && !event.shiftKey && event.key === 'Enter' && typing && saveCard(event, target)) return;
   if (document.querySelector('.scrim')) return;
   if (shortcut && !event.shiftKey && event.key.toLowerCase() === 'z' && !typing) {
@@ -31,15 +26,6 @@ function shellKey(event: KeyboardEvent, store: Store, catalog: WindowCatalog) {
     return;
   }
   readingKeys(event, target, typing, store, state);
-}
-
-function togglePalette(store: Store, open: boolean) {
-  if (open) {
-    store.ui({ palette: false });
-    (document.activeElement as HTMLElement | null)?.blur?.();
-    return;
-  }
-  if (!document.querySelector('.scrim') && store.get().boot.stage === 'ready') store.ui({ palette: true });
 }
 
 function saveCard(event: KeyboardEvent, target: HTMLElement) {

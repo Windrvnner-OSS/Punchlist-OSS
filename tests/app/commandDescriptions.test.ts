@@ -131,7 +131,6 @@ const ask = (file: string, shape: string, guards: string, count = 1): Ask =>
 const ASKS_OF_COMMANDS: [string, Ask][] = [
   ['DeleteQuestion', ask('questionRecordActions.tsx', '<AskFirst', 'Delete on a question')],
   ['DeleteFinding', ask('findings.tsx', '<AskFirst', 'Delete on a finding')],
-  ['RemoveIssuesList', ask('deleted.tsx', '<AskFirst', 'Remove an issues list')],
   ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
   ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
   ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
@@ -175,8 +174,8 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
 }
 
 const HOSTED_CONFIRMATIONS = [
-  'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'UndoLastImport',
-  'UseAsResponse',
+  'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'RemoveIssuesList',
+  'UndoLastImport', 'UseAsResponse',
 ];
 
 describe('entries that ask first', () => {

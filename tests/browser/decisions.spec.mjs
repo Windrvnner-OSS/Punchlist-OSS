@@ -43,7 +43,10 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('one-name-per-thing', !old.test(dealWords) && !old.test(qaWords) && /FINDINGS|Findings/.test(dealWords) && /Open 1/.test(qaWords) && /Workstream/.test(qaWords), JSON.stringify({ deal: dealWords.match(old), qa: qaWords.match(old) }));
   const filters = await page.evaluate(() => [...document.querySelectorAll('.trk-tools input.field')].map((i) => [i.placeholder, i.getAttribute('aria-label')]));
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');
-  say('list-fields-are-filters-not-search', filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && (await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length)) === 1, JSON.stringify(filters));
+  const searchFields = await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length);
+  say('list-fields-are-filters-not-search',
+    filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && searchFields === 0,
+    JSON.stringify(filters));
 
   // ---- 4. toasts sit clear of the reading bar; a second action keeps the first one's Undo ----
   await toastsGone(page);
@@ -96,31 +99,26 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.keyboard.press('Enter'); await page.waitForFunction(() => !document.querySelector('.scrim'));
   const keptD = await page.evaluate((i) => ({ there: !!store.get().findings[i], focus: document.activeElement?.id }), fid);
   say('deleting-a-finding-asks-first-and-keep-it-keeps-it', askD.title === 'Delete this finding?' && askD.go === 'Delete' && askD.tip === 'It can be restored from Deleted' && keptD.there && keptD.focus === 'f-delete', JSON.stringify({ askD, keptD }));
-  await page.click('#f-delete'); await page.click('#ask-go'); await page.waitForSelector('#f-more');
-  // Deleted… is in the ⋯ menu, on once there is something in it
-  await page.click('#f-more');
-  const delBtn = await page.$eval('#f-deleted', (b) => (b.disabled ? 'off' : b.textContent));
-  await page.keyboard.press('Escape');
+  await page.click('#f-delete'); await page.click('#ask-go'); await page.waitForSelector('#f-new');
   await toastsGone(page);                                                   // the Undo toast has gone: this is the way back
-  await page.click('#f-more'); await page.click('#f-deleted'); await page.waitForSelector('.deldlg .delrow');
-  const delRow = await page.evaluate(() => ({ code: document.querySelector('.delrow .dcode')?.textContent ?? null, text: document.querySelector('.delrow .dtext b').textContent, meta: document.querySelector('.delrow .dmeta').textContent }));
-  const delTip = await page.evaluate(() => { const b = document.querySelector('.delrow .dtext b'); return b.title === b.textContent && !!b.title; });
-  say('a-deleted-title-shows-whole-on-hover', delTip);
-  await page.click('.delrow [data-restore]'); await page.waitForFunction((i) => !!store.get().findings[i], fid);
-  // with the last one put back there is nothing left to list: the dialog closes by itself and the focus goes back to
-  // the ⋯ button that opened it, not to nowhere
-  await page.waitForSelector('.deldlg', { state: 'detached' }); await page.waitForTimeout(150);
-  const restored = await page.evaluate(
-    (i) => ({ back: store.get().findings[i].title, focus: document.activeElement?.id }), fid);
-  say('deleted-finding-restored', delBtn === 'Deleted…' && delRow.code === null && delRow.text === f0.title
-    && /^Deleted by jdoe · \w{3} \d+, \d+:\d\d\s[AP]M$/.test(delRow.meta) && restored.back === f0.title
-    && restored.focus === 'f-more' && !(await page.$('#f-deleted')), JSON.stringify({ delBtn, delRow, restored }));
+  // the finding is in Deleted; the public command puts it back
+  const delRow = await page.evaluate((i) => {
+    const note = store.get().tombstones[i];
+    return note ? { text: note.snapshot.title, actor: note.actor } : null;
+  }, fid);
+  await page.evaluate(
+    (a) => store.dispatch(store.commandNamed('RestoreFinding'), { dealId: a.d, findingId: a.i }), { d: id, i: fid });
+  const restored = await page.evaluate((i) => store.get().findings[i]?.title, fid);
+  say('deleted-finding-restored', delRow?.text === f0.title
+    && /^jdoe/.test(delRow.actor) && restored === f0.title, JSON.stringify({ delRow, restored }));
   await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li'); const q2 = await addQ(page, 'Please confirm the distribution lock-up test.');
   await page.click('.det .del'); await page.waitForSelector('#ask-keep:focus'); const askQ = await page.textContent('#ask-title'); await page.click('#ask-keep'); await page.waitForFunction(() => !document.querySelector('.scrim'));
   say('deleting-a-question-asks-first-and-keep-it-keeps-it', askQ === 'Delete Q2?' && await page.evaluate((q) => !!store.get().questions[q], q2), askQ);
   await page.click('.det .del'); await page.click('#ask-go'); await page.waitForFunction((q) => !store.get().questions[q], q2); const q3 = await addQ(page, 'A later question');
   const nums = await page.evaluate((i) => Object.values(store.get().questions).filter((q) => q.dealId === i).map((q) => q.n).sort(), id);
-  await page.click('#qa-cols'); await page.click('#qa-deleted'); await page.waitForSelector('.deldlg .delrow'); await page.click('.delrow [data-restore]'); await page.waitForFunction((q) => !!store.get().questions[q], q2); await page.waitForSelector('.deldlg', { state: 'detached' });
+  await page.evaluate(
+    (a) => store.dispatch(store.commandNamed('RestoreQuestion'), { dealId: a.d, questionId: a.q }), { d: id, q: q2 });
+  await page.waitForFunction((q) => !!store.get().questions[q], q2);
   const nums2 = await page.evaluate((i) => Object.values(store.get().questions).filter((q) => q.dealId === i).map((q) => q.n).sort(), id);
   say('deleted-question-restored-and-number-not-reused', nums.join() === '1,3' && nums2.join() === '1,2,3', JSON.stringify({ nums, nums2 }));
 
@@ -290,12 +288,13 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
 
   await page.click('#q-discuss');
   await page.waitForSelector('.opening');
-  // Search and Settings by mouse while the rail is folded
-  const folded = await page.evaluate(() => ({ search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings'), railField: !!document.querySelector('.rail #pal-in') }));
-  await page.click('#rt-search'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); const floated = await page.evaluate(() => document.getElementById('rsearch').classList.contains('float'));
-  await page.click('#rt-search'); await page.waitForFunction(() => !document.getElementById('pal-in'));
+  // Settings by mouse while the rail is folded
+  const folded = await page.evaluate(() => (
+    { search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings') }));
   await page.click('#rt-settings'); await page.waitForSelector('#s-theme'); await page.keyboard.press('Escape'); await page.waitForSelector('#s-theme', { state: 'detached' });
-  say('search-and-settings-by-mouse-on-a-folded-rail', folded.search && folded.settings && !folded.railField && floated && (await page.evaluate(() => document.activeElement.id)) === 'rt-settings', JSON.stringify(folded));
+  const focusedId = await page.evaluate(() => document.activeElement.id);
+  say('settings-by-mouse-on-a-folded-rail',
+    !folded.search && folded.settings && focusedId === 'rt-settings', JSON.stringify(folded));
 
   // the counterparty on every deal page; the deal's structure, sector and technology on Overview; a folder is labeled
   // with its own name

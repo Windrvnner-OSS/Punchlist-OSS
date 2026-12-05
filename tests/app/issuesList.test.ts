@@ -14,12 +14,13 @@ import {
   RestoreFinding,
 } from '../../src/app/commands/findings';
 import { CreateQuestion } from '../../src/app/commands/questions';
-import { ImportIssuesList, RemoveIssuesList, removable } from '../../src/app/commands/issuesList';
+import { ImportIssuesList, RemoveIssuesList, removable, removalImpact } from '../../src/app/commands/issuesList';
 import { Undo } from '../../src/app/commands/undo';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { dealFindings } from '../../src/app/state';
-import { deletedIssuesLists, issuesListRemoval, removalTargetPresent } from '../../src/app/deletedView';
+import { Deleted } from '../../src/app/actions/readRecordVersions';
+import { deletedIssuesLists } from '../../src/app/deletedView';
 import { fail } from '../../src/domain/result';
 import { Finding, Question } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
@@ -39,7 +40,7 @@ const addMark = (findingId: string, text: string, n: string) => ({
 
 function approvedRemoval(store: Store, dealId: string) {
   const list = deletedIssuesLists(store.get(), dealId).find(({ doc }) => doc === DOC)!;
-  return issuesListRemoval(list, dealId).input;
+  return { dealId, doc: list.doc, approvedImpact: removalImpact(dealId, list.doc, list) };
 }
 
 describe('confirmed issues list removal', () => {
@@ -349,6 +350,11 @@ describe('importing an issues list', () => {
     await store.dispatch(CreateQuestion, { dealId, text: 'Is this agreed?', linkedFinding: c.id });
     await store.dispatch(DeleteFinding, { dealId, findingId: gone.id });
     expect(removable(store.get(), dealId, DOC)).toMatchObject({ kept: 3 });
+    // the public Deleted read hands back what the Deleted dialog showed for the list
+    const shown = await Deleted.run(store, Deleted.input.parse({ deal: dealId }));
+    expect(shown.ok && shown.value.lists[0]).toMatchObject({ doc: DOC, kept: 3, twin: false });
+    expect(shown.ok && shown.value.lists[0].raised).toBe(removable(store.get(), dealId, DOC)!.raised);
+    expect(shown.ok && shown.value.lists[0].findingsDeleted).toHaveLength(133);
     const r = await store.dispatch(RemoveIssuesList, { dealId, doc: DOC });
     expect(r.ok).toBe(true);
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Removed 133 findings · 3 findings kept, changed since');
@@ -405,14 +411,4 @@ describe('importing an issues list', () => {
     // what the Undo put back is as the list made it, so the list can be removed again
     expect(removable(store.get(), dealId, DOC).made.length).toBe(2);
   });
-});
-
-it('keeps a removal confirmation valid only for the same deal and imported document', () => {
-  const input = { dealId: 'deal-a', doc: DOC };
-  const original = { doc: DOC, list: LIST };
-  const revision = { doc: 'revised-doc', list: LIST };
-  expect(removalTargetPresent([original, revision], 'deal-a', input)).toBe(true);
-  expect(removalTargetPresent([], 'deal-a', input)).toBe(false);
-  expect(removalTargetPresent([revision], 'deal-a', input)).toBe(false);
-  expect(removalTargetPresent([original], 'deal-b', input)).toBe(false);
 });

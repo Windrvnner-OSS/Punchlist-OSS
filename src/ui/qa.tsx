@@ -32,12 +32,10 @@ import {
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
 import { withoutAbsentMarkers } from '../domain/cite';
-import { visibleDeletedNotes } from '../app/deletedView';
 import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model';
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { focusSearchResult } from './nav';
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
@@ -152,7 +150,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   useLayoutEffect(() => { const l = listRef.current; if (tuck && l && l.scrollTop < 24) setTuck(0); }, [list.length, tuck]);
 
   const select = (id: string) => store.ui({ selectedQuestion: id });
-  const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor, s.ui.searchFocus);
+  const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor);
   const escClose = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } };
   // the open question's place in the list, and a step to the one before or after it (the panel's arrows)
   const selAt = selectedRowIndex(list, sel?.id ?? null);
@@ -267,15 +265,11 @@ function intoPanel() {
   target?.focus();
 }
 
-// #498: move focus once the Search result has rendered, and return it to the list or toolbar on close.
+// Return the focus to the list or toolbar when the open question closes.
 function useQaFocus(
   list: RefObject<HTMLDivElement | null>, selectedId: string | null, setCursor: (id: string) => void,
-  searchFocus: string | null,
 ) {
   const store = useStore();
-  useLayoutEffect(() => {
-    if (selectedId && searchFocus === selectedId) focusSearchResult(store, selectedId, intoPanel);
-  }, [selectedId, searchFocus]);
 
   const focusRow = (id: string) => focusQaRow(list, id, false);
   const close = () => {
@@ -362,23 +356,15 @@ function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State
   );
 }
 
-/** The ⋯ menu: deleted questions, and which columns the list shows. */
+/** The ⋯ menu: which columns the list shows. */
 export function MoreMenu({ dealId }: { dealId: string }) {
-  const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
-  const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
+  const store = useStore(); const s = useAppState();
+  const [open, setOpen] = useState(false);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const openDeleted = () => {
-    wrap.current?.querySelector('button')?.focus(); // Return focus here when the dialog closes.
-    setOpen(false);
-    store.ui({ dialog: { kind: 'deleted', dealId } });
-  };
-  return <span class="colwrap" ref={wrap}>
+  return <span class="colwrap">
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" id="colmenu" role="menu">
-        <button type="button" class="mi" role="menuitem" id="qa-deleted"
-          disabled={!!ro || !visibleDeletedNotes(s, dealId).length} title={ro ?? undefined}
-          onClick={openDeleted}>Deleted…</button>
-        <div class="msep" /><div class="mlbl">Show in the List</div>
+        <div class="mlbl">Show in the List</div>
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
           const).map(([k, l]) => <label key={k}><input type="checkbox" data-col={k} checked={!s.prefs.hideCols[k]}
