@@ -76,6 +76,7 @@ describe('one file row per live question', () => {
   const exact = row(1, 'Provide the model.', 'Lender A');
   const reworded = { ...row(2, 'Provide the MODEL?', 'Lender A'), line: 5 };
   const rows = [exact, reworded];
+  const unmatched = [reworded, { ...reworded, line: 6, text: 'PROVIDE the model!' }];
   const known = new Set(['a']);
 
   it('ignores an accepted choice for an already-matched question', () => {
@@ -94,10 +95,16 @@ describe('one file row per live question', () => {
     expect(suggestMatches(rows, live, matchQuestions(rows, [live]))).toEqual([]);
   });
 
+  it('suggests only the first unmatched row for the same live question', () => {
+    const matched = matchQuestions(unmatched, [live]);
+    expect(matched.size).toBe(0);
+    expect(suggestMatches(unmatched, live, matched).map(({ line, questionId }) => [line, questionId]))
+      .toEqual([[reworded.line, live[0].id]]);
+  });
+
   it('honors only the first accepted row for an otherwise unmatched question', () => {
-    const choices = [reworded, { ...reworded, line: 6, text: 'PROVIDE the model!' }];
-    const accepted = choices.map(({ line, text }) => ({ line, text, questionId: 'a' }));
-    expect(withAccepted(matchQuestions(choices, [live]), choices, accepted, known)).toEqual(new Map([[0, 'a']]));
+    const accepted = unmatched.map(({ line, text }) => ({ line, text, questionId: 'a' }));
+    expect(withAccepted(matchQuestions(unmatched, [live]), unmatched, accepted, known)).toEqual(new Map([[0, 'a']]));
   });
 });
 
