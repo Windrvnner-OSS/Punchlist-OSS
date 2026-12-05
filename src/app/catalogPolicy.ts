@@ -11,6 +11,7 @@ interface EntryPolicy {
   loadRecords?: true | 'checklistEdit';
   writeAction?: true;
   hosted?: true;
+  hostedOnly?: true;
 }
 
 function policyEntries(entry: EntryPolicy, names: string[]): [string, EntryPolicy][] {
@@ -34,6 +35,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
+  ...policyEntries({
+    disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true,
+  }, ['Chat']),
   ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
 
   ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
@@ -69,7 +73,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RegroupDealItems',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
-    'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'Ask', 'CheckAnswer',
+    'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
     'ReadDocumentFile', 'ReadSheet',
   ]),
@@ -80,6 +84,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'deal', hostedOnly: true }, ['Chats']),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
@@ -91,6 +96,7 @@ if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog pol
 
 export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | undefined {
   const entry = policy.get(name);
+  if (entry?.hostedOnly) return undefined;
   if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
 }
 

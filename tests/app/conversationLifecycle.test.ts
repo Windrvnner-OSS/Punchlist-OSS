@@ -1,7 +1,8 @@
+import { retryConversation, stopConversation } from '../../src/app/conversationControls';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockFirstPass } from '../../src/adapters/mocks';
-import { ask, composerText, convKey, setComposerText, type Scope } from '../../src/app/conversations';
+import { ask, convKey, type Scope } from '../../src/app/conversations';
 import { initializeKeptText } from '../../src/app/keptText';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
@@ -67,13 +68,13 @@ it('a late answer is applied only to the message it was asked for; a failed one 
   const failed = store.get().threads[convKey(scope)][1];
   expect(failed.state).toBe('failed');
   (store.services.ai as any).answer = async () => ok({ text: 'now fine', sources: [] });
-  await windowCatalog(store).dispatch({ name: 'RetryConversation', input: { scope, messageId: failed.id } });
+  await retryConversation(store, convKey(scope), failed.id);
   expect(store.get().threads[convKey(scope)][1]).toMatchObject({ state: 'done', text: 'now fine' });
 });
 
 initializeKeptText(new MemoryLocal());
 
-const scope = { kind: 'all', conv: 'restored' } as const;
+const scope = { kind: 'all', conv: 'crestored' } as const;
 const key = convKey(scope);
 const messageId = 'answer';
 const attachments = [{ doc: 'terms.pdf', docId: 'terms' }];
@@ -104,7 +105,7 @@ it('retries an interrupted answer once with its original question, files and run
   });
   store.services.docs.unsendable = validates;
   const input: { scope: Scope; messageId: string } = { scope, messageId };
-  const run = (target = input) => windowCatalog(store).dispatch({ name: 'RetryConversation', input: target });
+  const run = (target = input) => retryConversation(store, convKey(target.scope), target.messageId);
   expect(await run({ ...input, scope: { ...scope, conv: 'wrong' } })).toMatchObject({ ok: false });
   expect(await run({ ...input, messageId: 'question' })).toMatchObject({ ok: false });
   expect(answer).not.toHaveBeenCalled();
@@ -142,11 +143,10 @@ it.each(['sign-out', 'replacement', 'changed message'] as const)(
         return ok(['terms']);
       };
     }
-    const session = windowCatalog(store);
-    const request = { name: 'RetryConversation', input: { scope, messageId } } as const;
-    const pending = session.dispatch(request);
+    let retired = false;
+    const pending = retryConversation(store, convKey(scope), messageId, () => !retired);
     expect(await Promise.race([entered.promise, pending])).toBeUndefined();
-    if (change === 'replacement') retireWindowCatalog(store);
+    if (change === 'replacement') retired = true;
     if (change === 'sign-out') vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
     if (change === 'changed message') {
       store.publishThread(key, store.get().threads[key].map((message) => ({ ...message })));
@@ -169,10 +169,9 @@ it('only stops a live scoped run once and keeps a newer claim after an earlier S
     .mockReturnValueOnce(oldStop.promise).mockReturnValueOnce(nextStop.promise);
   const store = await restoreAnswer({ answer, stop });
   store.services.docs.unsendable = async () => ok([]);
-  const session = windowCatalog(store);
-  const retry = () => session.dispatch({ name: 'RetryConversation', input: { scope, messageId } });
+  const retry = () => retryConversation(store, convKey(scope), messageId);
   const stopRun = (target: Scope = scope) =>
-    session.dispatch({ name: 'StopConversation', input: { scope: target, messageId } });
+    stopConversation(store, convKey(target), messageId);
   expect(await stopRun()).toMatchObject({ ok: false });
   expect(stop).not.toHaveBeenCalled();
   const first = retry();
@@ -196,8 +195,6 @@ it('only stops a live scoped run once and keeps a newer claim after an earlier S
   nextAnswer.resolve(ok({ text: 'partial answer', sources: [] }));
   await second;
   expect(await stopRun()).toMatchObject({ ok: false });
-  retireWindowCatalog(store);
-  expect(await stopRun()).toMatchObject({ ok: false });
   expect(stop).toHaveBeenCalledTimes(2);
   expect(store.get().threads[key][1]).toMatchObject({ state: 'done', text: 'partial answer' });
 });
@@ -208,7 +205,7 @@ it('does not revive a duplicate Retry issued while an answer was pending', async
     .mockReturnValueOnce(pendingAnswer.promise).mockResolvedValue(ok({ text: 'unexpected', sources: [] }));
   const store = await restoreAnswer({ answer });
   store.services.docs.unsendable = async () => ok([]);
-  const retry = () => windowCatalog(store).dispatch({ name: 'RetryConversation', input: { scope, messageId } });
+  const retry = () => retryConversation(store, convKey(scope), messageId);
   const first = retry();
   await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
   const restoring = gate<Awaited<ReturnType<typeof store.conversationsRestored>>>();
@@ -231,113 +228,23 @@ it('releases a failed Stop during sign-out and refuses Stop from a retired sessi
   const store = await restoreAnswer({ answer, stop });
   store.services.docs.unsendable = async () => ok([]);
   const input = { scope, messageId };
-  const session = windowCatalog(store);
-  const retry = session.dispatch({ name: 'RetryConversation', input });
+  let retired = false;
+  const retry = retryConversation(store, convKey(scope), input.messageId, () => !retired);
   await vi.waitFor(() => expect(answer).toHaveBeenCalledTimes(1));
-  const request = { name: 'StopConversation', input } as const;
-  const stopping = session.dispatch(request);
+  const stopRun = () => stopConversation(store, convKey(scope), messageId, () => !retired);
+  const stopping = stopRun();
   const signedOut = vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
   pendingStop.resolve(ok(false));
   await stopping;
   signedOut.mockRestore();
-  retireWindowCatalog(store);
-  expect(await session.dispatch(request)).toMatchObject({ ok: false });
+  retired = true;
+  expect(await stopRun()).toMatchObject({ ok: false });
   expect(stop).toHaveBeenCalledTimes(1);
   // A retired window stays retired; a window opened afterwards owns a session of its own.
-  const fresh = createCatalogSession(store, { kind: 'desktop', window: true });
-  expect(await fresh.dispatch(request)).toMatchObject({ ok: true });
+  expect(await stopConversation(store, convKey(scope), messageId)).toMatchObject({ ok: true });
   expect(stop).toHaveBeenCalledTimes(2);
   pendingAnswer.resolve(ok({ text: 'partial answer', sources: [] }));
   await retry;
-});
-
-it.each(['active', 'sign-out', 'replacement'] as const)(
-  'keeps one submitted composer turn through a deferred save (%s)',
-  async (change) => {
-    const answer = vi.fn<AiService['answer']>().mockResolvedValue(ok({ text: 'reply', sources: [] }));
-    const first = make({ ai: { answer }, docs: { unsendable: async () => ok([]) } });
-    const { store } = first;
-    await store.boot();
-    const draftScope = { kind: 'all', conv: 'cdeferred' } as const;
-    const draftKey = convKey(draftScope);
-    const saved = gate<void>();
-    const finish = gate<void>();
-    const save = store.saveConversationIntake.bind(store);
-    vi.spyOn(store, 'saveConversationIntake').mockImplementation(async (...args) => {
-      const result = await save(...args);
-      saved.resolve();
-      await finish.promise;
-      return result;
-    });
-    const original = {
-      ...attachments[0], id: 'original', name: 'terms.pdf', conv: draftKey,
-      dealId: ownFilesId(store.get().user!.name), state: 'done' as const,
-    };
-    const newer = { ...original, id: 'newer', name: 'draft.pdf', doc: 'draft.pdf', docId: 'draft' };
-    store.ui({ attachments: [original] });
-    setComposerText(draftKey, 'Original text');
-    const session = windowCatalog(store);
-    const request = { name: 'SubmitConversation', input: { scope: draftScope } } as const;
-    const sending = session.dispatch(request);
-    expect(await Promise.race([saved.promise, sending])).toBeUndefined();
-    const duplicate = session.dispatch(request);
-    setComposerText(draftKey, 'Newer text');
-    store.ui({ attachments: [{ ...original }, newer] });
-    expect(answer).not.toHaveBeenCalled();
-    if (change === 'replacement') retireWindowCatalog(store);
-    if (change === 'sign-out') vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
-    finish.resolve();
-    await Promise.all([sending, duplicate]);
-    expect(store.saveConversationIntake).toHaveBeenCalledOnce();
-    expect(composerText(draftKey)).toBe('Newer text');
-    expect(answer).toHaveBeenCalledTimes(change === 'active' ? 1 : 0);
-    if (change === 'active') {
-      expect(answer).toHaveBeenCalledWith(expect.objectContaining({ attachments }));
-      expect(store.get().ui.attachments).toEqual([newer]);
-      return;
-    }
-    const reopened = make({ local: first.local, kv: first.kv });
-    await reopened.store.boot();
-    resultValue(await reopened.store.conversationsRestored());
-    expect(reopened.store.get().threads[draftKey]).toMatchObject([
-      { text: 'Original text', role: 'me' }, { role: 'ai', state: 'failed' },
-    ]);
-  },
-);
-
-it('refuses a composer chip from another destination before checking the document', async () => {
-  const answer = vi.fn<AiService['answer']>().mockResolvedValue(ok({ text: 'reply', sources: [] }));
-  const unsendable = vi.fn().mockResolvedValue(ok([]));
-  const { store } = make({ ai: { answer }, docs: { unsendable } });
-  await store.boot();
-  const scope = { kind: 'all', conv: 'cwrongdestination' } as const;
-  const key = convKey(scope);
-  const chip = {
-    ...attachments[0], id: 'wrong-owner', name: 'terms.pdf', dealId: 'other-deal', conv: key, state: 'done' as const,
-  };
-  setComposerText(key, 'Read the terms');
-  store.ui({ attachments: [chip] });
-  await windowCatalog(store).dispatch({ name: 'SubmitConversation', input: { scope } });
-  expect(unsendable).not.toHaveBeenCalled();
-  expect(answer).not.toHaveBeenCalled();
-  expect(composerText(key)).toBe('Read the terms');
-  expect(store.get().ui.attachments).toEqual([chip]);
-});
-
-it('rechecks window ownership after publishing the saved pending turn', async () => {
-  const answer = vi.fn<AiService['answer']>().mockResolvedValue(ok({ text: 'reply', sources: [] }));
-  const { store } = make({ ai: { answer } });
-  await store.boot();
-  const scope = { kind: 'all', conv: 'cpublish' } as const;
-  const key = convKey(scope);
-  const publish = store.publishThread.bind(store);
-  vi.spyOn(store, 'publishThread').mockImplementation((name, messages) => {
-    publish(name, messages);
-    if (name === key && messages.at(-1)?.state === 'pending') retireWindowCatalog(store);
-  });
-  setComposerText(key, 'Read the terms');
-  await windowCatalog(store).dispatch({ name: 'SubmitConversation', input: { scope } });
-  expect(answer).not.toHaveBeenCalled();
 });
 
 it('applies a finished answer when the pending message has been recreated with the same ID', async () => {
@@ -346,7 +253,7 @@ it('applies a finished answer when the pending message has been recreated with t
   const { store } = make({ ai: { answer: async () => {
     started.resolve();
     await release.promise;
-    return ok({ text: 'Finished answer', sources: [] });
+    return ok({ text: 'Finished answer', sources: [], model: 'standard' });
   } } });
   await store.boot();
   const scope: Scope = { kind: 'all', conv: 'recreated' };
@@ -360,6 +267,6 @@ it('applies a finished answer when the pending message has been recreated with t
   await running;
 
   expect(store.get().threads[key]).toEqual([
-    question, { ...reply, state: 'done', text: 'Finished answer', sources: [] },
+    question, { ...reply, state: 'done', text: 'Finished answer', sources: [], model: 'standard' },
   ]);
 });

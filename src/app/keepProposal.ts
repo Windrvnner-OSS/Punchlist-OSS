@@ -1,26 +1,22 @@
-import { z } from 'zod';
 import { ok } from '../domain/result';
-import { scopedEntry } from './catalogPolicy';
 import { scopeOfKey } from './conversationScope';
 import type { Store } from './store';
 import { finishedAnswer, stillAsks } from './suggestedQuestion';
 import { answerText } from './threads';
 
-const proposalInput = z.strictObject({
-  conversation: z.string(),
-  answerId: z.string(),
-  answer: z.string(),
-  questionId: z.string(),
-  text: z.string(),
-  order: z.number().int().nonnegative(),
-});
-
-export type ProposalRequest = { name: 'KeepSuggestionProposal'; input: z.infer<typeof proposalInput> };
+type ProposalInput = {
+  conversation: string;
+  answerId: string;
+  answer: string;
+  questionId: string;
+  text: string;
+  order: number;
+};
 
 // #1120: A model proposal can be saved only for the finished answer and exact question it was offered.
-export const keepSuggestionProposal = scopedEntry(['window'], proposalInput, async (
-  store: Store, { conversation, answerId, answer, questionId, text, order },
-) => {
+export async function keepProposal(
+  store: Store, { conversation, answerId, answer, questionId, text, order }: ProposalInput,
+) {
   const refused = store.commandAdmission('KeepSuggestionProposal');
   if (refused) return refused;
   const scope = scopeOfKey(conversation);
@@ -34,4 +30,4 @@ export const keepSuggestionProposal = scopedEntry(['window'], proposalInput, asy
   const entry = { answer: answerId, question: questionId, text, proposed: true, order } as const;
   const result = await store.keepSuggested(conversation, entry);
   return result.ok ? ok(null) : result;
-});
+}

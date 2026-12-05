@@ -1,0 +1,85 @@
+import type { Page } from '../../domain/page';
+import { z } from 'zod';
+import { samePerson } from '../../domain/names';
+import { fail, notFound, ok, signedOut, type Result } from '../../domain/result';
+import { defineAction } from '../action';
+import { chatNumbers, chatRows, resolveChat, type ChatRow } from '../chatRows';
+import { dealIdOf, scopeOfKey } from '../conversationScope';
+import type { Message, State } from '../state';
+import type { Store } from '../store';
+import { suggestedCards } from '../suggestedQuestion';
+import { loadedDeal } from './loadedDeal';
+import { dealField, pageField, paged, resolveDeal } from './reads';
+
+export function chatMessage(state: State, message: Message) {
+  const { id, role, text, at, model, attached, sources, offer } = message;
+  const research = message.state === 'pending' ? state.activity.researching[id] : message.research;
+  return {
+    id, role, text, at, state: message.state === 'pending' ? 'answering' as const : message.state,
+    ...(model ? { model } : {}),
+    ...(attached ? { attached } : {}),
+    ...(sources ? { sources } : {}),
+    ...(research ? { research } : {}),
+    ...(offer ? { offer } : {}),
+  };
+}
+
+export function chatSuggestions(state: State, key: string) {
+  return Object.fromEntries(Object.entries(suggestedCards(state, key).kept).map(([answerId, entries]) => [
+    answerId, entries.map((entry) => ({ ...entry, conversation: key, answerId, questionId: entry.question })),
+  ]));
+}
+
+async function readChat(store: Store, key: string, person: string | undefined) {
+  const scope = scopeOfKey(key)!;
+  const dealId = dealIdOf(scope);
+  if (dealId) {
+    const ready = await loadedDeal(store, dealId);
+    if (!ready.ok) return ready;
+  }
+  const state = store.get();
+  if (!samePerson(state.user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
+  const messages = state.threads[key];
+  if (!messages) return fail(notFound('Chat not found. Pass a number or key from chats.', key));
+  const number = chatNumbers(state, dealId ? { dealId } : 'home').get(key);
+  const { kind, ...about } = scope;
+  return ok({
+    key, scope: kind, ...about, ...(number === undefined ? {} : { number }),
+    messages: messages.map((message) => chatMessage(state, message)),
+    suggestions: chatSuggestions(state, key),
+  });
+}
+
+type Transcript = Extract<Awaited<ReturnType<typeof readChat>>, { ok: true }>["value"];
+
+export const Chats = defineAction({
+  name: 'Chats',
+  description: 'List saved chats or read a chat with its replies, research and suggestions',
+  confirms: false,
+  input: z.strictObject({
+    deal: dealField.optional(),
+    allDeals: z.boolean().optional().describe('List chats across all deals and Home'),
+    text: z.string().optional().describe('Match the start of words in the chat'),
+    chat: z.string().min(1).optional().describe('The chat number or key to read'),
+    page: pageField,
+  }),
+  async run(store, { deal, allDeals, text, chat, page }): Promise<Result<Page<ChatRow> | Transcript>> {
+    const person = store.get().user?.name;
+    const restored = await store.conversationsRestored();
+    if (!restored.ok) return restored;
+    if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
+    const resolved = deal === undefined ? undefined : resolveDeal(store, deal);
+    if (resolved && !resolved.ok) return resolved;
+    const dealId = resolved?.value.id;
+    if (chat) {
+      const key = resolveChat(store.get(), dealId ? { dealId } : 'home', chat);
+      return key.ok ? readChat(store, key.value, person) : key;
+    }
+    if (dealId) {
+      const ready = await loadedDeal(store, dealId);
+      if (!ready.ok) return ready;
+    }
+    if (!samePerson(store.get().user?.name, person)) return fail(signedOut('Sign-in changed. Run login.'));
+    return ok(paged(chatRows(store.get(), { dealId, allDeals: allDeals ?? false, text }), page));
+  },
+});

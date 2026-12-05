@@ -1,7 +1,7 @@
 // @vitest-environment node
 // An action on a deal that is not in the store is refused as not found and starts nothing (#1642).
 import { describe, expect, it } from 'vitest';
-import { Ask } from '../../src/app/actions/ask';
+import { Chat } from '../../src/app/actions/chat';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
@@ -26,7 +26,7 @@ describe('an action on an unknown deal', () => {
     ['OpenGaps', OpenGaps, 'gaps', {}],
     ['ChecklistStanding', ChecklistStanding, 'checklist', {}],
     ['CheckAnswer', CheckAnswer, 'addresses', { question: 'Q', answer: 'A' }],
-    ['Ask', Ask, 'answer', { message: 'Why?' }],
+    ['Chat', Chat, 'answer', { message: 'Why?' }],
   ] as const)('%s is not found and asks the model nothing', async (_name, action, method, extra) => {
     const calls: string[] = [];
     const made = make({ ai: { [method]: recording(calls, method) } });
@@ -43,11 +43,11 @@ describe('an action on an unknown deal', () => {
     expect(await DraftAll.run(made.store, { dealId: 'missing' })).toEqual(NOT_FOUND);
   });
 
-  it('Ask without a deal still asks across deals', async () => {
+  it('Chat from Home still asks across deals', async () => {
     const calls: string[] = [];
     const made = make({ ai: { answer: recording(calls, 'answer') } });
     await made.store.boot();
-    await Ask.run(made.store, { message: 'Why?' });
+    await Chat.run(made.store, { allDeals: true, message: 'Why?' });
     expect(calls).toEqual(['answer']);
   });
 });

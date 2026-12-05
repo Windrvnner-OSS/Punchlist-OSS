@@ -45,27 +45,6 @@ async function fixture(suggest: Suggest, conversations?: (local: Store['services
   return { store, dealId, scope, byText, answers, cards };
 }
 
-it('dispatches the selected model proposal through the window catalog', async () => {
-  const env = await fixture(async ({ questions }) => ok(named(questions, OPERATING)));
-  const catalog = windowCatalog(env.store);
-  const dispatch = vi.spyOn(catalog, 'dispatch');
-  try {
-    await ask(env.store, env.scope, 'What does the base case assume?');
-    const [answer] = env.answers();
-    const question = env.byText(OPERATING);
-    expect(dispatch).toHaveBeenCalledWith({
-      name: 'KeepSuggestionProposal',
-      input: {
-        conversation: convKey(env.scope), answerId: answer.id, answer: ANSWER,
-        questionId: question.id, text: OPERATING, order: 0,
-      },
-    });
-    expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([question.id]);
-  } finally {
-    dispatch.mockRestore();
-  }
-});
-
 it('keeps a proposal from an admitted answer while the Store drains', async () => {
   const started = gate<void>();
   const finish = gate<void>();

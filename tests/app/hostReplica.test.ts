@@ -2,7 +2,6 @@ import { retireWindowCatalog } from '../../src/app/windowCatalog';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { Question } from '../../src/domain/model';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { composerText, setComposerText } from '../../src/app/conversations';
 import { flushKeptDrafts, initializeKeptText, moveKey } from '../../src/app/keptText';
 import { connectHostView } from '../../src/shell/hostBridge';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -412,22 +411,17 @@ it('moves kept text and attachments only for an in-order recovered-ID event', as
     id: dealId, name: 'Term sheet.pdf', state: 'done' as const, dealId, conv: `deal:${dealId}`,
   }));
   window.ui({ attachments });
-  setComposerText(`deal:${first}`, 'Exact first draft');
-  setComposerText(`deal:${second}`, 'Exact second draft');
   const { client, delivered } = connectRenameWindow(src, listeners, firstCopy, secondCopy, ready, repaired);
   try {
     await ready.promise;
     src.recover(first, firstCopy, false);
     expect(delivered).toEqual([{ [first]: firstCopy }]);
-    expect(composerText(`deal:${firstCopy}`)).toBe('Exact first draft');
     expect(window.get().ui.attachments[0].dealId).toBe(firstCopy);
     src.recover(second, secondCopy, true);
     await repaired.promise;
     expect(client.get()?.snapshot.view.buckets.deals[secondCopy]).toBeDefined();
     expect(delivered).toHaveLength(1);
     expect(moveKey(`deal:${second}`)).toBe(`deal:${second}`);
-    expect(composerText(`deal:${second}`)).toBe('Exact second draft');
-    expect(composerText(`deal:${secondCopy}`)).toBe('');
     expect(window.get().ui.attachments[1]).toEqual(attachments[1]);
   } finally {
     client.close();

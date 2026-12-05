@@ -60,6 +60,20 @@ export function paired(list: Message[]): Message[] {
 }
 
 
+/** #1739: A reply retains its question even when timestamps tie across turns. */
+function linkedReplies(messages: Message[]): Message[] {
+  const replies = new Map<string, Message[]>();
+  const ordered: Message[] = [];
+  for (const message of messages) {
+    if (message.role === 'ai' && message.replyTo) {
+      const group = replies.get(message.replyTo);
+      if (group) group.push(message);
+      else replies.set(message.replyTo, [message]);
+    } else ordered.push(message);
+  }
+  return ordered.flatMap((message) => [message, ...(replies.get(message.id) ?? [])]);
+}
+
 /**
  * One conversation as kept (`kept`) and as this window holds it (`here`), merged by message id. A kept message stands
  * unless the kept copy is not answered and this window has it waiting for its answer, or answered (a retry whose saving
@@ -74,7 +88,12 @@ export function merged(kept: Message[], here: Message[]): { list: Message[]; unk
     if (!k || (k.state !== 'done' && (m.state === 'pending' || m.state === 'done'))) { out.set(m.id, m); if (m.state !== 'pending') unkept = true; }
   }
   const order = (m: Message) => here.findIndex((x) => x.id === m.id);
-  const list = paired([...out.values()].sort((a, b) => (a.at !== b.at ? (a.at < b.at ? -1 : 1) : a.role !== b.role ? (a.role === 'me' ? -1 : 1) : order(a) - order(b))));
+  const sorted = [...out.values()].sort((left, right) => {
+    if (left.at !== right.at) return left.at < right.at ? -1 : 1;
+    if (left.role !== right.role) return left.role === 'me' ? -1 : 1;
+    return order(left) - order(right);
+  });
+  const list = paired(linkedReplies(sorted));
   return { list, unkept: unkept || list.some((m) => !out.has(m.id)) };
 }
 
@@ -119,6 +138,8 @@ const Kept = z.object({
   attached: z.array(z.object({ doc: z.string(), docId: z.string().min(1) })).optional(),
   research: Research.optional(),
   thread: Thread.optional(),
+  model: z.string().optional(),
+  replyTo: z.string().optional(),
   offer: Offer.optional(),
 });
 const SUGGESTIONS_KEY = 'threadsSuggested';

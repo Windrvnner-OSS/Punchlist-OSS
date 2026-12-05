@@ -9,7 +9,7 @@ import type { Store } from './store';
 import type { WindowCatalog } from './windowCatalog';
 import { answer } from './conversationAnswer';
 import { answerText, withoutFindingLinks } from './threads';
-import { conversationIntakePending, queueConversation } from './conversationIntake';
+import { queueConversation } from './conversationIntake';
 import { convKey, filesDealOf, scopeHash, scopeOfKey, scopeValid, type Scope } from './conversationScope';
 
 export { stopAnswer } from './chatResearch';
@@ -22,12 +22,10 @@ import type { DocRef } from './conversationDocs';
 import { dealQuestions, type Attachment, type State, type Message } from './state';
 import { docKey, type Question, type Source } from '../domain/model';
 import { findQuestions } from '../domain/suggest';
-import { wordStartMatcher } from '../domain/words';
 import { verdictKey } from './suggestedQuestion';
 import { FINDING_LINKS, pageOf } from '../domain/cite';
 import { TITLE_MAX } from './commands/findings';
 import { sentChips } from './attachments';
-export { composerScope, composerText, initializeComposerDrafts, newConv, setComposerText } from './composerDrafts';
 
 export function scopeOfRoute(r: State['ui']['route']): Scope | null {
   if (r.name === 'chat') return r.dealId ? (r.conv ? { kind: 'deal', dealId: r.dealId, conv: r.conv } : { kind: 'deal', dealId: r.dealId }) : r.conv ? { kind: 'all', conv: r.conv } : { kind: 'all' };
@@ -36,60 +34,7 @@ export function scopeOfRoute(r: State['ui']['route']): Scope | null {
   return null;
 }
 
-/** One past conversation, as the Past conversations list shows it. */
-export interface PastConversation { key: string; scope: Scope; dealId?: string; /** what it was about, for one about a finding or a question */ about?: string; title: string; preview: string; at: string; words: string }
-const oneLine = (t: string) => t.replace(/\s+/g, ' ').trim();
-/**
- * Every conversation with something asked in it, newest first. Those of a deal that has been deleted are left out.
- * The title is the first question; the preview is the start of the latest answer.
- */
-export function pastConversations(s: State): PastConversation[] {
-  const out: PastConversation[] = [];
-  for (const [key, list] of Object.entries(s.threads)) {
-    const scope = scopeOfKey(key); if (!scope || !Array.isArray(list)) continue;
-    const first = list.find((m) => m.role === 'me'); if (!first) continue;
-    const dealId = scope.kind === 'all' ? undefined : scope.dealId;
-    if (dealId && !s.deals[dealId]) continue;
-    const last = list[list.length - 1]; const ai = [...list].reverse().find((m) => m.role === 'ai');
-    const preview = !ai ? '' : ai.state === 'pending' ? 'Answering…'
-      : ai.state === 'failed' ? 'Couldn’t get an answer' : oneLine(answerText(ai));
-    const about = scope.kind === 'finding' ? s.findings[scope.findingId]?.title ?? 'Finding' : scope.kind === 'question' ? (s.questions[scope.questionId] ? `Q${s.questions[scope.questionId].n}` : 'Question') : undefined;
-    out.push({ key, scope, dealId, about, title: oneLine(first.text), preview, at: last.at, words: list.map((m) => m.text).join(' ').toLowerCase() });
-  }
-  return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
-}
-
-export const conversationDisplayTime = (now: number): Date => new Date(now);
-
-function dayGroup(at: string, now: Date): 'today' | 'week' | 'older' {
-  const then = new Date(at);
-  const today = +new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const days = Math.floor((today - +new Date(then.getFullYear(), then.getMonth(), then.getDate())) / 864e5);
-  return days <= 0 ? 'today' : days < 7 ? 'week' : 'older';
-}
-
-/** Past conversations in the chosen deal and matching every word, with headings at local day boundaries. */
-export function pastConversationList(state: State, { dealId, allDeals, search }: {
-  dealId?: string; allDeals: boolean; search: string;
-}, now: Date) {
-  const every = pastConversations(state);
-  const words = search.trim().toLowerCase();
-  const matches = wordStartMatcher(words);
-  let previous: ReturnType<typeof dayGroup> | undefined;
-  const rows = every.filter((conversation) => {
-    if (!allDeals && conversation.dealId !== dealId) return false;
-    return matches(`${conversation.title} ${conversation.words}`);
-  }).map((conversation) => {
-    const group = dayGroup(conversation.at, now);
-    const startsGroup = group !== previous;
-    previous = group;
-    const dealName = allDeals && conversation.dealId ? state.deals[conversation.dealId]?.name : '';
-    const aboutParts = [dealName, conversation.about].filter((part): part is string => !!part);
-    return { conversation, group, startsGroup, aboutParts };
-  });
-  return { rows, words, now, hasConversations: every.length > 0 };
-}
-
+export { pastConversations, type PastConversation } from './pastConversations';
 
 export async function ask(store: Store, scope: Scope, text: string) {
   const chips = sentChips(store, convKey(scope));

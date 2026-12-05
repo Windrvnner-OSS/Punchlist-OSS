@@ -8,7 +8,9 @@ const SIGNED_OUT_OK = new Set(['RecordIndexingProgress', 'RecordQaLogExport', 'K
 
 /** #1739: Catalog admission and Store execution use the same read-only guard. */
 export function admissionFailure(readOnly: string | null, name: string, system?: boolean): Failure | undefined {
-  if (readOnly && !system && !SIGNED_OUT_OK.has(name)) return signedOut(readOnly);
+  if (readOnly && !system && !SIGNED_OUT_OK.has(name)) {
+    return signedOut(name === 'Chat' ? `${readOnly.replace(/[.!]$/, '')}. Run login.` : readOnly);
+  }
 }
 
 // #1739: Loading a cold deal can yield to the sign-in watcher before a command is ready to plan.

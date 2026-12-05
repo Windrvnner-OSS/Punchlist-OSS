@@ -11,7 +11,8 @@ import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
-import { Ask } from '../../src/app/actions/ask';
+import { Chats } from '../../src/app/actions/chats';
+import { Chat } from '../../src/app/actions/chat';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
@@ -225,7 +226,8 @@ const rows = (): Row[] => {
     noDeal(DealBrief, gone),
     noDeal(OpenGaps, gone),
     noDeal(ChecklistStanding, gone),
-    noDeal(Ask, { ...gone, message: 'Who signs?' }),
+    noDeal(Chat, { ...gone, message: 'Who signs?' }),
+    noDeal(Chats, { deal: gone.dealId }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),

@@ -1,3 +1,4 @@
+import { retryConversation } from '../../src/app/conversationControls';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { applyShownAnswer, shownAnswer } from '../../src/app/shownAnswer';
 import { runNoticeAction } from './runNoticeAction';
@@ -405,12 +406,12 @@ describe('attachments', () => {
     await ask(store, scope, 'Do the consents cover the change of control?');
     const failed = store.get().threads[convKey(scope)].at(-1)!; expect(failed.state).toBe('failed');
     gone = [seen[0][0].docId];
-    await windowCatalog(store).dispatch({ name: 'RetryConversation', input: { scope, messageId: failed.id } });
+    await retryConversation(store, convKey(scope), failed.id);
     expect(seen).toHaveLength(1); expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('failed');
     expect(store.get().ui.toasts.at(-1)?.text).toBe('Couldn’t find Consent 1.pdf — attach it again');
     gone = [];
-    const request = { name: 'RetryConversation', input: { scope, messageId: failed.id } } as const;
-    await Promise.all([windowCatalog(store).dispatch(request), windowCatalog(store).dispatch(request)]);
+    const retry = () => retryConversation(store, convKey(scope), failed.id);
+    await Promise.all([retry(), retry()]);
     expect(seen.map((x) => x.length)).toEqual([MAX_ATTACHED, MAX_ATTACHED]);
     expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('done');
   });

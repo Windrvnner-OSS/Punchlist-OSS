@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { checkpointOutcome, durableInput } from './windowCheckpointOutcome';
 import { actionParseFailure } from './action';
-import { setComposerText } from './composerDrafts';
-import { convKey } from './conversationScope';
 import {
   checkpointField, fieldDraftInput, findingEditCheckpoints, findingEditInput, findingDraftInput,
   nameCheckpoints, nameDraftInput, newFindingCheckpoints, retainDraft,
@@ -11,7 +9,6 @@ import { dispatchMergeCheckpoint, type MergeCheckpointRequest } from './windowMe
 import type { CatalogRequest } from './dispatchCatalog';
 import { keepNewDeal, newDealDraftInput } from './newDealDraft';
 import type { Store } from './store';
-import { scopeInput } from './windowConversationScope';
 
 const id = z.string().min(1);
 const checkpoint = z.discriminatedUnion('kind', [
@@ -20,7 +17,6 @@ const checkpoint = z.discriminatedUnion('kind', [
   z.strictObject({ ...durableInput, kind: z.literal('finding'), findingId: id, draft: findingEditInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('newFinding'), dealId: id, draft: findingDraftInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('newDeal'), draft: newDealDraftInput.nullable() }),
-  z.strictObject({ ...durableInput, kind: z.literal('composer'), scope: scopeInput, text: z.string() }),
 ]);
 
 export type DraftCheckpoint = z.input<typeof checkpoint>;
@@ -46,9 +42,6 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
       break;
     case 'newDeal':
       keepNewDeal(input.draft);
-      break;
-    case 'composer':
-      setComposerText(convKey(input.scope), input.text);
       break;
   }
   return checkpointOutcome(input.durable, null);

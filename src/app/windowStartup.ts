@@ -3,7 +3,6 @@ import { fail, notFound, ok, type Result } from '../domain/result';
 import { startUnattended } from './unattended';
 import { folderReplacementPending } from './folderReplacement';
 import { followCopies, keepAttachments } from './attachments';
-import { initializeComposerDrafts } from './conversations';
 import { initializeResponseMergeDrafts, keepResolvedMerges } from './drafting';
 import type { ActionOutcome } from './dispatchCatalog';
 import { renameKept } from './keptText';
@@ -13,7 +12,6 @@ import type { Store } from './store';
 /** Start after reading local storage. A recovered copy keeps its unsent attachments and text (#117). */
 function installKeepingDrafts(store: Store, fields: typeof import('./fieldDrafts')): () => void {
   const { handFieldText, staleKept } = fields;
-  initializeComposerDrafts();
   initializeResponseMergeDrafts();
   const stopAttachments = keepAttachments(store);
   const stopCopies = followCopies(store);

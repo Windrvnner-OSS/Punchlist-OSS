@@ -11,14 +11,14 @@ import { scopeOfKey, type Scope } from './conversationScope';
 import { dealQuestions, type Message, type State } from './state';
 import type { Store } from './store';
 import { answeredTexts, answerText } from './threads';
-import type { WindowCatalog } from './windowCatalog';
+import { keepProposal } from './keepProposal';
 
 /**
  * Once an answer on a deal's or a finding's conversation finishes, the model proposes the open questions it may
  * address, if any, kept with the conversation for the cards under it (`suggestedFor`). A failed call proposes none.
  */
 export async function proposeQuestion(
-  store: Store, catalog: WindowCatalog, key: string, dealId: string, message: Message,
+  store: Store, key: string, dealId: string, message: Message,
   answered: ReadonlySet<string>,
 ) {
   const ai = store.services.ai;
@@ -37,9 +37,8 @@ export async function proposeQuestion(
     if (!samePerson(current.user?.name, person) || !stillAnswered(current, key, message.id, answer)) return;
     const asked = offered.get(id);
     if (asked && stillAsks(current, asked)) {
-      await catalog.dispatch({
-        name: 'KeepSuggestionProposal',
-        input: { conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order },
+      await keepProposal(store, {
+        conversation: key, answerId: message.id, answer, questionId: id, text: asked.text, order,
       });
     }
   }

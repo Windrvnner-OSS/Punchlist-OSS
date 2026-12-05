@@ -2016,7 +2016,7 @@ export class Store {
    */
   setThread(key: string, messages: Message[]) {
     this.publishThread(key, messages);
-    this.track(this.conversationThreads.keep(key, messages));
+    return this.track(this.conversationThreads.keep(key, messages));
   }
 
   publishThread(key: string, messages: Message[]) {

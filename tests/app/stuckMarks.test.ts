@@ -1,3 +1,4 @@
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // @vitest-environment node
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
@@ -74,8 +75,8 @@ describe('a chat reply', () => {
     const reply = made.store.get().threads[convKey(scope)].at(-1)!;
     expect(reply).toMatchObject({ role: 'ai', state: 'failed' });
     answer.restore();
-    await windowCatalog(made.store).dispatch({
-      name: 'RetryConversation', input: { scope, messageId: reply.id },
+    await createCatalogSession(made.store, { kind: 'desktop' }).dispatch({
+      name: 'Chat', input: { dealId, retry: true },
     });
     expect(made.store.get().threads[convKey(scope)].at(-1)).toMatchObject({ id: reply.id, state: 'done' });
   });
