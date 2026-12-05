@@ -109,7 +109,10 @@ it('follows Response past an inserted Notes column in the linked log', async () 
     value(await store.dispatch(SetResponse, { dealId, questionId: question.id, response }));
   }
   await write(shuffled, theirs);
-  expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { kept: pending.map(({ n }) => n) } });
+  expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { changed: 120 } });
+  for (const { id } of pending) {
+    expect(store.get().questions[id].response).toBe('The final record is with lender counsel.');
+  }
   expect(read()).toEqual([shuffled, ...theirs]);
 }, 45_000);
 

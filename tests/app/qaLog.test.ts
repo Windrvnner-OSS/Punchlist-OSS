@@ -7,12 +7,12 @@ import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
-import { KeepQaLog, SetQaLogFolder, RestoreQaLogs, ChooseQaVersion } from '../../src/app/commands/qaLogs';
+import { KeepQaLog, SetQaLogFolder, RestoreQaLogs } from '../../src/app/commands/qaLogs';
 import { Undo } from '../../src/app/commands/undo';
-import { dealQuestions, qaKept, qaVersions, qaChanged } from '../../src/app/state';
-import { RestoreVersion, entriesOf } from '../../src/app/commands/keptVersions';
+import { dealQuestions, qaVersions, qaChanged } from '../../src/app/state';
+import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, chooseLogFolder, chooseVersion, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, chooseLogFolder, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
@@ -144,27 +144,26 @@ describe('a deal\'s Q&A log', () => {
     expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: '' }]);
     expect(logOf(store, dealId)!.last!.sent[q2.id].response).toBe('');
   });
-  it('keeps an answer someone changed in the file, and writes the app\'s over it once a person keeps the app\'s', async () => {
-    const theirs = {
-      columns,
-      cols: [0, 1, 2],
-      lines: [2, 3],
-      lastRow: 3,
-      rows: [
-        ['1', 'What is the DSCR?', ''],
-        ['2', 'Who is the EPC contractor?', 'Contoso (changed by a colleague)'],
-      ],
-      stamp: 's2',
-    };
-    let changed = false; const { f, saves } = files({ read: async () => ok(changed ? theirs : { columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows: LOG, stamp: 's1' }) });
-    const { store, dealId } = await make(f); const q2 = dealQuestions(store.get(), dealId)[1];
-    changed = true; await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam Construction' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } }); expect(saves).toEqual([]);   // theirs stands
-    const kept = await exportQaLog(store, dealId); const shown = kept.ok && kept.value.status === 'written' ? kept.value.keptText[q2.id] : {};
-    expect(shown).toEqual({ response: 'Contoso (changed by a colleague)' });
-    expect(shown).toBeTruthy(); expect((await chooseVersion(store, dealId, q2.id, 'app')).ok).toBe(true);
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
-    expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: 'Fabrikam Construction' }]);
+  it('takes the direct log edit and puts the competing app response under Deleted', async () => {
+    const rows = [LOG[0], ['2', 'Who is the EPC contractor?', 'Contoso']];
+    const { f, saves } = files({
+      read: async () => ok({ columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows, stamp: 's2' }),
+    });
+    const { store, dealId } = await make(f);
+    const question = dealQuestions(store.get(), dealId)[1];
+    await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Fabrikam Construction' });
+
+    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true });
+    expect(store.get().questions[question.id].response).toBe('Contoso');
+    expect(entriesOf(store.get(), question.id)).toMatchObject([
+      { snapshot: { response: 'Fabrikam Construction' }, edited: true, from: 'In the app' },
+    ]);
+    expect(saves).toEqual([]);
+    const operation = Object.values(store.get().ops).find((op) => op.command === 'TakeFromQaLog');
+    expect(operation).toBeDefined();
+    expect(await store.dispatch(Undo, { opId: operation!.id })).toMatchObject({ ok: true });
+    expect(store.get().questions[question.id].response).toBe('Fabrikam Construction');
+    expect(entriesOf(store.get(), question.id)).toEqual([]);
   });
   it('takes in an answer only the log changed, as the latest, and marks the question Changed with what it held', async () => {
     const at = (r: string) => ({ columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows: [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', r]], stamp: r });
@@ -183,27 +182,33 @@ describe('a deal\'s Q&A log', () => {
     // the next update finds nothing to write, and the question no longer counts as changed then
     expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 0, updated: 0, kept: [] } }); expect(saves).toEqual([]);
   });
-  it('a response saved in the app while the update saves the file is in two versions, not replaced (#40)', async () => {
+  it('re-reads after a competing app edit during the workbook save', async () => {
     const rows = (r: string) => [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', r]];
     const at = (r: string) => ({ columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows: rows(r), stamp: r });
-    const box = { file: at('Fabrikam') }; const { f } = files({ read: async () => ok(box.file) });
+    const box = { file: at('Fabrikam'), reads: 0 };
+    const { f, saves } = files({ read: async () => {
+      box.reads++;
+      return ok(box.file);
+    } });
     const { store, dealId } = await make(f); const [q1, q2] = dealQuestions(store.get(), dealId);
     box.file = at('Fabrikam SA, signed November 14');                                     // changed in the file
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '1.20x' });  // so the update saves
     const save = store.services.qaLogs!.save;
     store.services.qaLogs!.save = async (req) => {
       const saved = await save(req);
+      box.file.rows[0][2] = '1.20x';
       const response = 'Fabrikam Construction, app revision';
       const typed = await store.dispatch(SetResponse, { dealId, questionId: q2.id, response });
       expect(typed.ok).toBe(true);
       return saved;
     };
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 0, kept: [2] } });
-    const q = store.get().questions[q2.id];
-    expect([q.response, qaVersions(store.get(), q), qaKept(store.get(), q)]).toEqual([
-      'Fabrikam Construction, app revision', 'Two versions', { response: 'Fabrikam SA, signed November 14' },
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(box.reads).toBe(2);
+    expect(saves).toHaveLength(1);
+    expect(store.get().questions[q2.id].response).toBe('Fabrikam SA, signed November 14');
+    expect(entriesOf(store.get(), q2.id)).toMatchObject([
+      { snapshot: { response: 'Fabrikam Construction, app revision' } },
     ]);
-    expect(logOf(store, dealId)!.last!.sent[q2.id].response).toBe('Fabrikam');
   });
   // a log that writes a status or a date its own way ("Outstanding", 11/20/2026) is read in the app's terms
   it('takes in a status or date only the log changed, written its own way, as Changed and not as two versions', async () => {
@@ -232,185 +237,7 @@ describe('a deal\'s Q&A log', () => {
     const q = store.get().questions[q2.id];
     expect([q.status, q.responded, qaVersions(store.get(), q), qaChanged(store.get(), q).sort()]).toEqual(['open', '2026-11-20', '', ['responded', 'status']]);
   });
-  describe('two versions, resolved', () => {
-    // the log says "Contoso" where the app now says "Fabrikam Construction":
-    // the update leaves the file's and lists the question
-    async function twoVersions(response = 'Contoso') {
-      const at = (r: string) => ({ columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows: [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', r]], stamp: r });
-      const box = { file: at('Fabrikam') }; const { f, saves } = files({ read: async () => ok(box.file) });
-      const { store, dealId } = await make(f); const q2 = dealQuestions(store.get(), dealId)[1];
-      box.file = at(response);
-      await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam Construction' });
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
-      const q = () => store.get().questions[q2.id];
-      expect([qaVersions(store.get(), q()), qaKept(store.get(), q())]).toEqual(['Two versions', { response }]);
-      return { store, dealId, q, saves, box, at };
-    }
-    it('the log\'s version is taken into the app, and the next update leaves the file as it is', async () => {
-      const { store, dealId, q, saves } = await twoVersions();
-      const r = await chooseVersion(store, dealId, q().id, 'log'); expect(r.ok).toBe(true);
-      expect([q().response, qaVersions(store.get(), q())]).toEqual(['Contoso', '']);
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [] } }); expect(saves).toEqual([]);
-    });
-    it('Undo straight after puts the question back in two versions', async () => {
-      const { store, dealId, q } = await twoVersions();
-      const r = await chooseVersion(store, dealId, q().id, 'log'); await store.dispatch(Undo, { opId: r.ok ? r.value.opId : '' });
-      expect([q().response, qaVersions(store.get(), q())]).toEqual(['Fabrikam Construction', 'Two versions']);
-    });
-    it('the app\'s version, or a merged response, is written into the log at the next update', async () => {
-      for (const [pick, merged, want] of [
-        ['app', undefined, 'Fabrikam Construction'],
-        [
-          'merged',
-          'Fabrikam Construction, with Contoso for civil works',
-          'Fabrikam Construction, with Contoso for civil works',
-        ],
-      ] as const) {
-        const { store, dealId, q, saves } = await twoVersions();
-        expect((await chooseVersion(store, dealId, q().id, pick, { merged })).ok).toBe(true);
-        expect([q().response, qaVersions(store.get(), q())]).toEqual([want, '']);
-        expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
-        expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: want }]);
-      }
-    });
-    // the file is not read again at the choice: the next update finds the cell changed again and leaves it
-    it('a cell changed in the file again after the person saw it is in two versions again at the next update, never written over', async () => {
-      const { store, dealId, q, box, at, saves } = await twoVersions();
-      box.file = at('Contoso, revised');
-      expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true); expect(qaVersions(store.get(), q())).toBe('');
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } }); expect(saves).toEqual([]);
-      expect(qaKept(store.get(), q())).toEqual({ response: 'Contoso, revised' });
-    });
-    it('keeps the app\'s even while the log cannot be reached', async () => {
-      const { store, dealId, q } = await twoVersions();
-      store.services.qaLogs!.read = async () => fail({ kind: 'unreachable', message: 'The drive is offline' });
-      expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true); expect(qaVersions(store.get(), q())).toBe('');
-    });
-    it('a merged response used as the AI drafted it keeps the AI label; once changed it is the person\'s', async () => {
-      for (const [merged, origin] of [
-        ['Fabrikam, with Contoso for civil works', 'ai'],
-        ['Fabrikam, with Contoso for civil works (checked)', 'human'],
-      ] as const) {
-        const { store, dealId, q } = await twoVersions();
-        expect(
-          (
-            await chooseVersion(store, dealId, q().id, 'merged', {
-              merged,
-              drafted: 'Fabrikam, with Contoso for civil works',
-            })
-          ).ok,
-        ).toBe(true);
-        expect([q().response, q().provenance?.origin]).toEqual([merged, origin]);
-      }
-    });    // a choice is kept on its question, so it never rewrites the deal's log record (which holds every
-    // question's cells) and two PCs resolving different questions never write one record
-    it('writes only its question, never the deal; the choice reaches the file at the next update, and then is spent', async () => {
-      const { store, dealId, q, saves } = await twoVersions(); const deal = store.get().deals[dealId];
-      expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true);
-      expect(store.get().deals[dealId]).toBe(deal);
-      expect(q().logPick).toEqual({ of: deal.qaLogs[0].last!.at, sent: { response: 'Contoso' } });
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
-      expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: 'Fabrikam Construction' }]);
-      expect(store.get().deals[dealId].qaLogs[0].last!.sent[q().id]).toMatchObject({
-        response: 'Fabrikam Construction',
-      });
-    });
-    it('is refused when another update has replaced the one it answers, so it never settles cells the person did not see', async () => {
-      const { store, dealId, q } = await twoVersions(); const of = store.get().deals[dealId].qaLogs[0].last!.at;
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
-      expect(
-        await store.dispatch(ChooseQaVersion, {
-          dealId,
-          questionId: q().id,
-          of,
-          set: {},
-          sent: { response: 'Contoso' },
-        }),
-      ).toMatchObject({ ok: false, error: { message: expect.stringContaining('updated since') } });
-      expect(qaVersions(store.get(), q())).toBe('Two versions');
-    });
-    it('is refused when the versions the person saw are from an update that another has replaced, so nothing they did not see is written over', async () => {
-      const { store, dealId, q, box, at } = await twoVersions(); const seen = store.get().deals[dealId].qaLogs[0].last!.at;
-      box.file = at('Contoso, revised by the lender');
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
-      expect(
-        await chooseVersion(store, dealId, q().id, 'merged', { merged: 'Fabrikam, with Contoso', seen }),
-      ).toMatchObject({ ok: false, error: { message: expect.stringContaining('updated since') } });
-      expect([q().response, qaKept(store.get(), q())]).toEqual([
-        'Fabrikam Construction',
-        { response: 'Contoso, revised by the lender' },
-      ]);
-    });
-    // nothing is thrown away: the app's version a choice replaces is listed under Deleted and can be restored
-    it('sets the app\'s version aside under Deleted when the log\'s or a merged one is taken; Undo takes the entry back', async () => {
-      for (const [pick, merged] of [
-        ['log', undefined],
-        ['merged', 'Fabrikam, with Contoso for civil works'],
-      ] as const) {
-        const { store, dealId, q } = await twoVersions();
-        const r = await chooseVersion(store, dealId, q().id, pick, { merged });
-        const [e] = entriesOf(store.get(), q().id);
-        expect([
-          entriesOf(store.get(), q().id).length,
-          (e?.snapshot as { response?: string })?.response,
-          e?.edited,
-          e?.from,
-          e?.actor,
-        ]).toEqual([1, 'Fabrikam Construction', true, 'In the app', store.get().user?.name ?? expect.any(String)]);
-        await store.dispatch(Undo, { opId: r.ok ? r.value.opId : '' });
-        expect([entriesOf(store.get(), q().id).length, q().response]).toEqual([0, 'Fabrikam Construction']);
-      }
-    });
-    it('makes no entry when the app\'s version is kept: the log\'s stays in the file\'s archive', async () => {
-      const { store, dealId, q } = await twoVersions();
-      expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true); expect(entriesOf(store.get(), q().id)).toEqual([]);
-    });
-    it('makes no entry when a merge used as the AI drafted it repeats the app\'s words: only the label differs', async () => {
-      const { store, dealId, q } = await twoVersions();
-      expect(
-        (
-          await chooseVersion(store, dealId, q().id, 'merged', {
-            merged: 'Fabrikam Construction',
-            drafted: 'Fabrikam Construction',
-          })
-        ).ok,
-      ).toBe(true);
-      expect(entriesOf(store.get(), q().id)).toEqual([]);
-    });
-    it('restores the app\'s version from Deleted after the update, as RestoreVersion restores any set-aside version', async () => {
-      const { store, dealId, q } = await twoVersions();
-      expect((await chooseVersion(store, dealId, q().id, 'log')).ok).toBe(true); expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written' } });
-      const [e] = entriesOf(store.get(), q().id); expect((await store.dispatch(RestoreVersion, { dealId, entryId: e.id })).ok).toBe(true);
-      expect(entriesOf(store.get(), q().id)).toEqual([]);   // written beside the kept one (keptVersions; two PCs' repositories show it as two versions: tests/app/keepBoth.test.ts)
-    });
-    it('cannot be undone once an update has written it into the file: Undo says so and changes nothing', async () => {
-      for (const pick of ['app', 'log'] as const) {
-        const { store, dealId, q } = await twoVersions();
-        const r = await chooseVersion(store, dealId, q().id, pick); expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written' } }); const after = q().response;
-        expect(await store.dispatch(Undo, { opId: r.ok ? r.value.opId : '' })).toMatchObject({ ok: false });
-        expect([q().response, qaVersions(store.get(), q())]).toEqual([after, '']);
-      }
-    });
-    it('survives the deal\'s own log being imported again before the next update', async () => {
-      const { store, dealId, q, saves } = await twoVersions();
-      expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true);
-      const rows = [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', 'Contoso']];
-      expect((await keepImportedLog(store, dealId, { ...importedLog, path: PATH, make: false, rows })).ok).toBe(true);
-      expect(qaVersions(store.get(), q())).toBe('');
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
-      expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: 'Fabrikam Construction' }]);
-    });
-    it('made while an update is saving the file, is counted by that update rather than asked again', async () => {
-      const { store, dealId, q, box, at } = await twoVersions();
-      await store.dispatch(SetResponse, { dealId, questionId: dealQuestions(store.get(), dealId)[0].id, response: '1.35x' });   // something for the update to write
-      const save = store.services.qaLogs!.save; store.services.qaLogs!.save = async (req) => { expect((await chooseVersion(store, dealId, q().id, 'app')).ok).toBe(true); return save(req); };
-      expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [] } });
-      expect(qaVersions(store.get(), q())).toBe(''); box.file = at('Contoso');
-      store.services.qaLogs!.save = save; const r = await exportQaLog(store, dealId);
-      expect(r).toMatchObject({ value: { status: 'written', updated: 1, kept: [] } });
-    });
-  });
-  it('keeps an answer the file held before it became the log when the import added its rows as new questions', async () => {
+  it('takes the workbook response on the first update after adoption', async () => {
     const { f, saves } = files({
       read: async () =>
         ok({
@@ -429,8 +256,10 @@ describe('a deal\'s Q&A log', () => {
       ['1', 'What is the DSCR?', ''],
       ['2', 'Who is the EPC contractor?', 'Contoso (in the file before import)'],
     ]);
-    // the app's Fabrikam never went over it
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', kept: [2] } });
+    const question = dealQuestions(store.get(), dealId)[1];
+    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(store.get().questions[question.id].response).toBe('Contoso (in the file before import)');
+    expect(entriesOf(store.get(), question.id)).toMatchObject([{ snapshot: { response: 'Fabrikam' } }]);
     expect(saves).toEqual([]);
   });
   it('one file is one deal\'s log: another deal can\'t import it (#38)', async () => {

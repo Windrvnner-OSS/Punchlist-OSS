@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { entriesOf } from '../../src/app/commands/keptVersions';
 import { afterEach, expect, it, vi, type Mock } from 'vitest';
 import { RecordIndexingProgress } from '../../src/app/commands/deals';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
@@ -8,7 +9,7 @@ import {
   exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, updateQaLog, type QaLogUpdateOutcome,
 } from '../../src/app/qaLog';
 import { initializeKeptText } from '../../src/app/keptText';
-import { dealQuestions, qaChanged, qaKept } from '../../src/app/state';
+import { dealQuestions, qaChanged } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { cell, type KeptAsk } from '../../src/domain/keptMerge';
 import { ok } from '../../src/domain/result';
@@ -32,12 +33,17 @@ const WRITTEN = ok({ status: 'written' as const, archive: 'Portfolio lender requ
 const BUSY = ok({ status: 'later' as const, by: 'lender.team' });
 const apps: RecoveryApp[] = [];
 
-async function fixture(size = 216, linked = true) {
+async function fixture(size = 216, linked = true, baselineResponses = 0) {
   const app = recoveryApp();
   apps.push(app);
   const dealId = await recoveryDeal(app);
   const { store } = app;
-  const rows = QUESTIONS.slice(0, size).map((question, index) => [String(index + 1), question, '', 'Lender A']);
+  const rows = QUESTIONS.slice(0, size).map((question, index) => [
+    String(index + 1),
+    question,
+    index > 0 && index <= baselineResponses ? 'Original response' : '',
+    'Lender A',
+  ]);
   const table = { columns: COLUMNS, cols: [0, 1, 2, 3], lines: rows.map((_, index) => index + 2),
     lastRow: rows.length + 1, rows, stamp: 'first-read', ...(!linked ? { mapping: MAPPING } : {}) };
   const read = vi.fn<QaLogFiles['read']>().mockResolvedValue(ok(table));
@@ -94,6 +100,25 @@ it('writes the change and records what the log holds for a full portfolio', asyn
   expect(logOf(store, dealId)?.last).toMatchObject({ sent: { [questions[0].id]: { response } } });
 });
 
+it('takes 150 direct edits and saves the competing app versions in one operation across 2,000 questions', async () => {
+  const count = 150;
+  const { store, dealId, table, questions } = await fixture(2_000, true, count);
+  const edits = table.rows.slice(1, count + 1)
+    .map(([number, text, , sender]) => [number, text, 'App revision', sender]);
+  expect(await store.dispatch(ImportQuestions, { dealId, rows: prepareImport(edits, MAPPING).rows }, { quiet: true }))
+    .toMatchObject({ ok: true });
+
+  for (let row = 1; row <= count; row++) table.rows[row][2] = 'Workbook revision';
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: count } });
+  const state = store.get();
+  expect(Object.values(state.ops).filter((op) => op.command === 'TakeFromQaLog')).toHaveLength(1);
+  expect(Object.keys(state.tombstones)).toHaveLength(count);
+  for (const { id } of questions.slice(1, count + 1)) {
+    expect(state.questions[id].response).toBe('Workbook revision');
+    expect(entriesOf(state, id)).toMatchObject([{ snapshot: { response: 'App revision' } }]);
+  }
+}, 30_000);
+
 it('finishes an update when a first log response arrives for a question deleted during the save', async () => {
   const { store, dealId, save, table, questions, response } = await fixture(2);
   const deleted = questions[1];
@@ -115,7 +140,7 @@ it('finishes an update when a first log response arrives for a question deleted 
   expect(logOf(store, dealId)?.last?.sent[deleted.id].response).toBeUndefined();
 });
 
-it('keeps both versions when the log withdraws its first response and the app also edits it', async () => {
+it('keeps the competing app response under Deleted when the log withdraws its first response', async () => {
   const { store, dealId, save, table, questions, response } = await fixture(2);
   const question = questions[1];
   const firstResponse = 'See the financing package, section 3.2.';
@@ -129,33 +154,31 @@ it('keeps both versions when the log withdraws its first response and the app al
   const revised = 'See the executed agreement, section 4.1.';
   expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response: revised })).ok).toBe(true);
   expect(await updateQaLog(store, dealId)).toMatchObject({
-    kind: 'updated', counts: { changed: 0 }, versions: 1,
+    kind: 'updated', counts: { changed: 1 }, versions: 0,
   });
   const state = store.get();
-  expect(state.questions[question.id].response).toBe(revised);
-  expect(qaKept(state, state.questions[question.id])).toEqual({ response: '' });
-  expect(logOf(store, dealId)?.last?.sent[question.id].response).toBe(firstResponse);
+  expect(state.questions[question.id].response).toBe('');
+  expect(entriesOf(state, question.id)).toMatchObject([{ snapshot: { response: revised } }]);
+  expect(logOf(store, dealId)?.last?.sent[question.id].response).toBe('');
   expect(save).not.toHaveBeenCalled();
 });
 
-it('keeps both first responses when the log contains only spaces and a tab', async () => {
+it('takes a first log response containing only spaces and a tab exactly as written', async () => {
   const { store, dealId, save, table, questions, response } = await fixture(1);
   const logResponse = ' \t ';
   table.rows[0][2] = logResponse;
   expect(await updateQaLog(store, dealId)).toMatchObject({
-    kind: 'updated', counts: { changed: 0 }, versions: 1,
+    kind: 'updated', counts: { changed: 1 }, versions: 0,
   });
   const state = store.get();
   const question = state.questions[questions[0].id];
-  expect(question.response).toBe(response);
-  expect(qaKept(state, question)).toEqual({ response: logResponse });
+  expect(question.response).toBe(logResponse);
+  expect(entriesOf(state, question.id)).toMatchObject([{ snapshot: { response } }]);
   expect(save).not.toHaveBeenCalled();
 });
 
-it.each([
-  { edit: '', changed: 1, versions: 0 },
-  { edit: 'The executed agreement is in Financing.', changed: 0, versions: 1 },
-])('recognizes withdrawal of a control-only response with $versions conflicts', async ({ edit, changed, versions }) => {
+it.each(['', 'The executed agreement is in Financing.'])(
+  'recognizes withdrawal of a control-only response with app response %j', async (edit) => {
   const { store, dealId, save, table, questions, response } = await fixture(2);
   const questionId = questions[1].id;
   const firstResponse = '\u000b';
@@ -167,11 +190,11 @@ it.each([
   table.rows[1][2] = '';
   save.mockClear();
   if (edit) expect((await store.dispatch(SetResponse, { dealId, questionId, response: edit })).ok).toBe(true);
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed }, versions });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 }, versions: 0 });
   const state = store.get();
-  expect(state.questions[questionId].response).toBe(edit);
-  expect(qaKept(state, state.questions[questionId])).toEqual(edit ? { response: '' } : {});
-  expect(logOf(store, dealId)?.last?.sent[questionId].response).toBe(edit ? firstResponse : '');
+  expect(state.questions[questionId].response).toBe('');
+  expect(entriesOf(state, questionId)).toMatchObject(edit ? [{ snapshot: { response: edit } }] : []);
+  expect(logOf(store, dealId)?.last?.sent[questionId].response).toBe('');
   expect(save).not.toHaveBeenCalled();
 });
 

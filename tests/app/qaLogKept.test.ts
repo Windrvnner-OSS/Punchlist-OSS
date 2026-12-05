@@ -113,7 +113,8 @@ describe('an edit kept aside in the log\'s folder', () => {
 
     later();
     const r = await exportQaLog(store, dealId);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', answered: 2, kept: [], clashed: [9], unmerged: 0 });   // 5 and the last question   // 9: sroe and ldoe each wrote their own, kept as in the file (not in two versions: the app didn't change it)
+    expect(r.ok && r.value).toMatchObject({ status: 'written', answered: 2, clashed: [9], unmerged: 0 });
+    expect(store.get().questions[q(9).id].response).toBe('ldoe on 9');
     const l = lines(path.join(folder, FILE));
     expect([l[5], l[7], l[9], l[11], l[1500]]).toEqual([
       `5,${text(5)},Answer from the app,`, `7,${text(7)},sroe: answered by phone,`, `9,${text(9)},ldoe on 9,`, `11,${text(11)},ldoe on 11,`, `1500,${text(1500)},,sroe: chase`,

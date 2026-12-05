@@ -9,20 +9,12 @@ import type { Store } from './store';
 export const readCells = (store: Store, question: Question, cells: Record<string, string>) =>
   readLogCells(question, cells, localYmd(store.services.clock.now()));
 
-function comparedValues(qs: Question[], taken: Record<string, Record<string, string>>) {
-  const byId = new Map(qs.map((q) => [q.id, q] as const));
-  return Object.fromEntries(Object.entries(taken).flatMap(([id, cells]) => {
-    const q = byId.get(id);
-    return q ? [[id, Object.fromEntries(Object.keys(cells).map((k) => [k, cellValue(q, k as ImportField)]))]] : [];
-  }));
-}
-
 /** Take against the same questions used to plan the update, even if one was deleted during the save (#1392). */
 export async function takeLogEdits(
   store: Store,
   dealId: string,
   questions: Question[],
-  taken: LogWrite['taken'],
+  { taken, displaced }: Pick<LogWrite, 'taken' | 'displaced'>,
   dealRev: number,
   tracking: Record<'held' | 'now' | 'kept' | 'changed', LogWrite['sent']>,
 ) {
@@ -30,8 +22,10 @@ export async function takeLogEdits(
   const set = Object.fromEntries(before.map((question) => [
     question.id, readCells(store, question, taken[question.id]),
   ]));
-  const expect = comparedValues(questions, taken);
-  const result = await store.dispatch(TakeFromQaLog, { dealId, set, expect, dealRev }, { quiet: true });
+  const source = { questions: Object.fromEntries(before
+    .filter(({ id }) => store.get().questions[id])
+    .map(({ id, rev }) => [id, rev])) };
+  const result = await store.dispatch(TakeFromQaLog, { dealId, set, source, displaced, dealRev }, { quiet: true });
   if (!result.ok) return result;
 
   const { held, now, kept, changed } = tracking;

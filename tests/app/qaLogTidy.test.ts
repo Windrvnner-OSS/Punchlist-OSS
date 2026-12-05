@@ -9,6 +9,7 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { entriesOf } from '../../src/app/commands/keptVersions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, FIRM } from '../../src/app/state';
@@ -128,7 +129,7 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
 describe('a Q&A log update while responses are typed in the app (#40)', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('100 lender edits and 10 app edits made during the update: 10 in two versions, 90 taken in', async () => {
+  it('takes 100 direct edits and keeps 10 competing app edits under Deleted', async () => {
     const { folder, store, dealId } = await setup();
     const byN = new Map(dealQuestions(store.get(), dealId).map((q) => [q.n, q]));
     const answer = (n: number, response: string) =>
@@ -151,11 +152,14 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
       return saved;
     };
     const r = await exportQaLog(store, dealId);
-    const ten = Array.from({ length: 10 }, (_, k) => k + 1);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', changed: 90, kept: ten });
+    expect(r.ok && r.value).toMatchObject({ status: 'written', changed: 100 });
+    for (let i = 1; i <= 10; i++) {
+      expect(entriesOf(store.get(), byN.get(i)!.id)).toMatchObject([{ snapshot: { response: `App answer ${i}` } }]);
+    }
     const response = (i: number) => store.get().questions[byN.get(i)!.id].response;
     expect([response(1), response(10), response(11), response(100)]).toEqual([
-      'App answer 1', 'App answer 10', 'Answer 11 revised by the lender', 'Answer 100 revised by the lender',
+      'Answer 1 revised by the lender', 'Answer 10 revised by the lender',
+      'Answer 11 revised by the lender', 'Answer 100 revised by the lender',
     ]);
     expect([row(folder, 1), row(folder, 10)])
       .toEqual([`1,${text(1)},Answer 1 revised by the lender`, `10,${text(10)},Answer 10 revised by the lender`]);

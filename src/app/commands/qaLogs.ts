@@ -8,10 +8,8 @@ import { DealId, QaLog, Question, QuestionId, QuestionStatus, Finding, type Deal
 import { setResponse, editQuestionField, checkQuestion } from '../../domain/transitions';
 import { ok, fail, notFound, rejected, type Result } from '../../domain/result';
 import { keepAside } from './keptVersions';
-import { cellValue } from '../../domain/logWrite';
 import { windowsPath } from '../../domain/sheets';
 import { qaLogFolderKey } from '../../domain/qaLogPath';
-import type { ImportField } from '../../domain/importExport';
 
 /** the fields a version may set besides Response and Status (as EditQuestionField takes them) */
 const QuestionFieldName = z.enum(['text', 'askedBy', 'received', 'workstream', 'priority', 'respondedBy', 'responded']);
@@ -267,13 +265,13 @@ function applyVersion(
  * The log's cells for a question, without any the app changed after the update compared it: that is the person's newer
  * edit, so the cell is left for two versions (#40)
  */
-function stillAsCompared(q: Question, set: Record<string, string>, expected: Record<string, string> | undefined) {
-  const changedSince = (k: string) => expected?.[k] !== undefined && cellValue(q, k as ImportField) !== expected[k];
-  return Object.fromEntries(Object.entries(set).filter(([k]) => !changedSince(k)));
-}
-
-function logTakeRevision(dealId: string, dealRev: number | undefined): Plan['expects'] {
-  return dealRev === undefined ? undefined : [{ kind: 'deal', id: dealId, rev: dealRev }];
+function logTakeRevisions(
+  dealId: string, dealRev: number | undefined, questions: Record<string, number>,
+): NonNullable<Plan['expects']> {
+  const expects: NonNullable<Plan['expects']> = Object.entries(questions)
+    .map(([id, rev]) => ({ kind: 'question', id, rev }));
+  if (dealRev !== undefined) expects.push({ kind: 'deal', id: dealId, rev: dealRev });
+  return expects;
 }
 
 function logTakeLinkChanged(currentRev: number | undefined, checkedRev: number | undefined): boolean {
@@ -290,6 +288,17 @@ function findingForLogTake(question: Question, findings: Record<string, Finding>
  * which the update writes. A question whose cells cannot be used stays as it is. Undo restores the changed questions
  * and their findings.
  */
+function keepLogDisplacement(
+  question: Question, next: Question, actor: string, tombstones: Parameters<typeof keepAside>[5],
+) {
+  const version = { snapshot: question, by: actor, from: 'In the app', at: question.updatedAt, edited: true };
+  return keepAside('question', question.dealId, question.id, [version], [next], tombstones);
+}
+
+function logDisplacementEntries(entries: string[]) {
+  return entries.map((id) => ({ kind: 'tombstone' as const, id }));
+}
+
 export const TakeFromQaLog = define({
   name: 'TakeFromQaLog',
   description: 'Take in the cells that were changed only in the Q&A log\'s file, as an update finds them',
@@ -300,9 +309,11 @@ export const TakeFromQaLog = define({
       .describe('The deal revision when the linked Q&A log was checked for this write'),
     set: z.record(z.string(), z.record(z.string(), z.string()))
       .describe('By question id and field, the values the log holds'),
-    /** the app's values by question and field as the update compared them */
-    expect: z.record(z.string(), z.record(z.string(), z.string())).optional()
-      .describe('By question id and field, the app\'s values as the update compared them'),
+    displaced: z.record(z.string(), z.record(z.string(), z.string())).default({})
+      .describe('Competing app values to keep under Deleted, by question id and field'),
+    source: z.object({
+      questions: z.record(QuestionId, z.number().int()).describe('Revisions of the questions compared to the log'),
+    }).optional().describe('The question revisions the update must still be using'),
   }),
   targets: (s, i) => [...Object.keys(i.set), ...Object.keys(i.set).map((id) => s.questions[id]?.linkedFinding).filter((x): x is string => !!x)],
   plan(state, input, ctx) {
@@ -311,12 +322,16 @@ export const TakeFromQaLog = define({
     }
     const upserts: Upsert[] = [];
     const snapshots: Question[] = [];
+    const entries: string[] = [];
     // Apply responses to the same finding in order, then write one revision for the entire update (#336).
     const findingEdits = new Map<string, { original: Finding; latest: Finding }>();
-    for (const [id, all] of Object.entries(input.set)) {
+    for (const [id, set] of Object.entries(input.set)) {
       const question = state.questions[id];
       if (!question || question.dealId !== input.dealId) continue;
-      const set = stillAsCompared(question, all, input.expect?.[id]);
+      const compared = input.source?.questions[id];
+      if (compared !== undefined && compared !== question.rev) {
+        return fail({ kind: 'conflict', recordId: id, message: 'A question changed during the log update' });
+      }
       if (!Object.keys(set).length) continue;
       const original = findingForLogTake(question, state.findings);
       const linked = original && (findingEdits.get(original.id)?.latest ?? original);
@@ -324,6 +339,11 @@ export const TakeFromQaLog = define({
       if (!applied.ok || applied.value.next === question) continue;
       upserts.push({ kind: 'question', record: applied.value.next, expectedRev: question.rev });
       snapshots.push(question);
+      if (Object.keys(set).some((field) => input.displaced[id]?.[field] !== undefined)) {
+        const aside = keepLogDisplacement(question, applied.value.next, ctx.actor, state.tombstones);
+        upserts.push(...aside.upserts);
+        entries.push(...aside.ids);
+      }
       const { finding } = applied.value;
       if (finding && original) findingEdits.set(original.id, { original, latest: finding });
     }
@@ -336,11 +356,12 @@ export const TakeFromQaLog = define({
     return ok({
       dealId: input.dealId,
       upserts,
-      expects: logTakeRevision(input.dealId, input.dealRev),
+      expects: logTakeRevisions(input.dealId, input.dealRev, input.source?.questions ?? {}),
+      index: { dealId: input.dealId, add: logDisplacementEntries(entries) },
       audit: snapshots.map((q) => ({
         kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Changed in the Q&A log',
       })),
-      inverse: { command: 'RestoreQuestionSnapshots', input: { dealId: input.dealId, snapshots, findings } },
+      inverse: { command: 'RestoreQuestionSnapshots', input: { dealId: input.dealId, snapshots, findings, entries } },
     });
   },
 });
@@ -352,14 +373,22 @@ export const RestoreQuestionSnapshots = define({
   confirms: false,
   input: z.object({
     dealId: DealId,
+    entries: z.array(z.string()).default([]).describe('Deleted entries to remove when restoring the questions'),
     snapshots: z.array(Question).describe('The questions as they were'),
     findings: z.array(Finding).describe('The linked findings as they were'),
   }),
-  targets: (_s, i) => [...i.snapshots.map((q) => q.id), ...i.findings.map((f) => f.id)],
+  targets: (_s, i) => [...i.snapshots.map((q) => q.id), ...i.findings.map((f) => f.id), ...i.entries],
   plan(state, input, ctx) {
     const upserts: any[] = [];
     for (const snap of input.snapshots) { const q = state.questions[snap.id]; if (q) upserts.push({ kind: 'question', record: { ...snap, rev: q.rev, updatedAt: ctx.at }, expectedRev: q.rev }); }
     for (const was of input.findings) { const f = state.findings[was.id]; if (f) upserts.push({ kind: 'finding', record: { ...was, rev: f.rev, updatedAt: ctx.at }, expectedRev: f.rev }); }
-    return ok({ dealId: input.dealId, upserts, audit: input.snapshots.map((q) => ({ kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Restored' })) });
+    const entries = logDisplacementEntries(input.entries.filter((id) => state.tombstones[id]));
+    return ok({
+      dealId: input.dealId,
+      upserts,
+      removes: entries.map((entry) => ({ ...entry, rev: null })),
+      index: { dealId: input.dealId, remove: entries },
+      audit: input.snapshots.map((q) => ({ kind: 'edited', recordId: q.id, dealId: input.dealId, text: 'Restored' })),
+    });
   },
 });

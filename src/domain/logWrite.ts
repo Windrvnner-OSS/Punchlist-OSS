@@ -29,12 +29,8 @@ export interface LogWrite {
   answered: number;
   /** log rows with a cell brought up to date */
   updated: number;
-  /** questions with a cell someone changed in the log since the app wrote it: theirs is left as it is */
-  kept: number[];
-  /** those cells' fields, by question id */
-  keptFields: Record<string, ImportField[]>;
-  /** what those cells say in the log, by question id and field: what a person is shown, and keeps or takes */
-  keptText: Record<string, Record<string, string>>;
+  /** Competing app values set aside when the log wins, by question id and field. */
+  displaced: Record<string, Record<string, string>>;
   /** what the log holds of the app's after these steps, by question id and field: what was written, a cell that already said
    * the same (as the log writes it), and for a cell kept as someone wrote it, what the app had sent before. The next update's `sent`. */
   sent: Record<string, Record<string, string>>;
@@ -128,7 +124,7 @@ function isFirstLogResponse(field: ImportField, log: string): boolean {
 
 function logCellAction(
   field: ImportField, app: string, log: string, sent: string | undefined, read: string | undefined,
-): 'skip' | 'same' | 'take' | 'keep' | 'write' {
+): 'skip' | 'same' | 'take' | 'write' {
   if (!hasCellValue(field, app) && sent === undefined) {
     return isFirstLogResponse(field, log) ? 'take' : 'skip';
   }
@@ -136,12 +132,19 @@ function logCellAction(
 
   const stillSent = sent !== undefined && logStillHoldsSent(field, log, sent, read);
   if (!stillSent && hasLogEdit(field, log, sent)) {
-    const appUnchanged = sent !== undefined && (sameCellText(field, app, sent) || sameField(field, app, sent));
-    return appUnchanged ? 'take' : 'keep';
+    return 'take';
   }
   // High on a question that came in with no priority is the app's own default.
   if (field === 'priority' && !log.trim() && app === 'High' && sent === undefined) return 'skip';
   return 'write';
+}
+
+function noteLogTake(
+  plan: LogWrite, questionId: string, field: ImportField, app: string, log: string, sent: string | undefined,
+) {
+  (plan.taken[questionId] ??= {})[field] = log;
+  const appChanged = sent === undefined ? hasCellValue(field, app) : !sameField(field, app, sent);
+  if (appChanged) (plan.displaced[questionId] ??= {})[field] = app;
 }
 
 /**
@@ -152,7 +155,7 @@ function logCellAction(
 export function logWrite(table: Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'lastRow'>, mapping: Mapping, questions: Question[], sent: ReadonlyMap<string, Readonly<Record<string, string>>> = new Map()): LogWrite {
   const col = (k: ImportField) => (mapping[k] == null ? null : table.cols[mapping[k]!] ?? null);
   const cell = (r: string[], k: ImportField) => (mapping[k] == null ? '' : String(r[mapping[k]!] ?? ''));
-  const out: LogWrite = { steps: [], added: 0, answered: 0, updated: 0, kept: [], keptFields: {}, keptText: {}, sent: {}, taken: {} };
+  const out: LogWrite = { steps: [], added: 0, answered: 0, updated: 0, displaced: {}, sent: {}, taken: {} };
   const rowOf = matchRows(table, mapping, questions, sent);
   const fresh = questions.filter((q) => !rowOf.has(q.id));
   // new rows are numbered as the log numbers its own: "Q4", "4.", "#4" or plain 4
@@ -163,7 +166,7 @@ export function logWrite(table: Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'las
   for (const q of questions) {
     const i = rowOf.get(q.id); if (i === undefined) continue;
     const imported = read.get(i) as unknown as Record<string, unknown> | undefined;
-    const r = table.rows[i]; const before = sent.get(q.id) ?? {}; const now: Record<string, string> = {}; let filled = false, changed = false, theirs = false;
+    const r = table.rows[i]; const before = sent.get(q.id) ?? {}; const now: Record<string, string> = {}; let filled = false, changed = false;
     for (const k of FIELDS) {
       const c = col(k); if (c == null) continue; const v = cellValue(q, k); const has = cell(r, k);
       if (k === 'n') { if (has.trim()) now.n = has; continue; }                       // a row keeps the number the log gave it
@@ -171,15 +174,8 @@ export function logWrite(table: Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'las
       const action = logCellAction(k, v, has, before[k], readValue);
       if (action === 'skip') continue;
       if (action === 'same' || action === 'take') {
-        if (action === 'take') (out.taken[q.id] ??= {})[k] = has;
+        if (action === 'take') noteLogTake(out, q.id, k, v, has, before[k]);
         now[k] = has;
-        continue;
-      }
-      if (action === 'keep') {
-        theirs = true;
-        (out.keptFields[q.id] ??= []).push(k);
-        (out.keptText[q.id] ??= {})[k] = has;
-        if (before[k] !== undefined) now[k] = before[k];
         continue;
       }
       out.steps.push({ kind: 'cell', row: table.lines[i] - 1, col: c, value: v, ...dated(k) }); now[k] = v;
@@ -187,7 +183,6 @@ export function logWrite(table: Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'las
     }
     out.sent[q.id] = now;
     if (filled) out.answered++; else if (changed) out.updated++;
-    if (theirs) out.kept.push(q.n);
   }
   if (fresh.length) {
     const last = table.lastRow - 1;                                                   // new rows go below the last row the log uses, styled like it

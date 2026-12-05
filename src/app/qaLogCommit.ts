@@ -52,7 +52,7 @@ function logCommitRev(store: Store, dealId: string, log: QaLog): number | undefi
 export async function finishLogWrite(
   store: Store, dealId: string, files: NonNullable<Store['services']['qaLogs']>, log: QaLog,
   qs: Question[], held: LogWrite['sent'], written: Extract<WrittenTable, { status: 'written' }>, created: boolean,
-): Promise<ExportResult> {
+): Promise<ExportResult & { retryTake?: true }> {
   const { plan, kept, archive } = written;
   const sent = new Map(Object.entries(held));
   const chosen = new Set(qs.filter((q) => q.logPick?.of === log.last?.at && q.logPick).map((q) => q.id));
@@ -68,11 +68,14 @@ export async function finishLogWrite(
   if (dealRev === undefined) return settleThen(ok(changedLog));
   const now: Record<string, Record<string, string>> = { ...held, ...plan.sent };
   // Mark questions with cells changed only in the log. Cells the app cannot take stay in two versions.
-  const keptText = { ...plan.keptText };
+  const keptText: LogWrite['sent'] = {};
   const changed: LogWrite['sent'] = {};
   if (Object.keys(plan.taken).length) {
-    const took = await takeLogEdits(store, dealId, qs, plan.taken, dealRev, { held, now, kept: keptText, changed });
-    if (!took.ok) return settleThen(took);
+    const took = await takeLogEdits(store, dealId, qs, plan, dealRev, { held, now, kept: keptText, changed });
+    if (!took.ok) {
+      if (took.error.kind === 'conflict') return { ...took, retryTake: true };
+      return settleThen(took);
+    }
   }
   includeLateLogPicks(dealQuestions(store.get(), dealId), chosen, log.last?.at, now, keptText);
   // the cells the update left as the log has them are in two versions until a person chooses (Resolve); this update's
@@ -86,8 +89,7 @@ export async function finishLogWrite(
   if (!rec.ok) return settleThen(rec);
   const unmerged = await settle();
   const versions = dealQuestions(store.get(), dealId).filter((q) => keptText[q.id]).map((q) => q.n);
-  // Report a clash as kept in the file unless the question already has two versions.
-  const clashed = clash.filter((n) => !versions.includes(n));
+  const clashed = clash;
   const { added, answered, updated } = plan;
   return ok({
     status: 'written', path: qaLogPath(log), archive, added, answered, updated, changed: Object.keys(changed).length,

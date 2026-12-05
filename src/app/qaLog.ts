@@ -263,12 +263,12 @@ async function writeQaLog(
   // Read a fresh baseline on each retry, including any export recorded while the workbook was busy.
   const log = logOf(store, dealId);
   if (!log || !sameLogLink(log, linked)) return ok(changedLog);
-  return writeLogFile(store, dealId, place, files, log, created);
+  return writeLogFile(store, dealId, place, files, log, created, control.limits.recordTries);
 }
 
 async function writeLogFile(
   store: Store, dealId: string, place: PlaceKept | undefined,
-  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean,
+  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, created: boolean, tries: number,
 ): Promise<WriteResult> {
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
@@ -281,7 +281,11 @@ async function writeLogFile(
   // #1739: A busy save retries the association it used, including one created by this update.
   if (written.value.status === 'later') return { ...ok(written.value), retryLink: log };
   if (written.value.status === 'canceled') return ok(current() ? written.value : changedLog);
-  return finishLogWrite(store, dealId, files, log, qs, held, written.value, created);
+  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, created);
+  if (!finished.ok && finished.retryTake && tries > 1 && current() && !store.quiescing) {
+    return writeLogFile(store, dealId, place, files, log, created, tries - 1);
+  }
+  return finished;
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
