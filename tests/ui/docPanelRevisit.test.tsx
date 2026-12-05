@@ -48,6 +48,6 @@ it('reads each document once however often the person steps between them', async
     await show(index);
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   }
-  expect(page).toHaveBeenCalledTimes(2);
-  expect(host.textContent).toContain('One.xlsx');
+  expect(page.mock.calls.map(([, cited]) => cited.docId)).toEqual(['doc-one', 'doc-two']);
+  expect(host.querySelector('table.sheet td')?.textContent).toBe('One.xlsx');
 });

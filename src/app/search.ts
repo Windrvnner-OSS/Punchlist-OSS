@@ -187,7 +187,7 @@ function gather(s: State, query: string, dealId?: string): Hit[] {
       const x = indexOf(list, `${list === own ? 'items' : 'rows'}|${d.id}`);
       for (const i of matching(x, l, lq)) found[itemRank(x, i, l)].push({ it: x.items[i], make });
     }
-    out.push(...questionHits(dealQuestions(s, d.id), has, inDeal));
+    for (const hit of questionHits(dealQuestions(s, d.id), has, inDeal)) out.push(hit);
   }
   if (!l) return out;
   const rank = (h: Hit) => rankOf(fold(h.title), l);

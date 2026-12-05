@@ -65,8 +65,9 @@ it('finds a deal, finding, cited document, checklist item and question by a word
   state.findings[findingId] = Finding.parse({ ...record, id: findingId, title: 'Permit renewal',
     workstream: 'Legal', raisedAt: deal.createdAt, origin: 'human', sources: [source] });
   state.checklists[dealId] = [{ id: 'permit-item', text: 'Permit in force', result: 'gap', docs: [] }];
-  const kinds = allHits(state, 'permit').map((entry) => entry.kind).sort();
-  expect(kinds).toEqual(['deal', 'document', 'finding', 'item', 'question']);
+  // best first within the other types, checklist items last
+  const kinds = allHits(state, 'permit').map((entry) => entry.kind);
+  expect(kinds).toEqual(['deal', 'finding', 'document', 'question', 'item']);
   expect(allHits(state, 'permit').find((entry) => entry.kind === 'document')?.doc).toEqual({
     doc: 'Permit.pdf', docId: 'permit',
   });
