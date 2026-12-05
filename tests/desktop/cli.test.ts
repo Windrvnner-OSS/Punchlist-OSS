@@ -57,7 +57,7 @@ test('help and a mistyped command need no host and exit 0 and 2', async () => {
   expect(help.code).toBe(0);
   expect(help.stdout).toContain('Usage: punchlist questions');
   expect((await punchlist(home, 'qestions')).code).toBe(2);
-});
+}, processTimeout);
 
 test('a deal-scoped command with no deal chosen says how to choose one', async () => {
   const options = fixture();
