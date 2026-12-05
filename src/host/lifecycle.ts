@@ -4,7 +4,7 @@ import { nodeFolder } from '../backend/nodeFolder';
 import { windowLocal } from '../backend/windowLocal';
 import { folderKeeper } from '../desktop/host';
 import { failedWith, ok, resultValue, type Result } from '../domain/result';
-import type { AiSignIn } from '../ports';
+import type { AiSignIn, SharedPlace } from '../ports';
 import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
@@ -15,12 +15,16 @@ export interface HostOptions {
   storeServices(backend: Backend): StoreServices;
   signin?: AiSignIn;
   time?: Time;
+  /** Start with no runtime when no folder is saved, so setup runs first (#1739); a broken saved folder still fails. */
+  allowNoFolder?: true;
 }
 
 type RuntimeListener = (runtime: FolderRuntime | null, settled?: boolean) => void;
 
 export interface RunningHost {
   active(): FolderRuntime | null;
+  /** The folder service that works with or without a running runtime. */
+  place: SharedPlace;
   onRuntime(listener: RuntimeListener): () => void;
   accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
   /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
@@ -30,7 +34,7 @@ export interface RunningHost {
 }
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
-  const { install, backendOptions, storeServices, signin, time } = options;
+  const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
   const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
   let startupError: unknown;
   let stopping = false;
@@ -40,7 +44,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const place = hostPlace(install, () => {
     const path = requests.pendingFolder();
     return path ? { path } : keeper.state();
-  }, requests.use);
+  }, (folder) => active() ? requests.use(folder) : changeFolder(folder, teamFolderProblem));
   const keeper = folderKeeper<FolderRuntime>({
     localPath: install.places().localPath,
     async startReady(folder, from) {
@@ -66,7 +70,9 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
       for (const listener of listeners) listener(runtime);
     },
   });
-  if (!await keeper.openReady()) {
+  const opened = await keeper.openReady();
+  const noFolderYet = allowNoFolder && !startupError && keeper.state().path === null;
+  if (!opened && !noFolderYet) {
     await keeper.drain();
     return failedWith('Could not start the test host', startupError ?? keeper.state().missing ?? 'No saved folder');
   }
@@ -80,6 +86,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
 
   return ok<RunningHost>({
     active,
+    place,
     accept: requests.accept,
     withReply: requests.withReply,
     changeFolder,

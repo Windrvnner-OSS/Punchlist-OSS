@@ -121,15 +121,18 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
   }
 }
 
-async function launchArgs(install: Install): Promise<string[] | null> {
+/**
+ * The host's arguments. An outside client may start a host with no saved folder, which then serves only sign-in and
+ * the folder (#1739); a saved folder that cannot be opened still refuses to start.
+ */
+export async function launchArgs(install: Install, client: Client): Promise<string[] | null> {
   try {
     const { sharedPath } = install.places();
-    if (!sharedPath) return null;
-    const directory = await opendir(sharedPath);
-    await directory.close();
+    if (sharedPath) await (await opendir(sharedPath)).close();
     const soffice = install.soffice();
-    if (!soffice) return null;
-    return [path.resolve(install.home), path.resolve(soffice)];
+    if (!soffice || (!sharedPath && client !== 'outside')) return null;
+    const args = [path.resolve(install.home), path.resolve(soffice)];
+    return sharedPath ? args : [...args, 'setup'];
   } catch {
     return null;
   }
@@ -245,7 +248,7 @@ export async function connectOrStart(install: Install, client: Client): Promise<
     };
     const attached = await probe(endpoint, local, client);
     if (attached) return attached;
-    const args = await launchArgs(install);
+    const args = await launchArgs(install, client);
     if (!args) return unavailable('Saved settings, a Punchlist folder and LibreOffice are required.');
     return await launch(args, endpoint, local, client);
   } catch (error) {

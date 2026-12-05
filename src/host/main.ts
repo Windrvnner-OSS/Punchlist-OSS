@@ -9,6 +9,7 @@ import { modelService } from '../desktop/model';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
 import { hostModel } from './hostModel';
+import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostServices, type FolderRuntime } from './runtime';
@@ -37,7 +38,7 @@ function reportFolderSwitch(result: Result<void>) {
   if (!result.ok) process.stderr.write(`${result.error.message}\n`);
 }
 
-async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
+async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup: ReturnType<typeof hostSetup>) {
   const peer = new AbortController();
   const detach = () => peer.abort();
   socket.once('close', detach);
@@ -48,7 +49,10 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
   function receive(frame: Extract<WireFrame, { kind: 'request' }>) {
     return host.withReply(async () => {
       const { id, method, payload, bytes } = frame;
-      const result = isCatalogMethod(method)
+      // #1739: With no runtime yet (a fresh install), only the setup commands answer.
+      const result = isCatalogMethod(method) && !host.active()
+        ? await setup({ method, payload }).then(ok, requestFailed)
+        : isCatalogMethod(method)
         ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
           .catch(requestFailed)
         : ok(unavailable(unsupportedService));
@@ -197,7 +201,8 @@ function reportFailure(error: unknown) {
 async function main() {
   assertControl();
   if (!process.send) throw new Error('The test host requires inherited bootstrap IPC.');
-  const [home, soffice] = process.argv.slice(2);
+  const [home, soffice, mode] = process.argv.slice(2);
+  const setupMode = mode === 'setup';
   const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
   const install = resolveInstall({
     appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
@@ -205,13 +210,15 @@ async function main() {
   const local: Hello = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   };
+  const holder = tokenHolder({ waitMs: 0 });
+  const validate = (key: string) => validateKey(key, (token) => modelService({ token }).service);
+  const signin = hostSignIn({ holder, validate });
   const peers = new Set<Duplex>();
   // #1739: Ownership can accept connections while the backend is still starting.
   const rejectPeer = (peer: Duplex) => { peer.destroy(); };
   let accept = rejectPeer;
   const { value: host, owner } = await startOwned(install, async () => {
     const { localPath, workPath, libreOfficeProfile } = install.places();
-    const holder = tokenHolder({ waitMs: 0 });
     return resultValue(await startHost({
       install,
       backendOptions: (sharedPath, person) => ({
@@ -220,7 +227,8 @@ async function main() {
         convert: libreOfficeConverter({ soffice, profile: libreOfficeProfile }),
       }),
       storeServices: hostServices,
-      signin: hostSignIn({ holder, validate: (key) => validateKey(key, (token) => modelService({ token }).service) }),
+      signin,
+      ...(setupMode ? { allowNoFolder: true as const } : {}),
     }));
   }, (peer) => accept(peer));
 
@@ -237,10 +245,11 @@ async function main() {
     }
   }
   try {
+    const setup = hostSetup({ place: host.place, signin });
     if (control.desktop.outsideAccess) accept = (peer) => {
       peers.add(peer);
       peer.once('close', () => peers.delete(peer));
-      void publicPeer(peer, local, host);
+      void publicPeer(peer, local, host, setup);
     };
     privatePeer(local, host, shutdown);
     if (process.connected) process.send(local, () => undefined);
