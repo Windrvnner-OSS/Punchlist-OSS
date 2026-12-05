@@ -33,7 +33,8 @@ export const byWorkstream = (a: string, b: string): number =>
  * the names being listed.
  */
 export function workstreamGrouper(names: Iterable<string>): (name: string) => string {
-  const canon = nameCanon(Array.from(names, workstreamLabel));
+  // each distinct text once (#1739): a deal's questions repeat a dozen workstreams and name matching is costly
+  const canon = nameCanon(Array.from(new Set(names), workstreamLabel));
   return (name) => {
     const group = canon(workstreamLabel(name));
     return WORKSTREAMS.find((configured) => namesMatch(configured, group)) ?? group;
@@ -42,10 +43,17 @@ export function workstreamGrouper(names: Iterable<string>): (name: string) => st
 
 /** One label per matching group, for headings and filters. */
 export function groupedWorkstreams(names: Iterable<string>) {
-  const labels = [...names];
+  const labels = [...new Set(names)];
   const label = workstreamGrouper(labels);
   return [...new Set(labels.map(label))].sort(byWorkstream);
 }
 
 export const selectedWorkstream = (choices: string[], chosen: string): string =>
   choices.find((choice) => namesMatch(choice, chosen)) ?? chosen;
+
+/**
+ * The stored workstream texts once each (#1739): a list of 2,000 rows has a dozen of them, and the name matching that
+ * labels and groups them is costly, so it runs per distinct text and not per row.
+ */
+export const distinctWorkstreams = (rows: { workstream: string }[]) =>
+  [...new Set(rows.map((row) => row.workstream))].map((workstream) => ({ workstream }));

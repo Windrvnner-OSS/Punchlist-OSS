@@ -77,7 +77,9 @@ export async function noCatalogEffects(
       return ok(undefined);
     }));
     expect(load).not.toHaveBeenCalled();
-    expect(transaction).not.toHaveBeenCalled();
+    // a check that expects record revisions and writes nothing is not an effect (#1739)
+    const written = transaction.mock.calls.filter(([tx]) => tx.writes.length > 0);
+    expect(written).toEqual([]);
     expect(await snapshot()).toEqual(before);
   } finally {
     load.mockRestore();
