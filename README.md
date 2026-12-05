@@ -65,13 +65,10 @@ round. Punchlist can draft a response using documents or earlier responses. The 
 
 ### Ask and read the source
 
-Ask in plain English about one deal or across all of them. Punchlist searches the data room and reads the most
-relevant documents. When an answer includes a citation, click it to open the page or spreadsheet cell beside the
-conversation.
-
-<p align="center">
-  <img src="docs/images/reading-light.jpg" alt="A question about the lock-up ratio, answered with two citations, and the credit agreement's blackline open at the cited page" width="900">
-</p>
+Ask in plain English about one deal or across all of them with `ask`. Punchlist searches the data room and reads the
+most relevant documents. Every chat is saved: continue the latest one with `-c`, or one from `chats` with `-s <number>`.
+`chats` lists the saved chats, and `chats <number>` reads one with its replies, the cited sources (document, page and
+quote) and the research steps.
 
 ### Dark mode
 
@@ -164,7 +161,7 @@ show as out of sync and shared checks can pause on that PC. Full NAS and SMB sup
    a local copy and `UseLocatedFolders` to apply it. The planned CLI names are `add deals`, `add folders`,
    and `locate folders`.
 2. **Wait for indexing to finish.** The Overview shows each folder's progress. When indexing finishes, Punchlist runs its first check and fills in the findings and the checklist.
-3. **Work through the deal.** Review the findings, close the checklist's gaps, and import the Q&amp;A log. To ask about the deal, type in the box near the top of the deal's page. To ask across all deals, use the box on the home screen.
+3. **Work through the deal.** Review the findings, close the checklist's gaps, and import the Q&amp;A log.
 4. **Bring in the team.** Ask each team member to click **+** above the deal list, then click **Add** next to the deal.
 
 ## For developers

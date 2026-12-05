@@ -31,7 +31,6 @@ describe('the catalog entries', () => {
     ['DealBrief', DealBrief],
     ['OpenGaps', OpenGaps],
     ['ChecklistStanding', ChecklistStanding],
-    ['Ask', Ask],
     ['CheckAnswer', CheckAnswer],
   ])('%s is an action that the window does not ask about', (name, action) => {
     expect(CATALOG.find((entry) => entry.name === name)).toBe(action);

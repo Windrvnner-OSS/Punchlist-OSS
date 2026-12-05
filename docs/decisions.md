@@ -19,9 +19,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - There is no all-capitals text. Labels, column heads, buttons, menu items, value capsules, and dialog titles that aren't questions use Apple's title style; sentences, tooltips, body text, and meta lines stay in sentence case (see design.md, under Type).
 - A heading has one row of controls under it, never two. A header that runs short of space drops words first, then turns buttons into icons.
 - Controls that are clicked repeatedly keep a fixed width and position. Icon buttons sit centered with no padding; small ones are 28×28.
-- Home's ask box, a deal page's ask box, and a conversation's composer are one composer, with the same sizes and controls, **Attach** included. It grows to seven full lines and then scrolls; the conversation ends 34px above it, and what was in view stays in view.
-- In reading mode, the pane and composer use 22px glass. The thread keeps its place from the end when the composer
-  resizes, and the pane shadow fades into the surrounding gaps (#437, #438, #442).
+- In reading mode, the pane shadow fades into the surrounding gaps (#437, #438, #442).
 - Dropdown menus are sorted A to Z as a person reads them, with "No…", "None", and "— not in file —" last, and "All …" or an unset prompt first. Menus with an order of their own (statuses, priority, Deal status, model tiers, and a file's sheets and columns) keep that order, as do lists that aren't dropdowns.
 - Everything works by keyboard alone. Escape closes; focus returns to whatever opened a dialog; Ctrl Z does what the visible notice's **Undo** does.
 - There is no explainer or helper text on screen; explanations go in tooltips.
@@ -29,7 +27,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Pages and navigation
 
-- Home is the ask composer alone ("Ask across your deals…"), with no deal list, count, or dashboard cards.
 - The sidebar lists deals only, grouped by Deal status (Live, Monitoring, Pitch, and Closed; the Pitch group is headed "Pitches"). Groups fold and stay folded, and a group appears once it has a deal.
 - Search is one field in the sidebar (Ctrl K). Its results are grouped as Deals, Findings, Checklist Items, Questions, and Documents, and an item opens on its deal's Checklist (#2).
 - A Search question keeps the current deal's Q&A filters. From Home or a different deal it opens with All (#497).
@@ -290,19 +287,16 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Conversations
 
-- Home asks “What would you like to know?” and shows example questions in its composer (#654).
-- No conversation shows sample questions above its composer.
-- Each question asked from an ask box starts a new conversation; follow-ups continue it.
-- The composer sends typed text to the AI. On a deal, a one-line input starting with "/" offers `/add-unresolved`
-  (**Add All Unresolved to Q&A…**) and `/log-question` (**Log Question**). Text after "/" narrows the choices.
-  The AI can offer a button under an answer to run a deal action or open a deal page. Nothing runs until the button
-  is pressed (#1054, #1739).
-- Every chat shows AI text the same way: a finding's or question's text at the answer's size, with its sources as the answer's chips above it. The send button is a paper airplane pointing to the top right. Screen text says "AI", never "the model".
-- A deal page's ask box is the conversation composer in place: it is one line at rest and pushes the page down when used (option A).
-- **Past Conversations** in every composer opens a searchable list, set to This Deal or All Deals.
-- Typed searches over a list (Past Conversations, Find a deal, the list pickers, the Q&A filter, the queue strip's search, the question finder, and the slash-command menu) match the start of words: every typed word must start a word of the text, in any order, so "contrac" finds "contract" and "cat" does not find "location".
-- A **Log Question** that can't be saved goes back at the head of its box with the chip on, ahead of anything typed while it was saving, with a blank line between; sending the box then logs that question alone and leaves the rest in the box. One the app keeps to retry stays with **Retry** instead (#955).
-- There is no Conversations tab.
+- Decision: `ask` always saves a chat and replaces the standalone one-shot ask. Deal and Home chats start anew
+  unless continued. Numbers follow creation order within that scope and may shift when older chats sync.
+  The key is permanent (#1739).
+- Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
+  `ask` waits for the reply unless told not to (#1739).
+- Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, and
+  the question finder) match the start of words. Each typed word must start a word of the text, in any order.
+  For example, "contrac" finds "contract" and "cat" does not find "location".
+- Saved conversations are listed newest activity first by `chats`. The window has no Past Conversations menu
+  (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
   file (`src/control.ts`). The turn cap and the stop after the same call fails twice are the only stops on a check's calls; its cost per
@@ -310,14 +304,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
-- Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters, the tag's display width, after its sentence (#636). An answer can become a finding, a question, or a response.
+- Chat replies include their source locations and quotes. While a finding is edited, each citation appears after
+  its sentence as a tag at most 30 characters wide (#636, #1739).
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions tool. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes, with no button and no dialog. The AI only proposes the texts; code takes a text only if it is exactly in a message the person wrote in that conversation, once for each time they wrote it, and adds what it took when the answer is done, as one import (matched like the Q&A log import) with one **Undo**. The tool's result tells the AI what was taken, which entries were refused, how many already match a question in the log, and what of the paste is not yet in any question; a paste larger than one run carries on when the person says to continue. A question added this way has no sender and takes the next free number. Adding needs no indexed documents; in a deal with none, the AI is told so and says so only if the question needs documents.
-- While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D). An answer with no steps shows no research label (#1498).
+- `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
@@ -329,12 +324,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
-- Documents open in reading mode beside the conversation, with page keys and zoom.
+- Record citations open in reading mode, with page keys and zoom.
 - Switching PDFs opens the cited page at the top and keeps the zoom (#447).
 - In the browser demo, a PDF without a preview shows its title, page number, and a preview status (#443).
 - Decided but not built: plain-symbol math, a named finding opening in a side pane, and answer actions as icons.
-- A card under an answer suggests each open question the model proposes it addresses; every part's named question is
-  kept and shown, each usable on its own, and only a person uses one (#1120).
+- Each open question the model proposes an answer addresses is kept as a suggestion and returned by `chats`.
+  Only a person decides to use one (#1120, #1739).
 - Suggested questions, those put away, and the model's check of an answer are kept in the conversation log with the
   answer and follow the person between PCs (#1120).
 
@@ -498,8 +493,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
-- A deal's recovered copy keeps the deal's attached files, and files attached and not yet sent follow their conversation to the copy (#117).
-- A message goes with all of its attached files or not at all: a file this PC can no longer send is named, its chip is marked, and nothing is sent (#671).
+- A deal's recovered copy keeps the deal's attached files (#117).
+- A retried message goes with all of its attached files or not at all. The desktop notice names a file this PC
+  cannot send (#671).
 - A place, a folder name inside a folder, or an id that a shared record gives a document is used only if the file it
   makes stays inside its folder: the attachments folder, the deal folder as this PC has it (the deal's folder, or
   where it was located here, which is the root and is not checked further), a folder being compared, or the work
@@ -660,8 +656,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Deal screen
 
 These decisions are for the rebuilt deal screen in [deal-screen-design.md](deal-screen-design.md) and are not built yet
-(#881). Once built, they replace Deal status wherever it appears (Look and feel, Pages and navigation), **Past
-Conversations** in every composer (Conversations), and **Keep It** in confirms (Working rules).
+(#881). Once built, they replace Deal status wherever it appears and **Keep It** in confirms.
 They also replace the deal header, Overview, the Findings page, and **Deals Open On** (Pages and navigation); the
 Findings worklist beside the Checklist (Findings, Checklist); Overview's counts (Checklist); and Check again's place and
 **Check the N Left Out** (Findings, AI and models).
@@ -675,7 +670,6 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
 - A deal has no Deal status. The sidebar lists deals in one list, ordered by when the person last worked on each
   deal, and **Archive Deal** hides one.
 - A deal's ⋯ menu offers **Archive Deal**, which asks first in the app's confirm dialog. Archived deals fold under **Archived**; a dot marks an archived deal whose data room changed, with its update line ("4 new files · 11:20 AM"). An archived deal's ⋯ menu offers **Unarchive Deal**.
-- The conversation title in the breadcrumb is a button that opens the deal's past conversations. **Past Conversations** leaves the composer.
 - The check of the data room against the checklist is called Diligence (**Run Diligence**, the Diligence tab), and the list of running and finished work is called Tasks. The Diligence tab shows the Checklist's own marks and groups.
 - Tasks belong to the deal, not to a conversation: they keep running and stay in Tasks when the person switches conversations, and a task's result card stays in the conversation that started it (#875).
 - Tasks are grouped as Needs Input, Running, and Completed. Each task is one row: an outline kind icon, its name, its count ("1,284 of 2,148" or "Step 3 of 5"), and, while it runs, a thin bar of the same width on every row. A round × stops it; a finished task opens from a round arrow. There are no time-remaining estimates (elapsed time may show), and an open-ended task's current file shows on hover.
@@ -692,21 +686,17 @@ Findings worklist beside the Checklist (Findings, Checklist); Overview's counts 
   indexing runs as a task (#888).
 - **Run Diligence** sits at the end of the Diligence tab's filter row. Findings that no checklist item raised join
   the Diligence list under Flagged (#888).
-- A deal opens on a new conversation, with the pane as the person last left it (#888).
 - A question asked in a conversation is answered in that conversation, and anything it needs from the person is
   asked there. It appears in Tasks only once the person leaves the conversation while it runs, and stays there under
   Completed once it finishes. Diligence, imports, indexing, Deal Memo, and draft responses always run as tasks (#888).
 - Needs Input holds drafts ready to review, items Diligence did not check ("N items not checked", **Run**), and
   questions left running that wait on the person ("Awaiting draft selection", **Answer**). Its buttons share one
   width (#888).
-- Home's header holds **Past Conversations**, which lists every conversation with its deal's name (#888).
 - Working on a deal means sending a message in it, starting a task on it, or changing its records, details, or
   folders. Archived lists deals whose data room changed first, newest change first, then the rest by when they were
   last worked on; a deal's dot and update line clear once it is opened. Archiving is kept on the person's own record
   of the deal (#888).
 - Deleting a conversation, once allowed, leaves its tasks running, and its confirm says how many are running (#888).
-- A conversation that receives a task's result moves to the top of Past Conversations, with a dot until it is
-  opened (#888).
 - Task steps, task notices, and status text are written in a neutral voice, with no first person (#888).
 
 ## Deal facts

@@ -1,11 +1,9 @@
-import type { Question } from '../domain/model';
-import type { Message } from './state';
-import type { Store } from './store';
-import { answerText } from './threads';
-import type { AnswerWrite } from './windowAnswerWrites';
-import { windowApprovalFailure, windowCatalog } from './windowCatalog';
-
-export type { AnswerWrite } from './windowAnswerWrites';
+import type { Question } from '../../src/domain/model';
+import type { Message } from '../../src/app/state';
+import type { Store } from '../../src/app/store';
+import { answerText } from '../../src/app/threads';
+import type { AnswerWrite } from '../../src/app/windowAnswerWrites';
+import { windowApprovalFailure, windowCatalog } from '../../src/app/windowCatalog';
 
 export function shownAnswer(question: Question, conversation: string, answer: Message): AnswerWrite {
   const { dealId, id: questionId, linkedFinding, response } = question;

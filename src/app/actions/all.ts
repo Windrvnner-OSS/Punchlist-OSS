@@ -1,6 +1,7 @@
 /** Every action in the catalog. */
-import { Ask } from './ask';
+import { AttachChatFile } from './attachChatFile';
 import { AttachSelectedFile } from './attachSelectedFile';
+import { Chat } from './chat';
 import { CheckAnswer } from './checkAnswer';
 import { CheckSuggestion } from './checkSuggestion';
 import { DismissSuggestion } from './dismissSuggestion';
@@ -39,6 +40,7 @@ import { ReadCitedPage } from './readCitedPage';
 import { ReadDocumentFile } from './readDocumentFile';
 import { ReadSheet } from './readSheet';
 import { ReadSuggestions } from './readSuggestions';
+import { Chats } from './chats';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 import { SignIn } from './signIn';
@@ -48,14 +50,14 @@ import { ScanDealFolder } from './scanDealFolder';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { UpdateQaLog } from './updateQaLog';
 
-export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
+export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Chat, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, ListAvailableDeals, GetDeal,
   ListQuestions, GetQuestion,
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
   RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
-  ReadDocumentFile, ReadSheet, AttachSelectedFile,
-  ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
+  ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
+  ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
   LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
   UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,

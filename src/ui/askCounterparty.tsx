@@ -7,7 +7,7 @@ import { logQuestionDraft, questionDraftAt, questionLogKey } from '../app/logQue
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
 import type { Question } from '../domain/model';
-import { closeOnEscape, focusCard } from './focus';
+import { closeOnEscape, focusOnce } from './focus';
 import { useStore } from './hooks';
 import { moveKey } from '../app/keptText';
 import { navigate } from './nav';
@@ -88,7 +88,7 @@ export function AskCard(p: AskCardProps) {
       <div class="lbl">New Question for {p.counterparty || 'the Counterparty'}</div>
       <textarea class={`in ta${limitClass(p.text)}`}
         title={limitTitle(p.text)} id={`${p.ids}-text`} maxLength={TEXT_MAX}
-        rows={3} aria-label="Question" ref={focusCard}
+        rows={3} aria-label="Question" ref={focusOnce}
         value={p.text} onInput={type} />
       <span class="clink">Linked to “{p.linked}”</span>
       <div class="cacts">

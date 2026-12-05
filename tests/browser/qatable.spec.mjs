@@ -33,8 +33,31 @@ const toastsGone = (page) => page.waitForFunction(() => !document.querySelector(
 // every status is listed, so the rows are the same whatever was open before
 const all = async (page, n = ROWS.length) => { await page.waitForSelector('.md .list'); await page.evaluate(() => store.ui({ qaFilter: { status: 'all', workstream: '', text: '' } })); await page.waitForFunction((n) => document.querySelectorAll('.md .li').length === n, n); await page.waitForTimeout(150); };
 const openQa = async (page, id, n = ROWS.length) => { await page.goto(URL + '#qa-' + id); await all(page, n); };
-const view = (page) => page.evaluate(() => { const r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.right), Math.round(b.bottom)]; }; const md = document.querySelector('.md'), list = document.querySelector('.md .list'), det = document.querySelector('.qpanel'); const on = document.querySelector('.md .li.on');
-  return { wide: md.classList.contains('wide'), det: !!det, detQ: det?.querySelector('.qph .n')?.textContent ?? null, ask: !!document.querySelector('.askslot'), panel: det ? r(det) : null, heads: [...document.querySelectorAll('.md .lh span')].map((x) => x.textContent).filter(Boolean), previews: document.querySelectorAll('.md .li .rs').length, list: r(list), tracker: r(document.querySelector('.tracker')), on: on ? on.querySelector('.n').textContent : null, onSeen: on ? r(on)[1] >= r(list)[1] - 1 && r(on)[3] <= r(list)[3] + 1 : null, sel: store.get().ui.selectedQuestion, focusN: document.activeElement?.classList?.contains('li') ? document.activeElement.querySelector('.n').textContent : null, over: list.scrollWidth - list.clientWidth, scrolled: document.getElementById('view').scrollTop }; });
+const view = (page) => page.evaluate(() => {
+  const bounds = (element) => {
+    const box = element.getBoundingClientRect();
+    return [box.left, box.top, box.right, box.bottom].map(Math.round);
+  };
+  const tracker = document.querySelector('.md');
+  const list = document.querySelector('.md .list');
+  const detail = document.querySelector('.qpanel');
+  const selected = document.querySelector('.md .li.on');
+  const focus = document.activeElement;
+  return {
+    wide: tracker.classList.contains('wide'), det: !!detail,
+    detQ: detail?.querySelector('.qph .n')?.textContent ?? null,
+    panel: detail ? bounds(detail) : null,
+    heads: [...document.querySelectorAll('.md .lh span')].map((head) => head.textContent).filter(Boolean),
+    previews: document.querySelectorAll('.md .li .rs').length,
+    list: bounds(list), tracker: bounds(document.querySelector('.tracker')),
+    on: selected?.querySelector('.n')?.textContent ?? null,
+    onSeen: selected ? bounds(selected)[1] >= bounds(list)[1] - 1 &&
+      bounds(selected)[3] <= bounds(list)[3] + 1 : null,
+    sel: store.get().ui.selectedQuestion,
+    focusN: focus?.classList?.contains('li') ? focus.querySelector('.n').textContent : null,
+    over: list.scrollWidth - list.clientWidth, scrolled: document.getElementById('view').scrollTop,
+  };
+});
 
 for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
@@ -57,11 +80,17 @@ for (const scheme of ['dark', 'light']) {
   // ---- opening and closing the detail ---------------------------------------------------------------------------------
   await page.click('.md .li >> nth=2'); await page.waitForSelector('.qpanel'); await page.waitForTimeout(150);
   const v1 = await view(page);
-  // design G: the open question goes across the top in place of the ask box; the table below stays the full table
-  say(`${scheme}:clicking-a-row-opens-it-across-the-top-in-place-of-the-ask-box`, v1.wide && v1.det && v1.detQ === 'Q3' && v1.on === '3' && !v1.ask && v1.panel[3] <= v1.tracker[1] && v1.previews === ROWS.length && v1.heads.length === 6 && Math.abs(v1.list[2] - v1.tracker[2]) <= 1 && v1.over <= 0, JSON.stringify(v1));
+  // design G: the open question goes across the top ; the table below stays the full table
+  say(`${scheme}:clicking-a-row-opens-it-across-the-top`,
+    v1.wide && v1.det && v1.detQ === 'Q3' && v1.on === '3' && v1.panel[3] <= v1.tracker[1]
+      && v1.previews === ROWS.length && v1.heads.length === 6
+      && Math.abs(v1.list[2] - v1.tracker[2]) <= 1 && v1.over <= 0,
+    JSON.stringify(v1));
   await page.click('#q-close'); await page.waitForSelector('.qpanel', { state: 'detached' }); await page.waitForTimeout(150);
   const v2 = await view(page);
-  say(`${scheme}:the-close-button-gives-the-table-back-and-the-focus-to-that-row`, v2.wide && !v2.det && v2.ask && v2.sel === null && v2.focusN === '3' && v2.previews === ROWS.length, JSON.stringify(v2));
+  say(`${scheme}:the-close-button-gives-the-table-back-and-the-focus-to-that-row`,
+    v2.wide && !v2.det && v2.sel === null && v2.focusN === '3' && v2.previews === ROWS.length,
+    JSON.stringify(v2));
   await page.click('.md .li >> nth=1'); await page.waitForSelector('.qpanel'); await page.keyboard.press('Escape'); await page.waitForSelector('.qpanel', { state: 'detached' }); await page.waitForTimeout(150);
   const v3 = await view(page);
   say(`${scheme}:escape-closes-the-detail`, v3.wide && v3.sel === null && v3.focusN === '2', JSON.stringify(v3));
@@ -86,7 +115,11 @@ for (const scheme of ['dark', 'light']) {
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await openQa(page, id); const l1 = await view(page);
   await page.reload(); await all(page); await page.waitForSelector('.qpanel'); const l2 = await view(page);
   say(`${scheme}:the-page-comes-back-with-the-detail-open-where-it-was-left`, l1.detQ === 'Q4' && l2.detQ === 'Q4' && l2.wide, JSON.stringify({ l1: l1.detQ, l2: l2.detQ }));
-  const id2 = await (async () => { await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); const x = await newDeal(page, 'Trey'); await importRows(page, x, ROWS.slice(0, 2)); await toastsGone(page); return x; })();
+  await page.goto(URL + '#deals');
+  await page.waitForSelector('#new-deal');
+  const id2 = await newDeal(page, 'Trey');
+  await importRows(page, id2, ROWS.slice(0, 2));
+  await toastsGone(page);
   await openQa(page, id2, 2); const d2 = await view(page); await openQa(page, id); await page.waitForSelector('.qpanel'); const d1 = await view(page);
   say(`${scheme}:each-deal-remembers-its-own`, d2.wide && !d2.det && d1.detQ === 'Q4', JSON.stringify({ d2: [d2.wide, d2.det], d1: d1.detQ }));
   await page.click('#q-close'); await page.waitForSelector('.qpanel', { state: 'detached' }); await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await openQa(page, id); const c1 = await view(page);

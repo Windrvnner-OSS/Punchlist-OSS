@@ -2,7 +2,7 @@
    headings stand apart by weight and size, never by a second face (no generic AI look). */
 
 /* Two bases, one structure. Panes of glass float over a lit surface; the surface shows through gaps and behind the
-   command bar and composer. A reading column with numbered sources; monochrome seriousness;
+   command bar. A reading column with numbered sources; monochrome seriousness;
    material and concentric radii (Liquid Glass). Layout: floating rail pane | main pane, capsules on top and bottom. */
 :root{
   --mask:#000;   /* what a mask-image is cut from: only its opacity is used, it is never painted */
@@ -163,13 +163,6 @@ select.field option{color:var(--option-ink);background:var(--option-bg)}
 .ev{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .thread{display:grid;gap:12px;max-width:62ch}
 
-.composer{position:absolute;left:18px;right:18px;bottom:18px;z-index:5;border-radius:22px;background:var(--glass-solid)!important;padding:8px 8px 8px 18px;display:flex;align-items:flex-end;gap:10px}
-.composer textarea{flex:1;border:0;background:transparent;resize:none;outline:0;font-size:14.5px;line-height:22px;padding:9px 0;max-height:120px;min-width:0;position:relative;z-index:1;color:var(--ink)}
-.composer textarea::placeholder{color:var(--ink-3)}
-.composer .ctx{position:absolute;top:-30px;left:16px;font-size:11.5px;color:var(--ink-2);background:var(--glass-2);border:1px solid var(--glass-edge);border-radius:999px;padding:3px 10px;display:flex;gap:8px;align-items:center;backdrop-filter:blur(20px)}
-.composer .ctx button{border:0;background:none;padding:0;color:var(--ink-3);line-height:1;font-size:14px}
-.composer .send{height:38px;width:38px;border-radius:999px;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;flex:none;position:relative;z-index:1}
-.composer .hint{font-size:11px;color:var(--ink-3);align-self:center;white-space:nowrap;position:relative;z-index:1}
 
 /* source drawer */
 .src{position:absolute;inset:0;display:flex;flex-direction:column;border-radius:var(--r-pane);overflow:hidden;z-index:4;background:var(--surface);transition:transform .22s ease,opacity .22s}
@@ -258,7 +251,7 @@ body.reading .view.chatview{padding:16px;overflow:visible}
 .chatwrap{height:100%;display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
 .reading-pane{display:contents}
 .chatwrap.withdoc{grid-template-columns:minmax(380px,38%) minmax(0,1fr);gap:0}
-.chatwrap .chat{overflow:auto;min-height:0;padding-bottom:var(--thread-padding,150px);scrollbar-width:none}
+.chatwrap .chat{overflow:auto;min-height:0;padding-bottom:150px;scrollbar-width:none}
 .chatwrap.withdoc .chat{max-width:none;padding-right:22px;margin:0}
 .qstrip{position:relative;height:100%}
 body.queued #app{grid-template-columns:var(--railw,56px) minmax(0,1fr);transition:grid-template-columns .18s ease}
@@ -310,12 +303,11 @@ body.reading .chatwrap.withdoc .reading-pane{
   display:block;position:absolute;inset:0 auto 0 0;width:var(--colw,400px);
   border-radius:var(--r-pane);overflow:hidden;z-index:3
 }
-/* The content scrollport ends above the composer, inside the full glass pane (#438). */
+/* The content scrollport stays inside the full glass pane (#438). */
 body.reading .chatwrap.withdoc .chat{
-  --covered:var(--composer-cover,0px);
   /* Keep the column's measured outer width for document placement. */
   width:calc(100% + 2px);margin-inline:-1px;border-inline:1px solid transparent;
-  height:calc(100% - var(--covered));padding:0 20px calc(var(--thread-padding,150px) - var(--covered));
+  height:100%;padding:0 20px 150px;
   position:relative;z-index:1
 }
 body.reading .chatwrap.withdoc .chat .chathead{
@@ -325,9 +317,7 @@ body.reading .chatwrap.withdoc .chat .chathead{
 }
 @media (max-width:1399px){body.reading .chatwrap.withdoc .chat .chathead{margin:0 -16px 14px;padding:14px 16px 10px}}
 body.reading .chatwrap.withdoc .opening .qtxt{font-size:16px}
-body.reading .chatwrap.withdoc .opening .dtxt,body.reading .chatwrap.withdoc .msgs .ai{font-size:13.5px;line-height:1.6}
-body.reading .chatwrap.withdoc .msgs .me{font-size:13.5px;max-width:85%}
-body.reading .msgs .acts{flex-wrap:wrap;gap:10px}
+body.reading .chatwrap.withdoc .opening .dtxt{font-size:13.5px;line-height:1.6}
 .docpanel{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;flex-direction:column;min-height:0}
 .docstage{flex:1;min-height:0;display:flex;justify-content:flex-start;align-items:flex-start;padding:4px 10px 0 0}
 .docstage .docbody{height:100%;width:100%;padding:0 0 10px;justify-content:flex-start;align-items:flex-start;overflow:auto}
@@ -364,13 +354,11 @@ body.reading .msgs .acts{flex-wrap:wrap;gap:10px}
 .docmenu .mi{display:flex;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:8px 10px;border:0;border-radius:8px;background:transparent;font-size:13px;color:var(--ink);cursor:pointer}
 .docmenu .mi span{color:var(--ink-2);font-size:12px;white-space:nowrap}
 .docmenu .mi.on,.docmenu .mi:hover{background:var(--glass-2)}
-body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px;z-index:4;border-radius:var(--r-pane)}
 .viewer{display:flex;flex-direction:column;min-height:0}
 .docbody{flex:1;overflow:auto;padding:22px;display:flex;justify-content:center;align-items:flex-start;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
 .docbody .page{width:min(100%,560px);min-height:700px}
 .docbody .page mark{background:none;box-shadow:none}
 .docbody .sheet td.hl{background:none;box-shadow:inset 0 0 0 2px var(--paper-mark);font-weight:inherit}
-.withdoc~#pcomposer,.chatview .tcomp{}
 
 .chat{width:min(900px,100%);margin:0 auto;padding:40px 0 20px;box-sizing:border-box}
 .chathead{display:flex;align-items:baseline;gap:10px;margin-bottom:18px;font-size:13px}
@@ -386,14 +374,6 @@ body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px
 .chat .opening .dtxt{font-size:15px;line-height:1.7;max-width:80ch}
 .opening .rsch-chips{margin:2px 0 12px}
 .opening .dtxt p{margin:0 0 10px}.opening .dtxt p:last-child{margin-bottom:0}
-.msgs{display:flex;flex-direction:column;gap:14px;padding-top:10px}
-.msgs .me{align-self:flex-end;max-width:60%;background:var(--glass-2);border:1px solid var(--glass-edge);border-radius:16px 16px 4px 16px;padding:10px 14px;font-size:14.5px;line-height:1.5}
-.msgs .ai{align-self:flex-start;max-width:80ch;font-size:15px;line-height:1.7;padding:2px 0}
-.msgs .acts{display:flex;gap:14px;margin-top:6px}
-.msgs .acts button{background:none;border:0;padding:0;font-size:12px;color:var(--ink-3);cursor:pointer}
-.msgs .acts button:hover{color:var(--accent)}
-.msgs .offer{display:flex;margin-top:10px}   /* an action the model offered, under the actions (#1054) */
-.msgs .ai p{margin:0}
 .brieflet{margin-top:34px;padding-top:18px;border-top:1px solid var(--line)}
 .brieflet .lbl{font-size:13px;color:var(--ink-2);font-weight:600;margin-bottom:10px}
 .brieflet p{font-size:14.5px;line-height:1.65;color:var(--ink-2);margin:0 0 10px;max-width:none}
@@ -413,15 +393,7 @@ body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px
 .brand .plus:hover{color:var(--ink);background:var(--card-hover)}
 
 .home .ttl{font:600 28px/1.15 var(--display);text-align:center;letter-spacing:-.5px;margin:0 0 16px}
-.askbox{border-radius:22px;padding:16px 16px 10px;display:flex;flex-direction:column;gap:8px}
 .ref .rb[role="button"]{cursor:pointer}
-.askbox textarea{border:0;background:transparent;resize:none;outline:0;font-size:16px;line-height:24px;min-height:48px;max-height:160px;color:var(--ink);position:relative;z-index:1;padding:0 4px}
-.askbox textarea::placeholder{color:var(--ink-3)}
-.askbox .bar{display:flex;align-items:center;gap:8px;position:relative;z-index:1}
-/* the loading stand-in's empty bar is as tall as the loaded one (its send button), so Home does not jump when it loads */
-.askbox[aria-hidden="true"] .bar{height:32px}
-.askbox .scopebtn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:12.5px;color:var(--ink-2)}
-.askbox .send{margin-left:auto;height:36px;width:36px;border-radius:999px;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center}
 .sugg{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:12px 0 0}
 .sugg button{height:32px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink-2);font-size:13px}
 .sugg button:hover{background:var(--card-hover);color:var(--ink)}
@@ -447,8 +419,6 @@ body.reading .tcomp.narrow{left:var(--cl,30px);width:var(--cw,380px);bottom:30px
 .thr .exch{padding:0 0 28px;margin-bottom:28px;border-bottom:1px solid var(--line)}
 .thr .exch:last-child{border:0}
 .thr .lbl{font-size:13px;color:var(--ink-2);font-weight:600;margin-bottom:8px;display:flex;align-items:center;gap:8px}
-.tcomp{position:absolute;left:50%;transform:translateX(-50%);width:var(--tw,min(900px,calc(100% - 48px)));right:auto;bottom:18px;z-index:5}
-.tcomp.narrow{left:20px;transform:none;width:calc(38% - 30px);min-width:0}
 .brief p{font-size:15.5px;line-height:1.75;color:var(--ink);max-width:70ch}
 .brief p+p{margin-top:12px}
 .feed{border-top:1px solid var(--line)}
@@ -563,20 +533,16 @@ table.dg{width:100%;border-collapse:collapse}
 @media (max-height:700px){.home{padding:10px 0}.home .ttl{font-size:26px;margin-bottom:12px}.home .brieflet{margin-top:20px;padding-top:12px}.brieflet p{margin-bottom:6px}}
 .view>*{animation:enter var(--base) var(--ease) both}
 @keyframes enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
-.msgs>*{animation:enter var(--base) var(--ease) both}
-.msgs>*:nth-last-child(2){animation-delay:40ms}
 .flagrow,.gaps li,.fgroup{animation:enter var(--base) var(--ease) both}   /* the rows stagger among themselves, not counting the Findings list's workstream headings */
 .flagrow:nth-child(2 of .flagrow),.gaps li:nth-child(2){animation-delay:30ms}.flagrow:nth-child(3 of .flagrow),.gaps li:nth-child(3){animation-delay:60ms}.flagrow:nth-child(4 of .flagrow){animation-delay:90ms}.flagrow:nth-child(5 of .flagrow){animation-delay:120ms}.flagrow:nth-child(6 of .flagrow){animation-delay:150ms}
 /* hover and press on interactive things */
-.btn,.chip,.scopebtn,.rsch-stop,.flagrow,.deal,.rail a,.grp-h,.g,.docmenu .mi,.f{
+.btn,.chip,.flagrow,.deal,.rail a,.grp-h,.g,.docmenu .mi,.f{
   transition:background-color var(--fast) var(--ease),border-color var(--fast) var(--ease),
     color var(--fast) var(--ease),transform var(--fast) var(--ease),box-shadow var(--fast) var(--ease)}
-.btn:active,.chip:active,.scopebtn:active,.send:active,.rsch-stop:active:not(:disabled){transform:scale(.97)}
+.btn:active,.chip:active,.send:active{transform:scale(.97)}
 .send{transition:transform var(--fast) var(--ease),filter var(--fast)}
 .send:hover{filter:brightness(1.06)}
 /* ask box focus */
-.askbox{transition:box-shadow var(--base) var(--ease),border-color var(--base) var(--ease)}
-.askbox:focus-within{border-color:color-mix(in srgb,var(--accent) 80%,transparent);box-shadow:inset 0 1px 0 var(--spec),0 0 0 3px color-mix(in srgb,var(--accent) 26%,transparent),var(--shadow)}
 /* toast */
 .toast{transition:opacity var(--base) var(--ease),transform var(--base) var(--ease)}
 .toast.hide{transform:translate(-50%,8px)}
@@ -631,28 +597,9 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 /* the chat agent's research (option D): a button that opens the trace, then the answer's sources as one-line chips */
 .ai.pending.rsching{display:block}
 .rsch{display:flex;flex-direction:column;gap:10px;margin-bottom:12px}
-.rsch-row{display:flex;align-items:center;gap:6px;min-width:0}
-.rsch-stop{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;flex:none;min-width:100px;padding:0 12px 0 10px;border:1px solid var(--line);border-radius:999px;background:var(--card);font:inherit;font-size:13px;font-weight:500;color:var(--ink);cursor:pointer}     /* as wide as "Stopping", so it keeps its place */
-.rsch-stop svg{color:var(--ink-2)}
-.rsch-stop:hover:not(:disabled){background:var(--card-hover)}
-.rsch-pill{align-self:flex-start;display:inline-flex;align-items:center;gap:7px;height:30px;max-width:100%;min-width:0;white-space:nowrap;padding:0 10px 0 11px;border:1px solid var(--line);border-radius:999px;background:var(--card);font:inherit;font-size:13px;color:var(--ink);cursor:pointer}
-.rsch-pill .rsch-m,.rsch-pill svg{color:var(--ink-3)}
-.rsch-pill svg{flex:none}
-.rsch-pill .rsch-m{min-width:0;overflow:hidden;text-overflow:ellipsis}     /* a narrow column (reading mode) cuts the counts short; the whole line is in the tooltip */
-.rsch-pill .rsch-tm{min-width:2.2em;text-align:left;font-variant-numeric:tabular-nums}     /* the running time keeps one width up to a minute, so Stop beside it does not move */
-.rsch-pill.on,.rsch-pill:hover{background:var(--card-hover)}
 .rsch-spin{width:12px;height:12px;border-radius:50%;border:2px solid color-mix(in srgb,var(--accent) 25%,transparent);border-top-color:var(--accent);flex:none;animation:rspin .9s linear infinite}
 @keyframes rspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.rsch-spin{animation:none}}
-.rsch-trace{border-radius:var(--r-card);padding:10px 16px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:2px}
-.rsch-step{display:grid;grid-template-columns:22px minmax(0,1fr) auto;column-gap:8px;align-items:center;min-height:30px;font-size:13.5px;line-height:1.4;color:var(--ink)}
-.rsch-step i{display:grid;place-items:center;width:22px;height:22px;border-radius:7px;background:color-mix(in srgb,var(--ink) 6%,transparent);color:var(--ink-2)}
-.rsch-step.now{color:var(--ink-2)}
-.rsch-step.now i{color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}
-.rsch-step span{white-space:nowrap;overflow:hidden;mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent)}
-.rsch-step em{font-style:normal;font-size:12.5px;color:var(--ink-3);white-space:nowrap}
-.rsch-psg{margin:0 0 4px 30px;font-size:12.5px;line-height:1.55;color:var(--ink-2);white-space:nowrap;overflow:hidden;mask-image:linear-gradient(to right,#000 calc(100% - 22px),transparent)}
-.rsch-psg b{font-weight:500;color:var(--ink-3);margin-right:8px}
 .rsch-chips{display:flex;flex-wrap:wrap;gap:6px}
 .rsch-chip{display:inline-flex;align-items:center;gap:6px;height:28px;max-width:100%;min-width:0;padding:0 10px 0 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);font:inherit;font-size:12.5px;color:var(--ink);white-space:nowrap;cursor:pointer}
 .rsch-chip:hover{background:var(--card-hover)}
@@ -669,22 +616,6 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 .headrow{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;border-bottom:1px solid var(--line);margin-bottom:14px}
 .headrow h1.ttl{font-size:24px;margin:0 0 12px}
 .headrow .dtabs{border:0;margin:0}
-/* ---- the ask box on a deal's pages: one line until it is used, then the conversation composer in place, pushing the
-   page down (option A) ---- */
-.askslot{position:relative;margin-bottom:18px;z-index:20}
-.askslot .askbox{position:relative;padding:6px 6px 6px 18px;flex-direction:row;align-items:center;border-radius:999px;gap:10px}
-.askslot .askbox textarea{min-height:28px;height:28px;flex:1;font-size:15px;line-height:28px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.askslot .askbox:not(.open) .bar .scopebtn:not(.pastbtn),.askslot .askbox:not(.open) .bar .hint{display:none}
-.askslot .askbox.open{
-  flex-direction:column;
-  align-items:stretch;
-  border-radius:22px;
-}
-.askslot .askbox.open textarea{min-height:24px;height:auto;max-height:168px;line-height:24px;padding:0 4px;white-space:pre-wrap;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
-/* open, the box is a column: the one-line box's flex:1 would make the field's height 0 plus its 24px floor, overriding the
-   height the composer sets as lines are typed, so the text scrolled inside one line with its top line cut (#104) */
-.askslot .askbox.open textarea{flex:none}
-.askslot .askbox.open .scopebtn,.askslot .askbox.open .send{height:32px}.askslot .askbox.open .send{width:32px}
 .home.top .brieflet{margin-top:0;padding-top:0;border-top:0}
 .home.top .twocol{margin-top:18px;padding-top:14px}
 
@@ -711,16 +642,12 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 @container (max-width: 760px){.md:not(.wide){grid-template-columns:minmax(0,.82fr) minmax(0,1fr)}.md:not(.wide) .list{grid-template-columns:auto minmax(0,1fr) auto!important}.md:not(.wide) .li .pr,.md:not(.wide) .li .by{display:none}}
 @media (max-width:1399px){
   body.reading .chatwrap.withdoc .chat{padding-inline:16px}
-  body.reading #pcomposer .hint{display:none}
-  body.reading #pcomposer .scopebtn{white-space:nowrap;max-width:140px;overflow:hidden;text-overflow:ellipsis}
-  body.reading #pcomposer .scopebtn.attach .t{display:none}
-  body.reading #pcomposer .scopebtn.attach,body.reading #pcomposer .mwrap .scopebtn{max-width:none}
 }
 
 .railx svg,.qarrows button svg,.docnav>button svg,.pgstack>button svg,.brand .plus svg,.btn.ico svg{display:block}
 .qarrows button,.docnav>button,.pgstack>button,.railx,.brand .plus{display:grid;place-items:center}
 .grp-h .tri{display:inline-grid;place-items:center;transition:transform var(--fast) var(--ease)}.grp-h .tri.open{transform:rotate(90deg)}
-.scopebtn{display:inline-flex;align-items:center;gap:5px}.scopebtn .chev{display:inline-grid;opacity:.7}.btn .chev{display:inline-grid}.scopebtn svg{flex:none}
+.btn .chev{display:inline-grid}
 .merow .gear{display:grid;place-items:center;color:var(--ink-3);margin-left:auto}
 .brand .mark{display:grid;place-items:center}
 .btn.ico{padding:0 8px;letter-spacing:0;display:inline-grid;place-items:center;width:30px}
@@ -755,17 +682,6 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 .mwrap{position:relative;display:inline-flex}
 .mmenu{right:auto;left:0;top:auto;bottom:calc(100% + 8px);min-width:160px}
 .home .mmenu{bottom:auto;top:calc(100% + 8px)}
-/* the slash commands (#1054): under the box, or over a conversation's composer, text in line with the typed text */
-.slashmenu{left:0;right:0;width:auto;top:auto;bottom:calc(100% + 8px);border-radius:var(--r-pane);padding:8px;gap:2px}
-/* Home's and a deal page's boxes sit high: their menus drop below */
-.slashmenu.down{bottom:auto;top:calc(100% + 8px)}
-.slashmenu .mi{display:flex;flex-direction:column;gap:3px;padding:10px 14px;border-radius:var(--r-card)}
-.slashmenu .mi.hi{background:var(--card-hover)}
-@media (forced-colors:active){.slashmenu .mi.hi{outline:2px solid Highlight;outline-offset:-2px}}
-.slashmenu .sc{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14px;color:var(--ink)}
-.slashmenu .sa{font-size:13px;color:var(--ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#homeask{position:relative}
-
 .xdlg{padding-bottom:18px}.sdlg .srow.top{align-items:start}.sdlg .srow.top .k{padding-top:4px}
 /* the rows keep their 8px inset for the hover fill, so the list sits 8px further left and its boxes line up with the controls above and below */
 .xlist{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow:auto;scrollbar-width:thin;margin-left:-8px}
@@ -800,16 +716,9 @@ details.prev{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}d
 .imfile{font-size:13.5px;color:var(--ink)}.imfile .linkb{margin-left:8px;font-size:13px}
 .immap{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px}.immap label{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:8px;font-size:12.5px;color:var(--ink-2)}.immap .field{width:100%;height:30px;font-size:12.5px}
 .imprev{overflow:auto;max-height:180px;border:1px solid var(--line);border-radius:10px}.imprev table{border-collapse:collapse;width:100%;font-size:12px}.imprev th{position:sticky;top:0;background:var(--th-bg);text-align:left;padding:6px 8px;font-size:11px;color:var(--ink-2);font-weight:600;white-space:nowrap}.imprev td{padding:6px 8px;border-top:1px solid var(--line);color:var(--ink);max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:top}
-/* above the glass sheen, as the text and the buttons are: under it the first chip read faded in light */
-.askbox .chips{display:flex;flex-wrap:wrap;gap:6px;padding:0;position:relative;z-index:1}.askbox .chips:empty{display:none}
-.askbox .chip.att{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 4px 0 9px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:12px;color:var(--ink);animation:enter var(--base) var(--ease) both}
-.askbox .chip.att.pending{color:var(--ink-3)}.askbox .chip.att svg{flex:none}.askbox .chip.att button{display:grid;place-items:center;width:20px;height:20px;border:0;border-radius:999px;background:none;color:var(--ink-3);cursor:pointer}.askbox .chip.att button:hover{background:var(--card-hover);color:var(--ink)}
-/* a file that could not be found to send (#671): the red warning glyph, as on Locate Deal Folders' missing folders */
-.askbox .chip.att.missing>svg:first-child{color:var(--high)}
 .btn.sm.ico.del{color:var(--ink-3)}.btn.sm.ico.del:hover{color:var(--ink)}
 .dmeta .del{margin-left:2px}.fctl .btn.sm.del{width:28px;height:28px;padding:0;justify-content:center}.fctl .del svg,.dmeta .del svg{flex:none}
 .notice{font-size:12.5px;color:var(--ink-2);margin:0 0 8px;animation:enter var(--base) var(--ease) both}.opening .notice{margin:-6px 0 12px}
-.msgs .ai.failed{display:flex;align-items:center;gap:12px;color:var(--ink-2)}
 .lbl.flagsl{display:flex;align-items:center;justify-content:space-between;min-height:26px}.lbl.flagsl.ckhead{flex-wrap:wrap;gap:6px}.lbl.flagsl.ckhead .lblacts{margin-left:auto}   /* the Checklist's filters, when too many for the row, go under the label, still at the right */.lbl.flagsl .btn.fx{height:26px;font-size:12px;padding:0 10px;text-transform:none;letter-spacing:0;font-weight:500}.btn.fx svg{vertical-align:-3px;margin-right:5px}
 .dddlg .ddtext{margin:4px 0 12px;color:var(--ink-2);font-size:13.5px}.dddlg .in{width:100%}.dddlg .xfoot{margin-top:14px}#dd-err:not(:empty){color:var(--ink-2);font-size:13px}
 .xcheck{display:inline-flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink)}
@@ -862,15 +771,16 @@ details.prev{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}d
 /* A button that is turned off: a flat gray capsule with secondary words, no accent and no edge, so it is easy to
    read and plainly not pressable. An icon button keeps a fainter ring and a dimmed icon, with no fill, so it never reads
    as chosen. After the button rules, so it wins over a kind's own colors. */
-.btn:disabled,.btn[aria-disabled="true"],.rsch-stop:disabled{background:var(--off-soft);border-color:transparent;color:var(--ink-2);filter:none;cursor:default;pointer-events:none}
+.btn:disabled,.btn[aria-disabled="true"]{
+  background:var(--off-soft);border-color:transparent;color:var(--ink-2);filter:none;cursor:default;pointer-events:none
+}
 .btn.ico:disabled,.btn.ico[aria-disabled="true"],.btn.sm.ico.del:disabled{background:transparent;border-color:var(--off-edge);color:var(--off-icon)}   /* the .del selector is as strong as .btn.sm.ico.del, so its own gray does not win */
-.rsch-stop:disabled svg{color:inherit}   /* the icon goes gray with the words (in high contrast too) */
 /* ---- Windows High Contrast: colors come from the system; marks that carry meaning keep a visible shape ---- */
 @media (forced-colors:active){
   :root[data-theme]{--off-soft:Canvas;--off-edge:GrayText;--off-icon:GrayText;--surface:Canvas;--card:Canvas;--card-hover:Canvas;--card-edge:CanvasText;--menu:Canvas;--menu-solid:Canvas;--capsule:Canvas;--th-bg:Canvas;--row-alt:Canvas;--glass:Canvas;--glass-2:Canvas;--glass-solid:Canvas;--glass-edge:CanvasText;--ink:CanvasText;--ink-2:CanvasText;--ink-3:GrayText;--line:CanvasText;--tick:CanvasText;--dash:CanvasText;--bar-track:GrayText;--bar-ix:CanvasText;--accent:Highlight;--accent-ink:HighlightText;--high:CanvasText;--paper:Canvas;--paper-ink:CanvasText;--paper-rule:CanvasText;--paper-grid:CanvasText;--toast:Canvas;--toast-ink:CanvasText;--scrim:Canvas}
   .stripe,.ph i,.phrow i,.qgrid .g i,.upd{forced-color-adjust:none}
   .stripe{background:CanvasText}.stripe.High{background:Highlight}
-  .btn,.seg,.field,.askbox,.dlg,.pop,.docmenu,.colmenu,.toast{border:1px solid CanvasText}
+  .btn,.seg,.field,.dlg,.pop,.docmenu,.colmenu,.toast{border:1px solid CanvasText}
   /* list rows stay divided by rules, as on screen, not boxed one by one */
   .flagrow,.md .li{border:0;border-bottom:1px solid CanvasText}
   /* what is chosen is filled with the system's selection colors, so it never looks like the focus ring */
@@ -881,6 +791,6 @@ details.prev{margin-top:14px;border-top:1px solid var(--line);padding-top:10px}d
   .sheet td.hl,.docbody .sheet td.hl{outline:2px solid Highlight;outline-offset:-2px;forced-color-adjust:none;background:Mark;color:MarkText}
   .ref .rb{text-decoration-color:LinkText}
   .send,.seg button.on,.btn.pri{forced-color-adjust:none;background:Highlight;color:HighlightText;border-color:Highlight}
-  .send:disabled,.btn:disabled,.btn[aria-disabled="true"],.rsch-stop:disabled{background:Canvas;color:GrayText;border-color:GrayText;opacity:1}   /* a button that can't be pressed looks it */
+  .btn:disabled,.btn[aria-disabled="true"]{background:Canvas;color:GrayText;border-color:GrayText;opacity:1}
   .toast{forced-color-adjust:none;background:Canvas;color:CanvasText;border:1px solid CanvasText;-webkit-backdrop-filter:none;backdrop-filter:none}.toast .tundo{color:LinkText;border-color:CanvasText}.toast .tg,.toast .tbody,.toast .tclose{color:CanvasText}
 }

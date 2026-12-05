@@ -16,7 +16,7 @@ import { QaPage, UndoImportDialog } from './qa';
 import { DealPage } from './deal';
 import { OverviewPage } from './overview';
 import { ChecklistPage } from './checklist';
-import { ConversationPage, Composer } from './conversation';
+import { RecordPage } from './recordPage';
 import { QueueStrip } from './queueStrip';
 import { scopeOfRoute, scopeValid } from '../app/conversations';
 import { AskFirst, DeleteDealDialog } from './dialogs';
@@ -32,7 +32,6 @@ import { FirmChecklistDialog } from './firmChecklist';
 import { PlaceKeptDialog } from './placeKept';
 import { RailTools } from './railTools';
 import { TwinLabel } from './dealLabel';
-import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
@@ -72,7 +71,6 @@ function Shell({ reload }: { reload?: () => void }) {
 }
 
 function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalog }) {
-  const ready = s.boot.stage === 'ready';
   const route = s.ui.route;
   const scope = scopeOfRoute(route);
   return (
@@ -87,7 +85,6 @@ function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalo
             id="view" tabIndex={-1}>
             <ShellPage state={s} catalog={catalog} />
           </main>
-          {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
         </section>
       </div>
   );
@@ -101,7 +98,9 @@ function ShellPage({ state, catalog }: { state: State; catalog: WindowCatalog })
   const route = state.ui.route;
   if (route.name === 'home') return <Home />;
   const scope = scopeOfRoute(route);
-  if (scope) return <ConversationPage scope={scope} />;
+  if (scope && (scope.kind === 'finding' || scope.kind === 'question' || isReading(state.ui))) {
+    return <RecordPage scope={scope} />;
+  }
   const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
   if (!deal) return <NotFound />;
   // A deal key keeps in-progress edits with their own page.
@@ -144,7 +143,7 @@ function useShellRoute(store: Store) {
       const route = routeFromHash(location.hash);
       const was = store.get().ui.route;
       const navigation = dealUiOnRouteChange(was, route, takeNavPatch());
-      store.ui({ route, doc: null, docAside: null, side: null, queueSearch: '', dialog: null,
+      store.ui({ route, doc: null, docAside: null, queueSearch: '', dialog: null,
         searchFocus: null, ...navigation });
       // Return focus to the opener, or to the page when the opener is gone.
       const backTo = takeFocusAfter();
@@ -177,7 +176,7 @@ function useWindowAppearance(s: State) {
 function windowTitle(state: State) {
   const route = state.ui.route;
   const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
-  if (!deal) return route.name === 'chat' ? 'Ask — Punchlist' : 'Punchlist';
+  if (!deal) return 'Punchlist';
   return `${windowTitleDetail(state)}${deal.name} — Punchlist`;
 }
 
@@ -207,11 +206,8 @@ function ReadOnlyBar() {
 }
 
 function BootShell() {
-  return <div class="home"><div class="center"><h1 class="ttl">What would you like to know?</h1><form
-    class="askbox glass" id="homeask" aria-hidden="true"><div class="chips" /><textarea rows={1} disabled
-    aria-label="Ask" /><div class="bar" /></form></div></div>;
+  return <div class="home"><div class="center"><h1 class="ttl">What would you like to know?</h1></div></div>;
 }
-
 
 function NotFound() {
   return (
@@ -315,9 +311,6 @@ function Home() {
   return (
     <div class="home"><div class="center">
       <h1 class="ttl">What would you like to know?</h1>
-      {/* the heading and the box at the window's center, with example questions in the box */}
-      <Composer scope={{ kind: 'all' }} launch="home" examples={homeExamples(deals.map(({ deal }) => deal.name))} />
-      {/* Home is the composer alone: the deals are in the sidebar, records in two versions on their own deal */}
     </div></div>
   );
 }
@@ -330,7 +323,7 @@ export function middleName(name: string): string {
 }
 
 /**
- * Notices sit in one stack at the top of the page column (right of the sidebar), clear of the composer and the
+ * Notices sit in one stack at the top of the page column (right of the sidebar), clear of the
  * reading bar at the bottom. Up to three toasts stack as a deck: the newest in front and the
  * older ones peeking behind it; pointing at the deck or tabbing into it spreads them, so each keeps its Undo.
  */
