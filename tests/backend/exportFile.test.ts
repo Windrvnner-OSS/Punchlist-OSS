@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -30,7 +30,7 @@ test('rejects missing folders', async () => {
 
 test('saves bytes and returns the full path', async () => {
   const path = join(folder, 'file.xlsx');
-  expect(await checkExportPath(path, { replace: false })).toEqual({ ok: true, value: undefined });
+  expect(await checkExportPath(path, { replace: false })).toEqual({ ok: true, value: { stamp: '' } });
   expect(await readdir(folder)).toEqual([]);
   expect(await writeFileAtPath(path, bytes, { replace: false })).toEqual({ ok: true, value: { path } });
   expect(await readFile(path, 'utf8')).toBe('new');
@@ -56,4 +56,23 @@ test('refuses a read-only folder without leaving a temporary file', async () => 
   expect(await checkExportPath(path, { replace: true })).toMatchObject({ ok: false });
   expect(await writeFileAtPath(path, bytes, { replace: true })).toMatchObject({ ok: false });
   expect(await readdir(folder)).toEqual([]);
+});
+
+test('refuses to replace a file that changed after it was checked', async () => {
+  const path = join(folder, 'memo.docx');
+  await writeFile(path, 'old');
+  const checked = await checkExportPath(path, { replace: true });
+  if (!checked.ok) throw new Error(checked.error.message);
+  await writeFile(path, 'newer edit');
+  expect(await writeFileAtPath(path, bytes, { replace: true, stamp: checked.value.stamp }))
+    .toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  expect(await readFile(path, 'utf8')).toBe('newer edit');
+});
+
+test('a replaced file keeps its permissions', async () => {
+  const path = join(folder, 'private.xlsx');
+  await writeFile(path, 'old', { mode: 0o600 });
+  await chmod(path, 0o600);
+  expect(await writeFileAtPath(path, bytes, { replace: true })).toEqual({ ok: true, value: { path } });
+  expect((await stat(path)).mode & 0o777).toBe(0o600);
 });

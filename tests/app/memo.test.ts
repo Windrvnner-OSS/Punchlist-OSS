@@ -9,7 +9,7 @@ import { emptyDeal, make } from './dealKit';
 async function setup() {
   const docx = new Uint8Array([1]);
   const pdf = new Uint8Array([2]);
-  const checkPath = vi.fn(async () => ok(undefined));
+  const checkPath = vi.fn(async () => ok({ stamp: '' }));
   const writePath = vi.fn(async (path: string, _bytes: Uint8Array) => ok({ path }));
   const document = vi.fn(async () => ok({ docx, pdf }));
   const made = make({ fs: { checkPath, writePath }, document });
@@ -27,7 +27,7 @@ it.each(['docx', 'pdf'] as const)('checks and writes converted %s bytes', async 
   expect(await MakeDealMemo.run(made.store, { dealId: made.dealId, to })).toEqual(ok({ path: to, format }));
   expect(made.checkPath).toHaveBeenCalledWith(to, { replace: false });
   expect(made.checkPath.mock.invocationCallOrder[0]).toBeLessThan(made.memo.mock.invocationCallOrder[0]);
-  expect(made.writePath).toHaveBeenCalledWith(to, made[format], { replace: false });
+  expect(made.writePath).toHaveBeenCalledWith(to, made[format], { replace: false, stamp: '' });
 });
 
 it('does no generation when the extension or destination is refused', async () => {
@@ -49,6 +49,25 @@ it('retains converted bytes for a retry at the same path', async () => {
   expect(memo).toHaveBeenCalledTimes(1);
   expect(document).toHaveBeenCalledTimes(1);
   expect(writePath.mock.calls[0][1]).toBe(writePath.mock.calls[1][1]);
+});
+
+it('keeps the retained bytes when another destination is refused in between', async () => {
+  const { store, dealId, memo, checkPath, writePath } = await setup();
+  const input = { dealId, to: '/memo.pdf' };
+  writePath.mockImplementationOnce(async () => fail({ kind: 'failed', message: 'Write failed' }));
+  await MakeDealMemo.run(store, input);
+  checkPath.mockImplementationOnce(async () => fail({ kind: 'notFound', message: 'No such folder' }));
+  expect(await MakeDealMemo.run(store, { dealId, to: '/missing/memo.pdf' })).toMatchObject({ ok: false });
+  expect(await MakeDealMemo.run(store, input)).toEqual(ok({ path: input.to, format: 'pdf' }));
+  expect(memo).toHaveBeenCalledTimes(1);
+  expect(writePath).toHaveBeenCalledTimes(2);
+});
+
+it('does not replace a destination that changed while the memo was made', async () => {
+  const { store, dealId, writePath, checkPath } = await setup();
+  checkPath.mockImplementationOnce(async () => ok({ stamp: 'before' }));
+  await MakeDealMemo.run(store, { dealId, to: '/memo.pdf', replace: true });
+  expect(writePath).toHaveBeenCalledWith('/memo.pdf', expect.anything(), { replace: true, stamp: 'before' });
 });
 
 it('keeps busy state during generation and refuses a second memo for the deal', async () => {

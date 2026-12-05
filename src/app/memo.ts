@@ -84,9 +84,10 @@ async function saveMemo(
   }
   const pending = pendingMemos(store);
   const previous = pending.get(dealId);
-  if (previous?.to !== to) pending.delete(dealId);
   const checked = await settled(() => fs.checkPath!(to, { replace }));
   if (!checked.ok) return checked;
+  if (previous?.to !== to) pending.delete(dealId);
+  const { stamp } = checked.value;
   const made = previous?.to === to ? ok(previous.bytes) : await generateMemo(store, dealId, format);
   if (!made.ok) return made;
   if (!store.get().deals[dealId]) {
@@ -94,7 +95,7 @@ async function saveMemo(
     return fail(notFound('Deal not found'));
   }
   pending.set(dealId, { to, bytes: made.value });
-  const written = await settled(() => fs.writePath!(to, made.value, { replace }));
+  const written = await settled(() => fs.writePath!(to, made.value, { replace, stamp }));
   if (!written.ok) return written;
   pending.delete(dealId);
   return ok({ ...written.value, format });

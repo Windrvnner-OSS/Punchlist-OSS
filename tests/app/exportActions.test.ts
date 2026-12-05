@@ -63,6 +63,32 @@ describe.each(codecs)('$ext exports', ({ ext, makeCodec, available }) => {
     expect(fs.existsSync(none)).toBe(false);
   });
 
+  testExport('exports one sender\'s questions to the last row with 101 questions in two versions', async () => {
+    const made = make({ fs: { writePath: writeFileAtPath } });
+    const { store } = made;
+    const codec = makeCodec();
+    store.services.sheets = codec;
+    const dealId = await emptyDeal(made);
+    const rows = Array.from({ length: 2376 }, (_, index) => ({
+      n: index + 1, text: `Question ${index + 1}`, askedBy: index % 2 ? 'Lender A' : 'B',
+      received: '', workstream: '', priority: '', response: '', respondedBy: '', responded: '', status: '',
+    } as const));
+    expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
+    const questions = dealQuestions(store.get(), dealId);
+    for (const row of questions.slice(0, 101)) {
+      store.get().conflicts[row.id] = {
+        id: row.id, dealId, kind: 'question', versions: [{ data: { ...row, status: 'closed' } }],
+      } as never;
+    }
+    const wanted = questions.filter((row) => row.askedBy === 'Lender A');
+    const to = path.join(root, `conflicted.${ext}`);
+    const result = await ExportQuestions.run(store, { dealId, to, from: 'lender a', status: 'all' });
+    expect(result).toMatchObject({ ok: true, value: { rows: 1188, ids: wanted.map((row) => row.id) } });
+    expect((await workbook(codec, to)).rows.map((row) => row[4])).toEqual(wanted.map((row) => row.text));
+    const closed = await ExportQuestions.run(store, { dealId, to: path.join(root, `closed.${ext}`), status: 'closed' });
+    expect(closed).toMatchObject({ ok: true, value: { rows: 101 } });
+  });
+
   testExport('reports the reviewed finding and its cut source cell without changing the record', async () => {
     const made = make({ fs: { writePath: writeFileAtPath } });
     const { store } = made;
