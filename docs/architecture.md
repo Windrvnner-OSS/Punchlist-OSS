@@ -610,25 +610,19 @@ A deal's checklist is made up of its own item records, linked to the findings an
   entries. The form reports failures, and an interrupted-action notice reopens the correlated submission with its
   original choices. Starting over or replacing the file discards unfinished entries. Committed and discarded entries
   keep their correlation until local storage confirms removal, so a stale draft cannot write rows again.
-- **The master checklist** is pasted or imported from a Word, RTF, OpenDocument text (`.odt`), or plain text file.
-  The model reads it whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
-  the reply off). The thorough model rereads any unplaced lines, and the app accounts for every line (`src/app/listRead.ts`,
-  `src/domain/listRead.ts`). Its items go to every deal that uses the list and is not marked Closed, with one
-  **Undo** for all of them. The import session rebinds section metadata and refreshes recalled approvals.
-  The retained review keeps checks inactive when a service failure leaves suggestions or matches unavailable. A
-  check returns only when the same row offers the same wording or all the same duplicate matches.
-  `ReadChecklistImport` captures pasted or extracted file text and the model classifications as JSON. It makes its
-  model calls before a destination is supplied. `ReviewChecklistImport` replays the captured reading with selected
-  one-based omitted line numbers (or prepares a worksheet's chosen columns), then checks the resulting items for repeats and wording. Both actions write no
-  operations. `ApplyChecklistImport` takes the review's items and suggestions, zero-based removal and wording
-  positions, and reviewed list revisions. The review includes General's revision when it returns a General match.
-  The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
-  revisions required for its checked removals. Worksheet readings capture their original columns and rows. For
-  manual column mapping, the review action uses the chosen columns to prepare items in code without a model read.
+- **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
+  reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
+  the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
+  (`src/app/listRead.ts`, `src/domain/listRead.ts`). A worksheet can be read with an explicit sheet, heading
+  row, and column mapping. Manual mapping prepares the selected columns in code without a model read.
+  `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
+  the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  `undo imports` takes back the list and unchanged deal operations using the returned handles.
 - **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.
-- **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
+- **A Q&A or issues-list import in progress** (the file, reading, and choices) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
   IndexedDB. `src/app/keptImports.ts` keeps
   the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts
