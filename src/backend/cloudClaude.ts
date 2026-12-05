@@ -93,30 +93,36 @@ function authHeaders(route: Route, url: URL, body: string, credential: Credentia
   return new Headers({ ...headers, [name]: value });
 }
 
+/** Read one response before the request loop decides whether to retry or renew credentials. */
+async function readReply(go: typeof fetch, url: URL, headers: Headers, body: string, count: boolean) {
+  const signal = AbortSignal.timeout(control.timings.modelCall);
+  let reply: Response | undefined;
+  let raw = '';
+  try {
+    reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
+    // A 401 or 403 needs only the status and any explicit credential-error header.
+    if (credentialRefused(reply.status) || permissionDenied(reply.status)) {
+      void reply.body?.cancel().catch(() => undefined);
+    } else if (!busy(reply.status)) {
+      raw = await reply.text();
+    }
+  } catch (error) {
+    const mayReplay = !reply || (reply.ok && !count);
+    if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
+      throw unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`);
+    }
+    reply = undefined;
+  }
+  return { reply, raw };
+}
+
 async function request<T>(o: CloudClaudeOptions, model: string, payload: object, count = false): Promise<T> {
   const { url, body } = endpointAndBody(o, model, payload, count);
   const go = o.fetch ?? fetch;
   for (let retries = 0; ; ) {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential);
-    const signal = AbortSignal.timeout(control.timings.modelCall);
-    let reply: Response | undefined;
-    let raw = '';
-    try {
-      reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
-      // A 401 or 403 needs only the status and any explicit credential-error header.
-      if (credentialRefused(reply.status) || permissionDenied(reply.status)) {
-        void reply.body?.cancel().catch(() => undefined);
-      } else if (!busy(reply.status)) {
-        raw = await reply.text();
-      }
-    } catch (error) {
-      const mayReplay = !reply || (reply.ok && !count);
-      if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
-        throw unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`);
-      }
-      reply = undefined;
-    }
+    const { reply, raw } = await readReply(go, url, headers, body, count);
     if (!reply || busy(reply.status)) {
       await waitForService(reply, retries, o.retryMs ?? REQUEST_RETRY_FIRST_MS);
       retries++;
