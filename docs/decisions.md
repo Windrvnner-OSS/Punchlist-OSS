@@ -225,8 +225,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: Settings opens the firm checklist shelf. It does not offer checklist import or replacement (#1739).
 - Decision: `import items --preview` returns a paged review. Apply with `--preview-handle` and no second confirmation.
   Only a successful apply consumes the handle. The command does not keep unfinished drafts or unsent text (#1739).
-- Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every deal. It refuses if the list changed and names any deal
-  operations left alone (#1739).
+- Decision: `undo imports --checklist` uses the one handle the checklist apply returns for the list and every
+  deal. It refuses if the list changed and names any deal operations left alone (#1739).
 - A deal has no "Add an item": the checklist stays based on the master checklist.
 - **Turn Off Item** is in an item's ⋯ menu; a turned-off item stays in place, dimmed.
 - Decision: `import items` takes pasted text or a Word, RTF, OpenDocument text (`.odt`), or plain text file

@@ -83,7 +83,8 @@ updates to the next animation frame (#359).
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (written path and format), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
-  `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `StopDraftAll` (ends the deal's running batch; refused when none runs),
+  `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended),
+  `StopDraftAll` (ends the deal's running batch; refused when none runs),
   `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
@@ -624,7 +625,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   - Otherwise, the item shows the check's result: **Satisfied**, **Gap**, **Not settled**, or not checked.
 - **Close This Question** and the bulk close share `CloseSettledQuestions`. The app rereads the rows just before planning.
   If any selected question is no longer settled, none are closed. Each close is one change with one **Undo**.
-  `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, the ones it leaves out with the reason.
+  `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, those it leaves out and why.
 - **Add All Unresolved to Q&A…** (`AddUnresolved`) reads the rows again before writing and applies one change with one
   **Undo**. The fast model phrases a question for each gap or open finding that has no linked question. It works in
   parts sized by `inParts`, and each call gets only the shared quiet retry. Points a reply left out are asked again as

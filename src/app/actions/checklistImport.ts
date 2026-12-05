@@ -7,7 +7,7 @@ import { defineAction } from '../action';
 import { ListReviewRevisions } from '../commands/checklist';
 import { bringInReviewed, checklistSelection } from '../checklistImport';
 import { initialChoices } from '../checklistChoices';
-import { handleOperations, undoChecklistImport } from '../checklistImportUndo';
+import { handleOperations, importHandle, undoChecklistImport } from '../checklistImportUndo';
 import { checklistDestination, checklistDestinationRefusal } from '../checklistReview';
 import type { ChecklistReviewReading } from '../checklistReadingData';
 import type { Store } from '../store';
@@ -113,7 +113,12 @@ export const ApplyChecklistImport = defineAction({
   description: 'Bring in a previewed checklist. Example: import items --preview-handle <preview>',
   confirms: false,
   input: ApplyInput,
-  run: (store, input) => applyChecklist(store, input),
+  async run(store, input) {
+    const applied = await applyChecklist(store, input);
+    if (!applied.ok) return applied;
+    const { opIds, ...counts } = applied.value;
+    return ok({ ...counts, handle: importHandle(opIds) });
+  },
 });
 
 export const UndoChecklistImport = defineAction({

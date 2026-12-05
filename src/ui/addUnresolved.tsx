@@ -17,7 +17,7 @@ import {
 } from '../app/addUnresolvedChoices';
 import { windowCatalog } from '../app/windowCatalog';
 import {
-  changedSinceShown, isUnreadChecklist, narrowUnresolved, selectUnresolved,
+  changedSinceShown, isUnreadChecklist, narrowUnresolved, retriedPreview, retryRequest, selectUnresolved,
   type UnresolvedPreview,
 } from '../app/addUnresolved';
 
@@ -77,15 +77,12 @@ function useRetryOut(store: ReturnType<typeof useStore>, dealId: string, retry: 
     if (!ready || redo || busy || !store.get().can.phrase) return;
     setRedo(true);
     const update = await windowCatalog(store).dispatch({
-      name: 'RetryUnresolved',
-      input: {
-        dealId, points: ready.points.map(({ key, text }) => ({ key, text })), keys: ready.out.map(({ key }) => key),
-      },
+      name: 'RetryUnresolved', input: retryRequest(dealId, ready),
     }).finally(() => setRedo(false));
     setOutWhy(update.ok ? '' : update.error.message);
     if (update.ok && update.value.kind === 'action') {
-      const { points, out } = update.value.data as Pick<UnresolvedPreview, 'points' | 'out'>;
-      setReady((preview) => preview && { ...preview, points, out });
+      const answer = update.value.data;
+      setReady((preview) => preview && retriedPreview(preview, answer));
     }
   };
   return { redo, outWhy, retryOut };

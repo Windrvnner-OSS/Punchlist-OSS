@@ -2,7 +2,7 @@
 import { beforeAll, expect, it } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import {
-  narrowUnresolved, retryUnresolved, selectUnresolved, type UnresolvedPreview,
+  narrowUnresolved, retriedPreview, retryRequest, retryUnresolved, selectUnresolved, type UnresolvedPreview,
 } from '../../src/app/addUnresolved';
 import { RetryUnresolved } from '../../src/app/actions/unresolved';
 import { windowCatalog } from '../../src/app/windowCatalog';
@@ -122,6 +122,27 @@ it('retries only the missing question and keeps the selected link, unchecked poi
     text: existingText, linkedItem: { id: rows[1].id },
   });
   expect(questions.some((q) => q.linkedItem?.id === rows[2].id)).toBe(false);
+});
+
+it('retries the unphrased points after a phrased one settled, and keeps what the screen dropped', async () => {
+  const missing = questionFor(ITEMS[4].t);
+  let available = false;
+  const env = await fixture((call) => {
+    const items = reply(call);
+    return { items: items.filter((item) => available || item.text !== missing) };
+  });
+  const { store, dealId, rows } = env;
+  const { preview } = await previewOf(env);
+  rows[0] = { ...rows[0], result: 'satisfied' };
+  await store.refreshChecklist(dealId);
+  available = true;
+  const answer = val(await RetryUnresolved.run(store, retryRequest(dealId, preview)));
+  const dropped = preview.points[1].key;
+  const shown = { ...preview, points: preview.points.filter(({ key }) => key !== dropped) };
+  const ready = retriedPreview(shown, answer);
+  expect(ready.out).toEqual([]);
+  expect(ready.points.map(({ key }) => key)).not.toContain(dropped);
+  expect(ready.points.some(({ text }) => text === missing)).toBe(true);
 });
 
 it('refuses a retry for a point that is no longer unresolved, and changes nothing', async () => {

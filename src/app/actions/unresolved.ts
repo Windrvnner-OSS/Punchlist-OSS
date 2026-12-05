@@ -84,12 +84,17 @@ const RetryInput = z.object({
   keys: z.array(pointKey).min(1).describe('The keys of the points the preview left unphrased (its `out`)'),
 });
 
-/** The sent keys as the deal's unresolved points now, or how many are gone (#1739, "retry unresolved"). */
+/**
+ * The points to retry as the deal has them now, or how many are gone (#1739, "retry unresolved"). A phrased point
+ * that is no longer unresolved only drops out of the ordering; it does not stop the retry of the others.
+ */
 function currentPoints(store: Store, input: z.infer<typeof RetryInput>) {
   const targets = new Map(unresolvedTargets(store.get(), input.dealId).map((point) => [point.key, point]));
-  const gone = [...input.keys, ...input.points.map(({ key }) => key)].filter((key) => !targets.has(key));
+  const gone = input.keys.filter((key) => !targets.has(key));
   if (gone.length) return fail(changedSinceShown(gone.length));
-  const sent = input.points.map(({ key, text }) => ({ ...targets.get(key)!, text }));
+  const sent = input.points
+    .filter(({ key }) => targets.has(key))
+    .map(({ key, text }) => ({ ...targets.get(key)!, text }));
   return ok({ sent, out: input.keys.map((key) => targets.get(key)!) });
 }
 
