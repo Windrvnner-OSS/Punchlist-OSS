@@ -80,8 +80,8 @@ await page.click('#f-more');
 const menu = await page.$$eval('.fmore .mi',
   (m) => m.map((x) => `${x.id}:${x.textContent}:${x.disabled ? 'off' : 'on'}`));
 say('findings-shows-new-finding-and-the-more-menu', row.join() === 'f-filter,f-new,f-more', row.join());
-say('the-more-menu-holds-import-and-deleted',
-  menu.join() === 'f-import:Import…:on,f-deleted:Deleted…:off',
+say('the-more-menu-holds-deleted',
+  menu.join() === 'f-deleted:Deleted…:off',
   menu.join());
 await page.keyboard.press('Escape');
 await page.click('#f-filter'); await page.waitForSelector('.fmenu');

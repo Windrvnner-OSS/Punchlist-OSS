@@ -100,8 +100,12 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('edit questions', ['EditQuestionField']),
   row('delete questions', ['DeleteQuestion']),
   row('restore questions', ['RestoreQuestion']),
-  row('mark questions', ['SetQuestionStatus', 'SetQuestionsStatus'], {
-    by: [{ entry: 'SetQuestionsStatus', when: { ids: 'many' } }, { entry: 'SetQuestionStatus' }],
+  row('mark questions', ['SetQuestionStatus', 'SetQuestionsStatus', 'MarkQuestionsSeen'], {
+    by: [
+      { entry: 'MarkQuestionsSeen', when: { flag: 'seen' } },
+      { entry: 'SetQuestionsStatus', when: { ids: 'many' } },
+      { entry: 'SetQuestionStatus' },
+    ],
     aliases: ['close questions', 'reopen questions'],
     flags: { 'close questions': '--status closed', 'reopen questions': '--status open' },
   }),
@@ -177,7 +181,9 @@ export const TYPED_NAMES: readonly TypedName[] = [
       { entry: 'ApplyChecklistImport' },
     ],
   }),
-  row('import issues', ['PreviewIssuesList', 'ApplyIssuesList', 'ImportIssuesList'], planned),
+  row('import issues', ['PreviewIssuesList', 'ApplyIssuesList'], {
+    by: previewThen('PreviewIssuesList', 'ApplyIssuesList'),
+  }),
   row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport', 'UndoChecklistImport'], {
     by: [
       { entry: 'PreviewUndoLastImport', when: { flag: 'preview' } },
@@ -213,8 +219,15 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('export questions', ['ExportQuestions']),
   row('export findings', ['ExportFindings']),
   row('memo', ['MakeDealMemo']),
-  row('log', ['QaLogStatus', 'SetQaLogFolder'], planned),
-  row('place edits', ['PlaceKeptEdit'], planned),
+  row('log', ['QaLogStatus', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog'], {
+    by: [
+      { entry: 'RetryQaLog', when: { flag: 'retry' } },
+      { entry: 'SetQaLogFolder', when: { flag: 'folder' } },
+      { entry: 'KeepImportedLog', when: { flag: 'adopt' } },
+      { entry: 'QaLogStatus' },
+    ],
+  }),
+  row('place edits', ['PlaceKeptEdit']),
   row('login', ['SignIn']),
   row('team', ['TeamFolder']),
   row('model', ['Model']),

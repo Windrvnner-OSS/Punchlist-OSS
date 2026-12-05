@@ -9,10 +9,11 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
+import { entriesOf } from '../../src/app/commands/keptVersions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { dealQuestions, FIRM } from '../../src/app/state';
-import { keepImportedLog, exportQaLog, logOf } from '../../src/app/qaLog';
+import { keepImportedLog, updateQaLog, logOf } from '../../src/app/qaLog';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { temporaryFixtureName } from '../backend/qaLogWorkingFiles';
@@ -77,8 +78,8 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
       if (isWorkingFile(path.basename(String(file)))) throw busy();
       return rm(file, options);
     });
-    const first = await exportQaLog(store, dealId);
-    expect(first.ok && first.value.status).toBe('written');
+    const first = await updateQaLog(store, dealId);
+    expect(first.kind).toBe('updated');
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v1');
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });   // what was written is recorded
     expect(leftovers(folder).map((n) => n.slice(-4)).sort()).toEqual(['.old', '.tmp']);
@@ -87,8 +88,8 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     // corrected in the app; at the next update, a minute later or more, the correction reaches the log and what was left goes
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v2 (corrected)' });
     later();
-    const second = await exportQaLog(store, dealId);
-    expect(second.ok && second.value).toMatchObject({ status: 'written', updated: 1, kept: [] });
+    const second = await updateQaLog(store, dealId);
+    expect(second).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v2 (corrected)');
     expect(leftovers(folder)).toEqual([]);
     expect(fs.readdirSync(path.join(folder, '01. Archive'))).toHaveLength(2);   // both versions replaced are kept, dated
@@ -98,8 +99,8 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     const { folder, store, dealId, q5 } = await setup();
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v1' });
     const rm = fs.rmSync; vi.spyOn(fs, 'rmSync').mockImplementation(((f: fs.PathLike, o?: fs.RmOptions) => { if (path.basename(String(f)).startsWith('punchlist-qalog-') && !String(f).startsWith(folder)) throw busy(); return rm(f, o); }) as typeof fs.rmSync);
-    const r = await exportQaLog(store, dealId);
-    expect(r.ok && r.value.status).toBe('written');
+    const r = await updateQaLog(store, dealId);
+    expect(r.kind).toBe('updated');
     expect(row(folder, 5)).toBe('5,Question 5: please confirm item 5.,Answer v1');
     expect(logOf(store, dealId)!.last!.sent![q5.id]).toMatchObject({ response: 'Answer v1' });
   }, 60_000);
@@ -109,7 +110,8 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     const fresh = path.join(folder, temporaryFixtureName(FILE, '0a1b2c3d'));
     fs.writeFileSync(fresh, 'another PC, saving this moment');
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v1' });
-    const r = await exportQaLog(store, dealId); expect(r.ok && r.value.status).toBe('written');
+    const r = await updateQaLog(store, dealId);
+    expect(r.kind).toBe('updated');
     expect(fs.existsSync(fresh)).toBe(true);
     // however old: another PC's new version is in no version of the log; nor is another log's file or a team file named alike
     const other = path.join(folder, temporaryFixtureName('Other log.csv', '0a1b2c3d'));
@@ -119,7 +121,8 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
     for (const f of [other, theirs, dated, workbook]) fs.writeFileSync(f, 'not ours');
     await store.dispatch(SetResponse, { dealId, questionId: q5.id, response: 'Answer v2' });
     later();
-    const again = await exportQaLog(store, dealId); expect(again.ok && again.value.status).toBe('written');
+    const again = await updateQaLog(store, dealId);
+    expect(again.kind).toBe('updated');
     expect([fresh, other, theirs, dated, workbook].map((f) => fs.existsSync(f)))
       .toEqual([true, true, true, true, true]);
   }, 60_000);
@@ -128,13 +131,13 @@ describe('a Q&A log update whose working files are busy as it tidies up', () => 
 describe('a Q&A log update while responses are typed in the app (#40)', () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it('100 lender edits and 10 app edits made during the update: 10 in two versions, 90 taken in', async () => {
+  it('takes 100 direct edits and keeps 10 competing app edits under Deleted', async () => {
     const { folder, store, dealId } = await setup();
     const byN = new Map(dealQuestions(store.get(), dealId).map((q) => [q.n, q]));
     const answer = (n: number, response: string) =>
       store.dispatch(SetResponse, { dealId, questionId: byN.get(n)!.id, response });
     for (let i = 1; i <= 100; i++) await answer(i, `Answer ${i}`);
-    expect((await exportQaLog(store, dealId)).ok).toBe(true);
+    expect((await updateQaLog(store, dealId)).kind).toBe('updated');
     // the lender revises rows 1-100 in the file
     const lines = fs.readFileSync(path.join(folder, FILE), 'utf8').split('\r\n');
     for (let i = 1; i <= 100; i++) lines[i] = `${i},${text(i)},Answer ${i} revised by the lender`;
@@ -150,12 +153,15 @@ describe('a Q&A log update while responses are typed in the app (#40)', () => {
       }
       return saved;
     };
-    const r = await exportQaLog(store, dealId);
-    const ten = Array.from({ length: 10 }, (_, k) => k + 1);
-    expect(r.ok && r.value).toMatchObject({ status: 'written', changed: 90, kept: ten });
+    const r = await updateQaLog(store, dealId);
+    expect(r).toMatchObject({ kind: 'updated', counts: { changed: 100 } });
+    for (let i = 1; i <= 10; i++) {
+      expect(entriesOf(store.get(), byN.get(i)!.id)).toMatchObject([{ snapshot: { response: `App answer ${i}` } }]);
+    }
     const response = (i: number) => store.get().questions[byN.get(i)!.id].response;
     expect([response(1), response(10), response(11), response(100)]).toEqual([
-      'App answer 1', 'App answer 10', 'Answer 11 revised by the lender', 'Answer 100 revised by the lender',
+      'Answer 1 revised by the lender', 'Answer 10 revised by the lender',
+      'Answer 11 revised by the lender', 'Answer 100 revised by the lender',
     ]);
     expect([row(folder, 1), row(folder, 10)])
       .toEqual([`1,${text(1)},Answer 1 revised by the lender`, `10,${text(10)},Answer 10 revised by the lender`]);

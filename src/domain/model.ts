@@ -86,7 +86,7 @@ export type Folder = z.infer<typeof Folder>;
  * The deal's Q&A log: one per deal, the consolidated log of every party's questions, and the team's own
  * file, `file` in `folder` on their NAS or drive; the app keeps no copy. `sheet`, `headerRow` and `mapping` say where its
  * table is, and `last` what the last update wrote: its archive copy of the version replaced, and, by question id, each
- * field's value as the app wrote it (`sent`), the cells left in two versions (`kept`) and the cells taken in from the log (`changed`).
+ * field's value as the app wrote it (`sent`), and the cells taken in from the log (`changed`).
  */
 export const QaLog = z.object({
   name: z.string().min(1).describe('The name of the log, as the deal knows it'),
@@ -101,14 +101,21 @@ export const QaLog = z.object({
   mapping: z.record(z.string(), z.number().int().nonnegative().nullable())
     .describe('For each field of a question, the column that holds it, or null when no column does'),
   last: z.object({
+    stamp: z.string().optional().describe('The hash of the file bytes the last update read or wrote'),
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
+    wrote: z.object({
+      added: z.number().int().nonnegative().describe('Questions added to the workbook'),
+      answered: z.number().int().nonnegative().describe('Responses written to the workbook'),
+      updated: z.number().int().nonnegative().describe('Existing workbook rows updated'),
+      changed: z.number().int().nonnegative().describe('Questions changed in the app'),
+    }).optional().describe('Counts of questions changed by the last update'),
+    displaced: z.number().int().nonnegative().optional()
+      .describe('Questions whose app values were kept aside when the log won'),
+
     sent: z.record(z.string(), z.record(z.string(), z.string()))
       .describe('By question id and field, the value as the app wrote it'),
-    /** cells in two versions, by question id and field: what the log says where both it and the app changed the cell since the app last wrote it; a person chooses */
-    kept: z.record(z.string(), z.record(z.string(), z.string())).default({})
-      .describe('By question id and field, the cells left in two versions'),
     /** cells changed in the log that the app took in, by question id and field: what the app held before (the "was" a person is shown) */
     changed: z.record(z.string(), z.record(z.string(), z.string())).default({})
       .describe('By question id and field, what the app held before a cell it took in from the log'),
@@ -245,16 +252,6 @@ export const Question = Record.extend({
   importedColumns: z.array(ImportedColumn).optional().describe('Unmapped Q&A log cells in file order'),
   importedCells: z.record(z.string(), z.string()).optional()
     .describe('The file number and other retained mapped Q&A log cells as written'),
-  /**
-   * A person's choice between this question's two versions with the Q&A log (Resolve), until the next update writes it into
-   * the file: the update it answers (`of`, that update's `last.at`) and the cells to record as holding the app's. Kept on the
-   * question, not the deal's log record, so each choice is a small write of its own and two PCs resolving different
-   * questions never touch one record.
-   */
-  logPick: z.object({
-    of: z.string().describe('The update of the log that the choice answers'),
-    sent: z.record(z.string(), z.string()).describe('By field, the cells to record as holding the app\'s value'),
-  }).optional().describe('A person\'s choice between the question\'s two versions with the Q&A log'),
 }).loose();
 export type Question = z.infer<typeof Question>;
 

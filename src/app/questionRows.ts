@@ -3,13 +3,11 @@ import type { Question } from '../domain/model';
 import { nameCanon, namesMatch } from '../domain/names';
 import { byName } from '../domain/order';
 import {
-  dealQuestions, qaChanged, qaListed, qaVersions, qaWorkstreamChoices, sharedNumbers, type State,
+  dealQuestions, qaChanged, qaListed, qaVersions, qaWorkstreamChoices, sharedNumbers, type QaListStatus, type State,
 } from './state';
 
-type QaStatus = State['ui']['qaFilter']['status'];
-
 export interface QuestionFilter {
-  status?: QaStatus;
+  status?: QaListStatus;
   workstream?: string;
   text?: string;
   from?: string;

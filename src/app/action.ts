@@ -18,6 +18,7 @@ export interface Action<I = unknown, In = I, D = unknown> {
   confirms: boolean;
   /** every field of the schema carries a `.describe(...)`, which `inputSchemaOf` hands on */
   input: z.ZodType<I, In>;
+  output?: z.ZodType<D>;
   runParsed(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
   run(store: Store, input: I, mode?: 'hosted'): Promise<Result<D>>;
 }

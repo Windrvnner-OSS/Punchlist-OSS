@@ -4,7 +4,7 @@ import { fail, ok, rejected } from '../../domain/result';
 import { defineAction } from '../action';
 import { prepareGuardedCommand } from '../actionConfirmation';
 import { CloseSettledQuestions } from '../commands/closeSettled';
-import { UndoLastImport, undoLastImportPlan } from '../commands/importQuestions';
+import { UndoImportId, UndoLastImport, undoLastImportPlan } from '../commands/importQuestions';
 import { operationChanged, readJournalOperation } from '../operationControls';
 import { settledChecklistAvailable, unreadChecklist } from '../settledView';
 import { settledQuestions, type State } from '../state';
@@ -37,22 +37,33 @@ function undoPage(undo: ReturnType<typeof undoRows>, page?: number) {
   return { ...counts, ...paged(rows, page) };
 }
 
+const undoPreviewInput = previewInput.extend({ importId: UndoImportId });
+
 export const PreviewUndoLastImport = defineAction({
   name: 'PreviewUndoLastImport',
-  description: 'List what Undo Last Import would delete, restore, or leave because it changed',
+  description: 'Preview what an import undo would change, for example undo imports --preview',
   confirms: false,
-  input: previewInput,
-  async run(store, { dealId, page }) {
+  input: undoPreviewInput,
+  output: z.object({
+    importId: z.string(), removed: z.number(), restored: z.number(), changed: z.number(),
+    page: z.number(), pages: z.number(), total: z.number(),
+    items: z.array(z.object({
+      questionId: z.string(), n: z.number().optional(), text: z.string().optional(), outcome: z.string(),
+    })),
+  }),
+  async run(store, { dealId, page, importId }) {
     const ready = await loadedDeal(store, dealId);
     if (!ready.ok) return ready;
     const state = store.get();
-    const undo = undoLastImportPlan(state, dealId, true);
-    return undo.ok ? ok(undoPage(undoRows(state, undo.value), page)) : undo;
+    const undo = undoLastImportPlan(state, dealId, true, importId);
+    return undo.ok ? ok({ importId: undo.value.op.id, ...undoPage(undoRows(state, undo.value), page) }) : undo;
   },
 });
 
-export async function prepareHostedUndoLastImport(store: Store, input: { dealId: string }, submissionId?: string) {
-  const planned = undoLastImportPlan(store.get(), input.dealId);
+export async function prepareHostedUndoLastImport(
+  store: Store, input: z.output<typeof UndoLastImport.input>, submissionId?: string,
+) {
+  const planned = undoLastImportPlan(store.get(), input.dealId, false, input.importId);
   if (!planned.ok) return planned;
   const { id } = planned.value.op;
   const durable = await readJournalOperation(store.services.repo, id);
@@ -71,7 +82,7 @@ export async function prepareHostedUndoLastImport(store: Store, input: { dealId:
     },
   };
   return prepareGuardedCommand(store, {
-    command, input, submissionId,
+    command, input: { ...input, importId: id }, submissionId,
     shouldConfirm: () => true,
     observe(state) {
       const plan = undoLastImportPlan(state, input.dealId);

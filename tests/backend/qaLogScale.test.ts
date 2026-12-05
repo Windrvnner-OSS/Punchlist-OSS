@@ -45,8 +45,9 @@ describe('a Q&A log of 2,000 questions', () => {
     // Rows outside the first 150 are unchanged in the log, including the cells that were already blank.
     const sent = new Map(qs.slice(0, N).map((q) => [q.id, { response: priorResponse(q.n) }]));
     const w = logWrite(r.value, suggestMapping(COLS), qs, sent); lap('work out');
-    expect(w.added).toBe(50); expect(Object.keys(w.keptFields).length + Object.keys(w.taken).length).toBe(150);   // the 150 edited in Excel stand: taken in, or in two versions where the app changed them too
-    expect([Object.keys(w.keptFields).length, Object.keys(w.taken).length]).toEqual([50, 100]);
+    expect(w.added).toBe(50);
+    expect(Object.keys(w.displaced)).toHaveLength(50);
+    expect(Object.keys(w.taken)).toHaveLength(150);
     const s = await files.save({ folder, file: 'Proseware Q&A.xlsx', sheet: 'Log', steps: w.steps, stamp: r.value.stamp }); lap('write, check and save');
     expect(s.ok && s.value.status).toBe('written');
     const again = await files.read({ folder, file: 'Proseware Q&A.xlsx' }, { sheet: 'Log', headerRow: 1 }); expect(again.ok && again.value.rows).toHaveLength(N + 50);

@@ -188,8 +188,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#21c',
     what: 'Opening a changed question marks it seen for the person.',
     command: 'mark questions',
-    step: 2,
-    gap: 'the seen value',
+    step: 'public',
   },
   {
     id: 'display#21d',

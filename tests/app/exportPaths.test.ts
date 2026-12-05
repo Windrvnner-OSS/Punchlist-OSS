@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
-import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
+import { startLog, updateQaLog } from '../../src/app/qaLog';
 import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { fail, ok } from '../../src/domain/result';
@@ -76,28 +76,23 @@ it.each(['load', 'checklist'])('does not write the memo when the cold %s read fa
 it('creates a complete new Q&A log at the first free destination from a cold client', async () => {
   const occupied = path.join(root, 'Project Proseware Q&A log.csv');
   fs.writeFileSync(occupied, 'Existing file');
-  const made = make({ fs: { pickFolders: async () => ok([root]) } });
+  const made = make();
   const dealId = await largeDeal(made);
   const fresh = await freshStore(made.store, dealId);
   fresh.services.qaLogs = nodeQaLogs({});
   const file = path.join(root, 'Project Proseware Q&A log (2).csv');
-  expect(await UpdateQaLog.run(fresh, { dealId })).toEqual(ok({ kind: 'created', unmerged: 0, path: file }));
+  expect((await startLog(fresh, dealId, root)).ok).toBe(true);
   expect(savedRows(file)).toHaveLength(QUESTIONS);
   expect(fs.readFileSync(occupied, 'utf8')).toBe('Existing file');
-  expect(await UpdateQaLog.run(fresh, { dealId })).toMatchObject({ ok: true, value: { kind: 'updated', path: file } });
+  expect(await updateQaLog(fresh, dealId)).toMatchObject({ kind: 'updated' });
 });
 
-it('creates no output when the cold client cannot read the deal or when the picker is canceled', async () => {
-  const made = make({ fs: { pickFolders: async () => ok([root]) } });
+it('creates no output when the cold client cannot read the deal', async () => {
+  const made = make();
   const dealId = await largeDeal(made);
   const fresh = await freshStore(made.store, dealId);
   fresh.services.qaLogs = nodeQaLogs({});
   failDealLoads(made);
-  expect(await UpdateQaLog.run(fresh, { dealId })).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
-  expect(fs.readdirSync(root)).toEqual([]);
-
-  made.store.services.qaLogs = fresh.services.qaLogs;
-  made.store.services.fs.pickFolders = async () => ok([]);
-  expect(await UpdateQaLog.run(made.store, { dealId })).toEqual(ok({ kind: 'canceled' }));
+  expect((await startLog(fresh, dealId, root)).ok).toBe(false);
   expect(fs.readdirSync(root)).toEqual([]);
 });

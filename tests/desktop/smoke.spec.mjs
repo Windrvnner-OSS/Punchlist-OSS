@@ -325,10 +325,7 @@ await checkDelayedFolderRollback(page, { root, shared }, say);
 }
 await app.close();
 
-const closeCsv = path.join(root, 'Close test.csv');
-fs.writeFileSync(closeCsv, 'Number,Question,Submitted by,Other contact\n'
-  + '1,What consents are outstanding?,Counsel,Analyst');
-await checkWindowClose(started, { dealId, csv: closeCsv }, say);
+await checkWindowClose(started, { dealId }, say);
 
 // A missing saved folder is reported without writing to it.
 {
