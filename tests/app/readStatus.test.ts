@@ -1,5 +1,6 @@
 // DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
 import { describe, expect, it } from 'vitest';
+import { APP_VERSION } from '../../src/app/appVersion';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
 import { questionCounts, findingCounts } from '../../src/app/dealCounts';
 import { dealFindings, dealQuestions } from '../../src/app/state';
@@ -112,6 +113,8 @@ describe('AppStatus', () => {
       boot: { stage: 'ready' }, connection: { down: true }, signin: { out: true, sso: true, apiKey: false },
       models: [{ id: 'm1' }, { id: 'm2' }], defaultModel: 'm2',
     });
+    // the build writes the version in; a test run has none, so the read gives the text the build defined
+    expect(result.value.version).toBe(APP_VERSION);
     expect(result.value.user).toEqual(state.user);
     expect(result.value.notices.map((notice) => notice.text)).toContain('Check finished');
     expect(Array.isArray(result.value.firmLists)).toBe(true);

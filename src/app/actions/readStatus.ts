@@ -1,4 +1,5 @@
 /** What the screens' status areas show, as data: a deal's progress and work in flight, and the app's own state. */
+import { APP_VERSION } from '../appVersion';
 import { z } from 'zod';
 import { LAYERS } from '../../domain/checklist';
 import type { Deal } from '../../domain/model';
@@ -99,12 +100,13 @@ export const DealStatus = defineAction({
 
 export const AppStatus = defineAction({
   name: 'AppStatus',
-  description: 'Read the app status: account, connection, sign-in, models, notices and the firm checklist lists',
+  description: 'Read the app status: version, account, connection, sign-in, models, notices and the firm lists',
   confirms: false,
   input: z.object({}),
   async run(store) {
     const state = store.get();
     return ok({
+      version: APP_VERSION,
       boot: state.boot,
       can: state.can,
       user: state.user,

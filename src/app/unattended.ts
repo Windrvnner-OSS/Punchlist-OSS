@@ -1,3 +1,4 @@
+import { watchChecks } from './checkWatch';
 import { freshen, watchFolders } from './folderWatch';
 import { pickUpIndexing } from './indexing';
 import { lookForFolders } from './relink';
@@ -18,7 +19,7 @@ function recoveryDeals(state: State): Set<string> {
 }
 
 export function startUnattended(store: Store): () => void {
-  const stops = [pickUpIndexing(store), lookForFolders(store), watchFolders(store)];
+  const stops = [pickUpIndexing(store), lookForFolders(store), watchFolders(store), watchChecks(store)];
   let stopped = false;
   let started = false;
   const ready = (state: State) => {
