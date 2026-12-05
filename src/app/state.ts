@@ -168,7 +168,7 @@ export interface UiState extends HostActivity {
   /** the deal whose "Remove from my deals" is being confirmed */
   removeDeal: DealId | null;
   /** the firm's checklist dialog (from Settings): its lists, or bringing one in, from scratch or in place of a list it has */
-  firmChecklist: null | { step: 'lists' } | { step: 'import'; layer?: import('../domain/checklist').Layer; name?: string };
+  firmChecklist: boolean;
   palette: boolean;
   /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */
   dialog: null | { kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport'; dealId: DealId } | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
@@ -320,7 +320,7 @@ export const initialState = (can = capabilities()): State => ({
     settings: false,
     addDeal: false,
     removeDeal: null,
-    firmChecklist: null,
+    firmChecklist: false,
     palette: false,
     dialog: null,
     ...freshDealUi(),

@@ -150,7 +150,6 @@ const ASKS_NOT_OF_COMMANDS: Ask[] = [
   ask('app.tsx', '<AskFirst', 'Discard an interrupted action (DiscardOperation)'),
   ask('issuesList.tsx', '<LeaveFoot', 'Dropping an issues list import in progress', 2),
   ask('qaImportForm.tsx', '<LeaveFoot', 'Dropping a Q&A import in progress'),
-  ask('firmChecklistRead.tsx', '<LeaveFoot', 'Dropping a checklist import in progress'),
 ];
 
 const ACCOUNTED: Ask[] = [...ASKS_OF_COMMANDS.map(([, found]) => found), ...ASKS_NOT_OF_COMMANDS];
