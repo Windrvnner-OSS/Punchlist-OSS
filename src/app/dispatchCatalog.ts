@@ -8,7 +8,8 @@ import {
   confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
 } from './actionConfirmation';
 import {
-  prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
+  prepareHostedFolderAddition, prepareHostedCreation, prepareMembership, prepareEdit,
+  prepareFolderRemoval, prepareQuestionDelete,
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
   previewDraftBatch, prepareDraftAcceptance,
 } from './confirmationPolicy';
@@ -25,7 +26,7 @@ import { parseBase, staleBaseAdmission } from './staleBase';
 import { dispatchSetup } from './installCatalog';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
-import { EditDeal } from './commands/deals';
+import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
@@ -112,15 +113,11 @@ function parseCatalogRequest(store: Store, request: CatalogRequest, selection: C
   const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, selection.context.kind);
   const entry = hosted ? hostedEntry(name) : CATALOG.find((candidate) => candidate.name === name);
   if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
-  // #1739: Folder selection belongs to the separate file intake workflow.
-  const creation = hosted && name === 'CreateDeal' ? { input: request.input } : undefined;
-  if (creation && isFolderCreation(creation.input)) return fail(notFound('Catalog entry not found', name));
   const base = parseBase(name, request.base);
   if (!base.ok) return base;
   const refused = catalogAdmission(store, entry, policy, hosted);
   if (refused) return refused;
-  const input = creation ? creation.input : request.input;
-  const parsed = parseCatalogInput(store, entry, input, policy.reference, hosted);
+  const parsed = parseCatalogInput(store, entry, request.input, policy.reference, hosted);
   return parsed.ok
     ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
     : parsed;
@@ -147,11 +144,6 @@ function catalogAdmission(
     const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
     return store.commandAdmission(entry.name, { quiet });
   }
-}
-
-function isFolderCreation(input: unknown): boolean {
-  const folders = (input as { folders?: unknown } | undefined)?.folders;
-  return Array.isArray(folders) && folders.length > 0;
 }
 
 function recordsLoader(selection: 'checklistEdit' | true | undefined) {
@@ -408,8 +400,15 @@ function runHostedRequest(
   if (entry.name === 'DeleteDeal') {
     return previewDealDeletion(store, (input as { dealId: string }).dealId, confirmations, submissionId);
   }
+  if (entry.name === 'RestoreFolder') return restoreHostedFolder(store, request);
   if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
   return executeHostedRequest(store, request);
+}
+
+// #1739: The host resumes local indexing for an unfinished folder, as the Folders dialog did.
+function restoreHostedFolder(store: Store, request: ParsedRequest) {
+  const input = request.input as z.output<typeof RestoreFolder.input>;
+  return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
 }
 
 async function retryOperation(
@@ -481,7 +480,8 @@ function prepareNumberedListRemoval(
 const guardedWorkflows = new Map<string, (
   store: Store, input: any, submissionId?: string,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
-  ['CreateDeal', prepareCreation],
+  ['CreateDeal', prepareHostedCreation],
+  ['AddFolders', prepareHostedFolderAddition],
   ['SetDealMember', prepareMembership],
   ['EditDeal', prepareEdit],
   ['RemoveFolder', prepareFolderRemoval],

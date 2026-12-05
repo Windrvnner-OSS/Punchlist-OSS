@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Opens reading mode on a 320-page PDF, deal length, for the reading suites (reading.spec.mjs, reopen.spec.mjs).
 import { longPdf } from './longpdf.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
@@ -30,15 +31,8 @@ export async function openReading(
     return route.fulfill({ body, contentType: 'application/pdf' });
   });
   await page.goto(URL);
-  await page.waitForSelector('#fr-new');
-  await page.click('#fr-new');
-  await page.fill('#nd-name', 'Proseware');
-  await page.click('#nd-paste');
-  await page.fill('#nd-path', 'reports');
-  await page.press('#nd-path', 'Enter');
-  await page.waitForSelector('.ndrow');
-  await page.click('#nd-create');
-  await page.waitForSelector('#nd-create', { state: 'detached' });
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);

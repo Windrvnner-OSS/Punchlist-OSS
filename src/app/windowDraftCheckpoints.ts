@@ -8,7 +8,6 @@ import {
   nameCheckpoints, nameDraftInput, newFindingCheckpoints, retainDraft,
 } from './draftCheckpointKeepers';
 import type { CatalogRequest } from './dispatchCatalog';
-import { keepNewDeal, newDealDraftInput } from './newDealDraft';
 import type { Store } from './store';
 import { scopeInput } from './windowConversationScope';
 
@@ -18,7 +17,6 @@ const checkpoint = z.discriminatedUnion('kind', [
   z.strictObject({ ...durableInput, kind: z.literal('rename'), dealId: id, draft: nameDraftInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('finding'), findingId: id, draft: findingEditInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('newFinding'), dealId: id, draft: findingDraftInput.nullable() }),
-  z.strictObject({ ...durableInput, kind: z.literal('newDeal'), draft: newDealDraftInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('composer'), scope: scopeInput, text: z.string() }),
 ]);
 
@@ -42,9 +40,6 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
       break;
     case 'newFinding':
       retainDraft(newFindingCheckpoints(), input.dealId, input.draft);
-      break;
-    case 'newDeal':
-      keepNewDeal(input.draft);
       break;
     case 'composer':
       setComposerText(convKey(input.scope), input.text);

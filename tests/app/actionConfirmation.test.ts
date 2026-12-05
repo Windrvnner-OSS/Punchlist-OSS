@@ -32,12 +32,14 @@ const shared = [
   'Retry', 'ReadDocumentFile', 'ReadSheet',
   'PreviewIssuesList', 'ApplyIssuesList',
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
+  'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   'UndoChecklistImport',
 ];
 
 const confirmed = [
-  'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
+  'CreateDeal', 'AddFolders', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion',
+  'DeleteFinding', 'RemoveIssuesList',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll', 'ResolveConflict', 'DiscardOperation', 'ApplyQaImport',
   'CloseSettledQuestions', 'UndoLastImport',
 ];

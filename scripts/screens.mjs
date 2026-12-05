@@ -4,6 +4,7 @@
 // With --pdfs, reading mode shows real pages from those files (the demo holds no page images of its own).
 import { chromium } from 'playwright'; import fs from 'node:fs'; import path from 'node:path';
 import { openOnFindings } from '../tests/browser/landing.mjs';
+import { createDeal } from '../tests/browser/createDeal.mjs';
 import { followUp } from '../tests/browser/followUp.mjs';
 const URL = 'http://127.0.0.1:4178/';
 const args = process.argv.slice(2); const pi = args.indexOf('--pdfs'); const pdfDir = pi >= 0 ? args[pi + 1] : null;
@@ -20,10 +21,8 @@ for (const [w, h] of sizes) for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme }); const page = await ctx.newPage();
   if (pdfDir) await page.route('**/sample-pdf/*', (route) => route.fulfill({ path: path.join(pdfDir, decodeURIComponent(route.request().url().split('/sample-pdf/')[1])), contentType: 'application/pdf' }));
   const snap = async (name, note) => { await page.waitForTimeout(450); const file = `${outDir}/${w}x${h}-${scheme}-${name}.jpg`; await page.screenshot({ path: file, type: 'jpeg', quality: 90 }); shots.push({ file, label: `${w}×${h} · ${scheme} · ${note}` }); };
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow');
-  await snap('01-new-deal', 'New deal dialog');
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   await page.waitForFunction(() => !document.querySelector('.toast'), null, { timeout: 15000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);

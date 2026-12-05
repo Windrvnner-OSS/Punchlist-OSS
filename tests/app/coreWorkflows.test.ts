@@ -6,8 +6,6 @@ import { PreviewChecklistImport } from '../../src/app/actions/checklistImport';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
-import { readDealFolder, type DealForm } from '../../src/app/dealFolders';
-import { findDealTwin } from '../../src/app/dealSetup';
 import { readIssuesList, reviewIssuesList } from '../../src/app/issuesList';
 import { initializeKeptText } from '../../src/app/keptText';
 import { dealFindings, dealQuestions } from '../../src/app/state';
@@ -19,7 +17,7 @@ import { val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { actionData, outside } from './hostedChecklistFixture';
-import { recoveryApp, type RecoveryApp } from './recoveryKit';
+import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 
 const applications: RecoveryApp[] = [];
 
@@ -40,35 +38,6 @@ beforeAll(() => initializeKeptText(new MemoryLocal()));
 afterEach(async () => {
   for (const app of [...applications]) await closeApplication(app);
 });
-
-async function findScannedDeal(store: Store) {
-  const original = { path: '/Due diligence/Southridge/Sponsor data room', label: 'Sponsor data room',
-    files: 540, size: '2.4 GB' };
-  val(await store.dispatch(CreateDeal, { name: 'Southridge Solar Financing', folders: [original] }));
-  const [dealId] = Object.keys(store.get().deals);
-  const incoming: DealForm = { name: 'Southridge Project Facility', folders: [], error: '', busy: false };
-  store.ui({ newDeal: incoming });
-  const path = '/Due diligence/Southridge/Lender data room';
-  const scan = vi.fn(async () => ok({ files: 540, size: '2.4 GB' }));
-  const room = { dealId, files: 540, matched: 478 };
-  const sameRoom = vi.fn(async () => ok([room]));
-  store.services.docs.scanFolder = scan;
-  store.services.docs.sameRoom = sameRoom;
-  const { NewDealDraftSession } = await import('../../src/app/newDealDraft');
-  const session = new NewDealDraftSession(false, () => {});
-  try {
-    expect(await readDealFolder(store, session, incoming, path)).toBe(true);
-    expect(scan).toHaveBeenCalledExactlyOnceWith(path);
-    const scanned = store.get().ui.newDeal!;
-    expect(scanned.folders).toEqual([{ path, label: 'Lender data room', files: 540, size: '2.4 GB' }]);
-    const twin = await findDealTwin(store, scanned);
-    expect(sameRoom).toHaveBeenCalledExactlyOnceWith([path], [dealId]);
-    expect(twin).toEqual({ dealId, named: false, room });
-    return twin!.dealId;
-  } finally {
-    session.close();
-  }
-}
 
 async function importLenderIssues(store: Store, dealId: string) {
   const points = ITEMS.map(({ t }, index) => ({
@@ -97,11 +66,10 @@ async function importLenderIssues(store: Store, dealId: string) {
   return findings;
 }
 
-it('scans a folder, matches its deal, imports lender issues, and adds the resulting questions', async () => {
-  const { store } = application();
-  await store.boot();
-  const dealId = await findScannedDeal(store);
-  await store.loadDeal(dealId, { gaps: false });
+it('imports lender issues, and adds the resulting questions', async () => {
+  const app = application();
+  const dealId = await recoveryDeal(app);
+  const { store } = app;
   const findings = await importLenderIssues(store, dealId);
   expect(findings.length).toBeGreaterThan(100);
   const phraseQuestion = (title: string) => `What has been done to address the following issue: ${title}?`;

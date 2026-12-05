@@ -9,7 +9,7 @@ import { hostedInput } from './catalog';
 import { commandParseFailure, type Command } from './command';
 import { AddDealItems, SetItemsOff, Wanted } from './commands/checklist';
 import { ResolveConflict } from './commands/conflicts';
-import { CreateDeal, createDealInput, DealEditInput, EditDeal, RemoveFolder } from './commands/deals';
+import { CreateDeal, createDealInput, DealEditInput, EditDeal } from './commands/deals';
 import { AttachDocumentToFinding, CreateFinding, DeleteFinding, EditFinding, Reassess, RestoreFinding, ReviewFinding,
   SetFindingStatus } from './commands/findings';
 import { RemoveIssuesList } from './commands/issuesList';
@@ -18,7 +18,7 @@ import { setDealMemberInput } from './commands/members';
 import { CreateQuestion, createQuestionInput, DeleteQuestion, EditQuestionField, RenumberQuestion,
   RestoreQuestion, SetQuestionStatus, SetResponse, UseAsResponse } from './commands/questions';
 import {
-  prepareConflict, prepareCreation, prepareEdit, prepareFindingDelete, prepareFolderRemoval,
+  prepareConflict, prepareCreation, prepareEdit, prepareFindingDelete,
   prepareListRemoval, prepareMembership, prepareQuestionDelete, previewDealDeletion,
 } from './confirmationPolicy';
 import type { ActionOutcome } from './dispatchCatalog';
@@ -94,7 +94,6 @@ export const windowRecordRequest = z.union([
   entry('EditDeal', z.union([deal.extend({ group: dealFields.group.unwrap() }), swapList])),
   fieldEntry('EditDeal', dealField),
   entry('DeleteDeal', deal),
-  entry('RemoveFolder', strictInput(RemoveFolder)),
   entry('AddDealItems', deal.extend({ items: z.array(wanted).min(1) })),
   entry('SetItemsOff', itemToggle),
   entry('CreateQuestion', z.union([createQuestion, cardQuestion])),
@@ -207,7 +206,6 @@ async function previewRecordChange(
   store: Store, request: DealRecord, live: () => boolean,
 ): Promise<Prepared | undefined> {
   const { name, input } = request;
-  if (name === 'RemoveFolder') return prepareFolderRemoval(store, input, undefined, { retryApproved: true });
   if (name !== 'DeleteQuestion' && name !== 'DeleteFinding'
     && name !== 'RemoveIssuesList' && name !== 'ResolveConflict') {
     return;

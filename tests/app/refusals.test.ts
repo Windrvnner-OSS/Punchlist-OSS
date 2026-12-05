@@ -35,6 +35,8 @@ import { ApplyUnresolved, PreviewUnresolved } from '../../src/app/actions/unreso
 import { LIST_HAS_NO_ITEMS } from '../../src/app/commands/checklist';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
+import { LocateDealFolder, MissingFolders, UseLocatedFolders } from '../../src/app/actions/locateFolders';
+import { ScanDealFolder } from '../../src/app/actions/scanDealFolder';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
@@ -127,6 +129,10 @@ const documentRows = (): Row[] => [
   noDeal(IndexingProgress, gone),
   noDeal(IndexDeal, gone),
   noDeal(LookForNewDocuments, gone),
+  noDeal(ScanDealFolder, { ...gone, paths: ['D:/Room'] }),
+  noDeal(MissingFolders, gone),
+  noDeal(LocateDealFolder, { ...gone, folder: 'D:/Room', path: 'E:/Room' }),
+  noDeal(UseLocatedFolders, { ...gone, placements: [{ folder: 'D:/Room', local: 'E:/Room' }] }),
   noDeal(SearchDeal, { ...gone, query: 'x' }),
   onDeal(SearchDeal, 'a deal that is not the person\'s own', MISSING, async ({ made, dealId }) => {
     await made.store.dispatch(SetDealMember, { dealId, on: false }, { quiet: true });

@@ -5,11 +5,10 @@
 import type { Store } from './store';
 import { composerText, convKey, setComposerText, type Scope } from './conversations';
 import { setLogQuestion, showsLogQuestion } from './refusedCommands';
-import { openNewDeal } from './dealFolders';
 import { openAddUnresolved } from './addUnresolved';
 import { wordStartMatcher } from '../domain/words';
 
-export type SlashCommandId = 'unresolved' | 'logQuestion' | 'newDeal';
+export type SlashCommandId = 'unresolved' | 'logQuestion';
 /** `command`: what the menu shows and typing after "/" matches; `about`: what it does, under it in the menu. */
 export interface SlashCommand { id: SlashCommandId; command: string; about: string }
 
@@ -20,7 +19,6 @@ const COMMANDS: (SlashCommand & { deal: boolean })[] = [
     about: 'Add a question to the Q&A log for each gap and open finding that has none.',
   },
   { id: 'logQuestion', command: '/log-question', deal: true, about: 'Log what you type next as a question.' },
-  { id: 'newDeal', command: '/new-deal', deal: false, about: 'Start a new deal from its data-room folders.' },
 ];
 
 /**
@@ -41,12 +39,11 @@ export function runSlashCommand(store: Store, scope: Scope, id: SlashCommandId) 
     store.toast(readOnly, 'warn');
     return;
   }
-  if (id !== 'newDeal' && scope.kind !== 'deal') return;
+  if (scope.kind !== 'deal') return;
   const key = convKey(scope);
   if (composerText(key).startsWith('/')) setComposerText(key, '');
-  if (id === 'newDeal') openNewDeal(store);
-  else if (id === 'logQuestion') setLogQuestion(key, true);
-  else if (scope.kind === 'deal') openAddUnresolved(store, scope.dealId);
+  if (id === 'logQuestion') setLogQuestion(key, true);
+  else openAddUnresolved(store, scope.dealId);
 }
 
 /** The **Log Question** chip, which only a deal's box takes, as only a deal has a Q&A log. */

@@ -6,11 +6,8 @@ import { MemoryLocal } from '../../src/adapters/local';
 import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
 import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
-import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
-import { submitDealForm } from '../../src/app/dealSetup';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
-import { locate, openLocate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { fail, ok } from '../../src/domain/result';
@@ -115,26 +112,6 @@ describe('an attachment chip', () => {
   });
 });
 
-describe('a new-deal folder read', () => {
-  it('ends with the folder no longer reading, an error, and a second read that works', async () => {
-    const made = make();
-    await made.store.boot();
-    openNewDeal(made.store);
-    const { NewDealDraftSession } = await import('../../src/app/newDealDraft');
-    const draft = new NewDealDraftSession(true, () => {});
-    const form = made.store.get().ui.newDeal!;
-    const path = 'D:/Transactions/Project Lucérne/VDR/01 Corporate';
-    const scan = rejecting(made.store.services.docs, 'scanFolder');
-    expect(await readDealFolder(made.store, draft, form, path)).toBe(false);
-    expect(draft.isReading(path)).toBe(false);
-    expect(made.store.get().ui.newDeal?.error).toContain('Couldn’t read');
-    scan.restore();
-    vi.spyOn(made.store.services.docs, 'scanFolder').mockResolvedValue(ok({ files: 40, size: '0.2 GB' }));
-    expect(await readDealFolder(made.store, draft, form, path)).toBe(true);
-    expect(made.store.get().ui.newDeal?.folders.map((folder) => folder.path)).toEqual([path]);
-  });
-});
-
 describe('a deal load', () => {
   it('ends failed, not loading, when the records read rejects, and loads on retry', async () => {
     const made = make();
@@ -173,64 +150,6 @@ describe('a document’s drafts and places', () => {
     expect(read.calls.count).toBe(1);
     await load(dealId, 'doc-1');
     expect(read.calls.count).toBe(2);
-  });
-});
-
-describe('the new-deal form', () => {
-  it('ends not busy, with an error, when a read rejects, and creates the deal on the next press', async () => {
-    const made = make();
-    await made.store.boot();
-    openNewDeal(made.store);
-    made.store.ui((ui) => ({ newDeal: { ...ui.newDeal!, name: 'Fabrikam' } }));
-    const form = made.store.get().ui.newDeal!;
-    const typedTaken = vi.fn();
-    const addPath = async () => {
-      throw new Error('scan rejected');
-    };
-    const first = await submitDealForm(made.store, { form, typed: 'D:/VDR', addPath, typedTaken });
-    expect(first).toEqual({ done: false });
-    expect(made.store.get().ui.newDeal).toMatchObject({ busy: false, error: expect.stringContaining('scan rejected') });
-    const second = await submitDealForm(made.store, { form, typed: '', addPath, typedTaken });
-    expect(second.done).toBe(true);
-    expect(second.deal?.name).toContain('Fabrikam');
-  });
-});
-
-describe('Locate and Use these folders', () => {
-  const place = { dealId: 'd_1', folder: 'D:/VDR', local: 'E:/VDR' };
-
-  async function locating() {
-    const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
-    await made.store.boot();
-    openLocate(made.store);
-    return made;
-  }
-
-  it('Locate stops being busy with an error, and locates on the next press', async () => {
-    const made = await locating();
-    const docs = made.store.services.docs;
-    const top = rejecting(docs, 'locateTop');
-    await locate(made.store, 'D:/VDR');
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
-    top.restore();
-    docs.locateTop = async () => ok([place]);
-    await locate(made.store, 'D:/VDR');
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: '' });
-    expect(made.store.get().ui.locate?.located).toHaveLength(1);
-  });
-
-  it('Use these folders stops being busy with an error, and uses them on the next press', async () => {
-    const made = await locating();
-    const docs = made.store.services.docs;
-    docs.locateTop = async () => ok([place]);
-    await locate(made.store, 'D:/VDR');
-    const placed = rejecting(docs, 'placeFolders');
-    await useLocated(made.store);
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
-    placed.restore();
-    docs.placeFolders = async () => ok(1);
-    await useLocated(made.store);
-    expect(made.store.get().ui.locate).toBeNull();
   });
 });
 

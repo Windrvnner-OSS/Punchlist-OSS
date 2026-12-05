@@ -10,7 +10,7 @@ import type { FamilyLink } from '../domain/familyLink';
 import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
-import type { PageView, SyncState, FolderPlace } from '../ports';
+import type { PageView, SyncState } from '../ports';
 import { control } from '../control';
 // the one A to Z order every list a person picks from uses
 import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
@@ -134,8 +134,6 @@ export interface Toast {
   glyph: 'done' | 'warn';
 }
 
-/** What kind of deal a new deal is, picked on the New deal form: its structure, sector and technology. */
-export type DealKinds = { product?: string; sector?: string; technology?: string };
 export interface UiState extends HostActivity {
   connectionNow?: number;
   route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
@@ -177,24 +175,6 @@ export interface UiState extends HostActivity {
   /** `changed`: only questions with unseen changes taken from the Q&A log */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
-  newDeal: null | {
-    name: string;
-    folders: { path: string; label: string; files: number; size: string }[];
-    error: string;
-    busy: boolean;
-    forDeal?: DealId;
-    kinds?: DealKinds;
-    counterparty?: string;
-    /** a likely duplicate the form is asking about */
-    twin?: import('./dupes').TwinFound;
-    /** the form as the deal was made from it */
-    saved?: {
-      name: string;
-      counterparty?: string;
-      kinds?: DealKinds;
-      folders: { path: string; label: string; files: number; size: string }[];
-    };
-  };
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
   deleteDeal: null | { dealId: DealId; typed: string; error: string; sure?: boolean; receipt?: string; busy?: boolean };
@@ -202,8 +182,6 @@ export interface UiState extends HostActivity {
   /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
   checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';
   confirmDraftAll: boolean;
-  /** the Locate deal folders dialog: each top folder a person has pointed at, what it found, and the last error */
-  locate: null | { located: { top: string; picked: string; places: FolderPlace[] }[]; busy: boolean; error: string };
 }
 
 export interface State {
@@ -324,10 +302,8 @@ export const initialState = (can = capabilities()): State => ({
     ...freshDealUi(),
     searchFocus: null,
     toasts: [],
-    newDeal: null,
     deleteDeal: null,
     confirmDraftAll: false,
-    locate: null,
   },
 });
 

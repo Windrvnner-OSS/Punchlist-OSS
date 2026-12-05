@@ -12,6 +12,8 @@ function newestFirst(a: Deal, b: Deal) {
   return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
 }
 
+export const hasTeamDeals = (state: Pick<State, 'deals'>) => Object.keys(state.deals).length > 0;
+
 /** Home's example rotation uses the original deal order. Both lists show their newest entries first. */
 export function dealRows(state: DealState, view: 'add' | 'rail' | 'home', query = '') {
   const matches = wordStartMatcher(query);

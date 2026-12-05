@@ -17,7 +17,7 @@ const desktop = { kind: 'desktop' } as const;
 const getDeal = (store: Store, deal: string) => dispatchCatalog(store, { name: 'GetDeal', input: { deal } }, outside);
 
 const privateNames = [
-  'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
+  'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
   'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'MoveQaLogFolder', 'WriteFamilyLinks',
@@ -27,7 +27,7 @@ const confirming = [
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'AddFolders', 'KeepQaLog', 'ReadCitedPage', 'RequestDraft', 'AddUnresolved',
+  'KeepQaLog', 'ReadCitedPage', 'RequestDraft', 'AddUnresolved',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
@@ -45,6 +45,7 @@ const sharedNames = [
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
   'ExportQuestions', 'ExportFindings',
+  'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   'UndoChecklistImport',
 ];
@@ -88,7 +89,7 @@ test('the in-process catalog and hosted control policy list each entry once', ()
   expect(catalogPolicy.map(([name]) => name).sort())
     .toEqual([...cases.map(({ name }) => name), 'Undo', 'DiscardOperation', 'Retry'].sort());
   expect(catalog.CATALOG.filter(({ confirms }) => confirms).map(({ name }) => name).sort())
-    .toEqual([...confirming, 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
+    .toEqual([...confirming, 'AddFolders', 'UndoLastImport', 'ApplyQaImport', 'CloseSettledQuestions'].sort());
 }, processTimeout);
 
 test('catalog policy selects exactly the commands that prepare deal records', () => {

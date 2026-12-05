@@ -34,12 +34,11 @@ export const files: CoverageRow[] = [
     what: 'Create a deal without folders, asking first when a likely twin deal exists, with Create Anyway.',
   },
   {
-    id: 'files#7', command: 'add deals', step: 2,
+    id: 'files#7', command: 'add deals', step: 'public',
     what: 'Create a deal together with its folders and start indexing them.',
-    gap: 'folders given at creation, with the same-room twin check',
   },
   {
-    id: 'files#8', command: 'add folders', step: 2,
+    id: 'files#8', command: 'add folders', step: 'public',
     what: 'Choose, paste or drop folders and see their scan: file count, size, overlap and already-listed checks.',
   },
   {
@@ -64,19 +63,19 @@ export const files: CoverageRow[] = [
     what: 'Remove a folder from the deal, after the confirmation "Remove this folder from the deal?".',
   },
   {
-    id: 'files#13', command: 'restore folders', step: 2,
+    id: 'files#13', command: 'restore folders', step: 'public',
     what: 'Restore a removed folder from the Removed list.',
   },
   {
-    id: 'files#14', command: 'add folders', step: 2,
+    id: 'files#14', command: 'add folders', step: 'public',
     what: 'Add and Index: add chosen folders to an existing deal and start indexing them.',
   },
   {
-    id: 'files#15a', command: 'status', step: 3,
+    id: 'files#15a', command: 'folders', step: 'public',
     what: 'List the deal folders missing from this PC with the reason, and a notice of how many are missing.',
   },
   {
-    id: 'files#15b', command: 'locate folders', step: 2,
+    id: 'files#15b', command: 'locate folders', step: 'public',
     what: 'Locate or change a missing top folder, see the folders found under it, and use them to relink the deal.',
   },
   {

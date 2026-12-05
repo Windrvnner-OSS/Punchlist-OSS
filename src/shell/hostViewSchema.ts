@@ -34,7 +34,6 @@ const message = z.strictObject({
   state: z.enum(['done', 'pending', 'failed']), at: text,
   attached: z.array(z.object({ doc: text, docId: text })).optional(),
   research: research.optional(), offer: z.discriminatedUnion('kind', [
-    z.object({ kind: z.literal('newDeal') }),
     z.object({ kind: z.literal('page'), dealId: text, page: z.enum(['overview', 'findings', 'checklist', 'qa']) }),
     z.object({ kind: z.literal('unresolved'), dealId: text }),
     z.object({ kind: z.literal('question'), text }),
