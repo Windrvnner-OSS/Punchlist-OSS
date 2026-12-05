@@ -2,7 +2,6 @@ import { retireWindowCatalog } from '../../src/app/windowCatalog';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { Question } from '../../src/domain/model';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { composerText, setComposerText } from '../../src/app/conversations';
 import { flushKeptDrafts, initializeKeptText, moveKey } from '../../src/app/keptText';
 import { connectHostView } from '../../src/shell/hostBridge';
 import { CreateFinding } from '../../src/app/commands/findings';
@@ -14,6 +13,7 @@ import { emptyDeal, make } from './dealKit';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
 import { expect, it, vi } from 'vitest';
 import { createHostChanges, type ViewChange } from '../../src/app/hostChanges';
+import { suggestionCheckKey } from '../../src/app/suggestionCheck';
 import { projectHostView } from '../../src/app/hostView';
 import { initialState, type State } from '../../src/app/state';
 import { applyViewChange, composeState, createHostReplica } from '../../src/shell/hostReplica';
@@ -143,12 +143,14 @@ it('publishes host activity and keeps dialog choices and window drafts local', (
   const changes: ViewChange[] = [];
   const attachment = publisher.attachView((change) => changes.push(change));
   const replica = createHostReplica(attachment.snapshot);
+  const checkKey = suggestionCheckKey('deal:d1:c0001', 'answer', 'question');
   const other = initialState();
   const windowState = { ...other, ui: { ...other.ui, confirmDraftAll: true } };
   try {
     store.ui({ settings: true, confirmDraftAll: true });
     expect(changes).toHaveLength(0);
     store.activity({
+      suggestionChecks: { [checkKey]: 'asking' },
       researching: { answer: { steps: [], ms: 3 } },
       batch: { dealId: 'deal', total: 3, done: 1, stopping: false },
       missingFolders: { tops: [], missing: 1, placed: 0 },
@@ -157,10 +159,15 @@ it('publishes host activity and keeps dialog choices and window drafts local', (
     expect(changes[0].events).toEqual([
       { kind: 'progress', bucket: 'researching', id: 'answer', value: { steps: [], ms: 3 } },
     ]);
+    expect(changes[0].buckets.suggestionChecks).toEqual({ upserts: { [checkKey]: 'asking' }, deletes: [] });
     expect(applyViewChange(replica, changes[0])).toBe('applied');
     const composed = composeState(replica, windowState);
     expect(composed.ui.batch).toEqual(store.get().ui.batch);
     expect(composed.ui.missingFolders).toEqual(store.get().ui.missingFolders);
+    expect(composed.activity.suggestionChecks).toEqual({ [checkKey]: 'asking' });
+    store.activity({ suggestionChecks: {} });
+    expect(applyViewChange(replica, changes[1])).toBe('applied');
+    expect(composeState(replica, windowState).activity.suggestionChecks).toEqual({});
     expect(composed.ui.researching).toEqual(store.get().ui.researching);
     expect(composed.ui.confirmDraftAll).toBe(true);
     expect(composed.ui.settings).toBe(false);
@@ -409,22 +416,17 @@ it('moves kept text and attachments only for an in-order recovered-ID event', as
     id: dealId, name: 'Term sheet.pdf', state: 'done' as const, dealId, conv: `deal:${dealId}`,
   }));
   window.ui({ attachments });
-  setComposerText(`deal:${first}`, 'Exact first draft');
-  setComposerText(`deal:${second}`, 'Exact second draft');
   const { client, delivered } = connectRenameWindow(src, listeners, firstCopy, secondCopy, ready, repaired);
   try {
     await ready.promise;
     src.recover(first, firstCopy, false);
     expect(delivered).toEqual([{ [first]: firstCopy }]);
-    expect(composerText(`deal:${firstCopy}`)).toBe('Exact first draft');
     expect(window.get().ui.attachments[0].dealId).toBe(firstCopy);
     src.recover(second, secondCopy, true);
     await repaired.promise;
     expect(client.get()?.snapshot.view.buckets.deals[secondCopy]).toBeDefined();
     expect(delivered).toHaveLength(1);
     expect(moveKey(`deal:${second}`)).toBe(`deal:${second}`);
-    expect(composerText(`deal:${second}`)).toBe('Exact second draft');
-    expect(composerText(`deal:${secondCopy}`)).toBe('');
     expect(window.get().ui.attachments[1]).toEqual(attachments[1]);
   } finally {
     client.close();

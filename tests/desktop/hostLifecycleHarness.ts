@@ -62,9 +62,15 @@ export function fixture() {
 
 const fixtureModule = path.resolve('tests/desktop/hostLifecycleProcess.mjs');
 export const base = Date.UTC(2026, 11, 3);
-export const processTimeout = 30_000;
-// A host test that converts a workbook through LibreOffice takes 14 to 22 s on the Windows job (under 4 s on Linux).
-export const workbookTimeout = 120_000;
+// Every durable write is flushed to disk. The Windows job measured 277 flushes or replacements of 100 ms to 1.9 s in
+// one run (93 s in all, with one busy retry), so a test's time depends on how many writes it makes: real-disk tests
+// there ran up to 22 s (under 3 s on Linux), and earlier runs went past the old 30 s. The deadline is about three
+// times the slowest.
+export const processTimeout = 60_000;
+// A host test that converts a workbook launches LibreOffice 6 to 8 times; the Windows job measured 0.6 to 1 s for a
+// read and 1.2 to 4.5 s for a workbook write per launch, and 8 to 15 s per test (14 to 22 s on a busier run), against
+// under 4 s on Linux. The deadline is about three times the slowest of these.
+export const workbookTimeout = 60_000;
 export let output: string;
 
 // @ts-expect-error The injected clock runs as standalone JavaScript.
@@ -87,7 +93,7 @@ const fixtureImports = `
               return ok(undefined);
             };
             runtime.store.services.signin = { status: touched, signIn: touched, paste: touched };
-            runtime.store.services.place = { get: touched, pick: touched, use: touched };
+            runtime.store.services.place = { get: touched, use: touched };
             fixture.window = windowSession(runtime.store, { kind: 'desktop', window: true });
             return fixture.window.dispatch({ name: 'DeleteQuestion', input });
           }

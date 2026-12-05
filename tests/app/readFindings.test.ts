@@ -4,7 +4,7 @@ import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { CATALOG } from '../../src/app/catalog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { dealFindings } from '../../src/app/state';
+import { dealFindings, groupedFindings } from '../../src/app/state';
 import { FINDINGS, largeDeal, make, refusal } from './dealKit';
 
 const get = (made: ReturnType<typeof make>, deal: string, finding: string) =>
@@ -36,7 +36,7 @@ describe('ListFindings', () => {
   it('pages the first pass findings and 150 more as six full pages, a short one and then none', async () => {
     const made = make();
     const dealId = await largeDeal(made);
-    const all = dealFindings(made.store.get(), dealId).map((finding) => finding.id);
+    const all = groupedFindings(made.store.get(), dealId).findings.map((finding) => finding.id);
     const pages = [];
     for (let page = 1; page <= 6; page++) {
       const result = await list(made, dealId, page);

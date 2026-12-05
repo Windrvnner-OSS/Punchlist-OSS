@@ -13,8 +13,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#2',
     what: 'The add-deal dialog lists every deal in the shared folder, marking the ones already in my deals.',
     command: 'deals',
-    step: 3,
-    gap: 'the available flag listing every shared deal with membership and closed marks',
+    step: 'public',
   },
   {
     id: 'display#3a',
@@ -44,7 +43,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#5b',
     what: 'The overview offers the firm\'s checklist lists, with item counts, as the choices for those fields.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#6a',
@@ -63,15 +62,14 @@ const firstHalf: CoverageRow[] = [
     what: 'The overview checklist bar counts items as flagged, gap, not settled, satisfied, set by a person, '
       + 'finding deleted, turned off and off with an open finding.',
     command: 'items',
-    step: 3,
-    gap: 'the by-a-person, finding-deleted and two-versions standings, and the standing filter with its counts',
+    step: 'public',
   },
   {
     id: 'display#8',
     what: 'The check line shows the last check date, items left out, an unfinished or disagreeing check, '
       + 'items not yet checked, and who is checking or when it retries.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#9',
@@ -83,13 +81,13 @@ const firstHalf: CoverageRow[] = [
     id: 'display#10',
     what: 'The overview shows each folder\'s indexed and read progress, copies counted once and where else it is.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#11a',
     what: 'Folders that are not on this PC or hold no files show a notice.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#11b',
@@ -101,28 +99,26 @@ const firstHalf: CoverageRow[] = [
     id: 'display#12',
     what: 'The deal pages show where indexing stopped, why, and whether it is waiting to retry.',
     command: 'status',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#13a',
     what: 'The findings list groups rows by workstream with a heading and count, listing those to update first, '
       + 'with its filters.',
     command: 'findings',
-    step: 3,
-    gap: 'the grouped order, the status, workstream and reviewed filters, and the counts a tab shows',
+    step: 'public',
   },
   {
     id: 'display#13b',
     what: 'A finding row shows a Two versions mark.',
     command: 'findings',
-    step: 3,
-    gap: 'the two-versions mark on each row',
+    step: 'public',
   },
   {
     id: 'display#13c',
     what: 'A finding row shows that a deleted finding can be restored.',
     command: 'deleted',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#14',
@@ -136,13 +132,13 @@ const firstHalf: CoverageRow[] = [
     what: 'The finding detail shows who closed it and when, its last event, and the previous version with '
       + 'its date and reviewer.',
     command: 'history',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#16',
     what: 'A finding in two versions shows each version\'s author, PC, time and data side by side.',
     command: 'conflicts',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#17',
@@ -155,7 +151,7 @@ const firstHalf: CoverageRow[] = [
     what: 'The deleted dialog lists deleted findings and questions with who, when, snapshot and copies per PC, '
       + 'and removable issues lists.',
     command: 'deleted',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#19',
@@ -168,8 +164,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#20a',
     what: 'A question row shows a Two versions mark when two PCs changed it.',
     command: 'questions',
-    step: 3,
-    gap: 'the two-versions mark on each row',
+    step: 'public',
   },
   {
     id: 'display#20b',
@@ -181,22 +176,19 @@ const firstHalf: CoverageRow[] = [
     id: 'display#21a',
     what: 'A question row shows a Changed mark when the log changed it and it has not been seen.',
     command: 'questions',
-    step: 3,
-    gap: 'the changed mark on each row and the changed status filter',
+    step: 'public',
   },
   {
     id: 'display#21b',
     what: 'A question row shows a Same number mark when two questions share a number.',
     command: 'questions',
-    step: 3,
-    gap: 'the same-number mark on each row',
+    step: 'public',
   },
   {
     id: 'display#21c',
     what: 'Opening a changed question marks it seen for the person.',
     command: 'mark questions',
-    step: 2,
-    gap: 'the seen value',
+    step: 'public',
   },
   {
     id: 'display#21d',
@@ -208,14 +200,13 @@ const firstHalf: CoverageRow[] = [
     id: 'display#22',
     what: 'The Q&A filter tabs show counts of open, answered, closed, changed and two-version questions.',
     command: 'questions',
-    step: 3,
-    gap: 'the counts for every status tab returned with the list, including changed and versions',
+    step: 'public',
   },
   {
     id: 'display#23',
     what: 'The question detail shows who last changed it.',
     command: 'history',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#24',
@@ -246,8 +237,7 @@ const firstHalf: CoverageRow[] = [
     what: 'The checklist list shows item text, standing mark, list, section and subsection headings, who closed '
       + 'a raised finding, the source preview and asked questions.',
     command: 'items',
-    step: 3,
-    gap: 'the by-a-person, finding-deleted and two-versions standings, closed by, and the standing filters',
+    step: 'public',
   },
   {
     id: 'display#29',
@@ -266,7 +256,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#31a',
     what: 'The checklist item pane shows that its finding was deleted.',
     command: 'deleted',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#31b',
@@ -291,29 +281,26 @@ const firstHalf: CoverageRow[] = [
   {
     id: 'display#33',
     what: 'Reading mode lists the documents cited by a question or finding, with per-page buttons.',
-    command: 'docs',
-    step: 3,
-    gap: 'the documents a question or finding cites, with their pages',
+    command: 'questions',
+    step: 'public',
   },
   {
     id: 'display#34',
     what: 'A document shows every other folder it is also in.',
     command: 'docs',
-    step: 3,
-    gap: 'every folder place of a document',
+    step: 'public',
   },
   {
     id: 'display#35',
     what: 'The drafts menu shows a document\'s drafts with date, folder, newest, current and gone.',
     command: 'families',
-    step: 3,
-    gap: 'a lookup by document and each draft\'s date',
+    step: 'public',
   },
   {
     id: 'display#36a',
     what: 'The source viewer shows the cited PDF page with its page count.',
     command: 'read pages',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'display#36b',
@@ -337,8 +324,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#39',
     what: 'A source shows a cached mark.',
     command: 'docs',
-    step: 3,
-    gap: 'the cached-source state',
+    step: 'public',
   },
 ];
 

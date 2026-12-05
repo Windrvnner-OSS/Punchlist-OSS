@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import {
   CreateQuestion, DeleteQuestion, EditQuestionField, SetQuestionStatus, SetResponse,
@@ -8,6 +9,7 @@ import { convKey } from '../../src/app/conversations';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
+import { setSuggestionCheck } from '../../src/app/suggestionCheck';
 import { localConversations } from '../../src/app/threads';
 import { fail, ok } from '../../src/domain/result';
 import type { SuggestedEntry } from '../../src/domain/suggested';
@@ -98,6 +100,7 @@ it('discovers the hosted read and waits for both conversation restoration and th
     expect(val(await read)).toEqual({
       kind: 'action',
       data: { first: [{
+        conversation, answerId: 'first', questionId: question.id,
         question: question.id, text: question.text, status: 'open', proposed: true, order: 0,
         verdict, putAway: false, visible: true,
       }] },
@@ -244,23 +247,28 @@ it('returns all kept entries with original wording and the window visibility rul
     kind: 'action',
     data: {
       first: [{
+        conversation, answerId: 'first', questionId: question.id,
         question: question.id, text: question.text, status: 'open', proposed: true, order: 0,
         verdict, putAway: false, visible: false,
       }],
       second: [
         {
+          conversation, answerId: 'second', questionId: question.id,
           question: question.id, text: question.text, status: 'open', proposed: true,
           order: 0, putAway: true, visible: false,
         },
         {
+          conversation, answerId: 'second', questionId: answered.id,
           question: answered.id, text: answered.text, status: 'open', proposed: true,
           order: 1, putAway: false, visible: false,
         },
         {
+          conversation, answerId: 'second', questionId: edited.id,
           question: edited.id, text: edited.text, status: 'open', proposed: true,
           order: 2, putAway: false, visible: false,
         },
         {
+          conversation, answerId: 'second', questionId: closed.id,
           question: closed.id, text: closed.text, status: 'closed', proposed: true,
           order: 3, putAway: false, visible: false,
         },
@@ -277,7 +285,10 @@ it('returns a dismissal recorded without a proposal after its question is delete
   const outcome = val(await peerFor(store).dispatch(request(conversation)));
   expect(outcome).toMatchObject({
     kind: 'action',
-    data: { first: expect.arrayContaining([{ question: question.id, status: null, putAway: true, visible: false }]) },
+    data: { first: expect.arrayContaining([{
+      conversation, answerId: 'first', questionId: question.id,
+      question: question.id, status: null, putAway: true, visible: false,
+    }]) },
   });
 });
 
@@ -326,4 +337,23 @@ it('refuses unrecognized fields on the read action itself', () => {
   const input = request('deal:d1:c1').input;
   expect(ReadSuggestions.input.safeParse(input).success).toBe(true);
   expect(ReadSuggestions.input.safeParse({ ...input, extra: true }).success).toBe(false);
+});
+
+
+it('shows a live check only for the targeted suggestion across deals', async () => {
+  const { store, conversation, question, dealId } = await seeded();
+  val(await store.dispatch(CreateDeal, { name: 'Other', folders: [] }));
+  const otherId = Object.keys(store.get().deals).find((id) => id !== dealId)!;
+  await store.loadDeal(otherId);
+  const otherChat = convKey({ kind: 'deal', dealId: otherId, conv: 'c0001' });
+  // Recovery keeps message IDs and can retain suggestion question IDs it cannot remap.
+  await store.tookCopy(dealId, otherId, { [dealId]: otherId });
+  const peer = peerFor(store);
+  setSuggestionCheck(store, conversation, 'first', question.id, 'asking');
+  expect(val(await peer.dispatch(request(conversation)))).toMatchObject({
+    data: { first: [{ check: 'asking', conversation, answerId: 'first', questionId: question.id }] },
+  });
+  expect(val(await peer.dispatch(request(otherChat)))).toMatchObject({
+    data: { first: [expect.not.objectContaining({ check: expect.anything() })] },
+  });
 });

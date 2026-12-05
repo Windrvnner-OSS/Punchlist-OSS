@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
-import { shownAnswer } from '../../src/app/shownAnswer';
+import { shownAnswer } from './shownAnswerFixture';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { resultValue } from '../../src/domain/result';
 import { ELSEWHERE } from '../adapters/memRepo';

@@ -1,8 +1,4 @@
-/**
- * Ask a question of a deal, or across the person's own deals, and hand back the answer with its sources (#1625). The
- * conversation fields are what a chat sends along so that a follow-up carries on; a caller with one question leaves
- * them out.
- */
+/** Private model call used by the saved conversation worker (#1739). */
 import { settled } from '../settled';
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
@@ -17,6 +13,11 @@ function acrossDeals(state: State) {
     dealIds: myDeals(state).map((deal) => deal.id),
     ...(state.user ? { files: ownFilesId(state.user.name) } : {}),
   };
+}
+
+// Before models load, use the person's default or the standard tier.
+export function modelTier(state: State, model?: string): string {
+  return model ?? (state.model || state.prefs.model || 'standard');
 }
 
 export const Ask = defineAction({
@@ -49,8 +50,7 @@ export const Ask = defineAction({
     const state = store.get();
     const { dealId, history, model, ...rest } = input;
     const where = dealId ? { dealId } : acrossDeals(state);
-    // before the models have loaded (just after a sign-in): the person's own default, else the standard tier
-    const tier = model ?? (state.model || state.prefs.model || 'standard');
+    const tier = modelTier(state, model);
     const request = { ...where, ...rest, history: history ?? [], model: tier };
     const answered = await settled(async () => ok(await store.services.ai.answer(request)));
     if (!answered.ok) return answered;

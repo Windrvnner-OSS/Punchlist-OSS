@@ -19,32 +19,26 @@ async function warmPdfPages(page, secondPage) {
   await ready(page, 2);
 }
 
-/** Two workbook citations in a finding's follow-up open on their own, outside its citation list. */
-async function workbookCitations(page) {
+/** Replace the finding's citations to exercise two workbooks at one location. */
+async function workbookCitations(page, findingId) {
   await page.click('#doc-close');
-  await page.fill('#pask', 'How do the model cases differ?');
-  await page.press('#pask', 'Enter');
-  const answer = page.locator('.msgs .ai:not(.pending):not(.failed)');
-  await answer.waitFor();
-  await page.evaluate(() => {
+  await page.evaluate((id) => {
     const state = store.get();
-    const [key, thread] = Object.entries(state.threads)[0];
+    const finding = state.findings[id];
     const sources = [
       { doc: 'Base case.xlsx', docId: 'workbook-base', loc: 'Model!D18' },
       { doc: 'Sensitivity case.xlsx', docId: 'workbook-sensitivity', loc: 'Model!D18' },
     ];
-    const text = 'The base case applies the higher energy yield. [1] The sensitivity case uses the lower yield. [2]';
-    const updated = [...thread.slice(0, -1), { ...thread.at(-1), text, sources }];
-    store.set({ ...state, threads: { ...state.threads, [key]: updated } });
-  });
-  return answer.locator('.ref .rb');
+    const body = ['The base case uses the higher yield. [1] The sensitivity case uses the lower yield. [2]'];
+    store.set({ ...state, findings: { ...state.findings, [id]: { ...finding, body, sources } } });
+  }, findingId);
+  return page.locator('.opening .ref .rb');
 }
-
 
 /** Keep the cited cell in view when switching between two cached workbooks at the same location. */
 async function workbookSwitch() {
-  const { ctx, page } = await reading({ pdf: false, size: [1024, 640] });
-  const citations = await workbookCitations(page);
+  const { ctx, page, fid } = await reading({ pdf: false, size: [1024, 640] });
+  const citations = await workbookCitations(page, fid);
   const select = async (index, title) => {
     await citations.nth(index).click();
     await page.waitForFunction((name) => document.querySelector('#doc-menu .docnm')?.textContent === name
@@ -60,7 +54,7 @@ async function workbookSwitch() {
   const after = await sheetPosition(page);
   await ctx.close();
   const keepsCell = before.top > 0 && after.top === before.top
-    && [before, after].every((state) => state.visible && state.aside && state.zoom === '300%');
+    && [before, after].every((state) => state.visible && state.zoom === '300%');
   return { keepsCell, before, after };
 }
 
@@ -287,10 +281,8 @@ async function paneShadow(page, height) {
     const pane = (document.querySelector('.reading-pane') ?? document.querySelector('.chat')).getBoundingClientRect();
     const rail = document.querySelector('.rail').getBoundingClientRect();
     const paper = document.querySelector('.docbody .page').getBoundingClientRect();
-    const composer = document.getElementById('pcomposer').getBoundingClientRect();
     const fits = document.documentElement.scrollWidth === innerWidth && document.body.scrollWidth === innerWidth &&
-      rail.right < pane.left && paper.left - pane.right >= 14.5 && composer.left >= pane.left &&
-      composer.right <= pane.right && composer.bottom <= pane.bottom;
+      rail.right < pane.left && paper.left - pane.right >= 14.5;
     return { left: Math.round(view.left), bottom: Math.round(view.bottom),
       middle: Math.round(pane.left + pane.width / 2), fits };
   });
@@ -312,9 +304,7 @@ async function paneMaterials(page) {
     };
     const reference = JSON.stringify(material(document.querySelector('.rail')));
     const pane = document.querySelector('.reading-pane') ?? document.querySelector('.chat');
-    const composer = document.querySelector('#pcomposer');
-    return { pane: JSON.stringify(material(pane)) === reference,
-      composer: JSON.stringify(material(composer)) === reference };
+    return JSON.stringify(material(pane)) === reference;
   });
 }
 
@@ -342,133 +332,11 @@ async function readingContrast(page, selector, pseudo = '') {
   return lowest;
 }
 
-async function putAnswer(page, dealId, findingId, passages = 20) {
-  await page.evaluate(([dealId, findingId, passages]) => {
-    const terms = 'The agreement uses the distribution lock-up ratio from the signed term sheet. ' +
-      'The draft has a lower figure, so confirm the applicable threshold with the counterparty.';
-    const at = new Date().toISOString();
-    store.setThread(`f:${dealId}:${findingId}`, [
-      { id: 'lock-up-question', role: 'me', text: 'Which distribution threshold applies?', state: 'done', at },
-      { id: 'lock-up-answer', role: 'ai', text: Array(passages).fill(terms).join(' '), state: 'done', at },
-    ]);
-  }, [dealId, findingId, passages]);
-  await page.waitForSelector('.msgs .acts button');
-}
-
-function readingScroll(page, fraction) {
-  return page.evaluate((fraction) => {
-    const chat = document.querySelector('.chat');
-    if (fraction !== undefined) chat.scrollTop = fraction * (chat.scrollHeight - chat.clientHeight);
-    const composerTop = document.querySelector('#pcomposer').getBoundingClientRect().top;
-    return { top: chat.scrollTop, max: chat.scrollHeight - chat.clientHeight,
-      head: document.querySelector('.chathead').getBoundingClientRect().top,
-      clipGap: composerTop - chat.getBoundingClientRect().bottom,
-      endGap: composerTop - document.querySelector('.msgs').getBoundingClientRect().bottom };
-  }, fraction);
-}
-
-async function compareComposerPixels(page) {
-  const boxes = await page.evaluate(() => {
-    const composer = document.querySelector('#pcomposer').getBoundingClientRect();
-    const x = Math.ceil(composer.left + 18);
-    const width = Math.floor(composer.width - 36);
-    return [[x, Math.floor(composer.top - 90), width, 70],
-      [x, Math.ceil(composer.top + 24), width, Math.floor(composer.height - 40)],
-      [x, Math.ceil(composer.bottom), width, 12]];
-  });
-  // Keep the glass and isolate its backdrop from edits, focus transitions, and button state.
-  const options = { animations: 'disabled', style: '#pcomposer > * { opacity:0 }' };
-  const painted = await readingPixels(page, boxes, options);
-  const hidden = await page.addStyleTag({ content: '.chat .opening,.chat .msgs{visibility:hidden}' });
-  const background = await readingPixels(page, boxes, options);
-  await hidden.evaluate((style) => style.remove());
-  return painted.map((rgba, region) => rgba.filter((value, i) => Math.abs(value - background[region][i]) > 3).length);
-}
-
-async function fillComposer(page, text) {
-  await page.fill('#pask', text);
-  await page.waitForFunction((height) => document.getElementById('pask').offsetHeight === height, text ? 168 : 24);
-}
-
-const tallDraft = 'See the signed term sheet.\n'.repeat(7).trimEnd();
-
-async function answerActionFocus(page) {
-  const actions = page.locator('.msgs .acts button');
-  await readingScroll(page, 0.5);
-  await actions.nth(1).evaluate((button) => button.focus({ preventScroll: true }));
-  await page.keyboard.press('Tab');
-  return actions.last().evaluate((last) => {
-    const box = last.getBoundingClientRect();
-    const composer = document.querySelector('#pcomposer').getBoundingClientRect();
-    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-    return last === document.activeElement && box.bottom <= composer.top && last.contains(hit);
-  });
-}
-
-async function composerOcclusion(page, note) {
-  const before = await readingScroll(page, 0);
-  const middle = await readingScroll(page, 0.5);
-  const shortPixels = await compareComposerPixels(page);
-  await fillComposer(page, tallDraft);
-  const grown = await readingScroll(page);
-  const tallPixels = await compareComposerPixels(page);
-  await fillComposer(page, '');
-  const restored = await readingScroll(page);
-  const focus = await answerActionFocus(page);
-  await page.locator('#pask').focus();
-  const top = await readingScroll(page, 0);
-  await fillComposer(page, tallDraft);
-  const start = await readingScroll(page);
-  const end = await readingScroll(page, 1);
-  await fillComposer(page, '');
-  const shrunk = await readingScroll(page);
-  const positions = [before, middle, grown, restored, top, start, end, shrunk];
-  const pixels = [shortPixels, tallPixels];
-  const clear = pixels.every(([above, through, below]) => above > 50 && through === 0 && below === 0) &&
-    positions.every(({ clipGap }) => clipGap >= 0 && clipGap <= 2);
-  const fromEnd = ({ max, top }) => max - top;
-  const keptMiddle = [grown, restored].every((position) =>
-    fromEnd(position) === fromEnd(middle) && Math.abs(position.endGap - middle.endGap) <= 1);
-  const anchored = keptMiddle && fromEnd(start) === fromEnd(top) && shrunk.top === shrunk.max &&
-    positions.every(({ head }) => head === before.head);
-  const gaps = [end, shrunk].map(({ endGap }) => +endGap.toFixed(1));
-  const endGap = gaps.every((gap) => Math.abs(gap - 34) <= 1.5);
-  const extent = Math.abs((grown.max - middle.max) - 144) <= 1;
-  say(`reading-text-stays-above-composer-and-remains-reachable-438-${note}`,
-    clear && anchored && endGap && extent && focus, JSON.stringify({ clear, pixels, anchored, gaps, extent, focus }));
-}
-
-async function shortAnswerStaysAtEnd(page, dealId, findingId) {
-  await putAnswer(page, dealId, findingId, 3);
-  const beforeResize = await readingScroll(page, 0);
-  const { width, height } = page.viewportSize();
-  // Start with the whole answer visible, with enough extra room for the original 34px gap.
-  await page.setViewportSize({ width, height: height + Math.round(55 - beforeResize.endGap) });
-  await page.waitForFunction(() => {
-    const thread = document.querySelector('.chat');
-    return thread.scrollHeight === thread.clientHeight;
-  });
-  const before = await readingScroll(page, 0);
-  await fillComposer(page, tallDraft);
-  const after = await readingScroll(page);
-  const pinned = before.max === 0 && after.max > 50 && after.top === after.max && after.endGap >= 34;
-  await fillComposer(page, '');
-  await page.setInputFiles('#pcomposer input[type=file]', {
-    name: 'side-letter.pdf', mimeType: 'application/pdf', buffer: Buffer.from('Mock attachment'),
-  });
-  await page.waitForSelector('#pcomposer .chip.att:not(.pending)');
-  const attached = await readingScroll(page);
-  const pinWithFile = attached.max > 0 && attached.top === attached.max && attached.endGap >= 34;
-  say('reading-keeps-a-short-answer-in-view-as-composer-grows-438', pinned && pinWithFile,
-    JSON.stringify({ before, after, attached }));
-}
-
 // #437 reuses the rail's pane glass. #442 checks both formerly clipped shadow edges, one pixel at a time.
 for (const colorScheme of ['dark', 'light']) {
   const { ctx, page, id, fid } = await reading();
   await page.emulateMedia({ colorScheme });
   await page.waitForFunction((theme) => document.documentElement.dataset.theme === theme, colorScheme);
-  await putAnswer(page, id, fid);
   for (const [width, height] of [[1280, 736], [1024, 640], [1440, 900]]) {
     await page.setViewportSize({ width, height });
     await page.mouse.move(width - 2, 1);
@@ -476,22 +344,18 @@ for (const colorScheme of ['dark', 'light']) {
     await page.waitForTimeout(525);
     if (width !== 1440) {
       const glass = await paneMaterials(page);
-      const placeholder = await readingContrast(page, '#pask', '::placeholder');
-      await readingScroll(page, 0);
       const location = '.opening .rsch-chip:last-child em';
       await page.locator(location).hover();
       await page.waitForTimeout(180);
       const hovered = await readingContrast(page, location);
       await page.mouse.move(width - 2, 1);
-      say(`reading-pane-and-composer-use-pane-glass-437-${colorScheme}-${width}`,
-        glass.pane && glass.composer && placeholder >= 4.5 && hovered >= 4.5,
-        JSON.stringify({ ...glass, placeholder: +placeholder.toFixed(2), hovered: +hovered.toFixed(2) }));
+      say(`reading-pane-uses-pane-glass-437-${colorScheme}-${width}`,
+        glass && hovered >= 4.5,
+        JSON.stringify({ glass, hovered: +hovered.toFixed(2) }));
     }
     const shadow = await paneShadow(page, height);
     say(`reading-pane-shadow-falls-off-beyond-view-442-${colorScheme}-${width}`,
       Math.abs(shadow.side) <= 2 && Math.abs(shadow.bottom) <= 2 && shadow.fits, JSON.stringify(shadow));
-    if (width !== 1440) await composerOcclusion(page, `${colorScheme}-${width}`);
-    if (width === 1440 && colorScheme === 'dark') await shortAnswerStaysAtEnd(page, id, fid);
   }
   await ctx.close();
 }

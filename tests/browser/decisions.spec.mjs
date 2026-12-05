@@ -4,14 +4,9 @@ import { checkDecisionDetails } from './decisionsDetails.mjs';
 import { waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openRename } from './dealMenu.mjs';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { checkIndexingProgress } from './indexingProgress.mjs';
 import { openOnFindings } from './landing.mjs';
 import { noticeClock } from './noticeClock.mjs';
-import {
-  checkHeadingRecovery, checkHeadingRow, checkKeptHeading, checkMouseStep, checkPendingSheetStep,
-  checkManualLayout, headingWorkbook,
-} from './headingRow.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
@@ -50,14 +45,12 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');
   say('list-fields-are-filters-not-search', filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && (await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length)) === 1, JSON.stringify(filters));
 
-  // ---- 4. toasts sit clear of the composer and the reading bar; a second action keeps the first one's Undo ----
+  // ---- 4. toasts sit clear of the reading bar; a second action keeps the first one's Undo ----
   await toastsGone(page);
   await page.click('.flagrow'); await page.waitForSelector('#f-review'); await page.click('#f-review'); await page.waitForSelector('#toast');
   await page.click('#f-review'); await page.waitForFunction(() => document.querySelectorAll('.toast').length === 2);
   const two = await page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => ({ text: t.querySelector('.ttext').textContent, undo: !!t.querySelector('.tundo'), newest: t.id === 'toast' })));
-  const tr = await rect(page, '.toasts'), comp = await rect(page, '#pcomposer');
   say('two-toasts-each-with-undo', two.length === 2 && two.every((t) => t.undo) && two[1].newest && !two[0].newest, JSON.stringify(two));
-  say('toasts-clear-of-the-composer', tr.t < 60 && apart(tr, comp), JSON.stringify({ tr, comp }));
   // undo the OLDER one (reviewed), leaving the newer in place; it sits behind the newest until the deck is pointed at
   await page.hover('.toasts');
   const fid = await page.evaluate(() => store.get().ui.route.findingId);
@@ -68,8 +61,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('toast-waits-while-hovered-then-goes', Object.values(timing).every(Boolean), JSON.stringify(timing));
   // reading bar
   await page.click('.opening .ref .rb'); await page.waitForSelector('.docnav'); await page.evaluate(() => store.toast('Finding marked closed', 'done', { label: 'Undo', run() {} })); await page.waitForSelector('#toast');
-  const bar = await rect(page, '.docnav'), tr2 = await rect(page, '.toasts'), comp2 = await rect(page, '#pcomposer');
-  say('toasts-clear-of-the-reading-bar', apart(tr2, bar) && apart(tr2, comp2), JSON.stringify({ tr2, bar }));
+  const bar = await rect(page, '.docnav'), tr2 = await rect(page, '.toasts');
+  say('toasts-clear-of-the-reading-bar', apart(tr2, bar), JSON.stringify({ tr2, bar }));
   await page.keyboard.press('Escape'); await page.waitForFunction(() => store.get().ui.doc == null);
 
   // ---- 8. a finding's words can be edited; nothing else about it moves -------------------------------------
@@ -94,34 +87,6 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('finding-edit-saves-words-only', editWords && editKept && editShown, editSeen);
   await page.click('#toast .tundo'); await page.waitForFunction((t) => store.get().findings[store.get().ui.route.findingId].title === t, f0.title);
   say('finding-edit-undo', true);
-
-  // ---- 7. attaching on a finding goes with the next message only; it joins the sources when the person says so ----
-  await page.setInputFiles('#pcomposer input[type=file]', { name: 'side-letter.pdf', mimeType: 'application/pdf', buffer: Buffer.from('x') }); await page.waitForSelector('.askbox .chip.att:not(.pending)');
-  await page.waitForTimeout(500);
-  const afterAttach = await page.evaluate((i) => ({ sources: store.get().findings[i].sources.length, updated: store.get().findings[i].updated, add: !!document.querySelector('.askbox .chip.att [data-addsrc]') }), fid);
-  say('attach-does-not-touch-the-finding', afterAttach.sources === f0.sources.length && afterAttach.updated === f0.updated && afterAttach.add, JSON.stringify(afterAttach));
-  // another finding's composer does not show it; nor does the deal chat
-  const others = await page.evaluate((i) => Object.values(store.get().findings).filter((f) => f.id !== i).map((f) => f.id), fid);
-  await page.goto(`${URL}#finding-${id}-${others[0]}`); await page.waitForSelector('#f-edit'); const leakF = await page.evaluate(() => document.querySelectorAll('.askbox .chip.att').length);
-  await page.goto(`${URL}#chat-${id}`); await page.waitForSelector('#pask'); const leakD = await page.evaluate(() => document.querySelectorAll('.askbox .chip.att').length);
-  await page.goto(`${URL}#finding-${id}-${fid}`); await page.waitForSelector('.askbox .chip.att');
-  say('attachment-stays-in-its-conversation', leakF === 0 && leakD === 0);
-  await toastsGone(page);
-  await page.click('.askbox .chip.att [data-addsrc]'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n + 1, f0.sources.length);
-  const sourceNotice = 'side-letter.pdf added to the finding’s sources';
-  await page.locator('#toast').filter({ hasText: sourceNotice }).locator('.tundo').waitFor();
-  const added = await page.evaluate((i) => ({ src: store.get().findings[i].sources.at(-1),
-    toast: document.querySelector('#toast .ttext')?.textContent, undo: !!document.querySelector('#toast .tundo'),
-    stillOffered: !!document.querySelector('.askbox .chip.att [data-addsrc]'),
-    listed: [...document.querySelectorAll('.opening .rsch-chip')].map((b) => b.textContent) }), fid);
-  const once = added.listed.filter((t) => /side-letter\.pdf/.test(t)).length === 1;
-  say('add-to-sources-is-explicit-with-undo', added.src.doc === 'side-letter.pdf' && added.src.loc === ''
-    && added.toast === sourceNotice && added.undo && !added.stillOffered && once,
-    JSON.stringify(added));
-  await page.click('#toast .tundo'); await page.waitForFunction((n) => store.get().findings[store.get().ui.route.findingId].sources.length === n, f0.sources.length);
-  await page.fill('#pask', 'Does the side letter change this?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .matt .chip.att'); await page.waitForSelector('.msgs .ai:not(.pending)', { timeout: 10000 });
-  const onMsg = await page.evaluate((i) => ({ composer: document.querySelectorAll('.askbox .chip.att').length, msg: document.querySelector('.msgs .matt .chip.att')?.textContent ?? '', add: !!document.querySelector('.msgs .matt [data-addsrc]'), sources: store.get().findings[i].sources.length }), fid);
-  say('sent-file-stays-on-its-message-and-can-still-be-added', onMsg.composer === 0 && /side-letter\.pdf/.test(onMsg.msg) && onMsg.add && onMsg.sources === f0.sources.length, JSON.stringify(onMsg));
 
   // ---- 3. deleted findings and questions can be put back ---------------------------------------------------
   await toastsGone(page);
@@ -308,69 +273,9 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('no-page-errors-indexing', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 
-{ // #380: an invalid heading row stays visible when another Q&A import choice redraws the dialog.
-  const { ctx, page, id } = await start('light');
-  await page.goto(URL + '#qa-' + id);
-  const open = async () => {
-    await page.click('#qa-cols');
-    await page.click('#qa-import');
-  };
-  await open();
-  const fixture = await headingWorkbook(page);
-  await page.waitForSelector('#im-header');
-  const manualLayout = await checkManualLayout(page, fixture);
-  const recovery = await checkHeadingRecovery(page, fixture);
-  const mouseStep = await checkMouseStep(page, fixture);
-  const pendingSheetStep = await checkPendingSheetStep(page);
-  const { invalid, ...checks } = await checkHeadingRow(page, fixture, '#im-answered');
-  const kept = await checkKeptHeading(page, fixture, open, `qa:${id}`);
-  const result = { ...checks, ...recovery, ...kept, mouseStep, pendingSheetStep, manualLayout };
-  say('Q&A heading-row edits preserve typed text and the accepted preview',
-    fixture.lastRow >= 2000 && invalid.every(Boolean) && Object.values(result).every(Boolean) && !page.errors.length,
-    JSON.stringify({ invalid, ...result, errors: page.errors }));
-  await ctx.close();
-}
-
 // ---- more decisions -------------------------------------------------------------------------------------------------
 { const { ctx, page, id } = await start('light');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-')); 
-  // a log the way they arrive: a cover sheet, then the table at D6 under a title, with padding
-  // a sheet as LibreOffice reads it: a grid of text from A1, with blocks of cells placed at their top-left cell
-  const sheet = (name, parts) => { const grid = []; for (const [origin, cells] of parts) { const m = /^([A-Z])(\d+)$/.exec(origin); const c0 = m[1].charCodeAt(0) - 65, r0 = +m[2] - 1; cells.forEach((row, i) => { row.forEach((v, j) => { while (grid.length <= r0 + i) grid.push([]); const r = grid[r0 + i]; while (r.length <= c0 + j) r.push(''); r[c0 + j] = String(v); }); }); } return { name, grid }; };
-  await page.evaluate((s) => { window.__sheets = s; }, {
-    'Proseware log.xlsx': [sheet('Cover', [['B3', [['Project Proseware'], ['Strictly confidential']]]]), sheet('Q&A', [['D2', [['Project Proseware: lender Q&A log'], [], ['Prepared November 9, 2026']]], ['D6', [['#', 'Question', 'Submitted by', 'Response'], [1, 'Is the EPC wrap fixed price?', 'Lender A', 'Yes, lump sum turnkey.'], [2, 'Who holds the interconnection agreement?', 'Lender A', '']]]])],
-    'odd.xlsx': [sheet('Log', [['B2', [['Queries', 'for', 'the sponsor']]], ['B5', [['Ref', 'Lender query', 'Sponsor reply'], ['A1', 'Is the debt sized on P90?', 'Yes']]]])],
-  });
-  const file = path.join(tmp, 'Proseware log.xlsx'); fs.writeFileSync(file, 'PK\u0003\u0004');               // the stand-in takes its sheets from __sheets
-  await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-cols'); await page.click('#qa-cols'); await page.click('#qa-import'); await page.setInputFiles('#im-file', file); await page.waitForSelector('.immap');
-  const at = () => page.evaluate(() => ({ sheet: document.getElementById('im-sheet')?.value, sheets: [...(document.getElementById('im-sheet')?.options ?? [])].map((o) => o.value), row: document.getElementById('im-header').value, q: document.querySelector('[data-immap="text"]').selectedOptions[0].textContent, cols: [...document.querySelector('[data-immap="text"]').options].map((o) => o.textContent).slice(1), first: [...document.querySelectorAll('.imprev:not(.imchg) tbody tr:first-child td')].map((x) => x.textContent), line: document.getElementById('im-line').textContent, go: !document.getElementById('im-go').disabled }));
-  const i0 = await at();
-  say('import-finds-the-table-under-a-title-on-the-right-sheet', i0.sheet === 'Q&A' && i0.sheets.join() === 'Cover,Q&A' && i0.row === '6' && i0.q === 'Question' && i0.cols.join() === '#,Question,Submitted by,Response' && i0.first[0] === 'Is the EPC wrap fixed price?' && /Import 2 questions · 2 new/.test(i0.line) && i0.go, JSON.stringify(i0));
-  // the person can move the heading row; a wrong row is plainly wrong and Import stays off
-  await page.fill('#im-header', '2'); await page.waitForFunction(() => /Choose the question column/.test(document.getElementById('im-line').textContent));
-  const i1 = await at();
-  await page.fill('#im-header', '6'); await page.waitForFunction(() => /Import 2 questions/.test(document.getElementById('im-line').textContent));
-  await page.selectOption('#im-sheet', 'Cover'); await page.waitForFunction(() => document.getElementById('im-sheet').value === 'Cover' && !/Import 2/.test(document.getElementById('im-line').textContent));
-  const i2 = await at();
-  await page.selectOption('#im-sheet', 'Q&A'); await page.waitForFunction(() => /Import 2 questions/.test(document.getElementById('im-line').textContent));
-  say('heading-row-and-sheet-are-the-persons-to-change', i1.row === '2' && !i1.go && i2.sheet === 'Cover' && !i2.go && (await at()).row === '6', JSON.stringify({ i1: [i1.row, i1.line], i2: [i2.sheet, i2.line] }));
-  // a response with no status stays Open unless the person checks the box
-  const checked0 = await page.isChecked('#im-answered');
-  await page.check('#im-answered'); await page.click('#im-go'); await page.waitForFunction(() => !document.querySelector('.imdlg'));
-  const imported = await page.evaluate((i) => Object.values(store.get().questions).filter((q) => q.dealId === i).sort((a, b) => a.n - b.n).map((q) => [q.n, q.text, q.status, q.response]), id);
-  say('imported-response-answers-only-when-checked', !checked0 && imported.length === 2 && imported[0][2] === 'answered' && imported[0][3] === 'Yes, lump sum turnkey.' && imported[1][2] === 'open', JSON.stringify(imported));
-
-  // headings in words the app does not know: the model proposes the layout, it is shown as a proposal, and the person can still change it
-  { const oddFile = path.join(tmp, 'odd.xlsx'); fs.writeFileSync(oddFile, 'PK\u0003\u0004');
-    await page.evaluate(() => { window.__fail = { layout: true }; });
-    await page.click('#qa-cols'); await page.click('#qa-import'); await page.setInputFiles('#im-file', oddFile); await page.waitForSelector('.immap'); await page.waitForFunction(() => /Choose the question column/.test(document.getElementById('im-line').textContent));
-    const byHand = await page.evaluate(() => ({ file: document.querySelector('.imfile').textContent, go: !document.getElementById('im-go').disabled, ask: !!document.getElementById('im-ask') }));
-    await page.evaluate(() => { window.__fail = {}; }); await page.click('#im-ask'); await page.waitForFunction(() => /layout proposed by AI/.test(document.querySelector('.imfile').textContent), null, { timeout: 8000 });
-    const prop = await at();
-    await page.selectOption('[data-immap="n"]', ''); const changed = await page.evaluate(() => document.querySelector('[data-immap="n"]').value);
-    await page.click('#im-restart'); await page.click('#im-restart-ask-go'); await page.waitForSelector('#im-drop'); await page.keyboard.press('Escape'); await page.waitForSelector('.imdlg', { state: 'detached' });
-    say('ai-proposes-the-layout-and-the-person-decides', !/proposed by AI/.test(byHand.file) && !byHand.go && byHand.ask && prop.row === '5' && prop.q === 'Lender query' && prop.first[0] === 'Is the debt sized on P90?' && prop.go && changed === '', JSON.stringify({ byHand, prop: [prop.row, prop.q, prop.line] })); }
-
+  await page.goto(URL + '#qa-' + id);
   // a waiting draft stands in the response's place; the status control stays. Use as response makes it the response,
   // which can then be typed over
   await addQ(page, 'What lock-up test does the facility draft set?'); await page.waitForSelector('#q-draft'); await page.click('#q-draft'); await page.waitForSelector('.qpanel .draft:not(.pending)', { timeout: 8000 });
@@ -383,25 +288,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
     actions.join() === 'Use as Response,Discard' && beside.draft && !beside.box && beside.status
     && beside.word === 'Draft Response' && !(await page.$('.qpanel .draft')), JSON.stringify({ beside, actions }));
 
-  // "Use as response" asks first when a response is already there
-  const qid = await page.evaluate(() => store.get().ui.selectedQuestion);
-  const qn = await page.evaluate((q) => store.get().questions[q].n, qid);
-  await page.click('#q-discuss'); await page.waitForSelector('#pask'); await page.fill('#pask', 'When does it expire?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .ai:not(.pending):not(.failed)', { timeout: 10000 });
-  await page.click('.msgs .ai .acts button[aria-label="Use as response"]'); await page.waitForSelector('.card.confirm');
-  const ask1 = await page.evaluate((q) => ({ text: document.querySelector('.card.confirm p').textContent, focus: document.activeElement.id, still: store.get().questions[q].response }), qid);
-  await page.click('#use-keep'); await page.waitForSelector('.card.confirm', { state: 'detached' });
-  const kept = await page.evaluate((q) => store.get().questions[q].response, qid);
-  await page.click('.msgs .ai .acts button[aria-label="Use as response"]'); await page.click('#use-replace'); await page.waitForFunction((q) => store.get().questions[q].response !== 'Held by the project company; expires 2041.', qid);
-  const replacementNotice = `Response to Q${qn} replaced`;
-  await page.waitForFunction((text) => {
-    return document.querySelector('#toast .ttext')?.textContent === text;
-  }, replacementNotice);
-  const replaced = await page.evaluate(() => document.querySelector('#toast .ttext')?.textContent);
-  say('use-as-response-asks-before-replacing',
-    /already has a response\. Replace it/.test(ask1.text) && ask1.focus === 'use-replace'
-    && ask1.still === 'Held by the project company; expires 2041.' && kept === ask1.still
-    && replaced === replacementNotice, JSON.stringify({ ask1, replaced }));
-
+  await page.click('#q-discuss');
+  await page.waitForSelector('.opening');
   // Search and Settings by mouse while the rail is folded
   const folded = await page.evaluate(() => ({ search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings'), railField: !!document.querySelector('.rail #pal-in') }));
   await page.click('#rt-search'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); const floated = await page.evaluate(() => document.getElementById('rsearch').classList.contains('float'));

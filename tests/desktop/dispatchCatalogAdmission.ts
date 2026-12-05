@@ -95,7 +95,7 @@ test('catalog signed-out actions refuse before loads and writes', async () => {
       expect(await dispatchCatalog(store, { name: 'ApplyQaImport', input }, desktop)).toMatchObject(signedOut);
       for (const name of [
         'ApplyIssuesList', 'ApplyChecklistImport', 'ApplyUnresolved', 'CheckEverything', 'DraftAll', 'IndexDeal',
-        'KeepImportedLog', 'LookForNewDocuments', 'RequestQuestionDraft', 'UpdateQaLog',
+        'KeepImportedLog', 'LookForNewDocuments', 'RequestQuestionDraft', 'RetryQaLog',
       ]) {
         const action = {
           name,

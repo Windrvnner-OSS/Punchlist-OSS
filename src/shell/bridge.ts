@@ -24,7 +24,7 @@ export const BRIDGED = {
   repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen', 'checkLocalSeen'],
   ai: [
     'answer', 'research', 'stop', 'draft', 'reassess', 'dealBrief', 'memo', 'gaps', 'addresses', 'suggestQuestion',
-    'covers', 'merge', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
+    'covers', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
     'progress', 'checklist', 'readList', 'rankDocuments',
   ],
   docs: [
@@ -32,13 +32,13 @@ export const BRIDGED = {
     'drafts', 'families', 'queueFamilyDescriptions', 'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
   ],
   sheets: ['read', 'write', 'document', 'text'],
-  qaLogs: ['read', 'save', 'create', 'settle'],
+  qaLogs: ['stamp', 'read', 'save', 'create', 'settle'],
   session: ['load'],
   local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],
   conversations: ['load', 'save', 'saveSuggested', 'loadSuggested'],
   fs: ['pickFolders', 'readPath'],
-  place: ['get', 'pick', 'use'],
+  place: ['get', 'use'],
   signin: ['status', 'signIn', 'paste'],
 } as const satisfies Record<string, readonly string[]>;
 export type ServiceName = keyof typeof BRIDGED;
@@ -133,11 +133,7 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
     ...(available.sheets ? { sheets: of('sheets') as unknown as SpreadsheetCodec } : {}),
     ...(available.qaLogs ? { qaLogs: of('qaLogs') as unknown as QaLogFiles } : {}),
     ...(available.place ? { place: of('place') as unknown as SharedPlace } : {}),
-    ...(available.signin ? {
-      signin: Object.assign(of('signin'), {
-        methods: { sso: available.signin.includes('signIn'), apiKey: available.signin.includes('paste') },
-      }) as unknown as AiSignIn,
-    } : {}),
+    ...(available.signin ? { signin: of('signin') as unknown as AiSignIn } : {}),
     ...(available.conversations ? { conversations: { ...of('conversations'), watch: watch('conversations') } as unknown as ConversationStore } : {}),
   };
 }

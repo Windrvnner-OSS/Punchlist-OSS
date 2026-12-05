@@ -47,7 +47,8 @@ app.whenReady().then(async () => {
     await s.service.signIn();                                    // Single sign-on on the page: the window opens and takes the cookie
     // the window keeps its own title once the page loads, rather than the page's ("North" on the stand-in)
     const w = BrowserWindow.getAllWindows()[0];
-    if (w) await new Promise((r) => { w.webContents.once('did-finish-load', () => r(undefined)); setTimeout(r, 5000); });
+    // wait for the page to give its title, however slow the PC is, instead of a load event that may come first or late
+    if (w) await until(() => w.isDestroyed() || w.webContents.getTitle() !== '', 60_000);
     check('title-stays-service-sign-in', !!w && !w.isDestroyed() && w.webContents.getTitle() === 'North' && w.getTitle() === `${SERVICE} sign-in`, w && !w.isDestroyed() ? JSON.stringify([w.getTitle(), w.webContents.getTitle()]) : 'no window');
     check('token-taken-from-cookie', await until(() => s.holder.signedIn()));
     check('waiting-call-carried-on', (await who).name === 'jdoe', JSON.stringify(await who));

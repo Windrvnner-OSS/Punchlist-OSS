@@ -116,20 +116,24 @@ await page.evaluate(() => { document.querySelector('.md .list').scrollTop = 0; }
 const look = () => page.evaluate(() => { const l = document.querySelector('.md .list'); const lb = l.getBoundingClientRect(); const vis = (s) => { const e = document.querySelector(s); if (!e) return false; const b = e.getBoundingClientRect(); return getComputedStyle(e).visibility !== 'hidden' && b.height > 2 && b.bottom > 0; };
   const row = [...l.querySelectorAll('.li:not(.vsize)')].find((r) => r.getBoundingClientRect().top >= lb.top - 1);
   const heads = [...document.querySelectorAll('.lhout span')].map((e) => Math.round(e.getBoundingClientRect().left)); const cells = [...row.children].map((e) => Math.round(e.getBoundingClientRect().left));
-  return { tucked: document.querySelector('.home').classList.contains('tuck'), header: vis('.headrow'), ask: vis('.askslot .askbox'), tools: vis('.trk-tools'), heads: vis('.lhout'), aligned: heads.length === cells.length && heads.every((x, k) => x === cells[k]), listH: Math.round(lb.height), bottom: Math.round(lb.bottom),
-    gaps: [['.trail', '.headrow'], ['.headrow', '.askslot .askbox'], ['.askslot .askbox', '.trk-tools']].map(([a, b]) => Math.round(document.querySelector(b).getBoundingClientRect().top - document.querySelector(a).getBoundingClientRect().bottom)) }; });
+  return {
+    tucked: document.querySelector('.home').classList.contains('tuck'),
+    header: vis('.headrow'), tools: vis('.trk-tools'), heads: vis('.lhout'),
+    aligned: heads.length === cells.length && heads.every((value, index) => value === cells[index]),
+    listH: Math.round(lb.height), bottom: Math.round(lb.bottom),
+  };
+});
 const atRest = await look();
-// at rest the page is laid out as before the tuck: the gaps between the trail, header row, ask box and controls are the deal pages' own
-// and the rows sit where they did under the heads in the list: the second row's top 98.1px below the controls, as on main
-const rowGap = await page.evaluate(() => +([...document.querySelectorAll('.md .li:not(.vsize)')][1].getBoundingClientRect().top - document.querySelector('.trk-tools').getBoundingClientRect().bottom).toFixed(1));
-say('at-rest-nothing-has-moved', JSON.stringify(atRest.gaps) === '[8,14,26]' && Math.abs(rowGap - 98.1) < 0.3, JSON.stringify({ gaps: atRest.gaps, rowGap }));
 await page.mouse.move(700, 600); for (let k = 0; k < 3; k++) { await page.mouse.wheel(0, 300); await page.waitForTimeout(150); } await page.waitForTimeout(600);
 const down = await look();
 await page.mouse.wheel(0, -200);
 await page.waitForFunction(() => !document.querySelector('.home').classList.contains('tuck'));
 await settled(page);
 const up = await look();
-say('scrolling-down-tucks-the-header-and-the-list-takes-its-height', !atRest.tucked && atRest.header && down.tucked && !down.header && down.ask && down.tools && down.heads && down.listH > atRest.listH + 40 && down.bottom <= 736, JSON.stringify({ atRest, down }));
+say('scrolling-down-tucks-the-header-and-the-list-takes-its-height',
+  !atRest.tucked && atRest.header && down.tucked && !down.header
+  && down.tools && down.heads && down.listH > atRest.listH + 40 && down.bottom <= 736,
+  JSON.stringify({ atRest, down }));
 say('scrolling-up-brings-the-header-back', !up.tucked && up.header && up.listH === atRest.listH, JSON.stringify(up));
 say('the-column-heads-sit-over-their-columns-as-it-scrolls', atRest.aligned && down.aligned && up.aligned, JSON.stringify([atRest.aligned, down.aligned, up.aligned]));
 await page.focus('#deal-group'); await page.mouse.wheel(0, 600); await page.waitForTimeout(600); const focused = await look();

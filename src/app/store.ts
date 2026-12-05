@@ -28,7 +28,7 @@ import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
-import { windowSetupServices } from './windowCatalog';
+import { readSignIn } from './actions/signIn';
 import { listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -85,7 +85,7 @@ import { seenSince } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
-import { ChecklistStanding } from './actions/checklistStanding';
+import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
@@ -1437,9 +1437,9 @@ export class Store {
     recoverPending: (operation, attempted) => this.recoverPending(operation, attempted),
   });
 
-  /** History for one record, loaded on demand. */
-  loadAudit(recordId: string, rev?: number) {
-    return rev === undefined ? this.auditHistory.load(recordId)
+  /** History for one record, loaded on demand; `refresh` reads it again, as another PC may have added to it. */
+  loadAudit(recordId: string, rev?: number, refresh = false) {
+    return rev === undefined ? this.auditHistory.load(recordId, refresh)
       : this.auditHistory.load(recordId, true, { rev, current: () => this.state.questions[recordId]?.rev === rev });
   }
 
@@ -1906,7 +1906,7 @@ export class Store {
     return current;
   }
   private async readChecklist(dealId: string, current: Promise<void>): Promise<void> {
-    const c = await ChecklistStanding.run(this, { dealId });
+    const c = await readChecklistRows(this, dealId);
     const latest = this.checklistReads.get(dealId);
     if (latest !== current) return latest;
     const failures = { ...this.state.checklistFailures };
@@ -2018,7 +2018,7 @@ export class Store {
    */
   setThread(key: string, messages: Message[]) {
     this.publishThread(key, messages);
-    this.track(this.conversationThreads.keep(key, messages));
+    return this.track(this.conversationThreads.keep(key, messages));
   }
 
   publishThread(key: string, messages: Message[]) {
@@ -2154,16 +2154,19 @@ export class Store {
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
   watchSignIn(every = 2000) {
-    const { signin } = windowSetupServices(this);
+    const { signin } = this.services;
     if (!signin) return () => undefined;
     let busy = false, reloading = false;
     const look = async () => {
       if (busy) return; busy = true;
       try {
-        const r = await settleResult(() => signin.status());
+        const r = await readSignIn(signin);
         if (!r.ok) return;
-        const next = { out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey }; const was = this.state.signin;
-        if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) this.set({ ...this.state, signin: next });
+        const next = { out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
+        const was = this.state.signin;
+        if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
+          this.set({ ...this.state, signin: next });
+        }
         // the reload can wait a long time on the service: it runs beside the look, so a sign-out meanwhile still makes the app read-only
         if (!next.out && this.state.user && !this.state.models.length && !reloading) { reloading = true; void this.reloadSession().catch(() => undefined).finally(() => { reloading = false; }); }
       } catch { /* looked at again on the next round */ } finally { busy = false; }
@@ -2183,7 +2186,6 @@ export class Store {
     if (changedPerson) this.conversationThreads.clearRetries();
     this.set({
       ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
-      ui: changedPerson ? { ...this.state.ui, verdicts: {} } : this.state.ui,
     });
     if (changedPerson) this.conversationThreads.startRestore();
   }

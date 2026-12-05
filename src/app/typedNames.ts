@@ -76,7 +76,9 @@ const previewThen = (preview: string, apply: string): Pick[] => [
 
 export const TYPED_NAMES: readonly TypedName[] = [
   row('open', ['OpenDeal'], planned),
-  row('deals', ['ListDeals', 'GetDeal'], { by: [get('GetDeal'), { entry: 'ListDeals' }] }),
+  row('deals', ['ListDeals', 'ListAvailableDeals', 'GetDeal'], {
+    by: [get('GetDeal'), { entry: 'ListAvailableDeals', when: { flag: 'available' } }, { entry: 'ListDeals' }],
+  }),
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
   row('delete deals', ['DeleteDeal']),
@@ -98,8 +100,12 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('edit questions', ['EditQuestionField']),
   row('delete questions', ['DeleteQuestion']),
   row('restore questions', ['RestoreQuestion']),
-  row('mark questions', ['SetQuestionStatus', 'SetQuestionsStatus'], {
-    by: [{ entry: 'SetQuestionsStatus', when: { ids: 'many' } }, { entry: 'SetQuestionStatus' }],
+  row('mark questions', ['SetQuestionStatus', 'SetQuestionsStatus', 'MarkQuestionsSeen'], {
+    by: [
+      { entry: 'MarkQuestionsSeen', when: { flag: 'seen' } },
+      { entry: 'SetQuestionsStatus', when: { ids: 'many' } },
+      { entry: 'SetQuestionStatus' },
+    ],
     aliases: ['close questions', 'reopen questions'],
     flags: { 'close questions': '--status closed', 'reopen questions': '--status open' },
   }),
@@ -134,11 +140,12 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('dismiss suggestions', ['DismissSuggestion']),
   row('check', ['CheckEverything']),
   row('check answers', ['CheckAnswer']),
-  // ChecklistStanding is read beside ListChecklistItems until step 3 folds its rows into the one read.
-  row('items', ['ListChecklistItems', 'ChecklistStanding', 'GetChecklistItem'], {
+  // ChecklistStanding is read beside ListChecklistItems: it lists each item with how it stands (`--standing`).
+  // `--offered` lists the firm's items a deal lacks.
+  row('items', ['ListChecklistItems', 'ChecklistStanding', 'ListOfferedItems', 'GetChecklistItem'], {
     by: [
       get('GetChecklistItem'), { entry: 'ChecklistStanding', when: { flag: 'standing' } },
-      { entry: 'ListChecklistItems' },
+      { entry: 'ListOfferedItems', when: { flag: 'offered' } }, { entry: 'ListChecklistItems' },
     ],
   }),
   row('add items', ['AddDealItems']),
@@ -157,7 +164,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('set current', ['SetCurrentDraft']),
   row('read files', ['ReadDocumentFile']),
   row('read sheets', ['ReadSheet']),
-  row('read pages', ['ReadCitedPage'], planned),
+  row('read pages', ['ReadCitedPage']),
   row('families', ['ListFamilies']),
   row('scan docs', ['LookForNewDocuments']),
   row('index', ['IndexDeal']),
@@ -174,7 +181,9 @@ export const TYPED_NAMES: readonly TypedName[] = [
       { entry: 'ApplyChecklistImport' },
     ],
   }),
-  row('import issues', ['PreviewIssuesList', 'ApplyIssuesList', 'ImportIssuesList'], planned),
+  row('import issues', ['PreviewIssuesList', 'ApplyIssuesList'], {
+    by: previewThen('PreviewIssuesList', 'ApplyIssuesList'),
+  }),
   row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport', 'UndoChecklistImport'], {
     by: [
       { entry: 'PreviewUndoLastImport', when: { flag: 'preview' } },
@@ -188,22 +197,38 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('undo', ['Undo']),
   row('retry', ['Retry']),
   row('discard', ['DiscardOperation']),
-  row('search', ['SearchDeal']),
+  row('search', ['SearchDeal', 'SearchAllDeals'], {
+    by: [{ entry: 'SearchAllDeals', when: { flag: 'all' } }, { entry: 'SearchDeal' }],
+  }),
   row('gaps', ['OpenGaps']),
   row('brief', ['DealBrief']),
-  row('ask', ['Ask', 'Chat'], planned),
-  row('chats', ['Chats'], planned),
-  row('history', ['History'], planned),
-  // IndexingProgress is one part of what `status` reports.
-  row('status', ['Status', 'IndexingProgress'], planned),
-  row('conflicts', ['Conflicts'], planned),
-  row('deleted', ['Deleted'], planned),
+  row('ask', ['Chat']),
+  // The step `ask -f` takes for each file before the one ask that sends them all.
+  row('attach files', ['AttachChatFile']),
+  row('chats', ['Chats']),
+  row('history', ['History']),
+  // A deal's status when a deal is given, else the app's; `--indexing` is the indexing progress alone.
+  row('status', ['DealStatus', 'AppStatus', 'IndexingProgress'], {
+    by: [
+      { entry: 'IndexingProgress', when: { flag: 'indexing' } },
+      { entry: 'DealStatus', when: { flag: 'deal' } }, { entry: 'AppStatus' },
+    ],
+  }),
+  row('conflicts', ['Conflicts']),
+  row('deleted', ['Deleted']),
   row('export questions', ['ExportQuestions']),
   row('export findings', ['ExportFindings']),
   row('memo', ['MakeDealMemo']),
-  row('log', ['QaLogStatus', 'SetQaLogFolder'], planned),
-  row('place edits', ['PlaceKeptEdit'], planned),
-  row('login', ['SignIn'], planned),
-  row('team', ['TeamFolder'], planned),
-  row('model', ['Model'], planned),
+  row('log', ['QaLogStatus', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog'], {
+    by: [
+      { entry: 'RetryQaLog', when: { flag: 'retry' } },
+      { entry: 'SetQaLogFolder', when: { flag: 'folder' } },
+      { entry: 'KeepImportedLog', when: { flag: 'adopt' } },
+      { entry: 'QaLogStatus' },
+    ],
+  }),
+  row('place edits', ['PlaceKeptEdit']),
+  row('login', ['SignIn']),
+  row('team', ['TeamFolder']),
+  row('model', ['Model']),
 ];

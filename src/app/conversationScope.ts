@@ -64,3 +64,5 @@ export function filesDealOf(state: State, scope: Scope): string | null {
   return state.user ? ownFilesId(state.user.name) : null;
 }
 
+
+export const newConv = () => 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);

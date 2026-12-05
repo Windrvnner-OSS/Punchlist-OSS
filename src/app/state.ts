@@ -12,8 +12,6 @@ import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
 import type { PageView, SyncState } from '../ports';
 import { control } from '../control';
-import { readLogCells, holds } from '../domain/logWrite';
-import type { ImportField } from '../domain/importExport';
 // the one A to Z order every list a person picks from uses
 import {
   byWorkstream, distinctWorkstreams, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel,
@@ -38,6 +36,9 @@ export interface Message {
   research?: Research;
   /** the model service's conversation as this answer left it */
   thread?: ModelThread;
+  model?: string;
+  /** The question message this reply answers, even when timestamps tie. */
+  replyTo?: string;
   /** the action offered under it, checked (#1054) */
   offer?: AnswerOffer;
 }
@@ -157,9 +158,7 @@ export interface UiState extends HostActivity {
   };
   /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
    * question is opened from a suggestion under an answer, the message `answer` in this conversation */
-  side: null | { kind: 'finding'; id: FindingId } | { kind: 'question'; id: QuestionId; answer: string };
   /** In-progress or failed checks for this session, keyed by `answer message id|question id`. */
-  verdicts: Partial<Record<string, 'asking' | 'failed'>>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;
@@ -171,15 +170,13 @@ export interface UiState extends HostActivity {
   firmChecklist: boolean;
   palette: boolean;
   /** The open dialog, if any. Form state lives in the dialog. */
-  dialog: null | { dealId: DealId;
-    kind: 'importQa' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport' }
-    | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
+  dialog: null | { dealId: DealId; kind: 'deleted' | 'closeSettled' | 'addUnresolved' };
   selectedQuestion: QuestionId | null;
   searchFocus: string | null;
   /** the checklist item open beside the list on the Checklist page */
   selectedChecklist: string | null;
-  /** `changed` and `versions`: only the questions changed in the Q&A log, or in two versions (shown while there are any) */
-  qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed' | 'versions'; workstream: string; text: string };
+  /** `changed`: only questions with unseen changes taken from the Q&A log */
+  qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
   /** `sure`: the name has been typed and the second pop-up, which asks once more, is showing */
   /** `seen`: what this PC had taken in as the first pop-up opened, given with the delete */
@@ -294,8 +291,6 @@ export const initialState = (can = capabilities()): State => ({
     doc: null,
     docAside: null,
     docOpens: 0,
-    side: null,
-    verdicts: {},
     ...initialHostActivity(),
     queueSearch: '',
     attachments: [],
@@ -338,28 +333,8 @@ export type BucketKind = Exclude<RecordKind, 'op' | 'audit'>;
 export const versionsWord = (n: number) => (n === 2 ? 'Two versions' : `${n} versions`);
 
 /**
- * A question in two versions (option A), as the Q&A list marks it: changed on two PCs (`conflicts`), or changed
- * both in the app and in the deal's Q&A log since the app last wrote it (the log's `kept`). The words the list shows, or ''.
- */
-export function qaVersions(s: Pick<State, 'conflicts' | 'deals'>, q: Question): string {
-  if (s.conflicts[q.id]) return versionsWord(s.conflicts[q.id].versions.length);
-  return Object.keys(qaKept(s, q)).length ? versionsWord(2) : '';
-}
-/**
- * The cells of a question in two versions with the Q&A log (the last update's `kept`): each field and what the log says.
- * A cell the app has since been brought to say the same (a person typed it, or an import took it in) is left out.
- */
-export function qaKept(s: Pick<State, 'deals'>, q: Question): Record<string, string> {
-  const last = s.deals[q.dealId]?.qaLogs[0]?.last; const kept = last?.kept?.[q.id]; if (!kept) return {};
-  // a cell a person has chosen for since that update (Resolve; the question's own logPick) is settled
-  const chosen = q.logPick?.of === last!.at ? q.logPick.sent : {};
-  // compared in the app's terms, so a log that writes Open as "Outstanding" or a date as 11/20/2026 is not taken for a difference
-  const read = readLogCells(q, kept);
-  return Object.fromEntries(Object.entries(kept).filter(([k]) => !(k in chosen) && !holds(q, k, read[k])));
-}
-/**
  * The fields of a question the app took in from the Q&A log at its last update (the log's `changed`) that this person has not
- * seen yet: opening the question is seeing them (`seen`: per question, the update it was last opened after).
+ * seen yet: `qaSeen` records the last update marked seen for each question on this PC.
  */
 export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): string[] {
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
@@ -373,17 +348,28 @@ export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
   groupedWorkstreams([...WORKSTREAMS, ...distinctWorkstreams(rows).map(qaWorkstream), NO_WORKSTREAM]);
 /** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
+/** The words for a question that two PCs each changed, or '' when it has one version. */
+export function qaVersions(s: Pick<State, 'conflicts'>, q: Question): string {
+  const conflict = s.conflicts[q.id];
+  return conflict ? versionsWord(conflict.versions.length) : '';
+}
+/** The Q&A statuses a list can be asked for: the screen's tabs, and the questions in two versions. */
+export type QaListStatus = State['ui']['qaFilter']['status'] | 'versions';
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
-export function qaListed(s: Pick<State, 'conflicts' | 'deals' | 'prefs'>, r: Question, F: State['ui']['qaFilter']): boolean {
-  const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0 : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
+export function qaListed(
+  s: Pick<State, 'conflicts' | 'deals' | 'prefs'>,
+  r: Question,
+  F: Omit<State['ui']['qaFilter'], 'status'> & { status: QaListStatus },
+): boolean {
+  const st = F.status === 'all' || (F.status === 'changed' ? qaChanged(s, r).length > 0
+    : F.status === 'versions' ? !!qaVersions(s, r) : statusesOf(s, r).includes(F.status));
   const words = wordStartMatcher(F.text)(`${r.text} ${r.response} ${r.askedBy} ${r.n}`);
   return st && (!F.workstream || namesMatch(qaWorkstream(r), F.workstream)) && words;
 }
 /** a question's statuses: its own, and while it is in two versions, each version's too, so it is listed under either version's status */
 function statusesOf(s: Pick<State, 'conflicts' | 'deals'>, r: Question): string[] {
   const pc = s.conflicts[r.id]?.versions.map((v) => (v.data as Question | null)?.status ?? '') ?? [];
-  const kept = qaKept(s, r); const log = kept.status ? readLogCells(r, { status: kept.status }).status.toLowerCase() : undefined;   // the log's status in the app's terms
-  return [r.status, ...pc, ...(log ? [log] : [])];
+  return [r.status, ...pc];
 }
 
 /**
@@ -396,13 +382,6 @@ export function sharedNumbers(s: State, dealId: string): Set<number> {
   for (const q of Object.values(s.questions)) if (q.dealId === dealId) { if (seen.has(q.n)) twice.add(q.n); seen.add(q.n); }
   return twice;
 }
-
-/** What a deal's ask box invites. A name too long to fit the box is left out of it rather than cut. */
-export const askAbout = (name: string) => (name.length > 40 ? 'Ask about this deal…' : `Ask about ${name}…`);
-/** What the ask box says when the question goes across the person's deals: on Home and in the conversation it opens, the same words. */
-// Home never names one deal, even when the person has only one: a deal's own ask box says "Ask about …", and Home must
-// not read like it
-export const askAcross = (names: string[]) => (names.length === 1 ? 'Ask across your deals…' : 'Ask across your deals, or about one of them…');
 
 /** The heading a finding is listed under: its workstream, or "No workstream" when the model left it blank. */
 export { NO_WORKSTREAM };

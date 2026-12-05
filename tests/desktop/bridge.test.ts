@@ -25,7 +25,6 @@ import {
   machineIdentity,
   inTouchWith,
   findSoffice,
-  inOneDrive,
   saveSharedFolder,
   closeWithin,
   syncedFolders,
@@ -226,7 +225,8 @@ describe('desktop bridge', () => {
     expect(bridged(channel({ repo: b.repo }).api, serve({ repo: b.repo }).describe()).signin).toBeUndefined();
     const { api } = channel({ repo: b.repo, signin: north }); const s = bridged(api, await api.describe());
     expect(await s.signin!.status()).toEqual(ok({ signedIn: false, sso: false, apiKey: true }));
-    await s.signin!.paste('a-token'); expect(await s.signin!.status()).toEqual(ok({ signedIn: true, sso: false, apiKey: true }));
+    await s.signin!.paste('sk-test-CANARY');
+    expect(await s.signin!.status()).toEqual(ok({ signedIn: true, sso: false, apiKey: true }));
   }, processTimeout);
 
   it('keeps a deal deleted on another PC as a recovered copy, every step through the bridge, at deal scale', async () => {
@@ -294,14 +294,6 @@ describe('desktop host', () => {
     saveSharedFolder(local, '/a'); saveSharedFolder(local, '/b');
     expect(JSON.parse(fs.readFileSync(path.join(local, 'settings.json'), 'utf8'))).toEqual({ indexAtOnce: 5, sharedFolder: '/b' });
   }, processTimeout);
-
-  it('tells a folder OneDrive syncs from one it does not', () => {
-    const env = { OneDriveCommercial: '/home/x/OneDrive - Firm', OneDrive: '/home/x/OneDrive' };
-    expect(inOneDrive('/home/x/OneDrive - Firm/Punchlist', env)).toBe(true);
-    expect(inOneDrive('/home/x/onedrive/Team/Punchlist', env)).toBe(true);           // Windows paths ignore case
-    expect(inOneDrive('/home/x/OneDrive2/Punchlist', env)).toBe(false);
-    expect(inOneDrive('/data/Punchlist', env)).toBe(false);
-  });
 
   it('reads the folders OneDrive syncs from team sites, and gives none rather than fail', async () => {
     const out = '\r\nHKEY_CURRENT_USER\\Software\\SyncEngines\\Providers\\OneDrive\\a1\r\n    MountPoint    REG_SZ    C:\\Users\\x\\Team\\Deals - Documents\r\n\r\n'
@@ -385,6 +377,12 @@ describe('desktop host', () => {
   it('carries every Q&A log method the backend has, the filing of kept edits too', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, qaLogs: b.qaLogs }); const s = bridged(api, await api.describe());
     expect(Object.keys(s.qaLogs!).sort()).toEqual(Object.keys(b.qaLogs!).sort());
+    const folder = tmp();
+    const file = 'Log.csv';
+    fs.writeFileSync(path.join(folder, file), 'No.,Question,Response\n1,DSCR?,\n');
+    const contents = await b.qaLogs.read({ folder, file }, { sheet: 'Sheet1', headerRow: 1 });
+    expect(contents.ok).toBe(true);
+    if (contents.ok) expect(await s.qaLogs!.stamp({ folder, file })).toEqual(ok(contents.value.stamp));
     expect(await s.qaLogs!.settle!({ folder: tmp(), file: 'Log.csv', kept: [] })).toEqual(ok({ gone: [] }));
   }, processTimeout);
 });

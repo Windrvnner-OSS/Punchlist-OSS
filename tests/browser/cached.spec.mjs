@@ -3,7 +3,6 @@ import { createDeal } from './createDeal.mjs';
 // A document without it still opens and can still be asked about.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
-import { longPdf } from './longpdf.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
@@ -104,32 +103,10 @@ async function samplePreviews(page, area) {
   return [report, memorandum];
 }
 
-async function uploadedPreview(page) {
-  const filename = 'Uploaded agreement.pdf';
-  await page.setInputFiles('#pcomposer input[type=file]', {
-    name: filename,
-    mimeType: 'application/pdf',
-    buffer: longPdf(3),
-  });
-  await page.click('.askbox .chip.att [data-addsrc]');
-  const chip = page.getByRole('button', { name: `Open ${filename}`, exact: true });
-  await chip.waitFor();
-  await page.reload();
-  await chip.click();
-  const paper = page.locator('.docbody .page');
-  await paper.locator('h4').waitFor();
-  const status = await paper.locator(':scope > p').allTextContents();
-  return status[0] === 'Page preview unavailable.' && await paper.locator('h4').textContent() === 'Uploaded agreement'
-    && await paper.locator('.pg').textContent() === 'Page 1' && await page.locator('#doc-close').isVisible();
-}
-
 // #443: the newly indexed demo's sample citations explain the missing preview wherever reading mode opens.
 { const { ctx, page, id } = await start('light');
   await page.locator('.flagrow').filter({ hasText: 'Technical report and information memorandum disagree' }).click();
   const finding = await samplePreviews(page, '.opening');
-  await page.fill('#pask', 'Why does this matter?');
-  await page.press('#pask', 'Enter');
-  const chat = await samplePreviews(page, '.msgs .ai:not(.pending):not(.failed)');
   await page.goto(URL + '#checklist-' + id);
   await page.getByRole('option', { name: /Technical advisor confirms the energy yield/ }).click();
   const source = page.locator('#ck-sources .ckopen');
@@ -139,10 +116,9 @@ async function uploadedPreview(page) {
   await page.getByRole('option', { name: /Operating assumptions agree across the advisors’ reports/ }).click();
   await page.click('#ck-open-finding');
   const linked = await samplePreviews(page, '.opening');
-  const uploaded = await uploadedPreview(page);
   say('demo-citations-explain-the-unavailable-preview',
-    direct && uploaded && [...finding, ...chat, ...linked].every(Boolean),
-    JSON.stringify({ finding, chat, direct, linked, uploaded }));
+    direct && [...finding, ...linked].every(Boolean),
+    JSON.stringify({ finding, direct, linked }));
   await ctx.close();
 }
 
@@ -191,11 +167,6 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:document-menu-marks-only-loaded`, menu.length === 2 && menu[0][1] === true && menu[1][1] === false, JSON.stringify(menu));
   if (SHOTS) { const r = await page.evaluate(() => { const b = document.querySelector('.docmenu').getBoundingClientRect(); return { x: b.x - 20, y: b.y - 16, width: b.width + 40, height: b.height + 32 }; }); await page.screenshot({ path: `${SHOTS}/cached-menu-${scheme}.png`, clip: r }); }
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-  // chat is not limited to what is loaded: a follow-up on this finding is answered with its sources
-  await page.waitForFunction(() => !document.querySelector('.docpanel'));
-  await page.fill('#pask', 'Why does this matter?'); await page.press('#pask', 'Enter'); await page.waitForSelector('.msgs .ai:not(.pending):not(.failed)', { timeout: 8000 });
-  const ans = await page.evaluate((fid) => { const k = Object.keys(store.get().threads).find((x) => x.includes(fid)); const m = store.get().threads[k].at(-1); return { state: m.state, sources: (m.sources || []).length }; }, split.out);
-  say(`${scheme}:chat-answers-from-any-document`, ans.state === 'done' && ans.sources >= 1, JSON.stringify(ans));
   // the mark survives a reload, because it is the backend's state, not the window's
   const settled = () => page.waitForFunction(() => Object.keys(store.get().cached).sort().join() === JSON.parse(localStorage.getItem('dil/mock/cached') || '[]').sort().join(), null, { timeout: 5000 });
   await settled(); const before = await page.evaluate(() => Object.keys(store.get().cached).sort().join());

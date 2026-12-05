@@ -2,6 +2,7 @@ import type { DealId } from '../domain/model';
 import type { FolderSearch, Research } from '../ports';
 
 export interface HostActivity {
+  suggestionChecks: Record<string, 'asking' | 'failed'>;
   researching: Record<string, Research>;
   reassessing: string[];
   indexStalled: string[];
@@ -13,11 +14,13 @@ export interface HostActivity {
 }
 
 export const activityKeys = [
-  'researching', 'reassessing', 'indexStalled', 'indexWaiting', 'indexWhy', 'batch', 'memoBusy', 'missingFolders',
+  'researching', 'suggestionChecks', 'reassessing', 'indexStalled', 'indexWaiting', 'indexWhy',
+  'batch', 'memoBusy', 'missingFolders',
 ] as const satisfies readonly (keyof HostActivity)[];
 
 export const initialHostActivity = (): HostActivity => ({
   researching: {},
+  suggestionChecks: {},
   reassessing: [],
   indexStalled: [],
   indexWaiting: {},

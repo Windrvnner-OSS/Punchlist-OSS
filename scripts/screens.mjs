@@ -33,7 +33,6 @@ for (const [w, h] of sizes) for (const scheme of ['dark', 'light']) {
   await page.goto(URL + '#deals'); await page.waitForSelector('#hask'); await snap('02-home', 'Home');
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await snap('03-deal', 'Deal: findings');
   await page.goto(URL + '#qa-' + id); await page.waitForFunction(() => document.querySelectorAll('.md .li').length >= 8); await page.click('.md .li >> nth=0'); await snap('04-qa', 'Deal: Q&A');
-  await page.click('#qa-cols'); await page.waitForSelector('#colmenu'); await page.click('#qa-import'); await page.waitForSelector('.dlg'); await snap('05-import', 'Import dialog'); await page.keyboard.press('Escape');
   await page.goto(URL + `#finding-${id}-${findingId}`);
   await followUp(page, 'Why does this matter?');
   await page.waitForSelector('.msgs .ai:not(.pending):not(.failed) .acts', { timeout: 15000 });

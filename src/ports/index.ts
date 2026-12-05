@@ -171,13 +171,6 @@ export interface AiService {
     input: { dealId: string; checks: { point: string; question: string }[] },
   ): Promise<Result<(boolean | null)[]>>;
   /**
-   * Optional. One response that reconciles two versions of a question's response (the app's and the Q&A log's):
-   * every fact from both, said once, as one answer. Where they disagree, the more specific (a date, a figure, a document
-   * reference) stands. Never the two pasted together, and never a note, bracket or placeholder for a person to fill in. It
-   * is a draft only: the person reads it, can change it, and chooses whether to use it. No model is named: the fast model's job.
-   */
-  merge?(input: { dealId: string; question: string; app: string; log: string }): Promise<Result<{ text: string }>>;
-  /**
    * Optional. Given the top of each sheet of a spreadsheet, propose where the Q&A table is: which sheet, which row holds the
    * headings, and which heading is which field (by the heading's own text). It is a proposal only: the app checks it against
    * the file, shows it in the import dialog, and the person can change every part before importing.
@@ -228,7 +221,13 @@ export interface AiService {
    * `points`). Only what the model is sure of is named. The whole list is compared in one call where it can be, as
    * `sameMeaning` does. Proposals only: nothing is recorded until a person imports. No model is named: the fast model's job.
    */
-  issuesList?(input: { dealId: string; doc: DocumentRef; findings: { id: string; title: string; text: string }[]; workstreams: readonly string[] }): Promise<Result<{ points: IssuePoint[] }>>;
+  issuesList?(input: {
+    dealId: string;
+    doc: DocumentRef;
+    bytes?: Uint8Array;
+    findings: { id: string; title: string; text: string }[];
+    workstreams: readonly string[];
+  }): Promise<Result<{ points: IssuePoint[] }>>;
   /**
    * Optional. Check everything on a deal again, because a person asked: every checklist item and every open finding
    * against the documents as they are now. The quick check uses the cheapest model throughout, has the standard model
@@ -389,8 +388,13 @@ export interface DocumentService {
    * room again, by its recorded location or else by content hash. `notFound` means no such file exists.
    */
   page(dealId: string, doc: DocumentRef, loc: string): Promise<Result<PageView>>;
-  /** index one file into the deal; returns its id and the name it is indexed under */
-  attach(dealId: string, file: { name: string; bytes: Uint8Array }): Promise<Result<{ doc: string; docId: string }>>;
+  /**
+   * Index one file into the deal and return its name and id. Chat validates the incoming format before saving or reusing it.
+   * Other callers can keep attached sheets whose indexing read needs to be retried.
+   */
+  attach(
+    dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
+  ): Promise<Result<{ doc: string; docId: string }>>;
   /**
    * A deal deleted on another PC has been kept here as a copy: the files attached on the deal become the copy's too
    * (#117). Left out, a copy has no attached files of its own. The result says how many lines were written and how
@@ -536,12 +540,7 @@ export interface SharedFolderStatus {
   missing?: string;
 }
 
-export interface SharedFolderChoice { path: string; inOneDrive: boolean }
-
-/**
- * Desktop only: the team's shared folder on this PC. Until a person connects one, the app shows only the screen that asks
- * for it (ui/connect.tsx); nothing is saved before that. Settings shows it with Change.
- */
+/** The team's shared folder on this PC. */
 export interface SharedPlace {
   /**
    * The folder in use (null until one is connected), the Punchlist folders on this PC that already hold the team's
@@ -549,10 +548,11 @@ export interface SharedPlace {
    * without OneDrive), and why the folder in use cannot be opened, if it cannot.
    */
   get(): Promise<Result<SharedFolderStatus>>;
-  /** the folder picker; null when the person cancels. `inOneDrive` is false for a folder OneDrive does not sync. */
-  pick(): Promise<Result<SharedFolderChoice | null>>;
-  /** use this folder from now on, on this PC: the app starts again on it */
-  use(path: string): Promise<Result<void>>;
+  /**
+   * Use this folder on this PC. The desktop returns its status before reload.
+   * Within a host catalog request, success reserves the switch until after the reply.
+   */
+  use(path: string): Promise<Result<SharedFolderStatus | void>>;
 }
 
 export interface SignInStatus {
@@ -564,13 +564,11 @@ export interface SignInStatus {
 }
 
 /**
- * Signing in to Intelligence, in the desktop app; absent in the browser demo. Which ways are offered come from the
- * control file (signIn.sso, signIn.apiKey); `status` says which, so the screen shows only those.
+ * Signing in to Intelligence on the host or in the desktop app; absent in the browser demo. Available methods come
+ * from the control file (signIn.sso, signIn.apiKey); `status` reports which are available.
  */
 export interface AiSignIn {
-  /** Methods advertised by the desktop bridge before the first status reply. */
-  methods?: Pick<SignInStatus, 'sso' | 'apiKey'>;
-  /** Current credentials, available methods and any SSO problem. First setup shows only the sign-in page. */
+  /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
   /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
   signIn(): Promise<Result<void>>;
@@ -592,7 +590,7 @@ export interface Services {
   local: LocalStore;
   /** where conversations are kept for every PC the person uses; without it they stay in `local` */
   conversations?: ConversationStore;
-  /** the desktop app's shared folder; absent in the browser demo */
+  /** the shared folder on this PC; absent in the browser demo */
   place?: SharedPlace;
   /** signing in to Intelligence; absent in the browser demo */
   signin?: AiSignIn;

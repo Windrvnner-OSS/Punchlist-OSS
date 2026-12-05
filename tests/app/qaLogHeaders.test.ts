@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { SetResponse } from '../../src/app/commands/questions';
-import { importKey, initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
-import { loadQaImport, submitQaImport } from '../../src/app/qaImport';
-import { exportQaLog, logOf } from '../../src/app/qaLog';
+import { ApplyQaImport } from '../../src/app/actions/qaImport';
+import { readFileAtPath } from '../../src/backend/importFile';
+import { updateQaLog, keepImportedLog, logOf } from '../../src/app/qaLog';
+import { readImportFile } from '../../src/app/transfer';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { prepareImport, type Mapping } from '../../src/domain/importExport';
+import { type Mapping } from '../../src/domain/importExport';
 import { fail, rejected, type Result } from '../../src/domain/result';
 import { parseCsv } from '../../src/domain/sheets';
 import type { QaLogFiles, SpreadsheetCodec } from '../../src/ports';
@@ -40,8 +40,6 @@ afterEach(async () => {
 });
 
 async function linkedLog(columns: string[], rows: string[][], selected: Partial<Mapping> = {}) {
-  initializeKeptImports(new MemoryKeptImports());
-  await keptImportsReady;
   const app = recoveryApp();
   apps.push(app);
   const { store } = app;
@@ -50,7 +48,7 @@ async function linkedLog(columns: string[], rows: string[][], selected: Partial<
   folders.push(folder);
   const name = 'Portfolio lender inquiries.csv';
   const file = path.join(folder, name);
-  store.services.fs.pathFor = () => file;
+  store.services.fs.readPath = readFileAtPath;
   store.services.qaLogs = nodeQaLogs({});
 
   async function write(headings: string[], tableRows: string[][]) {
@@ -60,14 +58,11 @@ async function linkedLog(columns: string[], rows: string[][], selected: Partial<
   }
 
   async function link(headings: string[], tableRows: string[][], picks: Partial<Mapping>) {
-    const bytes = await write(headings, tableRows);
-    const loaded = value(await loadQaImport(store, dealId, new File([bytes], name)));
-    const mapping = { ...loaded.table.mapping, ...picks };
-    const choices = {
-      mapping, path: loaded.path, answered: false, makeLog: true, touched: true,
-    };
-    const prepared = prepareImport(loaded.table.rows, mapping);
-    value(await submitQaImport(store, dealId, { table: loaded.table, choices }, prepared.rows));
+    await write(headings, tableRows);
+    const table = value(await readImportFile(store, file));
+    const mapping = { ...table.mapping, ...picks };
+    value(await ApplyQaImport.run(store, { dealId, path: file, mapping }));
+    value(await keepImportedLog(store, dealId, { ...table, path: file, mapping, make: true }));
   }
 
   await link(columns, rows, selected);
@@ -91,7 +86,7 @@ it('follows Response past an inserted Notes column in the linked log', async () 
   const moved = [NUMBER, QUESTION, 'Notes', RESPONSE];
   const withNotes = rows.map(([n, question], index) => [n, question, index < 120 ? '' : 'Confirm record location', '']);
   await write(moved, withNotes);
-  expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { status: 'written', answered: 120 } });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { answered: 120 } });
   const expected = withNotes.map((row, index) => [...row.slice(0, 3),
     index < 120 ? `The signed supporting record is in the diligence folder for item ${index + 1}.` : '',
   ]);
@@ -109,7 +104,10 @@ it('follows Response past an inserted Notes column in the linked log', async () 
     value(await store.dispatch(SetResponse, { dealId, questionId: question.id, response }));
   }
   await write(shuffled, theirs);
-  expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { kept: pending.map(({ n }) => n) } });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 120 } });
+  for (const { id } of pending) {
+    expect(store.get().questions[id].response).toBe('The final record is with lender counsel.');
+  }
   expect(read()).toEqual([shuffled, ...theirs]);
 }, 45_000);
 
@@ -122,8 +120,8 @@ it.each(['removed', 'duplicated'] as const)('leaves the file and archive alone w
   await write(headers, rows);
   const original = fs.readFileSync(file);
   const last = logOf(store, dealId)?.last;
-  expect(await exportQaLog(store, dealId)).toMatchObject({
-    ok: false, error: { kind: 'rejected', message: expect.stringContaining('Import Q&A Log') },
+  expect(await updateQaLog(store, dealId)).toMatchObject({
+    kind: 'failed', error: { kind: 'rejected', message: expect.stringContaining('log --adopt') },
   });
   expect(fs.readFileSync(file)).toEqual(original);
   expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
@@ -136,12 +134,12 @@ it('uses the new mapping after the same file is imported again', async () => {
   const headings = [NUMBER, QUESTION, 'Notes', 'Reply from counsel'];
   const rows = [[number, question, 'Check the signed copy', '']];
   await write(headings, rows);
-  expect(await exportQaLog(store, dealId)).toMatchObject({ ok: false });
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'failed' });
   await link(headings, rows, { response: 3 });
   const item = dealQuestions(store.get(), dealId)[0];
   const response = 'The approved notice has been sent.';
   value(await store.dispatch(SetResponse, { dealId, questionId: item.id, response }));
-  value(await exportQaLog(store, dealId));
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
   expect(read()).toEqual([headings, [number, question, 'Check the signed copy', response]]);
 });
 
@@ -156,7 +154,7 @@ it('follows a custom selected heading after it moves and an unused column become
   value(await store.dispatch(SetResponse, { dealId, questionId: item.id, response }));
   const moved = [custom, '', QUESTION, NUMBER];
   await write(moved, [['', 'Check the latest version', question, number]]);
-  value(await exportQaLog(store, dealId));
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
   expect(read()).toEqual([moved, [response, 'Check the latest version', question, number]]);
 });
 
@@ -170,15 +168,15 @@ it('keeps the explicitly selected duplicate heading at its position when an unna
   value(await store.dispatch(SetResponse, { dealId, questionId: item.id, response }));
   const notes = 'Follow up at diligence meeting';
   await write(headers, [[number, question, notes, 'Other reply', '']]);
-  value(await exportQaLog(store, dealId));
+  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
   expect(read()).toEqual([headers, [number, question, notes, 'Other reply', response]]);
 });
 
 async function expectRemap(store: Store, dealId: string, file: string, folder: string) {
   const original = fs.readFileSync(file);
   const log = structuredClone(logOf(store, dealId));
-  expect(await exportQaLog(store, dealId)).toMatchObject({
-    ok: false, error: { kind: 'rejected', message: expect.stringContaining('Import Q&A Log') },
+  expect(await updateQaLog(store, dealId)).toMatchObject({
+    kind: 'failed', error: { kind: 'rejected', message: expect.stringContaining('log --adopt') },
   });
   expect(fs.readFileSync(file)).toEqual(original);
   expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
@@ -256,7 +254,7 @@ it('preserves a retained unnamed edit in the archive when its column cannot be l
   try {
     const moved = [[first[0], first[1], previous, followUp, note], [...second, '', '']];
     await write(headers, moved);
-    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { unmerged: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expect(read()).toEqual([headers, ...moved]);
     const archive = path.join(folder, '01. Archive');
     const filed = fs.readdirSync(archive).find((name) => name.includes('saved meanwhile'));
@@ -278,7 +276,7 @@ it('reports a retained clear of an unnamed column alongside a merged named note'
     [first[0], first[1], answer, '', note],
   ], store.services.sheets, headers);
   try {
-    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { unmerged: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expect(read()).toEqual([headers, [first[0], first[1], answer, whitespace, note]]);
   } finally {
     stopAging();
@@ -296,7 +294,7 @@ it('follows exact case-distinct headings when restoring retained responses', asy
   try {
     const swapped = [NUMBER, QUESTION, 'response', RESPONSE];
     await write(swapped, rows);
-    value(await exportQaLog(store, dealId));
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
     const saved = read();
     const misplaced = saved.slice(1, 121).filter((row) => row[2]).length;
     expect(misplaced, 'retained edits written under lowercase response').toBe(0);
@@ -320,13 +318,14 @@ it('resolves the columns again when a save with kept edits is refused and the fi
     const files = store.services.qaLogs!;
     const saves: Parameters<QaLogFiles['save']>[0][] = [];
     const movedAgain = [RESPONSE, NUMBER, QUESTION, 'Notes'];
-    store.services.qaLogs = { ...files, async save(request) {
+    store.services.fs.readPath = readFileAtPath;
+  store.services.qaLogs = { ...files, async save(request) {
       saves.push(request);
       if (saves.length !== 1) return files.save(request);
       await write(movedAgain, [first, second].map(([n, q]) => ['', n, q, 'Keep these notes']));
       return fail(rejected('The kept steps were refused'));
     } };
-    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true, value: { unmerged: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { unmerged: 1 } });
     expect(saves[0].steps).toEqual(expect.arrayContaining([{ kind: 'cell', row: 1, col: 3, value: retained }]));
     expect(saves[1].steps).toEqual([{ kind: 'cell', row: 2, col: 0, value: answer }]);
     expect(read()).toEqual([movedAgain, ['', first[0], first[1], 'Keep these notes'],

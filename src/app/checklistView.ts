@@ -121,9 +121,11 @@ function visibleFilters(counts: Record<Filter, number>) {
 
 /** A completed read can be behind the deal's own list. Include new items immediately and drop stale results for
  * turned-off items. While loading or after a failed read, only the turned-off items are known. */
-export function checklistRows(state: State, dealId: string) {
+export const checklistRows = (state: State, dealId: string) => checklistRowsOf(state, dealId, state.checklists[dealId]);
+
+/** The same for a read of the checklist (`checked`) the caller holds, which need not be the one the state keeps. */
+export function checklistRowsOf(state: State, dealId: string, checked: State['checklists'][string] | undefined) {
   const own = Object.values(state.items).filter((item) => item.dealId === dealId);
-  const checked = state.checklists[dealId];
   const active = Array.isArray(checked) ? checked.filter((row) => !state.items[row.id]?.off) : [];
   const seen = new Set(active.map((row) => row.id));
   const offRows: ChecklistRow[] = [];
@@ -143,10 +145,22 @@ export function checklistRows(state: State, dealId: string) {
 
 export type ChecklistHeading = ListHeading | { level: 'standing'; key: string; text: ItemKind; count: number };
 
-/** With no deal items, group by standing. A single-status filter supplies its own heading. */
+/** The rows in the Checklist's order: the deal's own items in their order, with none, by standing. */
+export function orderChecklistRows(checklist: ReturnType<typeof checklistRows>, rows: ChecklistRow[]) {
+  const { itemOrder, kinds } = checklist;
+  if (itemOrder.size) return rows.sort((a, b) => (itemOrder.get(a.id) ?? Infinity) - (itemOrder.get(b.id) ?? Infinity));
+  return rows.sort((a, b) => standingOrder.indexOf(kinds.get(a.id)!) - standingOrder.indexOf(kinds.get(b.id)!));
+}
+
+/** The rows in the order the Checklist lists them: grouped by list and section when the deal has its own items. */
+export function listedChecklistRows(state: State, checklist: ReturnType<typeof checklistRows>, rows: ChecklistRow[]) {
+  const ordered = orderChecklistRows(checklist, rows);
+  return checklist.itemOrder.size ? placeRows(state, ordered).map(({ row }) => row) : ordered;
+}
+
+/** With no deal items, group the ordered rows by standing. A single-status filter supplies its own heading. */
 function byStanding(kept: ChecklistRow[], checklist: ReturnType<typeof checklistRows>, on: Filter) {
   const kind = (row: ChecklistRow) => checklist.kinds.get(row.id)!;
-  kept.sort((a, b) => standingOrder.indexOf(kind(a)) - standingOrder.indexOf(kind(b)));
   return kept.map((row, index) => {
     const text = kind(row);
     const heading: ChecklistHeading = { level: 'standing', key: text, text, count: checklist.counts[text] };
@@ -165,10 +179,10 @@ export function checklistView(state: State, dealId: string) {
   const kept = [...active, ...offRows].filter((row) =>
     on === 'all' || row.id === selectedChecklist || (kinds.get(row.id) ?? 'off') === on);
   const byList = itemOrder.size > 0;
-  const position = (row: ChecklistRow) => itemOrder.get(row.id) ?? Infinity;
+  const ordered = orderChecklistRows(checklist, kept);
   const shown: { row: ChecklistRow; groups: ChecklistHeading[]; heads: ChecklistHeading[] }[] = byList
-    ? placeRows(state, kept.sort((a, b) => position(a) - position(b)))
-    : byStanding(kept, checklist, on);
+    ? placeRows(state, ordered)
+    : byStanding(ordered, checklist, on);
   const selected = kept.find((row) => row.id === selectedChecklist);
   const offIds = new Set(offRows.map((row) => row.id));
   const grouped = byList || on === 'all';

@@ -8,6 +8,7 @@ import { join, win32 } from 'node:path';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { connectLocal, listenLocal } from '../../src/host/localSocket';
 import { handshake, readFrames, WIRE_VERSION } from '../../src/host/socketFrames';
+import { processTimeout } from './hostLifecycleHarness';
 // @ts-expect-error The fixture builder is a standalone JavaScript script.
 import { buildSocketFixture } from '../../scripts/socket-test-build.mjs';
 
@@ -19,7 +20,7 @@ const errors = new WeakMap<ChildProcess, string>();
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'pl-socket-'));
   await buildSocketFixture(join(root, 'build'));
-}, 30_000);
+}, processTimeout);
 
 afterAll(async () => {
   await Promise.all([...children].map(stop));
@@ -104,7 +105,7 @@ test('a host survives clients that disconnect the moment they connect', async ()
   expect(host.exitCode).toBeNull();
   await stop(survivor);
   await stop(host);
-}, 30_000);
+}, processTimeout);
 
 test('a client survives a host that drops it while the handshake is written', async () => {
   const endpoint = process.platform === 'win32'
@@ -123,7 +124,7 @@ test('a client survives a host that drops it while the handshake is written', as
   } finally {
     dropping.close();
   }
-}, 30_000);
+}, processTimeout);
 
 test('local socket supports two processes, rejects a competing listener and reconnects', async () => {
   const endpoint = process.platform === 'win32'
@@ -159,7 +160,7 @@ test('local socket supports two processes, rejects a competing listener and reco
   }
 
   await verifyStaleRecovery(endpoint);
-}, 30_000);
+}, processTimeout);
 
 async function verifyStaleRecovery(endpoint: string) {
   const linux = process.platform === 'linux';

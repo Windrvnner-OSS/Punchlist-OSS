@@ -162,10 +162,11 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const applied = await ApplyQaImport.run(store, input(dealId));
     expect(applied.ok).toBe(true);
     if (!applied.ok || !preview.ok) return;
-    const { opId, ...counts } = applied.value;
+    const { opId, undo, ...counts } = applied.value;
     expect(counts).toEqual({
-      created: preview.value.created, updated: preview.value.updated, restored: DELETED,
+      created: preview.value.created, updated: preview.value.updated, restored: DELETED, skippedRows: [],
     });
+    expect(undo).toEqual({ command: 'undo imports', handle: opId, count: NEW_ROWS + CHANGED + DELETED });
     expect(store.get().ops[opId!]).toBeDefined();
     expect(dealQuestions(store.get(), dealId)).toHaveLength(QUESTIONS + NEW_ROWS);
     expect(dealQuestions(store.get(), dealId).filter(imported)).toHaveLength(CHANGED);
@@ -193,7 +194,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
     const written = operations(store);
     const again = await ApplyQaImport.run(store, input(dealId));
     expect(operations(store)).toBe(written);
-    expect(again.ok && again.value).toEqual({ created: 0, updated: 0, restored: 0 });
+    expect(again.ok && again.value).toMatchObject({ created: 0, updated: 0, restored: 0, skippedRows: [] });
     expect(again.ok && again.value.opId).toBeUndefined();
   });
 
@@ -208,7 +209,7 @@ describe('the Q&A import actions on a deal of 2,000 questions', { timeout: 120_0
         expect.objectContaining({ outcome: 'unchanged' })) },
     });
     expect(await ApplyQaImport.run(store, { dealId, rows })).toEqual({
-      ok: true, value: { created: 0, updated: 0, restored: 0, opId: undefined },
+      ok: true, value: { created: 0, updated: 0, restored: 0, opId: undefined, undo: undefined, skippedRows: [] },
     });
     expect(operations(store)).toBe(before);
   });

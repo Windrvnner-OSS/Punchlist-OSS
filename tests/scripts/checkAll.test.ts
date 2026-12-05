@@ -78,7 +78,6 @@ async function runGate({
   write('tests/desktop/smoke.spec.mjs', `${smokeStart}process.exit(${smokeExit});`);
   write('tests/desktop/signin.spec.mjs', '');
   write('tests/desktop/hostPaint.spec.mjs', `process.exit(${paintExit});`);
-  write('tests/desktop/qaLogRecovery.spec.mjs', '');
   const html = '<title>Disposable browser gate</title>';
   write('dist/index.html', html);
   stubNpm(cwd);

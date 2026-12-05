@@ -6,18 +6,14 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
+import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
-import { ResolveDialog } from '../../src/ui/resolve';
-import { IssuesListDialog } from '../../src/ui/issuesList';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
 import { ConflictView } from '../../src/ui/conflict';
@@ -42,18 +38,10 @@ vi.mock('../../src/app/addUnresolved', async (original) =>
   swapped.wrap(await original(), ['prepareUnresolved', 'retryUnresolved', 'submitUnresolved']));
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
-vi.mock('../../src/app/drafting', async (original) => swapped.wrap(await original(), ['keepResponseVersion']));
-vi.mock('../../src/app/state', async (original) => swapped.wrap(await original(), ['qaKept']));
-vi.mock('../../src/app/qaLog', async (original) => swapped.wrap(await original(), ['logOf']));
-vi.mock('../../src/app/issuesList', async (original) =>
-  swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
-vi.mock('../../src/app/qaImport', async (original) =>
-  swapped.wrap(await original(), ['loadQaImport', 'replaceQaImport', 'clearQaImport']));
 
 const screens: HTMLDivElement[] = [];
-// Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
-// ignored here, not asserted: 'Close settled' rejects the catalog request, 'Resolve two versions' rejects
-// keepResponseVersion, and 'Start-up failure' rejects retryBoot.
+// Two tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
+// ignored here, not asserted: 'Close settled' rejects the catalog request and 'Start-up failure' rejects retryBoot.
 // Every rejection a port can produce is tested at the port, with its text shown.
 const ignoreRejection = () => {};
 beforeAll(() => {
@@ -197,27 +185,6 @@ describe('Close settled questions', () => {
   });
 });
 
-describe('Resolve two versions', () => {
-  it('enables Keep again when the service rejects, and Keep works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const question = Object.values(store.get().questions)[0]!;
-    plan.qaKept = () => ({ response: 'The log’s reply' });
-    plan.logOf = () => ({ last: { at: 'update-1' } });
-    const calls = { count: 0 };
-    plan.keepResponseVersion = reject(calls, 'keepResponseVersion');
-    const host = await mount(store, <ResolveDialog dealId={dealId} questionId={question.id} />);
-    await inAct(() => host.querySelector<HTMLElement>('[data-pick="log"]')!.click());
-    const keep = () => host.querySelector<HTMLButtonElement>('.rsvdlg .btn.pri')!;
-    expect(keep().disabled).toBe(false);
-    await click(keep());
-    expect(calls.count).toBe(1);
-    expect(keep().disabled).toBe(false);
-    await click(keep());
-    expect(calls.count).toBe(2);
-    expect(keep().disabled).toBe(false);
-  });
-});
-
 /** A promise held until `release` or `fail` is called, for two calls that overlap. */
 function held<T>() {
   let release!: (value: T) => void;
@@ -228,139 +195,6 @@ function held<T>() {
   });
   return { promise, release, fail };
 }
-
-const paste = async (host: HTMLElement, text: string) => {
-  const box = host.querySelector<HTMLTextAreaElement>('#il-paste')!;
-  box.value = text;
-  await inAct(() => box.dispatchEvent(new Event('input', { bubbles: true })));
-  await click(button(host, '#il-paste-next'));
-};
-
-describe('Issues list', () => {
-  it('enables Import again when the read rejects, and the next read works', async () => {
-    const { store, dealId } = await bigDeal();
-    const attach = store.services.docs.attach;
-    const calls = rejectingPort(store.services.docs, 'attach');
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
-    await paste(host, '1. Change of control\n2. Data room gaps');
-    expect(calls.count).toBe(1);
-    expect(host.querySelector('#il-line')?.textContent).not.toBe('Reading the list');
-    expect(host.textContent).toContain('Couldn’t read the pasted list: attach rejected');
-    store.services.docs.attach = attach;
-    await click(button(host, '#il-paste-next'));
-    await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
-    expect(button(host, '#il-go').disabled).toBe(false);
-  });
-
-  it('keeps the newer read marked when an overtaken read rejects', async () => {
-    const { store, dealId } = await bigDeal();
-    const first = held<never>();
-    const second = held<never>();
-    const reads = [first, second];
-    store.services.docs.attach = () => reads.shift()!.promise;
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
-    await paste(host, '1. Change of control');
-    const input = host.querySelector<HTMLInputElement>('#il-file')!;
-    const file = new File(['issues'], 'Issues list.pdf', { type: 'application/pdf' });
-    Object.defineProperty(input, 'files', { value: [file], configurable: true });
-    await inAct(() => input.dispatchEvent(new Event('change', { bubbles: true })));
-    first.fail(new Error('overtaken read rejected'));
-    await inAct(() => settle());
-    expect(host.querySelector('#il-line')?.textContent).toBe('Reading the list');
-    second.fail(new Error('newer read rejected'));
-    await inAct(() => settle());
-    expect(host.querySelector('#il-line')?.textContent).not.toBe('Reading the list');
-  });
-
-  it('enables Import again when the import rejects, and Import works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
-    await paste(host, '1. Change of control\n2. Data room gaps');
-    await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
-    const calls = rejectingPort(store.services.repo, 'transaction');
-    await click(button(host, '#il-go'));
-    expect(calls.count).toBe(1);
-    expect(button(host, '#il-go').disabled).toBe(false);
-    await click(button(host, '#il-go'));
-    expect(calls.count).toBe(2);
-    expect(button(host, '#il-go').disabled).toBe(false);
-  });
-});
-
-const csvFile = () => new File(['Question,Response\nConfirm waiver,Executed\n'], 'Lender Q&A.csv',
-  { type: 'text/csv' });
-async function pickFile(host: HTMLElement) {
-  const input = host.querySelector<HTMLInputElement>('#im-file')!;
-  Object.defineProperty(input, 'files', { value: [csvFile()], configurable: true });
-  await inAct(() => input.dispatchEvent(new Event('change', { bubbles: true })));
-  await inAct(() => settle());
-}
-/** A send that did not finish leaves a submission with the kept file: the next read or clear must release it. */
-function keepSubmission(dealId: string) {
-  const key = importKey.qa(dealId);
-  const kept = keptImport(key) as { table: unknown; choices: unknown };
-  keepImport(key, { submission: { key: 'qa-import:one', table: kept.table, choices: kept.choices, rows: [] } });
-}
-const readingLine = (host: HTMLElement) => host.textContent?.includes('Reading the file');
-
-describe('Q&A import', () => {
-  it('stops reading when the file read rejects, and the next file reads', async () => {
-    const { store, dealId } = await bigDeal();
-    const read = store.services.sheets.read;
-    const calls = rejectingPort(store.services.sheets, 'read');
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
-    await pickFile(host);
-    expect(calls.count).toBe(1);
-    expect(readingLine(host)).toBe(false);
-    expect(host.textContent).toContain('Could not read Lender Q&A.csv: read rejected');
-    store.services.sheets.read = read;
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-  });
-
-  it('stops importing and says why when keeping the file rejects, and the next file reads', async () => {
-    const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    keepSubmission(dealId);
-    await click(button(host, '#im-back'));
-    const read = store.services.repo.list;
-    const calls = rejectingPort(store.services.repo, 'list');
-    await pickFile(host);
-    expect(calls.count).toBe(1);
-    expect(host.textContent).toContain('list rejected');
-    expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
-    store.services.repo.list = read;
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-  });
-
-  it('stops importing and says why when Start over rejects, and Start over works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    keepSubmission(dealId);
-    const calls = rejectingPort(store.services.repo, 'list');
-    const startOver = async () => {
-      await click(button(host, '#im-restart'));
-      await clickAndWaitForImportIdle(host, '#im-restart-ask-go');
-    };
-    await startOver();
-    expect(calls.count).toBe(1);
-    expect(host.textContent).toContain('list rejected');
-    expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
-    await startOver();
-    expect(calls.count).toBe(2);
-  });
-});
 
 describe('Start-up failure', () => {
   it('enables Retry again when retrying the start rejects', async () => {

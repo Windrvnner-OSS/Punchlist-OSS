@@ -1,6 +1,5 @@
 import { samePerson } from '../domain/names';
 import { fail, ok, rejected, signedOut, type Result } from '../domain/result';
-import { unsendableOf } from './attachments';
 import { answer } from './conversationAnswer';
 import { convKey, filesDealOf, scopeValid, type Scope } from './conversationScope';
 import type { Message } from './state';
@@ -11,9 +10,14 @@ let seq = 0;
 const mid = () => `m${Date.now().toString(36)}${(seq++).toString(36)}`;
 
 type SentFile = { doc: string; docId: string };
-export type ConversationSubmission = { scope: Scope; text: string; attachments?: SentFile[] };
+export type ConversationSubmission = {
+  scope: Scope;
+  text: string;
+  attachments?: SentFile[];
+  model?: string;
+};
 export type ConversationReceipt = { key: string; messageId: string };
-type Accepted = { receipt: ConversationReceipt; done: Promise<void> };
+type Accepted = { receipt: ConversationReceipt; done: Promise<Result<void>> };
 const intakes = new WeakMap<Store, Map<string, Promise<Result<Accepted>>>>();
 
 export async function submitConversation(
@@ -69,25 +73,26 @@ async function acceptConversation(
   if (!live() || scopeValid(store.get(), scope) !== true) {
     return fail(rejected('This conversation is unavailable'));
   }
-  return keepConversation(store, key, scope, text, attachments, person, live);
+  return keepConversation(store, key, { ...input, text }, person, live);
 }
 
 async function keepConversation(
-  store: Store, key: string, scope: Scope, text: string, attachments: SentFile[], person: string | undefined,
+  store: Store, key: string, input: ConversationSubmission, person: string | undefined,
   live: () => boolean,
 ): Promise<Result<Accepted>> {
+  const { scope, text, attachments = [], model } = input;
   const prior = store.get().threads[key] ?? [];
   const at = store.services.clock.now();
   const me: Message = { id: mid(), role: 'me', text, state: 'done', at,
     ...(attachments.length ? { attached: attachments } : {}) };
-  const pending: Message = { id: mid(), role: 'ai', text: '', state: 'pending', at };
+  const pending: Message = { id: mid(), role: 'ai', text: '', state: 'pending', at, replyTo: me.id };
   const saved = await store.saveConversationIntake(key, [...prior, me, pending]);
   if (!saved.ok) return saved;
   // #1739: A local save notification may already have published this question.
   const own = new Set([me.id, pending.id, unanswered(me.id)]);
   const current = (store.get().threads[key] ?? []).filter((message) => !own.has(message.id));
   const receipt = { key, messageId: pending.id };
-  const kept = () => ok({ receipt, done: Promise.resolve() });
+  const kept = () => ok({ receipt, done: Promise.resolve(ok(undefined)) });
   const ownsRuntime = () => live() && samePerson(store.get().user?.name, person);
   const canAsk = () => ownsRuntime() && !signInRefusal(store, person) && scopeValid(store.get(), scope) === true;
   // #1739: The saved turn belongs to its original runtime, even if it has already retired.
@@ -106,7 +111,15 @@ async function keepConversation(
     }
     return kept();
   }
-  const done = store.track(answer(store, scope, pending.id, text, prior, attachments));
+  const done = answer(store, scope, pending.id, text, attachments, model, () => {
+    if (!samePerson(store.get().user?.name, person)) return false;
+    if (!signInRefusal(store, person) && scopeValid(store.get(), scope) === true) return true;
+    const latest = store.get().threads[key] ?? [];
+    if (latest.includes(pending)) {
+      store.setThread(key, latest.map((message) => message === pending ? { ...pending, state: 'failed' } : message));
+    }
+    return false;
+  });
   return ok({ receipt, done });
 }
 
@@ -115,12 +128,12 @@ async function validateAttachments(store: Store, scope: Scope, attachments: Sent
   if (!dealId || !attachments.every(({ doc, docId }) => doc && docId)) {
     return fail(rejected('An attachment cannot be sent'));
   }
+  const { unsendableOf } = await import('./attachments');
   const missing = await unsendableOf(store, dealId, attachments.map(({ docId }) => docId));
   if (!missing.ok) return missing;
   return missing.value.length ? fail(rejected('An attachment cannot be sent')) : ok(undefined);
 }
 
-export const conversationIntakePending = (store: Store, key: string) => !!intakes.get(store)?.has(key);
 
 function signInRefusal(store: Store, person: string | undefined) {
   const text = store.readOnly();

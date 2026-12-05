@@ -11,6 +11,9 @@ interface EntryPolicy {
   loadRecords?: true | 'checklistEdit';
   writeAction?: true;
   hosted?: true;
+  // Chat commands are available on the host, not the legacy in-process catalogs (#1739).
+  hostedOnly?: true;
+  windowFallback?: true;
   /** The public entry that runs this in-process command, so a retry of its operation stays public (#1739). */
   wrappedBy?: string;
   /** Off keeps the command out of the MCP server; absent means on (#1739). */
@@ -26,9 +29,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: Follow-ups, inverses, private provenance, and Undo controls stay on their existing Store paths.
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
     'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
-    'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
-    'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-    'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
+    'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'MoveQaLogFolder',
+    'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
+    'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'WriteFamilyLinks',
   ]),
   ...policyEntries({ disposition: 'private' }, ['RestoreList']),
 
@@ -46,9 +49,12 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
-  ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
+  ...policyEntries({
+    disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
+  }, ['Chat', 'AttachChatFile']),
+  ...policyEntries({ disposition: 'both', hosted: true, windowFallback: true }, ['Undo', 'DiscardOperation']),
 
-  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
+  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true, windowFallback: true }, ['Retry']),
 
   ...policyEntries({ disposition: 'both' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
@@ -58,58 +64,70 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'KeepQaLog', 'SetQaLogFolder',
-    'ReadCitedPage', 'PreviewIssuesList',
+    'KeepQaLog',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
   ]),
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
-    'KeepImportedLog', 'UpdateQaLog', 'ApplyIssuesList',
-  ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
-    'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft',
+    'DeleteQuestion', 'DeleteFinding', 'UseAsResponse', 'AcceptDraft',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
-    'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
+    'PreviewIssuesList', 'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
+  // #1739: The question screen marks a question seen in its window without a dedicated route.
+  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['MarkQuestionsSeen']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
-    'ApplyQaImport', 'AttachSelectedFile', 'UseLocatedFolders',
+    'ApplyIssuesList', 'ApplyQaImport', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'PlaceKeptEdit',
+    'UseLocatedFolders',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['AttachSelectedFile']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
     'CloseSettledQuestions', 'UndoLastImport', 'SetResponse', 'RestoreQuestion',
     'DiscardDraft',
     'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-    'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
+    'RemoveIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
     'RegroupDealItems',
   ]),
   // #1739: A conversation command is off for the MCP server.
-  ...policyEntries({ disposition: 'both', reference: 'dealId', mcp: false }, ['Ask']),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
     'MissingFolders', 'LocateDealFolder',
-    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
+    'ReadDocumentFile', 'ReadSheet', 'ReadCitedPage', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
+    'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
-    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
-    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
+    'QaLogStatus', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',
+    'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
+    'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
+    'Conflicts', 'Deleted', 'DealStatus',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'deal', hostedOnly: true, mcp: false }, ['Chats']),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
-  ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion', 'DismissSuggestion']),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions']),
+  // #1739: These hosted actions can also run in a window without a dedicated route.
+  ...policyEntries({ disposition: 'both', writeAction: true, windowFallback: true }, [
+    'CheckSuggestion', 'DismissSuggestion',
+  ]),
+  ...policyEntries({ disposition: 'both' }, [
+    'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
+  ]),
+  // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
+  ...policyEntries({ disposition: 'both', windowFallback: true, mcp: false }, ['SignIn', 'TeamFolder']),
+  ...policyEntries({ disposition: 'both', windowFallback: true }, ['Model']),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');
 
 export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | undefined {
   const entry = policy.get(name);
+  if (entry?.hostedOnly) return undefined;
   if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
 }
 
@@ -130,8 +148,8 @@ export function hostedPolicy(name: string): EntryPolicy | undefined {
   if (entry?.disposition === 'both' || entry?.hosted) return entry;
 }
 
-// #1739: Install and window authority come from composition, never from a request.
-export type CatalogScope = 'install' | 'window';
+// #1739: Window authority comes from composition, never from a request.
+export type CatalogScope = 'window';
 
 export const windowActionEnvelope = z.strictObject({ name: z.string(), input: z.unknown() });
 

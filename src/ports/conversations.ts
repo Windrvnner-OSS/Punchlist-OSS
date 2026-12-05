@@ -20,6 +20,9 @@ export interface KeptMessage {
   research?: Research;
   /** the model service's conversation as this answer left it */
   thread?: ModelThread;
+  model?: string;
+  /** The question message this reply answers, even when timestamps tie. */
+  replyTo?: string;
   /** the action offered under it */
   offer?: AnswerOffer;
 }

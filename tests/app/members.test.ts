@@ -1,3 +1,4 @@
+import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
@@ -7,7 +8,6 @@ import { SetDealMember, isMine } from '../../src/app/commands/members';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { ok, type Result } from '../../src/domain/result';
-import { ask } from '../../src/app/conversations';
 
 // a deal shows for the people who created it or added it
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };

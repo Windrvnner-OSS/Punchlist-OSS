@@ -184,14 +184,6 @@ for (const size of SIZES) { // opening the question box keeps Log question and C
   await ctx.close();
 }
 
-for (const size of SIZES) { // the deal's Ask box grows a line at a time as a question is typed, up to its seven lines, rather than scrolling inside one line with its top line cut
-  const { ctx, page } = await checklist('light', size); const at = () => page.evaluate(() => { const t = document.getElementById('hask'); return { h: t.clientHeight, all: t.scrollHeight, top: t.scrollTop }; });
-  await page.click('#hask'); for (let i = 1; i <= 4; i++) { if (i > 1) await page.keyboard.press('Shift+Enter'); await page.keyboard.type(`Line ${i} of the question`); } await page.waitForTimeout(100); const four = await at();
-  for (let i = 5; i <= 10; i++) { await page.keyboard.press('Shift+Enter'); await page.keyboard.type(`Line ${i} of the question`); } await page.waitForTimeout(100); const ten = await at();
-  say(`the Ask box grows with the question instead of scrolling inside one line (${size[0]})`, four.h === 4 * 24 && four.all === four.h && four.top === 0 && ten.h === 7 * 24 && ten.all === 10 * 24 && !page.errors.length, JSON.stringify({ four, ten, errors: page.errors }));
-  await ctx.close();
-}
-
 // a screen reader hears each item's group and how it stands, with the pane open too
 { const { ctx, page } = await checklist();
   await page.click('#ck-rows .ckrow[data-result="satisfied"]'); await page.waitForSelector('#ck-detail');

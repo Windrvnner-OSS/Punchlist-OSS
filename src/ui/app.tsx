@@ -1,38 +1,32 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { dealRows, dismissInterrupted, hasTeamDeals, interruptedView, railDealGroups } from '../app/dealView';
-import { showReopenedQaImport } from '../app/qaImport';
 import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { commandLabel, commandPlace } from '../app/commandLabels';
 import {
   replaceNoticeDealNames, noticeActions, shownNotices,
 } from '../app/undoNotice';
-import { StoreContext, useAppState, useStore, lastInput, nameDir } from './hooks';
+import { StoreContext, useAppState, useStore, nameDir } from './hooks';
 import { Icon } from './icons';
 import { Notice, NoticeWords } from './notice';
 import type { Store } from '../app/store';
 import type { State } from '../app/state';
-import { QaPage, UndoImportDialog } from './qa';
+import { QaPage } from './qa';
 import { DealPage } from './deal';
 import { OverviewPage } from './overview';
 import { ChecklistPage } from './checklist';
-import { ConversationPage, Composer } from './conversation';
+import { RecordPage } from './recordPage';
 import { QueueStrip } from './queueStrip';
 import { scopeOfRoute, scopeValid } from '../app/conversations';
 import { AskFirst, DeleteDealDialog } from './dialogs';
 import { AddDealDialog, DealMore, RemoveDealDialog } from './addDeal';
-import { ImportDialog } from './qaImport';
-import { IssuesListDialog } from './issuesList';
 import { CloseSettledDialog } from './closeSettled';
 import { AddUnresolvedDialog } from './addUnresolved';
 import { DeletedDialog } from './deleted';
-import { ResolveDialog } from './resolve';
 import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
-import { PlaceKeptDialog } from './placeKept';
 import { RailTools } from './railTools';
 import { TwinLabel } from './dealLabel';
-import { homeExamples } from '../app/homeExamples';
 import { AccountRow } from './connection';
 import { ReadOnlyContext, SignedOutContext } from './editField';
 import { SERVICE } from '../control';
@@ -72,7 +66,6 @@ function Shell({ reload }: { reload?: () => void }) {
 }
 
 function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalog }) {
-  const ready = s.boot.stage === 'ready';
   const route = s.ui.route;
   const scope = scopeOfRoute(route);
   return (
@@ -87,7 +80,6 @@ function ShellStage({ state: s, catalog }: { state: State; catalog: WindowCatalo
             id="view" tabIndex={-1}>
             <ShellPage state={s} catalog={catalog} />
           </main>
-          {ready && scope && scopeValid(s, scope) === true && <Composer scope={scope} />}
         </section>
       </div>
   );
@@ -101,7 +93,9 @@ function ShellPage({ state, catalog }: { state: State; catalog: WindowCatalog })
   const route = state.ui.route;
   if (route.name === 'home') return <Home />;
   const scope = scopeOfRoute(route);
-  if (scope) return <ConversationPage scope={scope} />;
+  if (scope && (scope.kind === 'finding' || scope.kind === 'question' || isReading(state.ui))) {
+    return <RecordPage scope={scope} />;
+  }
   const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
   if (!deal) return <NotFound />;
   // A deal key keeps in-progress edits with their own page.
@@ -127,14 +121,9 @@ function ShellDialogs({ state: s }: { state: State }) {
 function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) {
   const { dealId } = dialog;
   switch (dialog.kind) {
-    case 'importQa': return <ImportDialog dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
-    case 'importIssues': return <IssuesListDialog dealId={dealId} />;
-    case 'placeKept': return <PlaceKeptDialog dealId={dealId} />;
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
-    case 'undoImport': return <UndoImportDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
-    case 'resolveQa': return <ResolveDialog key="rsv" dealId={dealId} questionId={dialog.questionId} />;
   }
 }
 
@@ -144,7 +133,7 @@ function useShellRoute(store: Store) {
       const route = routeFromHash(location.hash);
       const was = store.get().ui.route;
       const navigation = dealUiOnRouteChange(was, route, takeNavPatch());
-      store.ui({ route, doc: null, docAside: null, side: null, queueSearch: '', dialog: null,
+      store.ui({ route, doc: null, docAside: null, queueSearch: '', dialog: null,
         searchFocus: null, ...navigation });
       // Return focus to the opener, or to the page when the opener is gone.
       const backTo = takeFocusAfter();
@@ -177,7 +166,7 @@ function useWindowAppearance(s: State) {
 function windowTitle(state: State) {
   const route = state.ui.route;
   const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
-  if (!deal) return route.name === 'chat' ? 'Ask — Punchlist' : 'Punchlist';
+  if (!deal) return 'Punchlist';
   return `${windowTitleDetail(state)}${deal.name} — Punchlist`;
 }
 
@@ -195,26 +184,20 @@ function windowTitleDetail(state: State) {
   return '';
 }
 
-function SignInBar() {
-  const store = useStore();
-  const catalog = useContext(CatalogContext) ?? windowCatalog(store);
+function ReadOnlyBar() {
   const [hidden, setHidden] = useState(false);   // until it shows again: the account row still says Read-only
   if (hidden) return null;
-  const signIn = async () => { await catalog.dispatch({ name: 'SignInFromNotice', input: {} }); };
   return (
-    <Notice class="robar" id="signin-bar" role="alert" glyph="warn" onClose={() => setHidden(true)}
-      actions={[{ label: 'Sign In', run: signIn, id: 'signin-bar-go' }]}>
+    <Notice class="robar" id="read-only-bar" role="alert" glyph="warn"
+      onClose={() => setHidden(true)}>
       <NoticeWords text={`Read-only · Not signed in to ${SERVICE}`} />
     </Notice>
   );
 }
 
 function BootShell() {
-  return <div class="home"><div class="center"><h1 class="ttl">What would you like to know?</h1><form
-    class="askbox glass" id="homeask" aria-hidden="true"><div class="chips" /><textarea rows={1} disabled
-    aria-label="Ask" /><div class="bar" /></form></div></div>;
+  return <div class="home"><div class="center"><h1 class="ttl">What would you like to know?</h1></div></div>;
 }
-
 
 function NotFound() {
   return (
@@ -318,9 +301,6 @@ function Home() {
   return (
     <div class="home"><div class="center">
       <h1 class="ttl">What would you like to know?</h1>
-      {/* the heading and the box at the window's center, with example questions in the box */}
-      <Composer scope={{ kind: 'all' }} launch="home" examples={homeExamples(deals.map(({ deal }) => deal.name))} />
-      {/* Home is the composer alone: the deals are in the sidebar, records in two versions on their own deal */}
     </div></div>
   );
 }
@@ -333,7 +313,7 @@ export function middleName(name: string): string {
 }
 
 /**
- * Notices sit in one stack at the top of the page column (right of the sidebar), clear of the composer and the
+ * Notices sit in one stack at the top of the page column (right of the sidebar), clear of the
  * reading bar at the bottom. Up to three toasts stack as a deck: the newest in front and the
  * older ones peeking behind it; pointing at the deck or tabbing into it spreads them, so each keeps its Undo.
  */
@@ -362,7 +342,7 @@ export function Notices({ catalog: supplied, reload }: { catalog?: WindowCatalog
   return (
     <div class="notices" ref={root}>
       {s.net.down && <NetBar catalog={catalog} />}
-      {s.signin?.out && <SignInBar />}
+      {s.signin?.out && <ReadOnlyBar />}
       <InterruptedBar catalog={catalog} />
       <div class="toasts" role="status" ref={box} onMouseEnter={sync} onMouseLeave={sync} onFocusIn={sync} onFocusOut={() => requestAnimationFrame(sync)}>
         {shown.map((t) => {
@@ -398,7 +378,7 @@ function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
   const [first, setFirst] = useState<string>();
   const [dismissed, setDismissed] = useState<string[]>([]);
   const bar = useRef<HTMLDivElement>(null);
-  const { showing, hidden, covered } = interruptedView(s, first, dismissed);
+  const { showing, hidden } = interruptedView(s, first, dismissed);
   const show = () => {
     setFirst(hidden[0].id);
     setDismissed([]);
@@ -413,7 +393,7 @@ function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
       {showing.map((op) => (
         <Interrupted catalog={catalog} key={op.id} id={op.id} what={commandLabel(op.command, op.input)}
           where={commandPlace(s, op.input)}
-          covered={covered.includes(op.id)} onHide={() => hide(op.id)} />))}
+          onHide={() => hide(op.id)} />))}
       {hidden.length > 0 && (
         <Notice glyph="warn" actions={[{ label: 'Show', run: show }]}>
           <NoticeWords text={`${hidden.length} more interrupted`} />
@@ -422,9 +402,9 @@ function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
   );
 }
 
-function Interrupted({ catalog, id, what, where, covered, onHide }: {
+function Interrupted({ catalog, id, what, where, onHide }: {
   catalog: WindowCatalog;
-  id: string; what: string; where: string; covered: boolean; onHide: () => void;
+  id: string; what: string; where: string; onHide: () => void;
 }) {
   const store = useStore();
   // Discard drops what was typed into the action, so it asks first in the app's confirm (#1055)
@@ -435,8 +415,7 @@ function Interrupted({ catalog, id, what, where, covered, onHide }: {
   const text = `${what} interrupted${place}`;
   const retry = async () => {
     const result = await catalog.dispatch({ name: 'Retry', input: { opId: id } });
-    if (result.ok && result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
-    else if (!result.ok) store.toast(result.error.message, 'warn');
+    if (!result.ok) store.toast(result.error.message, 'warn');
   };
   const askDiscard = async () => {
     // #1739: Keep one receipt from preview through the dialog's answer.
@@ -459,7 +438,7 @@ function Interrupted({ catalog, id, what, where, covered, onHide }: {
   };
   return (
     <>
-      <Notice id={`interrupted-${id}`} class={covered ? 'intop intop-covered' : 'intop'}
+      <Notice id={`interrupted-${id}`} class="intop"
         glyph="warn" full={text} onClose={onHide}
         actions={[
           { label: 'Retry', run: () => void retry() },

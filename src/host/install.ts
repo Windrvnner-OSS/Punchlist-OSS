@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { findSoffice, placesFor, type Places } from '../desktop/host';
+import { findSoffice, placesFor, syncedFolders, teamFolders, type Places } from '../desktop/host';
 
 export interface InstallOptions {
   appData: string;
@@ -15,6 +15,7 @@ export interface Install {
   home: string;
   windowPath: string;
   places(): Places;
+  findTeamFolders(): Promise<string[]>;
   soffice(): string | null;
 }
 
@@ -29,6 +30,7 @@ export function resolveInstall(options: InstallOptions): Install {
     home,
     windowPath: paths.join(home, 'window'),
     places: () => placesFor(home, env, exists),
+    findTeamFolders: async () => teamFolders(await syncedFolders(platform), env),
     soffice: () => findSoffice(resources, platform, exists),
   };
 }

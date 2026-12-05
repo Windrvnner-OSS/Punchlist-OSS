@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import { pickNames } from '../../src/app/dealUi';
-import { slashCommands } from '../../src/app/slashCommands';
 import { qaListed } from '../../src/app/state';
 import { findQuestions } from '../../src/domain/suggest';
 
@@ -25,12 +24,6 @@ it('the list picker matches word starts, so "cat" does not find "location"', () 
   const names = [{ name: 'Location list' }, { name: 'Cat bond list' }];
   expect(pickNames(names, 'cat', '').shown.map(({ name }) => name)).toEqual(['Cat bond list']);
   expect(pickNames(names, 'loc li', '').shown.map(({ name }) => name)).toEqual(['Location list']);
-});
-
-it('the slash menu matches word starts of a command', () => {
-  const scope = { kind: 'deal' as const, dealId: 'd1', conv: 'c1' };
-  expect(slashCommands(scope, '/quest')?.map(({ id }) => id)).toEqual(['logQuestion']);
-  expect(slashCommands(scope, '/ew')).toEqual([]);
 });
 
 it('the Q&A filter text matches word starts in 2,500 questions', () => {

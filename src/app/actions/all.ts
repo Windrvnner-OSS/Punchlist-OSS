@@ -1,6 +1,7 @@
 /** Every action in the catalog. */
-import { Ask } from './ask';
+import { AttachChatFile } from './attachChatFile';
 import { AttachSelectedFile } from './attachSelectedFile';
+import { Chat } from './chat';
 import { CheckAnswer } from './checkAnswer';
 import { CheckSuggestion } from './checkSuggestion';
 import { DismissSuggestion } from './dismissSuggestion';
@@ -20,35 +21,52 @@ import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
+import { Model } from './model';
 import { OpenGaps } from './openGaps';
+import { History } from './readAudit';
+import { Conflicts, Deleted } from './readRecordVersions';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
-import { GetDeal, ListDeals } from './readDeals';
+import { AppStatus, DealStatus } from './readStatus';
+import { GetDeal, ListAvailableDeals, ListDeals } from './readDeals';
+import { SearchAllDeals } from './searchAllDeals';
 import { RankDocuments } from './rankDocuments';
 import { ListFamilies } from './readFamilies';
 import { GetDocument, ListDocuments } from './readDocuments';
 import { GetFinding, ListFindings } from './readFindings';
-import { GetChecklistItem, ListChecklistItems } from './readItems';
+import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from './readItems';
 import { GetQuestion, ListQuestions } from './readQuestions';
 import { ReadCitedPage } from './readCitedPage';
 import { ReadDocumentFile } from './readDocumentFile';
 import { ReadSheet } from './readSheet';
 import { ReadSuggestions } from './readSuggestions';
+import { Chats } from './chats';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
+import { SignIn } from './signIn';
+import { TeamFolder } from './teamFolder';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from './locateFolders';
 import { ScanDealFolder } from './scanDealFolder';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
-import { UpdateQaLog } from './updateQaLog';
+import { MarkQuestionsSeen } from './markQuestionsSeen';
+import { QaLogStatus } from './qaLogStatus';
+import { PlaceKeptEdit } from './qaLogPlacement';
+import { SetQaLogFolder } from './setQaLogFolder';
+import { RetryQaLog } from './retryQaLog';
 
-export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
-  CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
-  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
+export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Chat, CheckAnswer,
+  CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, ListAvailableDeals, GetDeal,
+  ListQuestions, GetQuestion,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
+  RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
-  ReadDocumentFile, ReadSheet, AttachSelectedFile,
-  ReadCitedPage, ReadSuggestions, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal, ScanDealFolder,
-  MissingFolders, LocateDealFolder, UseLocatedFolders,
+  ReadDocumentFile, ReadSheet, AttachSelectedFile, AttachChatFile,
+  ReadCitedPage, ReadSuggestions, Chats, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
+  LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
+  UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];
+  ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen,
+  QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model,
+];

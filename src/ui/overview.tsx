@@ -5,7 +5,7 @@ import type { Layer } from '../domain/checklist';
 import { Icon } from './icons';
 import { AI_LABEL } from '../control';
 import type { Deal } from '../domain/model';
-import { askAbout, dealHash, dealTwin, type UiState, pageHash } from '../app/state';
+import { dealHash, dealTwin, type UiState, pageHash } from '../app/state';
 import {
   checklistListCounts, checklistStandingCounts, checklistStandingParts, findingCounts, questionCounts,
 } from '../app/dealCounts';
@@ -13,7 +13,6 @@ import { folderProgress, overviewStatus, type FolderProgressNotice } from '../ap
 import { PageTop, Stalled, NoRoom, INDEXING_LINE, INDEXING_TIP, useDealLock } from './deal';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
-import { CheckLine } from './findingCheckLine';
 import { PickList, type PickName } from './pickList';
 import { AskFirst } from './dialogs';
 import { useWindowApproval } from './windowApproval';
@@ -22,7 +21,7 @@ import { shownParts, shownSubParts } from '../app/overviewParts';
 
 /**
  * The page a deal opens on unless the person chose another in Settings: how the findings, the checklist and the
- * questions stand, side by side; Check again, only when a check is due; the gaps in the documents; and how far the
+ * questions stand, side by side; the gaps in the documents; and how far the
  * documents have been indexed and read.
  */
 export function OverviewPage({ dealId }: { dealId: string }) {
@@ -35,12 +34,11 @@ export function OverviewPage({ dealId }: { dealId: string }) {
   const { waiting, noRoom, showIndexing, gaps } = overviewStatus(s, d);
   return (
     <div class="home top wide">
-      <PageTop deal={d} route="overview" placeholder={askAbout(d.name)} />
+      <PageTop deal={d} route="overview" />
       <Details deal={d} />
       <Stalled deal={d} />
       {noRoom ? <NoRoom /> : <>
         {!waiting && <Standing deal={d} />}
-        {!waiting && <CheckLine deal={d} />}
         <section class={`twocol ov ${gaps.length ? '' : 'solo'} ${waiting ? 'first' : 'under'}`}>
           {gaps.length > 0 && <div><div class="lbl flagsl"><span role="heading"
             aria-level={2}>Gaps in the Documents</span></div><ul class="gaps linked">{gaps.map((g) => <li key={g.key}><a

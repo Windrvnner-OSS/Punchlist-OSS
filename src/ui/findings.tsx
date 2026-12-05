@@ -3,10 +3,9 @@ import { checkpointWindowDraft, windowCatalog } from '../app/windowCatalog';
 import { briefParts, scopeHash } from '../app/conversations';
 import { Fragment, type ComponentChildren } from 'preact';
 import { onListText, OnListMark } from './issuesList';
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { TEXT_MAX } from '../domain/importExport';
 import { limitClass, limitTitle } from './limit';
-import { ReadOnlyContext } from './editField';
 import { useAppState, useStore, fmtDate, whenText, whenInSentence, useDismiss } from './hooks';
 import { Icon } from './icons';
 import { ChoiceCheck } from './moreMenu';
@@ -28,7 +27,6 @@ import { findingHistory, type FindingHistoryEvent } from '../app/findings';
 import type { Deal, Finding, Source } from '../domain/model';
 import { localYmd, CHECK_REASON } from '../domain/model';
 import { restsOnAllSources } from '../domain/cite';
-import { SERVICE } from '../control';
 import { keptDrafts, hasTexts } from '../app/keptText';
 import { useSaveOut } from './saveOut';
 import {
@@ -128,17 +126,16 @@ export function Brief({ paragraphs, onFinding, marked }: {
 const closedText = (at: string) => `Closed ${whenInSentence(at)}`;
 
 /**
- * The Findings ⋯ menu, matching Q&A's: Import…, then the seldom used Deleted… apart from them
+ * The Findings ⋯ menu, matching Q&A's: the seldom used Deleted…
  * (decisions.md, Findings). New finding stays the one visible button.
  */
 function FindingsMore({ dealId, restorable }: { dealId: string; restorable: boolean }) {
   const store = useStore();
-  const { can } = useAppState();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.fhead .fmore');
   // focus the ⋯ button first, so closing the dialog returns there
-  const openDialog = (kind: 'importIssues' | 'deleted') => {
+  const openDialog = (kind: 'deleted') => {
     wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } });
   };
   return (
@@ -146,9 +143,6 @@ function FindingsMore({ dealId, restorable }: { dealId: string; restorable: bool
       <button type="button" class={`btn sm ico ${open ? 'on' : ''}`} id="f-more" aria-label="More" title="More"
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" role="menu">
-        {can.issuesList && <button type="button" class="mi" role="menuitem" id="f-import"
-          onClick={() => openDialog('importIssues')}>Import…</button>}
-        <div class="msep" />
         <button type="button" class="mi" role="menuitem" id="f-deleted" disabled={!restorable}
           onClick={() => openDialog('deleted')}>Deleted…</button>
       </div>}
