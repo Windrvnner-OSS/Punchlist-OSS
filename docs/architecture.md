@@ -275,7 +275,7 @@ The host keeps one pending grant per connection and drops it when that connectio
 The host does not read paths from these requests. Native window file selection stays in process (#1739).
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
-put the prepared input on each outcome row. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
+put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
 and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
 replaces the peer's earlier one. A caller sends accepted suggestions with the apply request and approves once
 (#1772, #1773).

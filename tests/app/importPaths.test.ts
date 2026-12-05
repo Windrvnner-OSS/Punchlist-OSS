@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { PreviewQaImport, ApplyQaImport } from '../../src/app/actions/qaImport';
+import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/app/actions/qaImport';
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
 import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
@@ -256,4 +256,11 @@ it('shows the rows, dates and values the staged file could not give in its previ
     'Row 3 (no question) No.: 2; Submitted by: Counsel', 'Row 4 Received: 31/31/2026', 'Row 5 Priority: Urgent',
   ] });
   peer.dispose();
+});
+
+it('refuses a path on the hosted apply input', () => {
+  const rows: never[] = [];
+  const input = { dealId: 'deal', rows };
+  expect(HostedQaApplyInput.safeParse(input).success).toBe(true);
+  expect(HostedQaApplyInput.safeParse({ ...input, path: '/etc/hostname' }).success).toBe(false);
 });
