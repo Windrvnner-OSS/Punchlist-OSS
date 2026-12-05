@@ -38,7 +38,7 @@ export interface Deps {
   connect(): Promise<Result<CatalogClient>>;
 }
 
-const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'session' };
+const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'chat' };
 const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'file', 'help'];
 const DEAL_SLOTS = ['deal', 'dealId'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
@@ -76,7 +76,7 @@ const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name
 function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
   const picked = rows.flatMap((row) => (row.by ?? []).flatMap((pick) => (pick.when?.flag ? [pick.when.flag] : [])));
   const allowed = allowedFlagNames(deps.descriptions.map((entry) => entry.inputSchema));
-  return new Set(picked.filter((name) => !allowed.has(name)));
+  return new Set(picked.filter((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name)));
 }
 
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
@@ -98,10 +98,11 @@ function readBase(text: string | undefined): Result<number | undefined> {
 }
 
 /** The entries a call may run: the table's pick for what was typed, or all of a row that has no picks (#1739). */
-function pickedEntries(row: TypedRow, args: Parsed): readonly string[] | string {
+function pickedEntries(row: TypedRow, args: Parsed, deal?: string): readonly string[] | string {
   if (!row.by) return row.entries;
   const count = args.words.length;
-  const flags = [...args.flags.keys(), ...args.booleans];
+  // `--deal` is a global flag, yet it is also what picks a deal's status over the app's
+  const flags = [...args.flags.keys(), ...args.booleans, ...(deal === undefined ? [] : ['deal'])];
   const use: Use = { ids: count === 0 ? 'none' : count === 1 ? 'one' : 'many', flags };
   const entry = entryFor({ ...row, by: row.by }, use);
   return entry ? [entry] : `${row.name} does not take that combination of words and flags`;
@@ -305,7 +306,7 @@ function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]
 
 async function runEntry(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
-  const picked = pickedEntries(row, args);
+  const picked = pickedEntries(row, args, context.deal);
   if (typeof picked === 'string') return report.usage(row.name, picked);
   const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
@@ -318,7 +319,9 @@ async function runEntry(context: Context): Promise<number> {
   if (context.deal !== undefined && !scoped && !dealWord) {
     return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
   }
-  const chosen = chosenDeal(context, deals.value, scoped && !dealWord);
+  // an explicit all-deals question must not pick up the opened deal
+  const useOpened = scoped && !dealWord && !args.booleans.has('all-deals');
+  const chosen = chosenDeal(context, deals.value, useOpened);
   if (!chosen.ok) return report.show(row.name, null, chosen);
   if (needsDeal && !dealWord && chosen.value.id === undefined) {
     return report.usage(row.name, 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.');

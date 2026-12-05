@@ -29,6 +29,9 @@ const descriptions = [
   { name: 'DealInAnyOf', description: 'x', inputSchema: { anyOf: [{ type: 'object', properties: { deal: text } }] } },
   entry('PreviewIssuesList', { path: text }, ['path']),
   entry('OptionalDeal', { dealId: text }),
+  entry('DealStat', { dealId: text }, ['dealId']),
+  entry('AppStat', {}),
+  entry('AskThing', { dealId: text, allDeals: { type: 'boolean' }, chat: text, message: text }),
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -49,6 +52,11 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  {
+    name: 'stat', aliases: [], entries: ['DealStat', 'AppStat'],
+    by: [{ entry: 'DealStat', when: { flag: 'deal' } }, { entry: 'AppStat' }],
+  },
+  { name: 'ask', aliases: [], entries: ['AskThing'] },
   { name: 'import issues', aliases: [], entries: ['PreviewIssuesList'] },
   { name: 'optional', aliases: [], entries: ['OptionalDeal'] },
   { name: 'anyof', aliases: [], entries: ['DealInAnyOf'] },
@@ -436,4 +444,21 @@ test('a command whose deal is optional runs with no deal chosen', async () => {
   const { go, calls } = setup();
   expect(await go('optional')).toBe(0);
   expect(calls.at(-1)).toEqual({ name: 'OptionalDeal', input: {} });
+});
+
+test('--deal picks the deal entry of a name that also has an app entry, and -s names a chat', async () => {
+  const { go, calls } = setup();
+  expect(await go('stat', '--deal', '1')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'DealStat', input: { dealId: 'd_a' } });
+  expect(await go('stat')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'AppStat', input: {} });
+  expect(await go('ask', '--deal', '1', '-s', '3', '--message', 'Continue')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'AskThing', input: { dealId: 'd_a', chat: '3', message: 'Continue' } });
+});
+
+test('an all-deals question does not pick up the opened deal', async () => {
+  const { go, calls } = setup();
+  expect(await go('open', '1')).toBe(0);
+  expect(await go('ask', '--all-deals', '--message', 'What changed?')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'AskThing', input: { allDeals: true, message: 'What changed?' } });
 });
