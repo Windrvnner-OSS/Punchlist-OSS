@@ -31,7 +31,7 @@ import type { ChecklistRow } from '../../src/ports';
 import { previewImport, proposeLayout, readImportBytes } from '../../src/app/transfer';
 import { tableFrom, type Sheet } from '../../src/domain/sheets';
 import type { SpreadsheetCodec } from '../../src/ports';
-import { searchGroups, allHits, fold, GROUP_SHOWN } from '../../src/app/search';
+import { allHits, fold } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { toParagraphs, withoutMarkers, splitCited } from '../../src/domain/cite';
 
@@ -360,18 +360,7 @@ describe('an import says what it will overwrite before it writes anything', () =
   }, 60000);
 });
 
-describe('search results are grouped by type and say when there are more', () => {
-  it('shows the first few of each type, counts the rest, and opens a type up on request', async () => {
-    const m = make(); const a = await deal(m, 'Wide World Covenant Review', true);
-    for (let i = 1; i <= 8; i++) await m.store.dispatch(CreateQuestion, { dealId: a, text: `Covenant item ${i}` }, { quiet: true });
-    await m.store.dispatch(CreateFinding, { dealId: a, title: 'Covenant headroom is thin', workstream: 'Legal' }, { quiet: true });
-    const g = searchGroups(m.store.get(), 'covenant');
-    expect(g.map((x) => [x.kind, x.label, x.hits.length, x.more])).toEqual([['deal', 'Deals', 1, 0], ['finding', 'Findings', 1, 0], ['question', 'Questions', GROUP_SHOWN, 8 - GROUP_SHOWN]]);
-    const open = searchGroups(m.store.get(), 'covenant', ['question']);
-    expect(open.find((x) => x.kind === 'question')).toMatchObject({ more: 0 }); expect(open.find((x) => x.kind === 'question')!.hits).toHaveLength(8);
-    expect(g.reduce((n, x) => n + x.hits.length + x.more, 0)).toBe(allHits(m.store.get(), 'covenant').length);   // nothing is silently dropped
-  });
-
+describe('search results name where each hit is', () => {
   it('names which deal a finding, document or question is in when two deals share a name', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
     await m.store.dispatch(CreateDeal, { name: 'Proseware', folders: [], counterparty: 'Tailwind' }); const b = Object.keys(m.store.get().deals).find((id) => id !== a)!; await m.store.loadDeal(b);
@@ -395,8 +384,8 @@ describe('search results are grouped by type and say when there are more', () =>
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Sponsor résumé omits the lock up history', workstream: 'Legal' }, { quiet: true });
     await m.store.dispatch(CreateFinding, { dealId: a, title: 'Lock up ratio differs', workstream: 'Legal' }, { quiet: true });
     expect(fold('  Résumé   OMITS ')).toBe('resume omits');
-    expect(searchGroups(m.store.get(), 'RESUME')[0].hits.map((h) => h.title)).toEqual(['Sponsor résumé omits the lock up history']);
-    expect(searchGroups(m.store.get(), 'lock   up')[0].hits.map((h) => h.title)).toEqual(['Lock up ratio differs', 'Sponsor résumé omits the lock up history']);
+    expect(allHits(m.store.get(), 'RESUME').map((h) => h.title)).toEqual(['Sponsor résumé omits the lock up history']);
+    expect(allHits(m.store.get(), 'lock   up').map((h) => h.title)).toEqual(['Lock up ratio differs', 'Sponsor résumé omits the lock up history']);
   });
 });
 

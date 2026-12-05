@@ -141,8 +141,7 @@ function useShellRoute(store: Store) {
       const route = routeFromHash(location.hash);
       const was = store.get().ui.route;
       const navigation = dealUiOnRouteChange(was, route, takeNavPatch());
-      store.ui({ route, doc: null, docAside: null, queueSearch: '', dialog: null,
-        searchFocus: null, ...navigation });
+      store.ui({ route, doc: null, docAside: null, queueSearch: '', dialog: null, ...navigation });
       // Return focus to the opener, or to the page when the opener is gone.
       const backTo = takeFocusAfter();
       requestAnimationFrame(() => {
@@ -231,7 +230,7 @@ function Rail() {
   return (
     <aside class="rail glass pane">
       <div class="brand"><span class="mark" id="brand-mark" aria-hidden="true"><Icon name="mark" size={16} /></span><button type="button" id="new-deal" class="plus" title={ro ?? 'Add deal'} aria-label="Add deal" disabled={!!ro} onClick={() => store.ui({ addDeal: true })}><Icon name="plus" size={16} /></button></div>
-      <RailTools compact={Boolean(tools)} palette={s.ui.palette} />
+      <RailTools compact={Boolean(tools)} />
       <nav id="rail-nav" aria-label="Primary">
         {s.boot.stage !== 'ready' ? <div class="ph" aria-hidden="true"><i /><i /><i /><i /><i /></div>
           : queued ? <QueueStrip scope={queued} />

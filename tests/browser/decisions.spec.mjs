@@ -348,12 +348,10 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
 
   await page.click('#q-discuss');
   await page.waitForSelector('.opening');
-  // Search and Settings by mouse while the rail is folded
-  const folded = await page.evaluate(() => ({ search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings'), railField: !!document.querySelector('.rail #pal-in') }));
-  await page.click('#rt-search'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); const floated = await page.evaluate(() => document.getElementById('rsearch').classList.contains('float'));
-  await page.click('#rt-search'); await page.waitForFunction(() => !document.getElementById('pal-in'));
+  // Settings by mouse while the rail is folded
+  const folded = await page.evaluate(() => ({ search: !!document.getElementById('rt-search'), settings: !!document.getElementById('rt-settings') }));
   await page.click('#rt-settings'); await page.waitForSelector('#s-theme'); await page.keyboard.press('Escape'); await page.waitForSelector('#s-theme', { state: 'detached' });
-  say('search-and-settings-by-mouse-on-a-folded-rail', folded.search && folded.settings && !folded.railField && floated && (await page.evaluate(() => document.activeElement.id)) === 'rt-settings', JSON.stringify(folded));
+  say('settings-by-mouse-on-a-folded-rail', !folded.search && folded.settings && (await page.evaluate(() => document.activeElement.id)) === 'rt-settings', JSON.stringify(folded));
 
   // the counterparty on every deal page; the deal's structure, sector and technology on Overview; a folder is labeled
   // with its own name

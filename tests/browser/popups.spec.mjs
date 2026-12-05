@@ -73,11 +73,6 @@ say('open-list-follows-its-button', Math.abs(g0 - g1) <= 1, JSON.stringify({ g0,
 await page.click('#qa-cols'); await page.click('#qa-import'); await page.waitForSelector('.imdlg'); await page.waitForTimeout(400);
 const had = !!(await page.$('.imdlg')); await page.mouse.click(20, 400); await page.waitForTimeout(300); say('dialog-stays-on-backdrop-press', had && !!(await page.$('.imdlg')), JSON.stringify({ had }));
 await page.keyboard.press('Escape'); await gone('.imdlg');
-// search results: on top, no backdrop
-await page.keyboard.press('Control+k'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); await page.keyboard.type('question'); await page.waitForSelector('#pal-drop'); await page.waitForTimeout(300);
-const sd = await state('#pal-drop');
-say('search-results-on-top-without-backdrop', !!sd && sd.top && sd.lift === 'bare' && !sd.shield, JSON.stringify(sd));
-await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 // a finding's status menu
 await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await page.click('.flagrow'); await page.waitForSelector('.opening');
 await menu('status-menu', () => page.click('#f-status'), '.stmenu', '.opening');

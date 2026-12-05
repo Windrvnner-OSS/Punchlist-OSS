@@ -168,13 +168,11 @@ export interface UiState extends HostActivity {
   removeDeal: DealId | null;
   /** The firm checklist shelf opened from Settings. */
   firmChecklist: boolean;
-  palette: boolean;
   /** The open dialog, if any. Form state lives in the dialog. */
   dialog: null | { dealId: DealId;
     kind: 'importQa' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport' }
     | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
   selectedQuestion: QuestionId | null;
-  searchFocus: string | null;
   /** the checklist item open beside the list on the Checklist page */
   selectedChecklist: string | null;
   /** `changed` and `versions`: only the questions changed in the Q&A log, or in two versions (shown while there are any) */
@@ -300,10 +298,8 @@ export const initialState = (can = capabilities()): State => ({
     addDeal: false,
     removeDeal: null,
     firmChecklist: false,
-    palette: false,
     dialog: null,
     ...freshDealUi(),
-    searchFocus: null,
     toasts: [],
     deleteDeal: null,
     confirmDraftAll: false,

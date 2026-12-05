@@ -18,7 +18,7 @@ import { Undo } from '../../src/app/commands/undo';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
 import { conflictLabel } from '../../src/app/recordLabel';
 import { itemId, firmOf, listId, type Layer } from '../../src/domain/checklist';
-import { searchGroups, allHits, loadAllForSearch, GROUP_SHOWN, GROUP_PAGE, type HitKind } from '../../src/app/search';
+import { allHits, loadAllForSearch, type HitKind } from '../../src/app/search';
 import { ITEMS } from '../fixtures/pastedList';
 
 class Mem implements Folder {
@@ -582,15 +582,15 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     await A.store.dispatch(SetItemsOff, { dealId: o, off: [itemId(o, 'Lease term runs at least five years past the PPA term')] });
     await A.store.dispatch(CreateFinding, { dealId: k, title: 'Lease term is short of the PPA term', workstream: 'Legal' }, { quiet: true });
     await A.store.dispatch(CreateQuestion, { dealId: k, text: 'Please confirm the lease term' }, { quiet: true });
-    const g = searchGroups(A.store.get(), 'LEASE TERM');
-    expect(g.map((x) => [x.kind, x.label, x.hits.length]))
-      .toEqual([['finding', 'Findings', 1], ['item', 'Checklist Items', 2], ['question', 'Questions', 1]]);
-    const hits = g[1].hits;
+    const found = allHits(A.store.get(), 'LEASE TERM');
+    const count = (kind: HitKind) => found.filter((h) => h.kind === kind).length;
+    expect([count('finding'), count('item'), count('question')]).toEqual([1, 2, 1]);
+    const hits = found.filter((h) => h.kind === 'item');
     expect(hits.map((h) => [h.title, h.where])).toEqual([['Lease term runs at least five years past the PPA term', 'Project Proseware'], ['Lease term runs at least five years past the PPA term', 'Project Wingtip']]);   // a turned-off item too, as its Checklist lists it
     expect(hits[0]).toMatchObject({ hash: `checklist-${k}`, ui: { selectedChecklist: itemId(k, 'Lease term runs at least five years past the PPA term'), checklistFilter: 'all' } });
     expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
-    expect(searchGroups(A.store.get(), 'collateral lender')).toEqual([]);                      // the words in their order, as elsewhere in search
-    expect(searchGroups(A.store.get(), 'inter-connection')[0].hits.map((h) => h.where)).toEqual(['Project Proseware', 'Project Wingtip']);   // across a hyphen, as elsewhere in search
+    expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);                      // the words in their order, as elsewhere in search
+    expect(allHits(A.store.get(), 'inter-connection').map((h) => h.where)).toEqual(['Project Proseware', 'Project Wingtip']);   // across a hyphen, as elsewhere in search
   });
 
   it('a deal with no items of its own is searched by what its check holds, read once when search opens', async () => {
@@ -598,10 +598,10 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     const k = await deal(A, 'Proseware');
     const rows = [{ id: 'm1', text: 'Debt service reserve covers six months', result: 'gap' as const, docs: [] }];
     let reads = 0; (A.store.services.ai as any).checklist = async () => { reads++; return { ok: true, value: rows }; };
-    expect(searchGroups(A.store.get(), 'reserve')).toEqual([]);                                // not read yet
+    expect(allHits(A.store.get(), 'reserve')).toEqual([]);                                // not read yet
     await loadAllForSearch(A.store); await loadAllForSearch(A.store);
     expect(reads).toBe(1);
-    expect(searchGroups(A.store.get(), 'reserve')[0]).toMatchObject({ kind: 'item', hits: [{ title: 'Debt service reserve covers six months', hash: `checklist-${k}`, ui: { selectedChecklist: 'm1' } }] });
+    expect(allHits(A.store.get(), 'reserve')[0]).toMatchObject({ kind: 'item', title: 'Debt service reserve covers six months', hash: `checklist-${k}`, ui: { selectedChecklist: 'm1' } });
   });
 
   it('a keystroke across 10 deals of 2,000 items each stays quick', async () => {
@@ -621,11 +621,7 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect(ms).toBeLessThan(150);
     // the broad first letters, which match most of the 20,000 wordings, once they are folded: each keystroke stays quick
     // (the best of three, so a busy machine's pauses are not counted as search's)
-    const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); searchGroups(s, q); return performance.now() - t0; })));
+    const broad = ['a', 'the', 'le', 'for'].map((q) => Math.min(...[0, 1, 2].map(() => { const t0 = performance.now(); allHits(s, q); return performance.now() - t0; })));
     expect(Math.max(...broad)).toBeLessThan(40);
-    // "+N more" opens a type a page at a time: thousands of rows at once froze the panel (#2)
-    const g = (more: HitKind[]) => searchGroups(s, 'the', more).find((x) => x.kind === 'item')!;
-    expect([g([]).hits.length, g(['item']).hits.length, g(['item', 'item']).hits.length]).toEqual([GROUP_SHOWN, GROUP_SHOWN + GROUP_PAGE, GROUP_SHOWN + 2 * GROUP_PAGE]);
-    expect(g(['item']).more).toBe(allHits(s, 'the').filter((h) => h.kind === 'item').length - GROUP_SHOWN - GROUP_PAGE);
   }, 60000);
 });

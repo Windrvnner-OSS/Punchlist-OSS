@@ -43,7 +43,6 @@ import { Modal } from './dialogs';
 import { showQaLogUpdate } from './qaLogNotice';
 import { showTip, hideTip } from './tip';
 import { openResolve } from './resolve';
-import { focusSearchResult } from './nav';
 
 export { WORKSTREAMS };
 const PRIORITIES = ['High', 'Medium', 'Low'];
@@ -155,7 +154,7 @@ export function QaPage({ dealId }: { dealId: string }) {
   useLayoutEffect(() => { const l = listRef.current; if (tuck && l && l.scrollTop < 24) setTuck(0); }, [list.length, tuck]);
 
   const select = (id: string) => store.ui({ selectedQuestion: id });
-  const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor, s.ui.searchFocus);
+  const { focusRow, close } = useQaFocus(listRef, sel?.id ?? null, setCursor);
   const escClose = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(); } };
   // the open question's place in the list, and a step to the one before or after it (the panel's arrows)
   const selAt = selectedRowIndex(list, sel?.id ?? null);
@@ -270,15 +269,9 @@ function intoPanel() {
   target?.focus();
 }
 
-// #498: move focus once the Search result has rendered, and return it to the list or toolbar on close.
-function useQaFocus(
-  list: RefObject<HTMLDivElement | null>, selectedId: string | null, setCursor: (id: string) => void,
-  searchFocus: string | null,
-) {
+// Return the focus to the list or toolbar when the open question closes.
+function useQaFocus(list: RefObject<HTMLDivElement | null>, selectedId: string | null, setCursor: (id: string) => void) {
   const store = useStore();
-  useLayoutEffect(() => {
-    if (selectedId && searchFocus === selectedId) focusSearchResult(store, selectedId, intoPanel);
-  }, [selectedId, searchFocus]);
 
   const focusRow = (id: string) => focusQaRow(list, id, false);
   const close = () => {

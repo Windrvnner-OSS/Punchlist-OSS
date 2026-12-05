@@ -36,7 +36,7 @@ export const SearchAllDeals = defineAction({
     const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => ({
       dealId: hit.dealId,
       deal: store.get().deals[hit.dealId]?.name ?? '',
-      ...foundHit(hit),
+      ...foundHit(hit, store.get()),
     }));
     return ok({ total: hits.length, page, pageSize: GROUP_PAGE, hits: shown });
   },

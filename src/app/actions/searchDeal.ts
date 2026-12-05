@@ -15,6 +15,8 @@ export interface FoundHit {
   where: string;
   at?: string;
   doc?: { doc: string; docId: string };
+  /** For a document hit: whether the document is loaded in the store right now (the search's "cached" mark). */
+  cached?: boolean;
 }
 
 interface Found {
@@ -25,13 +27,14 @@ interface Found {
 }
 
 /** A hit as data: a document hit carries its document and place, so `ReadCitedPage` can read the page. */
-export const foundHit = (hit: Hit): FoundHit => ({
+export const foundHit = (hit: Hit, state: Pick<State, 'cached'>): FoundHit => ({
   kind: hit.kind,
   key: hit.key,
   title: hit.title,
   where: hit.where,
   ...((hit.loc ?? hit.place?.at) && { at: hit.loc ?? hit.place?.at }),
   ...(hit.doc && { doc: hit.doc }),
+  ...(hit.doc?.docId && { cached: Boolean(state.cached[hit.doc.docId]) }),
 });
 
 /** A deal with items of its own is searched without the service's checklist rows (as `gather` lists them). */
@@ -70,7 +73,7 @@ export const SearchDeal = defineAction({
     // an empty query matches every record in the window's search, which lists deals; here it matches nothing
     const hits = fold(input.query) ? allHits(store.get(), input.query, input.dealId) : [];
     const first = (page - 1) * GROUP_PAGE;
-    const shown = hits.slice(first, first + GROUP_PAGE).map(foundHit);
+    const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => foundHit(hit, store.get()));
     return ok({ total: hits.length, page, pageSize: GROUP_PAGE, hits: shown });
   },
 });

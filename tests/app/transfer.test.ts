@@ -16,7 +16,7 @@ import {
   exportQuestions, readImportFile, previewImport,
 } from '../../src/app/transfer';
 import { loadChecklistSource } from '../../src/app/listRead';
-import { search, loadAllForSearch } from '../../src/app/search';
+import { allHits, loadAllForSearch } from '../../src/app/search';
 import { prepareImport, suggestMapping, TEXT_MAX } from '../../src/domain/importExport';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t++)).toISOString() };
@@ -297,14 +297,14 @@ describe('search across deals', () => {
       await a.store.dispatch(CreateQuestion, { dealId: l.id, text: 'Who holds the substation lease?' });
       await a.store.dispatch(CreateQuestion, { dealId: k.id, text: 'Unrelated' }); }
     const { store, calls } = make(kv); await store.boot();                       // a new session: nothing visited
-    expect(search(store.get(), '').map((h) => h.title).sort()).toEqual(['Project Datum', 'Project Margie']);
-    expect(search(store.get(), 'substation')).toEqual([]);
+    expect(allHits(store.get(), '').map((h) => h.title).sort()).toEqual(['Project Datum', 'Project Margie']);
+    expect(allHits(store.get(), 'substation')).toEqual([]);
     await loadAllForSearch(store);
-    const hits = search(store.get(), 'SUBSTATION');
+    const hits = allHits(store.get(), 'SUBSTATION');
     expect(hits.map((h) => h.where).sort()).toEqual(['Project Margie', 'Project Margie · Q1']);
     const qh = hits.find((h) => h.hash.startsWith('qa-'))!;
     expect(qh.ui).toMatchObject({ qaFilter: { status: 'all', workstream: '', text: '' } }); expect(store.get().questions[qh.ui!.selectedQuestion!].text).toMatch(/substation/);
-    expect(search(store.get(), 'q1').length).toBe(2);
+    expect(allHits(store.get(), 'q1').length).toBe(2);
     expect(calls.brief).toBe(0);
     const lam = Object.values(store.get().deals).find((d) => d.name === 'Project Margie')!;
     await store.loadDeal(lam.id);   // opening the deal page fetches its gaps, never a summary

@@ -38,15 +38,6 @@ for (const scheme of ['dark', 'light']) {
   await page.focus('#ov-findings .nm'); await page.keyboard.press('Enter'); await page.waitForSelector('#ov-findings', { state: 'detached' }); await page.waitForTimeout(150);
   const afterNav = await active(page); await page.keyboard.press('Tab'); const nextStop = await page.evaluate(() => !!document.activeElement.closest('#view'));
   say(`${scheme}:a-new-page-takes-the-focus`, afterNav === '#view' && nextStop, JSON.stringify({ afterNav, nextStop }));
-  // ---- search: a second Ctrl K takes the cursor out of search and back to where it was ------------------------------------
-  const wasAt = await page.evaluate(() => { window.__was = document.activeElement; return document.activeElement !== document.body; });
-  await page.keyboard.press('Control+k');
-  await page.waitForSelector('#pal-in:focus', { timeout: 15000 }).catch(() => {});
-  const kIn = await active(page);
-  await page.keyboard.press('Control+k');
-  await page.waitForTimeout(80);
-  const kBack = await page.evaluate(() => document.activeElement === window.__was);
-  say(`${scheme}:a-second-ctrl-k-gives-the-focus-back`, wasAt && kIn === '#pal-in' && kBack, JSON.stringify({ wasAt, kIn, kBack, now: await active(page) }));
 
   // ---- menus: focus goes in, arrows move, Escape and Tab leave, choosing gives the focus back --------------------------
   // a menu opened the moment its page appears stays open: nothing run after the first paint closes it again
@@ -88,20 +79,6 @@ for (const scheme of ['dark', 'light']) {
   const reading = await page.evaluate(() => { const rb = document.activeElement; const pop = document.getElementById(rb?.getAttribute('aria-describedby') ?? ''); return { onCitation: !!rb?.classList.contains('rb'), popup: !!pop && getComputedStyle(pop).display !== 'none' }; });
   await page.keyboard.press('Escape'); await page.waitForTimeout(150); const oneEsc = { doc: !!(await page.$('.docpanel')), onCitation: await page.evaluate(() => !!document.activeElement?.classList.contains('rb')) };
   say(`${scheme}:one-escape-closes-a-document-opened-from-its-phrase`, reading.onCitation && !reading.popup && !oneEsc.doc && oneEsc.onCitation, JSON.stringify({ reading, oneEsc }));
-  // ---- search beside the folded rail: Tab and Shift Tab go on from where the rail's own field would be (the stop before it here is Skip) ----
-  const tabbed = [];
-  for (const key of ['Tab', 'Shift+Tab']) {
-    await page.focus('#f-status');
-    await page.keyboard.press('Control+k');
-    await page.waitForSelector('#pal-in:focus');
-    await page.keyboard.type('lock');
-    await page.waitForSelector('#pal-drop');
-    await page.keyboard.press(key);
-    await page.waitForSelector('#pal-in', { state: 'detached' });
-    await page.waitForTimeout(80);
-    tabbed.push(await active(page));
-  }
-  say(`${scheme}:tab-out-of-search-beside-the-folded-rail-goes-on-from-its-place`, tabbed.join() === '#rt-search,#skip', JSON.stringify(tabbed));
 
   // ---- the queue strip opens for the keyboard as it does for the pointer -----------------------------------------------
   await page.evaluate(() => document.activeElement?.blur?.()); await page.focus('#rt-settings'); await page.keyboard.press('Tab');

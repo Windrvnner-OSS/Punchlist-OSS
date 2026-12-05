@@ -250,7 +250,7 @@ const shellControls: CoverageRow[] = [
   },
   {
     id: 'shell#A31',
-    what: 'Open the palette, close panels, page and arrow through the reader, and zoom with keys.',
+    what: 'Close panels, page and arrow through the reader, and zoom with keys.',
     step: 'display',
     reason: 'Keyboard and focus state.',
   },

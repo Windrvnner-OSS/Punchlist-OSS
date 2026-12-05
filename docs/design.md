@@ -27,7 +27,7 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 ## Layout
 
 - **Shell:** The window is a grid of the sidebar (236px; 208px at 1180px wide and narrower) and the page, 12px apart and 12px from the window edge (`--gap`). Any screenshot shows it.
-- **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Search (Ctrl K) as a field, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
+- **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
 - **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview,
   Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the
   trail, the header row, and the content. A deal page opens with the trail, the breadcrumb path at the top (Home
@@ -128,7 +128,7 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   A control at rest never has an edge without the `--card` fill under it: a thin outline around text with no
   `--card` fill under it is not one of the levels and fails the check, whether on the page or inside a pane. An edge
   here means a border, an `outline`, or a box-shadow ring. The as-built exceptions are the turned-off icon button's
-  `--off-edge` ring (see Controls), the Ctrl K key cap in the sidebar's Search, and fields that sit inside a box or
+  `--off-edge` ring (see Controls), and fields that sit inside a box or
   popup that already has its own fill (not a pane), which have a 1px `--line` edge on a transparent fill: the search
   field at the top of a menu or popup (`.psearch`), the note box's text area (`.fnote textarea`), the find field in
   Add deal (`.addfind input`). Every fill, edge, and text color resolves to a token from the control file (values in
@@ -168,7 +168,6 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 | Segmented control `.seg` | 34px: 3px padding, 2px between options | | 999px | | |
 | Segment option | 26px | 11px | 999px | 12px / 400, `--ink-2`; chosen 500 (Checklist's options are 600, a bug, #570) | |
 | Segmented control in a section-label row (`.fhead .seg`) | 28px: 2px padding, 22px options | 10px | 999px | 400 | |
-| Sidebar Search | 34px | 10px | 9px | 13px, `--ink-2` | |
 | Menu item (`.colmenu .mi`, the More menu) | 33.5px (7px padding) | 10px | 8px | 13px | Checkbox 14px |
 | Menu item in a pick list (`.stlist .mi`) | 32px | 10px | 8px | 13px | Check mark 14px |
 
@@ -243,28 +242,8 @@ See reference screenshots 11 and 12.
   end of the name with a leading ellipsis. The document icon also shows the full filename on hover when space is
   tight (#441).
 - **Order:** A dropdown menu is A to Z, with "All …" or a prompt first and a "No …" or "None" option last, which in a long menu stays in view below the scrolling choices, under a 1px rule; the scrolling part shows whole rows only. Which dropdowns keep an order of their own is in [docs/decisions.md](decisions.md).
-- **Search** (14). Results drop from the sidebar field in a popup glass panel (radius 14px, `--shadow-pop`), grouped
-  under labels split by rules (Deals, Findings, Checklist Items, Questions, and Documents). The label is 13px in
-  600-weight `--ink-2` and title style. The total count uses 13px tabular figures in `--ink-3`. Each group starts with
-  five results. “Show N More” at the right of the label (13px, 500, `--accent`) names the number it adds, up to 50.
-  Until the selection moves, Enter skips “Show N More” and opens the first result. Matched words on the first line
-  use weight 600. A hit inside a deal names its deal on the second line in `--ink-3`. Its question number, pages,
-  or sheet cell appear at the right in tabular figures. For a shared deal name, the line starts with what distinguishes
-  the deal (the counterparty or creation date), with both on hover.
-  The location stays on one line and keeps the first meaningful word after “Project” along with the full question
-  number or page range (#495). A sheet cell too wide for the location is left to the hover.
-  In Search and the sidebar, a shortened counterparty keeps the words that distinguish same-name deals (#492).
-  An ellipsis marks a shortened suffix after those words (#791).
-  An oversized single-word counterparty ends in an ellipsis (#494) with normal spacing before the separator (#790).
-  The start of a right-to-left deal name stays visible in Search (#490). Full labels are available to screen readers
-  and on hover.
-  A deal's own hit gives on its second line what tells it apart, or otherwise its sector.
-- A Search question keeps the current deal's Q&A filters. From Home or a different deal it opens with All (#497).
-- Choosing an open Checklist item in Search reveals its row again (#496).
-- Keyboard selection in Search moves focus to the opened question or Checklist row (#498).
-  When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
-- Search shows “No matches.” once it finishes reading My Deals and finds no results (#491).
-- Search keeps the highlighted result when more records arrive, while that result is still listed (#501).
+- **Search.** Search is the `SearchAllDeals` and `SearchDeal` commands; the window has no search screen while the UI is rebuilt. A shortened counterparty keeps the words that distinguish same-name deals in a hit's location (#492).
+- When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
 - **Lists and tables:** Rows are divided by 1px `--line` rules, no boxes. Column heads are set as in Type, in title style; on Q&A they stay in view above the list as it scrolls (with design C). The open row is the strongest; the row under the pointer is a step lighter.
 - **Links between records** (#2): A finding's page lists, under its text, its checklist item as a dotted link (as the Checklist pane links its finding), the questions asked (the Checklist pane's Asked list) and Ask the counterparty with its card (the same New question card). A question's panel says "Asked for “…”" on its Question label line, in `--ink-2` like the Response label's notes, with a dotted link. It stays beside the label and gives way to an ellipsis, whole in the tooltip, so the question keeps its lines.
 - **Marks:** Marks are set 12px in from a Checklist row's left edge, with the group and section headings lined up with them: a 3px stripe at the left of a row (red while a finding is open), a small dot or dashed circle for a gap, a check mark for satisfied. Status words are plain text, colored only when outstanding: "Not saved" with its Retry or its reason, and "Changed elsewhere", under a field are red; the plain "Not saved" of a read-only field is gray.

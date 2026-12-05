@@ -22,11 +22,6 @@ export interface Place {
   at: string;
 }
 
-/** Question numbers and page ranges stay whole in a search result. */
-export function isWholeSearchPlace(place: string): boolean {
-  return /^(Q\d+|(pp?\.|pages?) ?\d[\d,;–—\- ]*)$/i.test(place);
-}
-
 export interface Hit {
   key: string;
   /** the deal the match is in (the deal itself, for a deal hit) */
@@ -43,56 +38,16 @@ export interface Hit {
   /** a document hit's location exactly as the finding cites it: `place.at` is spaced for display (#1629) */
   loc?: string;
 }
-export const MAX_HITS = 12;
-/** How many of each type show before "+N more". */
-export const GROUP_SHOWN = 5;
 /**
  * How many more each "+N more" shows. A type can match thousands (a broad word across deals of 2,000 checklist items), and
  * the panel lays every row it holds out again as it moves: it opens up a page at a time, never all at once.
  */
 export const GROUP_PAGE = 50;
-export const GROUP_LABEL: Record<HitKind, string> = {
-  deal: 'Deals', finding: 'Findings', item: 'Checklist Items', question: 'Questions', document: 'Documents',
-};
 
 const foldLetters = (text: string) => text.normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 /** Compare without case, accents or stray spacing: "resume" finds "Résumé", "lock  up" finds "lock up". */
 export const fold = (x: string) => foldLetters(x).replace(/\s+/g, ' ').trim();
 
-/** Each folded character retains its position in the result's original wording. */
-function foldedWithPlaces(text: string) {
-  let folded = '';
-  const from: number[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const space = /\s/.test(text[i]);
-    if (space && (!folded || folded.endsWith(' '))) continue;
-    for (const character of space ? ' ' : foldLetters(text[i])) {
-      folded += character;
-      from.push(i);
-    }
-  }
-  return { folded, from };
-}
-
-type SearchMatchPart = { text: string; start?: number };
-
-/** Original text spans. A hit found only by dropping hyphens or spaces stays unbolded. */
-export function searchMatchParts(text: string, query: string): SearchMatchPart[] {
-  const needle = fold(query);
-  if (!needle) return [{ text }];
-  const parts: SearchMatchPart[] = [];
-  const { folded, from } = foldedWithPlaces(text);
-  let shown = 0;
-  for (let at = folded.indexOf(needle); at >= 0; at = folded.indexOf(needle, at + needle.length)) {
-    const start = from[at];
-    const end = from[at + needle.length - 1] + 1;
-    if (start < shown) continue;
-    parts.push({ text: text.slice(shown, start) }, { text: text.slice(start, end), start });
-    shown = end;
-  }
-  parts.push({ text: text.slice(shown) });
-  return parts;
-}
 /** letters and digits only, for matching across hyphens and spaces */
 const squash = (x: string) => x.replace(/[^\p{L}\p{N}]+/gu, '');
 /**
@@ -252,24 +207,6 @@ function gather(s: State, query: string, itemsShown: number, dealId?: string): {
 }
 
 /** The first few matches, best first within each type; checklist items come after the other types. */
-export const search = (s: State, query: string): Hit[] => allHits(s, query).slice(0, MAX_HITS);
-
-export interface HitGroup { kind: HitKind; label: string; hits: Hit[]; /** how many more of this type match but are not shown (its "+N more" names at most a page of them, what a click adds) */ more: number }
-/** Matches grouped by type. A type shows its first few; `expanded` names a type once for each "+N more" chosen on it, each showing a page more. */
-export function searchGroups(s: State, query: string, expanded: readonly HitKind[] = []): HitGroup[] {
-  const shown = (kind: HitKind) => GROUP_SHOWN + GROUP_PAGE * expanded.filter((k) => k === kind).length;
-  const all = gather(s, query, shown('item'));
-  return (['deal', 'finding', 'item', 'question', 'document'] as const).map((kind) => {
-    const of = all.hits.filter((h) => h.kind === kind); const hits = of.slice(0, shown(kind));
-    return { kind, label: GROUP_LABEL[kind], hits, more: (kind === 'item' ? all.items : of.length) - hits.length };
-  }).filter((g) => g.hits.length);
-}
-
-/** #491: Search waits only for the unvisited or loading deals in My Deals. */
-export function ownDealsLoading(state: Pick<State, 'deals' | 'dealLoad' | 'members' | 'user'>): boolean {
-  return myDeals(state).some(({ id }) => state.dealLoad[id] === 'loading' || state.dealLoad[id] === undefined);
-}
-
 /** Load one deal's records for search, and its check's items too when it has none of its own (no AI calls). */
 export async function loadDealForSearch(store: Store, dealId: string) {
   await store.loadDeal(dealId, { gaps: false });
@@ -291,32 +228,4 @@ export async function loadAllForSearch(store: Store) {
   }
   for (const [id, list] of itemsByDeal(now.items)) indexOf(list, `items|${id}`);
   for (const [id, rows] of Object.entries(now.checklists)) if (Array.isArray(rows) && rows.length) indexOf(rows, `rows|${id}`);
-}
-
-export type SearchItem = { hit: Hit } | { more: HitGroup };
-
-/** A group's rows in the order they show: its "Show N More" first, on the label's line, then its results (#1405). */
-export const searchItemsOf = (group: HitGroup): SearchItem[] => [
-  ...(group.more ? [{ more: group }] : []),
-  ...group.hits.map((hit) => ({ hit })),
-];
-
-/** Until the arrows move, the first result is the one Enter opens, never a "Show N More" above it (#1405). */
-export const firstHitRow = (items: SearchItem[]) => Math.max(0, items.findIndex((item) => 'hit' in item));
-
-// #501: a hit keeps its identity when another deal loads and inserts rows before it.
-export function searchItemKey(item: SearchItem): string {
-  return 'hit' in item ? JSON.stringify([item.hit.kind, item.hit.hash, item.hit.key]) : `more:${item.more.kind}`;
-}
-
-/** The row whose key is selected, or -1 (#1405). */
-export const selectedRow = (items: SearchItem[], selection: string | null) =>
-  items.findIndex((item) => searchItemKey(item) === selection);
-
-// Keyboard Show More starts at the first newly revealed hit, even when the More row disappears (#628).
-export function expandedRow(items: SearchItem[], { kind, offset }: { kind: HitKind; offset: number }): number {
-  const first = items.findIndex((item) => 'hit' in item && item.hit.kind === kind);
-  const row = first + offset;
-  const item = items[row];
-  return first >= 0 && item && 'hit' in item && item.hit.kind === kind ? row : -1;
 }

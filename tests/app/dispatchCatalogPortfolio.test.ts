@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
+import { loadAllForSearch } from '../../src/app/search';
 import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
@@ -116,12 +117,12 @@ test('a window cold search and full open share the portfolio record reads', asyn
     const session = createCatalogSession(store, { kind: 'desktop', window: true });
     try {
       expect(store.get().dealLoad[dealId]).toBeUndefined();
-      const search = session.dispatch({ name: 'LoadDealsForSearch', input: {} });
+      const search = loadAllForSearch(store);
       await Promise.race([search, entered.promise]);
       expect(responses).not.toHaveBeenCalled();
       const open = session.dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
       release.resolve();
-      expect(await Promise.all([search, open])).toMatchObject([{ ok: true }, { ok: true }]);
+      expect(await Promise.all([search, open])).toMatchObject([undefined, { ok: true }]);
       expect(reads).toBe(1);
       expect(responses).toHaveBeenCalledExactlyOnceWith(dealId);
       const { questions, conflicts } = store.get();
