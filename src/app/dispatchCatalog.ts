@@ -270,12 +270,11 @@ export function createCatalogSession(
 async function dispatchPublicRequest(
   store: Store, request: CatalogRequest, confirmations: ConfirmationRegistry, context: CallContext,
   held: ReturnType<typeof checklistPreviewRegistry>,
-) {
+): Promise<Result<ActionOutcome>> {
   const parsed = parseHostedRequest(store, request);
-  const result = parsed.ok
-    ? await held.dispatch(store, parsed.value) ?? await runHostedRequest(store, parsed.value, confirmations, context)
-    : parsed;
-  return checklistImportFix(request.name, result);
+  if (!parsed.ok) return checklistImportFix(request.name, parsed);
+  const running = held.dispatch(store, parsed.value) ?? runHostedRequest(store, parsed.value, confirmations, context);
+  return checklistImportFix(request.name, await running);
 }
 
 function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {

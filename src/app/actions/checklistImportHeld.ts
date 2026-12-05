@@ -141,7 +141,8 @@ export function checklistPreviewRegistry(live: () => boolean) {
     }
   }
 
-  async function dispatch(store: Store, { entry, input }: { entry: { name: string }; input: unknown }) {
+  // not async: a request that is not a checklist import must start in the same tick, as every other request does
+  function dispatch(store: Store, { entry, input }: { entry: { name: string }; input: unknown }) {
     if (entry.name === 'ApplyChecklistImport') return applyPreview(store, input as ApplyRequest);
     if (entry.name === 'PreviewChecklistImport') return previewChecklistImport(store, input as PreviewRequest);
   }

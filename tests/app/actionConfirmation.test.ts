@@ -29,6 +29,8 @@ const shared = [
   'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet',
+  'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  'UndoChecklistImport',
 ];
 
 const confirmed = [
@@ -81,7 +83,7 @@ test('hosted input transforms once', async () => {
         ok: false, error: { kind: 'invalid' },
       });
     }
-    for (const name of ['ReadChecklistImport', 'ImportQuestions']) {
+    for (const name of ['RestoreList', 'ImportQuestions']) {
       expect(dispatch.parseHostedRequest(store, {
         name,
         get input(): never { throw new Error('Unexpected input access'); },
