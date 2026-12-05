@@ -184,8 +184,3 @@ export function flushKeptImports() { return imports.flush(true); }
 export function dropImport(key: string) { imports.drop(key); }
 
 export function dropSavedImport(key: string) { return imports.dropSaved(key); }
-
-/** Each way into the firm's checklist keeps its own choices. */
-export const importKey = {
-  checklist: (layer?: string, name?: string) => (layer ? `checklist:${layer}:${name ?? ''}` : 'checklist'),
-} as const;

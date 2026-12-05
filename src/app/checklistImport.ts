@@ -2,92 +2,102 @@
  * Bringing in one of the firm's checklists, and undoing it (linking design, section 13: a batch).
  *
  * The list itself is one operation; each deal it adds items to is one more, since each deal's records are kept apart.
- * "Undo all" undoes each of them that has not changed since, and names the deals where something had.
+ * Undo restores the list first, then unchanged deal operations, and names any deal operations left in place.
  */
 import { settled } from './settled';
 import type { Store } from './store';
 import {
-  BringInList, AddDealItems, RegroupDealItems, SetItemsOff, dealsForBringIn, missingItems, regrouped, usableFirm,
+  BringInList, AddDealItems, RegroupDealItems, dealsForBringIn, missingItems, regrouped, LIST_CHANGED_SINCE_REVIEW,
   type ListReviewRevisions,
 } from './commands/checklist';
 import {
-  firmOf, itemId, itemsFor, key, LAYERS, type FirmLayerList, type ListItem,
+  firmOf, key, LAYERS, listId, type FirmLayerList, type ListItem,
 } from '../domain/checklist';
 import { sameWording, earlierRewordings } from '../domain/checklistImport';
 import type { AiService } from '../ports';
 import type { Capabilities } from './capabilities';
-import type { checklistRequests } from './listRead';
-import { ok, fail, type Result } from '../domain/result';
-import { Undo } from './commands/undo';
+import type { ChecklistChoices } from './checklistChoices';
+import { ok, fail, notFound, rejected, type Failure } from '../domain/result';
 import type { Plan } from './command';
 import type { ListTarget } from './checklistReview';
 import type { State } from './state';
 
-export { submitChecklist } from './checklistKept';
-export { listTarget, theList, type ListTarget } from './checklistReview';
+export { undoBringIn } from './checklistImportUndo';
 
-export interface BringInResult { opIds: string[]; items: number; deals: number; /** deals the items could not be added to, by name, and why */ missed: { deal: string; why: string }[] }
+export interface BringInResult {
+  opIds: string[];
+  items: number;
+  deals: number;
+  missed: { deal: string; why: string }[];
+}
 
 type ListForImport = Pick<FirmLayerList, 'layer' | 'name' | 'items' | 'file' | 'fileDate'>;
-export async function bringIn(store: Store, list: ListForImport, reviewed?: ListReviewRevisions) {
+
+/** Check edits not yet projected into this Store before its journal starts the list operation (#1739). */
+function currentChecklistImport(store: Store, reviewed: ListReviewRevisions): typeof BringInList {
+  let refusal: Failure | undefined;
+  return {
+    ...BringInList,
+    async prepare(_, input) {
+      const [id] = BringInList.targets(store.get(), input);
+      const expects = [{ kind: 'firmList' as const, id, rev: reviewed.destination ?? 0 }];
+      if (reviewed.general !== undefined) {
+        expects.push({ kind: 'firmList', id: listId('broad', ''), rev: reviewed.general });
+      }
+      const checked = await settled(() => store.services.repo.transaction({ writes: [], expects }));
+      if (!checked.ok) {
+        refusal = checked.error.kind === 'conflict' ? rejected(LIST_CHANGED_SINCE_REVIEW) : checked.error;
+      }
+    },
+    plan: (state, input, context) => refusal ? fail(refusal) : BringInList.plan(state, input, context),
+  };
+}
+
+export async function bringIn(
+  store: Store, list: ListForImport, reviewed?: ListReviewRevisions, live?: () => boolean,
+) {
   const input = { list, reviewed };
-  const r = await store.dispatch(BringInList, input, { quiet: true, idempotencyKey: 'bring-in-list' });
-  if (!r.ok) return r;
-  // a list brought in again unchanged writes nothing, so there is nothing of it to undo: only an operation in the journal is
-  const opIds = store.get().ops[r.value.opId] ? [r.value.opId] : []; let items = 0; let deals = 0; const missed: BringInResult['missed'] = [];
-  for (const d of dealsForBringIn(store.get(), list)) {
-    await store.loadDeal(d.id, { gaps: false });
-    const s = store.get(); const deal = s.deals[d.id]; if (!deal) continue;
-    if (s.dealLoad[d.id] !== 'loaded') { missed.push({ deal: deal.name, why: 'it could not be read' }); continue; }
-    // the items it already holds are grouped as the list now is first, then those it is missing are added
-    const groups = regrouped(s, deal);
-    if (groups.length) { const g = await store.dispatch(RegroupDealItems, { dealId: d.id, groups }, { quiet: true }); if (g.ok) opIds.push(g.value.opId); else missed.push({ deal: deal.name, why: g.error.message }); }
-    const wanted = missingItems(store.get(), deal); if (!wanted.length) continue;
-    const a = await store.dispatch(AddDealItems, { dealId: d.id, items: wanted }, { quiet: true });
-    if (!a.ok) { missed.push({ deal: deal.name, why: a.error.message }); continue; }
-    opIds.push(a.value.opId); items += wanted.length; deals++;
+  const admit = () => live?.() === false ? fail(notFound('The checklist import is no longer available')) : undefined;
+  const command = live && reviewed ? currentChecklistImport(store, reviewed) : BringInList;
+  const written = await store.dispatch(command, input, { quiet: true, idempotencyKey: 'bring-in-list', admit });
+  if (!written.ok) return written;
+  // An unchanged list adds no undo handle. Only committed operations can be reverted.
+  const { opId } = written.value;
+  const opIds = store.get().ops[opId] ? [opId] : [];
+  const result: BringInResult = { opIds, items: 0, deals: 0, missed: [] };
+  for (const deal of dealsForBringIn(store.get(), list)) {
+    await bringInDeal(store, deal.id, result);
   }
-  return ok({ opIds, items, deals, missed });
+  return ok(result);
 }
 
-/**
- * Undo a bring-in (linking design, section 4): the list first, and nothing else if that is refused because the list has
- * changed since. Then each deal's operations, last first: a grouping is put back, and of the items the bring-in added,
- * only those no list the deal uses still holds are turned off. Those changed since are left, and named.
- */
-export async function undoBringIn(store: Store, opIds: string[]): Promise<Result<void>> {
-  const ops = opIds.map((id) => ({ id, op: store.get().ops[id] }));
-  const listOp = ops.find((o) => o.op && o.op.command === 'BringInList');
-  if (listOp) {
-    // the same list brought in on another PC at the same time is one version with this one: undoing it would undo theirs
-    const got = await settled(() => store.services.repo.get('firmList', (listOp.op.targets ?? [])[0] ?? ''));
-    if (!got.ok) return got;
-    const other = got.value?.alike?.find((version) => !version.here);
-    if (other) {
-      const message = `${other.by} imported this list too, from ${other.from}, so nothing was undone`;
-      return fail({ kind: 'rejected', message });
-    }
-    const r = await store.dispatch(Undo, { opId: listOp.id }, { quiet: true });
-    if (!r.ok) return fail({ kind: 'rejected', message: 'The list has changed since, so nothing was undone' });
+async function bringInDeal(store: Store, dealId: string, result: BringInResult) {
+  await store.loadDeal(dealId, { gaps: false });
+  const state = store.get();
+  const deal = state.deals[dealId];
+  if (!deal) return;
+  const miss = (why: string) => result.missed.push({ deal: deal.name, why });
+  if (state.dealLoad[dealId] !== 'loaded') {
+    miss('it could not be read');
+    return;
   }
-  const left: string[] = [];
-  for (const { id, op } of ops.filter((o) => o !== listOp).reverse()) {
-    const deal = op?.dealId ? store.get().deals[op.dealId] : undefined;
-    const inv = op?.inverse as { command?: string; input?: { dealId: string; off?: string[] } } | undefined;
-    // an item another of the deal's lists still holds stays on (the rule of a swap); read before the Undo turns it off
-    const held = new Set(deal ? heldNow(store, deal) : []);
-    const keep = deal && inv?.command === 'SetItemsOff' ? (inv.input?.off ?? []).filter((i) => held.has(i)) : [];
-    // the Undo itself, so an operation changed since is refused and one undone is not undone twice; the items still held go back on after
-    const r = await store.dispatch(Undo, { opId: id }, { quiet: true });
-    if (!r.ok) { left.push(deal?.name ?? 'the firm’s checklist'); continue; }
-    if (deal && keep.length && !(await store.dispatch(SetItemsOff, { dealId: deal.id, on: keep }, { quiet: true })).ok) left.push(deal.name);
+  // Update the items the deal already holds before adding what it is missing.
+  const groups = regrouped(state, deal);
+  if (groups.length) {
+    const grouped = await store.dispatch(RegroupDealItems, { dealId, groups }, { quiet: true });
+    if (grouped.ok) result.opIds.push(grouped.value.opId);
+    else miss(grouped.error.message);
   }
-  return left.length ? fail({ kind: 'rejected', message: `Changed since, so not undone: ${left.join(', ')}` }) : ok(undefined);
-}
-
-/** the ids of the items the deal's lists hold now */
-function heldNow(store: Store, deal: { id: string; product?: string; sector?: string; technology?: string }): string[] {
-  return itemsFor(usableFirm(store.get()), deal).map((w) => itemId(deal.id, w.text));
+  const wanted = missingItems(store.get(), deal);
+  if (!wanted.length) return;
+  const added = await store.dispatch(AddDealItems, { dealId, items: wanted }, { quiet: true });
+  if (!added.ok) {
+    miss(added.error.message);
+    return;
+  }
+  result.opIds.push(added.value.opId);
+  result.items += wanted.length;
+  result.deals++;
 }
 
 /** The inverse names all checklist writes, including newly added items (#1739). */
@@ -115,9 +125,6 @@ export interface Rewording {
   text: string;
   earlier?: boolean;
 }
-export type WordingChoice = Pick<Rewording, 'at' | 'text' | 'earlier'> & { checked: boolean };
-export type RemovalChoice = { at: number; pairs: string[] };
-
 export interface Review {
   choicesKey: string;
   destination: string;
@@ -125,10 +132,6 @@ export interface Review {
   generalTexts: string[];
   items: ListItem[];
   rewords: Rewording[];
-  /** Choices for suggestions absent after a failed wording request, until the service returns them again. */
-  pendingWording?: WordingChoice[];
-  /** Checked removals whose matches have not all been found by an incomplete duplicate check. */
-  pendingRemovals?: RemovalChoice[];
   pairs: Pair[];
   asked: { reword: Asked; same: Asked };
   sameMissed?: { kind: 'unreachable' | 'failed'; at: number[] };
@@ -184,7 +187,7 @@ function sameAsked({ askSame, can, sameReply }: ReviewInput): Asked {
  * Step 2's review: what the model proposes, and the items worded the same, which need no model. A model that could not
  * be asked leaves its part out and says so. `checked` holds the rewordings taken last time, which start checked.
  */
-export function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
+function makeReview(input: ReviewInput): { review: Review; checked: Set<number> } {
   const { items, rewordReply, sameReply, target } = input;
   const worded = input.askSame
     ? pairsWordedTheSame(items, target.generalTexts)
@@ -214,25 +217,6 @@ export function makeReview(input: ReviewInput): { review: Review; checked: Set<n
   return { review, checked };
 }
 
-/** The review with what the duplicate check found when asked again about the items it missed. */
-function withMissedPairs(was: Review, again: SameMeaning): Review {
-  const have = new Set(was.pairs.map(pairKey));
-  const { sameMissed: _, ...rest } = was;
-  return {
-    ...rest,
-    asked: { ...was.asked, same: 'done' },
-    pairs: [...was.pairs, ...again.pairs.filter((pair) => !have.has(pairKey(pair)))],
-    ...(again.missed ? { sameMissed: again.missed } : {}),
-  };
-}
-
-/** The review with the wording suggestions asked for again, added beside any taken last time. */
-function withRewordings(was: Review, suggested: Rewording[]): Review {
-  const skip = new Set([...(was.noReword ?? []), ...was.rewords.map((rewording) => rewording.at)]);
-  const added = suggested.filter((rewording) => !skip.has(rewording.at));
-  return { ...was, asked: { ...was.asked, reword: 'done' }, rewords: [...was.rewords, ...added].sort(byRow) };
-}
-
 /**
  * The items as they will be brought in. A reworded item keeps the file's own wording as `was`, so that bringing the
  * same file in again offers the rewording checked.
@@ -247,31 +231,20 @@ function itemsToBringIn(
   });
 }
 
-type ReviewOptions = Pick<ReviewInput, 'askReword' | 'askSame'>;
-
 export function checklistReviewPlan(
-  can: Pick<Capabilities, 'reword' | 'sameMeaning'>, items: ListItem[], target: ListTarget, choices: ReviewOptions,
-  review: Review | null, askedFor: string,
+  can: Pick<Capabilities, 'reword' | 'sameMeaning'>, items: ListItem[], target: ListTarget, choices: ChecklistChoices,
 ) {
   const texts = items.map((item) => item.text);
   const earlier = earlierRewordings(items, target.replaces?.items);
-  // Reuse a review only for the same items and sections (#821) and the same list and applicable wording (#56).
   const { askReword, askSame } = choices;
   const choicesKey = JSON.stringify([askReword, askSame, target.id]);
-  const signature = JSON.stringify([items, target.generalTexts, choicesKey, earlier]);
-  const cached = review && askedFor === signature ? review : null;
-  const needsCall = cached ? can.sameMeaning && hasMissedDuplicates(cached)
-    : (askReword && can.reword) || (askSame && can.sameMeaning);
-  return { can, items, target, options: choices, texts, earlier, choicesKey, signature, cached, needsCall };
-}
-
-function hasMissedDuplicates(review: Review) {
-  return !!review.sameMissed || review.asked.same === 'unreachable' || review.asked.same === 'failed';
+  const needsCall = (askReword && can.reword) || (askSame && can.sameMeaning);
+  return { can, items, target, options: choices, texts, earlier, choicesKey, needsCall };
 }
 
 /** The wording and duplicate requests run concurrently, and only for choices the model offers. */
-export async function requestChecklistReview(
-  store: Store, texts: string[], options: ReviewOptions, generalTexts: string[],
+async function requestChecklistReview(
+  store: Store, texts: string[], options: ChecklistChoices, generalTexts: string[],
 ) {
   const { can } = store.get();
   const { ai } = store.services;
@@ -289,29 +262,7 @@ export async function requestChecklistReview(
   }
 }
 
-/** Retries ask for the missed rows only, or all rows after a failed full request. */
-async function retryChecklistDuplicates(
-  store: Store, review: Review, generalTexts: string[], items = review.items.map((item) => item.text),
-) {
-  const only = review.sameMissed?.at ?? items.map((_, at) => at);
-  const reply = await settled(() => store.services.ai.sameMeaning!({ items, against: generalTexts, only }));
-  if (reply.ok) return { review: withMissedPairs(review, reply.value), failure: reply.value.missed?.kind ?? null };
-  const reason = failedAs(reply);
-  if (!review.sameMissed) {
-    return { review: { ...review, asked: { ...review.asked, same: reason } }, failure: reason };
-  }
-  return { review: { ...review, sameMissed: { ...review.sameMissed, kind: reason } }, failure: reason };
-}
-
-async function retryChecklistWording(store: Store, review: Review) {
-  const items = review.items.map((item) => item.text);
-  const reply = await settled(() => store.services.ai.reword!({ items }));
-  if (reply.ok) return { review: withRewordings(review, reply.value), failure: null };
-  const reason = failedAs(reply);
-  return { review: { ...review, asked: { ...review.asked, reword: reason } }, failure: reason };
-}
-
-export type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
+type ReviewPlan = ReturnType<typeof checklistReviewPlan>;
 
 export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
   const { texts, options, target, needsCall } = plan;
@@ -320,111 +271,14 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
     : ok([null, null] as const);
   if (!replies.ok) return replies;
   const [rewordReply, sameReply] = replies.value;
-  return ok(makeReview({ ...plan, ...options, rewordReply, sameReply }));
+  const reviewed = makeReview({ ...plan, ...options, rewordReply, sameReply });
+  const missed = reviewed.review.sameMissed;
+  return ok({ ...reviewed, errors: {
+    ...(rewordReply?.ok === false ? { reword: rewordReply.error } : {}),
+    ...(sameReply?.ok === false ? { same: sameReply.error }
+      : missed ? { same: { kind: missed.kind, message: 'Some items could not be compared' } } : {}),
+  } });
 }
-type ReviewFailure = 'unreachable' | 'failed';
-
-export type ChecklistReviewChange =
-  | { kind: 'open'; review: Review }
-  | { kind: 'fresh'; review: Review; checked: Set<number>; signature: string }
-  | { kind: 'retry'; review: Review; failure: ReviewFailure | null; open: boolean };
-
-type ShowReview = (change: ChecklistReviewChange) => void;
-type ChecklistRequests = ReturnType<typeof checklistRequests>;
-interface ReviewRequestEvents {
-  started(): void;
-  settled(isCurrent: boolean): void;
-  failed?(message: string): void;
-}
-
-/** All model review requests share one flight until the reply settles, even after Back (#378). */
-function checklistReviewFlight(requests: ChecklistRequests, events: ReviewRequestEvents) {
-  let pending = false;
-  async function ask<T>(call: () => Promise<T>, apply: (reply: T) => void) {
-    if (pending) return;
-    pending = true;
-    const ticket = requests.newToken();
-    let reply: T;
-    try {
-      events.started();
-      reply = await call();
-    } finally {
-      pending = false;
-      events.settled(requests.isLatest(ticket));
-    }
-    if (requests.isLatest(ticket)) apply(reply);
-  }
-  return { ask, get pending() { return pending; } };
-}
-
-/** The current review, including retries and the local review that can open while an older model reply is pending. */
-export function checklistReviewSession(store: Store, requests: ChecklistRequests, events: ReviewRequestEvents) {
-  const flight = checklistReviewFlight(requests, events);
-  let signature = '';
-  let currentTexts: string[] = [];
-  function plan(
-    items: ListItem[] | null, target: ListTarget, options: ReviewOptions, review: Review | null, askedFor: string,
-  ) {
-    const next = items && checklistReviewPlan(store.get().can, items, target, options, review, askedFor);
-    signature = next?.signature ?? '';
-    currentTexts = next?.texts ?? [];
-    return next && { ...next, waiting: !!next.texts.length && next.needsCall && flight.pending };
-  }
-  async function askModel<T>(call: () => Promise<T>, show: (reply: T) => void) {
-    const askedFor = signature;
-    await flight.ask(call, (reply) => {
-      if (signature === askedFor) show(reply);
-    });
-  }
-  function duplicates(review: Review, generalTexts: string[], show: ShowReview, open = false, texts?: string[]) {
-    if (!store.get().can.sameMeaning || requests.tableReadPending()) return;
-    return askModel(() => retryChecklistDuplicates(store, review, generalTexts, texts), (next) => {
-      show({ kind: 'retry', ...next, open });
-    });
-  }
-  function wording(review: Review, show: ShowReview) {
-    if (!store.get().can.reword || requests.tableReadPending()) return;
-    const requested = currentTexts;
-    return flight.ask(() => retryChecklistWording(store, review), (next) => {
-      // Wording uses the imported items. General's items are only inputs to duplicate matching.
-      const changed = requested.length !== currentTexts.length
-        || requested.some((text, index) => text !== currentTexts[index]);
-      if (!changed) show({ kind: 'retry', ...next, open: false });
-    });
-  }
-  function next(
-    plan: ReviewPlan, show: ShowReview, freshReview: (plan: ReviewPlan) => ReturnType<typeof reviewChecklistPlan>,
-  ) {
-    const { target, texts, cached, needsCall } = plan;
-    // The worksheet being read supplies the items only once its read ends (#821).
-    if (requests.tableReadPending()) return;
-    if (!texts.length || !target.named || signature !== plan.signature) return;
-    if (cached) {
-      const review = { ...cached, destinationItems: target.replaces?.items ?? null };
-      if (!needsCall) return show({ kind: 'open', review });
-      return duplicates(review, target.generalTexts, show, true, texts);
-    }
-    const fresh = (result: Awaited<ReturnType<typeof reviewChecklistPlan>>) => {
-      if (!result.ok) return events.failed?.(result.error.message);
-      show({ kind: 'fresh', ...result.value, signature: plan.signature });
-    };
-    if (needsCall) return askModel(() => freshReview(plan), fresh);
-    const ticket = requests.newToken();
-    return freshReview(plan).then((result) => {
-      if (requests.isLatest(ticket) && signature === plan.signature) fresh(result);
-    });
-  }
-  return { plan, next, duplicates, wording };
-}
-
-export function checklistReviewCounts(review: Review) {
-  return {
-    suggestions: review.rewords.length,
-    duplicates: review.pairs.length,
-    missed: review.sameMissed?.at.length ?? 0,
-  };
-}
-
 /** The items a review brings in, less the rows removed and with the rewordings taken. */
 export function checklistSelection(
   review: Pick<Review, 'items' | 'rewords'> | null, remove: Set<number>, useReword: Set<number>,
@@ -433,15 +287,6 @@ export function checklistSelection(
   const items = review ? itemsToBringIn(review, remove, useReword, rewordAt) : [];
   const taken = [...useReword].filter((at) => !remove.has(at));
   return { items, counts: { items: items.length, reworded: taken.length, removed: remove.size } };
-}
-
-export function checklistWordingChoices(
-  review: Review, remove: Set<number>, useReword: Set<number>, importing: boolean,
-) {
-  // A removed item's wording, and every wording while the list is brought in, cannot be changed.
-  const locked = (at: number) => importing || remove.has(at);
-  const eligible = review.rewords.map(({ at }) => at).filter((at) => !locked(at));
-  return { eligible, locked, allChecked: eligible.length > 0 && eligible.every((at) => useReword.has(at)) };
 }
 
 export function checklistTotals(lists: FirmLayerList[]) {
@@ -465,8 +310,8 @@ export function checklistShelf(state: State) {
 /** A reviewed list brought in as its target names it: the general list has no name. */
 export function bringInReviewed(
   store: Store, target: Pick<ListTarget, 'layer' | 'name'>, items: ListItem[], file: string,
-  reviewed?: ListReviewRevisions,
+  reviewed?: ListReviewRevisions, live?: () => boolean,
 ) {
   const name = target.layer === 'broad' ? '' : target.name;
-  return bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed);
+  return bringIn(store, { layer: target.layer, name, items, file, fileDate: '' }, reviewed, live);
 }

@@ -23,9 +23,9 @@ describe('an import kept as it was left', () => {
 
   it('keeps a part left out as it was, so a paste alone does not take the list it came from', async () => {
     const k = await load();
-    k.keepImport(k.importKey.checklist(), { paste: 'Insurance is in place', text: { lines: ['a'] } });
-    k.keepImport(k.importKey.checklist(), { paste: 'Insurance is in place\nSurvey delivered' });
-    expect(k.keptImport(k.importKey.checklist())).toEqual({
+    k.keepImport('issues:d_1', { paste: 'Insurance is in place', text: { lines: ['a'] } });
+    k.keepImport('issues:d_1', { paste: 'Insurance is in place\nSurvey delivered' });
+    expect(k.keptImport('issues:d_1')).toEqual({
       paste: 'Insurance is in place\nSurvey delivered',
       text: { lines: ['a'] },
     });
@@ -33,11 +33,11 @@ describe('an import kept as it was left', () => {
 
   it('keeps checklist drafts separate when one is dropped', async () => {
     const k = await load();
-    k.keepImport(k.importKey.checklist('sector', 'Energy'), { kept: new Set([2]) });
-    k.keepImport(k.importKey.checklist('sector', 'Transport'), { kept: new Set([5]) });
-    k.dropImport(k.importKey.checklist('sector', 'Energy'));
-    expect(k.keptImport(k.importKey.checklist('sector', 'Energy'))).toBeUndefined();
-    expect(k.keptImport(k.importKey.checklist('sector', 'Transport'))?.kept).toEqual(new Set([5]));
+    k.keepImport('sector:Energy', { kept: new Set([2]) });
+    k.keepImport('sector:Transport', { kept: new Set([5]) });
+    k.dropImport('sector:Energy');
+    expect(k.keptImport('sector:Energy')).toBeUndefined();
+    expect(k.keptImport('sector:Transport')?.kept).toEqual(new Set([5]));
     k.dropImport('none');   // nothing kept: nothing happens
   });
 });
@@ -66,7 +66,7 @@ describe('port-backed imports without a window', () => {
     const port = new MemoryKeptImports();
     const write = vi.spyOn(port, 'write');
     const first = await start(port);
-    const key = first.importKey.checklist('sector', 'Portfolio');
+    const key = 'sector:Portfolio';
     const original = portfolio();
     first.keepImport(key, original);
     await Promise.resolve();
@@ -90,8 +90,8 @@ describe('port-backed imports without a window', () => {
     vi.spyOn(port, 'read').mockReturnValueOnce(read.promise);
     const first = await load();
     first.initializeKeptImports(port);
-    const key = first.importKey.checklist('sector', 'Portfolio');
-    const other = first.importKey.checklist();
+    const key = 'sector:Portfolio';
+    const other = 'general';
     const newer = portfolio();
     expect(first.areKeptImportsReady()).toBe(false);
     first.keepImport(key, newer);
@@ -109,7 +109,7 @@ describe('port-backed imports without a window', () => {
   it('leaves earlier parts readable on a failed batch and retries the whole current snapshot', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
-    const key = first.importKey.checklist('sector', 'Portfolio');
+    const key = 'sector:Portfolio';
     const original = portfolio();
     expect(await first.saveImport(key, original)).toBe(true);
     const changed = { table: { ...original.table, name: 'Revised lender requests.csv' }, choices: { mode: 'merge' } };
@@ -133,7 +133,7 @@ describe('port-backed imports without a window', () => {
   it('does not commit a checkbox to older bytes while a workbook replacement is awaiting refusal', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
-    const key = first.importKey.checklist('sector', 'Portfolio');
+    const key = 'sector:Portfolio';
     const original = portfolio();
     expect(await first.saveImport(key, original)).toBe(true);
     const refused = defer<boolean>();
@@ -155,7 +155,7 @@ describe('port-backed imports without a window', () => {
   it('reports the refusal of the automatic batch that contained a waiting checkpoint', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
-    const key = first.importKey.checklist('sector', 'Portfolio');
+    const key = 'sector:Portfolio';
     const pending = defer<void>();
     const write = port.write.bind(port);
     vi.spyOn(port, 'write').mockImplementationOnce(async (changes) => {

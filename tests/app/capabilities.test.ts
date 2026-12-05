@@ -10,7 +10,6 @@ const aiOffered = {
   checklist: true,
   phrase: true,
   checkAll: true,
-  memo: true,
   addresses: true,
   layout: true,
   research: true,

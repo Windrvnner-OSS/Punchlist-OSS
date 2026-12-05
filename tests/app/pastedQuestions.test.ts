@@ -30,7 +30,7 @@ async function start() {
   const repo = memRepo(clock.now, disk());
   const store = new Store({
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   });
   await store.boot();

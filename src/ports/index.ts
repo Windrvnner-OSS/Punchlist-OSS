@@ -491,7 +491,7 @@ export interface ChecklistDraftMaps {
   movedId: (id: string) => string;
 }
 
-export type { FileSave, FileSystem, SavedFile } from './files';
+export type { FileSystem } from './files';
 
 /** Spreadsheets in and out, and the deal memo out. In the app LibreOffice does them all (backend/spreadsheets); the browser stand-in reads and writes CSV. */
 export interface SpreadsheetCodec {

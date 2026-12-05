@@ -33,7 +33,6 @@ async function make(qaLogs: QaLogFiles, path: string | null = PATH, rows = LOG) 
     fs: {
       pickFolders: null,
       pathFor: null,
-      save: async () => ok('saved' as const),
     },
     sheets: csvCodec,
     session: mockSession(opts),

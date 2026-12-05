@@ -33,6 +33,10 @@ const previewIdentity = { previewId: z.string().optional().describe('The identit
 const ApplyRows = ImportInput.extend({ path: ImportPath.optional(), ...previewIdentity });
 /** A typed path: the app reads its rows itself, as the preview does, so a caller never re-sends them. */
 const ApplyPath = ImportInput.omit({ rows: true }).extend({ ...QaPath, ...previewIdentity }).strict();
+export const HostedQaApplyInput = ImportInput.extend(previewIdentity).strict();
+export const HostedQaPreviewInput = z.union([
+  PathInput.omit({ path: true }), ImportInput.extend(previewPaging).strict(),
+]);
 const ApplyInput = z.union([ApplyRows, ApplyPath]);
 
 type Input = z.infer<typeof ApplyRows>;
@@ -62,11 +66,16 @@ async function withRows(store: Store, input: ApplyRequest): Promise<Result<{ inp
   return reviewedRows({ dealId, answerResponded, accepted, path, rows, previewId, ...kept }, read.value);
 }
 
-// #1739: Bind apply to the prepared rows and choices, independent of the page the caller read.
-function previewIdOf(input: Input) {
-  return sha256Hex(JSON.stringify([
-    input.dealId, input.path, input.rows, input.skippedRows ?? [], input.answerResponded ?? false, input.accepted ?? [],
-  ]));
+// The reviewed content as the apply input reads it, so rows prepared in the app and rows sent back agree on key order.
+const reviewedContent = ImportQuestionsInput.pick({ rows: true, skippedRows: true, answerResponded: true, accepted: true })
+  .partial();
+
+// #1739: Bind apply to the prepared rows and choices, independent of the page the caller read and of the path.
+function previewIdOf(input: Pick<Input, 'dealId' | 'rows' | 'skippedRows' | 'answerResponded' | 'accepted'>) {
+  const { dealId, ...content } = input;
+  const parsed = reviewedContent.safeParse(content);
+  const { rows, skippedRows = [], answerResponded = false, accepted = [] } = parsed.success ? parsed.data : content;
+  return sha256Hex(JSON.stringify([dealId, rows, skippedRows, answerResponded, accepted]));
 }
 
 function reviewedRows(input: Input, read?: PathRead) {
@@ -93,12 +102,11 @@ async function previewOf(store: Store, input: z.infer<typeof PreviewInput>): Pro
   const { preparedRows: rows } = read.value;
   if (!rows.length && !read.value.unread.length) return fail(rejected(NOTHING_TO_IMPORT));
   const preview = previewImport(store, dealId, rows, answerResponded, accepted);
-  const { path } = input;
-  const previewId = previewIdOf({ dealId, rows, path, answerResponded, accepted, skippedRows: read.value.skippedRows });
+  const previewId = previewIdOf({ dealId, rows, answerResponded, accepted, skippedRows: read.value.skippedRows });
   return preview.ok ? ok({ ...preview.value, ...read.value, previewId }) : preview;
 }
 
-function pagedPreview(
+function qaPreviewPage(
   preview: QaPreview, list: NonNullable<z.output<typeof previewList>>, page?: number, hosted = false,
 ) {
   const { rows, changes, suggestions, created, updated, restored, skippedRows = [], ...rest } = preview;
@@ -112,7 +120,9 @@ function pagedPreview(
   // #1772: The unread dates and values and skipped rows are read a page at a time.
   const lists = { rows: outcomes, changes: fieldsChanged, suggestions, unread, skipped: skippedRows };
   const { sheets, proposedByAi } = file;
-  const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues, sheets, proposedByAi } : file;
+  // A hosted caller sends the skipped rows' cells back with the apply, so no cell of the file is lost.
+  const kept = skippedRows.length ? { skippedRows } : {};
+  const fields: Partial<PathRead> = hosted ? { skipped, badDates, unknownValues, sheets, proposedByAi, ...kept } : file;
   return {
     ...fields, previewId, waiting, created, updated, restored, list,
     ...paged<(typeof lists)[keyof typeof lists][number]>(lists[list], page),
@@ -127,7 +137,7 @@ export const PreviewQaImport = defineAction({
   output: qaImportPreviewOutput,
   async run(store, input, transport) {
     const preview = await previewOf(store, input);
-    return preview.ok ? ok(pagedPreview(preview.value, input.list ?? 'rows', input.page, transport === 'hosted'))
+    return preview.ok ? ok(qaPreviewPage(preview.value, input.list ?? 'rows', input.page, transport === 'hosted'))
       : preview;
   },
 });
@@ -197,10 +207,11 @@ function observeImport(
   });
 }
 
-export async function prepareHostedQaImport(store: Store, request: ApplyRequest, submissionId?: string) {
-  const given = await withRows(store, request);
-  if (!given.ok) return given;
-  const { input, read } = given.value;
+export async function prepareHostedQaImport(
+  store: Store, input: z.infer<typeof HostedQaApplyInput>, submissionId?: string,
+) {
+  const reviewed = reviewedRows(input);
+  if (!reviewed.ok) return reviewed;
   const ready = await importable(store, input);
   if (!ready.ok) return ready;
   const { dealId } = input;
@@ -210,20 +221,15 @@ export async function prepareHostedQaImport(store: Store, request: ApplyRequest,
   const canonical = commandInput(input);
   const pending = prepareGuardedCommand(store, {
     command: ImportQuestions, input: canonical, submissionId, hostedRequest: input,
-    observe(state) {
-      const taken = input.path && qaPathRefusal(store, dealId, input.path);
-      return taken ? fail(rejected(taken)) : observeImport(state, dealId, notes.value);
-    },
+    observe: (state) => observeImport(state, dealId, notes.value),
     shouldConfirm: () => true,
     affected: (_observation, plan) => plan.upserts.filter(({ kind }) => kind === 'question')
       .map(({ record, expectedRev }) => ({
         kind: 'question' as const, id: record.id, label: String(record.text),
         rev: expectedRev === 'any' ? null : expectedRev,
       })),
-    // #1772: A path import's approval reports what its read left out, as its preview does.
-    impact: (plan) => pagedPreview(
-      { ...importPreviewOf(state, canonical, plan as ImportPlan), ...read, previewId: previewIdOf(input) },
-      'rows', undefined, read !== undefined,
+    impact: (plan) => qaPreviewPage(
+      { ...importPreviewOf(state, canonical, plan as ImportPlan), previewId: previewIdOf(input) }, 'rows',
     ),
   });
   if (!pending.ok) return pending;

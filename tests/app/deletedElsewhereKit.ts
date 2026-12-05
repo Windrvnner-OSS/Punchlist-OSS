@@ -52,12 +52,11 @@ function services(label: string, user: string, startMin: number, disk?: Disk) {
 export function pc(label: string, user: string, startMin = 0, disk?: Disk) {
   const { shared, local, win, now, id, repo } = services(label, user, startMin, disk);
   const opts = { latency: [0, 0] as [number, number] };
-  const saved = { ok: true as const, value: 'saved' as const };
   const models = [{ id: 'm', name: 'M' }];
   const info = { user: { name: user, initials: 'XX' }, lastSeen: now(), models, defaultModel: 'm' };
   const store = new Store({
     repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => saved },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session: { load: async () => ({ ok: true as const, value: info }) },
     local: win,

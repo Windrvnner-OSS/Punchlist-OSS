@@ -147,7 +147,6 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
 /** The confirms that guard something that is not a command, and what. */
 const ASKS_NOT_OF_COMMANDS: Ask[] = [
   ask('app.tsx', '<AskFirst', 'Discard an interrupted action (DiscardOperation)'),
-  ask('firmChecklistRead.tsx', '<LeaveFoot', 'Dropping a checklist import in progress'),
 ];
 
 const ACCOUNTED: Ask[] = [...ASKS_OF_COMMANDS.map(([, found]) => found), ...ASKS_NOT_OF_COMMANDS];

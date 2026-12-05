@@ -3,7 +3,6 @@
 // "Phase 10") as a person reads them. At deal scale: 2,000 questions from 30 parties, 40 technology lists.
 // SHOTS=dir also saves screenshots of the lists, dark and light, at 1280x736 and 1024x640.
 import { launchChrome } from './chrome.mjs';
-import { openKeptChecklist } from './checklistKeptTable.mjs';
 import fs from 'node:fs'; import path from 'node:path';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const SHOTS = process.env.SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -87,19 +86,8 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
   await shot(page, 'question-workstream', scheme, size);
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
 
-  if (full) {   // the dialogs: the same lists in the same order
-    await page.evaluate((d) => store.ui({ dialog: { kind: 'exportQa', dealId: d } }), id); await page.waitForSelector('#x-by');
-    const firms = await page.$$eval('#x-by label > span:not(.c)', (s) => s.map((x) => x.textContent));
-    const xws = await texts(page, '#x-ws option');
-    say(`${tag}: ` + 'Q&A export: the Submitted by check marks are as before, a blank party named Not recorded', firms[0] === 'All firms' && firms.includes('Not recorded') && firms.length === PARTIES.length + 2, JSON.stringify(firms));
-    // No workstream last, as the page's filter has it
-    const xOrder = JSON.stringify(['All Workstreams', ...allWs, 'No workstream']);
-    say(`${tag}: ` + 'Q&A export: workstreams All, then A to Z, No workstream last', JSON.stringify(xws) === xOrder,
-      JSON.stringify(xws));
-    await shot(page, 'export-qa', scheme, size);
-    await page.keyboard.press('Escape'); await page.waitForSelector('#x-by', { state: 'detached' });
-
-    // findings: a new finding's workstream, an edit's (with an imported name of its own), and the export's
+  if (full) {
+    // Findings: workstreams when adding or editing a finding.
     await page.goto(URL + '#deal-' + id); await page.waitForSelector('#f-new', { timeout: 60000 });
     await page.click('#f-new'); await page.waitForSelector('#af-ws');
     const add = await texts(page, '#af-ws option');
@@ -114,7 +102,7 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
     say(`${tag}: ` + 'Editing a finding: its own workstream takes its place A to Z', JSON.stringify(edit) === JSON.stringify(az([...app, 'Permitting'])), JSON.stringify(edit));
     await page.keyboard.press('Escape');
     // a finding the model left with no workstream: "No workstream" is shown, last, and the title alone saves (#1062)
-    // its own finding, so the deal's other workstreams (Permitting, checked by the export below) stay as they are
+    // its own finding, so the deal's other workstreams stay as they are
     const blankId = await page.evaluate(async (d) => {
       const made = { dealId: d, title: 'Survey not dated', workstream: 'Tax' };
       await store.dispatch(store.commandNamed('CreateFinding'), made, { quiet: true });
@@ -146,30 +134,12 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
     const fused = await page.evaluate(() => Object.values(store.get().findings).map((f) => f.workstream));
     say(`${tag}: ` + 'Findings filter: workstreams All, then A to Z, No workstream last as the list heads them', JSON.stringify(ff) === JSON.stringify(['All Workstreams', ...az(new Set(fused.map((w) => w.trim()).filter(Boolean))), ...(fused.some((w) => !w.trim()) ? ['No workstream'] : [])]), JSON.stringify(ff));
     await page.keyboard.press('Escape');
-    await page.evaluate((d) => store.ui({ dialog: { kind: 'exportFindings', dealId: d } }), id); await page.waitForSelector('#fx-ws');
-    const fx = await texts(page, '#fx-ws option'); const all = await page.evaluate(() => Object.values(store.get().findings).map((f) => f.workstream)); const used = all.map((w) => w.trim()).filter(Boolean);
-    say(`${tag}: ` + 'Findings export: workstreams All, then A to Z', used.includes('Permitting')
-      && JSON.stringify(fx) === JSON.stringify(['All Workstreams', ...az(new Set(used)),
-      ...(all.some((w) => !w.trim()) ? ['No workstream'] : [])]), JSON.stringify(fx));
-    await page.keyboard.press('Escape');
-
     // Settings, the firm's checklist: the technology lists A to Z, and the name field suggests them A to Z
     await page.goto(URL + '#overview-' + id); await page.waitForSelector('#u-menu');   // the finding page's slim rail has no account row
-    await page.click('#u-menu'); await page.waitForSelector('#s-checklist-open'); await page.click('#s-checklist-open'); await page.waitForSelector('#fl-import');
-        await shot(page, 'firm-lists', scheme, size);
-    const grid = [['Area', 'Requirement', 'Owner'],
-      ['Grid', 'Interconnection agreement executed', 'AM'], ['Land', 'Site control in place', 'PN']];
-    await openKeptChecklist(page, 'List.ods', [{ name: 'Sheet1', grid }], { failures: { readList: true } });
-    await page.click('#cl-bycolumns');
-    await page.waitForSelector('[data-clmap="item"]');
-    await page.evaluate(() => { window.__fail = {}; });
-    await page.click('[data-layer=technology]'); await page.waitForSelector('#cl-names', { state: 'attached' });
-    const sugg = await page.$$eval('#cl-names option', (o) => o.map((x) => x.value));
-    const sec = await texts(page, '[data-clmap="section"] option'); const item = await texts(page, '[data-clmap="item"] option');
-    say(`${tag}: ` + 'the list name suggests the firm’s lists A to Z', JSON.stringify(sugg) === JSON.stringify(az(TECH)), JSON.stringify(sugg.slice(0, 8)));
-    say(`${tag}: ` + 'a column pick keeps the file’s order, with "not in file" last and the prompt first',
-      JSON.stringify(sec) === '["Area","Requirement","Owner","— not in file —"]'
-        && JSON.stringify(item) === '["Choose a Column","Area","Requirement","Owner"]', JSON.stringify({ sec, item }));
+    await page.click('#u-menu');
+    await page.click('#s-checklist-open');
+    await page.waitForSelector('.fl-sec');
+    await shot(page, 'firm-lists', scheme, size);
   }
   if (page.errors.length) say(`${tag}: no page errors`, false, page.errors.join(' | '));
   await ctx.close();

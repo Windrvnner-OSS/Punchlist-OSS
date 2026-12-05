@@ -5,11 +5,8 @@ import { noCatalogEffects, withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
 
 const deferred = [
-  'AddFolders', 'KeepQaLog', 'MoveQaLogFolder', 'ExportQuestions', 'ExportFindings',
-  'MakeDealMemo', 'ReadCitedPage', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
-  'ApplyChecklistImport', 'ImportQuestions', 'ImportIssuesList',
-  'UndoChecklistImport', 'RestoreFolder', 'RunNotice', 'DismissNotice',
-  'constructor',
+  'AddFolders', 'KeepQaLog', 'MoveQaLogFolder', 'ReadCitedPage', 'ImportQuestions', 'ImportIssuesList',
+  'RestoreFolder', 'RunNotice', 'DismissNotice', 'constructor',
 ];
 
 test('both hosted peers refuse deferred and private inputs before accessing them', async () => {

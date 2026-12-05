@@ -10,7 +10,7 @@ import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
-import { failedWith, ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
+import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
@@ -631,15 +631,6 @@ export const browserFiles: FileSystem = {
   // window.__pickFolder = path stands in for the folder a person picks in the desktop's folder dialog; without it the browser has none
   get pickFolders() { const p = (globalThis as any).__pickFolder as string | undefined; return (globalThis as any).punchlist?.pickFolders ?? (p === undefined ? null : async () => ok([p])); },
   pathFor: (globalThis as any).punchlist?.pathFor ?? null,
-  async save(name, bytes, mime) {
-    try {
-      const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })); const a = document.createElement('a');
-      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-      return ok('saved' as const);
-    } catch (error) {
-      return failedWith('Couldn’t save the file', error);
-    }
-  },
 };
 
 /**

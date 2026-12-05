@@ -29,9 +29,6 @@ for (const scheme of ['light', 'dark']) {
   await page.click('.flagrow'); await page.waitForSelector('.opening .ref .rb');
   await page.hover('.opening .ref .rb'); await page.waitForSelector('.pop', { state: 'visible' }); await page.waitForTimeout(350); await check('citation-pop', '.ref:hover .pop, .pop');
   await page.mouse.move(700, 700); await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');
-  await page.click('#f-more'); await page.click('#f-export'); await page.waitForSelector('.xdlg');
-  await page.waitForTimeout(400); await check('export-findings-dialog', '.scrim .dlg');
-  await page.keyboard.press('Escape');
   await openDelete(page);
   await page.waitForSelector('#dd-name');
   await page.waitForTimeout(400);
@@ -49,7 +46,7 @@ for (const scheme of ['light', 'dark']) {
   }, id);
   await page.waitForSelector('.md .li');
   await page.click('#qa-cols'); await page.waitForSelector('#colmenu'); await page.waitForTimeout(300); await check('more-menu', '#colmenu');
-  await page.click('#qa-export'); await page.waitForSelector('.xdlg'); await page.waitForTimeout(400); await check('export-qa-dialog', '.scrim .dlg'); await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   await page.click('#u-menu'); await page.waitForSelector('#s-theme'); await page.waitForTimeout(400); await check('settings-dialog', '.scrim .dlg'); await page.keyboard.press('Escape');
   await page.keyboard.press('Control+k'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); await page.keyboard.type('agree'); await page.waitForTimeout(400); await check('search-palette', '.palbox'); await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   await page.evaluate(() => store.toast('Imported · 4 new · 0 updated', 'done'))

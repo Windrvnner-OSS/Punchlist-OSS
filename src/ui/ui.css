@@ -1084,8 +1084,7 @@ body{--sidew:clamp(360px,34vw,460px)}
 .plus:disabled{background:transparent;border-color:var(--off-edge);color:var(--off-icon);cursor:default}
 .askbox .send:disabled{background:none;box-shadow:inset 0 0 0 1px var(--off-edge);color:var(--off-icon);cursor:default;pointer-events:none}
 
-/* ---- the firm's checklist and bringing a list in ---- */
-.fl-intro{font-size:13.5px;line-height:1.5;color:var(--ink-2);margin:2px 0 6px}
+/* ---- the firm's checklist shelf and shared import styles ---- */
 .fl-sec{padding:14px 0 6px;border-top:1px solid var(--line)}
 .fl-sec:first-of-type{border-top:0}
 .fl-h{display:flex;align-items:baseline;gap:10px;margin-bottom:6px}
@@ -1094,51 +1093,14 @@ body{--sidew:clamp(360px,34vw,460px)}
 .fl-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:baseline;column-gap:16px;padding:7px 0}
 .fl-row .nm{font-size:14px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .fl-row .meta{font-size:12.5px;color:var(--ink-2);white-space:nowrap}
-/* Replace… and Choose… take one width, so every row's text ends on the same line */
 .fl-row .linkb{min-width:60px;text-align:right}
 .fl-none{font-size:13px;color:var(--ink-3);padding:4px 0 6px}
-/* no lists yet: the 160px drop area, set apart from the header and footer, in a dialog at least 360px tall */
-.fldlg.empty .dropzone{margin:37px 0}   /* 37px each way makes the dialog 360px tall */
-.cl-name{display:flex;align-items:center;gap:12px;margin-top:10px;font-size:12.5px;color:var(--ink-2)}
-.cl-name .field{width:240px;height:32px}
 /* the paste box: as wide as the drop zone above it, with its corners; ten whole lines, then it scrolls. Its label
    sits on the box's first line */
 .cl-paste{display:block;width:100%;box-sizing:border-box;height:215px;padding:10px;border-radius:9px;font:inherit;font-size:14px;line-height:1.5;resize:none;white-space:pre;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
 .sdlg .srow.top.cl-pasterow .k{padding-top:10px}
-/* a list read by the model: the section columns take what they need, and the items the rest */
-.imprev th.cl-sec{width:180px}
 /* the import's preview shows its five rows whole; the Left out list reads at the preview's size, its label level with the first line */
 .imdlg .imprev{max-height:190px}
-#cl-leftout .rv-row{padding:7px 10px;align-items:center}#cl-leftout .rv-new{font-size:12px}#cl-leftout .rv-row input{margin:0}
-.sdlg #cl-leftout.srow.top .k{padding-top:8px}
-.cl-checks{display:flex;flex-direction:column;gap:8px}
-.cl-checks .xcheck{align-items:flex-start}
-.rv-h{display:flex;align-items:baseline;gap:10px;margin:4px 0 8px;flex-wrap:wrap}
-.rv-h b{font-size:14px;font-weight:600;color:var(--ink)}
-.rv-h span{font-size:12.5px;color:var(--ink-2)}
-.rv-h .linkb{font-size:12.5px;padding:3px 0;margin:-3px 0}.rv-h .linkb:disabled{opacity:.45;cursor:default}
-.rv-list{border:1px solid var(--line);border-radius:10px;overflow:hidden}
-/* a review of a long list lays out only the rows in view, so thousands of them open at once */
-.rv-list>.rv-row,.rv-list>.rv-pair{content-visibility:auto;contain-intrinsic-size:auto 64px}
-.rv-row{display:grid;grid-template-columns:22px minmax(0,1fr);column-gap:10px;padding:10px 12px;align-items:start;cursor:pointer}
-.rv-row+.rv-row{border-top:1px solid var(--line)}
-.rv-row input,.cl-checks input{appearance:none;width:14px;height:14px;border-radius:4px;border:1px solid var(--ink-3);display:grid;place-items:center;margin:3px 0 0;flex:none}
-.rv-row input:checked,.cl-checks input:checked{background:var(--accent);border-color:var(--accent)}
-.rv-row input:checked::after,.cl-checks input:checked::after{content:'';width:4px;height:7px;border:solid var(--accent-ink);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
-.rv-row input:disabled{opacity:.45}
-.rv-row input:focus-visible,.cl-checks input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.rv-was{font-size:13px;line-height:1.45;color:var(--ink-3)}
-.rv-was i,.rv-new i{font-style:normal;font-size:11px;font-weight:600;margin-right:6px}
-.rv-new{font-size:13.5px;line-height:1.45;color:var(--ink)}
-.rv-was+.rv-new{margin-top:3px}
-.rv-new i{color:var(--ink-3)}
-.rv-pair{padding:4px 12px 8px}
-.rv-pair+.rv-pair{border-top:1px solid var(--line)}
-.rv-pair .rv-row{padding:6px 0;border:0}
-div.rv-row{cursor:default}
-.rv-pair .tag{display:inline-block;font-size:11.5px;color:var(--ink-2);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:8px;line-height:18px}
-.rv-pair .nobox{width:14px}
-.rv-why{font-size:12.5px;color:var(--ink-3);padding:2px 0 0 32px}
 /* Structure, Sector and Technology picked from the firm's lists, on Overview */
 .pickwrap{position:relative;display:inline-block;max-width:100%}
 .pickbtn:disabled{cursor:default}
@@ -1170,10 +1132,6 @@ div.rv-row{cursor:default}
 /* the Q&A workstream button with a name stays its usual size whatever workstreams were imported; in a narrow
    window it is about as wide as "All workstreams", so the filter keeps the rest of the row (#430) */
 @container (max-width: 940px){.trk-tools #qa-ws.named{max-width:150px}}
-/* the checklist import's three columns (item, section, subsection) on one line, so the dialog still fits at 1280x736 */
-.immap.three{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:12px}
-.immap.three label{grid-template-columns:minmax(0,1fr);gap:4px}
-@media (max-height:760px){.imdlg:has(.immap.three) .srow{padding:12px 0}}   /* with the Subsection column, the checklist import still fits at 1280x736 */
 
 /* ---- a document's drafts: the open draft's date in the reading bar, opening the list of drafts ---- */
 .docnav .drafts{display:inline-flex;align-items:center;gap:6px;width:auto;height:30px;padding:0 10px;border:0;border-radius:999px;background:none;font:inherit;font-size:12.5px;color:var(--ink-2);cursor:pointer;white-space:nowrap}
@@ -1261,7 +1219,6 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 /* a shared ⋯ menu (moreMenu.tsx) hangs from its own wrapper, not the Q&A menu's .colwrap */
 .morewrap{position:relative}
 .headrow:has(.colmenu){position:relative;z-index:21}   /* the header's open menus go over the ask box (z-index 20) */
-#deal-more .rsch-spin{width:13px;height:13px}   /* ⋯ spins while the deal memo is made */
 
 /* ---- reading mode pages and zoom: the up and down arrows in the reading bar step through pages; a page that is not
    cited says so where the citation count was; zoom scales the page itself (its width is set from the zoom in DocPanel) ---- */
@@ -1517,7 +1474,6 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 }
 /* in light, the grays under ink fall below 4.5:1 on this glass: a footer line and a review's old wording go one step darker */
 :root[data-theme="light"] .dlg .xfoot,:root[data-theme="light"] .dlg .xfoot .err{color:var(--ink)}
-:root[data-theme="light"] .dlg .rv-was{color:var(--ink-2)}
 @media (forced-colors:active){
   .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,.ref .pop,.dlg{
     background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}

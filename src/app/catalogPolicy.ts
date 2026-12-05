@@ -26,7 +26,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
     'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'WriteFamilyLinks',
   ]),
-  ...policyEntries({ disposition: 'private' }, ['RestoreList', 'UndoChecklistImport']),
+  ...policyEntries({ disposition: 'private' }, ['RestoreList']),
 
   // #1739: These operations share the same guarded policy across the two host transports.
   ...policyEntries({ disposition: 'desktop', hosted: true }, ['CreateDeal']),
@@ -38,18 +38,19 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
 
-  // #1739: File workflows remain on the in-process path until selected-file intake is available.
-  ...policyEntries({ disposition: 'desktop' }, [
+  ...policyEntries({ disposition: 'both' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   ]),
+  ...policyEntries({ disposition: 'both', writeAction: true }, ['ApplyChecklistImport']),
+  ...policyEntries({ disposition: 'both', hosted: true }, ['UndoChecklistImport']),
+
+  // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'AddFolders', 'KeepQaLog',
-    'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage',
+    'AddFolders', 'KeepQaLog', 'ReadCitedPage',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
   ]),
-  ...policyEntries({ disposition: 'desktop', writeAction: true }, ['ApplyChecklistImport']),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
     'DeleteQuestion', 'DeleteFinding', 'UseAsResponse', 'AcceptDraft',
   ]),
@@ -60,6 +61,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'ApplyIssuesList', 'ApplyQaImport', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'PlaceKeptEdit',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['AttachSelectedFile']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
     'CloseSettledQuestions', 'UndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
@@ -71,7 +73,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'Ask', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
-    'ReadDocumentFile', 'ReadSheet',
+    'ReadDocumentFile', 'ReadSheet', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',

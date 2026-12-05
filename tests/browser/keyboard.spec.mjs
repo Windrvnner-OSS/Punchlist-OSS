@@ -237,7 +237,7 @@ for (const scheme of ['dark', 'light']) {
   const colsNow = await page.evaluate(() => JSON.stringify(store.get().prefs.hideCols ?? {}));                     // moving over a checkbox does not check mark it
   await page.keyboard.press('Tab'); await page.waitForSelector('#colmenu', { state: 'detached' }); const cTab = await page.evaluate(() => !document.activeElement?.closest('#colmenu') && document.activeElement !== document.body);
   say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`,
-    c1 === '#qa-export' && c2 === 'INPUT:priority' && c3 === 'INPUT:askedBy' && colsNow === colsWas && cTab,
+    c1 === 'INPUT' && c2 === 'INPUT:askedBy' && c3 === 'INPUT:response' && colsNow === colsWas && cTab,
     JSON.stringify({ c1, c2, c3, colsWas, colsNow, cTab }));
 
   // ---- the Deleted dialog: each Restore leaves the focus on the next Restore, so Enter keeps putting things back --------
@@ -346,16 +346,14 @@ for (const scheme of ['dark', 'light']) {
     return { on: e.classList.contains('tundo'), ratio };
   })()`);
   await page.evaluate(() => { for (const t of [...store.get().ui.toasts]) store.dismissToast(t.id); });
-  await page.evaluate((d) => store.ui({ dialog: { kind: 'exportQa', dealId: d } }), id); await page.waitForSelector('#x-ws'); await page.focus('#x-ws'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
-  const xws = await page.evaluate(() => { const e = document.getElementById('x-ws'); const s = getComputedStyle(e); return { on: document.activeElement === e, spill: e.getBoundingClientRect().right + parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset) - e.closest('.srow').getBoundingClientRect().right }; });
-  await page.keyboard.press('Escape'); await page.waitForSelector('#x-ws', { state: 'detached' });
   await page.click('#deal-more');
   await page.click('#deal-delete');
   await page.waitForSelector('#dd-name');
   await page.focus('#dd-name');
   const dd = await page.evaluate(() => getComputedStyle(document.getElementById('dd-name')).boxShadow);
   await page.keyboard.press('Escape');
-  say(`${scheme}:focus-rings-can-be-seen`, undoRing.on && undoRing.ratio >= 3 && xws.on && xws.spill <= 0.5 && dd !== 'none', JSON.stringify({ undoRing, xws, dd }));
+  say(`${scheme}:focus-rings-can-be-seen`, undoRing.on && undoRing.ratio >= 3 && dd !== 'none',
+    JSON.stringify({ undoRing, dd }));
   say(`${scheme}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }

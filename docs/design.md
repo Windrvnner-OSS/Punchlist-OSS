@@ -28,7 +28,17 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 
 - **Shell:** The window is a grid of the sidebar (236px; 208px at 1180px wide and narrower) and the page, 12px apart and 12px from the window edge (`--gap`). Any screenshot shows it.
 - **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Search (Ctrl K) as a field, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
-- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview, Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the trail, the header row, the ask box, and the content. There, the ask box runs the full width, stays one line until it is used, and grows in place (option A). A deal page opens with the trail, the breadcrumb path at the top (Home › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked date, Deal Memo…, Rename, and, set apart, Delete Deal… While the memo is being made, ⋯ spins and its memo item reads "Making the deal memo…" and is turned off. A 1px `--line` rule runs under the header row, and the open tab has a 2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height; scrolling up, or reaching the top, brings it back. The trail, ask box, controls, and column heads stay, and the trail's page name is then `--ink`, 500, standing in for the tabs (design C).
+- **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview,
+  Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the
+  trail, the header row, the ask box, and the content. There, the ask box runs the full width, stays one line until
+  it is used, and grows in place (option A). A deal page opens with the trail, the breadcrumb path at the top (Home
+  › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in
+  the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in
+  `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked
+  date, Rename, and, set apart, Delete Deal… A 1px `--line` rule runs under the header row, and the open tab has a
+  2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height;
+  scrolling up, or reaching the top, brings it back. The trail, ask box, controls, and column heads stay, and the
+  trail's page name is then `--ink`, 500, standing in for the tabs (design C).
 - **Ask box:** The ask box sits under the header on every deal page. Until it is used, it is one line with a 999px radius
   (03). On Q&A, an open question's panel takes its place. Once open, it is the same composer as Home's (04) and a
   conversation's (06), with a 22px radius, 14px padding all around, 15px text on one line until more is typed, and 32px
@@ -200,9 +210,19 @@ See reference screenshots 02, 11, and 12.
 - **Form rows:** Rows in a form dialog are a label column and a value column, divided by 1px `--line` rules (Settings).
 - **Checklist wording review:** The Wording heading puts the 14px `.xcheck` checkbox 8px before the suggestion count.
   The label has a 24px target. The checkbox is checked when every available suggestion is checked.
-- **Import headings:** The Row field in checklist spreadsheet imports shows “Not used” beside an unused entry
+- **Import headings:** The Row field in spreadsheet imports shows “Not used” beside an unused entry
   (`.efstate.fail`, `--ink` in light for contrast). A tooltip gives the allowed range or the row in the preview.
-- **Drop areas** (`.dropzone`, the `FileDrop` component, every file drop area in the app): A drop area is a 12px-radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered above the words (for example "Drop a file here, or choose a file…", where "choose a file…" is an accent link that opens the file picker), 8px between them. A file dragged over it turns the edge accent and the fill `--accent-soft`. Where a drop area stands in for an empty list (the master checklist with no lists yet) it is 160px tall, in a dialog at least 360px tall. The folder area in New deal, which also holds the list of folders, is not a drop area to look at: a raised glass box (the Raised row level: `--glass-2` fill, 1px `--glass-edge` edge, the `--spec` top highlight, `--r-card` corners) with two `.btn.sm` buttons under the list, "Choose Folders…" (the import icon at 14px before its words) and "Paste a Path"; folders can still be dropped on it, which the first button's tooltip says ("Or drop folders here"). In Folders the drop area is one line under the list (`.dropzone.row`, 12px 14px padding, 13px words, 14px above it), with the icon at 16px before "Drop folders here, or paste a path", where "paste a path" opens the path field under it; Choose Folders… is the footer's button, not a link here.
+- **Drop areas** (`.dropzone`, the `DropZone` component, every file drop area in the app): A drop area is a 12px-
+  radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered above the
+  words (for example "Drop a file here, or choose a file…", where "choose a file…" is an accent link that opens the
+  file picker), 8px between them. A file dragged over it turns the edge accent and the fill `--accent-soft`. The
+  folder area in New deal, which also holds the list of folders, is not a drop area to look at: a raised glass box
+  (the Raised row level: `--glass-2` fill, 1px `--glass-edge` edge, the `--spec` top highlight, `--r-card` corners)
+  with two `.btn.sm` buttons under the list, "Choose Folders…" (the import icon at 14px before its words) and "Paste a
+  Path"; folders can still be dropped on it, which the first button's tooltip says ("Or drop folders here"). In
+  Folders the drop area is one line under the list (`.dropzone.row`, 12px 14px padding, 13px words, 14px above it),
+  with the icon at 16px before "Drop folders here, or paste a path", where "paste a path" opens the path field under
+  it; Choose Folders… is the footer's button, not a link here.
 - **Add Deal:** The title and × are on one line. Below them is Find a deal with New Deal beside it, and below that the deals, each with Add (its tooltip "Add to my deals") or In your deals.
 - **Checklist duplicate review:** The Duplicates line and the footer show the latest retry failure reason.
   After Back, Next waits for a pending review request when the next review needs the model.

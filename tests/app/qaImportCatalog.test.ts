@@ -1,48 +1,55 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { readFileAtPath } from '../../src/backend/importFile';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions, type State } from '../../src/app/state';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ok } from '../../src/domain/result';
 import { emptyDeal, largeDeal, make, operations, QUESTIONS } from './dealKit';
 
-const path = '/sibling/Counsel questions.csv';
 const WAITING = 120;
+type Peer = ReturnType<typeof createCatalogSession>;
+type Page = { items: { input: unknown }[]; pages: number; previewId: string };
 
-async function workbook() {
-  let csv = '';
-  const app = make({ fs: { readPath: async (at) => {
-    expect(at).toBe(path);
-    return ok({ name: 'Counsel questions.csv', bytes: new TextEncoder().encode(csv) });
-  } } });
-  const dealId = await largeDeal(app);
-  const questions = dealQuestions(app.store.get(), dealId);
-  csv = ['No.,Question,Submitted by,Response', ...questions.map(({ n, text }) =>
-    `${n},"${text}",Counsel,Sent.`)].join('\n');
-  return { ...app, dealId, questions };
+const csvOf = (lines: string[]) => new TextEncoder().encode(['No.,Question,Submitted by,Response', ...lines].join('\n'));
+const answeredRows = (questions: { n: number; text: string }[]) =>
+  csvOf(questions.map(({ n, text }) => `${n},"${text}",Counsel,Sent.`));
+
+/** An outside caller stages the file; the host takes its grant once and reads only the staged bytes. */
+function previewStaged(peer: Peer, dealId: string, bytes: Uint8Array, page?: number) {
+  const staged = { name: 'Counsel questions.csv', arrayBuffer: async () => bytes.slice().buffer };
+  return peer.dispatch(
+    { name: 'PreviewQaImport', input: { dealId, ...(page ? { page } : {}) }, fileGrant: 'staged' },
+    () => ok(staged),
+  );
 }
 
-async function siblingWorkbook(root: string) {
-  const made = make({ fs: { readPath: readFileAtPath } });
+async function previewPage(peer: Peer, dealId: string, bytes: Uint8Array, page?: number) {
+  const preview = await previewStaged(peer, dealId, bytes, page);
+  if (!preview.ok || preview.value.kind !== 'action') throw new Error(JSON.stringify(preview));
+  return preview.value.data as Page & Record<string, unknown>;
+}
+
+/** The reviewed rows of every page of the preview, which a hosted caller sends back with the apply. */
+async function reviewed(peer: Peer, dealId: string, bytes: Uint8Array) {
+  const first = await previewPage(peer, dealId, bytes);
+  const rows = [...first.items.map(({ input }) => input)];
+  for (let page = 2; page <= first.pages; page++) {
+    rows.push(...(await previewPage(peer, dealId, bytes, page)).items.map(({ input }) => input));
+  }
+  return { first, rows, previewId: first.previewId };
+}
+
+async function apply(peer: Peer, input: Record<string, unknown>) {
+  const pending = await peer.dispatch({ name: 'ApplyQaImport', input });
+  if (!pending.ok || pending.value.kind !== 'confirmation') throw new Error(JSON.stringify(pending));
+  return peer.confirm(pending.value.receipt, { kind: 'approve' });
+}
+
+it('previews 120 waiting rows and imports 1,880 from a staged spreadsheet', async () => {
+  const made = make();
+  const { store, repo } = made;
   const dealId = await largeDeal(made);
-  const questions = dealQuestions(made.store.get(), dealId);
-  const rows = ['No.,Question,Submitted by,Response', ...questions.map(({ n, text }) =>
-    `${n},"${text}",Counsel,Sent.`)];
-  const sibling = join(root, 'sibling');
-  mkdirSync(sibling);
-  const path = join(sibling, 'Counsel questions.csv');
-  writeFileSync(path, rows.join('\n'));
-  return { ...made, dealId, questions, path };
-}
-
-it('previews 120 waiting rows and imports 1,880 from a sibling spreadsheet', async ({ onTestFinished }) => {
-  const root = mkdtempSync(join(tmpdir(), 'punchlist-qa-catalog-'));
-  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  const { store, dealId, questions, repo, path } = await siblingWorkbook(root);
+  const questions = dealQuestions(store.get(), dealId);
   const state = store.get();
   const conflicts = Object.fromEntries(questions.slice(0, WAITING).map((question) => [
     question.id, { kind: 'question' as const, id: question.id, dealId, versions: [] },
@@ -51,20 +58,16 @@ it('previews 120 waiting rows and imports 1,880 from a sibling spreadsheet', asy
   const peer = createCatalogSession(store, { kind: 'outside' });
   const before = operations(store);
   const durable = await repo.list('question', dealId);
-  const preview = await peer.dispatch({ name: 'PreviewQaImport', input: { dealId, path } });
-  expect(preview).toMatchObject({ ok: true, value: { kind: 'action', data: {
-    waiting: WAITING, updated: QUESTIONS - WAITING, total: QUESTIONS,
-    sheets: ['Sheet1'], proposedByAi: false,
+  const bytes = answeredRows(questions);
+  const { first, rows, previewId } = await reviewed(peer, dealId, bytes);
+  expect(first).toMatchObject({
+    waiting: WAITING, updated: QUESTIONS - WAITING, total: QUESTIONS, sheets: ['Sheet1'], proposedByAi: false,
     items: expect.arrayContaining([expect.objectContaining({ outcome: 'waiting', n: 1 })]),
-  } } });
-  if (!preview.ok || preview.value.kind !== 'action') throw new Error(JSON.stringify(preview));
-  const { previewId } = preview.value.data as { previewId: string };
+  });
   expect(previewId).toEqual(expect.any(String));
   expect(operations(store)).toBe(before);
   expect(await repo.list('question', dealId)).toEqual(durable);
-  const pending = await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, path, previewId } });
-  if (!pending.ok || pending.value.kind !== 'confirmation') throw new Error(JSON.stringify(pending));
-  const applied = await peer.confirm(pending.value.receipt, { kind: 'approve' });
+  const applied = await apply(peer, { dealId, rows, previewId });
   expect(applied).toMatchObject({ ok: true, value: { kind: 'action', data: {
     updated: QUESTIONS - WAITING, undo: { command: 'undo imports', count: QUESTIONS - WAITING },
   } } });
@@ -74,14 +77,13 @@ it('previews 120 waiting rows and imports 1,880 from a sibling spreadsheet', asy
 }, 120_000);
 
 it('undoes only the named import, reporting a record it cannot undo because it changed', async () => {
-  const { store, dealId, questions } = await workbook();
+  const made = make();
+  const { store } = made;
+  const dealId = await largeDeal(made);
+  const questions = dealQuestions(store.get(), dealId);
   const peer = createCatalogSession(store, { kind: 'outside' });
-  const apply = async () => {
-    const pending = await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, path } });
-    if (!pending.ok || pending.value.kind !== 'confirmation') throw new Error(JSON.stringify(pending));
-    return peer.confirm(pending.value.receipt, { kind: 'approve' });
-  };
-  const applied = await apply();
+  const { rows, previewId } = await reviewed(peer, dealId, answeredRows(questions));
+  const applied = await apply(peer, { dealId, rows, previewId });
   if (!applied.ok || applied.value.kind !== 'action') throw new Error(JSON.stringify(applied));
   const { undo } = applied.value.data as { undo: { handle: string } };
   const importId = undo.handle;
@@ -96,23 +98,20 @@ it('undoes only the named import, reporting a record it cannot undo because it c
   expect(await peer.confirm(pending.value.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
   expect(store.get().questions[questionId].response).toBe('Revised');
   expect(store.get().questions[questions[1].id].response).toBe('');
-  expect(await apply()).toMatchObject({ ok: true });
+  expect(await apply(peer, { dealId, rows, previewId })).toMatchObject({ ok: true });
   const old = await peer.dispatch({ name: 'UndoLastImport', input: { dealId, importId } });
   expect(old).toMatchObject({ ok: false, error: { message: 'The last import changed. Review it again' } });
   peer.dispose();
 }, 120_000);
 
-it('refuses an apply when the file changes after preview', async () => {
-  let bytes = new TextEncoder().encode('Question\nConfirm the signed copy.');
-  const app = make({ fs: { readPath: async () => ok({ name: 'Questions.csv', bytes }) } });
+it('refuses an apply whose rows differ from the preview they name', async () => {
+  const app = make();
   const dealId = await emptyDeal(app);
   const peer = createCatalogSession(app.store, { kind: 'outside' });
-  const preview = await peer.dispatch({ name: 'PreviewQaImport', input: { dealId, path } });
-  if (!preview.ok || preview.value.kind !== 'action') throw new Error(JSON.stringify(preview));
-  const { previewId } = preview.value.data as { previewId: string };
-  bytes = new TextEncoder().encode('Question\nConfirm the marked copy.');
-  expect(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, path, previewId } }))
-    .toMatchObject({ ok: false, error: { message: 'The import source or choices changed. Preview it again' } });
+  const { rows, previewId } = await reviewed(peer, dealId, csvOf(['1,"Confirm the signed copy.",Counsel,']));
+  const changed = rows.map((row) => ({ ...(row as object), text: 'Confirm the marked copy.' }));
+  const pending = await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: changed, previewId } });
+  expect(pending).toMatchObject({ ok: false, error: { message: 'The import source or choices changed. Preview it again' } });
   expect(dealQuestions(app.store.get(), dealId)).toEqual([]);
   peer.dispose();
 });

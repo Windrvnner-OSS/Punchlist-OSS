@@ -36,13 +36,13 @@ function pc(label: string, user: string) {
   const now = () => new Date(Date.UTC(2026, 10, 14, 9, 0, 0, 0) + (tick++) * 1000).toISOString();
   const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.replace(/\W/g, '').toLowerCase() });
   const opts = { latency: [0, 0] as [number, number] };
-  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec,
+  const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
+    fs: { pickFolders: null, pathFor: null }, sheets: csvCodec,
     session: {
       load: async () => ({ ok: true as const, value: {
         user: { name: user, initials: 'XX' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',
       } }),
-    },
-    local: new MemoryLocal(),
+    }, local: new MemoryLocal(),
     clock: { now }, ids: { next: (p: string) => `${p}_01HPRBFXXXXXXXXXXXT${String(idn++).padStart(7, '0')}` } } as any);
   return { repo, shared, local, store, label };
 }

@@ -364,23 +364,9 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/fileDrop.tsx",
-    "kind": "list",
-    "line": "<div class={['dropzone', over ? 'over' : '', tall ? 'tall' : '', compact ? 'row' : ''].filter(Boolean).join(' ')}",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/filterMenu.tsx",
     "kind": "list",
     "line": "const middle = pinLast ? rest.slice(0, -1) : rest;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/firmChecklistRead.tsx",
-    "kind": "list",
-    "line": "return [plural(count, 'item'), skipped].filter(Boolean).join(' · ');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },

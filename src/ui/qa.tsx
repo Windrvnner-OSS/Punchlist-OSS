@@ -334,7 +334,7 @@ function QaTools({ dealId, view, ro, onAdd }: {
         eligible={view.draftable} /><span class="needs"
         title={ro ?? undefined}><button class="btn sm" type="button" id="qa-add" disabled={!!ro} title={ro ?? undefined}
         onClick={onAdd}><span class="long">Add Question</span><span class="short">Add</span></button></span><MoreMenu
-        dealId={dealId} hasQuestions={view.hasQuestions} /></span>
+        dealId={dealId} /></span>
     </div></div>
   );
 }
@@ -362,26 +362,22 @@ function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State
   );
 }
 
-/** The ⋯ menu offers export, Deleted, and column choices. */
-export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: boolean }) {
+/** The ⋯ menu: deleted questions, and which columns the list shows. */
+export function MoreMenu({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const openDialog = (kind: 'exportQa' | 'deleted') => {
-    wrap.current?.querySelector('button')?.focus();
+  const openDeleted = () => {
+    wrap.current?.querySelector('button')?.focus(); // Return focus here when the dialog closes.
     setOpen(false);
-    store.ui({ dialog: { kind, dealId } });
+    store.ui({ dialog: { kind: 'deleted', dealId } });
   };
-  return (
-    <span class="colwrap" ref={wrap}>
+  return <span class="colwrap" ref={wrap}>
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" id="colmenu" role="menu">
-        <button type="button" class="mi" role="menuitem" id="qa-export" disabled={!hasQuestions}
-          onClick={() => openDialog('exportQa')}>Export Q&A Log…</button>
-        <div class="msep" />
         <button type="button" class="mi" role="menuitem" id="qa-deleted"
           disabled={!!ro || !visibleDeletedNotes(s, dealId).length} title={ro ?? undefined}
-          onClick={() => openDialog('deleted')}>Deleted…</button>
+          onClick={openDeleted}>Deleted…</button>
         <div class="msep" /><div class="mlbl">Show in the List</div>
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
@@ -392,8 +388,7 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
             void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { column: k, hidden } });
           }} /><span>{l}</span></label>)}</div>
       </div>}
-    </span>
-  );
+  </span>;
 }
 
 /** a question in two versions, in the panel's place: its number over its title, with the

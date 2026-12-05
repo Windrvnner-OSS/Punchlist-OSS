@@ -6,7 +6,7 @@ import { commandLabel, commandPlace } from '../app/commandLabels';
 import {
   replaceNoticeDealNames, noticeActions, shownNotices,
 } from '../app/undoNotice';
-import { StoreContext, useAppState, useStore, lastInput, nameDir } from './hooks';
+import { StoreContext, useAppState, useStore, nameDir } from './hooks';
 import { Icon } from './icons';
 import { Notice, NoticeWords } from './notice';
 import type { Store } from '../app/store';
@@ -20,7 +20,6 @@ import { QueueStrip } from './queueStrip';
 import { scopeOfRoute, scopeValid } from '../app/conversations';
 import { AskFirst, NewDealDialog, DeleteDealDialog } from './dialogs';
 import { AddDealDialog, DealMore, RemoveDealDialog } from './addDeal';
-import { ExportQaDialog, ExportFindingsDialog } from './transfer';
 import { CloseSettledDialog } from './closeSettled';
 import { AddUnresolvedDialog } from './addUnresolved';
 import { DeletedDialog } from './deleted';
@@ -127,11 +126,9 @@ function ShellDialogs({ state: s }: { state: State }) {
 function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) {
   const { dealId } = dialog;
   switch (dialog.kind) {
-    case 'exportQa': return <ExportQaDialog dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
-    default: return <ExportFindingsDialog dealId={dealId} />;
   }
 }
 

@@ -100,7 +100,7 @@ Store with stand-in ports. Run the test in Node without a window. The fake-clock
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism
 ```
 
-The Q&A log and file-import command scenarios live in [the Q&A log command rows](cli-rows-qa-log.md).
+The Q&A log and file-import command scenarios are listed under [Import and Q&A log coverage](#import-and-qa-log-coverage).
 The hosted tests exercise command dispatch without a window. The same cases define what the built CLI must verify.
 
 The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,000 labelled questions over a seeded room
@@ -279,6 +279,36 @@ npm test -- --maxWorkers=1 tests/backend/documents.test.ts tests/backend/logEdit
 If a conversion or edit fails with `nothing was reported`, LibreOffice did not write the macro completion
 file. A LibreOffice pre-release build can exit successfully without running the macro. LibreOffice 26.2.7.3
 with Carlito passes the file-name and formatting checks (#176).
+
+### Import and Q&A log coverage
+
+Imports and the Q&A log use the public catalog with the mock backend. The command tests cover these paths. The typed
+names are in `src/app/typedNames.ts`.
+
+| Workflow | Public command |
+| --- | --- |
+| Read a file or paste, map worksheet columns, and review omissions, repeats, and wording | `import items --preview` |
+| Apply selected removals and rewordings from a held preview | `import items --preview-handle <handle>` |
+| Page the outcomes of a Q&A import, with waiting rows, without writing | `import questions --preview -f <file>` |
+| Confirm the preview identity, import the rows, and return an Undo handle | `import questions -f <file>` |
+| Page the changes of the last import and the questions changed since | `undo imports --preview` |
+| Confirm and revert the named import; refuse a handle a later import superseded | `undo imports` |
+| Revert the list and unchanged deal operations | `undo imports <handles>` |
+| Page the points and destinations of an issues list without attaching the source | `import issues --preview` |
+| Import the unblocked points and return Undo; a repeat makes no new changes | `import issues -f <file>` |
+| Confirm removal of a list by its number and return Undo | `remove issues <list>` |
+| Clear Changed for the named questions on this PC only | `mark questions <numbers> seen` |
+| Show the linked file, last update, wait state, and pending placements | `log` |
+| Start a fresh attempt while the busy log is waiting | `log --retry` |
+| Create the first log in a typed folder, or record a move, and return Undo | `log --folder <path>` |
+| Link an existing spreadsheet; refuse a file linked to another deal | `log --adopt <path>` |
+| Accept an offered row from `log`; refuse a stale file or hash | `place edits` |
+
+The tests are `tests/app/qaSeenMark.test.ts`, `tests/app/qaLogWatch.test.ts`, `tests/app/qaLogCommands.test.ts`,
+`tests/app/qaImportCatalog.test.ts`, and `tests/app/issuesListCatalog.test.ts`. The built CLI runner must also verify
+typed routing, confirmation, and receipts for each row.
+
+The browser tests cover the firm checklist shelf in Settings and the deal screens that use its lists.
 
 ### Test hooks
 

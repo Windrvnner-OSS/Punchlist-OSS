@@ -2,25 +2,19 @@
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
-import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
-import { CreateDeal } from '../../src/app/commands/deals';
 import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
-import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { locate, openLocate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { fail, ok } from '../../src/domain/result';
-import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { largeDeal, make } from './dealKit';
-import { recoveryApp, type RecoveryApp } from './recoveryKit';
 
 /** Makes `target[name]` reject, and returns the way back to the real service. */
 function rejecting<T extends object>(target: T, name: keyof T & string) {
@@ -46,6 +40,7 @@ afterEach(() => {
   process.off('unhandledRejection', noteUnhandled);
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
 describe('a chat reply', () => {
   it('ends as a failed reply that Retry answers when the model service rejects', async () => {
     const made = make();
@@ -201,68 +196,66 @@ describe('the new-deal form', () => {
   });
 });
 
-describe('the checklist import dialog', () => {
-  let app: RecoveryApp;
-  const sessions: ChecklistImportSession[] = [];
-  beforeEach(async () => {
-    initializeKeptImports(new MemoryKeptImports());
-    await keptImportsReady;
-    app = recoveryApp();
-    await app.store.boot();
-  });
-  afterEach(async () => {
-    for (const session of sessions.splice(0)) session.dispose();
-    app.store.closing();
-    await app.repo.close();
-  });
-  function open() {
-    app.store.ui({ firmChecklist: { step: 'import' } });
-    const session = new ChecklistImportSession(app.store, {});
-    sessions.push(session);
-    void session.start();
-    return session;
+describe('Locate and Use these folders', () => {
+  const place = { dealId: 'd_1', folder: 'D:/VDR', local: 'E:/VDR' };
+
+  async function locating() {
+    const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
+    await made.store.boot();
+    openLocate(made.store);
+    return made;
   }
 
-  it('stops reading when reading the file rejects, and reads the next file', async () => {
-    const session = open();
-    const text = rejecting(app.store.services.sheets, 'text');
-    await session.load(new File(['x'], 'Requests.docx'));
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.work.error).toContain('text rejected');
-    text.restore();
-    app.store.services.sheets.text = async () => ok('Tax returns\nTitle report');
-    await session.load(new File(['x'], 'Requests.docx'));
-    expect(session.view.work.error).toBe('');
-    expect(session.view.source.lines).toEqual(['Tax returns', 'Title report']);
+  it('Locate stops being busy with an error, and locates on the next press', async () => {
+    const made = await locating();
+    const docs = made.store.services.docs;
+    const top = rejecting(docs, 'locateTop');
+    await locate(made.store, 'D:/VDR');
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
+    top.restore();
+    docs.locateTop = async () => ok([place]);
+    await locate(made.store, 'D:/VDR');
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: '' });
+    expect(made.store.get().ui.locate?.located).toHaveLength(1);
   });
 
-  it('stops asking when the model’s reading rejects, and reads again on Retry', async () => {
-    const session = open();
-    const read = rejecting(app.store.services.ai, 'readList');
-    session.setPaste('Tax returns\nTitle report');
-    await session.pasted();
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.source.readFailed).toBe('failed');
-    read.restore();
-    app.store.services.ai.readList = async ({ lines }) => {
-      return ok({ lines: lines.map((_, at) => ({ n: at + 1, k: 'item' })) });
-    };
-    await session.readNow();
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.source.readFailed).toBe('');
+  it('Use these folders stops being busy with an error, and uses them on the next press', async () => {
+    const made = await locating();
+    const docs = made.store.services.docs;
+    docs.locateTop = async () => ok([place]);
+    await locate(made.store, 'D:/VDR');
+    const placed = rejecting(docs, 'placeFolders');
+    await useLocated(made.store);
+    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
+    placed.restore();
+    docs.placeFolders = async () => ok(1);
+    await useLocated(made.store);
+    expect(made.store.get().ui.locate).toBeNull();
+  });
+});
+
+describe('the sign-in and shared-folder forms', () => {
+  it('the key form stops being busy with an error, and takes the key on the next press', async () => {
+    const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
+    const status = async () => ok({ signedIn: false } as never);
+    const form = new SignInConnection({ status, startSso: async () => ok(undefined), paste });
+    form.setKey('sk-test-key');
+    await form.useKey();
+    expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });
+    await form.useKey();
+    expect(paste).toHaveBeenCalledTimes(2);
+    expect(form.get()).toMatchObject({ busy: false, key: '', error: null });
   });
 
-  it('stops reading when a worksheet read rejects', async () => {
-    app.store.services.sheets = checklistSpreadsheet;
-    app.store.services.ai.readList = async () => fail({ kind: 'failed', message: 'Unavailable' });
-    await keepChecklistTable(app.store, new File(['Item,Section\nLegal opinion,Financing'], 'Lender list.ods'));
-    const session = open();
-    await vi.waitFor(() => expect(session.view.source.readFailed).toBe('failed'));
-    const read = rejecting(app.store.services.sheets, 'read');
-    await session.chooseColumns();
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.work.error).toContain('read rejected');
-    expect(read.calls.count).toBe(1);
+  it('the folder form stops being busy with an error, and tries again on the next press', async () => {
+    const use = vi.fn()
+      .mockRejectedValueOnce(new Error('use rejected'))
+      .mockResolvedValue(fail({ kind: 'failed', message: 'x' }));
+    const form = new SharedFolderConnection({ get: async () => ok({} as never), pick: async () => ok(null), use });
+    await form.useFolder('C:/OneDrive/Punchlist');
+    expect(form.get()).toMatchObject({ busy: false, error: 'use rejected' });
+    await form.useFolder('C:/OneDrive/Punchlist');
+    expect(use).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -308,3 +301,4 @@ describe('a record history read that rejects', () => {
     expect(unhandled).toEqual([]);
   });
 });
+
