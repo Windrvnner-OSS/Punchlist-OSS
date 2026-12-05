@@ -1,6 +1,6 @@
 import type { Services } from '../ports';
 
-type OptionalServices = Pick<Services, 'ai' | 'qaLogs' | 'signin' | 'place'>;
+type OptionalServices = Pick<Services, 'ai' | 'qaLogs'>;
 
 export interface Capabilities {
   readonly checklist: boolean;
@@ -15,8 +15,6 @@ export interface Capabilities {
   readonly reword: boolean;
   readonly sameMeaning: boolean;
   readonly qaLogs: boolean;
-  readonly signin: boolean;
-  readonly place: boolean;
 }
 
 /** Take a snapshot of the available ports and model methods. */
@@ -34,7 +32,5 @@ export function capabilities(services?: OptionalServices): Capabilities {
     reword: !!services?.ai.reword,
     sameMeaning: !!services?.ai.sameMeaning,
     qaLogs: !!services?.qaLogs,
-    signin: !!services?.signin,
-    place: !!services?.place,
   };
 }

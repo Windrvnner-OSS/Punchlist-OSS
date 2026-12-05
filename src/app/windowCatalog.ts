@@ -9,8 +9,6 @@ import type { ImportRow } from '../domain/importExport';
 import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
 import type { WindowDiligenceRequest } from './windowDiligenceIntents';
 import type { DraftCheckpoint, WindowDraftRequest } from './windowDraftCheckpoints';
-import { SharedFolderConnection, SignInConnection } from './connection';
-import { connectedServices } from './installCatalog';
 import type { WindowDealRead } from './actions/windowDealReads';
 import type { WindowDealOperation } from './actions/windowDealOperations';
 import type { WindowRecordRequest } from './windowRecordRequests';
@@ -32,7 +30,6 @@ export type WindowRequest =
     name: 'CheckSuggestion' | 'DismissSuggestion';
     input: { conversation: string; answerId: string; questionId: string };
   }
-  | { name: 'SignInFromNotice'; input: Record<string, never> }
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
@@ -62,18 +59,6 @@ function owningSession(store: Store): Session {
     if (retired.has(store)) session.dispose();
   }
   return session;
-}
-
-export function windowSetupServices(store: Store) {
-  return connectedServices(store.services, owningSession(store).dispatch);
-}
-
-export function windowSetupForms(store: Store) {
-  const { signin, place } = windowSetupServices(store);
-  return {
-    signIn: signin ? new SignInConnection(signin) : null,
-    sharedFolder: place ? new SharedFolderConnection(place) : null,
-  };
 }
 
 export async function approveWindowReceipt(

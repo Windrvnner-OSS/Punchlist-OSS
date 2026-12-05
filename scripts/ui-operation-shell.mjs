@@ -22,15 +22,6 @@ function directCallOwner(node) {
   }
 }
 
-const installCall = 'startInstall(services, !!available.repo, showStartup)';
-const installHandoff = `showStartup(resultValue(await ${installCall}))`;
-
-function initialInstall(call) {
-  if (!ts.isCallExpression(call) || call.getText() !== installCall || !ts.isAwaitExpression(call.parent)) return false;
-  const show = call.parent.parent.parent;
-  return ts.isCallExpression(show) && show.getText() === installHandoff && directCallOwner(show.expression) === '';
-}
-
 function desktopMount(call) {
   if (!ts.isCallExpression(call) || call.expression.getText() !== 'run') return false;
   const [store, imports, active, retained] = call.arguments;
@@ -40,17 +31,9 @@ function desktopMount(call) {
 }
 
 function desktopStartup(node, chain, owner) {
-  const call = node.parent;
-  if (owner === 'startApp' && chain.startsWith('src/shell/common.tsx#run -> ')) return desktopMount(call);
-  if (chain.startsWith('src/app/installCatalog.ts#startInstall -> ')) {
-    return ts.isCallExpression(call) && call.expression === node && initialInstall(call);
-  }
-  const start = 'src/shell/desktop.tsx#startApp -> ';
-  const show = 'src/shell/desktop.tsx#showStartup -> ';
-  if (owner === 'showStartup' && chain.startsWith(start)) return call.getText() === 'startApp()';
-  if (!chain.startsWith(show + start)) return false;
-  if (owner === '' && call.getText() === installHandoff) return true;
-  return initialInstall(call) && call.arguments.at(-1) === node;
+  if (owner === 'startApp' && chain.startsWith('src/shell/common.tsx#run -> ')) return desktopMount(node.parent);
+  return owner === '' && chain.startsWith('src/shell/desktop.tsx#startApp -> ')
+    && node.parent.getText() === 'startApp()';
 }
 
 const commands = 'src/app/commands/all.ts#COMMANDS -> ';

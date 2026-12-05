@@ -1,10 +1,11 @@
 // Read-only while nobody is signed in to Intelligence (decisions: "Intelligence sign-in"), at deal scale
-// (2,000 questions): the bar says Read-only with Sign in, the account row says it too, every change and AI action is off with
-// the reason on hover, nothing typed is lost, and signing in from Settings brings everything back.
+// (2,000 questions): the bar and account row say Read-only, every change and AI action is off with the reason on
+// hover, nothing typed is lost, and signing in brings everything back.
 import { savedCount, waitForNoSavedChange, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openDealMenu, openRename } from './dealMenu.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
+const readOnlyBar = '#read-only-bar';
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
@@ -19,11 +20,13 @@ const id = await page.evaluate(async () => {
 await page.goto(URL + '#qa-' + id); await page.waitForSelector('.md .li');
 // a change with its Undo on offer when the sign-in lapses
 const undoOp = await page.evaluate(async (d) => { const r = await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'Undo me later' }, { quiet: true }); return r.value.opId; }, id);
-await page.evaluate(() => { window.__signin.signedIn = false; }); await page.waitForSelector('#signin-bar', { timeout: 6000 });
+await page.evaluate(() => { window.__signin.signedIn = false; });
+await page.waitForSelector(readOnlyBar, { timeout: 6000 });
 await page.evaluate((opId) => store.toast('Question added', 'done', { label: 'Undo', opId }), undoOp);   // its notice, as the app posts it, still showing
 await page.click('.toast:has-text("Question added") .tundo'); await page.mouse.move(5, 700); await page.waitForTimeout(9000);   // past the 8 seconds a notice stays
 say('undo-pressed-signed-out-stays-on-offer', !!(await page.$('.toast:has-text("Question added") .tundo')) && await page.evaluate(() => Object.values(store.get().questions).some((q) => q.text === 'Undo me later')));
-say('the-bar-says-read-only-with-sign-in', await page.evaluate(() => { const b = document.querySelector('#signin-bar'); return /Read-only/.test(b.textContent) && /Not signed in to Intelligence/.test(b.textContent) && !!b.querySelector('#signin-bar-go'); }));
+say('the-bar-says-read-only', await page.locator(readOnlyBar).evaluate((bar) =>
+  bar.textContent.includes('Read-only · Not signed in to Intelligence') && !bar.querySelector('.tundo')));
 say('the-account-row-says-read-only', (await page.textContent('#u-ro')) === 'Read-only' && !!(await page.$('#u-dot.out')));
 await page.click('#u-menu');
 const landing = page.locator('[data-landing="qa"]');
@@ -63,17 +66,9 @@ say('reading-still-works',
   w = document.querySelector('#qa-ws'); return !!f && !!w && !f.disabled && !w.disabled; }));
 const refused = await page.evaluate((d) => store.dispatch(store.commandNamed('CreateQuestion'), { dealId: d, text: 'Blocked?' }, { quiet: true }), id);
 say('the-store-refuses-a-change', !refused.ok && refused.error.message === 'Sign in to Intelligence to make changes');
-// Sign in on the bar opens Settings at its sign-in row; a refused key stays; a good one signs in and everything comes back
-await page.click('#signin-bar-go'); await page.waitForSelector('.setdlg #s-signin');
-await page.click('#s-key-open'); await page.fill('#s-key', 'not-it'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-error');
-say('a-refused-key-stays-in-the-field', (await page.inputValue('#s-key')) === 'not-it' && /didn’t accept that key/.test(await page.textContent('#s-signin-error')));
-say('settings-key-stays-out-of-notices-and-journal', await page.evaluate(async () => {
-  const journal = await store.services.repo.list('op');
-  return !JSON.stringify([store.get().ui.toasts, journal]).includes(document.querySelector('#s-key').value);
-}));
-await page.fill('#s-key', 'good-key'); await page.click('#s-key-use'); await page.waitForSelector('#s-signin-change');
-await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
-await page.keyboard.press('Escape');
+// The host's sign-in status changes without a renderer form.
+await page.evaluate(() => { window.__signin.signedIn = true; });
+await page.waitForSelector(readOnlyBar, { state: 'detached', timeout: 6000 });
 const undoId = await page.evaluate(() => Object.values(store.get().questions)
   .find((question) => question.text === 'Undo me later').id);
 await page.click('.toast:has-text("Question added") .tundo');
@@ -86,7 +81,8 @@ say('signed-in-again-everything-is-back', back.every((d) => d === false) && !(aw
 await openRename(page);
 await page.keyboard.press('Control+A');
 await page.keyboard.type('Proseware Renamed Holdco');
-await page.evaluate(() => { window.__signin.signedIn = false; }); await page.waitForSelector('#signin-bar', { timeout: 6000 });
+await page.evaluate(() => { window.__signin.signedIn = false; });
+await page.waitForSelector(readOnlyBar, { timeout: 6000 });
 await page.keyboard.press('Enter'); await page.waitForTimeout(200);
 say('signed-out-the-box-closes-and-the-name-waits', !(await page.$('#deal-name')) && !!(await page.$('#deal-name-kept')));
 await page.evaluate(() => { location.hash = '#deals'; }); await page.waitForTimeout(300);
@@ -95,7 +91,8 @@ await page.evaluate((d) => { location.hash = '#qa-' + d; }, id); await page.wait
 await page.click('input[aria-label="Filter questions"]'); await page.keyboard.type('consent'); await page.waitForTimeout(200);
 say('the-kept-name-never-takes-the-focus', !(await page.$('#deal-name')) && (await page.inputValue('input[aria-label="Filter questions"]')) === 'consent' && !!(await page.$('#deal-name-kept')));
 await page.fill('input[aria-label="Filter questions"]', '');
-await page.evaluate(() => { window.__signin.signedIn = true; }); await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
+await page.evaluate(() => { window.__signin.signedIn = true; });
+await page.waitForSelector(readOnlyBar, { state: 'detached', timeout: 6000 });
 // Escape on a reopened kept name only closes the box: the name stays kept
 await page.click('#deal-name-kept'); await page.waitForSelector('#deal-name'); await page.keyboard.press('Escape'); await page.waitForTimeout(200);
 say('escape-on-a-kept-name-keeps-it', !(await page.$('#deal-name')) && !!(await page.$('#deal-name-kept')));
@@ -114,12 +111,14 @@ say('signed-in-the-name-is-saved', await page.evaluate((d) => store.get().deals[
 await openRename(page);
 await page.keyboard.press('Control+A');
 await page.keyboard.type('Proseware Mine');
-await page.evaluate(() => { window.__signin.signedIn = false; }); await page.waitForSelector('#signin-bar', { timeout: 6000 });
+await page.evaluate(() => { window.__signin.signedIn = false; });
+await page.waitForSelector(readOnlyBar, { timeout: 6000 });
 await page.keyboard.press('Enter'); await page.waitForTimeout(200);
 await page.evaluate((d) => window.__peer.change(d, { name: 'Project Proseware Coworker' }), id);
 await waitForSavedRecord(page, 'deal', id, { name: 'Project Proseware Coworker' });
 await page.waitForFunction((dealId) => store.get().deals[dealId].name === 'Project Proseware Coworker', id);
-await page.evaluate(() => { window.__signin.signedIn = true; }); await page.waitForSelector('#signin-bar', { state: 'detached', timeout: 6000 });
+await page.evaluate(() => { window.__signin.signedIn = true; });
+await page.waitForSelector(readOnlyBar, { state: 'detached', timeout: 6000 });
 await page.click('#deal-name-kept');
 await page.waitForSelector('#deal-name');
 const coworkerCount = await savedCount(page, 'deal', id);

@@ -215,7 +215,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('memo', ['MakeDealMemo']),
   row('log', ['QaLogStatus', 'SetQaLogFolder'], planned),
   row('place edits', ['PlaceKeptEdit'], planned),
-  row('login', ['SignIn'], planned),
-  row('team', ['TeamFolder'], planned),
-  row('model', ['Model'], planned),
+  row('login', ['SignIn']),
+  row('team', ['TeamFolder']),
+  row('model', ['Model']),
 ];

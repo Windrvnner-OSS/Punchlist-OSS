@@ -21,6 +21,7 @@ import { ExportFindings } from './exportFindings';
 import { ExportQuestions } from './exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
+import { Model } from './model';
 import { OpenGaps } from './openGaps';
 import { History } from './readAudit';
 import { Conflicts, Deleted } from './readRecordVersions';
@@ -42,6 +43,8 @@ import { ReadSuggestions } from './readSuggestions';
 import { Chats } from './chats';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
+import { SignIn } from './signIn';
+import { TeamFolder } from './teamFolder';
 import { LocateDealFolder, MissingFolders, UseLocatedFolders } from './locateFolders';
 import { ScanDealFolder } from './scanDealFolder';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
@@ -60,4 +63,4 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];
+  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog, SignIn, TeamFolder, Model];

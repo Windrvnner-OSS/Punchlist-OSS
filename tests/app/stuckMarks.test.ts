@@ -6,7 +6,6 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
-import { SignInConnection, SharedFolderConnection } from '../../src/app/connection';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { responseMergeView, selectResponseMerge, watchResponseMerges } from '../../src/app/drafting';
@@ -242,31 +241,6 @@ describe('the Q&A import layout', () => {
     await layout.reread({ sheet: 'Updated review' });
     expect(layout.view).toMatchObject({ reading: false, error: '' });
     expect(layout.view.table?.sheet).toBe('Updated review');
-  });
-});
-
-describe('the sign-in and shared-folder forms', () => {
-  it('the key form stops being busy with an error, and takes the key on the next press', async () => {
-    const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
-    const status = async () => ok({ signedIn: false } as never);
-    const form = new SignInConnection({ status, startSso: async () => ok(undefined), paste });
-    form.setKey('sk-test-key');
-    await form.useKey();
-    expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });
-    await form.useKey();
-    expect(paste).toHaveBeenCalledTimes(2);
-    expect(form.get()).toMatchObject({ busy: false, key: '', error: null });
-  });
-
-  it('the folder form stops being busy with an error, and tries again on the next press', async () => {
-    const use = vi.fn()
-      .mockRejectedValueOnce(new Error('use rejected'))
-      .mockResolvedValue(fail({ kind: 'failed', message: 'x' }));
-    const form = new SharedFolderConnection({ get: async () => ok({} as never), pick: async () => ok(null), use });
-    await form.useFolder('C:/OneDrive/Punchlist');
-    expect(form.get()).toMatchObject({ busy: false, error: 'use rejected' });
-    await form.useFolder('C:/OneDrive/Punchlist');
-    expect(use).toHaveBeenCalledTimes(2);
   });
 });
 

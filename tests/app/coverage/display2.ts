@@ -119,7 +119,7 @@ export const display2: CoverageRow[] = [
     id: 'display#53c',
     what: 'Settings shows the models and the default model, and sets the default.',
     command: 'model',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'display#53d',

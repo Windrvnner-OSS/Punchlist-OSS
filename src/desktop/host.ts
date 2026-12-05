@@ -11,14 +11,14 @@ import path from 'node:path';
 import { BRIDGED, type Available, type ServiceName } from '../shell/bridge';
 import { control } from '../control';
 import type { Backend } from '../backend/compose';
+import { hasTeamRecords } from '../backend/teamFolderFiles';
 import type { windowStorage } from '../backend/windowStorage';
 import type { KeptImports } from '../ports';
 import { ok, fail } from '../domain/result';
 
 import { savedFolder } from './folderKeeper';
 export {
-  CHANGE_WAIT_MS, CLOSE_WAIT_MS, REOPEN_EVERY_MS, closeWithin, folderKeeper, plainReason,
-  saveSharedFolder, unusable,
+  CHANGE_WAIT_MS, CLOSE_WAIT_MS, REOPEN_EVERY_MS, closeWithin, folderKeeper, saveSharedFolder,
 } from './folderKeeper';
 
 /** the folder inside the person's OneDrive that holds the team's shared records (the control file's desktop.sharedFolder) */
@@ -107,11 +107,6 @@ export function placesFor(base: string, env: NodeJS.ProcessEnv = process.env, ex
 
 /** the person's OneDrive folders as Windows names them, the work account's first */
 const oneDrives = (env: NodeJS.ProcessEnv) => [env.OneDriveCommercial, env.OneDrive, env.OneDriveConsumer].filter((d): d is string => !!d);
-/** whether a folder is inside one of the person's OneDrive folders, which is what keeps it in sync with the other PCs */
-export function inOneDrive(folder: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  const norm = (p: string) => path.resolve(p).toLowerCase() + path.sep;
-  return oneDrives(env).some((d) => norm(folder).startsWith(norm(d)));
-}
 /**
  * The folders OneDrive syncs on this PC besides the person's own OneDrive: each team site library or folder they chose
  * to sync, as Windows keeps them under HKCU\Software\SyncEngines\Providers\OneDrive (a MountPoint for each). Empty
@@ -123,25 +118,31 @@ export async function syncedFolders(platform = process.platform, run: (file: str
   catch { return []; }
 }
 
-/** a file of the app's records, as logRepository names them */
-const RECORDS = /^changes-.+\.jsonl$/;
 /**
  * The Punchlist folders on this PC that already hold the team's records: the one in each OneDrive folder (where a
  * shortcut added with "Add shortcut to My files" shows up) and in each synced library, or a synced folder that is itself
  * the Punchlist folder. Each is listed once, in that order.
  */
-export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = process.env, list = (dir: string): Promise<string[]> => fs.promises.readdir(dir)): Promise<string[]> {
-  const out: string[] = []; const seen = new Set<string>();
+export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const out: string[] = [];
+  const seen = new Set<string>();
   for (const root of [...oneDrives(env), ...synced]) {
-    for (const dir of [...(path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase() ? [root] : []), path.join(root, SHARED_FOLDER)]) {
-      const key = path.resolve(dir).toLowerCase(); if (seen.has(key)) continue; seen.add(key);
-      try { if ((await list(dir)).some((n) => RECORDS.test(n))) out.push(dir); } catch { /* not there */ }
+    const child = path.join(root, SHARED_FOLDER);
+    const candidates = path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase() ? [root, child] : [child];
+    for (const dir of candidates) {
+      const key = path.resolve(dir).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        if (hasTeamRecords(entries)) out.push(dir);
+      } catch { /* not there */ }
     }
   }
   return out;
 }
 
-/** as `quiet`, without holding up the main process (and so the window) while it runs: for what the connect page asks every few seconds */
+/** Run a command quietly without holding up the main process. */
 const quietly = (file: string, args: string[]) => new Promise<string>((done, failed) => { execFile(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000 }, (e, out) => e ? failed(e) : done(out)); });
 const quiet = (file: string, args: string[]) => execFileSync(file, args, { encoding: 'utf8', windowsHide: true, timeout: 10_000, stdio: ['ignore', 'pipe', 'ignore'] });
 

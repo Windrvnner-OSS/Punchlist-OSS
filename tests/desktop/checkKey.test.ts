@@ -2,12 +2,13 @@
 // A pasted key is checked with the model service before it is taken (decisions: "Intelligence sign-in"): only a key the
 // service confirms is taken; a refused one is said to be refused, and no answer, a slow one or an answer that is not the
 // service's leaves the key untaken, with Retry. Run against a stand-in of the service's key check on this PC (never a real one).
-import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-vi.mock('electron', () => ({ BrowserWindow: class {}, safeStorage: {} }));
-import { checkKey } from '../../src/desktop/signin';
+import { checkKey } from '../../src/backend/keyCheck';
 import { claudeService } from '../../src/backend/claude';
+
+const canary = 'sk-test-CANARY';
 
 let answer: 'ok' | 'refused' | 'error' | 'html' | 'slow' = 'ok';
 const server = http.createServer((req, res) => {
@@ -27,17 +28,27 @@ const probe = (token: Parameters<typeof claudeService>[0]['key']) => claudeServi
 
 describe('checking a pasted key', () => {
   it('takes only a key the service confirms', async () => {
-    answer = 'ok'; expect(await checkKey('good-key', probe)).toBe('ok');
-    answer = 'refused'; expect(await checkKey('bad-key', probe)).toBe('refused');
+    answer = 'ok';
+    expect(await checkKey(canary, probe)).toBe('ok');
+    answer = 'refused';
+    expect(await checkKey(canary, probe)).toBe('refused');
   });
   it('a server error or a page that is not the service does not confirm the key', async () => {
-    answer = 'error'; expect(await checkKey('some-key', probe)).not.toBe('ok');
-    answer = 'html'; expect(await checkKey('some-key', probe)).toBe('unchecked');
+    answer = 'error';
+    expect(await checkKey(canary, probe)).not.toBe('ok');
+    answer = 'html';
+    expect(await checkKey(canary, probe)).toBe('unchecked');
   });
   it('no answer in time is as good as none', async () => {
-    answer = 'slow'; expect(await checkKey('some-key', probe, 200)).toBe('unreachable');
+    answer = 'slow';
+    expect(await checkKey(canary, probe, 200)).toBe('unreachable');
   });
   it('any other failure of the check (a fault on the way) leaves the key untaken', async () => {
-    expect(await checkKey('some-key', () => ({ checkSignIn: async () => { throw new SyntaxError('Unexpected token <'); } }))).toBe('unchecked');
+    const probe = () => ({
+      async checkSignIn() {
+        throw new SyntaxError('Unexpected token <');
+      },
+    });
+    expect(await checkKey(canary, probe)).toBe('unchecked');
   });
 });

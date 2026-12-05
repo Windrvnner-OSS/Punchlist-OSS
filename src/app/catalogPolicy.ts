@@ -13,6 +13,7 @@ interface EntryPolicy {
   hosted?: true;
   // Chat commands are available on the host, not the legacy in-process catalogs (#1739).
   hostedOnly?: true;
+  windowFallback?: true;
   /** The public entry that runs this in-process command, so a retry of its operation stays public (#1739). */
   wrappedBy?: string;
   /** Off keeps the command out of the MCP server; absent means on (#1739). */
@@ -51,9 +52,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({
     disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
   }, ['Chat', 'AttachChatFile']),
-  ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
+  ...policyEntries({ disposition: 'both', hosted: true, windowFallback: true }, ['Undo', 'DiscardOperation']),
 
-  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
+  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true, windowFallback: true }, ['Retry']),
 
   ...policyEntries({ disposition: 'both' }, [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
@@ -109,10 +110,16 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
-  ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion', 'DismissSuggestion']),
+  // #1739: These hosted actions can also run in a window without a dedicated route.
+  ...policyEntries({ disposition: 'both', writeAction: true, windowFallback: true }, [
+    'CheckSuggestion', 'DismissSuggestion',
+  ]),
   ...policyEntries({ disposition: 'both' }, [
     'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
   ]),
+  // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
+  ...policyEntries({ disposition: 'both', windowFallback: true, mcp: false }, ['SignIn', 'TeamFolder']),
+  ...policyEntries({ disposition: 'both', windowFallback: true }, ['Model']),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');
@@ -140,8 +147,8 @@ export function hostedPolicy(name: string): EntryPolicy | undefined {
   if (entry?.disposition === 'both' || entry?.hosted) return entry;
 }
 
-// #1739: Install and window authority come from composition, never from a request.
-export type CatalogScope = 'install' | 'window';
+// #1739: Window authority comes from composition, never from a request.
+export type CatalogScope = 'window';
 
 export const windowActionEnvelope = z.strictObject({ name: z.string(), input: z.unknown() });
 

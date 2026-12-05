@@ -54,6 +54,10 @@ test('the MCP flag is on unless a command turns it off', () => {
   expect(mcpEnabled('Chat')).toBe(false);
   expect(mcpEnabled('Chats')).toBe(false);
   expect(mcpEnabled('AttachChatFile')).toBe(false);
+  // a pasted key and a folder switch never reach the MCP server; the default model does
+  expect(mcpEnabled('SignIn')).toBe(false);
+  expect(mcpEnabled('TeamFolder')).toBe(false);
+  expect(mcpEnabled('Model')).toBe(true);
   expect(mcpEnabled('NoSuchCommand')).toBe(false);
 });
 
