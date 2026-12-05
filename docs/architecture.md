@@ -282,7 +282,7 @@ writes in its queue. Repository preconditions check read and write revisions at 
 on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
 `readPath`) and returns counts and the first
 page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
-peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
+earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,

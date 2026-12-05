@@ -50,7 +50,9 @@ export interface ReceiptLifetime {
 // #1739: A registry keeps its receipts until it ends. One shared by the outside peers of a folder runtime also lets
 // a receipt expire, so a later run of the command-line program can approve what an earlier run described.
 export function confirmationRegistry(
-  signal?: AbortSignal, available: () => boolean = () => true, { lifetimeMs, now = Date.now }: ReceiptLifetime = {},
+  signal?: AbortSignal, available: () => boolean = () => true,
+  // elapsed time is read from a monotonic clock, so a wall-clock change cannot extend a receipt
+  { lifetimeMs, now = () => performance.now() }: ReceiptLifetime = {},
 ) {
   const pending = new Map<string, Continuation>();
   const expired = ({ at }: Continuation) => lifetimeMs !== undefined && now() - at > lifetimeMs;
