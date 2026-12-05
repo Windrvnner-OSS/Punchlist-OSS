@@ -11,6 +11,7 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { allHits, GROUP_PAGE } from '../../src/app/search';
 import { mockDocId } from '../../src/adapters/mocks';
 import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
+import { scaleQuestionText } from '../fixtures/qaScale';
 
 /** Two large deals that repeat each other's words: the second must never answer a search of the first. */
 async function twoDeals() {
@@ -63,9 +64,9 @@ describe('the search deal action', () => {
     expect(result.ok && result.value.hits.map((hit) => hit.title)).toContain('Finding 7');
   });
 
-  it('finds a question by its number text and does not mark a hit with a place it lacks', async () => {
+  it('finds a question by its wording and does not mark a hit with a place it lacks', async () => {
     const made = await twoDeals();
-    const result = await search(made, { query: 'clause 1999 of' });
+    const result = await search(made, { query: scaleQuestionText(1998) });
     const hit = result.ok ? result.value.hits[0] : undefined;
     expect(hit).toMatchObject({ kind: 'question', at: 'Q1999' });
     expect(hit).not.toHaveProperty('doc');
