@@ -4,6 +4,7 @@
 /** a scripted reply: an error status, a dropped connection, a cut-off or filtered finish, a refusal, text, or a tool call */
 export type Reply = {
   withoutUsage?: boolean;
+  inputOnlyUsage?: boolean;
   knownUsage?: boolean;
   status?: number;
   error?: { message: string; code?: string };
@@ -14,11 +15,15 @@ export type Reply = {
   call?: { name: string; args: Record<string, unknown> };
 };
 /** what a reply is chosen from: the whole conversation as text (system, user turns and tool results), its files' text, whether tools were offered */
-const responseTokens = (reply: Reply, input: number) => reply.withoutUsage ? undefined : {
-  input_tokens: reply.knownUsage ? 20 : input, output_tokens: 10, input_tokens_details: { cached_tokens: 4 },
+const responseTokens = (reply: Reply, input: number) => {
+  if (reply.withoutUsage) return undefined;
+  if (reply.inputOnlyUsage) return { input_tokens: 20 };
+  return { input_tokens: reply.knownUsage ? 20 : input, output_tokens: 10, input_tokens_details: { cached_tokens: 4 } };
 };
-const chatTokens = (reply: Reply, input: number) => reply.withoutUsage ? undefined : {
-  prompt_tokens: reply.knownUsage ? 20 : input, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 4 },
+const chatTokens = (reply: Reply, input: number) => {
+  if (reply.withoutUsage) return undefined;
+  if (reply.inputOnlyUsage) return { prompt_tokens: 20 };
+  return { prompt_tokens: reply.knownUsage ? 20 : input, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 4 } };
 };
 
 export type Seen = { system: string; said: string; files: string; tools: boolean };

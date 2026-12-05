@@ -363,3 +363,11 @@ it.each(['responses', 'chat'] as const)('reports OpenAI usage on %s, including a
   const expected = { input: 20, output: 10, cacheRead: 4 };
   expect(seen).toEqual([expected, expected]);
 });
+
+const apis = ['responses', 'chat'] as const;
+it.each(apis)('does not report a usage block without the output count (%s)', async (api) => {
+  const s = svc(fakeServer({ replies: [{ inputOnlyUsage: true }] }), { api });
+  const seen: unknown[] = [];
+  await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([]);
+});

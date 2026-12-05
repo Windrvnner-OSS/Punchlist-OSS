@@ -22,6 +22,7 @@
  * sign-in (401, 403) asks for a new one and waits.
  */
 import { toolCall, type ModelService, type ReportUse, type TokenUse, type ToolCall } from './service';
+import { addUse } from './usageCount';
 import { credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
@@ -84,13 +85,15 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
   /** Receipt includes the response body so a dropped read or delete can share the request's retry budget. */
-  async function request(path: string, init: RequestInit = {}, skipBody?: SkipBody): Promise<Reply> {
+  async function request(
+    path: string, init: RequestInit = {}, skipBody?: SkipBody, report?: ReportUse,
+  ): Promise<Reply> {
     for (let tries = 0; ; tries++) {
       const { token, kind } = await credentialFrom(o.key);
       const headers = new Headers(init.headers);
       if (o.route === 'azure' && kind === 'apiKey') headers.set('api-key', token);
       else headers.set('authorization', `Bearer ${token}`);
-      const attempt = await send(path, { ...init, headers }, skipBody);
+      const attempt = await send(path, { ...init, headers }, skipBody, report);
       switch (attempt.kind) {
         case 'reply': return attempt.reply;
         case 'signedOut':
@@ -105,12 +108,12 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
-  async function send(path: string, init: RequestInit, skipBody?: SkipBody): Promise<Attempt> {
+  async function send(path: string, init: RequestInit, skipBody?: SkipBody, report?: ReportUse): Promise<Attempt> {
     const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
     let response: Response | undefined;
     try {
       response = await go(`${base}${path}`, { ...init, signal, ...(o.route ? { redirect: 'error' } : {}) });
-      return await readAttempt(response, skipBody, path === '/responses');
+      return await readAttempt(response, skipBody, path === '/responses', report);
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
@@ -119,8 +122,10 @@ export function openAiService(o: OpenAiOptions): ModelService {
     }
   }
 
-  async function readAttempt(response: Response, skipBody: SkipBody | undefined, streamed: boolean): Promise<Attempt> {
-    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed) : undefined;
+  async function readAttempt(
+    response: Response, skipBody: SkipBody | undefined, streamed: boolean, report?: ReportUse,
+  ): Promise<Attempt> {
+    const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, report) : undefined;
     if (planned) return planned;
     const { status, ok } = response;
     if ((status === 401 || status === 403) && typeof o.key !== 'string') {
@@ -152,9 +157,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (parsed === undefined) throw new Error(`${SERVICE} sent a reply that is not JSON`);
     return parsed as T;
   }
-  const post = <T>(path: string, payload: Record<string, unknown>) => request(path, {
+  const post = <T>(path: string, payload: Record<string, unknown>, report?: ReportUse) => request(path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-  }).then((r) => parseReply<T>(r));
+  }, undefined, report).then((r) => parseReply<T>(r));
   const declined = () => new Error(`${SERVICE} declined to answer this`);
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
@@ -192,9 +197,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   function countUsage(
     report: ReportUse | undefined, input?: number, output?: number, cacheRead?: number,
   ): number | undefined {
-    // a block that gives the input count alone is reported with the output the service did not give left at 0
-    if (typeof input === 'number') {
-      report?.({ input, output: output ?? 0, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
+    // a block missing either count is not reported: the call shows as unreported rather than as a part of its cost
+    if (typeof input === 'number' && typeof output === 'number') {
+      report?.({ input, output, ...(typeof cacheRead === 'number' ? { cacheRead } : {}) });
     }
     return typeof input === 'number' ? input + (output ?? 0) : undefined;
   }
@@ -202,7 +207,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>, report?: ReportUse): Promise<Responding> {
-    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS));
+    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), report);
     const usage = r.usage;
     const tokens = countUsage(
       report, usage?.input_tokens, usage?.output_tokens, usage?.input_tokens_details?.cached_tokens,
@@ -236,7 +241,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   async function askPlan(payload: Record<string, unknown>, reportFailed?: ReportUse) {
     let usage: TokenUse | undefined;
     try {
-      const answer = await respond(payload, (counts) => { usage = counts; });
+      const answer = await respond(payload, (counts) => { usage = addUse(usage, counts); });
       return { ...answer, usage };
     } catch (error) {
       // There is no Answer to carry the token counts on a paid refusal.

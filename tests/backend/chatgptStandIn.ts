@@ -11,7 +11,7 @@ export type Plan =
   | { cut: true; partial?: string }
   | { failed: string; code?: string }
   | { itemsOnly: string }
-  | { emptyCompleted: true }
+  | { emptyCompleted: true; withUsage?: boolean }
   | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string; withUsage?: boolean };
 
 const FORBIDDEN = [
@@ -47,7 +47,8 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
       return created + done + event('response.completed', { response });
     }
     if ('emptyCompleted' in reply) {
-      return created + event('response.completed', { response: { id: 'resp_1', status: 'completed', output: [] } });
+      const response = { id: 'resp_1', status: 'completed', output: [], usage: reply.withUsage ? usage : undefined };
+      return created + event('response.completed', { response });
     }
     const response = { id: 'resp_1', status: 'completed', output: [message((reply as { text: string }).text)],
       usage };

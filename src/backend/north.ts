@@ -177,7 +177,9 @@ export function northService(o: NorthOptions): NorthService {
       const usage = r.usage?.tokens;
       const inputTokens = usage?.input_tokens;
       const outputTokens = usage?.output_tokens;
-      if (typeof inputTokens === 'number') report?.({ input: inputTokens, output: outputTokens ?? 0 });
+      if (typeof inputTokens === 'number' && typeof outputTokens === 'number') {
+        report?.({ input: inputTokens, output: outputTokens });
+      }
       const said = (r.messages ?? []).filter((m) => (m.role ?? 'assistant') === 'assistant');
       const text = said.map((m) => textOf(m.content)).join('');
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(

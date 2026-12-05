@@ -230,3 +230,10 @@ it('reports the usage carried by a successful conversation answer', async () => 
   await converse({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen).toEqual([usage]);
 });
+
+it('reports the tokens of an ending that carried no answer before the call is made again', async () => {
+  const { s } = service([{ emptyCompleted: true, withUsage: true }, { text: 'ok' }]);
+  const seen: unknown[] = [];
+  await expect(s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use))).resolves.toBe('ok');
+  expect(seen).toEqual([{ input: 5, output: 3 }, { input: 5, output: 3 }]);
+});
