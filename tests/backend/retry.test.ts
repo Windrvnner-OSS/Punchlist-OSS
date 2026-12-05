@@ -1,12 +1,39 @@
 /** Every AI call is asked again quietly before a failure is shown (decisions: Retries; src/backend/retry.ts). */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { retrier, curable } from '../../src/backend/retry';
 import { setup, val, deal, doc, OK, itemsIn, Mem, agentReads, type Call, nth } from './reviewKit';
 import type { Checklist } from '../../src/backend/ai';
 
+const setting = vi.hoisted(() => ({ aiRetries: undefined as number | undefined }));
+vi.mock('../../src/control', async (original) => {
+  const actual = await original<typeof import('../../src/control')>();
+  const limits = {
+    ...actual.control.limits,
+    get aiRetries() { return setting.aiRetries ?? actual.control.limits.aiRetries; },
+  };
+  return { ...actual, control: { ...actual.control, limits } };
+});
+
 const fail = (extra: object = {}) => Object.assign(new Error('said 500: internal'), extra);
 
 describe('the retry policy', () => {
+  it.each([[0, 1], [4, 5]])('uses %i retries from the control file for %i attempts', async (retries, attempts) => {
+    const previous = setting.aiRetries;
+    setting.aiRetries = retries;
+    try {
+      const retried = retrier({ sleep: async () => {} });
+      let asked = 0;
+      const reply = await retried(async () => {
+        asked++;
+        return '';
+      }, (value) => value === '');
+      expect(reply).toBe('');
+      expect(asked).toBe(attempts);
+    } finally {
+      setting.aiRetries = previous;
+    }
+  });
+
   it('asks a failed or empty call again, waiting longer each time, and gives the last reply or error when the tries are used up', async () => {
     const waits: number[] = []; const retried = retrier({ retries: 2, waitMs: 2000, sleep: async (ms) => { waits.push(ms); } });
     let n = 0; expect(await retried(async () => { if (++n === 1) throw fail(); return 'ok'; })).toBe('ok'); expect(n).toBe(2); expect(waits).toEqual([2000]);
