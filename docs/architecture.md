@@ -83,7 +83,8 @@ updates to the next animation frame (#359).
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
   `CheckEverything`, `MakeDealMemo` (written path and format), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
-  `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
+  `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `StopDraftAll` (ends the deal's running batch; refused when none runs),
+  `RetryUnresolved` (phrases again the points the preview left out; returns every point in order), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
   returning the local PDF path, page count and selected page), `ReadSheet` (deal and document IDs, document name and
   optional worksheet, inclusive row and column bounds and citation, returning display text, coordinates and formatting),
@@ -100,7 +101,7 @@ updates to the next animation frame (#359).
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
   to apply after the reviewed list changes. An apply returns what it wrote with the id of its operation for **Undo**.
-  A checklist apply returns the handles for the list and deal operations and names any deals it could not update.
+  A checklist apply returns one handle for the list and deal operations and names any deals it could not update.
   `UndoChecklistImport` takes back the list first, then any deal operations that have not changed. It reports the
   records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
   by wording and sender. New questions get the next main-log numbers in file order. Applying a Q&A import requires one
@@ -623,6 +624,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   - Otherwise, the item shows the check's result: **Satisfied**, **Gap**, **Not settled**, or not checked.
 - **Close This Question** and the bulk close share `CloseSettledQuestions`. The app rereads the rows just before planning.
   If any selected question is no longer settled, none are closed. Each close is one change with one **Undo**.
+  `PreviewCloseSettledQuestions` pages the questions it would close and, as `out`, the ones it leaves out with the reason.
 - **Add All Unresolved to Q&A…** (`AddUnresolved`) reads the rows again before writing and applies one change with one
   **Undo**. The fast model phrases a question for each gap or open finding that has no linked question. It works in
   parts sized by `inParts`, and each call gets only the shared quiet retry. Points a reply left out are asked again as
@@ -670,7 +672,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
-  `undo imports --checklist` takes back the list and unchanged deal operations using the returned handles.
+  `undo imports --checklist` takes back the list and unchanged deal operations using the returned handle.
 - **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
   and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` pages the points and destinations
   without writing deal records or attaching the file. Applying previewed points attaches the exact bytes the preview

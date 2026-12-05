@@ -10,6 +10,7 @@ import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { NOT_IN_PREVIEW } from '../../src/app/actions/importParts';
 import { CATALOG } from '../../src/app/catalog';
 import { bringIn, undoBringIn } from '../../src/app/checklistImport';
+import { importHandle } from '../../src/app/checklistImportUndo';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS, SetItemsOff } from '../../src/app/commands/checklist';
 import { firmOf, listId } from '../../src/domain/checklist';
@@ -292,8 +293,9 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const app = await firmApp();
     const { opIds } = await applied(app);
     expect(dealItems(app.store)).toHaveLength((ITEMS - REPEATS) * DEALS.length);
-    expect(UndoChecklistImport.input.parse({ opIds })).toEqual({ opIds });
-    const undone = await UndoChecklistImport.run(app.store, { opIds });
+    const handle = importHandle(opIds);
+    expect(UndoChecklistImport.input.parse({ handle })).toEqual({ handle });
+    const undone = await UndoChecklistImport.run(app.store, { handle });
     expect(undone).toMatchObject({ ok: true, value: {
       reverted: { label: 'Checklist import', count: (ITEMS - REPEATS) * DEALS.length + 1 }, left: [],
     } });
@@ -310,7 +312,7 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
       if (kind === 'firmList') throw new Error('The list read was interrupted');
       return get(kind, id);
     });
-    const result = await UndoChecklistImport.run(app.store, { opIds });
+    const result = await UndoChecklistImport.run(app.store, { handle: importHandle(opIds) });
     expect(refusal(result)).toEqual({ kind: 'failed', message: 'The list read was interrupted' });
     expect(dealItems(app.store)).toEqual(before);
     expect(firmOf(app.store.get().firmList).lists).toHaveLength(1);
@@ -323,7 +325,7 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const other = { layer: 'broad' as const, name: '', items, file: '', fileDate: '' };
     expect((await bringIn(app.store, other)).ok).toBe(true);
     const before = operations(app.store);
-    const undone = await UndoChecklistImport.run(app.store, { opIds });
+    const undone = await UndoChecklistImport.run(app.store, { handle: importHandle(opIds) });
     expect(refusal(undone)).toEqual(rejected('The list has changed since, so nothing was undone'));
     expect(operations(app.store)).toBe(before);
   });
@@ -334,7 +336,7 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const changed = Object.values(app.store.get().deals)[0];
     const item = Object.values(app.store.get().items).find((held) => held.dealId === changed.id)!;
     expect((await app.store.dispatch(SetItemsOff, { dealId: changed.id, off: [item.id] })).ok).toBe(true);
-    const undone = await UndoChecklistImport.run(app.store, { opIds });
+    const undone = await UndoChecklistImport.run(app.store, { handle: importHandle(opIds) });
     expect(undone).toMatchObject({ ok: true, value: {
       reverted: { count: (ITEMS - REPEATS) * (DEALS.length - 1) + 1 }, left: [changed.name],
     } });
@@ -420,7 +422,7 @@ it('reviews selected omissions before applying a checklist', async () => {
   ];
   expect(generalItems(app.store)).toEqual(saved);
   expect(dealItems(app.store)).toHaveLength(saved.length * DEALS.length);
-  expect(await UndoChecklistImport.run(app.store, { opIds: applied.value.opIds }))
+  expect(await UndoChecklistImport.run(app.store, { handle: importHandle(applied.value.opIds) }))
     .toMatchObject({ ok: true, value: { left: [] } });
   expect(generalItems(app.store)).toEqual([held]);
   expect(dealItems(app.store).map(({ id, text, from }) => ({ id, text, from }))).toEqual(activeBefore);

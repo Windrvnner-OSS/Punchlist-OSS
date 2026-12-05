@@ -317,7 +317,7 @@ names are in `src/app/typedNames.ts`.
 | Confirm the preview identity, import the rows, and return an Undo handle | `import questions -f <file>` |
 | Page the changes of the last import and the questions changed since | `undo imports --preview` |
 | Confirm and revert the named import; refuse a handle a later import superseded | `undo imports` |
-| Revert the list and unchanged deal operations | `undo imports --checklist <handles>` |
+| Revert the list and unchanged deal operations | `undo imports --checklist <handle>` |
 | Page the points and destinations of an issues list without attaching the source | `import issues --preview` |
 | Import the unblocked points and return Undo; a repeat makes no new changes | `import issues -f <file>` |
 | Confirm removal of a list by its number and return Undo | `remove issues <list>` |

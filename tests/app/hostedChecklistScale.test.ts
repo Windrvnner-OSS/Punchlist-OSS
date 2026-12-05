@@ -4,7 +4,7 @@ import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { actionData, checklistHost, generalId } from './hostedChecklistFixture';
 
 type Preview = { preview: string; items: { total: number; pages: number } };
-type Applied = { undo: { handles: string[] } };
+type Applied = { undo: { handle: string } };
 type Undone = { reverted: { records: string[] } };
 
 it('applies and undoes a 2,376-item checklist used by 101 deals', async () => {
@@ -17,8 +17,9 @@ it('applies and undoes a 2,376-item checklist used by 101 deals', async () => {
     command: 'undo imports --checklist', target: generalId, count: 239876,
   } });
   const state = app.store.get();
-  expect(applied.undo.handles).toHaveLength(102);
-  expect(applied.undo.handles.map((id) => state.ops[id].command)).toEqual([
+  const handles = applied.undo.handle.split(',');
+  expect(handles).toHaveLength(102);
+  expect(handles.map((id) => state.ops[id].command)).toEqual([
     'BringInList', ...Array.from({ length: 101 }, () => 'AddDealItems'),
   ]);
   const list = state.firmList[generalId].items;
@@ -32,7 +33,7 @@ it('applies and undoes a 2,376-item checklist used by 101 deals', async () => {
   }
   expect(Object.keys(state.deals).map((id) => counts.get(id))).toEqual(Array(101).fill(2375));
   expect(app.read).toHaveBeenCalledTimes(1);
-  const response = await app.peer.dispatch({ name: 'UndoChecklistImport', input: { opIds: applied.undo.handles } });
+  const response = await app.peer.dispatch({ name: 'UndoChecklistImport', input: { handle: applied.undo.handle } });
   const undone = actionData<Undone>(response);
   expect(undone).toMatchObject({ reverted: { label: 'Checklist import', count: 239876 }, left: [] });
   expect(undone.reverted.records).toHaveLength(239876);

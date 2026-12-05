@@ -57,6 +57,19 @@ async function undoDeal(store: Store, operation: Operation) {
   return { records: records.filter((id) => !kept.has(id)) };
 }
 
+const HANDLE_SEPARATOR = ',';
+const badHandle = 'Use the handle returned by the checklist import';
+
+/** The one handle a checklist import returns: every operation it wrote, list first, then each deal (#1739). */
+export const importHandle = (opIds: string[]) => opIds.join(HANDLE_SEPARATOR);
+
+/** The operations a handle names; an empty handle names none. A blank or repeated part is refused. */
+export function handleOperations(handle: string): Result<string[]> {
+  if (!handle) return ok([]);
+  const parts = handle.split(HANDLE_SEPARATOR);
+  return parts.some((part) => !part) || new Set(parts).size !== parts.length ? fail(rejected(badHandle)) : ok(parts);
+}
+
 function importOperations(store: Store, handles: string[]) {
   const lists: Operation[] = [];
   const deals: Operation[] = [];

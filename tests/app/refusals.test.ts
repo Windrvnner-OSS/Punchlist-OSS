@@ -310,7 +310,7 @@ const rows = (): Row[] => {
       return refused;
     }),
     onDeal(UndoChecklistImport, 'an operation that is not there', NOT_OFFERED, async ({ made }) =>
-      refusal(await UndoChecklistImport.run(made.store, { opIds: ['op_none'] }))),
+      refusal(await UndoChecklistImport.run(made.store, { handle: 'op_none' }))),
     onDeal(ApplyChecklistImport, 'a list of no items', NOT_OFFERED, async ({ made }) => {
       const refused = refusal(await ApplyChecklistImport.run(made.store, {
         layer: 'broad', items: [], file: '', revisions: REVIEWED,

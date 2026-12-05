@@ -107,9 +107,8 @@ export const files: CoverageRow[] = [
     what: 'Import: apply the reviewed list to the firm list and to every deal.',
   },
   {
-    id: 'files#23', command: 'undo imports', step: 5,
+    id: 'files#23', command: 'undo imports', step: 'public',
     what: 'Undo All on the result of a checklist import.',
-    gap: 'one handle that undoes the whole import across the firm list and every deal',
   },
   {
     id: 'files#24', command: 'resolve conflicts', step: 'public',
