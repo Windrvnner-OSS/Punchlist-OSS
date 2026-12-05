@@ -8,7 +8,7 @@ import { pdfLines } from './pdfText';
 import type { SpreadsheetCodec } from '../ports';
 import { failedAs, failedWith, ok, fail } from '../domain/result';
 import {
-  cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, tableFrom,
+  cellsAsShown, encodeLike, exportDocument, isWorkbook, readCsv, readSheetTable,
 } from '../domain/sheets';
 import type { SheetEdit } from '../domain/sheets';
 import { editCsv } from '../domain/csvEdit';
@@ -25,8 +25,7 @@ export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
       try {
         const file = path.join(dir, `import${path.extname(name).toLowerCase() || '.xlsx'}`); fs.writeFileSync(file, bytes);
         // cells as the file shows them; a real date cell stays YYYY-MM-DD, which is how the import reads a date
-        const t = tableFrom(cellsAsShown(await convert.sheets(file), await convert.sheets(file, true)), opts);
-        return t ? ok(t) : fail({ kind: 'invalid', message: 'The file has no rows' });
+        return readSheetTable(cellsAsShown(await convert.sheets(file), await convert.sheets(file, true)), opts);
       } catch (error) {
         return failedAs('invalid', 'That file could not be read as a spreadsheet', error);
       }

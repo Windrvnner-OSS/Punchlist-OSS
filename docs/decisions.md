@@ -112,6 +112,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
 - `import questions -f <path>` finds the table and columns in code and asks the model only when it cannot find a
   question column. `--preview` pages the outcomes without writing. Conflicted rows wait while the rest import (#1739).
+- Worksheets are selected by their written tab name, ignoring case only. An explicit missing tab is refused,
+  and import discovers a table only when no tab is selected (#1889).
 - Q&A and checklist imports keep an unused heading row as typed and mark it “Not used” (#380).
 - `undo imports` takes back this PC’s last Q&A import after confirmation. It refuses a handle that no longer names
   the last import and lists questions it leaves alone because they changed since (#1739).
