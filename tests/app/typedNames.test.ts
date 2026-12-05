@@ -52,6 +52,10 @@ test('joining and leaving a deal preset opposite values of the one flag', () => 
 test('the MCP flag is on unless a command turns it off', () => {
   expect(mcpEnabled('ListQuestions')).toBe(true);
   expect(mcpEnabled('Ask')).toBe(false);
+  // a pasted key and a folder switch never reach the MCP server; the default model does
+  expect(mcpEnabled('SignIn')).toBe(false);
+  expect(mcpEnabled('TeamFolder')).toBe(false);
+  expect(mcpEnabled('Model')).toBe(true);
   expect(mcpEnabled('NoSuchCommand')).toBe(false);
 });
 

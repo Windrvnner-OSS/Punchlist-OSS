@@ -1,4 +1,45 @@
-import { controlCheckpoints, refuseCheckpoints, openImport, closeImport } from './folderReplacement.mjs';
+async function controlCheckpoints(app) {
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'punchlist:persist';
+    const handler = ipcMain.listeners(channel)[0];
+    globalThis.checkpointRefusals = [];
+    globalThis.checkpointAttempts = [];
+    globalThis.restoreCheckpointTest = () => {
+      ipcMain.removeAllListeners(channel);
+      ipcMain.on(channel, handler);
+    };
+    ipcMain.removeAllListeners(channel);
+    ipcMain.on(channel, (event, service, method, args, token) => {
+      const checkpoint = service === 'local' && args[0] === 'kept-drafts' ? 'field'
+        : service === 'keptImports' ? 'import' : null;
+      if (checkpoint) globalThis.checkpointAttempts.push(checkpoint);
+      if (globalThis.checkpointRefusals.includes(checkpoint)) {
+        event.returnValue = { ok: false, error: { kind: 'failed', message: 'Test refusal' } };
+      } else {
+        handler(event, service, method, args, token);
+      }
+    });
+  });
+}
+
+async function refuseCheckpoints(app, refusals) {
+  await app.evaluate((_electron, kinds) => {
+    globalThis.checkpointRefusals = kinds;
+    globalThis.checkpointAttempts = [];
+  }, refusals);
+}
+
+async function openImport(page, dealId) {
+  await page.evaluate((id) => { location.hash = '#qa-' + id; }, dealId);
+  await page.click('#qa-cols');
+  await page.click('#qa-import');
+  await page.waitForSelector('.imdlg');
+}
+
+async function closeImport(page) {
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.imdlg', { state: 'detached' });
+}
 
 async function requestClose(app) {
   return app.evaluate(({ BrowserWindow }) => new Promise((resolve) => {
@@ -119,7 +160,7 @@ async function checkVeto(app, page, fixture, refused, choice, say) {
 export async function checkWindowClose(started, { dealId, csv }, say) {
   const { app, page } = await started();
   const draft = '  Draft from the mounted editor.\nExact second line.  ';
-  await controlCheckpoints(app, false);
+  await controlCheckpoints(app);
   const editorQuestion = await prepareCloseFixture(page, dealId, csv);
   try {
     for (const [refused, choice] of [[['field'], ''], [['import'], '2'], [['field', 'import'], '3']]) {

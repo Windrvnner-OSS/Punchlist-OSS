@@ -55,6 +55,9 @@ import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments'
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
+import { Model } from '../../src/app/actions/model';
+import { SignIn } from '../../src/app/actions/signIn';
+import { TeamFolder } from '../../src/app/actions/teamFolder';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
@@ -194,9 +197,29 @@ const familyWriteRows = (): Row[] => FAMILY_WRITES.flatMap(([action, input]) => 
     refusal(await action.run(made.store, { deal: dealId, ...input }))),
 ]);
 
+const settingsRows = (): Row[] => [
+  {
+    action: SignIn, refusal: 'no sign-in operation selected', expected: { kind: 'invalid' },
+    run: async () => refusal(await SignIn.run(make().store, {})),
+  },
+  {
+    action: TeamFolder, refusal: 'a backend without a shared folder service', expected: MISSING,
+    run: async () => refusal(await TeamFolder.run(make().store, {})),
+  },
+  {
+    action: Model, refusal: 'an unknown model ID', expected: { kind: 'invalid' },
+    run: async () => {
+      const { store } = make();
+      await store.boot();
+      return refusal(await Model.run(store, { model: 'unknown-model' }));
+    },
+  },
+];
+
 const rows = (): Row[] => {
   const noReadDeal = (action: Action<any, any, any>, input: object = {}) => noDeal(action, { deal: 'nope', ...input });
   return [
+    ...settingsRows(),
     noReadDeal(GetDeal),
     noReadDeal(ListQuestions),
     noReadDeal(GetQuestion, { question: '1' }),
@@ -354,7 +377,8 @@ describe('the refusals of the actions', () => {
 
   it('has a row for every action', () => {
     const named = new Set(rows().map((row) => row.action.name));
-    expect(ACTIONS.filter((action) => !named.has(action.name) && !CANNOT_REFUSE.includes(action.name))).toEqual([]);
+    const missing = ACTIONS.map(({ name }) => name).filter((name) => !named.has(name) && !CANNOT_REFUSE.includes(name));
+    expect(missing).toEqual([]);
   });
 
   it('refuses a retry of an interrupted change while nobody is signed in', async () => {

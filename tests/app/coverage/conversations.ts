@@ -36,7 +36,7 @@ export const conversations: CoverageRow[] = [
     id: 'conversations#6',
     what: 'The model pill chooses the model used for answers and saves the choice.',
     command: 'model',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'conversations#7',
