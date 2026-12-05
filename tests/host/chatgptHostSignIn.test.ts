@@ -11,7 +11,8 @@ vi.mock(import('../../src/control'), async (actual) => {
   const real = await actual();
   const { limits, timings } = real.control;
   return {
-    ...real, control: { ...real.control, limits: { ...limits, aiRetries: 1 }, timings: { ...timings, aiRetryWait: 100 } },
+    ...real,
+    control: { ...real.control, limits: { ...limits, aiRetries: 1 }, timings: { ...timings, aiRetryWait: 100 } },
   };
 });
 
