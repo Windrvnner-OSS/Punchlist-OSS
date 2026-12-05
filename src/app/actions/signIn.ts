@@ -40,7 +40,8 @@ export async function readSignInRevision(signin: AiSignIn | undefined): Promise<
   const flags = signInFlags.safeParse(result.value);
   if (!flags.success) return unreadableStatus('failed');
   const { signedIn, firstSetup, sso, apiKey, revision } = flags.data;
-  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...(result.value.problem ? statusProblem(sso, apiKey) : {}) });
+  const problem = result.value.problem ? statusProblem(sso, apiKey) : {};
+  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...problem });
 }
 
 /** Sign-in status for callers outside the app: the revision is the app's own business and is not passed on. */

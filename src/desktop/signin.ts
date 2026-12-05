@@ -91,7 +91,8 @@ export function aiSignIn(o: SignInOptions) {
       const failed = !signedIn && sso && (tries.gaveUp() || browser.failed());
       const problem = o.apiKey ? 'Single sign-on did not work. Use an API key.' : 'Single sign-on did not work.';
       const revision = holder.revision();
-      return ok({ signedIn, sso, apiKey: o.apiKey, firstSetup: firstSetup(), revision, ...(failed ? { problem } : {}) });
+      const flags = { signedIn, sso, apiKey: o.apiKey, firstSetup: firstSetup(), revision };
+      return ok({ ...flags, ...(failed ? { problem } : {}) });
     },
     async signIn() {
       if (!sso) return fail({ kind: 'failed', message: 'Single sign-on is not set up.' });

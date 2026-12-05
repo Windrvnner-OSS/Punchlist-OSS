@@ -174,7 +174,7 @@ describe('read-only while nobody is signed in', () => {
     await tick(10);
     stop();
   });
-  it('after a sign-in the app stays read-only until the session reload has finished, then changes go through', async () => {
+  it('after a sign-in the app stays read-only until the session reload has finished', async () => {
     const si = signIn(false);
     const held = heldSession();
     const store = makeStore(si.s, held.session);
@@ -216,7 +216,7 @@ describe('read-only while nobody is signed in', () => {
     expect(store.readOnly()).toBeNull();
     stop();
   });
-  it('a replaced key (a new sign-in revision while signed in) loads the session again, as the new account', async () => {
+  it('a replaced key (a new sign-in revision while signed in) loads the session again', async () => {
     const si = signIn(true);
     const base = mockSession({ latency: [0, 0] });
     let calls = 0;

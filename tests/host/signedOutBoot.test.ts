@@ -56,7 +56,7 @@ test('a host with a saved folder and nobody signed in starts, and a sign-in brin
   expect(await waitFor(() => store.get().models.length > 0)).toBe(true);
 });
 
-test('a write is refused before sign-in and while the session reloads, and goes through once it has loaded', async () => {
+test('a write is refused before sign-in and while the session reloads, then goes through', async () => {
   const options = fixture();
   await seed(options);
   const holder = tokenHolder({ waitMs: 0 });

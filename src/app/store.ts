@@ -2160,7 +2160,8 @@ export class Store {
   /**
    * Loads the session again when the sign-in changed since it was loaded (a new key or account), or when it never
    * brought models in. Until a new sign-in's session has loaded the app stays read-only (readOnly()): a change must not
-   * be saved under the previous account. The reload runs beside the look, so a sign-out meanwhile still makes the app read-only.
+   * be saved under the previous account. The reload runs beside the look, so a sign-out meanwhile still makes the app
+   * read-only.
    */
   private reloadAfterSignIn(revision: number | undefined) {
     this.latestRevision = revision;
@@ -2192,7 +2193,7 @@ export class Store {
     }
     if (this.loadedRevision === revision) this.setSessionStale(false);
   }
-  /** a new sign-in's session has not loaded yet (or has): the app is read-only meanwhile, and screens see it in state */
+  /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; screens see it in state */
   private setSessionStale(stale: boolean) {
     const signin = this.state.signin;
     if (signin && !!signin.stale !== stale) this.set({ ...this.state, signin: { ...signin, stale } });
