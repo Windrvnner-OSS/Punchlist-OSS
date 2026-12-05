@@ -93,19 +93,19 @@ export const files: CoverageRow[] = [
     reason: 'They only navigate the import dialog; the import itself is in the rows below.',
   },
   {
-    id: 'files#19', command: 'import items', step: 2,
+    id: 'files#19', command: 'import items', step: 'public',
     what: 'Pick, drop or paste a checklist file, with a line showing any error reading it.',
   },
   {
-    id: 'files#20', command: 'import items', step: 2,
+    id: 'files#20', command: 'import items', step: 'public',
     what: 'The model reads the list: shown items, left-out lines to include, Retry, columns, sheet and heading row.',
   },
   {
-    id: 'files#21', command: 'import items', step: 2,
+    id: 'files#21', command: 'import items', step: 'public',
     what: 'Review the import: duplicate pairs, wording suggestions, ask toggles, checks, destination name and layer.',
   },
   {
-    id: 'files#22', command: 'import items', step: 2,
+    id: 'files#22', command: 'import items', step: 'public',
     what: 'Import: apply the reviewed list to the firm list and to every deal.',
   },
   {

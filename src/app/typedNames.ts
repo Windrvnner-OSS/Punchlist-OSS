@@ -161,10 +161,21 @@ export const TYPED_NAMES: readonly TypedName[] = [
   }),
   row('import items', [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
-  ], planned),
+  ], {
+    by: [
+      { entry: 'ReadChecklistImport', when: { flag: 'read' } },
+      { entry: 'ReviewChecklistImport', when: { flag: 'review' } },
+      { entry: 'PreviewChecklistImport', when: { flag: 'preview' } },
+      { entry: 'ApplyChecklistImport' },
+    ],
+  }),
   row('import issues', ['PreviewIssuesList', 'ApplyIssuesList', 'ImportIssuesList'], planned),
-  row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport'], {
-    by: previewThen('PreviewUndoLastImport', 'UndoLastImport'),
+  row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport', 'UndoChecklistImport'], {
+    by: [
+      { entry: 'PreviewUndoLastImport', when: { flag: 'preview' } },
+      { entry: 'UndoChecklistImport', when: { flag: 'checklist' } },
+      { entry: 'UndoLastImport' },
+    ],
   }),
   row('remove issues', ['RemoveIssuesList']),
   row('resolve conflicts', ['ResolveConflict']),
