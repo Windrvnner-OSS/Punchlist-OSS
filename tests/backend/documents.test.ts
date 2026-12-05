@@ -68,7 +68,7 @@ describe('converted copies kept for the documents a person has open', () => {
     for (const f of files) val(await a.docs.page('d1', { doc: f.name, docId: idOf(f.bytes) }, 'p. 1'));
     expect(a.work().filter((n) => n.endsWith('.pdf'))).toHaveLength(most);
     opened.openPdfsKept = 20;
-  }, 60_000);  // converts 30 Word files through the office converter, over 5 s on a busy runner
+  });
 });
 
 describe('documents on real folders', () => {

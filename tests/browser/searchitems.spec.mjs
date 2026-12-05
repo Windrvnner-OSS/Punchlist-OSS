@@ -160,6 +160,18 @@ async function selectionSurvivesLoading() {
   await ctx.close();
 }
 
+// Presses ArrowDown `count` times and returns each press's time until the next frame, in ms.
+async function timeArrowPresses(page, count) {
+  const times = [];
+  for (let i = 0; i < count; i++) {
+    const started = Date.now();
+    await page.keyboard.press('ArrowDown');
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+    times.push(Date.now() - started);
+  }
+  return times;
+}
+
 /** The selected row after an expansion: waits, up to three seconds, for the scroll that brings it into view. */
 async function selectedExpansion(page, oldCount) {
   const read = (before) => {
@@ -213,10 +225,14 @@ async function selectedExpansion(page, oldCount) {
   say('"Show N more" shows 50 more, not thousands, opens quickly, and names only what the next click adds',
     opened.rows === 55 && opened.more === 'Show 50 More' && opened.ms < 1000, JSON.stringify(opened));
   await page.focus('#pal-in');
-  // A loaded runner can stall one key press for half a second; a slow list would slow every press, so the median counts.
-  const arrows = []; for (let i = 0; i < 9; i++) { const t0 = Date.now(); await page.keyboard.press('ArrowDown'); await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok()))); arrows.push(Date.now() - t0); }
-  const median = [...arrows].sort((x, y) => x - y)[4];
-  say('moving through the opened group stays quick', median < 250, JSON.stringify(arrows));
+  // Every press must stay under 500 ms. A loaded runner can stall one attempt, but a slow list slows every
+  // attempt, so the budget passes when any of three attempts keeps all six presses under it.
+  let arrows = [];
+  for (let attempt = 0; attempt < 3; attempt++) {
+    arrows = await timeArrowPresses(page, 6);
+    if (Math.max(...arrows) < 500) break;
+  }
+  say('moving through the opened group stays quick', Math.max(...arrows) < 500, JSON.stringify(arrows));
 
   const back = await page.evaluate(() => {
     const buttons = [...document.querySelectorAll('#pal-res button')];
