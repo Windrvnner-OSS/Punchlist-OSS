@@ -27,7 +27,7 @@ import { RankDocuments } from './rankDocuments';
 import { ListFamilies } from './readFamilies';
 import { GetDocument, ListDocuments } from './readDocuments';
 import { GetFinding, ListFindings } from './readFindings';
-import { GetChecklistItem, ListChecklistItems } from './readItems';
+import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from './readItems';
 import { GetQuestion, ListQuestions } from './readQuestions';
 import { ReadCitedPage } from './readCitedPage';
 import { ReadDocumentFile } from './readDocumentFile';
@@ -40,7 +40,8 @@ import { UpdateQaLog } from './updateQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
-  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListDocuments, GetDocument, RankDocuments,
+  ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
+  RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet,
   ReadCitedPage, ReadSuggestions, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,

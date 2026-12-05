@@ -41,7 +41,7 @@ import { ReadSheet } from '../../src/app/actions/readSheet';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
-import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
+import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
@@ -183,6 +183,7 @@ const rows = (): Row[] => {
     noReadDeal(GetFinding, { finding: 'f' }),
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
+    noReadDeal(ListOfferedItems),
     noReadDeal(ListDocuments),
     noReadDeal(RankDocuments, { query: 'q' }),
     onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>
