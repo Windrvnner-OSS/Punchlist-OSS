@@ -17,10 +17,6 @@ export type PlaceKept = (ask: KeptAsk[]) => Promise<number[] | null>;
 export const NEW_KEPT_ROW = -1;
 export const LEAVE_KEPT_OUT = -2;
 
-export const changedKeptCells = (cells: KeptAsk['cells']) => cells.filter((cell) => cell.changed);
-export const unplacedKeptCount = (choices: (number | undefined)[]) =>
-  choices.filter((choice) => choice === undefined).length;
-
 /** Each existing row can take at most one of the edits being placed. */
 export function keptRowTaken(asks: KeptAsk[], choices: (number | undefined)[], edit: number, candidate: number) {
   const row = asks[edit]?.rows[candidate]?.row;
@@ -100,14 +96,19 @@ export async function readLinkedLog(files: QaLogFiles, log: QaLog, includeKept: 
 
 type LinkedRead = { table: LogTable; mapping: Mapping };
 export type WrittenTable =
-  | { status: 'written'; table: LogTable; mapping: Mapping; plan: LogWrite; kept?: KeptLogEdits; archive: string }
+  | (LinkedRead & { status: 'written'; plan: LogWrite; kept?: KeptLogEdits; archive: string; stamp: string })
   | { status: 'later'; by?: string }
   | { status: 'canceled' };
 
 /** Ask only when a retained edit needs the person's choice of row. */
 async function placePending(kept: KeptLogEdits | undefined, table: LogTable, plan: LogWrite, place?: PlaceKept) {
   if (!kept?.ask?.length) return ok({ kept, picked: [] as SheetEdit[], own: [] as SheetEdit[] });
-  const choices = await place?.(kept.ask);
+  if (!place) {
+    const pending = new Set(kept.ask.map(({ file }) => file));
+    const files = kept.files.filter(({ name }) => !pending.has(name));
+    return ok({ kept: { ...kept, files }, picked: [], own: [] });
+  }
+  const choices = await place(kept.ask);
   if (!choices) return ok(null);
   if (!validKeptPlacement(kept.ask, choices)) {
     return fail(invalid('Each kept edit needs its own log row or placement'));
@@ -129,8 +130,7 @@ export async function writeLinkedLog(
   if (!placement.value || !currentLink()) return ok({ status: 'canceled' });
   const { picked, own, kept } = placement.value;
   const steps = [...(kept?.steps ?? []), ...picked, ...plan.steps, ...own];
-  // A log that already holds everything still needs its baseline recorded.
-  if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '' });
+  if (!steps.length) return ok({ status: 'written', table, mapping, plan, kept, archive: '', stamp: table.stamp });
   const { folder, file, sheet } = log;
   const save = (steps: SheetEdit[], stamp: string) => settled(() => files.save({ folder, file, sheet, steps, stamp }));
   const saved = await save(steps, table.stamp);
@@ -155,7 +155,7 @@ async function writeWithoutKeptEdits(
   if (!currentLink()) return ok({ status: 'canceled' });
   const saved = plan.steps.length
     ? await save(plan.steps, table.stamp)
-    : ok({ status: 'written' as const, archive: '' });
+    : ok({ status: 'written' as const, archive: '', stamp: table.stamp });
   return writtenTable(saved, reread.value, plan, archived);
 }
 
@@ -166,5 +166,6 @@ function writtenTable(
   if (saved.value.status === 'later') {
     return ok({ status: 'later', ...(saved.value.by ? { by: saved.value.by } : {}) });
   }
-  return ok({ status: 'written', ...current, plan, kept, archive: saved.value.archive });
+  const { archive, stamp } = saved.value;
+  return ok({ status: 'written', ...current, plan, kept, archive, stamp });
 }

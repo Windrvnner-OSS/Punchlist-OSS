@@ -91,7 +91,7 @@ updates to the next animation frame (#359).
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
-  `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
+  `RetryQaLog` (retry the linked log immediately), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
@@ -100,6 +100,8 @@ updates to the next animation frame (#359).
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. Apply takes the data from the corresponding
   preview or review.
+  The unattended Q&A log poller compares workbook hashes and waits for app edits to settle before updating.
+  It records the bytes each update read or wrote and leaves the previous Changed marks intact on a no-op.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
   window's own `undoBringIn`. Q&A import matches rows by number, wording and sender, then by wording and sender.

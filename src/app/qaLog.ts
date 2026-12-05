@@ -3,9 +3,8 @@
  * saying whose each is. The log is the team's own file on their NAS or drive, which people edit with or without the app;
  * the app records its location and mapped headers. The first spreadsheet imported into a deal is its log. A later
  * lender's list only adds and updates questions. An update reads the log as it is now and writes into it what the app
- * holds (logWrite), the version it replaces going to the folder's archive. A deal with no log imported gets one in the
- * app's own layout at its first update, in a folder a person picks. Replying to one party is an export filtered by
- * Submitted by, not a write into their file.
+ * holds (logWrite), the version it replaces going to the folder's archive. The watcher updates linked logs without
+ * a window. Replying to one party is an export filtered by Submitted by, not a write into their file.
  */
 import { control } from '../control';
 import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
@@ -19,7 +18,7 @@ import { type QaLog } from '../domain/model';
 import { dealQuestions, dealTwin, qaChanged } from './state';
 import { logHolds } from '../domain/logWrite';
 import {
-  KeepQaLog, SetQaLogFolder, RecordQaLogExport, fileTaken,
+  KeepQaLog, RecordQaLogExport, fileTaken,
 } from './commands/qaLogs';
 import { CSV_SHEET, windowsPath } from '../domain/sheets';
 import { qaLogFolderKey, qaLogPlace } from '../domain/qaLogPath';
@@ -140,13 +139,6 @@ async function pickFolder(store: Store): Promise<Result<string | null>> {
   return ok(picked.value[0] || null);
 }
 
-/** where the log is now, when it has moved: the folder picker, for a person to choose; null when they cancel */
-export async function chooseLogFolder(store: Store, dealId: string): Promise<Result<string | null>> {
-  const log = logOf(store, dealId); if (!log) return fail({ kind: 'notFound', message: 'This deal has no Q&A log yet' });
-  const r = await pickFolder(store); if (!r.ok || !r.value) return r;
-  const set = await store.dispatch(SetQaLogFolder, { dealId, name: log.name, folder: r.value }); return set.ok ? ok(r.value) : set;
-}
-
 /** a deal with no log imported: one is made in the app's own layout (as Export writes it), in a folder a person picks */
 async function startLog(store: Store, dealId: string): Promise<Result<QaLog | null>> {
   const files = store.services.qaLogs!; const d = store.get().deals[dealId]; if (!d) return fail({ kind: 'notFound', message: 'Deal not found' });
@@ -172,7 +164,7 @@ async function startLog(store: Store, dealId: string): Promise<Result<QaLog | nu
 
 type WriteResult = ExportResult & { retryLink?: QaLog };
 
-function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
+export function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
   if (!current) return false;
   const { last: _currentLast, ...currentLink } = current;
   const { last: _capturedLast, ...capturedLink } = captured;
@@ -182,7 +174,8 @@ function sameLogLink(current: QaLog | undefined, captured: QaLog): boolean {
 export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
   return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
     async () => {
-      const { retryLink: _, ...result } = await writeQaLogSettled(store, dealId, place, logOf(store, dealId));
+      const written = await writeQaLogSettled(store, dealId, place, logOf(store, dealId));
+      const { retryLink: _, stamp: _stamp, ...result } = written;
       return result;
     });
 }
@@ -244,31 +237,39 @@ async function writeLogFile(
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
 type UpdateCounts = Pick<WrittenLog, 'added' | 'answered' | 'updated' | 'changed' | 'unmerged'>;
-type RetryLog = () => Promise<QaLogUpdateOutcome>;
 
-export type QaLogUpdateOutcome =
+export type QaLogStatusData =
   | { kind: 'busy' }
   | { kind: 'canceled'; unmerged?: number; logChanged?: true }
   | { kind: 'failed'; error: Failure; unmerged: number }
-  | { kind: 'retrying'; by?: string; retry: RetryLog }
-  | { kind: 'retryLimit'; minutes: number; retry: RetryLog }
+  | { kind: 'retrying'; by?: string }
+  | { kind: 'retryLimit'; minutes: number }
   | { kind: 'created'; path: string; unmerged: number }
-  | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number;
-      action?: { kind: 'show'; questionId: string } };
+  | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number };
 
-type UpdateOptions = {
-  place?: PlaceKept;
-  /** Offers the outcome to the caller, also for background attempts. A waiting notice may supply its dismissal. */
-  announce?: (outcome: QaLogUpdateOutcome) => (() => void) | undefined;
+type UpdateOptions = { place?: PlaceKept };
+type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number };
+type LogStatus = { linked: QaLog; outcome: QaLogStatusData; stamp?: string; lastStamp?: string };
+type LogUpdates = {
+  running: Map<string, Promise<void>>;
+  waiting: Map<string, WaitingUpdate>;
+  status: Map<string, LogStatus>;
 };
-type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number; dismiss?: () => void };
-type LogUpdates = { running: Map<string, Promise<void>>; waiting: Map<string, WaitingUpdate> };
 const logUpdates = new WeakMap<Store, LogUpdates>();
+
+export function qaLogStatus(store: Store, dealId: string) {
+  const updates = logUpdates.get(store);
+  const status = updates?.status.get(dealId);
+  const log = logOf(store, dealId);
+  const current = status && sameLogLink(log, status.linked) ? status : undefined;
+  const stamp = current?.lastStamp === log?.last?.stamp ? current?.stamp : undefined;
+  return { running: updates?.running.has(dealId) ?? false, outcome: current?.outcome, stamp };
+}
 
 async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (updates: LogUpdates) => Promise<T>) {
   let updates = logUpdates.get(store);
   if (!updates) {
-    updates = { running: new Map(), waiting: new Map() };
+    updates = { running: new Map(), waiting: new Map(), status: new Map() };
     logUpdates.set(store, updates);
   }
   if (updates.running.has(dealId)) return busy;
@@ -282,40 +283,35 @@ async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (upda
   }
 }
 
-function writtenOutcome(store: Store, dealId: string, written: WrittenLog): QaLogUpdateOutcome {
+function writtenOutcome(written: WrittenLog): QaLogStatusData {
   const { created, path, unmerged, changed, added, answered, updated, clashed } = written;
   if (created) return { kind: 'created', path, unmerged };
-  const questions = dealQuestions(store.get(), dealId);
-  const clash = questions.find((question) => clashed.includes(question.n));
-  const action = clash ? { kind: 'show' as const, questionId: clash.id } : undefined;
-  return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated },
-    clashed: clash ? clashed.length : 0, action };
+  return { kind: 'updated', path, counts: { unmerged, changed, added, answered, updated }, clashed: clashed.length };
 }
 
 /** Update now, then retry a busy file every `timings.logRetryEvery`, `limits.logRetries` times. */
-export function updateQaLog(store: Store, dealId: string, options: UpdateOptions = {}): Promise<QaLogUpdateOutcome> {
+export function updateQaLog(store: Store, dealId: string, options: UpdateOptions = {}): Promise<QaLogStatusData> {
   return attemptQaLog(store, dealId, options, false);
 }
 
 function waitForLog(store: Store, dealId: string, options: UpdateOptions,
-  updates: LogUpdates, linked: QaLog, tries: number, by?: string): QaLogUpdateOutcome {
+  updates: LogUpdates, linked: QaLog, tries: number, by?: string): QaLogStatusData {
   if (store.quiescing) return { kind: 'canceled' };
   if (!sameLogLink(logOf(store, dealId), linked)) return { kind: 'canceled', logChanged: true };
-  const retry = () => attemptQaLog(store, dealId, options, false, linked);
   const { logRetries } = control.limits;
   const { logRetryEvery } = control.timings;
   const minutes = Math.max(1, Math.round(logRetryEvery * logRetries / 60_000));
-  if (tries >= logRetries) return { kind: 'retryLimit', minutes, retry };
+  if (tries >= logRetries) return { kind: 'retryLimit', minutes };
   const queued: WaitingUpdate = {
     cancel: store.after(logRetryEvery, () => retryWhenIdle(store, dealId, options, updates, queued)),
     linked,
     tries: tries + 1,
   };
   updates.waiting.set(dealId, queued);
-  return { kind: 'retrying', by, retry };
+  return { kind: 'retrying', by };
 }
 
-/** A direct export can still be writing when a retry is due. Keep the retry and its notice until the write finishes. */
+/** If an export is still writing when a retry is due, wait for it without changing the retry association. */
 async function retryWhenIdle(store: Store, dealId: string, options: UpdateOptions,
   updates: LogUpdates, queued: WaitingUpdate) {
   while (!store.quiescing && updates.waiting.get(dealId) === queued) {
@@ -331,25 +327,27 @@ async function retryWhenIdle(store: Store, dealId: string, options: UpdateOption
 async function attemptQaLog(
   store: Store, dealId: string, options: UpdateOptions, automatic: boolean, original?: QaLog,
 ) {
-  const result = await runLogUpdate<QaLogUpdateOutcome>(store, dealId, { kind: 'busy' }, async (updates) => {
+  return runLogUpdate<QaLogStatusData>(store, dealId, { kind: 'busy' }, async (updates) => {
     const queued = updates.waiting.get(dealId);
-    // #1739: A stale notice cannot cancel the replacement association's queued update.
+    // #1739: An attempt for an old association cannot replace the new one's queued work.
     const stale = original && !sameLogLink(logOf(store, dealId), original);
     if (queued && (!stale || queued.linked === original)) {
       queued.cancel();
       updates.waiting.delete(dealId);
-      queued.dismiss?.();
     }
     const linked = original ?? logOf(store, dealId);
     const result = await writeUpdate(store, dealId, options.place, linked, stale);
-    const outcome = updateOutcome(store, dealId, options, updates, result, queued?.tries ?? 0);
-    const dismiss = options.announce?.(outcome);
-    const next = updates.waiting.get(dealId);
-    if (next && outcome.kind === 'retrying') next.dismiss = dismiss;
+    const outcome = updateOutcome(store, dealId, options, updates, result, automatic ? queued?.tries ?? 0 : 0);
+    const association = linked ?? result.retryLink ?? logOf(store, dealId);
+    if (association && !stale && sameLogLink(logOf(store, dealId), association)) {
+      const prior = qaLogStatus(store, dealId);
+      updates.status.set(dealId, {
+        linked: association, outcome, stamp: result.stamp ?? prior.stamp,
+        lastStamp: logOf(store, dealId)?.last?.stamp,
+      });
+    }
     return outcome;
   });
-  if (result.kind === 'busy' && !automatic) options.announce?.(result);
-  return result;
 }
 
 function writeUpdate(store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
@@ -361,9 +359,9 @@ function writeUpdate(store: Store, dealId: string, place: PlaceKept | undefined,
 
 function updateOutcome(
   store: Store, dealId: string, options: UpdateOptions, updates: LogUpdates, result: WriteResult, tries: number,
-): QaLogUpdateOutcome {
+): QaLogStatusData {
   if (!result.ok) return { kind: 'failed', error: result.error, unmerged: result.unmerged ?? 0 };
-  if (result.value.status === 'written') return writtenOutcome(store, dealId, result.value);
+  if (result.value.status === 'written') return writtenOutcome(result.value);
   if (result.value.status === 'later' && result.retryLink) {
     return waitForLog(store, dealId, options, updates, result.retryLink, tries, result.value.by);
   }
@@ -371,7 +369,7 @@ function updateOutcome(
 }
 
 // #1739: The original file can still have filed edits after the deal moved to a replacement.
-function canceledOutcome(outcome: ExportOutcome, unmerged?: number): QaLogUpdateOutcome {
+function canceledOutcome(outcome: ExportOutcome, unmerged?: number): QaLogStatusData {
   return {
     kind: 'canceled',
     ...(outcome.status === 'canceled' && outcome.logChanged ? { logChanged: true } : {}),

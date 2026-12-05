@@ -756,13 +756,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/placeKept.tsx",
-    "kind": "limit",
-    "line": "const many = w.ask.length > 1; const title = many ? 'Where do these edits go?' : 'Where does this edit go?';",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/popups.ts",
     "kind": "list",
     "line": "const by = (el.id && document.querySelector<HTMLElement>(`[aria-controls=\"${CSS.escape(el.id)}\"]`)) || [...(el.parentElement?.querySelectorAll<HTMLElement>('[aria-expanded=\"true\"]') ?? [])].find((b) => !el.contains(b)) || null;",
@@ -962,20 +955,6 @@
     "file": "src/ui/qaImportForm.tsx",
     "kind": "list",
     "line": "if (change.field === 'Status') return value.charAt(0).toUpperCase() + value.slice(1);",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qaLogNotice.ts",
-    "kind": "list",
-    "line": "].filter(Boolean).join(', ');",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qaLogNotice.ts",
-    "kind": "list",
-    "line": "const summary = (...parts: (string | 0)[]) => parts.filter(Boolean).join(' · ');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },

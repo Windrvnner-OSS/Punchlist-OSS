@@ -32,7 +32,7 @@ export const BRIDGED = {
     'drafts', 'families', 'queueFamilyDescriptions', 'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
   ],
   sheets: ['read', 'write', 'document', 'text'],
-  qaLogs: ['read', 'save', 'create', 'settle'],
+  qaLogs: ['stamp', 'read', 'save', 'create', 'settle'],
   session: ['load'],
   local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],

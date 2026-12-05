@@ -385,6 +385,12 @@ describe('desktop host', () => {
   it('carries every Q&A log method the backend has, the filing of kept edits too', async () => {
     const b = backendAt(tmp()); const { api } = channel({ repo: b.repo, qaLogs: b.qaLogs }); const s = bridged(api, await api.describe());
     expect(Object.keys(s.qaLogs!).sort()).toEqual(Object.keys(b.qaLogs!).sort());
+    const folder = tmp();
+    const file = 'Log.csv';
+    fs.writeFileSync(path.join(folder, file), 'No.,Question,Response\n1,DSCR?,\n');
+    const contents = await b.qaLogs.read({ folder, file }, { sheet: 'Sheet1', headerRow: 1 });
+    expect(contents.ok).toBe(true);
+    if (contents.ok) expect(await s.qaLogs!.stamp({ folder, file })).toEqual(ok(contents.value.stamp));
     expect(await s.qaLogs!.settle!({ folder: tmp(), file: 'Log.csv', kept: [] })).toEqual(ok({ gone: [] }));
   }, processTimeout);
 });

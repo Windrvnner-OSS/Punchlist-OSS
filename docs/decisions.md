@@ -162,21 +162,25 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An accepted AI draft exports as "AI draft, accepted on" a UTC date. Findings export Raised and Reviewed on as UTC
   dates and omit the reviewer. Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
-- An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
+- An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or
+  more parties). A later party's file only adds and updates questions and is never written to.
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and review in Import Q&A Log before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - A Q&A log update first archives the file it replaces and never deletes anything else.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
-  times (default 40, 20 minutes). The notice names who has it open only when the lock file does.
+  times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
+- The linked Q&A log updates automatically after its file changes or app edits settle. A no-op preserves Changed
+  marks. A busy log can be retried immediately with `RetryQaLog` (#1739).
 - An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
   rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
   Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
   Matching a row to a question only picks its row and never changes text. When both changed,
   the log’s value wins and the displaced app value is recoverable from Deleted or by Undo (#1739).
 - A Q&A log cell is written exactly as given, in every format; a CSV cell that starts with =, +, - or @ gets no added character (#1107).
-- An edit saved to the log just before an update moved the log is merged in. Where its row is unclear, the person places it, and what can't be merged stays in the archive. "Not fully merged" comes first in the notice, which stays until dismissed.
+- An edit saved to the log just before an update moved the log is merged in. An edit whose row is unclear stays
+  pending without blocking other updates (#1739).
 
 ## Findings
 

@@ -38,11 +38,8 @@ import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { chooseLogFolder, logOf } from '../app/qaLog';
 import { UndoLastImport, lastImport, undoLastImportPlan } from '../app/commands/importQuestions';
 import { Modal } from './dialogs';
-import { showQaLogUpdate } from './qaLogNotice';
-import { showTip, hideTip } from './tip';
 import { focusSearchResult } from './nav';
 
 export { WORKSTREAMS };
@@ -373,7 +370,6 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const log = logOf(store, dealId);
   const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
   return (
     <span class="colwrap" ref={wrap}>
@@ -381,21 +377,6 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
       {open && <div class="colmenu glass" id="colmenu" role="menu">
         <button type="button" class="mi" role="menuitem" id="qa-import" disabled={!!ro} title={ro ?? undefined}
           onClick={() => openDialog('importQa')}>Import Q&A Log…</button>
-        {s.can.qaLogs && <div class="mirow"><button type="button" class="mi" role="menuitem" id="qa-log"
-          onClick={() => {
-            setOpen(false);
-            void showQaLogUpdate(store, dealId);
-          }}>Update Q&A Log</button>
-          {log && <button type="button" class="fb" role="menuitem" id="qa-logdir" aria-label="Log folder"
-            aria-description={logPath(log)}
-            onMouseEnter={(e) => showTip(e.currentTarget as HTMLElement, logPath(log))}
-            onMouseLeave={(e) => hideTip(e.currentTarget as HTMLElement)}
-            onClick={() => {
-              setOpen(false);
-              void chooseLogFolder(store, dealId).then((r) => {
-                if (!r.ok) store.toast(r.error.message, 'warn');
-              });
-            }}><Icon name="folder" size={16} /></button>}</div>}
         <button type="button" class="mi" role="menuitem" id="qa-export" disabled={!hasQuestions}
           onClick={() => openDialog('exportQa')}>Export Q&A Log…</button>
         {/* the seldom used ways back, apart from Import so neither is pressed for the other */}
@@ -448,7 +429,6 @@ export function UndoImportDialog({ dealId }: { dealId: string }) {
 }
 
 /** where the log is, as the folder writes its paths */
-const logPath = (l: { folder: string; file: string }) => `${l.folder}${l.folder.includes('\\') ? '\\' : '/'}${l.file}`;
 /** a question in two versions, in the panel's place: its number over its title, with the
  * stepper through the deal's other questions in two versions */
 function ConflictPanel({ q, busy, onClose, onKeyDown }: {

@@ -291,7 +291,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .colmenu input[type=radio],.pklist input[type=radio]{border-radius:50%}
 .colmenu input[type=radio]:checked,.pklist input[type=radio]:checked{background:transparent;border-color:var(--accent)}
 .colmenu input[type=radio]:checked::after,.pklist input[type=radio]:checked::after{width:6px;height:6px;border:0;border-radius:50%;background:var(--accent);transform:none}
-.colmenu .mirow{display:flex;align-items:center;gap:4px}.colmenu .mirow .mi{flex:1}
 .colmenu .fb{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border:0;border-radius:7px;background:var(--card-hover);color:var(--ink);cursor:pointer}.colmenu .fb:hover,.colmenu .fb:focus-visible{background:var(--line)}
 .colmenu .mi:disabled{opacity:.45;cursor:default}.colmenu .mi:disabled:hover{background:none}
 

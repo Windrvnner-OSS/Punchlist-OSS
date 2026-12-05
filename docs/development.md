@@ -93,7 +93,8 @@ Add `--reporter=json --outputFile=out/meaning-relevance.json` to retain both mea
 | `npm run package` | Optional local release ZIP containing the app, source, and `docs/`, written to `out/punchlist-<version>.zip`. |
 
 The app workflow test runs deal-scale imports, question drafting, folder matching, and Q&A log updates through a
-Store with stand-in ports. Run the test in Node without a window.
+Store with stand-in ports. Run the test in Node without a window. The fake-clock tests in
+`tests/app/qaLogWatch.test.ts` cover automatic log updates, restarts, busy retries, and simultaneous edits.
 
 ```sh
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism

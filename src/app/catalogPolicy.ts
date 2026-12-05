@@ -51,7 +51,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'desktop', writeAction: true }, ['ApplyChecklistImport']),
   ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
-    'KeepImportedLog', 'UpdateQaLog', 'ApplyIssuesList',
+    'KeepImportedLog', 'ApplyIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft',
@@ -59,7 +59,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'MarkQuestionsSeen', 'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
-  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['ApplyQaImport']),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['ApplyQaImport', 'RetryQaLog']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
     'CloseSettledQuestions', 'UndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',

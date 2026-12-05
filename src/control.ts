@@ -577,7 +577,8 @@ const SPEC = {
     replyRetryFirst: time(5 * SECOND, 'First wait before a reply that could not be saved is tried again; it doubles '
       + 'each time up to timings.replyRetryMax.', SECOND),
     replyRetryMax: time(MINUTE, 'Longest wait between tries of a reply that could not be saved.', MINUTE),
-    logRetryEvery: time(30 * SECOND, 'How often a busy Q&A log file is tried again (limits.logRetries).', SECOND),
+    logRetryEvery: time(30 * SECOND,
+      'Q&A log polling, app edit settling, and busy log retry interval (limits.logRetries).', SECOND),
   },
   lists: {
     searchFiller: words([

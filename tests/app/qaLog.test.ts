@@ -12,12 +12,14 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, chooseLogFolder, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, exportQaLog, updateQaLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
-import { columns, files, firstWrittenLog, newCsvLog, headers, importedLog, LOG, PATH } from './qaLogFixture';
+import {
+  columns, files, firstWrittenLog, newCsvLog, headers, importedLog, LOG, originalStamp, PATH,
+} from './qaLogFixture';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
@@ -110,7 +112,10 @@ describe('a deal\'s Q&A log', () => {
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '1.20x' });
     expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: firstWrittenLog });
     expect(reads[0]).toEqual({ folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx' });
-    expect(saves[0]).toEqual({ folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx', sheet: 'Log', stamp: 's1', steps: [{ kind: 'cell', row: 1, col: 2, value: '1.20x' }] });
+    expect(saves[0]).toEqual({
+      folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx', sheet: 'Log', stamp: originalStamp,
+      steps: [{ kind: 'cell', row: 1, col: 2, value: '1.20x' }],
+    });
     expect(logOf(store, dealId)!.last).toMatchObject({
       archive: 'Lender A Q&A 2026-11-15 1001.xlsx',
       sent: { [q1.id]: { response: '1.20x', text: 'What is the DSCR?', n: '1' }, [q2.id]: { response: 'Fabrikam' } },
@@ -344,23 +349,11 @@ describe('a deal\'s Q&A log', () => {
     expect(result.ok ? '' : result.error.message).toBe('boom');
     expect(made).toEqual([]);
   });
-  it('says why the folder picker failed, with its own text', async () => {
-    const { store, dealId } = await make(files().f);
-    store.services.fs = { ...store.services.fs, pickFolders: async () => { throw new Error('picker gone'); } };
-    const chosen = await chooseLogFolder(store, dealId);
-    expect(chosen.ok ? '' : chosen.error.message).toBe('picker gone');
-  });
-  it('announces a failed update with the text when a log file call rejects', async () => {
+  it('returns a failed update with the text when a log file call rejects', async () => {
     const { f } = files();
     const created = { ...f, create: async (): Promise<never> => { throw new Error('create gone'); } };
     const { store, dealId } = await make(created, ['X:\\Deals\\Proseware\\Q&A v2'], null);
-    const announced: unknown[] = [];
-    const announce = (heard: unknown) => {
-      announced.push(heard);
-      return undefined;
-    };
-    const outcome = await updateQaLog(store, dealId, { announce });
+    const outcome = await updateQaLog(store, dealId);
     expect(outcome).toMatchObject({ kind: 'failed', error: { message: 'create gone' } });
-    expect(announced).toEqual([outcome]);
   });
 });

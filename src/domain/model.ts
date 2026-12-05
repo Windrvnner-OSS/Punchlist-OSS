@@ -101,6 +101,7 @@ export const QaLog = z.object({
   mapping: z.record(z.string(), z.number().int().nonnegative().nullable())
     .describe('For each field of a question, the column that holds it, or null when no column does'),
   last: z.object({
+    stamp: z.string().optional().describe('The hash of the file bytes the last update read or wrote'),
     archive: z.string().describe('The archive copy of the version of the file that the last update replaced'),
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),

@@ -30,7 +30,6 @@ import { DeletedDialog } from './deleted';
 import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
 import { LocateDialog } from './relink';
-import { PlaceKeptDialog } from './placeKept';
 import { RailTools } from './railTools';
 import { TwinLabel } from './dealLabel';
 import { homeExamples } from '../app/homeExamples';
@@ -135,7 +134,6 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
     case 'exportQa': return <ExportQaDialog dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'importIssues': return <IssuesListDialog dealId={dealId} />;
-    case 'placeKept': return <PlaceKeptDialog dealId={dealId} />;
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
     case 'undoImport': return <UndoImportDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;

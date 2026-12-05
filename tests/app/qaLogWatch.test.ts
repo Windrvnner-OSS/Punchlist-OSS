@@ -1,0 +1,231 @@
+// @vitest-environment node
+import { afterEach, expect, it, vi } from 'vitest';
+import { ImportQuestions } from '../../src/app/commands/importQuestions';
+import { SetResponse } from '../../src/app/commands/questions';
+import { keepImportedLog, logOf, qaLogStatus, updateQaLog } from '../../src/app/qaLog';
+import { watchQaLogs } from '../../src/app/qaLogWatch';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { dealQuestions } from '../../src/app/state';
+import { control } from '../../src/control';
+import { prepareImport } from '../../src/domain/importExport';
+import { ok } from '../../src/domain/result';
+import { files, importedLog, LOG, PATH } from './qaLogFixture';
+import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
+
+const apps: RecoveryApp[] = [];
+const stops: (() => void)[] = [];
+const tick = () => vi.advanceTimersByTimeAsync(control.timings.logRetryEvery);
+function start(store: RecoveryApp['store']) {
+  stops.push(watchQaLogs(store));
+}
+
+afterEach(async () => {
+  for (const stop of stops.splice(0)) stop();
+  vi.useRealTimers();
+  for (const { store, repo } of apps.splice(0)) {
+    store.closing();
+    await repo.close();
+  }
+});
+
+async function fixture(linked = true) {
+  const app = recoveryApp();
+  apps.push(app);
+  const { store } = app;
+  const dealId = await recoveryDeal(app);
+  const rows = LOG.map((row) => [...row]);
+  let stamp = 'original';
+  let busy = false;
+  const sheet = files();
+  const read = vi.fn(async (at: Parameters<typeof sheet.f.read>[0], options: Parameters<typeof sheet.f.read>[1]) => {
+    const table = await sheet.f.read(at, options);
+    return table.ok ? ok({ ...table.value, rows: rows.map((row) => [...row]), stamp }) : table;
+  });
+  const save = vi.fn<typeof sheet.f.save>(async (req) => {
+    if (busy || req.stamp !== stamp) return ok({ status: 'later', by: 'Lender A' });
+    for (const step of req.steps) {
+      if (step.kind === 'cell') rows[step.row - 1][step.col] = String(step.value);
+    }
+    const result = await sheet.f.save(req);
+    return result.ok && result.value.status === 'written'
+      ? ok({ ...result.value, stamp: (stamp += '+') }) : result;
+  });
+  const port = { ...sheet.f, read, save, stamp: vi.fn(async () => ok(stamp)) };
+  store.services.qaLogs = port;
+  const imported = prepareImport(rows, importedLog.mapping);
+  expect((await store.dispatch(ImportQuestions, { dealId, rows: imported.rows })).ok).toBe(true);
+  if (linked) expect((await keepImportedLog(store, dealId, { ...importedLog, rows, path: PATH })).ok).toBe(true);
+  const [question] = dealQuestions(store.get(), dealId);
+  const edit = async (response: string) => {
+    expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response }, { quiet: true })).ok)
+      .toBe(true);
+  };
+  const direct = (response: string) => {
+    rows[0][2] = response;
+    stamp += '!';
+  };
+  vi.useFakeTimers();
+  start(store);
+  return { app, store, dealId, question, port, edit, direct, rows, sheet, setBusy: () => { busy = true; } };
+}
+
+it('settles 50 app edits into one archive and one write', async () => {
+  const { edit, port, rows, sheet } = await fixture();
+  for (let index = 1; index <= 50; index++) await edit(String(index));
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(1);
+  expect(sheet.saves).toHaveLength(1);
+  expect(rows[0][2]).toBe('50');
+});
+
+it('reads once for a changed stamp and not again for the same bytes', async () => {
+  const { direct, port } = await fixture();
+  direct('Workbook response');
+  await tick();
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(1);
+  expect(port.stamp).toHaveBeenCalledTimes(2);
+});
+
+it('retries a busy workbook only up to the retry limit', async () => {
+  const { dealId, edit, port, setBusy, store } = await fixture();
+  setBusy();
+  await edit('Pending response');
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(1);
+  expect(qaLogStatus(store, dealId).outcome).toEqual({ kind: 'retrying', by: 'Lender A' });
+  for (let retry = 0; retry <= control.limits.logRetries; retry++) await tick();
+  expect(port.save).toHaveBeenCalledTimes(1 + control.limits.logRetries);
+  expect(qaLogStatus(store, dealId).outcome?.kind).toBe('retryLimit');
+});
+
+it('does not write again after restarting from the same repository', async () => {
+  const { app, store, dealId, edit, port } = await fixture();
+  await edit('Saved response');
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(1);
+  stops.pop()?.();
+  store.closing();
+  vi.useRealTimers();
+  const restarted = recoveryApp(app.saved);
+  apps.push(restarted);
+  restarted.store.services.qaLogs = port;
+  await restarted.store.boot();
+  await restarted.store.loadDeal(dealId, { gaps: false });
+  vi.useFakeTimers();
+  start(restarted.store);
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(1);
+  expect(port.save).toHaveBeenCalledTimes(1);
+});
+
+it('converges when two stores see the same log edit', async () => {
+  const { app, dealId, direct, port, store, question } = await fixture();
+  stops.pop()?.();
+  vi.useRealTimers();
+  const peer = recoveryApp(app.saved);
+  apps.push(peer);
+  peer.store.services.qaLogs = port;
+  await peer.store.boot();
+  await peer.store.loadDeal(dealId, { gaps: false });
+  vi.useFakeTimers();
+  start(store);
+  start(peer.store);
+  direct('Workbook response');
+  await tick();
+  await peer.store.loadDeal(dealId, { gaps: false });
+  await tick();
+  expect(store.get().questions[question.id].response).toBe('Workbook response');
+  expect(peer.store.get().questions[question.id].response).toBe('Workbook response');
+  expect(port.read.mock.calls.length).toBeLessThanOrEqual(2);
+  expect(port.save).not.toHaveBeenCalled();
+});
+
+it('never reads a workbook for a deal without one', async () => {
+  const { edit, port } = await fixture(false);
+  await edit('App response');
+  await tick();
+  expect(port.stamp).not.toHaveBeenCalled();
+  expect(port.read).not.toHaveBeenCalled();
+});
+
+it('retries a direct edit that arrives during a save and takes the workbook value', async () => {
+  const { dealId, direct, edit, port, question, store } = await fixture();
+  const save = port.save.getMockImplementation()!;
+  port.save.mockImplementationOnce((req) => {
+    direct('Workbook wins');
+    return save(req);
+  });
+  await edit('App response');
+  await tick();
+  await tick();
+  expect(store.get().questions[question.id].response).toBe('Workbook wins');
+  expect(logOf(store, dealId)?.last?.changed[question.id]).toEqual({ response: 'App response' });
+  expect(port.save).toHaveBeenCalledTimes(1);
+});
+
+it('leaves Changed marks intact on its own take and a no-op update', async () => {
+  const { dealId, direct, port, question, store } = await fixture();
+  direct('Workbook response');
+  await tick();
+  const last = logOf(store, dealId)?.last;
+  expect(last?.changed[question.id]).toEqual({ response: '' });
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(1);
+  await updateQaLog(store, dealId);
+  expect(logOf(store, dealId)?.last).toEqual(last);
+});
+
+it('updates the other cells without settling an unclear retained edit', async () => {
+  const { edit, port, rows } = await fixture();
+  const read = port.read.getMockImplementation()!;
+  port.read.mockImplementation(async (...args) => {
+    const result = await read(...args);
+    return result.ok ? ok({ ...result.value, kept: {
+      files: [{ name: 'kept.xlsx', hash: 'kept' }], steps: [], clashes: [],
+      ask: [{ file: 'kept.xlsx', question: rows[0][1], rows: [], cells: [], add: [] }],
+    } }) : result;
+  });
+  const settle = vi.fn(async () => ok({ gone: [] }));
+  Object.assign(port, { settle });
+  await edit('App response');
+  await tick();
+  expect(rows[0][2]).toBe('App response');
+  expect(settle).not.toHaveBeenCalled();
+});
+
+it('exposes a public retry that replaces the waiting attempt', async () => {
+  const { dealId, edit, port, store } = await fixture();
+  port.save.mockResolvedValueOnce(ok({ status: 'later', by: 'Lender A' }));
+  await edit('Ready to save');
+  await tick();
+  const session = createCatalogSession(store, { kind: 'outside' });
+  const retry = await session.dispatch({ name: 'RetryQaLog', input: { dealId } });
+  expect(retry).toMatchObject({ ok: true, value: { kind: 'action', data: { kind: 'updated' } } });
+  session.dispose();
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(2);
+});
+
+it('finds an unsent app edit after restarting before the debounce ended', async () => {
+  const { app, store, dealId, edit, port, rows } = await fixture();
+  await edit('First edit');
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(1);
+  await edit('Unsent edit');
+
+  stops.pop()?.();
+  store.closing();
+  vi.useRealTimers();
+  const restarted = recoveryApp(app.saved);
+  apps.push(restarted);
+  restarted.store.services.qaLogs = port;
+  await restarted.store.boot();
+  expect(restarted.store.get().dealLoad[dealId]).not.toBe('loaded');
+  vi.useFakeTimers();
+  start(restarted.store);
+  await tick();
+  await tick();
+  expect(rows[0][2]).toBe('Unsent edit');
+  expect(port.save).toHaveBeenCalledTimes(2);
+});

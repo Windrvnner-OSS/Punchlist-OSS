@@ -24,7 +24,7 @@ const optionalPorts = ['qaLogs', 'signin', 'place'] as const;
 
 const notUsed = async () => fail({ kind: 'failed', message: 'Unexpected call while reading capability state' });
 const ports = {
-  qaLogs: { read: notUsed, save: notUsed, create: notUsed },
+  qaLogs: { stamp: notUsed, read: notUsed, save: notUsed, create: notUsed },
   signin: { status: notUsed, signIn: notUsed, paste: notUsed },
   place: { get: notUsed, pick: notUsed, use: notUsed },
 } satisfies Pick<Services, typeof optionalPorts[number]>;

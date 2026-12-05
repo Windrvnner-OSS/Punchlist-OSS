@@ -17,6 +17,7 @@ export function recoveryApp(saved = disk()) {
   const store = new Store({
     repo, ai: mockAi(options, repo), docs: mockDocuments(options), sheets: csvCodec,
     qaLogs: {
+      stamp: async () => ({ ok: false, error: { kind: 'failed', message: 'Not read by this test' } }),
       read: async () => ({ ok: false, error: { kind: 'failed', message: 'Not read by this test' } }),
       save: async () => ({ ok: false, error: { kind: 'failed', message: 'Not saved by this test' } }),
       create: async () => ({ ok: false, error: { kind: 'failed', message: 'Not created by this test' } }),

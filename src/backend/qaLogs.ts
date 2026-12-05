@@ -218,6 +218,15 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     return { columns, cols: positions, rows, lines, lastRow, kept };
   };
   return {
+    async stamp(at) {
+      const file = where(at.folder, at.file);
+      if (!file.ok) return file;
+      try {
+        return ok(sha256(fs.readFileSync(file.value)));
+      } catch (error) {
+        return fail({ kind: 'failed', message: `The log could not be read: ${(error as Error).message}` });
+      }
+    },
     async read(at, opts) {
       const w = where(at.folder, at.file); if (!w.ok) return w;
       const bytes = new Uint8Array(fs.readFileSync(w.value));
@@ -256,7 +265,9 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         const out = path.join(work, `out${ext}`); fs.writeFileSync(out, bytes);
         const wrong = writtenAsMeant(await sheets(base), await sheets(out), req.sheet, steps);   // nothing is saved unless the new file reads as meant
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
-        return ok(saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at: o.now?.() ?? new Date() }));
+        const at = o.now?.() ?? new Date();
+        const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at });
+        return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
       } catch (e) { return fail({ kind: 'failed', message: `The log was not saved: ${(e as Error).message}` }); }
       // this PC's own scratch folder: one another program still holds (antivirus) is left, and never fails a save made
       finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }

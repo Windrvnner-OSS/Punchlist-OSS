@@ -48,7 +48,8 @@ import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments'
 import { GetFinding, ListFindings } from '../../src/app/actions/readFindings';
 import { GetQuestion, ListQuestions } from '../../src/app/actions/readQuestions';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
-import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
+import { MarkQuestionsSeen } from '../../src/app/actions/markQuestionsSeen';
+import { RetryQaLog } from '../../src/app/actions/retryQaLog';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealQuestions } from '../../src/app/state';
 import { Operation } from '../../src/domain/model';
@@ -268,7 +269,8 @@ const rows = (): Row[] => {
     }),
     noDeal(ExportFindings, { ...gone, status: 'all', workstream: '', reviewedOnly: false }),
     noDeal(ExportQuestions, { ...gone, status: 'all', workstream: '', askedBy: ['Counsel'] }),
-    noDeal(UpdateQaLog, gone),
+    noDeal(RetryQaLog, gone),
+    noDeal(MarkQuestionsSeen, { dealId: `d_${'0'.repeat(26)}`, questions: [`q_${'0'.repeat(26)}`] }),
     noDeal(KeepImportedLog, logForGoneDeal),
     onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportFindings.run(made.store, {

@@ -37,7 +37,7 @@ import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { MarkQuestionsSeen } from './markQuestionsSeen';
-import { UpdateQaLog } from './updateQaLog';
+import { RetryQaLog } from './retryQaLog';
 
 export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, ChecklistStanding, Ask, CheckAnswer,
   CheckSuggestion, DismissSuggestion, RequestQuestionDraft, DraftAll, ListDeals, GetDeal, ListQuestions, GetQuestion,
@@ -48,4 +48,4 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog, MarkQuestionsSeen];
+  ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen];

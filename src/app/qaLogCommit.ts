@@ -35,7 +35,7 @@ export type ExportOutcome =
 /**
  * An export failure after the file was saved still reports how many retained edits were filed partly merged.
  */
-export type ExportResult = Result<ExportOutcome> & { unmerged?: number };
+export type ExportResult = Result<ExportOutcome> & { unmerged?: number; stamp?: string };
 export const changedLog = { status: 'canceled', logChanged: true } as const;
 
 // #1739: Guard queued commits with the revision of the checked log and merge baseline.
@@ -48,7 +48,7 @@ export async function finishLogWrite(
   store: Store, dealId: string, files: NonNullable<Store['services']['qaLogs']>, log: QaLog,
   qs: Question[], held: LogWrite['sent'], written: Extract<WrittenTable, { status: 'written' }>, created: boolean,
 ): Promise<ExportResult & { retryTake?: true }> {
-  const { plan, kept, archive } = written;
+  const { plan, kept, archive, stamp } = written;
   const sent = new Map(Object.entries(held));
   const { asked, clash } = keptClashes(written, qs, sent);
   const settle = () => settleKeptLogEdits(files, log, kept, asked);
@@ -70,18 +70,21 @@ export async function finishLogWrite(
       return settleThen(took);
     }
   }
-  const last = { archive, at: store.services.clock.now(), by: store.get().user?.name ?? '',
-    sent: now, changed };
   const recordRev = logCommitRev(store, dealId, log);
   if (recordRev === undefined) return settleThen(ok(changedLog));
-  const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, dealRev: recordRev },
-    { quiet: true });
-  if (!rec.ok) return settleThen(rec);
+  // #1739: A no-op never replaces the previous update or clears its Changed marks.
+  if (archive || created || Object.keys(plan.taken).length) {
+    const last = { stamp, archive, at: store.services.clock.now(), by: store.get().user?.name ?? '',
+      sent: now, changed };
+    const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, dealRev: recordRev },
+      { quiet: true });
+    if (!rec.ok) return settleThen(rec);
+  }
   const unmerged = await settle();
   const clashed = clash;
   const { added, answered, updated } = plan;
-  return ok({
-    status: 'written', path: qaLogPath(log), archive, added, answered, updated, changed: Object.keys(changed).length,
-    clashed, unmerged, ...(created ? { created: true as const } : {}),
-  });
+  return { ...ok({
+    status: 'written' as const, path: qaLogPath(log), archive, added, answered, updated,
+    changed: Object.keys(changed).length, clashed, unmerged, ...(created ? { created: true as const } : {}),
+  }), stamp };
 }
