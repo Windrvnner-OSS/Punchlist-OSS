@@ -19,13 +19,15 @@ const confirmPayload = z.strictObject({
   answer: ConfirmationAnswer,
 });
 
-const stagePayload = z.strictObject({ name: z.string() });
+const stagePayload = z.strictObject({ name: z.string(), last: z.boolean().optional() });
 
 function stageFile(grants: ReturnType<typeof createFileGrants>, payload: unknown, bytes?: Uint8Array) {
   const parsed = stagePayload.safeParse(payload);
-  if (!parsed.success || bytes === undefined) return fail(invalid('A file name and contents are required'));
-  const grant = grants.stage({ name: parsed.data.name, bytes });
-  return grant.ok ? ok({ fileGrant: grant.value }) : grant;
+  if (!parsed.success || bytes === undefined) {
+    grants.discardStaging();
+    return fail(invalid('A file name and contents are required'));
+  }
+  return grants.stage({ ...parsed.data, bytes });
 }
 
 type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
@@ -52,6 +54,7 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
 
   function stage(runtime: FolderRuntime, payload: unknown, bytes?: Uint8Array) {
     if (kind === 'desktop' || peer.aborted || runtime.retired.aborted) {
+      grants.discardStaging();
       return fail(notFound('Catalog entry not found'));
     }
     const staged = stageFile(grants, payload, bytes);
