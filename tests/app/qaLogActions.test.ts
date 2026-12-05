@@ -2,8 +2,8 @@
 // Keeping an imported log and updating the log are actions: they return how they ended as data (#1628).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
-import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
-import { keepImportedLog } from '../../src/app/qaLog';
+import { RetryQaLog } from '../../src/app/actions/retryQaLog';
+import { keepImportedLog, updateQaLog } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok } from '../../src/domain/result';
@@ -23,11 +23,10 @@ const keepInput = (rows: string[][]) => ({
   path: PATH, sheet: 'Log', headerRow: 1, columns, mapping: suggestMapping(columns), make: true, rows,
 });
 
-/** A deal with the stand-in log files, and the folder picker answering `picked`. */
-function logApp(over: Partial<QaLogFiles> = {}, picked: string[] | null = null) {
+/** A deal with the stand-in log files. */
+function logApp(over: Partial<QaLogFiles> = {}) {
   const stand = files(over);
-  const pickFolders = picked ? async () => ok(picked) : null;
-  const made = make({ fs: { pickFolders } });
+  const made = make();
   made.store.services.qaLogs = stand.f;
   return { ...made, ...stand };
 }
@@ -53,57 +52,42 @@ async function loggedDeal(over: Partial<QaLogFiles> = {}) {
 
 describe('the Q&A log actions', () => {
   it('is in the catalog', () => {
-    expect(CATALOG.find((entry) => entry.name === 'UpdateQaLog')).toBe(UpdateQaLog);
-  });
-
-  it('says in its description that a busy file is retried and that canceled can mean a kept edit to place', () => {
-    expect(UpdateQaLog.description).toMatch(/retried in the background/);
-    expect(UpdateQaLog.description).toMatch(/kept edit needs a person to place it/);
+    expect(CATALOG.find((entry) => entry.name === 'RetryQaLog')).toBe(RetryQaLog);
   });
 
   it('refuses a deal that is not there', async () => {
     const { store } = logApp();
-    expect(refusal(await UpdateQaLog.run(store, { dealId: 'missing' }))).toMatchObject({ message: 'Deal not found' });
+    expect(refusal(await RetryQaLog.run(store, { dealId: 'missing' }))).toMatchObject({ message: 'Deal not found' });
   });
 });
 
-describe('UpdateQaLog', () => {
+describe('updating the log', () => {
   it('writes what the log lacks in one save and counts it', async () => {
     const { store, dealId, saves } = await loggedDeal();
-    const result = await UpdateQaLog.run(store, { dealId });
-    expect(result.ok && result.value).toEqual({
+    const result = await updateQaLog(store, dealId);
+    expect(result).toEqual({
       kind: 'updated',
       path: PATH,
       counts: { unmerged: 0, changed: 0, added: QUESTIONS - LOGGED_QUESTIONS, answered: 0, updated: 0 },
-      versions: 0,
       clashed: 0,
     });
     expect(saves).toHaveLength(1);
   });
 
-  it('makes a log in the folder a person picks when the deal has none', async () => {
-    const app = logApp({}, ['X:\\Deals\\Proseware\\Q&A v2']);
-    const dealId = await largeDeal(app);
-    const result = await UpdateQaLog.run(app.store, { dealId });
-    expect(result).toEqual(ok({
-      kind: 'created', unmerged: 0, path: 'X:\\Deals\\Proseware\\Q&A v2\\Project Proseware Q&A log.csv',
-    }));
-    expect(app.made.map((file) => file.folder)).toEqual(['X:\\Deals\\Proseware\\Q&A v2']);
-  });
 
   it('reports a busy file as retrying, and the retry fires, as data with no function', async () => {
-    const written = ok({ status: 'written' as const, archive: 'archive.xlsx' });
+    const written = ok({ status: 'written' as const, archive: 'archive.xlsx', stamp: 'written' });
     const save = vi.fn<QaLogFiles['save']>().mockResolvedValueOnce(BUSY).mockResolvedValue(written);
     const { store, dealId } = await loggedDeal({ save });
     vi.useFakeTimers();
-    const result = await UpdateQaLog.run(store, { dealId });
+    const result = await RetryQaLog.run(store, { dealId });
     expect(result).toEqual(ok({ kind: 'retrying', by: 'lender.team' }));
     expect(JSON.parse(JSON.stringify(result))).toEqual(result);
     expect(save).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(30_000);
     expect(save).toHaveBeenCalledTimes(2);
-    expect(vi.getTimerCount()).toBe(0);
-    vi.clearAllTimers();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(save).toHaveBeenCalledTimes(2);
   });
 
   it('returns the service\'s own text when a save rejects, as data', async () => {
@@ -111,7 +95,7 @@ describe('UpdateQaLog', () => {
       throw new Error('share gone');
     };
     const { store, dealId } = await loggedDeal({ save });
-    const result = await UpdateQaLog.run(store, { dealId });
+    const result = await RetryQaLog.run(store, { dealId });
     expect(result.ok && result.value).toMatchObject({ kind: 'failed', error: { message: 'share gone' }, unmerged: 0 });
   });
 
@@ -119,29 +103,10 @@ describe('UpdateQaLog', () => {
     const app = logApp();
     const dealId = await emptyDeal(app);
     app.store.services.qaLogs = undefined;
-    const result = await UpdateQaLog.run(app.store, { dealId });
-    expect(result.ok && result.value).toMatchObject({
+    const result = await updateQaLog(app.store, dealId);
+    expect(result).toMatchObject({
       kind: 'failed', error: { message: 'Q&A logs are updated from the desktop app' },
     });
   });
 
-  it('returns a failure as data when a deal with no log has no folder picker', async () => {
-    const app = logApp();
-    const dealId = await emptyDeal(app);
-    const result = await UpdateQaLog.run(app.store, { dealId });
-    expect(result.ok && result.value).toMatchObject({
-      kind: 'failed', error: { message: 'Folders can only be chosen in the desktop app' },
-    });
-  });
-
-  it('cancels, writing and making nothing, when a kept edit needs placing', async () => {
-    const { store, dealId, saves, made } = await loggedDeal();
-    const table = { columns, cols: [0, 1, 2], lines: [2], lastRow: 2, rows: [['1', 'Q', '']], stamp: 's1' };
-    const kept = { files: [{ name: 'aside.xlsx', hash: 'h' }], steps: [], clashes: [], ask: [{ file: 'aside.xlsx' }] };
-    store.services.qaLogs = { ...store.services.qaLogs!, read: async () => ok({ ...table, kept } as never) };
-    const result = await UpdateQaLog.run(store, { dealId });
-    expect(result).toEqual(ok({ kind: 'canceled' }));
-    expect(saves).toEqual([]);
-    expect(made).toEqual([]);
-  });
 });

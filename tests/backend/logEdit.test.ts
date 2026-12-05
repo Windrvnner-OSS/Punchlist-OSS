@@ -371,8 +371,12 @@ describe.skipIf(!has)('updating a log where it is', () => {
   it('reads the file as it is, writes into it in place, archives the version it replaced, and checks the new file reads as meant', async () => {
     const { folder, logs } = setup(); const at = { folder, file: 'Lender A Q&A.xlsx' }; const before = fs.readFileSync(path.join(folder, at.file));
     const t = await logs.read(at, { sheet: 'Lender Q&A', headerRow: 3 }); if (!t.ok) throw new Error(t.error.message);
+    expect(await logs.stamp(at)).toEqual({ ok: true, value: t.value.stamp });
     const r = await logs.save({ ...at, sheet: 'Lender Q&A', steps, stamp: t.value.stamp });
-    expect(r).toEqual({ ok: true, value: { status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx' } });
+    expect(r).toEqual({ ok: true, value: {
+      status: 'written', archive: 'Lender A Q&A 2026-11-15 1612.xlsx',
+      stamp: sha256(fs.readFileSync(path.join(folder, at.file))),
+    } });
     expect(fs.readdirSync(folder).sort()).toEqual(['Lender A Q&A.xlsx', 'Old versions']);
     expect(fs.readFileSync(path.join(folder, 'Old versions', 'Lender A Q&A 2026-11-15 1612.xlsx')).equals(before)).toBe(true);
     const [log] = await lo.sheets!(path.join(folder, at.file));
@@ -397,15 +401,18 @@ describe.skipIf(!has)('updating a log where it is', () => {
     const questions = given.map((response, i) => asked(response, i) as unknown as Question);
     const first = await logs.read(at, opts);
     if (!first.ok) throw new Error(first.error.message);
+    expect(await logs.stamp(at)).toEqual({ ok: true, value: first.value.stamp });
     const plan = logWrite(first.value, map, questions);
     const saved = await logs.save({ ...at, sheet: 'Sheet1', steps: plan.steps, stamp: first.value.stamp });
     expect(saved).toMatchObject({ ok: true, value: { status: 'written' } });
     expect(fs.readFileSync(path.join(folder, file), 'utf8')).toBe(csv((i) => given[i]));
     const second = await logs.read(at, opts);
     if (!second.ok) throw new Error(second.error.message);
+    expect(saved).toMatchObject({ ok: true, value: { stamp: second.value.stamp } });
+    expect(await logs.stamp(at)).toEqual({ ok: true, value: second.value.stamp });
     expect(second.value.rows.map((r) => r[2])).toEqual(given);
     const again = logWrite(second.value, map, questions, new Map(Object.entries(plan.sent)));
-    expect(again).toMatchObject({ steps: [], updated: 0, answered: 0, kept: [] });
+    expect(again).toMatchObject({ steps: [], updated: 0, answered: 0, taken: {}, displaced: {} });
   }, 60_000);
   it('says so when the log is not where it was', async () => {
     const { folder, logs } = setup();

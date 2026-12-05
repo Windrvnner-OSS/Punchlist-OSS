@@ -81,7 +81,7 @@ export async function seedWorkbook(options: ReturnType<typeof fixture>) {
       resultValue(await store.dispatch(store.commandNamed('KeepQaLog')!, { dealId: input.dealId, log }));
       resultValue(await store.dispatch(store.commandNamed('RecordQaLogExport')!, {
         dealId: input.dealId, name: log.name,
-        last: { archive: '', at: new Date(base).toISOString(), by: '', sent, kept: {}, changed: {} },
+        last: { archive: '', at: new Date(base).toISOString(), by: '', sent, changed: {} },
       }));
       return store.dispatch(store.commandNamed('SetResponse')!, { ...input, response: 'App response' });
     }).then(resultValue);

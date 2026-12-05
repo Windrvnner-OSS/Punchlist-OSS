@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import {
-  changedColumnCells, optionOff, pickableValues, selectedRowId, selectedRowIndex, undoKeptLine,
+  changedColumnCells, optionOff, pickableValues, selectedRowId, selectedRowIndex,
 } from '../../src/app/qaView';
 
 const rows = Array.from({ length: 2400 }, (_, i) => ({ id: `q${i + 1}` }));
@@ -66,24 +66,6 @@ describe('what a row says about its changed fields', () => {
     const cells = changedColumnCells(fields, {}, all);
     expect(cells.size).toBe(7);
     expect(cells.get('q')?.names).toBe('Question, Workstream');
-  });
-});
-
-describe('the sentence that names questions kept after Undo the last import', () => {
-  const numbers = Array.from({ length: 2400 }, (_, i) => i + 1);
-  it('says one question stays as it is', () => {
-    expect(undoKeptLine([7])).toBe('1 question changed since and stays as it is: Q7.');
-  });
-  it('lists up to 20 questions with no remainder', () => {
-    expect(undoKeptLine(numbers.slice(0, 20))).toBe(
-      `20 questions changed since and stay as they are: ${numbers.slice(0, 20).map((n) => `Q${n}`).join(', ')}.`,
-    );
-  });
-  it('lists the first 20 and counts the rest with thousands separators', () => {
-    expect(undoKeptLine(numbers)).toBe(
-      `2,400 questions changed since and stay as they are: ${numbers.slice(0, 20).map((n) => `Q${n}`).join(', ')}`
-      + ' and 2,380 more.',
-    );
   });
 });
 

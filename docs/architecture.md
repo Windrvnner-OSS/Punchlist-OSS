@@ -91,20 +91,23 @@ updates to the next animation frame (#359).
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
   `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
-  `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
+  `RetryQaLog` (retry the linked log immediately), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
   operation and returns what would change. The three file previews accept a path. `ApplyQaImport` takes the
-  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
-  worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
+  reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` reads a spreadsheet
+  by path and links its table to the deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
   chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
   to apply after the reviewed list changes. An apply returns what it wrote with the id of its operation for **Undo**.
   A checklist apply returns the handles for the list and deal operations and names any deals it could not update.
   `UndoChecklistImport` takes back the list first, then any deal operations that have not changed. It reports the
   records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
-  by wording and sender.
-  New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
+  by wording and sender. New questions get the next main-log numbers in file order. Applying a Q&A import requires one
+  approval. The unattended Q&A log poller compares workbook hashes and waits for app edits to settle before updating.
+  It records the bytes each update read or wrote and leaves the previous Changed marks intact on a no-op.
+  When an update records a new baseline, the watcher checks the deal's questions again and schedules any unsent edits.
+  An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   Each public command has one typed name in `src/app/typedNames.ts` (a noun works singular or plural; a row is
@@ -248,8 +251,7 @@ Inherited IPC and the enabled public socket share catalog discovery, dispatch an
 correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
 fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path on the host.
 Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry
-and bases. Hosted Undo checks the original journal revision in the inverse transaction. Retrying an interrupted Q&A
-import restores its worksheet and choices for a separate Import request.
+and bases. Hosted Undo checks the original journal revision in the inverse transaction.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
 and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
@@ -331,11 +333,12 @@ explicit `submissionId` to key a submission, and each deal allows one check at a
 the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
 
 Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
-to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
-link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
-workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
-question after it is kept on this PC. If history is unavailable, `ask` refuses the submission. A question left
-without an answer by a host exit can be retried with `ask --retry` after its conversation is restored.
+to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. A retry
+after a successful save uses the cells from that save as its baseline, leaving unapplied workbook edits pending.
+If the link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
+Conversation intake waits for the submitting account’s restored history and acknowledges the question after it is
+kept on this PC. If history is unavailable, `ask` refuses the submission. A question left without an answer by a
+host exit can be retried with `ask --retry` after its conversation is restored.
 
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
@@ -644,17 +647,21 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Q&A log, imports, and the memo
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
+  `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
+  `timings.logRetryEvery`. If an update finds retained edits, it schedules one follow-up even if the workbook stamp
+  stays unchanged. It runs without a window or an update button. `log` shows status and pending placements.
+  `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
+  `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
-  before retained edits are applied.
-- **Q&A import** reads and proposes a table layout through `src/app/transfer.ts`. Its preview uses prepared dates
-  where available. `src/app/qaImportLayout.ts` publishes the selected table and its accepted matches together. The
-  preview and `src/app/qaImport.ts` both send the accepted matches and prepared rows to `ImportQuestions`. The
-  submission workflow resumes the question write, log association, and log metadata through their original journal
-  entries. The form reports failures, and an interrupted-action notice reopens the correlated submission with its
-  original choices. Starting over or replacing the file discards unfinished entries. Committed and discarded entries
-  keep their correlation until local storage confirms removal, so a stale draft cannot write rows again.
+  before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
+  displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
+  does not clear a Changed mark on another PC.
+- **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout.
+  `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
+  `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  The `import questions` receipt returns the handle that `undo imports` checks against the last import.
 - **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
   reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
@@ -664,15 +671,16 @@ A deal's checklist is made up of its own item records, linked to the findings an
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
   `undo imports --checklist` takes back the list and unchanged deal operations using the returned handles.
-- **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
-  file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
-  resolve the same matches through `src/app/issuesListJoins.ts`.
-- **A Q&A or issues-list import in progress** (the file, reading, and choices) is kept on each PC,
+- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
+  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview` pages the points and destinations
+  without writing deal records or attaching the file. Applying previewed points attaches the exact bytes the preview
+  read without another model call. Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its
+  destinations changed while queued. Points on findings
+  in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
+  Findings or the preview and confirms the removal before dispatching it.
+- **An import in progress** (the file, reading, and choices) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
-  IndexedDB. `src/app/keptImports.ts` keeps
-  the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts
-  and keeps a unique journal correlation until both the rows and its Q&A log choice are finished. Reopening resumes
-  that submission without appending its rows again.
+  IndexedDB. `src/app/keptImports.ts` keeps the parts.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
 
 ## Conversations

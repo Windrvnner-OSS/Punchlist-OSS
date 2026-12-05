@@ -16,7 +16,9 @@ import {
 } from '../domain/sheets';
 import { editLog, libreOfficeSheets } from './spreadsheets';
 import { decodeText } from '../domain/textEncoding';
-import { saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, type KeptEdit } from './qaLogFolder';
+import {
+  saveLog, createLog, sha256, restoreAside, keptEdits, settleKept, RETAINED_EDIT_AGE, type KeptEdit,
+} from './qaLogFolder';
 import { fixedCells } from './xlsxEdit';
 import { isRefusal, refusal } from './refusal';
 import { mergeKept, type KeptAsk, type KeptTable } from '../domain/keptMerge';
@@ -218,6 +220,15 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
     return { columns, cols: positions, rows, lines, lastRow, kept };
   };
   return {
+    async stamp(at) {
+      const file = where(at.folder, at.file);
+      if (!file.ok) return file;
+      try {
+        return ok(sha256(fs.readFileSync(file.value)));
+      } catch (error) {
+        return fail({ kind: 'failed', message: `The log could not be read: ${(error as Error).message}` });
+      }
+    },
     async read(at, opts) {
       const w = where(at.folder, at.file); if (!w.ok) return w;
       const bytes = new Uint8Array(fs.readFileSync(w.value));
@@ -232,11 +243,15 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
       const read = fileSnapshot(t, bytes, mapping);
       const kept = opts.kept && mapping ? keptLogColumns(mapping) : opts.kept;
       if (!kept) return ok(read);
-      const found = keptEdits(at.folder, at.file);
-      if (!found.length) return ok(read);
+      let retainedRetryAfter: number | undefined;
+      const found = keptEdits(at.folder, at.file, (delay) => {
+        retainedRetryAfter = Math.max(retainedRetryAfter ?? 0, delay);
+      });
+      if (!found.length) return ok({ ...read, retainedRetryAfter });
+      retainedRetryAfter ??= RETAINED_EDIT_AGE;
       const merged = await bringIn(w.value, bytes, at.folder, found, choice, kept, read);
       const after = mappingAfterKept(mapping, read.cols, merged.cols);
-      return after.ok ? ok({ ...read, ...merged, mapping: after.value }) : after;
+      return after.ok ? ok({ ...read, ...merged, mapping: after.value, retainedRetryAfter }) : after;
     },
     async settle(req) { try { return ok({ gone: settleKept(req.folder, req.file, req.kept) }); } catch (e) { return fail({ kind: 'failed', message: `The kept edits were not filed: ${(e as Error).message}` }); } },
     async save(req) {
@@ -256,7 +271,9 @@ export function nodeQaLogs(o: { convert?: Converter; now?: () => Date }): QaLogF
         const out = path.join(work, `out${ext}`); fs.writeFileSync(out, bytes);
         const wrong = writtenAsMeant(await sheets(base), await sheets(out), req.sheet, steps);   // nothing is saved unless the new file reads as meant
         if (wrong) return fail({ kind: 'rejected', message: `The log was not saved: in the new version ${wrong}` });
-        return ok(saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at: o.now?.() ?? new Date() }));
+        const at = o.now?.() ?? new Date();
+        const saved = saveLog({ folder: req.folder, file: req.file, bytes, was: req.stamp, at });
+        return ok(saved.status === 'written' ? { ...saved, stamp: sha256(bytes) } : saved);
       } catch (e) { return fail({ kind: 'failed', message: `The log was not saved: ${(e as Error).message}` }); }
       // this PC's own scratch folder: one another program still holds (antivirus) is left, and never fails a save made
       finally { try { fs.rmSync(work, { recursive: true, force: true }); } catch { /* left in the temp folder */ } }

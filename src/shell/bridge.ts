@@ -24,7 +24,7 @@ export const BRIDGED = {
   repo: ['get', 'list', 'transaction', 'audit', 'sync', 'recover', 'seen', 'checkLocalSeen'],
   ai: [
     'answer', 'research', 'stop', 'draft', 'reassess', 'dealBrief', 'memo', 'gaps', 'addresses', 'suggestQuestion',
-    'covers', 'merge', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
+    'covers', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
     'progress', 'checklist', 'readList', 'rankDocuments',
   ],
   docs: [
@@ -32,7 +32,7 @@ export const BRIDGED = {
     'drafts', 'families', 'queueFamilyDescriptions', 'places', 'findFolders', 'locateTop', 'placeFolders', 'sameRoom',
   ],
   sheets: ['read', 'write', 'document', 'text'],
-  qaLogs: ['read', 'save', 'create', 'settle'],
+  qaLogs: ['stamp', 'read', 'save', 'create', 'settle'],
   session: ['load'],
   local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],

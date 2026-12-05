@@ -50,7 +50,7 @@ const fileOf = (name: string, bytes: Uint8Array) => ({ name, size: bytes.length,
 
 const NOTHING_TO_CHANGE = {
   ok: true, value: {
-    created: 0, updated: 0, restored: 0, changes: [], suggestions: [],
+    created: 0, updated: 0, restored: 0, waiting: 0, changes: [], suggestions: [],
     rows: expect.arrayContaining([expect.objectContaining({ outcome: 'unchanged' })]),
   },
 };

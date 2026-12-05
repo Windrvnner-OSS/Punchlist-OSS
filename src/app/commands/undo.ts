@@ -42,11 +42,22 @@ export const Undo = define({
   },
 });
 
+// #1739: Name the newer Q&A work that prevents undoing a workbook take.
+function undoChangedRefusal(state: State, op: Operation, moved: string[]) {
+  if (op.command === 'TakeFromQaLog') {
+    const questions = moved.filter((key) => key.startsWith('question/'))
+      .map((key) => state.questions[key.slice('question/'.length)]?.text)
+      .filter(Boolean);
+    if (questions.length) return rejected(`Changed since, so not undone: ${questions.join(', ')}`);
+  }
+  return rejected('Changed since — undo refused');
+}
+
 function undoBaseRefusal(state: State, op: Operation) {
   if (op.results) {
     const moved = changedSince(state, op.results);
     if (moved === null) return rejected('This action cannot be undone on this version of Punchlist');
-    if (moved.length) return rejected('Changed since — undo refused');
+    if (moved.length) return undoChangedRefusal(state, op, moved);
     return;
   }
   if (!op.resultRevs) {

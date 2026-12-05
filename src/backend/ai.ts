@@ -138,7 +138,7 @@ import { asData, TRANSCRIPT_PREFIX, withDataRule } from './documentData';
 import {
   addressesPrompt, answerHistory, checkPrompt, DESCRIPTION_SHAPE, documentImpactPrompt, fencedArrivals, findingAbout,
   findingResponsesPrompt, highlightsPrompt, highRiskInstructions, issuesListPairsPrompt, issuesListPrompt,
-  jsonRepairPrompt, memoRatingsPrompt, mergePrompt, phrasePrompt, priorResponses, questionAbout,
+  jsonRepairPrompt, memoRatingsPrompt, phrasePrompt, priorResponses, questionAbout,
   remainingEvidencePrompt, replyCorrection, responseImpactPrompt, riskGroupsPrompt, riskWriteUpPrompt,
   spreadsheetLayoutPrompt, suggestPrompt, withoutMarks, type Redo, type RiskDefinitions,
 } from './fencedPrompts';
@@ -163,6 +163,9 @@ export interface AiDocs {
   /** the name the deal's attached folder is shown by, as the listing gives it (one source for list and chat) */
   attachedRoom(dealId: string): string;
   wanted(dealId: string, docIds: string[]): Promise<{ docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> }[]>;
+  wantedPreview?(
+    doc: { docId: string; doc: string }, bytes: Uint8Array,
+  ): { docId: string; name: string; read: () => Uint8Array | Promise<Uint8Array> };
   /** which of these documents cannot be read on this PC just now though they have not left the deal (their folder cannot be reached, or the file is locked); without it, none */
   away?(dealId: string, docIds: string[]): string[];
   /** of these documents, those out of reach because a folder they are in may not be opened by this person, with that folder; without it, none */
@@ -508,10 +511,6 @@ function verdictOf(reply: { verdict?: unknown } | null): 'yes' | 'partly' | 'no'
 }
 
 /** A reconciled answer exactly as the model wrote it, or '' when the reply is empty. */
-function mergedText(reply: { text?: unknown } | null): string {
-  return prose(reply?.text)[0] ?? '';
-}
-
 async function readCorrection(
   prompt: string, reply: Record<string, unknown> | null, again: Pick<ReadAgain, 'wrong'>,
 ): Promise<string> {
@@ -1042,6 +1041,19 @@ export function nodeAi(o: AiOptions) {
   };
   /** a reply's text with its white space collapsed */
   const clean = (t: unknown) => String(t ?? '').replace(/\s+/g, ' ').trim();
+  // #1739: Preview supplies the source bytes without adding an attachment to the deal.
+  async function issuesListFile(input: Parameters<NonNullable<AiService['issuesList']>>[0]) {
+    const { dealId, doc, bytes } = input;
+    try {
+      const preview = bytes && o.docs.wantedPreview?.(doc, bytes);
+      const wanted = bytes ? (preview ? [preview] : []) : await o.docs.wanted(dealId, [doc.docId]);
+      const file = (await o.keeper.ensure(wanted))[doc.docId];
+      return file ? ok(file) : fail({ kind: 'failed', message: 'The file could not be read' });
+    } catch (error) {
+      return failure(error, 'The file could not be read');
+    }
+  }
+
   /** the findings an issues-list call shows, from and to: a share of them, or all when there is no share */
   type FindingShare = [number, number];
   /** the ids of the findings an issues-list call shows (#1162) */
@@ -2988,20 +3000,6 @@ export function nodeAi(o: AiOptions) {
         return failure(done.stopped, UNREACHED);
       } catch (e) { return failure(e, UNREACHED); }
     },
-    /** One answer from two versions. An empty reply is sent back once (#1058). */
-    async merge(i) {
-      const prompt = mergePrompt(i.question, i.app, i.log, modelTextCells());
-      const wrong = `"text" is empty or over ${MODEL_TEXT_MAX.toLocaleString('en-US')} characters`;
-      const usable = (r: { text?: unknown } | null) => !!mergedText(r) && !overTarget(mergedText(r));
-      let reply: { text?: unknown } | null;
-      try {
-        const ask = { kind: 'merge', model: (await models()).fast, system: JSON_ONLY, prompt } as const;
-        reply = await askSentBack(ask, ['text'], usable, wrong);
-      } catch (e) { return failure(e, UNREACHED); }
-      const text = mergedText(reply);
-      if (!text || overTarget(text)) return fail({ kind: 'failed', message: UNUSABLE_REPLY });
-      return ok({ text });
-    },
     async reword(i) {
       // in parts of up to `limits.checklistBatch`, fewer when the output is small, halved after a cut-off (parts.ts); a
       // reply lists only the items it rewords, so those up to the last whole one it named are done, and the rest are asked again
@@ -3182,11 +3180,10 @@ export function nodeAi(o: AiOptions) {
       // a call that fails (a timeout, a server error) is asked again twice by every call's own retry (retry.ts), which
       // also covers that case, so it is not asked again here too; only a reply that cannot be read is (`unread`), twice
       const tried = async <T>(ask: () => Promise<T>): Promise<T> => { for (let k = 0; ; k++) { try { return await ask(); } catch (e) { if ((e as { code?: string })?.code !== 'unread' || k >= 2) throw e; } } };
-      let fileId: string | undefined;
-      try { fileId = (await o.keeper.ensure(await o.docs.wanted(i.dealId, [i.doc.docId])))[i.doc.docId]; } catch (e) { return failure(e, 'The file could not be read'); }
-      if (!fileId) return fail({ kind: 'failed', message: 'The file could not be read' });
+      const file = await issuesListFile(i);
+      if (!file.ok) return file;
       const fast = (await models()).fast;
-      const got = await readIssuePoints(i.doc.doc, fileId, fast, tried);
+      const got = await readIssuePoints(i.doc.doc, file.value, fast, tried);
       if (!got.ok) return got;
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });

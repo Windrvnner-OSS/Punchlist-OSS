@@ -19,6 +19,8 @@ const ARCHIVE = /^(?:\d+[\s._-]*)?(?:(?:archived?|superseded)(?:\s.*)?|old(?: ve
 /** the longest file name most file systems and shares take, in bytes */
 const MAX_NAME = 255;
 
+export const RETAINED_EDIT_AGE = 60_000;
+
 export const sha256 = (b: Uint8Array) => crypto.createHash('sha256').update(b).digest('hex');
 
 /** the folder's own archive, or undefined when it has none */
@@ -180,7 +182,7 @@ function putBack(folder: string, file: string): boolean {
     .map((n) => ({ n, t: fs.statSync(path.join(folder, n)).ctimeMs })).sort((a, b) => b.t - a.t);   // ctime: when it was moved aside
   const old = left[0]; if (!old) return false;
   const now = folderNow(folder, file);
-  if (now === null || now - old.t < 60_000) return false;
+  if (now === null || now - old.t < RETAINED_EDIT_AGE) return false;
   try { fs.renameSync(path.join(folder, old.n), at); return true; } catch { return false; }
 }
 
@@ -204,7 +206,7 @@ function tidyLeftovers(folder: string, file: string, archive: string, now: numbe
     if (work?.kind !== 'tmp' && work?.kind !== 'old') continue;
     try {
       const file = path.join(folder, name);
-      if (now - fs.statSync(file).ctimeMs < 60_000) continue;
+      if (now - fs.statSync(file).ctimeMs < RETAINED_EDIT_AGE) continue;
       const bytes = fs.readFileSync(file);
       left.push({ name, file, work, size: bytes.length, hash: sha256(bytes) });
     } catch { /* still held, or gone meanwhile: the next save tries again */ }
@@ -317,7 +319,9 @@ const sameKind = (ext: string, b: Uint8Array) => {
  * that save made before the move. If that copy cannot be verified, the kept edit is filed unmerged (#278).
  * Oldest first, so a later edit is brought in after an earlier one.
  */
-export function keptEdits(folder: string, file: string): KeptEdit[] {
+export function keptEdits(
+  folder: string, file: string, defer?: (delay: number) => void,
+): KeptEdit[] {
   const ext = path.extname(file);
   const prefix = workingPrefix(file);
   if (!fs.existsSync(path.join(folder, file))) return [];
@@ -340,7 +344,10 @@ export function keptEdits(folder: string, file: string): KeptEdit[] {
     try {
       const file = path.join(folder, n);
       const { ctimeMs } = fs.statSync(file);
-      if (work.kind === 'old' && now - ctimeMs < 60_000) continue;
+      if (work.kind === 'old' && now - ctimeMs < RETAINED_EDIT_AGE) {
+        defer?.(RETAINED_EDIT_AGE - (now - ctimeMs));
+        continue;
+      }
       const bytes = fs.readFileSync(file);
       if (!sameKind(ext, bytes)) continue;
       const hash = sha256(bytes);

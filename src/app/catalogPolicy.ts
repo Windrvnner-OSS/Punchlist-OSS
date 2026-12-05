@@ -29,9 +29,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: Follow-ups, inverses, private provenance, and Undo controls stay on their existing Store paths.
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
     'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
-    'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
-    'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-    'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
+    'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'MoveQaLogFolder',
+    'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
+    'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'WriteFamilyLinks',
   ]),
   ...policyEntries({ disposition: 'private' }, ['RestoreList']),
 
@@ -64,29 +64,30 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'KeepQaLog', 'SetQaLogFolder', 'PreviewIssuesList',
+    'KeepQaLog',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
   ]),
-  ...policyEntries({ disposition: 'desktop', reference: 'dealId', writeAction: true }, [
-    'KeepImportedLog', 'UpdateQaLog', 'ApplyIssuesList',
-  ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: true }, [
-    'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft',
+    'DeleteQuestion', 'DeleteFinding', 'UseAsResponse', 'AcceptDraft',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
-    'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
+    'PreviewIssuesList', 'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
+  // #1739: The question screen marks a question seen in its window without a dedicated route.
+  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['MarkQuestionsSeen']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
-    'ApplyQaImport', 'AttachSelectedFile', 'UseLocatedFolders',
+    'ApplyIssuesList', 'ApplyQaImport', 'RetryQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'PlaceKeptEdit',
+    'UseLocatedFolders',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, ['AttachSelectedFile']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
     'CloseSettledQuestions', 'UndoLastImport', 'SetResponse', 'RestoreQuestion',
     'DiscardDraft',
     'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-    'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
+    'RemoveIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
     'RegroupDealItems',
   ]),
   // #1739: A conversation command is off for the MCP server.
@@ -101,8 +102,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
-    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
-    'GetChecklistItem', 'ListOfferedItems',
+    'QaLogStatus', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding',
+    'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
     'Conflicts', 'Deleted', 'DealStatus',
   ]),

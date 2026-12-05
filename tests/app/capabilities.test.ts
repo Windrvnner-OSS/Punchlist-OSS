@@ -10,9 +10,7 @@ const aiOffered = {
   checklist: true,
   phrase: true,
   checkAll: true,
-  issuesList: true,
   addresses: true,
-  merge: true,
   layout: true,
   research: true,
   stop: true,
@@ -24,7 +22,7 @@ const optionalPorts = ['qaLogs'] as const;
 
 const notUsed = async () => fail({ kind: 'failed', message: 'Unexpected call while reading capability state' });
 const ports = {
-  qaLogs: { read: notUsed, save: notUsed, create: notUsed },
+  qaLogs: { stamp: notUsed, read: notUsed, save: notUsed, create: notUsed },
 } satisfies Pick<Services, typeof optionalPorts[number]>;
 
 it('publishes the mock model capabilities in Store state and leaves absent ports off', () => {
