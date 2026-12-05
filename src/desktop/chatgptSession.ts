@@ -1,6 +1,6 @@
 /**
  * What the ChatGPT account sign-in keeps between runs, apart from the access token the holder has: the host id and the
- * client id OpenAI issued, which must outlive a sign-out of the access token, and the refresh and ID tokens (#1739).
+ * client id OpenAI issued, which must outlive a sign-out of the access token, and the refresh token (#1739).
  * One file on this PC, encrypted like the other tokens, written whole and renamed into place so a failed write never
  * leaves half a session. A failed write is an error: a rotated refresh token that was not saved must not be used.
  */
@@ -14,7 +14,6 @@ export interface ChatgptSession {
   /** the client id OpenAI issued at registration */
   clientId?: string;
   refreshToken?: string;
-  idToken?: string;
 }
 
 export interface SessionStore {
@@ -56,7 +55,7 @@ function parse(text: string): ChatgptSession | undefined {
   const text_ = (field: unknown) => (typeof field === 'string' && field ? field : undefined);
   return {
     hostId: value.hostId, clientId: text_(value.clientId),
-    refreshToken: text_(value.refreshToken), idToken: text_(value.idToken),
+    refreshToken: text_(value.refreshToken),
   };
 }
 

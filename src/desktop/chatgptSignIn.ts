@@ -107,7 +107,7 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
   }
   await verifyIdToken(idToken, { issuer, audience: clientId, nonce: idNonce, fetch: go, signal: io.signal });
   const credential = credentialFrom(tokens);
-  deps.store.write({ hostId: session.hostId, clientId, refreshToken: text(tokens.refresh_token), idToken });
+  deps.store.write({ hostId: session.hostId, clientId, refreshToken: text(tokens.refresh_token) });
   return credential;
 }
 
