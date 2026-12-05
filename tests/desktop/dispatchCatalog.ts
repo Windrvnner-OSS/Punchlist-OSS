@@ -29,11 +29,11 @@ const confirming = [
 ];
 const fileNames = [
   'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ReadCitedPage', 'PreviewIssuesList',
-  'ApplyIssuesList',
+  'ApplyIssuesList', 'RequestDraft', 'AddUnresolved',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-  'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
+  'CloseSettledQuestions', 'SetResponse', 'RestoreQuestion', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
   'AttachSelectedFile', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   'UndoLastImport',

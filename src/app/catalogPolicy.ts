@@ -13,6 +13,10 @@ interface EntryPolicy {
   hosted?: true;
   // Chat commands are available on the host, not the legacy in-process catalogs (#1739).
   hostedOnly?: true;
+  /** The public entry that runs this in-process command, so a retry of its operation stays public (#1739). */
+  wrappedBy?: string;
+  /** Off keeps the command out of the MCP server; absent means on (#1739). */
+  mcp?: false;
 }
 
 function policyEntries(entry: EntryPolicy, names: string[]): [string, EntryPolicy][] {
@@ -29,6 +33,14 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
   ]),
   ...policyEntries({ disposition: 'private' }, ['RestoreList']),
+
+  // #1739: Each is the raw write behind one public entry (the name a caller types), so it stays in-process only.
+  ...policyEntries(
+    { disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'RequestQuestionDraft' },
+    ['RequestDraft'],
+  ),
+  ...policyEntries({ disposition: 'desktop', reference: 'dealId', loadRecords: true, wrappedBy: 'ApplyUnresolved' },
+    ['AddUnresolved']),
 
   // #1739: These operations share the same guarded policy across the two host transports.
   ...policyEntries({ disposition: 'desktop', hosted: true }, ['CreateDeal']),
@@ -71,12 +83,14 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-    'CloseSettledQuestions', 'UndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
-    'RequestDraft', 'DiscardDraft',
+    'CloseSettledQuestions', 'UndoLastImport', 'SetResponse', 'RestoreQuestion',
+    'DiscardDraft',
     'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
     'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
     'RegroupDealItems',
   ]),
+  // #1739: A conversation command is off for the MCP server.
+  ...policyEntries({ disposition: 'both', reference: 'dealId', mcp: false }, ['Ask']),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
@@ -103,6 +117,18 @@ export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | 
   const entry = policy.get(name);
   if (entry?.hostedOnly) return undefined;
   if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
+}
+
+/** Whether the MCP server may offer the command: on unless its policy turns it off (#1739). */
+export function mcpEnabled(name: string): boolean {
+  const entry = policy.get(name);
+  return entry !== undefined && entry.mcp !== false;
+}
+
+/** Whether an outside caller may retry an operation of this command: it is public, or a public entry wraps it. */
+export function publicRetry(command: string): boolean {
+  const wrapper = policy.get(command)?.wrappedBy;
+  return hostedPolicy(command) !== undefined || (wrapper !== undefined && hostedPolicy(wrapper) !== undefined);
 }
 
 export function hostedPolicy(name: string): EntryPolicy | undefined {

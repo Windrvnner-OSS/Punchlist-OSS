@@ -46,6 +46,10 @@ verdict, and no criteria in your own words.
 >   pull request description names the existing path it follows. When such code exists, a new or different approach,
 >   or no named path, is blocker 10.
 >
+> - Command parity: every action or display the diff adds or changes on a screen must be a public command (a
+>   typed name in `src/app/typedNames.ts`, a policy line, a row in `tests/app/coverage/`). Going through the backend
+>   does not count; check that a script could call it.
+>
 > A finding blocks the merge only when it is one of these:
 >
 > 1. Lost, overwritten, hidden, or wrongly placed user work (typed text, drafts, edits, choices, documents), or
@@ -88,6 +92,8 @@ verdict, and no criteria in your own words.
 > 10. A change that does the same kind of job as existing code (an AI read of documents, an import, saving, retries,
 >     a dialog) that uses a new or different approach instead of the existing approach and code, or whose pull
 >     request description does not name the existing path it follows.
+> 11. A screen action or display the diff adds or changes that is not a public command, or a public command without
+>     its typed name and coverage row.
 >
 > Anything else is minor. Fix a small problem right away wherever you find it, in this pull request or a small
 > follow-up pull request, without a review round of its own. Never dismiss one as pre-existing or out of scope.
