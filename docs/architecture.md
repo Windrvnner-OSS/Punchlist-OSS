@@ -681,16 +681,23 @@ A conversation belongs to one person and follows them between PCs. `src/backend/
 messages and suggestion facts in per-PC `talk-<install>-<n>.jsonl` files in the shared folder, with a copy on the PC.
 Each suggestion line records a proposal, a dismissal, or a model verdict for an answer and question ID. The log
 combines facts for each pair. Any dismissal puts the suggestion away. A proposal keeps the newest verdict that
-matches its wording. `ReadSuggestions` returns the kept entries through the catalog. The browser demo keeps the same
+matches its wording. `ReadSuggestions` (`suggestions`) and `Chats` return the same kept entries with any live
+check state. The browser demo keeps the same
 facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
 of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
 A suggestion retry saves the same fact to the conversation log.
 
-The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question before the answer
-worker runs and waits by default. Answers for one chat run in order. The saved reply names the model tier, a failed one too so a retry asks the same model, and a
-read of a running reply uses the host's live research steps. `Chats` pages saved chats with `limits.searchPage`
-and reads the full transcript by key or per-scope number. A finding or question has one unnumbered chat. The
-private `Ask` action only calls the model for the worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
+The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question and pending reply
+together before the worker runs and waits by default. Answers for one chat run in order. The saved reply names the
+model tier even after a failure, so a retry asks the same model. A pending reply reads live research from host
+activity and carries `waitingForSignIn` while signed out. Host activity also includes `suggestionChecks`, keyed by
+conversation, answer, and question. A check shows `asking` until it ends, or `failed` until retried after a model
+failure. The saved verdict lives in the conversation log, not in host activity.
+
+`Chats` pages saved chats with `limits.searchPage` and reads the full transcript by key or per-scope number. A
+finding or question has one unnumbered chat. On a finding chat, sent attachments carry `canAddToSources`, which
+is false if the finding is gone or already has the file. The private `Ask` action only calls the model for the
+worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open

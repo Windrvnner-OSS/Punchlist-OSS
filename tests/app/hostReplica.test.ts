@@ -148,6 +148,7 @@ it('publishes host activity and keeps dialog choices and window drafts local', (
     store.ui({ settings: true, confirmDraftAll: true });
     expect(changes).toHaveLength(0);
     store.activity({
+      suggestionChecks: { 'answer/question': 'asking' },
       researching: { answer: { steps: [], ms: 3 } },
       batch: { dealId: 'deal', total: 3, done: 1, stopping: false },
       missingFolders: { tops: [], missing: 1, placed: 0 },
@@ -156,10 +157,15 @@ it('publishes host activity and keeps dialog choices and window drafts local', (
     expect(changes[0].events).toEqual([
       { kind: 'progress', bucket: 'researching', id: 'answer', value: { steps: [], ms: 3 } },
     ]);
+    expect(changes[0].buckets.suggestionChecks).toEqual({ upserts: { 'answer/question': 'asking' }, deletes: [] });
     expect(applyViewChange(replica, changes[0])).toBe('applied');
     const composed = composeState(replica, windowState);
     expect(composed.ui.batch).toEqual(store.get().ui.batch);
     expect(composed.ui.missingFolders).toEqual(store.get().ui.missingFolders);
+    expect(composed.activity.suggestionChecks).toEqual({ 'answer/question': 'asking' });
+    store.activity({ suggestionChecks: {} });
+    expect(applyViewChange(replica, changes[1])).toBe('applied');
+    expect(composeState(replica, windowState).activity.suggestionChecks).toEqual({});
     expect(composed.ui.researching).toEqual(store.get().ui.researching);
     expect(composed.ui.confirmDraftAll).toBe(true);
     expect(composed.ui.settings).toBe(false);

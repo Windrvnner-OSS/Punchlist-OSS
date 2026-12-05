@@ -3,35 +3,48 @@ import { z } from 'zod';
 import { samePerson } from '../../domain/names';
 import { fail, notFound, ok, signedOut, type Result } from '../../domain/result';
 import { defineAction } from '../action';
+import { canAddToSources } from '../citations';
 import { chatNumbers, chatRows, resolveChat, type ChatRow } from '../chatRows';
-import { dealIdOf, scopeOfKey } from '../conversationScope';
+import { dealIdOf, scopeOfKey, type Scope } from '../conversationScope';
 import type { Message, State } from '../state';
 import type { Store } from '../store';
+import { suggestionCheckKey } from '../suggestionCheck';
 import { suggestedCards } from '../suggestedQuestion';
 import { loadedDeal } from './loadedDeal';
 import { dealField, pageField, paged, resolveDeal } from './reads';
 
-export function chatMessage(state: State, message: Message) {
+function chatMessage(state: State, message: Message, scope: Scope) {
   const { id, role, at } = message;
-  return { id, role, at, ...chatReply(state, message) };
+  const reply = chatReply(state, message);
+  if (scope.kind !== 'finding' || !reply.attached) return { id, role, at, ...reply };
+  const record = state.findings[scope.findingId];
+  const finding = record?.dealId === scope.dealId ? record : undefined;
+  const attached = reply.attached.map((file) => ({ ...file, canAddToSources: canAddToSources(finding, file) }));
+  return { id, role, at, ...reply, attached };
 }
 
 export function chatReply(state: State, message: Message) {
   const { id, text, model, attached, sources, offer } = message;
   const research = message.state === 'pending' ? state.activity.researching[id] : message.research;
+  const waitingForSignIn = message.state === 'pending' && state.signin?.out === true;
   return {
     text, state: message.state === 'pending' ? 'answering' as const : message.state,
     ...(model ? { model } : {}),
     ...(attached ? { attached } : {}),
     ...(sources ? { sources } : {}),
     ...(research ? { research } : {}),
+    ...(waitingForSignIn ? { waitingForSignIn: true as const } : {}),
     ...(offer ? { offer } : {}),
   };
 }
 
 export function chatSuggestions(state: State, key: string) {
   return Object.fromEntries(Object.entries(suggestedCards(state, key).kept).map(([answerId, entries]) => [
-    answerId, entries.map((entry) => ({ ...entry, conversation: key, answerId, questionId: entry.question })),
+    answerId, entries.map((entry) => {
+      const questionId = entry.question;
+      const check = state.activity.suggestionChecks[suggestionCheckKey(key, answerId, questionId)];
+      return { ...entry, conversation: key, answerId, questionId, ...(check ? { check } : {}) };
+    }),
   ]));
 }
 
@@ -50,7 +63,7 @@ async function readChat(store: Store, key: string, person: string | undefined) {
   const { kind, ...about } = scope;
   return ok({
     key, scope: kind, ...about, ...(number === undefined ? {} : { number }),
-    messages: messages.map((message) => chatMessage(state, message)),
+    messages: messages.map((message) => chatMessage(state, message, scope)),
     suggestions: chatSuggestions(state, key),
   });
 }

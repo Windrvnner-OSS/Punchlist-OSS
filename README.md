@@ -69,6 +69,9 @@ Ask in plain English about one deal or across all of them with `ask`. Punchlist 
 most relevant documents. Every chat is saved: continue the latest one with `-c`, or one from `chats` with `-s <number>`.
 `chats` lists the saved chats, and `chats <number>` reads one with its replies, the cited sources (document, page and
 quote) and the research steps.
+A pending reply shows when it is waiting for sign-in.
+`chats` and `suggestions` show whether a suggestion check is running or failed, along with any saved verdict.
+A finding chat shows which sent files can still be added with `add sources`.
 
 ### Dark mode
 

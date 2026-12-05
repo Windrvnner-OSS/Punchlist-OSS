@@ -205,7 +205,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   points are compared with open and closed findings and shown under **Already Raised** (each with **Keep separate**) and
   **New Findings** before **Import**.
 - A finding's page shows the checklist item that raised it, the questions asked about the finding or its item, and **Ask the Counterparty** while the finding is open and its item is turned on. The question is linked to both and takes the finding's workstream (#2).
-- A file attached on a finding goes with the next message only, and joins the finding's sources through **Add to Sources**.
+- A file attached on a finding goes with the next message only.
+- Decision: A sent file offers **Add to Sources** only in a live finding's chat while it is not among its sources
+  (#1739).
 - Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents, each with the quote of its first citation as a three-line excerpt; a longer list opens under the detail (flow A).
 
 ## Checklist
@@ -313,6 +315,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes, with no button and no dialog. The AI only proposes the texts; code takes a text only if it is exactly in a message the person wrote in that conversation, once for each time they wrote it, and adds what it took when the answer is done, as one import (matched like the Q&A log import) with one **Undo**. The tool's result tells the AI what was taken, which entries were refused, how many already match a question in the log, and what of the paste is not yet in any question; a paste larger than one run carries on when the person says to continue. A question added this way has no sender and takes the next free number. Adding needs no indexed documents; in a deal with none, the AI is told so and says so only if the question needs documents.
 - `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
+- Decision: A pending reply reads as waiting for sign-in while signed out (#1739).
+- Decision: `chats` and `suggestions` read a suggestion check's running or failed state (#1120, #1739).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
