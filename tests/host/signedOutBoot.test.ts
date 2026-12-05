@@ -11,15 +11,23 @@ import { hostServices } from '../../src/host/runtime';
 import { fixture, seed } from '../desktop/hostLifecycleHarness';
 
 const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const clean of cleanups.splice(0)) await clean(); });
+afterEach(async () => {
+  for (const clean of cleanups.splice(0)) await clean();
+});
 
 /** A provider like North's: even listing models needs the signed-in key, so a host with no key cannot ask. */
 function northStandIn(holder: { get(): Promise<string> }) {
   const service = new StandInService(() => '', 'Test user');
   const models = service.models.bind(service);
-  service.models = async () => { await holder.get(); return models(); };
+  service.models = async () => {
+    await holder.get();
+    return models();
+  };
   const whoami = service.whoami.bind(service);
-  service.whoami = async () => { await holder.get(); return whoami(); };
+  service.whoami = async () => {
+    await holder.get();
+    return whoami();
+  };
   return service;
 }
 
@@ -55,9 +63,14 @@ test('a write is refused before sign-in and while the session reloads, and goes 
   const signin = hostSignIn({ holder, validate: async () => ok(undefined) });
   const service = northStandIn(holder);
   let release = () => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const models = service.models.bind(service);
-  service.models = async () => { await held; return models(); };
+  service.models = async () => {
+    await held;
+    return models();
+  };
   const host = resultValue(await startHost({
     install: options.install,
     backendOptions: (sharedPath, person) => ({
