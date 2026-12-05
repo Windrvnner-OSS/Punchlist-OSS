@@ -19,7 +19,7 @@ const textOnlyImages = {
  */
 export async function buildMeaningWorker(outDir, external, common = {}) {
   await build({
-    configFile: false, logLevel: 'warn', publicDir: false, ...common,
+    configFile: false, envDir: false, logLevel: 'warn', publicDir: false, ...common,
     plugins: [textOnlyImages],
     ssr: { noExternal: ['@huggingface/transformers', 'sharp'] },
     build: {
