@@ -71,8 +71,8 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 - **Sign-in:** Paste an API key in **Settings**. The app sends it as `Authorization: Bearer <key>`
   ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401 or 403,
   the app waits for the person to sign in again.
-- **Endpoints:** The API root comes from `openai.address` (`https://api.openai.com/v1` for OpenAI).
-  - `POST /responses` by default, or `POST /chat/completions` when `openai.api` is `'chat'`
+- **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
+  - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`
   - `GET /responses/{id}` to recover the tool calls of a stored chat response when resuming a conversation
   - `GET /models` to check a pasted key. If the endpoint returns 404, the app accepts the key unchecked.
   - `POST /files` with purpose `user_data` to upload, `GET /files?purpose=user_data` to list, and `DELETE /files/{id}`
@@ -81,7 +81,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   Responses chats continue by `previous_response_id`. The service stores those responses for 30 days by default
   ([Conversation state](https://developers.openai.com/api/docs/guides/conversation-state)). Other Responses calls use
   `store: false`. Chat Completions accepts PDFs by file ID. The app sends other documents as text in the message.
-- **Models:** Set `models.openaiFast`, `models.openaiStandard`, and `models.openaiThorough` to model IDs from the
+- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to model IDs from the
   selected endpoint. Each tier needs an ID. For OpenAI's hosted API, see [Models](https://developers.openai.com/api/docs/models).
 - **Limits:** Files must be under 50 MB, with 50 MB total per request
   ([File inputs](https://developers.openai.com/api/docs/guides/file-inputs)). A call carries up to `limits.docsPerCall`
@@ -100,9 +100,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'openai'` |
-| `openai.address` | The API root, such as `https://api.openai.com/v1`. Required, and HTTPS only: a server on plain HTTP stops the app at startup. |
-| `openai.api` | `'responses'` (the default) or `'chat'`. |
-| `models.openaiFast`, `openaiStandard`, `openaiThorough` | The server's names for the three models. Required. |
+| `models.address` | The API root, such as `https://api.openai.com/v1`. Required, and HTTPS only: a server on plain HTTP stops the app at startup. |
+| `models.api` | `'responses'` (the default) or `'chat'`. |
+| `models.fast`, `models.standard`, `models.thorough` | The server's names for the three models. Required. |
 | `signIn.apiKey` | Must be on. |
 
 ### Anthropic (Claude API)
@@ -120,8 +120,8 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   The Files API takes PDFs and plain text as documents. LibreOffice converts Word and PowerPoint files to PDF and
   spreadsheets to text before sending. The file limit is 500 MB, with 1 TB of storage per organization. Files stay
   until deleted and are ineligible for zero data retention.
-- **Models:** Set `models.claudeFast`, `models.claudeStandard`, and `models.claudeThorough` to Anthropic API model IDs.
-  By default all tiers use `models.claudeFast` (Haiku). To use three separately configured tiers on a run, launch
+- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to Anthropic API model IDs.
+  By default all tiers use `models.fast` (Haiku). To use three separately configured tiers on a run, launch
   with `PUNCHLIST_LIVE_ROUTING=1`. [Models overview](https://platform.claude.com/docs/en/models/overview)
 - **Limits:** The usage tier and model class determine request and token rates. The monthly spending cap is $500
   for Start, $1,000 for Build, $200,000 for Scale, and unlimited for Custom. A rate-limit 429 may carry
@@ -139,7 +139,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'claude'` |
-| `models.claudeFast`, `claudeStandard`, `claudeThorough` | The API IDs of the fast, standard, and thorough models (see the note on tier routing under **Models**). |
+| `models.fast`, `models.standard`, `models.thorough` | The API IDs of the fast, standard, and thorough models (see the note on tier routing under **Models**). |
 | `signIn.apiKey` | Must be on. |
 
 ### Custom model gateway
@@ -161,11 +161,11 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'gateway'` |
-| `gateway.address` | Required HTTPS API root, such as `https://models.example.com/v1`. |
-| `gateway.api` | `'chat'` or `'responses'`. |
+| `models.address` | Required HTTPS API root, such as `https://models.example.com/v1`. |
+| `models.api` | `'chat'` or `'responses'`. |
 | `gateway.authorize`, `gateway.token` | HTTPS OAuth authorization and token endpoints. Required for single sign-on. |
-| `gateway.clientId`, `gateway.scope` | Public client ID and space-separated gateway access scopes. Required for single sign-on. |
-| `gateway.fast`, `gateway.standard`, `gateway.thorough` | Required model IDs for the three tiers. |
+| `signIn.clientId`, `gateway.scope` | Public client ID and space-separated gateway access scopes. Required for single sign-on. |
+| `models.fast`, `models.standard`, `models.thorough` | Required model IDs for the three tiers. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### Azure OpenAI
@@ -190,9 +190,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'azure'` |
-| `azure.address` | Required HTTPS Responses API root, such as `https://RESOURCE.openai.azure.com/openai/v1`. |
-| `azure.tenant`, `azure.clientId` | Entra directory and public application IDs. Required for single sign-on. |
-| `azure.fast`, `azure.standard`, `azure.thorough` | Required Azure deployment names. |
+| `models.address` | Required HTTPS Responses API root, such as `https://RESOURCE.openai.azure.com/openai/v1`. |
+| `azure.tenant`, `signIn.clientId` | Entra directory and public application IDs. Required for single sign-on. |
+| `models.fast`, `models.standard`, `models.thorough` | Required Azure deployment names. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### Amazon Bedrock
@@ -224,10 +224,10 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'bedrock'` |
-| `bedrock.address`, `bedrock.region` | Required HTTPS Runtime origin and signing Region, such as `https://bedrock-runtime.us-east-1.amazonaws.com` and `us-east-1`. |
+| `models.address`, `bedrock.region` | Required HTTPS Runtime origin and signing Region, such as `https://bedrock-runtime.us-east-1.amazonaws.com` and `us-east-1`. |
 | `bedrock.ssoRegion`, `bedrock.startUrl` | IAM Identity Center Region and AWS access portal URL. Required for single sign-on. |
 | `bedrock.account`, `bedrock.role` | AWS account ID and permission set role. Required for single sign-on. |
-| `bedrock.fast`, `bedrock.standard`, `bedrock.thorough` | Required Claude model or inference profile IDs. |
+| `models.fast`, `models.standard`, `models.thorough` | Required Claude model or inference profile IDs. |
 | `bedrock.probeModel` | Optional in-Region Claude model for checking a pasted key. Defaults to the standard tier. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
@@ -256,9 +256,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'vertex'` |
-| `vertex.address` | Required HTTPS publisher root. For global, use `https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/anthropic/models`. |
-| `vertex.clientId` | Google Desktop app OAuth client ID. Required for single sign-on. |
-| `vertex.fast`, `vertex.standard`, `vertex.thorough` | Required Claude publisher model IDs. |
+| `models.address` | Required HTTPS publisher root. For global, use `https://aiplatform.googleapis.com/v1/projects/PROJECT/locations/global/publishers/anthropic/models`. |
+| `signIn.clientId` | Google Desktop app OAuth client ID. Required for single sign-on. |
+| `models.fast`, `models.standard`, `models.thorough` | Required Claude publisher model IDs. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
 
 ### ChatGPT account
@@ -276,7 +276,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
   no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
   reply counts only when its stream ends with the completed event.
-- **Models:** `chatgpt.fast`, `chatgpt.standard` and `chatgpt.thorough` are model slugs the account must list in
+- **Models:** `models.fast`, `models.standard` and `models.thorough` are model slugs the account must list in
   `GET https://api.openai.com/v1/models`. Punchlist reports a configured slug the account does not offer.
 - **Limits:** A usage limit pauses calls through the same wait as an unreachable service and keeps the sign-in.
 
@@ -284,7 +284,7 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | --- | --- |
 | `models.service` | `'chatgpt'` |
 | `signIn.sso`, `signIn.apiKey` | `true`, `false` |
-| `chatgpt.fast`, `chatgpt.standard`, `chatgpt.thorough` | Model slugs for the three tiers; `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol` unless changed. |
+| `models.fast`, `models.standard`, `models.thorough` | Model slugs for the three tiers, such as `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol`. |
 
 ### North (Cohere)
 
@@ -298,7 +298,7 @@ The reference titles below are from Cohere's North documentation.
   `north.ssoSite`. Find the developer token on the instance's `/developer` page under **Retrieve your token**. Each
   call sends `Authorization: Bearer <token>`. Calls wait for a new sign-in if a token is refused or expires. See
   **Quickstart** and **About the North API**.
-- **Endpoints:** The API root is `<north.address>/api`. The app uses these endpoints.
+- **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
     app's files, and `DELETE /v1/files/{id}` to remove one
@@ -307,7 +307,7 @@ The reference titles below are from Cohere's North documentation.
 
   Use an endpoint that accepts the bearer token directly. See **Identity-Aware Proxy (IAP) authentication** for
   details on deployments that require a separate IAP token header.
-- **Models:** Set `models.northFast`, `models.northStandard`, and `models.northThorough` to API model identifiers
+- **Models:** Set `models.fast`, `models.standard`, and `models.thorough` to API model identifiers
   from your instance's model list. Use the `name` field from `/v2/models` or the `id` field from `/v1/models`.
   Punchlist checks these identifiers when it connects. See **Managing models and providers**.
 - **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
@@ -320,9 +320,9 @@ The reference titles below are from Cohere's North documentation.
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'north'` |
-| `north.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
+| `models.address` | The instance's address, such as `https://north.example.com` (HTTPS, host only). Required. |
 | `north.ssoSite` | The exact site whose sign-in cookie is the token. Required while `signIn.sso` is on. |
-| `models.northFast`, `northStandard`, `northThorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
+| `models.fast`, `models.standard`, `models.thorough` | The instance's API model identifiers for Fast, Standard, and Thorough. All three are required. |
 | `north.hostedTools` | North's own tools, sent along with the chat agent's tools only when `models.toolCalls` is `'hybrid'` or `'native'`. `npm run ai:check -- north` lists the tools the instance offers. |
 | `signIn.sso`, `signIn.apiKey` | Which ways to sign in the app offers. |
 | `blackline.pipeline` | `'A'` for a model that may not see a blackline's strikethrough and colors, or `'B'` for one that does. |
@@ -337,6 +337,10 @@ Other files in a provider's store are left alone.
 | --- | --- |
 | `names.service` | The name screens use for the model service (default "Intelligence"). |
 | `names.aiContent` | The label that marks text the model wrote (default "AI"). |
+| `models.fast`, `models.standard`, `models.thorough` | The model names for the three tiers, the same settings for every provider. They default to Claude Haiku, Sonnet and Opus; any other service needs its own names set. |
+| `models.address` | The API root for North, OpenAI-compatible servers, gateways, Azure, Bedrock and Vertex AI; not used by Claude or a ChatGPT account. |
+| `models.api` | `'responses'` (the default) or `'chat'` for an OpenAI-compatible server or gateway; the other providers ignore it. |
+| `signIn.clientId` | The public OAuth client ID for gateway, Azure and Vertex AI single sign-on. |
 | `models.toolCalls` | How the chat agent calls its tools: `'inline'` (the default), `'hybrid'`, or `'native'`. |
 | `picker.fast`, `picker.standard`, `picker.thorough` | Which tiers the model picker offers. At least one must be on. |
 | `limits.outputTokens` | Most tokens one reply may hold (default 32,000); not above what the models allow. |

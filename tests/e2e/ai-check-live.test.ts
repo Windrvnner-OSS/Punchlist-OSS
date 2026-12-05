@@ -19,7 +19,10 @@ if (backend && !BACKENDS.includes(backend)) throw new Error(`PUNCHLIST_AI_CHECK 
 if (backend && backend !== 'claude' && token?.includes('sk-ant-')) throw new Error(`PUNCHLIST_AI_KEY holds a Claude key: set it to the key for ${backend}`);
 const address = process.env.PUNCHLIST_AI_ADDRESS?.trim() || undefined;
 // North and an OpenAI-compatible server are wherever the end user runs them: without an address there is nothing to check
-if ((backend === 'north' && !(address || control.north.address)) || (backend === 'openai' && !(address || control.openai.address))) throw new Error(`Set PUNCHLIST_AI_ADDRESS, or ${backend}.address in the control file`);
+const needsAddress = backend === 'north' || backend === 'openai';
+if (needsAddress && !(address || control.models.address)) {
+  throw new Error('Set PUNCHLIST_AI_ADDRESS, or models.address in the control file');
+}
 
 it.skipIf(!backend || !token)(`a live ${backend ?? 'model'} service: sign in, models, upload, ask, delete`, async () => {
   const { service } = modelService({ service: backend, token: tokenHolder({ waitMs: 1000, token }), address });

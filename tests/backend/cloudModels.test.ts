@@ -32,10 +32,10 @@ function standIn(provider: Provider) {
   const seen: { path: string; headers: Headers; body: string }[] = [];
   let reject = false;
   const address = `https://models.example.test${route.root}`;
-  const models = { address, fast: 'small', standard: 'medium', thorough: 'large' };
+  const models = { address, api: 'chat' as const, fast: 'small', standard: 'medium', thorough: 'large' };
   const config: Control = {
-    ...control, models: { ...control.models, service: provider },
-    [provider]: { ...control[provider], ...models, region: REGION },
+    ...control, models: { ...control.models, ...models, service: provider },
+    bedrock: { ...control.bedrock, region: REGION },
   };
   const fetch: typeof globalThis.fetch = async (url, init) => {
     expect(String(url)).toMatch(/^https:\/\/models\.example\.test/);

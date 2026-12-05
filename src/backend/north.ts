@@ -6,7 +6,7 @@
  *   overview). The token comes from a SignInToken (src/backend/signInToken.ts): a call waits while nobody is signed in,
  *   and a 401 drops the token, asks for a sign-in and tries the call again with the next token.
  * - whoami: GET /v1/users/me, first and last name. models: GET /v2/models (paged), or /v1/models on a North without v2;
- *   the three tiers are North's names for them from the control file (models.northFast and so on).
+ *   the three tiers are North's names for them from the control file (models.fast and so on).
  * - complete: POST /v1/chat with `stream: false`, the model's name, the system and user messages, and the documents as
  *   `file_ids`. No agent and no tools are named, so North's default tools read the files (decisions: "AI and models").
  *   One-off calls never name a conversation; `chat` below carries one on, for the conversations that keep theirs.
@@ -34,10 +34,10 @@ import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
 
 export interface NorthOptions {
-  /** the North instance, like https://north.example.com (control: north.address) */
+  /** the North instance, like https://north.example.com (control: models.address) */
   address: string;
   token: SignInToken;
-  /** North's names for the three tiers (control: models.northFast, northStandard, northThorough) */
+  /** North's names for the three tiers (control: models.fast, standard, thorough) */
   models: { fast: string; standard: string; thorough: string };
   /** North's own tools sent with the chat agent's function tools, so North still reads the files (control: north.hostedTools) */
   hostedTools?: string[];

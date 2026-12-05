@@ -26,6 +26,8 @@ const signInFlags = z.object({
   sso: z.boolean(),
   apiKey: z.boolean(),
   revision: z.number().int().optional(),
+  // #1739: Only a web address is passed on, so a bad adapter value never reaches a caller as a link.
+  link: z.url({ protocol: /^https$/ }).optional().catch(undefined),
 });
 
 function unreadableStatus(kind: Failure['kind']) {
@@ -39,9 +41,9 @@ export async function readSignInRevision(signin: AiSignIn | undefined): Promise<
   if (!result.ok) return result;
   const flags = signInFlags.safeParse(result.value);
   if (!flags.success) return unreadableStatus('failed');
-  const { signedIn, firstSetup, sso, apiKey, revision } = flags.data;
+  const { signedIn, firstSetup, sso, apiKey, revision, link } = flags.data;
   const problem = result.value.problem ? statusProblem(sso, apiKey) : {};
-  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...problem });
+  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...(link ? { link } : {}), ...problem });
 }
 
 /** Sign-in status for callers outside the app: the revision is the app's own business and is not passed on. */
@@ -78,6 +80,16 @@ async function startSignInSso(signin: AiSignIn | undefined): Promise<Result<void
   return result.ok ? ok(undefined) : result;
 }
 
+/** Finishes a sign-in that waits for the person, with the address their browser ended on (#1739). */
+async function finishSignIn(signin: AiSignIn | undefined, address: string): Promise<Result<void>> {
+  if (!signin?.complete) return missingSignIn();
+  const complete = signin.complete.bind(signin);
+  const result = await safeSignIn(() => complete(address), () => fail({
+    kind: 'invalid', message: 'That sign-in address was not accepted.',
+  }));
+  return result.ok ? ok(undefined) : result;
+}
+
 export const SignIn = defineAction({
   name: 'SignIn',
   description: 'Sign in or read sign-in status. Example: { "status": true }.',
@@ -87,12 +99,15 @@ export const SignIn = defineAction({
     key: z.string('The key must be a string.').optional().describe('The API key supplied through hidden input'),
     sso: z.literal(true).optional().describe('Start single sign-on'),
     status: z.literal(true).optional().describe('Read the current sign-in status'),
+    callback: z.string('The address must be a string.').min(1).optional()
+      .describe('The address the browser ended on after approving the sign-in, supplied through hidden input'),
   }, { error: 'Invalid sign-in input.' }),
-  async run({ services: { signin } }, { key, sso, status }) {
-    const choices = [key, sso, status].filter((value) => value !== undefined);
-    if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, or status.'));
+  async run({ services: { signin } }, { key, sso, status, callback }) {
+    const choices = [key, sso, status, callback].filter((value) => value !== undefined);
+    if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, status, or callback.'));
     if (status) return readSignIn(signin);
-    const result = key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
+    const result = callback !== undefined ? await finishSignIn(signin, callback)
+      : key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
     return result.ok ? readSignIn(signin) : result;
   },
 });

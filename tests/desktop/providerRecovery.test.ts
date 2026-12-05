@@ -22,25 +22,28 @@ const IDENTITY = 'https://sign-in.example.test';
 const MODEL_TIERS = { fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model' };
 const INTERACTION_MS = 2000;
 
+const ADDRESSES = {
+  gateway: `${MODEL}/v1`,
+  azure: `${MODEL}/openai/v1`,
+  bedrock: MODEL,
+  vertex: `${MODEL}/v1/projects/project/locations/global/publishers/anthropic/models`,
+  chatgpt: '',
+};
+
 function deployment(provider: CloudProvider) {
   return {
     ...control,
-    models: { ...control.models, service: provider },
-    signIn: { sso: true, apiKey: false },
+    models: {
+      ...control.models, ...MODEL_TIERS, service: provider, address: ADDRESSES[provider], api: 'chat' as const,
+    },
+    signIn: { sso: true, apiKey: false, clientId: 'desktop-app' },
     gateway: {
-      ...control.gateway, ...MODEL_TIERS, address: `${MODEL}/v1`,
-      authorize: `${IDENTITY}/authorize`, token: `${IDENTITY}/token`, clientId: 'desktop-app', scope: 'inference',
+      ...control.gateway, authorize: `${IDENTITY}/authorize`, token: `${IDENTITY}/token`, scope: 'inference',
     },
-    azure: {
-      ...control.azure, ...MODEL_TIERS, address: `${MODEL}/openai/v1`, tenant: 'tenant', clientId: 'desktop-app',
-    },
+    azure: { ...control.azure, tenant: 'tenant' },
     bedrock: {
-      ...control.bedrock, ...MODEL_TIERS, address: MODEL, region: 'us-east-1', ssoRegion: 'us-east-1',
+      ...control.bedrock, region: 'us-east-1', ssoRegion: 'us-east-1',
       startUrl: 'https://example.awsapps.com/start', account: '000000000001', role: 'ModelUser',
-    },
-    vertex: {
-      ...control.vertex, ...MODEL_TIERS, clientId: 'desktop-app',
-      address: `${MODEL}/v1/projects/project/locations/global/publishers/anthropic/models`,
     },
   };
 }
