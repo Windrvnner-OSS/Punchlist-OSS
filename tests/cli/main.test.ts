@@ -22,6 +22,8 @@ const descriptions = [
   entry('DeleteQuestion', { dealId: text, questionId: text }, ['dealId', 'questionId']),
   entry('DeleteDeal', { dealId: text }, ['dealId']),
   entry('SignIn', { key: text }, ['key']),
+  entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
+  entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
   { name: 'deals', aliases: ['deal'], entries: ['ListDeals', 'GetDeal'] },
@@ -39,6 +41,8 @@ const rows: TypedRow[] = [
   { name: 'delete questions', aliases: ['delete question'], entries: ['DeleteQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
   { name: 'login', aliases: [], entries: ['SignIn'] },
+  { name: 'join', aliases: [], entries: ['Join'] },
+  { name: 'enable', aliases: [], entries: ['Enable'] },
   { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
 ];
 const positionals = { GetDeal: ['deal'], DeleteDeal: ['dealId'], DeleteQuestion: ['questionId'] };
@@ -313,4 +317,12 @@ test('the last --format wins, for the receipt style as for the answer', async ()
   const { go, out } = setup();
   expect(await go('questions', '--deal', '1', '--format', 'text', '--format', 'json')).toBe(0);
   expect(JSON.parse(out.join('')).ok).toBe(true);
+});
+
+test('a flag that is on or off for one command and a list for another is read by the command typed', async () => {
+  const { go, wrote } = setup();
+  expect(await go('enable', '--deal', '1', '--on=item_1')).toBe(0);
+  expect(wrote('Enable')[0].input).toMatchObject({ on: ['item_1'] });
+  expect(await go('join', '--deal', '1', '--on=false')).toBe(0);
+  expect(wrote('Join')[0].input).toMatchObject({ on: false });
 });

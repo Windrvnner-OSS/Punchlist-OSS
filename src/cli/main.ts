@@ -101,14 +101,32 @@ function strayWithoutCommand(parsed: Parsed): string | undefined {
   return names[0];
 }
 
-/** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
-function understand(deps: Deps, report: Reporter): Understood | number {
-  const booleans = new Set([
+/**
+ * Flag types differ between entries (`--on` is on or off for one and a list for another), so the command is found
+ * first, leniently, and the flags are then read strictly with the types of that command's entries (#1739).
+ */
+function parseFor(deps: Deps): Result<Parsed> {
+  const everyBoolean = new Set([
     ...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)),
     ...selectorFlags(deps, deps.rows),
     'help',
   ]);
-  const parsed = parseArgv(deps.argv, { booleans, short: SHORT });
+  const first = parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT, lenient: true });
+  const words = first.ok ? first.value.words.filter((word) => word !== 'help') : [];
+  const found = first.ok ? resolveWords(indexRows(deps.rows), words) : undefined;
+  if (!found?.ok) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT });
+  const { row } = found.value;
+  const own = new Set([
+    ...booleanFlagNames(row.entries.map((name) => schemaOf(deps, name))),
+    ...selectorFlags(deps, [row]),
+    'help',
+  ]);
+  return parseArgv(deps.argv, { booleans: own, short: SHORT });
+}
+
+/** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
+function understand(deps: Deps, report: Reporter): Understood | number {
+  const parsed = parseFor(deps);
   if (!parsed.ok) return report.usage('', parsed.error.message);
   const given = flag(parsed.value, 'format');
   if (given !== undefined && given !== 'text' && given !== 'json') {

@@ -5,6 +5,8 @@ export interface ArgvOptions {
   booleans: ReadonlySet<string>;
   /** Short flag letters mapped to their long names. */
   short: Readonly<Record<string, string>>;
+  /** A boolean flag given `=text` is read as a valued flag, to find the command before its flags are typed. */
+  lenient?: boolean;
 }
 
 export interface Parsed {
@@ -34,7 +36,9 @@ type Flag = { name: string; value?: string };
 function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
   const [typed, assigned] = splitAssigned(argv[at]);
   const name = longName(typed, options);
-  if (options.booleans.has(name)) {
+  const readable = assigned === undefined || ['true', 'false'].includes(assigned);
+  const isFlagOnly = options.booleans.has(name) && (readable || !options.lenient);
+  if (isFlagOnly) {
     if (assigned !== undefined && !['true', 'false'].includes(assigned)) {
       return fail(invalid(`--${name} is on or off: use --${name}, --${name}=true or --${name}=false`));
     }
