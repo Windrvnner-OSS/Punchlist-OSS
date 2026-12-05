@@ -563,6 +563,8 @@ export interface SignInStatus {
   problem?: string;
   /** Changes whenever a sign-in or key replaces the one in use; the app loads the session again when it does. */
   revision?: number;
+  /** where to approve the sign-in while one waits for the person (account sign-in on the host) */
+  link?: string;
 }
 
 /**
@@ -572,11 +574,14 @@ export interface SignInStatus {
 export interface AiSignIn {
   /** Whether credentials are present, available methods and any SSO problem. */
   status(): Promise<Result<SignInStatus>>;
-  /** single sign-on: the provider's sign-in page in the app's own window; the token is taken from the SSO site's cookie */
+  /** single sign-on: starts it. In the app, the provider's sign-in page opens in its own window and the token is taken
+   *  from the SSO site's cookie; on the host with an account, the status then carries the link to approve it. */
   signIn(): Promise<Result<void>>;
   /** use an API key the person pasted, once the service has accepted it; it is kept like a token from single sign-on.
    *  A refused key fails as `invalid`, no answer as `unreachable`; either way the key in use stays. */
   paste(token: string): Promise<Result<void>>;
+  /** finish a sign-in that is waiting, with the address the person's browser ended on; absent where not offered */
+  complete?(address: string): Promise<Result<void>>;
 }
 
 export interface Clock { now(): string }

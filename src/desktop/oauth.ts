@@ -34,6 +34,9 @@ export interface OAuthOptions {
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
 export interface Authorization { code: string; redirectUri: string; clientId: string | null }
 
+/** how long a browser sign-in waits for the person to finish it */
+export const SIGN_IN_WAIT_MS = 10 * 60_000;
+
 const HOST = '127.0.0.1';
 export const nonce = () => randomBytes(32).toString('base64url');
 
