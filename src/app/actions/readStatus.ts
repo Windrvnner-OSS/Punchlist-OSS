@@ -1,0 +1,125 @@
+/** What the screens' status areas show, as data: a deal's progress and work in flight, and the app's own state. */
+import { z } from 'zod';
+import { LAYERS } from '../../domain/checklist';
+import type { Deal } from '../../domain/model';
+import { ok } from '../../domain/result';
+import { defineAction } from '../action';
+import { checkingSays } from '../checking';
+import {
+  checklistListCounts, checklistStandingCounts, dealLockReason, findingCounts, indexingTotals, questionCounts,
+  uncheckedChecklistCount,
+} from '../dealCounts';
+import type { State } from '../state';
+import type { Store } from '../store';
+import { dealField, readDeal } from './reads';
+
+/** The last check of the deal as the Overview's check line tells it. */
+function checkOf(state: State, deal: Deal) {
+  const check = state.checks[deal.id];
+  if (!check) return null;
+  const { at, failedAt, busy, left, offerDeep, checking } = check;
+  return {
+    at, failedAt: failedAt ?? null, busy: busy ?? null, left: left ?? null, offerDeep,
+    unchecked: uncheckedChecklistCount(state, deal),
+    says: checkingSays(checking, busy === 'deep')?.text ?? null,
+  };
+}
+
+/** The deal's work that stopped before it finished, with the handle `Retry` and `DiscardOperation` take. */
+function interruptedOf(state: State, dealId: string) {
+  return Object.values(state.ops)
+    .filter((op) => op.dealId === dealId && op.state === 'interrupted')
+    .sort((a, b) => a.startedAt.localeCompare(b.startedAt))
+    .map(({ id, command, targets, error, startedAt, inverse }) => (
+      { id, command, targets, error: error ?? null, startedAt, hasInverse: !!inverse }
+    ));
+}
+
+function indexingOf(state: State, deal: Deal) {
+  const { activity } = state;
+  return {
+    ...indexingTotals(state, deal),
+    stalled: activity.indexStalled.includes(deal.id),
+    waiting: activity.indexWaiting[deal.id] ?? null,
+    why: activity.indexWhy[deal.id] ?? null,
+  };
+}
+
+/** The folders the app cannot find on this PC for the deal, as the search for them reported. */
+function missingFoldersOf(state: State, dealId: string) {
+  const search = state.activity.missingFolders;
+  if (!search) return null;
+  return {
+    missing: search.missing,
+    placed: search.placed,
+    folders: search.tops.flatMap(({ top, folders }) => (
+      folders.filter((folder) => folder.dealId === dealId).map((folder) => ({ top, ...folder }))
+    )),
+    empty: (search.empty ?? []).filter((folder) => folder.dealId === dealId),
+  };
+}
+
+function dealStatus(store: Store, deal: Deal) {
+  const state = store.get();
+  const { activity } = state;
+  return {
+    deal: { id: deal.id, name: deal.name, stage: deal.stage },
+    counts: {
+      questions: questionCounts(state, deal.id),
+      findings: findingCounts(state, deal.id),
+      checklist: checklistStandingCounts(state, deal.id),
+    },
+    check: checkOf(state, deal),
+    draftAll: activity.batch?.dealId === deal.id
+      ? { total: activity.batch.total, done: activity.batch.done, stopping: activity.batch.stopping } : null,
+    reassessing: activity.reassessing,
+    memo: activity.memoBusy.includes(deal.id),
+    indexing: indexingOf(state, deal),
+    reviewProgress: state.progress[deal.id] ?? null,
+    missingFolders: missingFoldersOf(state, deal.id),
+    interrupted: interruptedOf(state, deal.id),
+    readOnly: dealLockReason(state, deal, store.readOnly()),
+    qaLog: deal.qaLogs[0] ?? null,
+    can: state.can,
+  };
+}
+
+export const DealStatus = defineAction({
+  name: 'DealStatus',
+  description: "Read a deal's status: counts, the last check, Draft all, memo and indexing progress, work that "
+    + 'stopped, missing folders, why it is read-only and the Q&A log',
+  confirms: false,
+  input: z.object({ deal: dealField }),
+  async run(store, input) {
+    const deal = await readDeal(store, input.deal);
+    if (!deal.ok) return deal;
+    await Promise.all([store.refreshProgress(deal.value.id), store.refreshChecklist(deal.value.id)]);
+    return ok(dealStatus(store, deal.value));
+  },
+});
+
+export const AppStatus = defineAction({
+  name: 'AppStatus',
+  description: 'Read the app status: account, connection, sign-in, models, notices and the firm checklist lists',
+  confirms: false,
+  input: z.object({}),
+  async run(store) {
+    const state = store.get();
+    return ok({
+      boot: state.boot,
+      can: state.can,
+      user: state.user,
+      connection: state.net,
+      sync: state.sync,
+      signin: state.signin ?? null,
+      models: state.models,
+      defaultModel: state.sessionDefaultModel,
+      notices: state.ui.toasts.map(({ id, text, sticky, action }) => (
+        { id, text, sticky: !!sticky, action: action ?? null }
+      )),
+      firmLists: LAYERS.flatMap((layer) => (
+        checklistListCounts(state, layer).map(({ name, n }) => ({ layer, name, items: n }))
+      )),
+    });
+  },
+});

@@ -43,6 +43,7 @@ import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
 import { History } from '../../src/app/actions/readAudit';
 import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
+import { DealStatus } from '../../src/app/actions/readStatus';
 import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
@@ -66,8 +67,8 @@ type Row = {
   run: () => Promise<Failure | null | undefined>;
 };
 
-/** ListDeals takes only a page, which its schema checks, so it has nothing to refuse. */
-const CANNOT_REFUSE = ['ListDeals'];
+/** ListDeals takes only a page, which its schema checks, and AppStatus takes nothing: neither can refuse. */
+const CANNOT_REFUSE = ['ListDeals', 'AppStatus'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
@@ -189,6 +190,7 @@ const rows = (): Row[] => {
     noReadDeal(History, { kind: 'question', record: '1' }),
     noReadDeal(Conflicts),
     noReadDeal(Deleted),
+    noReadDeal(DealStatus),
     noReadDeal(ListDocuments),
     noReadDeal(RankDocuments, { query: 'q' }),
     onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>

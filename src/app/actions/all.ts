@@ -24,6 +24,7 @@ import { History } from './readAudit';
 import { Conflicts, Deleted } from './readRecordVersions';
 import { ApplyQaImport, PreviewQaImport } from './qaImport';
 import { PreviewCloseSettledQuestions, PreviewUndoLastImport } from './qaMaintenance';
+import { AppStatus, DealStatus } from './readStatus';
 import { GetDeal, ListDeals } from './readDeals';
 import { RankDocuments } from './rankDocuments';
 import { ListFamilies } from './readFamilies';
@@ -46,7 +47,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet,
-  ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
+  ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal, LookForNewDocuments, SearchDeal,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,

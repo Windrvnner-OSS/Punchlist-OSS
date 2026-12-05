@@ -1,0 +1,111 @@
+// DealStatus and AppStatus: what the screens' status areas show, as data (step 3 of the CLI plan).
+import { describe, expect, it } from 'vitest';
+import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
+import { questionCounts, findingCounts } from '../../src/app/dealCounts';
+import { dealFindings, dealQuestions } from '../../src/app/state';
+import { failDealLoads, largeDeal, make, refusal } from './dealKit';
+
+async function busyDeal() {
+  const made = make();
+  const dealId = await largeDeal(made);
+  return { made, dealId };
+}
+
+const read = async (made: ReturnType<typeof make>, deal: string) => {
+  const result = await DealStatus.run(made.store, DealStatus.input.parse({ deal }));
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+};
+
+describe('DealStatus', () => {
+  it('counts the deal\'s questions, findings and checklist as the Overview does', async () => {
+    const { made, dealId } = await busyDeal();
+    const status = await read(made, dealId);
+    expect(status.counts.questions).toEqual(questionCounts(made.store.get(), dealId));
+    expect(status.counts.findings).toEqual(findingCounts(made.store.get(), dealId));
+    expect(status.counts.questions.total).toBe(dealQuestions(made.store.get(), dealId).length);
+    expect(status.counts.findings.total).toBe(dealFindings(made.store.get(), dealId).length);
+    expect(status.counts.checklist?.all).toBeGreaterThan(0);
+  });
+
+  it('reports Draft all, reassess, memo and indexing progress for this deal only', async () => {
+    const { made, dealId } = await busyDeal();
+    const activity = made.store.get().activity;
+    activity.batch = { dealId, total: 2000, done: 640, stopping: false };
+    activity.reassessing = ['f_1', 'f_2'];
+    activity.memoBusy = [dealId];
+    activity.indexStalled = [dealId];
+    activity.indexWhy[dealId] = 'Disk is full';
+    const status = await read(made, dealId);
+    expect(status.draftAll).toEqual({ total: 2000, done: 640, stopping: false });
+    expect(status.reassessing).toEqual(['f_1', 'f_2']);
+    expect(status.memo).toBe(true);
+    expect(status.indexing).toMatchObject({ stalled: true, why: 'Disk is full' });
+    activity.batch = { dealId: 'other', total: 5, done: 1, stopping: false };
+    expect((await read(made, dealId)).draftAll).toBeNull();
+  });
+
+  it('lists the interrupted work with the handle Retry and Discard take', async () => {
+    const { made, dealId } = await busyDeal();
+    const { ops } = made.store.get();
+    ops.op_a = { id: 'op_a', command: 'DraftAll', input: {}, targets: [], dealId, state: 'interrupted',
+      startedAt: '2026-11-02T10:00:00.000Z', error: 'The app closed' } as never;
+    ops.op_b = { id: 'op_b', command: 'EditDeal', input: {}, targets: [], dealId: 'other', state: 'interrupted',
+      startedAt: '2026-11-02T10:00:00.000Z' } as never;
+    ops.op_c = { id: 'op_c', command: 'EditDeal', input: {}, targets: [], dealId, state: 'succeeded',
+      startedAt: '2026-11-02T10:00:00.000Z' } as never;
+    const status = await read(made, dealId);
+    const interrupted = status.interrupted.map((op) => [op.id, op.command, op.error]);
+    expect(interrupted).toEqual([['op_a', 'DraftAll', 'The app closed']]);
+  });
+
+  it('says why the deal is read-only: two versions or signed out', async () => {
+    const { made, dealId } = await busyDeal();
+    expect((await read(made, dealId)).readOnly).toBeNull();
+    made.store.get().conflicts[dealId] = { kind: 'deal', id: dealId, dealId, versions: [{}, {}] } as never;
+    expect((await read(made, dealId)).readOnly).toContain('has two versions. Choose one first');
+    delete made.store.get().conflicts[dealId];
+    made.store.get().signin = { out: true, sso: false, apiKey: true };
+    expect((await read(made, dealId)).readOnly).toContain('Sign in to');
+  });
+
+  it('projects the last check and refuses, rather than counting zero, when the deal will not load', async () => {
+    const { made, dealId } = await busyDeal();
+    made.store.get().checks[dealId] = {
+      at: '2026-11-02T10:00:00.000Z', offerDeep: { size: 10, overturned: 2 }, busy: 'quick',
+      left: { items: 3, findings: 1, at: '2026-11-02T10:00:00.000Z' }, failedAt: null,
+    };
+    const status = await read(made, dealId);
+    const at = '2026-11-02T10:00:00.000Z';
+    expect(status.check).toMatchObject({ at, busy: 'quick', left: { items: 3, findings: 1 } });
+    const refused = make();
+    const other = await largeDeal(refused);
+    refused.store.get().dealLoad[other] = 'idle' as never;
+    failDealLoads(refused);
+    const result = await DealStatus.run(refused.store, DealStatus.input.parse({ deal: other }));
+    expect(refusal(result)?.kind).toBe('unreachable');
+  });
+});
+
+describe('AppStatus', () => {
+  it('reports the account, connection, sign-in, models, notices and the firm lists', async () => {
+    const made = make();
+    await made.store.boot();
+    const state = made.store.get();
+    state.net = { down: true };
+    state.signin = { out: true, sso: true, apiKey: false };
+    state.models = [{ id: 'm1', name: 'Model one' }, { id: 'm2', name: 'Model two' }];
+    state.sessionDefaultModel = 'm2';
+    made.store.toast('Check finished', 'done');
+    const result = await AppStatus.run(made.store, AppStatus.input.parse({}));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value).toMatchObject({
+      boot: { stage: 'ready' }, connection: { down: true }, signin: { out: true, sso: true, apiKey: false },
+      models: [{ id: 'm1' }, { id: 'm2' }], defaultModel: 'm2',
+    });
+    expect(result.value.user).toEqual(state.user);
+    expect(result.value.notices.map((notice) => notice.text)).toContain('Check finished');
+    expect(Array.isArray(result.value.firmLists)).toBe(true);
+  });
+});
