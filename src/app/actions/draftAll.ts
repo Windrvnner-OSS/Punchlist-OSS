@@ -19,8 +19,12 @@ export type DraftAllEntry = { questionId: string; outcome: DraftOutcome };
 const WORKERS = 4;
 const SIGN_IN_POLL_MS = 500;
 
+/**
+ * A draft that found nothing (`none`) is asked again by every Draft all, as the documents may have changed since:
+ * Decision: new documents reopen every no-answer question. A found draft is kept until its question changes.
+ */
 export const eligibleForDraft = (q: Question) => canRequestDraft(q) && !q.response.trim()
-  && (!q.draft || q.draft.status === 'failed' || isDraftStale(q));
+  && (!q.draft || q.draft.status === 'failed' || q.draft.status === 'none' || isDraftStale(q));
 
 const batchStops = new WeakMap<Store, Map<string, boolean>>();
 

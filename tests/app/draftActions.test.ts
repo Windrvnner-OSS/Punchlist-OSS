@@ -215,9 +215,13 @@ describe('the draft all action', { timeout: 60_000 }, () => {
   it('returns no entries when nothing is left to draft', async () => {
     const store = make();
     const dealId = await largeDeal(store, 20);
-    expect((await DraftAll.run(store, { dealId })).ok).toBe(true);
+    const first = await DraftAll.run(store, { dealId });
+    expect(first.ok).toBe(true);
+    // only a question that found nothing, or failed, is asked again: new documents may answer it
+    const unanswered = new Set((first.ok ? first.value : [])
+      .filter((entry) => entry.outcome === 'noAnswer' || entry.outcome === 'failed').map((entry) => entry.questionId));
     const again = await DraftAll.run(store, { dealId });
-    const left = again.ok ? again.value.filter((entry) => entry.outcome !== 'failed') : [];
+    const left = again.ok ? again.value.filter((entry) => !unanswered.has(entry.questionId)) : [];
     expect(left).toEqual([]);
     expect(store.get().ui.batch).toBeNull();
   });
