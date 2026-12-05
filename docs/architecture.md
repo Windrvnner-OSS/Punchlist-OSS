@@ -284,11 +284,16 @@ publication restarts that window. Preference patches project after acknowledgmen
 folds across stale revisions. Retries replay local intents. Retained-read Reload reloads the window.
 
 Clients reach sign-in through `catalog.dispatch` on inherited IPC or the enabled local socket (#1739). Send `SignIn`
-with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, and
-`sso: true` requests single sign-on where the sign-in service supports it. The command returns status only and excludes
-the key from retained submissions and the operation journal. A refused key or unreachable check keeps the active key.
+with exactly one input field. `status: true` reads the current flags, `key` supplies a key from hidden input, `sso: true`
+requests single sign-on where the sign-in service supports it, and `callback` supplies, from hidden input, the address
+the browser ended on to finish an account sign-in that waits for approval. The command returns status only, with the
+`link` to approve while an account sign-in waits, and excludes the key and the address from retained submissions and
+the operation journal. A refused key or unreachable check keeps the active key.
 The Node host shares one token holder between `hostSignIn` and `hostModel`, including across folder switches. It keeps
-the key in memory only, and a signed-out model call fails without waiting for a window. `TeamFolder` reads or changes
+the key in memory only, and a signed-out model call fails without waiting for a window. With the ChatGPT account
+service and single sign-on on, the host keeps one pending account sign-in (`src/host/chatgptHostSignIn.ts`): a newer
+one replaces it, it ends on the loopback callback, a pasted address, a decline or the wait, and the account (not the
+key) is kept in memory only and renewed from its refresh token. `TeamFolder` reads or changes
 the shared folder on this PC. The host waits until the switch reply is sent before retiring the old runtime. `Model`
 lists the session default, the model in use, and the available models, or saves a preferred model on this PC.
 

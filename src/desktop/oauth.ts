@@ -34,6 +34,9 @@ export interface OAuthOptions {
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
 export interface Authorization { code: string; redirectUri: string; clientId: string | null }
 
+/** how long a browser sign-in waits for the person to finish it */
+export const SIGN_IN_WAIT_MS = 10 * 60_000;
+
 const HOST = '127.0.0.1';
 export const nonce = () => randomBytes(32).toString('base64url');
 
@@ -79,7 +82,9 @@ export async function authorize(
   };
   const finish = (url: URL, outcome: 'code' | 'declined') => {
     settled = true;
-    if (outcome === 'code') deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
+    if (outcome === 'code') {
+      deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
+    }
     else failed(new Error('Sign-in was declined.'));
   };
   const server = createServer((req, res) => {
@@ -131,9 +136,10 @@ export async function authorize(
   }
 }
 
-/** an address as a URL, or undefined for text that is not one */
+/** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
 function parsed(address: string): URL | undefined {
-  try { return new URL(address.trim()); } catch { return undefined; }
+  const typed = address.trim();
+  try { return new URL(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `http://${typed}`); } catch { return undefined; }
 }
 
 /** Listens on the preferred port, or on any free one when it is taken. */
