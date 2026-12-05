@@ -22,6 +22,7 @@ export const POSITIONALS: Readonly<Record<string, readonly string[]>> = {
   SearchDeal: ['query'],
   RankDocuments: ['query'],
   UndoChecklistImport: ['opIds'],
+  MarkQuestionsSeen: ['questions'],
   Undo: ['opId'],
   Retry: ['opId'],
   DiscardOperation: ['opId'],

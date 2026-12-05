@@ -203,3 +203,11 @@ test('a flag may supply a positional property the words leave out', () => {
   if (!bare.ok) throw new Error('parse');
   expect(chooseRequest(entries, bare.value, spec, {}, 'd_1')).toMatchObject({ ok: false });
 });
+
+test('mark questions --seen takes the question ids as words', () => {
+  const parsed = parseArgv(['q_1', 'q_2'], { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error('parse');
+  const entries = [{ name: 'MarkQuestionsSeen', inputSchema: schemaOf('MarkQuestionsSeen') }];
+  const result = chooseRequest(entries, parsed.value, { MarkQuestionsSeen: ['questions'] }, {}, 'd_1');
+  expect(result).toMatchObject({ ok: true, value: { input: { dealId: 'd_1', questions: ['q_1', 'q_2'] } } });
+});
