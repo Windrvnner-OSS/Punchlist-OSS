@@ -2,9 +2,10 @@
 // Example and GitHub no-reply addresses are allowed. Only commit messages allow the exact Dependabot sign-off.
 // The phrase is allowed right after a double quote, so the rule can quote it.
 
-const VERBS = 'wants?|wanted|asks?|asked|says|said|decides?|decided|prefers?|preferred|requested';
-// Any run of spaces or a line break may separate the words, since docs are wrapped at 120 characters.
-const ROLE_VERB = new RegExp(`(?<!")\\bthe\\s+(owner|maintainer|user)('s)?\\s+(${VERBS})\\b`, 'gi');
+const VERBS = 'wants?|wanted|asks?|asked|says|said|decides?|decided|prefers?|preferred|requested|' +
+  'approves?|approved|confirms?|confirmed|tells?|told';
+// One qualifier can precede the role. Whitespace can include a line break so wrapping does not hide a credit.
+const ROLE_VERB = new RegExp(`(?<!")\\bthe\\s+(?:[a-z]+\\s+)?(owner|maintainer|user)('s)?\\s+(${VERBS})\\b`, 'gi');
 const EMAIL = /[A-Za-z0-9._%+-]+@((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})/g;
 // Match the entire Dependabot trailer line (#1710).
 const DEPENDABOT_SIGN_OFF = /^Signed-off-by: dependabot\[bot\] <support\x40github\.com>\r?$/gm;

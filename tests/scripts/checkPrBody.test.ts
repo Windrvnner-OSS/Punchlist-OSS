@@ -163,3 +163,14 @@ it.each([undefined, '{invalid', '{"pull_request":{}}'])('fails closed on an inva
 it('names a "requested by" header that has no link', () => {
   expect(attributionFindings(`**${request}** S`)).toEqual([{ line: 1, kind: 'a "requested by" header' }]);
 });
+
+it('uses the shared patterns for standalone headers, task links, and qualified credits', () => {
+  const task = `https://${['chatgpt', '.com'].join('')}/codex/tasks/task_e_fixture`;
+  const credit = `The product ${'owner'} approved the change`;
+  const body = [`${request} Tessa Quinn`, task, credit].join('\n');
+  expect(attributionFindings(body)).toEqual([
+    { line: 1, kind: 'a "requested by" header' },
+    { line: 2, kind: 'an AI chat share link' },
+    { line: 3, kind: 'a decision credited to a person' },
+  ]);
+});

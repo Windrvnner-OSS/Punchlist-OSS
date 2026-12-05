@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { personAttributionIn } from '../../scripts/personAttribution.mjs';
+import { personAttributionFindings, personAttributionIn } from '../../scripts/personAttribution.mjs';
 
 const supportAddress = ['support', 'github.com'].join('@');
 const signOff = `Signed-off-by: dependabot[bot] <${supportAddress}>`;
@@ -39,5 +39,33 @@ describe('Dependabot sign-off', () => {
     ['Support', 'github.com'],
   ])('flags %s at %s', (localPart, domain) => {
     expect(personAttributionIn(`${localPart}@${domain}`)).toEqual(['an email address']);
+  });
+});
+
+describe('credits to a person', () => {
+  it.each([
+    ['project owner', 'decided'],
+    ['product owner', 'approved'],
+    ['current maintainer', 'confirmed'],
+    ['user', 'told'],
+  ])('flags a decision credited to the %s with %s', (role, verb) => {
+    expect(personAttributionIn(`The ${role} ${verb} the stripe should be red.`)).toEqual([
+      'a decision credited to a person',
+    ]);
+  });
+
+  it('starts a wrapped qualified phrase where it begins', () => {
+    const text = `Summary\r\nThe project\r\n${'owner'} confirmed the draft.\r\n`;
+    expect(personAttributionFindings(text, 'README.md')).toEqual([
+      { line: 2, kind: 'a decision credited to a person' },
+    ]);
+  });
+
+  it.each([
+    'The record owner field is required.',
+    'The assigned user field says whether review is pending.',
+    'The owner column tells which account owns the file.',
+  ])('allows normal role prose: %s', (text) => {
+    expect(personAttributionIn(text)).toEqual([]);
   });
 });

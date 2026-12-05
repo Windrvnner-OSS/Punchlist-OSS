@@ -13,17 +13,23 @@ const NOT_PRODUCT_PAGE =
   '($|[^c]|c($|[^o])|co($|[^d])|cod($|[^e])|code[^' + AFTER_PRODUCT_PAGE + ']|code[' + CLOSING + ']+[^' +
   AFTER_PRODUCT_PAGE + '])';
 
+const LINK_START = '(^|[^A-Za-z0-9.-])(www\\.)?';
+// Undelimited headers match only the standalone form with two words after the label. Other prose is not a header.
+const REQUEST_HEADER = '^[ >_*<]*(<sub>[ >_*<]*)?Requested[ -]by';
+const REQUEST_HEADER_FORM = '( +\\*\\*|\\*\\*|[ \t]*:|[ \t]+[a-z]+[ \t]+[a-z]+[ \t\r]*$)';
+
 export const AI_ATTRIBUTION_PATTERNS = [
   {
     name: 'a link to an AI chat or session site',
-    pattern: '(^|[^A-Za-z0-9.-])(www\\.)?' + 'claude\\.ai/' + NOT_PRODUCT_PAGE,
+    pattern: LINK_START + 'claude\\.ai/' + NOT_PRODUCT_PAGE,
   },
   {
     name: 'an AI chat share link',
-    pattern: '(chatgpt\\.com|chat\\.openai\\.com)/(share|c)/|gemini\\.google\\.com/(share|app)/',
+    pattern: LINK_START +
+      '(chatgpt\\.com/(share|c|codex/tasks)/|chat\\.openai\\.com/(share|c)/|gemini\\.google\\.com/(share|app)/)',
   },
   { name: 'a hidden attribution comment', pattern: 'claude-projects-' + 'attribution' },
-  { name: 'a "requested by" header', pattern: '^[ >_*<]*(<sub>[ >_*<]*)?Requested by( +\\*\\*|\\*\\*)' },
+  { name: 'a "requested by" header', pattern: REQUEST_HEADER + REQUEST_HEADER_FORM },
   {
     name: 'an AI co-author trailer',
     pattern:

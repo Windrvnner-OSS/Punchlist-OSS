@@ -13,7 +13,13 @@ const site = ['claude', '.ai'].join('');
 const tool = 'Claude';
 const agent = ['Cod', 'ex'].join('');
 const request = 'Requested ' + 'by';
+const chatSite = ['chatgpt', '.com'].join('');
+const taskPath = '/codex/tasks/task_e_fixture';
 const refused = [
+  `${request}: Tessa Quinn`,
+  `${request} Tessa Quinn`,
+  `${request.replace(' ', '-')}: Tessa Quinn`,
+  `https://${chatSite}${taskPath}`,
   `*${request} **S***`,
   `**${request}** S`,
   `<sub>${request} **S**</sub>`,
@@ -73,7 +79,13 @@ const refused = [
 const allowed = [
   `sub>${request} is ordinary text`,
   `${request} default, the app opens`,
+  `${request} default`,
   `${request} someone on the team`,
+  `Documentation was ${request.toLowerCase()} Tessa Quinn`,
+  `https://${chatSite}/codex`,
+  'https://platform.openai.com/docs/guides',
+  `https://other-${chatSite}${taskPath}`,
+  `https://${chatSite}.example.org${taskPath}`,
   'See https://platform.claude.com/docs/en/api/overview',
   `https://${site}.example.com/page`,
   `Docs live on ${site} pages`,
@@ -112,7 +124,7 @@ function grepMatches(text: string): boolean {
 describe('the attribution patterns', () => {
   it.each(refused)('refuse %s, in JavaScript and in git grep', (text) => {
     expect(aiAttributionIn(text)).not.toEqual([]);
-    expect(aiAttributionIn(text.replace(/\n/g, '\r\n'))).not.toEqual([]);
+    expect(aiAttributionIn(`Title\r\n\r\n${text}\r\nNext line\r\n`)).not.toEqual([]);
     expect(grepMatches(text)).toBe(true);
   });
 
