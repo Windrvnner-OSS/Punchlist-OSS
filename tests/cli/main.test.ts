@@ -27,6 +27,8 @@ const descriptions = [
   entry('AttachSelectedFile', { dealId: text }, ['dealId']),
   entry('Undo', { opId: text }, ['opId']),
   { name: 'DealInAnyOf', description: 'x', inputSchema: { anyOf: [{ type: 'object', properties: { deal: text } }] } },
+  entry('PreviewIssuesList', { path: text }, ['path']),
+  entry('OptionalDeal', { dealId: text }),
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -47,6 +49,8 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  { name: 'import issues', aliases: [], entries: ['PreviewIssuesList'] },
+  { name: 'optional', aliases: [], entries: ['OptionalDeal'] },
   { name: 'anyof', aliases: [], entries: ['DealInAnyOf'] },
   { name: 'undo', aliases: [], entries: ['Undo'] },
   { name: 'add docs', aliases: [], entries: ['AttachSelectedFile'] },
@@ -416,4 +420,20 @@ test('login and open take no stray arguments, and --deal is refused where no dea
   expect(await go('open', '1', '--deal', '2')).toBe(2);
   expect(await go('undo', 'op_1', '--deal', '1')).toBe(2);
   expect(calls.filter((call) => call.name === 'SignIn' || call.name === 'Undo')).toHaveLength(0);
+});
+
+test('an issues-list file is staged before it is dispatched, with --file or --path', async () => {
+  const { go, calls, staged, home } = setup();
+  const file = path.join(home, 'issues.xlsx');
+  writeFileSync(file, 'x');
+  expect(await go('import', 'issues', '--file', file)).toBe(0);
+  expect(await go('import', 'issues', '--path', file)).toBe(0);
+  expect(staged).toHaveLength(2);
+  expect(calls.at(-1)).toMatchObject({ name: 'PreviewIssuesList', fileGrant: 'grant_1' });
+});
+
+test('a command whose deal is optional runs with no deal chosen', async () => {
+  const { go, calls } = setup();
+  expect(await go('optional')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'OptionalDeal', input: {} });
 });

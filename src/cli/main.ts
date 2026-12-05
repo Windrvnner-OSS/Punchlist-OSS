@@ -64,6 +64,12 @@ const flag = (parsed: Parsed, name: string) => parsed.flags.get(name)?.at(-1);
 const schemaOf = (deps: Deps, name: string): object =>
   deps.descriptions.find((entry) => entry.name === name)?.inputSchema ?? {};
 const dealSlot = (schema: object) => DEAL_SLOTS.find((property) => property in propertiesOf(schema));
+/** Whether the schema insists on a deal: its deal slot is required, in every `anyOf` choice when there are some. */
+function dealRequired(schema: object): boolean {
+  const { required = [], anyOf } = schema as { required?: string[]; anyOf?: object[] };
+  if (DEAL_SLOTS.some((slot) => required.includes(slot))) return true;
+  return anyOf !== undefined && anyOf.length > 0 && anyOf.every(dealRequired);
+}
 const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name, id });
 
 /** Flags that only choose which entry runs (`--preview`): in the table's picks, not a property of any entry. */
@@ -305,6 +311,7 @@ async function runEntry(context: Context): Promise<number> {
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
+  const needsDeal = entries.every(({ inputSchema }) => dealRequired(inputSchema));
   const needsDeals = scoped || dealWord || row.name === 'deals';
   const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
@@ -313,10 +320,10 @@ async function runEntry(context: Context): Promise<number> {
   }
   const chosen = chosenDeal(context, deals.value, scoped && !dealWord);
   if (!chosen.ok) return report.show(row.name, null, chosen);
-  if (scoped && !dealWord && chosen.value.id === undefined) {
+  if (needsDeal && !dealWord && chosen.value.id === undefined) {
     return report.usage(row.name, 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.');
   }
-  const typed = withoutSelectors(deps, row, args);
+  const typed = withFilePath(withoutSelectors(deps, row, args), context.file, entries);
   const built = chooseRequest(entries, typed, deps.positionals, context.preset, chosen.value.id);
   if (!built.ok) return report.usage(row.name, built.error.message);
   const { name, input } = built.value;
@@ -363,13 +370,20 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
   const file = typedFile ?? typedPath;
   const takesPath = 'path' in (propertiesOf(schemaOf(context.deps, request.name)));
   const candidate = takesPath && file !== undefined ? { ...input, path: file } : input;
-  if (!hostedIntakeRequired({ name: request.name, input: candidate })) {
+  if (!hostedIntakeRequired({ name: request.name, input: candidate, fileGrant: 'staging' })) {
     return typedFile === undefined ? request : report.usage(row.name, `${row.name} reads no file: drop --file`);
   }
   if (file === undefined) return report.usage(row.name, `${row.name} reads a file: pass --file <path>`);
   const staged = await stageFileAtPath({ catalog: client }, file);
   if (!staged.ok) return report.show(row.name, null, staged);
   return { ...request, input: candidate, fileGrant: staged.value.fileGrant };
+}
+
+/** `--file` also names the `path` input of entries that require one, so the request is complete before staging. */
+function withFilePath(args: Parsed, file: string | undefined, entries: readonly { inputSchema: object }[]): Parsed {
+  const takesPath = entries.every(({ inputSchema }) => 'path' in propertiesOf(inputSchema));
+  if (file === undefined || !takesPath || args.flags.has('path')) return args;
+  return { ...args, flags: new Map([...args.flags, ['path', [file]]]) };
 }
 
 /** Flags that only choose the entry are not input for it. */
