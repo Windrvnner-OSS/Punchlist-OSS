@@ -7,7 +7,7 @@ import type { TwinFocus } from './dealLabel';
 import { type State, dealQuestions, dealFindings, dealTwinLabels, myDeals } from './state';
 import { findingTextWithoutNumericMarkers } from '../domain/cite';
 import { docKey, type Deal, type Finding, type Question } from '../domain/model';
-import { prepareWordText, wordStartSearch, type WordText } from '../domain/words';
+import { wordStartSearch } from '../domain/words';
 import type { Item } from '../domain/checklist';
 
 export type HitKind = 'deal' | 'finding' | 'item' | 'question' | 'document';
@@ -40,30 +40,14 @@ export const GROUP_PAGE = 50;
 
 type SearchItem = { id: string; text: string };
 
-/** Keep each checklist item's prepared text while its record is unchanged (#1889). */
-const preparedItems = new WeakMap<SearchItem, WordText>();
-
-function searchText(item: SearchItem): WordText {
-  const held = preparedItems.get(item);
-  if (held) return held;
-  const prepared = prepareWordText(item.text);
-  preparedItems.set(item, prepared);
-  return prepared;
-}
-
-/** Each deal's items, gathered once for as long as the items stand as they are, in the deal's own order. */
-const byDeal = new WeakMap<object, Map<string, Item[]>>();
-
+/** Group the checklist items once per search in their original order (#2, #1889). */
 function itemsByDeal(items: Record<string, Item>) {
-  const held = byDeal.get(items);
-  if (held) return held;
   const groups = new Map<string, Item[]>();
   for (const item of Object.values(items)) {
     const group = groups.get(item.dealId);
     if (group) group.push(item);
     else groups.set(item.dealId, [item]);
   }
-  byDeal.set(items, groups);
   return groups;
 }
 
@@ -143,8 +127,7 @@ function hitLocation(deal: Deal, twinOf: ReturnType<typeof dealTwinLabels>): InD
   };
 }
 
-function checklistItems(state: State, dealId: string): SearchItem[] {
-  const own = itemsByDeal(state.items).get(dealId);
+function checklistItems(state: State, dealId: string, own: SearchItem[] | undefined): SearchItem[] {
   if (own?.length) return own;
   const rows = state.checklists[dealId];
   return Array.isArray(rows) ? rows : [];
@@ -153,11 +136,12 @@ function checklistItems(state: State, dealId: string): SearchItem[] {
 type TitleRanks = [Hit[], Hit[], Hit[]];
 
 function addItemHits(
-  state: State, dealId: string, rankOf: ReturnType<typeof wordStartSearch>['rank'], inDeal: InDeal, hits: TitleRanks,
+  items: SearchItem[], dealId: string, rankOf: ReturnType<typeof wordStartSearch>['rank'],
+  inDeal: InDeal, hits: TitleRanks,
 ) {
   let here: DealPlace | undefined;
-  for (const item of checklistItems(state, dealId)) {
-    const rank = rankOf(searchText(item));
+  for (const item of items) {
+    const rank = rankOf(item.text);
     if (rank === 2) continue;
     hits[rank].push({ key: `item|${dealId}|${item.id}`, kind: 'item', title: item.text, ...(here ??= inDeal()) });
   }
@@ -171,6 +155,7 @@ function gather(state: State, query: string, dealId?: string): Hit[] {
   const { matches, rank } = wordStartSearch(query);
   const hits: TitleRanks = [[], [], []];
   const items: TitleRanks = [[], [], []];
+  const checklistByDeal = itemsByDeal(state.items);
   const add = (hit: Hit) => hits[rank(hit.title)].push(hit);
   for (const deal of deals) {
     const { id, name, target, counterparty, product, sector, technology } = deal;
@@ -178,7 +163,7 @@ function gather(state: State, query: string, dealId?: string): Hit[] {
     const inDeal = hitLocation(deal, twinOf);
     for (const hit of findingHits(dealFindings(state, id), matches, inDeal)) add(hit);
     for (const hit of questionHits(dealQuestions(state, id), matches, inDeal)) add(hit);
-    addItemHits(state, id, rank, inDeal, items);
+    addItemHits(checklistItems(state, id, checklistByDeal.get(id)), id, rank, inDeal, items);
   }
   return [...hits.flat(), ...items.flat()];
 }
@@ -197,12 +182,8 @@ export async function loadDealForSearch(store: Store, dealId: string) {
  */
 export async function loadAllForSearch(store: Store) {
   await Promise.all(myDeals(store.get()).map((deal) => loadDealForSearch(store, deal.id)));
-  // Prepare each item's text while the person starts typing, not for each keystroke.
   const now = store.get();
   if (myDeals(now).some(({ id }) => now.dealLoad[id] === 'failed' || now.checklists[id] === 'failed')) {
     store.toast('Search is incomplete because some records could not be read.', 'warn');
-  }
-  for (const deal of myDeals(now)) {
-    for (const item of checklistItems(now, deal.id)) searchText(item);
   }
 }
