@@ -37,9 +37,11 @@ const SEARCH_FILLER = new Set(control.lists.searchFiller.map((word) => word.toLo
 export const searchTerms = (text: string): string[] => indexWords(text, SEARCH_FILLER);
 
 /** The no-index document score counts each matching query word once (#1889). */
-export function distinctWordOverlap(query: ReadonlySet<string>, document: ReadonlySet<string>): number {
+export function distinctWordOverlap(query: ReadonlySet<string>, documentWords: ReadonlySet<string>): number {
   let count = 0;
-  for (const word of query) if (document.has(word)) count++;
+  for (const word of query) {
+    if (documentWords.has(word)) count++;
+  }
   return count;
 }
 

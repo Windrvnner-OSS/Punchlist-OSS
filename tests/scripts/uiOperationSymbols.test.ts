@@ -390,3 +390,19 @@ it('numbers the hits of one chain in a file by position, whatever the text of th
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+it('accepts the browser sheet adapter read but still traces other calls to the same table reader', () => {
+  const file = 'src/shell/main.tsx';
+  const sheetReader = 'export function readSheetTable(given: any, opts: object) { return given.read(opts); }';
+  const browser = [
+    "import { readSheetTable } from '../domain/sheets';",
+    "declare const given: object, opts: object;",
+    "const sheets = { async read() { return readSheetTable(given, opts); } };",
+    "const other = { async read() { return readSheetTable(given, opts); } };",
+    "function local() { const sheets = { async read() { return readSheetTable(given, opts); } }; }",
+  ].join('\n');
+  withFixture((hits) => {
+    const calls = hits.filter((hit) => hit.file === file && hit.chain.includes('#readSheetTable'));
+    expect([...new Set(calls.map(({ line }) => line))]).toEqual([4, 5]);
+  }, { [file]: browser, 'src/domain/sheets.ts': sheetReader });
+});

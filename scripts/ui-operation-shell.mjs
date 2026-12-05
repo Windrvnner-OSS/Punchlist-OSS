@@ -220,18 +220,12 @@ function mockSpreadsheet(node, chain) {
       && sheets?.name.getText() === 'sheets' && ts.isSourceFile(sheets.parent.parent.parent);
   }
   if (!handler || !ts.isMethodDeclaration(handler) || handler.name.getText() !== 'read'
-    || ancestor(handler, ts.isVariableDeclaration)?.name.getText() !== 'sheets') return false;
-  if (chain === 'src/ports/index.ts#SpreadsheetCodec.read') {
-    return expression === 'csvCodec.read(bytes, name, opts)' && soleCall(handler, node.parent);
-  }
-  if (chain.startsWith('src/domain/sheets.ts#tableFrom -> ')) {
-    return expression === 'tableFrom(given, opts)' && soleCall(handler, node.parent);
-  }
-  const returned = ancestor(node, ts.isReturnStatement);
-  const value = returned?.expression;
-  return chain.startsWith('src/shell/main.tsx#t -> src/domain/sheets.ts#tableFrom -> ')
-    && value && ts.isConditionalExpression(value) && value.condition.getText() === 't'
-    && (value.condition === node || (node.parent.getText() === 'value: t' && node.parent.parent === value.whenTrue));
+    || sheets?.name.getText() !== 'sheets' || sheets.initializer !== handler.parent
+    || !ts.isSourceFile(sheets.parent.parent.parent)) return false;
+  const call = node.parent;
+  if (!ts.isReturnStatement(call.parent) || call.parent.expression !== call || !soleCall(handler, call)) return false;
+  if (chain === 'src/ports/index.ts#SpreadsheetCodec.read') return expression === 'csvCodec.read(bytes, name, opts)';
+  return chain.startsWith('src/domain/sheets.ts#readSheetTable -> ') && expression === 'readSheetTable(given, opts)';
 }
 
 const peerReads = new Map([
