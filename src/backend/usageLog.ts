@@ -26,15 +26,12 @@ export function matchesUsage(entry: UsageRun, filter?: UsageFilter): boolean {
 }
 
 export function usageLog(local: Pick<Folder, 'append' | 'read'>) {
-  let wholeEnd = false;
   return {
     append(entry: UsageRun) {
-      // Keep a torn tail visible without gluing the next run to it.
-      const tail = wholeEnd ? '' : local.read(file) ?? '';
+      // Keep a torn tail (a write another process left half done) visible without gluing the next run to it.
+      const tail = local.read(file) ?? '';
       const lead = tail && !tail.endsWith('\n') ? '\n' : '';
-      wholeEnd = false;
       local.append(file, lead + JSON.stringify(entry) + '\n');
-      wholeEnd = true;
     },
     async read(filter?: UsageFilter): Promise<UsageEntry[]> {
       const lines = (local.read(file) ?? '').split('\n');

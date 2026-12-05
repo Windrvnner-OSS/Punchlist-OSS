@@ -34,6 +34,16 @@ describe('token usage', () => {
     expect(entered).toBe(100 * calls);
   });
 
+  it('logs a call that no entry wraps as a run of its own kind', async () => {
+    const { ai, svc, usage } = await firstPassOf(true);
+    const before = usage.length;
+    svc.script = () => '{"verdict":"yes","why":"x"}';
+    await ai.addresses!({ question: 'Q?', answer: 'A.' } as never);
+    expect(usage.length).toBe(before + 1);
+    const own = { kind: 'addresses', calls: 1, inputTokens: 100 };
+    expect(usage.at(-1)).toMatchObject({ run: 'addresses', calls: [own] });
+  });
+
   it('counts a call whose service reported nothing as unreported, with no tokens', async () => {
     const { ai, svc } = await firstPassOf(false);
     const lines = ai.usage();

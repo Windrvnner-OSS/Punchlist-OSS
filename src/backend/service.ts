@@ -163,7 +163,8 @@ export class StandInService implements ModelService {
     if (id && !c) throw Object.assign(new Error(`no such conversation: ${id}`), { code: 'gone' });
     if (!c || !id) { id = `conv_${this.conversations.size + 1}`; c = { ...(input.system ? { system: input.system } : {}), said: [] }; this.conversations.set(id, c); }
     const prompt = [...(input.results ?? []).map((r) => r.text), input.prompt].filter(Boolean).join('\n\n');
-    const asked = { model: input.model, ...(c.system ? { system: c.system } : {}), prompt, ...(input.files ? { files: input.files } : {}) };
+    const system = c.system ? { system: c.system } : {};
+    const asked = { model: input.model, ...system, prompt, ...(input.files ? { files: input.files } : {}) };
     const text = await this.complete(asked, report);
     c.said.push(prompt, text);
     const tokens = Math.round([c.system ?? '', ...c.said].join('').length * this.tokensPerChar);

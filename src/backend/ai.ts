@@ -775,9 +775,13 @@ export function nodeAi(o: AiOptions) {
   type Tally = Map<string, UsageLine>;
   const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
   const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string, use?: TokenUse) => {
-    for (const tally of [total, runs.getStore()]) {
-      if (tally) addToTally(tally, kind, input, reply, use);
-    }
+    addToTally(total, kind, input, reply, use);
+    const run = runs.getStore();
+    if (run) return addToTally(run, kind, input, reply, use);
+    // Decision (#1739): a call that no entry wraps as a run is logged as a run of its own kind, never left out.
+    const alone: Tally = new Map();
+    addToTally(alone, kind, input, reply, use);
+    saveUsage(kind, undefined, alone);
   };
   const readUsage = o.local ? usageLog(o.local).read : async () => [];
   const unsavedUsage: UsageWriteFailure[] = [];
