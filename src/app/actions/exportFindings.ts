@@ -12,9 +12,10 @@ export const ExportFindings = defineAction({
     dealId: z.string().min(1).describe('The deal to export'),
     to: z.string().min(1).describe('The full destination path'),
     replace: z.boolean().optional().describe('Allow replacing an existing file'),
-    status: z.enum(['open', 'reassess', 'closed', 'all']).optional(),
-    workstream: z.string().optional(),
-    reviewed: z.enum(['yes', 'no']).optional(),
+    status: z.enum(['open', 'reassess', 'closed', 'all']).optional()
+      .describe('Only findings with this status; all when left out'),
+    workstream: z.string().optional().describe('Only this workstream\'s findings'),
+    reviewed: z.enum(['yes', 'no']).optional().describe('Only findings a person has, or has not, reviewed'),
   }),
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);

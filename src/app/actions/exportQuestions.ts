@@ -12,10 +12,11 @@ export const ExportQuestions = defineAction({
     dealId: z.string().min(1).describe('The deal to export'),
     to: z.string().min(1).describe('The full destination path'),
     replace: z.boolean().optional().describe('Allow replacing an existing file'),
-    status: z.enum(['open', 'answered', 'closed', 'all', 'changed', 'versions']).optional(),
-    workstream: z.string().optional(),
-    text: z.string().optional(),
-    from: z.string().min(1).optional(),
+    status: z.enum(['open', 'answered', 'closed', 'all', 'changed', 'versions']).optional()
+      .describe('Only questions with this status; all when left out'),
+    workstream: z.string().optional().describe('Only this workstream\'s questions'),
+    text: z.string().optional().describe('Only questions with words starting with this text'),
+    from: z.string().min(1).optional().describe('Only questions from this sender'),
   }),
   async run(store, input) {
     const loaded = await loadedDeal(store, input.dealId);
