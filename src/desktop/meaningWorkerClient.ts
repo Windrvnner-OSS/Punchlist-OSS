@@ -63,7 +63,7 @@ class WorkerConnection {
   private closing = false;
   private termination?: Promise<number>;
 
-  constructor(private readonly worker: Worker, private readonly inactivityMs = control.timings.modelCall) {
+  constructor(private readonly worker: Worker, private readonly inactivityMs: number) {
     worker.on('message', (reply: MeaningReply) => {
       const call = this.pending.get(reply.id);
       if (!call) return;
@@ -185,13 +185,35 @@ class WorkerConnection {
 const spawnWorker = (options: MeaningWorkerOptions) =>
   new Worker(options.workerPath ?? new URL('./meaning-worker.mjs', import.meta.url), { workerData: options });
 
+function shareReplacement(ready: Promise<WorkerConnection>, waitMs: number): () => Promise<WorkerConnection> {
+  const waiting = new Set<() => void>();
+  const settle = () => {
+    for (const finish of waiting) finish();
+    waiting.clear();
+  };
+  void ready.then(settle, settle);
+  return () => new Promise<WorkerConnection>((resolve, reject) => {
+    const finish = () => {
+      clearTimeout(timer);
+      resolve(ready);
+    };
+    const timer = setTimeout(() => {
+      // Stop waiting without canceling the replacement or retaining this caller until the worker exits (#1888).
+      waiting.delete(finish);
+      reject(new WorkerStopped('The meaning search worker did not restart in time.'));
+    }, waitMs);
+    waiting.add(finish);
+  });
+}
+
 export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnWorker): MeaningSearch {
+  const inactivityMs = options.inactivityMs ?? control.timings.modelCall;
   let connection: WorkerConnection | undefined;
   let closing: Promise<void> | undefined;
-  let replacement: Promise<WorkerConnection> | undefined;
+  let replacement: (() => Promise<WorkerConnection>) | undefined;
 
   const connect = () => {
-    connection = new WorkerConnection(spawn(options), options.inactivityMs);
+    connection = new WorkerConnection(spawn(options), inactivityMs);
     return connection;
   };
 
@@ -206,12 +228,14 @@ export function startMeaningWorker(options: MeaningWorkerOptions, spawn = spawnW
       replacement = undefined;
     }
   };
+  const waitForReplacement = (previous: WorkerConnection) =>
+    (replacement ??= shareReplacement(respawn(previous), inactivityMs))();
 
   const request = async <T>(call: WorkerCall): Promise<T> => {
     for (let attempt = 0; ; attempt++) {
       if (closing) throw searchClosed();
       const current = connection ?? connect();
-      const ready = current.alive ? current : await (replacement ??= respawn(current));
+      const ready = current.alive ? current : await waitForReplacement(current);
       if (closing) throw searchClosed();
       try {
         return await ready.request<T>(call);

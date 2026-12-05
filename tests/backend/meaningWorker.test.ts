@@ -187,6 +187,32 @@ test('pull acknowledgments keep a long stream and its queued cover alive', async
   }
 });
 
+test.each(['pull', 'reply'])('worker progress (%s) renews the deadline of a waiting rank', async (progress) => {
+  vi.useFakeTimers();
+  const { search, gate } = start(`renew-${progress}`, 0, 100);
+  const rank = search.rank('deal', 'await release', ['document']);
+  const pulled = deferred<void>();
+  async function* input() {
+    pulled.resolve(undefined);
+    // Wait to reply to the put until the rank proves the pull itself renewed the deadline.
+    await rank;
+    yield ['document evidence'];
+  }
+  try {
+    await waitForEncode(gate);
+    await vi.advanceTimersByTimeAsync(75);
+    const put = progress === 'pull' ? Promise.allSettled([search.put('deal', 'document', input())]) : undefined;
+    if (put) await pulled.promise;
+    else await expect(search.needs('deal', 'document')).resolves.toBe(true);
+    await vi.advanceTimersByTimeAsync(26);
+    releaseEncode(gate);
+    expect(await rank).toMatchObject({ result: { ok: true } });
+    if (put) expect(await put).toMatchObject([{ status: 'fulfilled' }]);
+  } finally {
+    releaseEncode(gate);
+  }
+});
+
 test('a rank still times out while a producer is waiting for its next batch', async () => {
   vi.useFakeTimers();
   const { search, gate, spawn } = start('host-wait', 0, 100);
@@ -204,7 +230,8 @@ test('a rank still times out while a producer is waiting for its next batch', as
   const interrupted = Promise.allSettled([put]);
   try {
     await reading.promise;
-    const posted = send.mock.calls.findIndex(([message]) => Array.isArray(message) && message[0] === 'partial evidence');
+    const posted = send.mock.calls.findIndex(([message]) =>
+      Array.isArray(message) && message[0] === 'partial evidence');
     const hostPort = send.mock.contexts[posted];
     expect(hostPort).toBeInstanceOf(MessagePort);
     await vi.advanceTimersByTimeAsync(125);
@@ -255,7 +282,7 @@ test('an incomplete cover does not wait on the host batch producer', async () =>
   }
 });
 
-test.each([false, true])('a timed-out rank waits for worker exit before replay (close: %s)', async (close) => {
+test.each(['replay', 'close', 'timeout'])('a timed-out rank waits for worker exit (%s)', async (outcome) => {
   vi.useFakeTimers();
   const { search, gate, spawn } = start('deadline-exit', 1, 100);
   const rank = search.rank('deal', 'hold', ['document']);
@@ -270,16 +297,30 @@ test.each([false, true])('a timed-out rank waits for worker exit before replay (
     // Let the real replacement backoff pass while the first worker still owns the index.
     await sleep(125);
     expect(spawn).toHaveBeenCalledTimes(1);
-    if (close) {
+    if (outcome === 'close') {
       const closed = search.close();
       exiting.resolve(undefined);
       await closed;
       expect(await rank).toMatchObject({ result: { ok: false, error: { message: 'Meaning search is closed.' } } });
       expect(spawn).toHaveBeenCalledTimes(1);
     } else {
+      if (outcome === 'timeout') {
+        const failed = {
+          result: { ok: false, error: { message: 'The meaning search worker did not restart in time.' } },
+        };
+        await vi.advanceTimersByTimeAsync(75);
+        const later = search.rank('deal', 'credit', ['document']);
+        await vi.advanceTimersByTimeAsync(25);
+        expect(await Promise.race([rank, sleep(10)])).toMatchObject(failed);
+        expect(await Promise.race([later, sleep(10)])).toBeUndefined();
+        await vi.advanceTimersByTimeAsync(75);
+        expect(await Promise.race([later, sleep(10)])).toMatchObject(failed);
+        expect(spawn).toHaveBeenCalledTimes(1);
+      }
       releaseEncode(gate);
       exiting.resolve(undefined);
-      expect(await rank).toMatchObject({ result: { ok: true, value: new Map() } });
+      const recovered = outcome === 'replay' ? rank : search.rank('deal', 'credit', ['document']);
+      expect(await recovered).toMatchObject({ result: { ok: true, value: new Map() } });
       expect(spawn).toHaveBeenCalledTimes(2);
     }
   } finally {
