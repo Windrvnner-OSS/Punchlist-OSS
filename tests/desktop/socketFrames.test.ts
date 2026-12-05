@@ -1,9 +1,17 @@
 import { Duplex, duplexPair, PassThrough } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
-import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
+import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
 
-const client = { kind: 'hello', version: WIRE_VERSION, installId: 'install', epoch: null } as const;
-const host = { ...client, epoch: 'epoch' };
+const key = Buffer.alloc(32, 0x72);
+const readKey = async () => key;
+const client = {
+  kind: 'publicClientHello', version: WIRE_VERSION, installId: 'install', challenge: 'ab'.repeat(32),
+} as const;
+const host = {
+  kind: 'publicHostHello', version: WIRE_VERSION, installId: 'install', epoch: 'epoch', proof: 'ac'.repeat(32),
+} as const;
+const hostProof = { installId: host.installId, epoch: host.epoch, key };
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -17,8 +25,8 @@ test('the hello deadline settles a stalled read even after the write completes',
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const [peer, remote] = duplexPair();
   try {
-    const result = handshake(peer, readFrames(peer), client);
-    expect((await readFrames(remote).next()).value).toEqual(client);
+    const result = receivePublicHello(peer, readFrames(peer), host.installId, readKey);
+    expect((await readFrames(remote).next()).value).toMatchObject({ kind: 'publicClientHello' });
     expect(await atHelloDeadline(result)).toMatchObject({ code: 'ETIMEDOUT' });
   } finally {
     peer.destroy();
@@ -26,25 +34,28 @@ test('the hello deadline settles a stalled read even after the write completes',
   }
 });
 
-test('the hello deadline settles a stalled write after a valid hello arrives', async () => {
+test('the hello deadline settles a stalled host write after a valid client hello arrives', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const peer = new Duplex({ read() {}, write() {} });
   try {
-    peer.push(`${JSON.stringify(host)}\n`);
-    const result = handshake(peer, readFrames(peer), client);
+    peer.push(JSON.stringify(client) + '\n');
+    const result = answerPublicHello(peer, readFrames(peer), hostProof);
     expect(await atHelloDeadline(result)).toMatchObject({ code: 'ETIMEDOUT' });
   } finally {
     peer.destroy();
   }
 });
 
-test('a successful hello clears its deadline and leaves the socket useful', async () => {
+test('a successful public hello clears its deadline and leaves the socket useful', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const [peer, remote] = duplexPair();
   try {
     const frames = readFrames(peer);
-    remote.write(`${JSON.stringify(host)}\n`);
-    await expect(handshake(peer, frames, client)).resolves.toEqual(host);
+    const response = answerPublicHello(remote, readFrames(remote), hostProof);
+    await expect(receivePublicHello(peer, frames, host.installId, readKey)).resolves.toMatchObject({
+      kind: 'publicHostHello', epoch: host.epoch, installId: host.installId,
+    });
+    await response;
     expect(vi.getTimerCount()).toBe(0);
     await vi.advanceTimersByTimeAsync(5_000);
     const reply = { kind: 'response', id: 'catalog request', payload: null } as const;
@@ -62,8 +73,9 @@ test('the first-frame allowance leaves a coalesced catalog request intact', asyn
     const hello = JSON.stringify(client);
     const frames = readFrames(peer, Buffer.byteLength(hello));
     const next = { kind: 'request', id: 'catalog request', method: 'catalog.describe', payload: null } as const;
-    remote.write(`${hello}\n${JSON.stringify(next)}\n`);
-    await expect(handshake(peer, frames, host)).resolves.toEqual(client);
+    remote.write(hello + '\n' + JSON.stringify(next) + '\n');
+    await answerPublicHello(peer, frames, hostProof);
+    expect((await readFrames(remote).next()).value).toMatchObject({ kind: 'publicHostHello', epoch: host.epoch });
     expect((await frames.next()).value).toEqual(next);
   } finally {
     peer.destroy();
@@ -81,6 +93,7 @@ test('a hello can reach the byte allowance before its newline arrives', async ()
     await new Promise((done) => setImmediate(done));
     remote.write(hello.subarray(hello.length - 1));
     await new Promise((done) => setImmediate(done));
+    await expect(Promise.race([next, Promise.resolve('still reading')])).resolves.toBe('still reading');
     remote.end('\n');
     await expect(next).resolves.toEqual({ value: { ...host, epoch: 'é' }, done: false });
   } finally {
@@ -106,20 +119,44 @@ test.each(['', '\n'])('rejects aggregate hello bytes over the allowance before d
 });
 
 test.each([
-  ['version', client, { ...host, version: WIRE_VERSION + 1 }],
-  ['install ID', client, { ...host, installId: 'other' }],
-  ['missing fields', client, { kind: 'hello', version: WIRE_VERSION }],
-  ['client epoch', host, host],
-  ['missing host epoch', client, client],
-  ['empty host epoch', client, { ...host, epoch: '' }],
-  ['EOF', client, null],
-  ['request before hello', client, { kind: 'request', id: '1', method: 'describe', payload: null }],
-] as const)('rejects handshake with %s', async (_label, local, incoming) => {
+  ['version', { ...client, version: WIRE_VERSION + 1 }],
+  ['install ID', { ...client, installId: 'other' }],
+  ['missing challenge', { kind: 'publicClientHello', version: WIRE_VERSION, installId: client.installId }],
+  ['short challenge', { ...client, challenge: 'ab' }],
+  ['added epoch', { ...client, epoch: host.epoch }],
+  ['wrong role', host],
+  ['EOF', null],
+  ['request before hello', { kind: 'request', id: '1', method: 'describe', payload: null }],
+] as const)('rejects a public client hello with %s without replying', async (_label, incoming) => {
+  const [peer, remote] = duplexPair();
+  const received: Buffer[] = [];
+  remote.on('data', (chunk) => received.push(chunk));
+  try {
+    if (incoming) remote.write(JSON.stringify(incoming) + '\n');
+    else remote.end();
+    await expect(answerPublicHello(peer, readFrames(peer), hostProof)).rejects.toThrow();
+    expect(received).toEqual([]);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
+
+test('the hello deadline covers local proof verification after the host replies', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const [peer, remote] = duplexPair();
   try {
-    if (incoming) remote.write(`${JSON.stringify(incoming)}\n`);
-    else remote.end();
-    await expect(handshake(peer, readFrames(peer), local)).rejects.toThrow();
+    let began!: (signal: AbortSignal) => void;
+    const verifying = new Promise<AbortSignal>((resolve) => { began = resolve; });
+    const response = answerPublicHello(remote, readFrames(remote), hostProof);
+    const result = receivePublicHello(peer, readFrames(peer), host.installId, async (signal) => {
+      began(signal);
+      return new Promise(() => undefined);
+    });
+    await response;
+    const signal = await verifying;
+    expect(await atHelloDeadline(result)).toMatchObject({ message: 'Invalid public host proof.' });
+    expect(signal.aborted).toBe(true);
   } finally {
     peer.destroy();
     remote.destroy();
@@ -144,7 +181,7 @@ test('reads split UTF-8 and coalesced envelopes', async () => {
 
 test.each([
   ['incomplete', '{"kind":"hello","version":1}', /Incomplete socket frame/],
-  ['bad version envelope', '{"kind":"hello","version":"1"}\n', /version/],
+  ['bad version envelope', '{"kind":"publicHostHello","version":"1"}\n', /version/],
   ['unknown method', '{"kind":"request","id":"1","method":"other","payload":null}\n', /method/],
   ['invalid bytes', '{"kind":"response","id":"1","payload":null,"bytes":"?"}\n', /base64/],
   ['invalid UTF-8', Buffer.from([0xff, 10]), /UTF-8/i],
