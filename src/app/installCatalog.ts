@@ -1,7 +1,6 @@
 import { z } from 'zod';
-import { SERVICE } from '../control';
-import { fail, notFound, ok, settled, type Failure, type Result } from '../domain/result';
-import type { AiSignIn, SignInStatus } from '../ports';
+import { fail, notFound, ok, settled, type Result } from '../domain/result';
+import { pasteSignInKey, readSignIn, startSignInSso } from './actions/signIn';
 import { scopedEntry, type CatalogScope } from './catalogPolicy';
 import {
   startupConnection, type InstallServices, type SharedFolderActions, type SignInActions, type StartupConnection,
@@ -24,45 +23,6 @@ const empty = z.strictObject({});
 const local = ['install', 'window'] as const;
 const unavailable = () => fail(notFound('Action is not available'));
 
-// Sign-in results cross the catalog without provider diagnostics or credential-bearing metadata.
-function safeSignInFailure(kind: Failure['kind'], message: string) {
-  return fail({ kind, message });
-}
-
-function safeSignIn<T>(
-  run: () => Promise<Result<T>>,
-  message: (kind: Failure['kind']) => string,
-) {
-  return settled(async () => {
-    const result = await run();
-    return result.ok ? result : safeSignInFailure(result.error.kind, message(result.error.kind));
-  }, () => safeSignInFailure('failed', message('failed')));
-}
-
-async function submitSignIn(run: () => Promise<Result<void>>, message: (kind: Failure['kind']) => string) {
-  const result = await safeSignIn(run, message);
-  return result.ok ? ok(undefined) : result;
-}
-
-function statusProblem(sso: boolean, apiKey: boolean) {
-  if (!sso) return {};
-  return { problem: apiKey ? 'Single sign-on did not work. Use an API key.' : 'Single sign-on did not work.' };
-}
-
-async function readSignIn(signin: AiSignIn | undefined): Promise<Result<SignInStatus>> {
-  if (!signin) return unavailable();
-  const result = await safeSignIn(() => signin.status(), () => 'Sign-in status could not be read.');
-  if (!result.ok) return result;
-  const { signedIn, firstSetup, sso, apiKey, problem } = result.value;
-  return ok({ signedIn, firstSetup, sso, apiKey, ...(problem ? statusProblem(sso, apiKey) : {}) });
-}
-
-function keyFailure(kind: Failure['kind']) {
-  if (kind === 'invalid') return `${SERVICE} didn’t accept that key.`;
-  if (kind === 'unreachable') return `${SERVICE} can’t be reached.`;
-  return `${SERVICE} couldn’t check that key.`;
-}
-
 const setupEntry = <Input, Data>(
   scopes: readonly CatalogScope[], input: z.ZodType<Input>,
   run: (context: SetupContext, input: Input) => Promise<Result<Data>>,
@@ -74,10 +34,9 @@ const setup = {
     return ok(startupConnection(connectedServices(services, dispatch), startup.hasRepository, startup.advance));
   }),
   SignInStatus: setupEntry(local, empty, ({ services }) => readSignIn(services.signin)),
-  StartSso: setupEntry(local, empty, async ({ services: { signin } }) =>
-    signin ? submitSignIn(() => signin.signIn(), () => 'Single sign-on did not work.') : unavailable()),
-  UseApiKey: setupEntry(local, z.strictObject({ key: z.string() }), async ({ services: { signin } }, { key }) =>
-    signin ? submitSignIn(() => signin.paste(key), keyFailure) : unavailable()),
+  StartSso: setupEntry(local, empty, ({ services }) => startSignInSso(services.signin)),
+  UseApiKey: setupEntry(local, z.strictObject({ key: z.string() }), ({ services }, { key }) =>
+    pasteSignInKey(services.signin, key)),
   SharedFolderStatus: setupEntry(local, empty, async ({ services: { place } }) =>
     place ? settled(() => place.get()) : unavailable()),
   PickSharedFolder: setupEntry(local, empty, async ({ services: { place } }) =>

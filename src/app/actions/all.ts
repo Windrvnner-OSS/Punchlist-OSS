@@ -35,6 +35,7 @@ import { ReadSheet } from './readSheet';
 import { ReadSuggestions } from './readSuggestions';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
+import { SignIn } from './signIn';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { UpdateQaLog } from './updateQaLog';
 
@@ -47,4 +48,4 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog];
+  ExportQuestions, ExportFindings, KeepImportedLog, UpdateQaLog, SignIn];
