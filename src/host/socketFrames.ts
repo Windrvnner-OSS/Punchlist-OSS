@@ -3,7 +3,7 @@ import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
 export const WIRE_VERSION = 3;
-export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm'] as const;
+export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
 
 export function isCatalogMethod(method: string): method is typeof catalogMethods[number] {
