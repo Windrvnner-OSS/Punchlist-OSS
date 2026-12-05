@@ -26,7 +26,7 @@ export async function chatWithFiles(
   client: CatalogClient, request: CatalogRequest, files: readonly string[],
 ): Promise<Result<CatalogRequest>> {
   const input = request.input as Record<string, unknown>;
-  const attachments: Attachment[] = [];
+  const attachments: Attachment[] = Array.isArray(input.attachments) ? [...(input.attachments as Attachment[])] : [];
   for (const file of files) {
     const staged = await stageFileAtPath({ catalog: client }, file);
     if (!staged.ok) return staged;

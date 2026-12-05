@@ -387,6 +387,7 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
     const chat = await chatWithFiles(client, request, context.files);
     return chat.ok ? chat.value : report.show(row.name, null, chat);
   }
+  if (context.files.length > 1) return report.usage(row.name, `${row.name} reads one file: give one --file`);
   const input = request.input as Record<string, unknown>;
   const typedPath = typeof input.path === 'string' ? input.path : undefined;
   if (typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath) {

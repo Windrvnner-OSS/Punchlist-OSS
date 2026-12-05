@@ -146,3 +146,20 @@ test('ask --file stages each file, attaches it once, and sends every reference w
     },
   });
 });
+
+test('ask --file keeps attachments already named, and a one-file command refuses a second file', async () => {
+  const { go, calls, home } = setup({
+    reply: (request) => request.name === 'AttachChatFile' ? action({ doc: 'new.pdf', docId: 'doc_new' }) : undefined,
+  });
+  const first = path.join(home, 'a.pdf');
+  const second = path.join(home, 'b.pdf');
+  writeFileSync(first, 'a');
+  writeFileSync(second, 'b');
+  const old = JSON.stringify([{ doc: 'old.pdf', docId: 'doc_old' }]);
+  expect(await go('tell', '--deal', '1', '--message', 'Hi', '--attachments', old, '-f', first)).toBe(0);
+  expect((calls.at(-1)?.input as { attachments: unknown[] } | undefined)?.attachments).toEqual([
+    { doc: 'old.pdf', docId: 'doc_old' },
+    { doc: 'new.pdf', docId: 'doc_new' },
+  ]);
+  expect(await go('add', 'docs', '--deal', '1', '-f', first, '-f', second)).toBe(2);
+});
