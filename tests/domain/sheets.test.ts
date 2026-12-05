@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { cellsAsShown, readCsv, sheetPart, tableFrom } from '../../src/domain/sheets';
+import { cellsAsShown, citedCellPlace, readCsv, sheetPart, tableFrom } from '../../src/domain/sheets';
 
 describe('cellsAsShown', () => {
   const plain = [{ name: 'Log', grid: [['1234.5', '2026-11-02', '2026-11-02 09:30:00', '0.15', '']] }];
@@ -20,12 +20,29 @@ describe('sheetPart', () => {
   const sheets = [
     { name: 'Summary', grid: [['Overview']] },
     { name: 'Capex', grid: [['Concrete']] },
+    { name: 'Q1', grid: [['Budget', 'Concrete']] },
+    { name: ' Capex ', grid: [['Padded', 'Distinct']] },
   ];
 
   it('opens the named tab before a note and still refuses an unknown tab', () => {
     expect(sheetPart(sheets, 'Capex · rows 3-9')?.rows[0].cells).toEqual(['Concrete']);
     expect(sheetPart(sheets, 'Unknown · rows 3-9')).toBeNull();
   });
+  it('opens an existing tab named like an unqualified cell, but still reads other cell addresses', () => {
+    const named = sheetPart(sheets, 'q1 · rows 3-9');
+    expect(named?.rows[0].cells).toEqual(['Budget', 'Concrete']);
+    expect(named?.cell).toBeUndefined();
+    expect(sheetPart(sheets, 'B1')?.cell).toBe('B1');
+    expect(sheetPart(sheets, 'Summary!Q1')?.cell).toBe('Q1');
+    expect(sheetPart(sheets, 'Q1!B1')?.rows[0].cells).toEqual(['Budget', 'Concrete']);
+  });
+
+  it('ignores outside citation padding without trimming a quoted tab name', () => {
+    expect(citedCellPlace(' Capex!B2 ')).toMatchObject({ sheet: 'Capex', cell: 'B2' });
+    expect(citedCellPlace(" ' Capex '!B2 · rows 3-9 ")).toMatchObject({ sheet: ' Capex ', cell: 'B2' });
+    expect(sheetPart(sheets, " ' Capex ' · rows 3-9 ")?.rows[0].cells).toEqual(['Padded', 'Distinct']);
+  });
+
 });
 
 describe('worksheet selection for import', () => {

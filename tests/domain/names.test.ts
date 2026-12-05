@@ -98,3 +98,12 @@ it('groups by equality even when display collation ties with a different spellin
   expect(canon('strasse')).toBe('STRASSE');
   expect(canon('STRAẞE')).toBe('Straße');
 });
+
+it('ignores Greek sigma case and Cyrillic stress without merging distinct letters', () => {
+  expect(names.namesMatch('ΟΣ', 'οσ')).toBe(true);
+  expect(names.namesMatch('ΟΣ', 'ος')).toBe(true);
+  expect(names.namesMatch('за́мок', 'замок')).toBe(true);
+  expect(names.namesMatch('Йота', 'Иота')).toBe(false);
+  expect(names.namesMatch('Ѓ', 'Г')).toBe(false);
+  expect(names.namesMatch('Г\u0301', 'Ѓ')).toBe(true);
+});

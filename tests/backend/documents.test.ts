@@ -1289,16 +1289,16 @@ fs.writeFileSync(path.join(user, 'punchlist-done.txt'), output === '-' ? 'ok' : 
     expect(cellText(sheets, cited)).toBe('125');
     expect(sheetPart(sheets, cited)?.rows[0].cells).toEqual(['Capital costs', '125']);
     expect(sheetPart(sheets, cited.replace('  ', ' '))).toBeNull();
-    expect(sheetPart(sheets, 'Q1 · Budget!B1')?.rows[0].cells).toEqual(['Capital costs', '135']);
+    expect(sheetPart(sheets, "'Q1 · Budget'!B1")?.rows[0].cells).toEqual(['Capital costs', '135']);
   });
 
-  it('refuses an unquoted address that could name two different worksheet cells', () => {
+  it('uses the qualified cell before a note unless the middle dot is quoted', () => {
     const sheets = [
       { name: 'A', grid: [['First worksheet', '900']] },
       { name: 'A!B1 · C', grid: [['150', 'Second worksheet']] },
     ];
-    expect(cellText(sheets, 'A!B1 · C!A1')).toBeNull();
-    expect(sheetPart(sheets, 'A!B1 · C!A1')).toBeNull();
+    expect(cellText(sheets, 'A!B1 · C!A1')).toBe('900');
+    expect(sheetPart(sheets, 'A!B1 · C!A1')?.rows[0].cells).toEqual(['First worksheet', '900']);
     expect(cellText(sheets, "'A!B1 · C'!A1")).toBe('150');
     expect(sheetPart(sheets, "'A!B1 · C'!A1")?.rows[0].cells).toEqual(['150', 'Second worksheet']);
     expect(cellText(sheets, "'A'!B1 · C!A1")).toBe('900');

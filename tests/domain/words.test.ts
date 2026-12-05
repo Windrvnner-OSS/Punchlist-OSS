@@ -62,6 +62,8 @@ describe('a typed search matches the start of words', () => {
     ['oresund stras', 'The Øresund Straße closes', false],
     ['øresund straß', 'The Øresund Straße closes', true],
     ['δεν', 'Η Δενδροφυτεία', true],
+    ['ΟΣ', 'ΟΣΤΑ', true],
+    ['замок', 'Старинный за́мок', true],
     ['φυτ', 'Η Δενδροφυτεία', false],
     ['เ', 'เกณฑ์', true],
     ['ເ', 'ເງື່ອນໄຂ', true],

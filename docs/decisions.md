@@ -52,8 +52,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The chat's deal pointer (#1054) and renames compare the exact deal name.
 - Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
 - The app's name rule (#262) trims edge spaces, ignores capitals and accents, and keeps inner spaces and punctuation
-  as written. The comparison lowercases canonical letters and removes Latin and Greek accents without compatibility
-  folding (#1889).
+  as written. It compares Greek sigma consistently across letter forms and removes Latin and Greek accents and
+  Cyrillic stress without compatibility folding (#1889).
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
 - Labels tell twins apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the
@@ -260,7 +260,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
   cell (#1743).
 - Only the place before a citation note supplies its sheet, cell, or page. A middle dot inside an Excel-quoted
-  tab name is part of that name, not a note separator (#1889).
+  tab name is part of that name, not a note separator. Outside citation padding is ignored. Without a qualified cell,
+  a known tab name takes precedence over an unqualified address such as Q1 (#1889).
 - PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
   use PDF text extraction.
 - A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt

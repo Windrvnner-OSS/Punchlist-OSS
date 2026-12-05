@@ -122,14 +122,17 @@ export function findSheet<T>(all: readonly T[], name: string, nameOf: (item: T) 
 
 const unquoteSheet = (name: string) => name.replace(/^'(.*)'$/, (_, sheet: string) => sheet.replaceAll("''", "'"));
 
-const UNQUOTED_CELL = /^(?:(.+)!|\s*)\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
-const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
+const UNQUOTED_CELL = /^(?:(.+)!)?\$?([A-Za-z]{1,3})\$?(\d+)$/;
+const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)$/;
 
 type SheetCellPlace = { sheet?: string; row: number; column: number; cell: string };
 
+/** Trim citation padding, not spaces inside a quoted tab name (#1889). */
+const sheetCitationPlace = (loc: string): string => firstCitationPlace(loc.trim()).trim();
+
 /** The written worksheet (if present) and the coordinates for the cell before any citation note. */
 export function citedCellPlace(loc: string): SheetCellPlace | null {
-  return cellAtPlace(firstCitationPlace(loc));
+  return cellAtPlace(sheetCitationPlace(loc));
 }
 
 function cellAtPlace(place: string): SheetCellPlace | null {
@@ -158,12 +161,18 @@ export function cellText(all: Sheet[], loc: string): string | null {
 
 type SheetPart = { cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
+function sheetPreviewPlace(all: Sheet[], place: string): { sheet: Sheet | undefined; at: SheetCellPlace | null } {
+  const at = cellAtPlace(place);
+  if (at?.sheet !== undefined) return { sheet: findSheet(all, at.sheet, (item) => item.name), at };
+  // A known tab wins over an unqualified cell-shaped place such as Q1 (#1889).
+  const named = place ? findSheet(all, unquoteSheet(place), (item) => item.name) : undefined;
+  if (named) return { sheet: named, at: null };
+  return { sheet: at || !place ? all[0] : undefined, at };
+}
+
 /** Show the cited row with eight on either side, or the top of the sheet. */
 export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
-  const place = firstCitationPlace(loc);
-  const at = cellAtPlace(place);
-  const asked = at ? at.sheet : place === '' ? undefined : unquoteSheet(place);
-  const sheet = asked === undefined ? all[0] : findSheet(all, asked, (item) => item.name);
+  const { sheet, at } = sheetPreviewPlace(all, sheetCitationPlace(loc));
   if (!sheet) return null;
   const { grid } = sheet;
   const wide = 12;

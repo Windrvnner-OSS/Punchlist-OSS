@@ -2,13 +2,22 @@ const displayOrder = new Intl.Collator('en-US', { sensitivity: 'base' });
 const NON_ASCII = /[^\x00-\x7f]/;
 const LETTER_RUN = /[\p{L}\p{M}]+/gu;
 const ACCENTED_LETTER = /([\p{Script=Latin}\p{Script=Greek}])(?:(?=\p{M})\p{Diacritic})+/gu;
+const CYRILLIC_CLUSTER = /\p{Script=Cyrillic}\p{M}*/gu;
+
+function foldLetterRun(run: string): string {
+  return run.normalize('NFD')
+    .replace(ACCENTED_LETTER, '$1')
+    .normalize('NFC')
+    // Recompose distinct letters such as Ѓ before removing standalone Cyrillic stress marks (#1889).
+    .replace(CYRILLIC_CLUSTER, (cluster) => cluster.replaceAll('\u0301', ''));
+}
 
 /** Only case and accents affect app name and typed text equality (#262, #1889). */
 export function comparisonKey(text: string): string {
   if (!NON_ASCII.test(text)) return text.toLowerCase();
   // Canonical normalization applies only to letters and marks, not written punctuation such as Greek ;.
-  return text.replace(LETTER_RUN, (run) =>
-    run.normalize('NFD').replace(ACCENTED_LETTER, '$1').normalize('NFC')).toLowerCase();
+  // The same sigma gets the same key at the end of a query and inside a matched word (#1889).
+  return text.replace(LETTER_RUN, foldLetterRun).toLowerCase().replaceAll('ς', 'σ');
 }
 
 export const namesMatch = (a: string, b: string): boolean => comparisonKey(a.trim()) === comparisonKey(b.trim());
