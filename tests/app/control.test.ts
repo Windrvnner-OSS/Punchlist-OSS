@@ -229,6 +229,32 @@ describe('the control file', () => {
     })[0]).toMatch(/^\w+\.address must be (?:an )?https/i);
   });
 
+  describe('the ChatGPT account service', () => {
+    const chatgpt = (change: (c: Record<string, Record<string, unknown>>) => void = () => {}) => edited((c) => {
+      c.models.service = 'chatgpt';
+      c.signIn.apiKey = false;
+      Object.assign(c.chatgpt, { fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model' });
+      change(c);
+    });
+    it('needs only the three model names, with the service address fixed by default', () => {
+      expect(checkControl(chatgpt())).toEqual([]);
+      expect(control.chatgpt.address).toBe('https://api.openai.com/v1');
+      expect(checkControl(chatgpt((c) => { c.chatgpt.standard = ''; })))
+        .toEqual(["models.service 'chatgpt' needs chatgpt.standard set."]);
+    });
+    it('signs in with the account only: the API key method must be off and single sign-on on', () => {
+      expect(checkControl(chatgpt((c) => { c.signIn.apiKey = true; })))
+        .toEqual(["signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account."]);
+      expect(checkControl(chatgpt((c) => { c.signIn.sso = false; })).join('\n'))
+        .toContain('signIn.sso and signIn.apiKey cannot both be off');
+    });
+    it('binds a saved sign-in to the service and address, not to the model names', () => {
+      const bound = signInBinding(chatgpt());
+      expect(bound).toBeDefined();
+      expect(signInBinding(chatgpt((c) => { c.chatgpt.fast = 'other'; }))).toBe(bound);
+      expect(signInBinding(chatgpt((c) => { c.chatgpt.address = 'https://b.example.test/v1'; }))).not.toBe(bound);
+    });
+  });
   it('takes a North address and SSO site as https and a host only, or empty while not set', () => {
     for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) expect(checkControl(edited((c) => { c.north.address = ok; c.north.ssoSite = ok; }))).toEqual([]);
     for (const bad of ['http://north.example.com', 'https://north.example.com/', 'https://north.example.com/login', 'north.example.com']) {

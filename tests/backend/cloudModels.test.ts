@@ -3,7 +3,10 @@ import { control, type CloudProvider, type Control } from '../../src/control';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { modelService } from '../../src/desktop/model';
 
-const ROUTES: Record<CloudProvider, { root: string; call: string; probe: string }> = {
+/** the ChatGPT account service has its own tests (chatgptRoute.test.ts) */
+type Provider = Exclude<CloudProvider, 'chatgpt'>;
+
+const ROUTES: Record<Provider, { root: string; call: string; probe: string }> = {
   gateway: { root: '/v1', call: '/chat/completions', probe: '/models' },
   azure: { root: '/openai/v1', call: '/responses', probe: '/models' },
   bedrock: { root: '', call: '/model/small/invoke', probe: '/model/medium/count-tokens' },
@@ -16,7 +19,7 @@ const REGION = 'us-east-1';
 const PDF = Buffer.from('%PDF-1.7\nstand-in document');
 const ROLE = JSON.stringify({ accessKeyId: 'test-user', secretAccessKey: 'test-secret', sessionToken: 'test-session' });
 
-function modelReply(provider: CloudProvider) {
+function modelReply(provider: Provider) {
   if (provider === 'gateway') return { choices: [{ message: { content: 'Accepted' } }] };
   if (provider === 'azure') {
     return { id: 'reply', output: [{ type: 'message', content: [{ type: 'output_text', text: 'Accepted' }] }] };
@@ -24,7 +27,7 @@ function modelReply(provider: CloudProvider) {
   return { content: [{ type: 'text', text: 'Accepted' }], usage: { input_tokens: 11, output_tokens: 2 } };
 }
 
-function standIn(provider: CloudProvider) {
+function standIn(provider: Provider) {
   const route = ROUTES[provider];
   const seen: { path: string; headers: Headers; body: string }[] = [];
   let reject = false;
@@ -52,7 +55,7 @@ function standIn(provider: CloudProvider) {
   return { config, fetch, seen, rejectNext: () => { reject = true; } };
 }
 
-function expectHeaders(provider: CloudProvider, headers: Headers, sso: boolean, token: string) {
+function expectHeaders(provider: Provider, headers: Headers, sso: boolean, token: string) {
   if (provider === 'azure' && !sso) {
     expect(headers.get('api-key')).toBe(token);
     expect(headers.has('authorization')).toBe(false);

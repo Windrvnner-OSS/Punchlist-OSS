@@ -132,15 +132,15 @@ const color = (value: string, note: string): Entry<string> => ({ value, note, pr
 /** a folder name Windows accepts */
 const folderName = (v: string) => /[\\/:*?"<>|]/.test(v) || v === '.' || v === '..' ? 'must be a folder name: none of \\ / : * ? " < > |, and not . or ..' : null;
 
-export type CloudProvider = 'gateway' | 'azure' | 'bedrock' | 'vertex';
+export type CloudProvider = 'gateway' | 'azure' | 'bedrock' | 'vertex' | 'chatgpt';
 export type ModelProvider = 'claude' | 'north' | 'openai' | CloudProvider;
 
-const cloudProviders: readonly CloudProvider[] = ['gateway', 'azure', 'bedrock', 'vertex'];
+const cloudProviders: readonly CloudProvider[] = ['gateway', 'azure', 'bedrock', 'vertex', 'chatgpt'];
 export const isCloudProvider = (provider: ModelProvider): provider is CloudProvider =>
   cloudProviders.some((name) => name === provider);
 
 /** API roots and OAuth endpoints may have paths, but must not carry credentials or query parameters. */
-const endpoint = (note: string) => text('', note, 0, 500, (value) => {
+const endpoint = (note: string, value = '') => text(value, note, 0, 500, (value) => {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -264,10 +264,14 @@ const SPEC = {
     clientId: text('', 'The Google Cloud Desktop app OAuth client ID.', 0, 300),
     ...modelTiers,
   },
+  chatgpt: {
+    address: endpoint('The ChatGPT account service\u2019s Responses API root.', 'https://api.openai.com/v1'),
+    ...modelTiers,
+  },
   models: {
     service: choice<ModelProvider>(
       'claude',
-      'The model service: direct Claude or OpenAI, North, a gateway, Azure OpenAI, Bedrock, or Vertex AI.',
+      'The model service: direct Claude or OpenAI, North, a gateway, Azure OpenAI, Bedrock, Vertex AI, or a ChatGPT account.',
       ['claude', 'north', 'openai', ...cloudProviders],
     ),
     northFast: text(
@@ -703,6 +707,7 @@ const ssoFields = {
   azure: ['tenant', 'clientId'],
   bedrock: ['ssoRegion', 'startUrl', 'account', 'role'],
   vertex: ['clientId'],
+  chatgpt: [],
 } as const;
 
 /**
@@ -744,6 +749,8 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.signIn.sso || c.signIn.apiKey ? null : 'signIn.sso and signIn.apiKey cannot both be off, or nobody could sign in',
   cloudProblem,
   // Direct services still require a key.
+  (c) => c.models.service !== 'chatgpt' || !c.signIn.apiKey ? null
+    : "signIn.apiKey must be off with models.service 'chatgpt': it signs in with the account",
   (c) => c.models.service === 'north' || isCloudProvider(c.models.service) || c.signIn.apiKey ? null
     : `signIn.apiKey cannot be off with models.service '${c.models.service}': that service requires an API key`,
   (c) => c.models.service !== 'north' || c.north.address ? null : "models.service 'north' needs north.address set",

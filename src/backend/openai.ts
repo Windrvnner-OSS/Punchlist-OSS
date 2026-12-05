@@ -38,7 +38,7 @@ export interface OpenAiOptions {
   /** which API to ask on: the Responses API (the default), or chat completions for a server without it */
   api?: 'responses' | 'chat';
   /** Azure Responses uses resource keys and inline PDFs. The gateway also uses the authenticated stand-alone route. */
-  route?: 'azure' | 'gateway';
+  route?: 'azure' | 'gateway' | 'chatgpt';
   /** the API key, or where the person's signed-in key comes from: calls wait while there is none */
   key: string | SignInToken;
   /** the model for each tier, as the server names them */

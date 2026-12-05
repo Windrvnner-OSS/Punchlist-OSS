@@ -84,7 +84,7 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
   const models = { fast: settings.fast, standard: settings.standard, thorough: settings.thorough };
   const address = o.address || settings.address;
   const options = { models, key: o.token, convert: o.convert, fetch: o.fetch };
-  if (provider === 'gateway' || provider === 'azure') {
+  if (provider === 'gateway' || provider === 'azure' || provider === 'chatgpt') {
     const api = provider === 'gateway' ? c.gateway.api : 'responses';
     return {
       service: openAiService({ ...options, base: address, route: provider, api, timeoutMs: c.timings.modelCall }),
