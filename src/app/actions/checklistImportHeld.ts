@@ -1,15 +1,15 @@
 import { z } from 'zod';
 import { control } from '../../control';
 import { fail, invalid, notFound, ok, rejected, type Failure, type Result } from '../../domain/result';
-import { LIST_HAS_NO_ITEMS } from '../commands/checklist';
+import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS } from '../commands/checklist';
 import type { Store } from '../store';
-import { PreviewChecklistImport } from './checklistImport';
-import { pagedPreview } from './importParts';
+import { applyChecklist, PreviewChecklistImport } from './checklistImport';
+import { NOT_IN_PREVIEW, pagedPreview } from './importParts';
 import { pageField } from './reads';
 
 const previewHandle = z.string().min(1).describe('The handle returned by the checklist preview');
 const HeldPageInput = z.strictObject({ previewHandle, page: pageField });
-const positionList = (description: string) => z.array(z.number().int().nonnegative()).optional().describe(description);
+const positionList = (description: string) => z.array(z.number()).optional().describe(description);
 const HeldApplyInput = z.strictObject({
   previewHandle,
   remove: positionList('The previewed item positions to leave out'),
@@ -22,6 +22,7 @@ export function hostedChecklistImportInput(name: string) {
 }
 
 type PreviewRequest = z.infer<typeof PreviewChecklistImport.input> | z.infer<typeof HeldPageInput>;
+type ApplyRequest = z.infer<typeof HeldApplyInput>;
 type Reviewed = Extract<Awaited<ReturnType<typeof PreviewChecklistImport.run>>, { ok: true }>['value'];
 
 function reviewErrors({ same, reword }: Reviewed['errors']) {
@@ -55,6 +56,7 @@ function present(preview: string, reviewed: Reviewed, page?: number) {
 }
 
 const repeatPreview = 'Run import items --preview again with a checklist file or pasted text.';
+const stalePreview = 'The list changed since the preview: run the preview again';
 
 function restoreInstructions(error: Failure) {
   if (error.message === LIST_HAS_NO_ITEMS) {
@@ -65,13 +67,41 @@ function restoreInstructions(error: Failure) {
 }
 
 export function checklistImportFix<T>(name: string, result: Result<T>): Result<T> {
-  const checklist = ['ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport'];
+  const checklist = [
+    'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+    'UndoChecklistImport',
+  ];
   if (result.ok || !checklist.includes(name)) return result;
   const { error } = result;
-  const fix = name === 'ApplyChecklistImport' ? 'Run the preview, then pass its --preview-handle.'
-    : restoreInstructions(error);
-  const detailed = { ...error, code: error.kind, fix };
+  const message = error.message === LIST_CHANGED_SINCE_REVIEW ? stalePreview : error.message;
+  const detailed = { ...error, code: error.kind, message, fix: checklistFix(name, error) };
   return fail(detailed);
+}
+
+function checklistFix(name: string, error: Failure) {
+  if (name === 'ApplyChecklistImport') return 'Run the preview, then pass its --preview-handle.';
+  if (name === 'UndoChecklistImport') {
+    return 'Pass the handles from the import, or review the current list if it changed.';
+  }
+  return restoreInstructions(error);
+}
+
+async function applyHeldChecklist(store: Store, input: ApplyRequest, held: Reviewed, live: () => boolean) {
+  const { layer, name, items, file, rewords, revisions, target } = held;
+  const { remove, useReword = held.useReword } = input;
+  const selection = { layer, name, items, file, rewords, revisions, remove, useReword };
+  const applied = await applyChecklist(store, selection, live);
+  if (!applied.ok) {
+    if (applied.error.message !== NOT_IN_PREVIEW) return applied;
+    const range = `Item positions run from 0 to ${items.length - 1}.`;
+    return fail(rejected(`${range} Use --reword only for positions with a suggested rewording.`));
+  }
+  const { opIds: handles, ...counts } = applied.value;
+  const ops = store.get().ops;
+  const count = handles.reduce((total, id) => total + Object.keys(ops[id]?.results ?? {}).length, 0);
+  return ok({ kind: 'action' as const, data: {
+    ...counts, undo: { command: 'undo imports', handles, target: target.id, count },
+  } });
 }
 
 /** #1739: Reviewed data stays on the originating peer. Paging does not read the file or ask the model again. */
@@ -94,7 +124,11 @@ export function checklistPreviewRegistry(live: () => boolean) {
 
   async function dispatch(store: Store, { entry, input }: { entry: { name: string }; input: unknown }) {
     if (entry.name === 'ApplyChecklistImport') {
-      return fail(rejected('Applying a held checklist preview is not available'));
+      const request = input as ApplyRequest;
+      const held = live() ? retained.get(request.previewHandle) : undefined;
+      if (!held) return missing();
+      retained.delete(request.previewHandle);
+      return applyHeldChecklist(store, request, held, live);
     }
     if (entry.name === 'PreviewChecklistImport') return previewChecklistImport(store, input as PreviewRequest);
   }
