@@ -130,6 +130,10 @@ async function measure(stage, mode, focused) {
         assert.equal(await page.locator(selector).textContent(), value, 'The row did not receive its update');
         if (field) await checkEditor(page);
         await page.screenshot();
+        // The capture can stamp this value's frame just after the screenshot call returns; two more frames
+        // (however long a loaded runner takes to draw them) keep it from landing after the next value's publish.
+        await nextPaint(page);
+        await nextPaint(page);
       }
       await page.evaluate((values) => {
         for (const value of values) window.paint.update(value);
