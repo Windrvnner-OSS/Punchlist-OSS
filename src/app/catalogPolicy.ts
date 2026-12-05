@@ -78,8 +78,10 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff',
     'RegroupDealItems',
   ]),
+  // #1739: A conversation command is off for the MCP server.
+  ...policyEntries({ disposition: 'both', reference: 'dealId', mcp: false }, ['Ask']),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
-    'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'Ask', 'CheckAnswer',
+    'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
     'ReadDocumentFile', 'ReadSheet',
   ]),
@@ -102,6 +104,12 @@ if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog pol
 export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | undefined {
   const entry = policy.get(name);
   if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
+}
+
+/** Whether the MCP server may offer the command: on unless its policy turns it off (#1739). */
+export function mcpEnabled(name: string): boolean {
+  const entry = policy.get(name);
+  return entry !== undefined && entry.mcp !== false;
 }
 
 /** Whether an outside caller may retry an operation of this command: it is public, or a public entry wraps it. */
