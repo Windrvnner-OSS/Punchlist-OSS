@@ -657,6 +657,14 @@ exactly that text (`stillAsks`), whose response is absent from the conversation,
 Each card offers **Check**, **Use as Response**, and **Not this one**. **Check** saves the model's verdict for that
 wording, and **Not this one** saves the dismissal (#1120).
 
+## The command line
+
+`src/cli/` is a client of the host like any other. `run` (`main.ts`) parses the words and flags (`argv.ts`), resolves
+the typed name to a row of the typed-name table (`resolve.ts`), and builds the input of the first entry the typed
+words fill completely (`input.ts`, so `questions` lists and `questions 12` reads one). A deal number from `deals` is
+mapped to the deal's id by reading the public deal list in the host's order (`current.ts`); every request carries the
+deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
+
 ## UI rules
 
 - Components read state with `useAppState()` and change records only through `store.dispatch(Command, input)`.

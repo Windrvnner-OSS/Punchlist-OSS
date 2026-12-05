@@ -41,6 +41,7 @@ npm run dev             # run the browser demo with Vite
 npm run build           # type-check and build into dist/
 npm run serve           # serve dist/ on port 4178 (used by the browser tests and screenshots)
 npm run desktop         # build and open the desktop app on the real backend (folders in %LOCALAPPDATA%\Punchlist)
+npm run cli:build       # build the `punchlist` program into dist-cli/ (punchlist.mjs and the host it starts)
 npm run installer       # verify staged models and build the Windows x64 installer into out/installer
 ```
 
@@ -320,6 +321,7 @@ src/backend/   the real backend on Node.js, put together in compose.ts
 src/ui/        Preact components
 src/shell/     wiring for the browser demo and the desktop window, and the bridge between the window and the backend
 src/desktop/   the Electron main process and preload script
+src/cli/       the `punchlist` program: words and flags in, one catalog request to the host out, result printed
 tests/         unit, backend, end-to-end, and browser tests
 scripts/       test runners, screenshots, packaging, and the secrets and attribution checks
 public/vendor/ License for the PDF.js preview and worker bundled from pdfjs-dist
@@ -379,6 +381,19 @@ These rules hold for every batch, in addition:
   understanding the call needs that code cannot supply.
 - Limit work in flight. When reviews keep finding the same kind of failure, open no new pull requests until the open
   ones are finished.
+
+### The `punchlist` program (#1739)
+
+`npm run cli:build` builds `dist-cli/punchlist.mjs`. Run it with Node 22 (`node dist-cli/punchlist.mjs --help`); it
+connects to the host on this PC as an outside client, so the build's control file must have `desktop.outsideAccess`
+on. Command names, flags and help come from the typed-name table (`src/app/typedNames.ts`) and the catalog's input
+schemas; `src/cli/positionals.ts` lists the words each entry takes after its name. `--format json` prints
+`{ok, command, deal, data}`; a refusal prints `{ok:false, error:{code, message, fix}}`. The exit code is 0 when done,
+1 when refused or failed, 2 when used wrongly and 3 when a big action waits for `--approve <receipt>` (at a terminal
+the stages are answered on the same connection instead). `open <deal>` saves the deal's id in `cli.json` in the install
+home; `login` reads the key from a hidden prompt or a pipe.
+Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
+processes against a started test host.
 
 ### Local socket transport probe (#1739)
 
