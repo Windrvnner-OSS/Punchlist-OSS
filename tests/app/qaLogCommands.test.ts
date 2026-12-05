@@ -2,6 +2,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { keepImportedLog, logOf, updateQaLog } from '../../src/app/qaLog';
+import { entriesOf } from '../../src/app/commands/keptVersions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { dealQuestions } from '../../src/app/state';
 import { ok } from '../../src/domain/result';
@@ -29,7 +30,7 @@ async function fixture() {
   };
 }
 
-it('reports the last write and the app values displaced by a direct workbook edit', async () => {
+it('reports the last write and exposes Undo for displaced app values', async () => {
   const { call, dealId, link, store, workbook } = await fixture();
   await call('CreateQuestion', { dealId, text: 'What is the DSCR?' });
   await link();
@@ -39,9 +40,28 @@ it('reports the last write and the app values displaced by a direct workbook edi
     { kind: 'cell', row: 1, col: 2, value: 'Workbook answer' },
   ] });
   await updateQaLog(store, dealId);
-  expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({
-    ok: true, value: { data: { state: 'idle', last: { wrote: { changed: 1 }, displaced: 1 } } },
+  expect(store.get().questions[question.id].response).toBe('Workbook answer');
+  expect(entriesOf(store.get(), question.id)).toMatchObject([{ snapshot: { response: 'App answer' } }]);
+  const status = await call('QaLogStatus', { deal: dealId });
+  expect(status).toMatchObject({
+    ok: true, value: { data: {
+      state: 'idle', last: { wrote: { changed: 1 }, displaced: 1 },
+      undo: { command: 'undo', handle: expect.any(String), count: 1 },
+    } },
   });
+  if (!status.ok || status.value.kind !== 'action') throw new Error('Expected log status');
+  const { undo } = status.value.data as { undo: { handle: string } };
+  expect(await call('Undo', { opId: undo.handle })).toMatchObject({ ok: true });
+  expect(store.get().questions[question.id].response).toBe('App answer');
+  expect(entriesOf(store.get(), question.id)).toEqual([]);
+  expect(await call('QaLogStatus', { deal: dealId })).toMatchObject({
+    ok: true, value: { data: { undo: { handle: undo.handle } } },
+  });
+  await updateQaLog(store, dealId);
+  const next = await call('QaLogStatus', { deal: dealId });
+  expect(next).toMatchObject({ ok: true });
+  expect(next).not.toHaveProperty('value.data.undo');
+
 });
 
 it('reports who has a busy workbook open', async () => {

@@ -302,11 +302,14 @@ names are in `src/app/typedNames.ts`.
 | Import the unblocked points and return Undo; a repeat makes no new changes | `import issues -f <file>` |
 | Confirm removal of a list by its number and return Undo | `remove issues <list>` |
 | Clear Changed for the named questions on this PC only | `mark questions <numbers> seen` |
-| Show the linked file, last update, wait state, and pending placements | `log` |
+| Show the linked file, last update, wait state, pending placements, and Undo for displaced app values | `log` |
+| Restore displaced app values and remove their Deleted entries using the handle from `log` | `undo <handle>` |
 | Start a fresh attempt while the busy log is waiting | `log --retry` |
 | Create the first log in a typed folder, or record a move, and return Undo | `log --folder <path>` |
 | Link an existing spreadsheet; refuse a file linked to another deal | `log --adopt <path>` |
 | Accept an offered row from `log`; refuse a stale file or hash | `place edits` |
+
+The Undo handle in `log` describes the most recent update and is replaced by the next update.
 
 The tests are `tests/app/qaSeenMark.test.ts`, `tests/app/qaLogWatch.test.ts`, `tests/app/qaLogCommands.test.ts`,
 `tests/app/qaImportCatalog.test.ts`, and `tests/app/issuesListCatalog.test.ts`. The built CLI runner must also verify

@@ -35,12 +35,14 @@ function watchAppEdits(store: Store, active: () => boolean) {
     entry.cancel = store.after(control.timings.logRetryEvery, async () => {
       if (!active()) return;
       const log = logOf(store, dealId);
-      if (log && sameLogLink(log, entry.log) && qaLogStatus(store, dealId).running) {
+      if (log && (!sameLogLink(log, entry.log) || qaLogStatus(store, dealId).running)) {
+        // #1739: A move changes where the pending edits go, not whether they are sent.
+        entry.log = log;
         schedule(dealId, entry);
         return;
       }
       pending.delete(dealId);
-      if (!log || !sameLogLink(log, entry.log) || !canUpdate(store, dealId)) return;
+      if (!log || !canUpdate(store, dealId)) return;
       const { questions } = store.get();
       if ([...entry.questions].some((id) => questions[id] && needsSending(store, log, questions[id]))) {
         await updateQaLog(store, dealId);
@@ -57,11 +59,11 @@ function watchAppEdits(store: Store, active: () => boolean) {
       const log = state.deals[dealId]?.qaLogs[0];
       if (before?.rev === question.rev || !log || !needsSending(store, log, question, before)) continue;
       let entry = pending.get(dealId);
-      if (!entry || !sameLogLink(log, entry.log)) {
-        entry?.cancel();
+      if (!entry) {
         entry = { log, questions: new Set(), cancel: () => {} };
         pending.set(dealId, entry);
       }
+      entry.log = log;
       entry.questions.add(question.id);
       schedule(dealId, entry);
     }

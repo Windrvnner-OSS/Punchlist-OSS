@@ -103,15 +103,17 @@ const revertOf = (
 
 export type ImportInput = z.infer<typeof ImportQuestionsInput>;
 
-/**
- * A question in two versions cannot be edited until a person chooses one, and a response also writes the question's
- * linked finding, so an import leaves such a row as it is and the preview lists it as waiting on the conflict.
- * The rest of the file is imported (#1739).
- */
-function waitsOnConflict(state: State, existing: Question, row: ImportRow): boolean {
-  if (conflictFor(state, existing.id)) return true;
+// #1739: Rows that would edit a conflicted question or linked finding wait without blocking the rest.
+function markWaitingRow(
+  state: State, existing: Question, row: ImportRow, index: number,
+  rowIds: Map<number, string>, waiting: Set<number>,
+): boolean {
   const finding = existing.linkedFinding;
-  return !!finding && row.response.trim() !== '' && !!conflictFor(state, finding);
+  if (!conflictFor(state, existing.id)
+    && !(finding && row.response.trim() !== '' && conflictFor(state, finding))) return false;
+  rowIds.set(index, existing.id);
+  waiting.add(index);
+  return true;
 }
 
 export interface ImportPlan extends Plan {
@@ -187,11 +189,7 @@ export const ImportQuestions = define({
       const where = `Row ${row.line ?? idx + 2}`;                       // the line in the person's file, blank rows counted
       const id = matchOf.get(idx);
       let existing = id ? work.get(id) : undefined;
-      if (id && existing && waitsOnConflict(state, existing, row)) {    // #1739: it stays as it is until chosen
-        rowIds.set(idx, id);
-        waiting.add(idx);
-        continue;
-      }
+      if (existing && markWaitingRow(state, existing, row, idx, rowIds, waiting)) continue;
       if (id && !existing) {                                            // a deleted question, back under its own number unless another now holds it
         const was = gone.get(id)!;
         const n = numbers.has(was.n) ? ++maxN : was.n;

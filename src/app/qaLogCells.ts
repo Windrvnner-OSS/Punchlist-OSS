@@ -1,5 +1,6 @@
 import { localYmd, type Question } from '../domain/model';
 import { cellValue, holds, matchRows, readLogCells, type LogWrite } from '../domain/logWrite';
+import { ok } from '../domain/result';
 import type { ImportField } from '../domain/importExport';
 import { TakeFromQaLog } from './commands/qaLogs';
 import type { WrittenTable } from './qaLogFile';
@@ -18,6 +19,7 @@ export async function takeLogEdits(
   dealRev: number,
   tracking: Record<'held' | 'now' | 'changed', LogWrite['sent']>,
 ) {
+  if (!Object.keys(taken).length) return ok(undefined);
   const before = questions.filter((question) => taken[question.id]);
   const set = Object.fromEntries(before.map((question) => [
     question.id, readCells(store, question, taken[question.id]),
@@ -44,7 +46,10 @@ export async function takeLogEdits(
       else now[id][field] = prior;
     }
   }
-  return result;
+  const count = Object.entries(displaced).filter(([id, fields]) =>
+    Object.keys(fields).some((field) => changed[id]?.[field] !== undefined)).length;
+  if (!count || result.value.unchanged) return ok(undefined);
+  return ok({ command: 'undo' as const, handle: result.value.opId, count });
 }
 
 /** A clash in the file is reported against the matching app question. */

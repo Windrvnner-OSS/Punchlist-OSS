@@ -78,6 +78,24 @@ it('settles 50 app edits into one archive and one write', async () => {
   expect(rows[0][2]).toBe('50');
 });
 
+it('sends a pending app edit to the replacement log after a folder move', async () => {
+  const { dealId, edit, port, rows, store } = await fixture();
+  const session = createCatalogSession(store, { kind: 'outside' });
+  const folder = 'X:\\Moved';
+  await edit('Original response');
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(1);
+  port.save.mockClear();
+  await edit('Pending response');
+  expect(await session.dispatch({ name: 'SetQaLogFolder', input: { dealId, folder } })).toMatchObject({ ok: true });
+  session.dispose();
+  await tick();
+  await tick();
+  expect(port.save).toHaveBeenCalledTimes(1);
+  expect(port.save).toHaveBeenCalledWith(expect.objectContaining({ folder }));
+  expect(rows[0][2]).toBe('Pending response');
+});
+
 it('reads once for a changed stamp and not again for the same bytes', async () => {
   const { direct, port } = await fixture();
   direct('Workbook response');

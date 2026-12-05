@@ -248,7 +248,11 @@ export type QaLogStatusData =
 
 type UpdateOptions = { place?: PlaceKept; observedStamp?: string };
 type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number };
-type LogStatus = { linked: QaLog; outcome: QaLogStatusData; stamp?: string; lastStamp?: string };
+type LogStatus = Pick<ExportResult, 'undo' | 'stamp'> & {
+  linked: QaLog;
+  outcome: QaLogStatusData;
+  lastStamp?: string;
+};
 type LogUpdates = {
   running: Map<string, Promise<void>>;
   waiting: Map<string, WaitingUpdate>;
@@ -262,7 +266,7 @@ export function qaLogStatus(store: Store, dealId: string) {
   const log = logOf(store, dealId);
   const current = status && sameLogLink(log, status.linked) ? status : undefined;
   const stamp = current?.lastStamp === log?.last?.stamp ? current?.stamp : undefined;
-  return { running: updates?.running.has(dealId) ?? false, outcome: current?.outcome, stamp };
+  return { running: updates?.running.has(dealId) ?? false, outcome: current?.outcome, stamp, undo: current?.undo };
 }
 
 async function runLogUpdate<T>(store: Store, dealId: string, busy: T, run: (updates: LogUpdates) => Promise<T>) {
@@ -335,7 +339,8 @@ async function attemptQaLog(
     const outcome = updateOutcome(store, dealId, options, updates, result, automatic ? queued?.tries ?? 0 : 0);
     if (!stale) {
       const association = linked ?? result.retryLink ?? logOf(store, dealId);
-      recordLogOutcome(store, dealId, updates, association, outcome, result.stamp ?? seen);
+      const status = { stamp: result.stamp ?? seen, undo: result.undo };
+      recordLogOutcome(store, dealId, updates, association, outcome, status);
     }
     return outcome;
   });
@@ -353,12 +358,12 @@ function replaceWaitingUpdate(updates: LogUpdates, dealId: string, original?: Qa
 
 function recordLogOutcome(
   store: Store, dealId: string, updates: LogUpdates, linked: QaLog | undefined,
-  outcome: QaLogStatusData, stamp: string | undefined,
+  outcome: QaLogStatusData, { stamp, undo }: Pick<ExportResult, 'stamp' | 'undo'>,
 ) {
   const current = logOf(store, dealId);
   if (!linked || !sameLogLink(current, linked)) return;
   updates.status.set(dealId, {
-    linked, outcome, stamp: stamp ?? qaLogStatus(store, dealId).stamp, lastStamp: current?.last?.stamp,
+    linked, outcome, undo, stamp: stamp ?? qaLogStatus(store, dealId).stamp, lastStamp: current?.last?.stamp,
   });
 }
 

@@ -15,6 +15,7 @@ const logStatusOutput = z.object({
     wrote: last.wrote.unwrap(), displaced: last.displaced.unwrap() }).nullable(),
   state: z.enum(['idle', 'updating', 'waiting', 'failed']),
   waitingBy: z.string().optional(),
+  undo: z.object({ command: z.literal('undo'), handle: z.string(), count: z.number().int().positive() }).optional(),
   needsPlacing: z.array(z.object({
     file: z.string(), hash: z.string(), n: z.number().int().positive(), text: z.string(),
     rows: z.array(z.object({ row: z.number().int().positive(), text: z.string() })),
@@ -36,12 +37,13 @@ export const QaLogStatus = defineAction({
     if (!log) return fail(notFound('This deal has no Q&A log yet'));
     const read = await pendingEdits(store, deal, log);
     if (!sameLogLink(logOf(store, deal), log)) return fail(notFound('The linked Q&A log changed. Run log again'));
-    const { running, outcome } = qaLogStatus(store, deal);
+    const { running, outcome, undo } = qaLogStatus(store, deal);
     const { file, folder, sheet } = log;
     return ok({
       file, folder, sheet, last: lastUpdate(logOf(store, deal)?.last),
       state: logState(running, outcome, read.ok),
       ...(outcome?.kind === 'retrying' && outcome.by ? { waitingBy: outcome.by } : {}),
+      ...(undo ? { undo } : {}),
       needsPlacing: read.ok ? read.value : [],
     });
   },
