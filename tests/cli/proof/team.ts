@@ -24,7 +24,7 @@ export function writeDataRoom(root: string) {
 }
 
 /** Sign in, set the folder, make the deal and wait for its folders to be read. */
-export async function startTeam(pc: Pc, root: string, vdr: string, dealName = 'Proseware') {
+export async function startTeam(pc: Pc, root: string, vdr: string, files = 3, dealName = 'Proseware') {
   const shared = path.join(root, 'shared');
   mkdirSync(shared, { recursive: true });
   const login = await pc.run(['login'], 'sk-proof\n');
@@ -32,7 +32,7 @@ export async function startTeam(pc: Pc, root: string, vdr: string, dealName = 'P
   done(await pc.json('team', '--folder', shared));
   done(await pc.json('add', 'deals', '--name', dealName, '--folders', JSON.stringify([{ path: vdr }])));
   const ready = await until('the folders to be read', () => pc.json('status', '--deal', '1'),
-    (r) => r.body?.data?.deal?.stage === 'ready' && r.body.data.indexing?.files === 3);
+    (r) => r.body?.data?.deal?.stage === 'ready' && r.body.data.indexing?.files === files);
   return done(ready);
 }
 
