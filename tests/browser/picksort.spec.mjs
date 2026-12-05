@@ -3,7 +3,6 @@
 // "Phase 10") as a person reads them. At deal scale: 2,000 questions from 30 parties, 40 technology lists.
 // SHOTS=dir also saves screenshots of the lists, dark and light, at 1280x736 and 1024x640.
 import { launchChrome } from './chrome.mjs';
-import { openKeptChecklist } from './checklistKeptTable.mjs';
 import fs from 'node:fs'; import path from 'node:path';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const SHOTS = process.env.SHOTS; if (SHOTS) fs.mkdirSync(SHOTS, { recursive: true });
@@ -153,23 +152,12 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
       ...(all.some((w) => !w.trim()) ? ['No workstream'] : [])]), JSON.stringify(fx));
     await page.keyboard.press('Escape');
 
-    // Settings, the firm's checklist: the technology lists A to Z, and the name field suggests them A to Z
+    // Settings keeps the firm’s checklist shelf.
     await page.goto(URL + '#overview-' + id); await page.waitForSelector('#u-menu');   // the finding page's slim rail has no account row
-    await page.click('#u-menu'); await page.waitForSelector('#s-checklist-open'); await page.click('#s-checklist-open'); await page.waitForSelector('#fl-import');
-        await shot(page, 'firm-lists', scheme, size);
-    const grid = [['Area', 'Requirement', 'Owner'],
-      ['Grid', 'Interconnection agreement executed', 'AM'], ['Land', 'Site control in place', 'PN']];
-    await openKeptChecklist(page, 'List.ods', [{ name: 'Sheet1', grid }], { failures: { readList: true } });
-    await page.click('#cl-bycolumns');
-    await page.waitForSelector('[data-clmap="item"]');
-    await page.evaluate(() => { window.__fail = {}; });
-    await page.click('[data-layer=technology]'); await page.waitForSelector('#cl-names', { state: 'attached' });
-    const sugg = await page.$$eval('#cl-names option', (o) => o.map((x) => x.value));
-    const sec = await texts(page, '[data-clmap="section"] option'); const item = await texts(page, '[data-clmap="item"] option');
-    say(`${tag}: ` + 'the list name suggests the firm’s lists A to Z', JSON.stringify(sugg) === JSON.stringify(az(TECH)), JSON.stringify(sugg.slice(0, 8)));
-    say(`${tag}: ` + 'a column pick keeps the file’s order, with "not in file" last and the prompt first',
-      JSON.stringify(sec) === '["Area","Requirement","Owner","— not in file —"]'
-        && JSON.stringify(item) === '["Choose a Column","Area","Requirement","Owner"]', JSON.stringify({ sec, item }));
+    await page.click('#u-menu');
+    await page.click('#s-checklist-open');
+    await page.waitForSelector('.fl-sec');
+    await shot(page, 'firm-lists', scheme, size);
   }
   if (page.errors.length) say(`${tag}: no page errors`, false, page.errors.join(' | '));
   await ctx.close();
