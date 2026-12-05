@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
@@ -42,6 +42,7 @@ export function resolveDealArg(
 /** The deal `open` chose, an id alone saved in the install's home so later commands in this program use it. */
 export function saveOpenedDeal(home: string, id: string): void {
   const file = path.join(home, STATE_FILE);
+  mkdirSync(home, { recursive: true });
   writeFileSync(file, JSON.stringify({ deal: id }), { mode: 0o600 });
   chmodSync(file, 0o600);
 }

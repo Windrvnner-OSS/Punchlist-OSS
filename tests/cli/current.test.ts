@@ -75,3 +75,9 @@ test('open refuses a name that is not in the list and a name two deals share, li
     ok: false, error: { kind: 'rejected', reason: 'ambiguous', matches: [{ id: 'd_a' }, { id: 'd_c' }] },
   });
 });
+
+test('the opened deal is saved even when the install home does not exist yet', () => {
+  const home = path.join(mkdtempSync(path.join(tmpdir(), 'cli-current-')), 'fresh', 'Punchlist');
+  saveOpenedDeal(home, 'd_8');
+  expect(openedDeal(home)).toEqual({ ok: true, value: 'd_8' });
+});
