@@ -78,7 +78,8 @@ async function browserSignIn(deps: ChatgptDeps, io: BrowserSignIn, session: Chat
     clientId: session.clientId ?? REGISTRATION_CLIENT, scope: SCOPES,
     redirectPath: '/auth/callback', preferredPort: deps.port ?? CALLBACK_PORT,
     extraAuthorize: {
-      nonce: idNonce, ext_agent_host_id: session.hostId, ...(registering ? { agent_name_hint: AGENT_NAME } : {}),
+      nonce: idNonce, resource: RESOURCE, ext_agent_host_id: session.hostId,
+      ...(registering ? { agent_name_hint: AGENT_NAME } : {}),
     },
   };
   const { code, redirectUri, clientId: issued } = await authorize(options, io, verifier, state);

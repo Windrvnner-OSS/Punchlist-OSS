@@ -236,9 +236,9 @@ describe('the control file', () => {
       Object.assign(c.chatgpt, { fast: 'fast-model', standard: 'standard-model', thorough: 'thorough-model' });
       change(c);
     });
-    it('needs only the three model names, with the service address fixed by default', () => {
+    it('needs only the three model names: the service address is fixed in code, not a setting', () => {
       expect(checkControl(chatgpt())).toEqual([]);
-      expect(control.chatgpt.address).toBe('https://api.openai.com/v1');
+      expect(Object.keys(control.chatgpt).sort()).toEqual(['fast', 'standard', 'thorough']);
       expect(checkControl(chatgpt((c) => { c.chatgpt.standard = ''; })))
         .toEqual(["models.service 'chatgpt' needs chatgpt.standard set."]);
     });
@@ -248,11 +248,10 @@ describe('the control file', () => {
       expect(checkControl(chatgpt((c) => { c.signIn.sso = false; })).join('\n'))
         .toContain('signIn.sso and signIn.apiKey cannot both be off');
     });
-    it('binds a saved sign-in to the service and address, not to the model names', () => {
+    it('binds a saved sign-in to the service, not to the model names', () => {
       const bound = signInBinding(chatgpt());
       expect(bound).toBeDefined();
       expect(signInBinding(chatgpt((c) => { c.chatgpt.fast = 'other'; }))).toBe(bound);
-      expect(signInBinding(chatgpt((c) => { c.chatgpt.address = 'https://b.example.test/v1'; }))).not.toBe(bound);
     });
   });
   it('takes a North address and SSO site as https and a host only, or empty while not set', () => {

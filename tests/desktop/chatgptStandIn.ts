@@ -50,14 +50,16 @@ export function standIn(): Standin {
 }
 
 /** a good token reply for a code exchange: the ID token carries the nonce the browser step was given */
-export function tokenReply(over: { nonce: string; audience?: string; scope?: string; key?: KeyObject; exp?: number }) {
+export function tokenReply(over: {
+  nonce: string; audience?: string; scope?: string; key?: KeyObject; exp?: number; expiresIn?: number;
+}) {
   const exp = over.exp ?? Math.floor(Date.now() / 1000) + 3600;
   const idToken = signedToken({
     iss: ISSUER, aud: over.audience ?? ISSUED, exp, sub: 'account-1', nonce: over.nonce,
   }, over.key);
   return {
     access_token: 'access-1', refresh_token: 'refresh-1', id_token: idToken, token_type: 'Bearer',
-    expires_in: 3600, scope: over.scope ?? SCOPES,
+    expires_in: over.expiresIn ?? 3600, scope: over.scope ?? SCOPES,
   };
 }
 

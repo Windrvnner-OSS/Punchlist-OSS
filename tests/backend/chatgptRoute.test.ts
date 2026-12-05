@@ -1,6 +1,7 @@
 // @vitest-environment node
 // The ChatGPT account service on the connector: the plan route's request rules, a conversation kept here and resent,
 // documents inline, and each way a call can end (#1739). No network and no account.
+import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
@@ -34,20 +35,20 @@ describe('the ChatGPT account route', () => {
 
   it('sends a PDF whole and inline, and never uses the file store', async () => {
     const { server, s } = service([{ text: 'read' }]);
-    const bytes = new Uint8Array(5_000_000).fill(65);
-    bytes.set(new TextEncoder().encode('%PDF-1.7\n'));
+    const bytes = Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(5_000_000 - 9)]);
     const id = await s.upload({ name: 'Credit Agreement.pdf', bytes });
     await s.complete({ model: 'standard', prompt: 'Summarize.', files: [id] });
     const part = posts(server)[0].body.input[0].content[0];
     expect(part).toMatchObject({ type: 'input_file', filename: 'Credit Agreement.pdf' });
-    expect(Buffer.from(part.file_data.replace('data:application/pdf;base64,', ''), 'base64').length).toBe(5_000_000);
+    const sent = Buffer.from(part.file_data.replace('data:application/pdf;base64,', ''), 'base64');
+    expect(sent.equals(bytes)).toBe(true);
     expect(server.sent.some((c) => c.path.startsWith('/v1/files'))).toBe(false);
     expect(await s.list()).toEqual([{ id, name: 'Credit Agreement.pdf' }]);
   });
 
   it('keeps a conversation here and resends all of it every turn, with no stored response named', async () => {
     const { server, s } = service([]);
-    const turns = 400;
+    const turns = 1000;
     let conversation: string | undefined;
     for (let turn = 1; turn <= turns; turn++) {
       const prompt = `question ${turn}`;
@@ -131,6 +132,34 @@ describe('how a call to the ChatGPT account route ends', () => {
     expect(posts(server)).toHaveLength(2);
     const bad = service([{ status: 400, error: { code: 'subscription_sharing_unsupported_capability' } }]);
     await expect(bad.s.complete({ model: 'standard', prompt: 'q' })).rejects.toMatchObject({ status: 400 });
+  });
+
+  it('tries again when the connection drops in the middle of the stream', async () => {
+    const { server, s } = service([{ drop: true }, { text: 'whole answer' }]);
+    expect(await s.complete({ model: 'standard', prompt: 'q' })).toBe('whole answer');
+    expect(posts(server)).toHaveLength(2);
+  });
+
+  it('surfaces a refusal that has only a detail text as a restriction, without signing out or quoting it', async () => {
+    const { server, key, s } = service([{ status: 403, detail: 'region blocked for sentinel-vendor-text chatgpt' }]);
+    const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
+    expect(failure).toMatchObject({ status: 403 });
+    expect(String((failure as Error).message)).not.toMatch(/sentinel|chatgpt|openai/i);
+    expect(posts(server)).toHaveLength(1);
+    expect(key.signedIn()).toBe(true);
+  });
+
+  it('names the field a refused request used, in neutral words, and keeps provider text out of errors', async () => {
+    const code = 'subscription_sharing_unsupported_capability';
+    const unsupported = { code, param: 'tools', message: 'sentinel-secret-token' };
+    const bad = service([{ status: 400, error: unsupported }]);
+    const failure = await bad.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
+    expect(failure).toMatchObject({ status: 400, param: 'tools' });
+    expect(String((failure as Error).message)).not.toMatch(/sentinel/);
+    const failed = service([{ failed: 'sentinel-secret-token from chatgpt' }]);
+    const ended = await failed.s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
+    expect(String((ended as Error).message)).toContain('did not finish');
+    expect(String((ended as Error).message)).not.toMatch(/sentinel|chatgpt/i);
   });
 
   it('drops a refused token so the account signs in again', async () => {

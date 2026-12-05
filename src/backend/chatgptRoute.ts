@@ -12,6 +12,10 @@ const REFUSED_FIELDS = [
   'prompt', 'prompt_cache_retention', 'safety_identifier', 'temperature', 'top_logprobs', 'top_p', 'truncation',
   'user', 'previous_response_id',
 ];
+/** where the plan's calls go; fixed, so a bearer token and deal documents never go anywhere else */
+export const PLAN_ADDRESS = 'https://api.openai.com/v1';
+/** the codes this route's own refusals carry */
+const ROUTE_CODE = /^(subscription_sharing|chatpass_v2)_/;
 const USAGE_LIMIT = 'subscription_sharing_usage_limit_exceeded';
 /** failures that end the call: repeating it, or signing in again, would not help */
 const STOPS: Record<string, string> = {
@@ -41,7 +45,8 @@ type PlanAttempt =
 export async function planAttempt(response: Response, streamed: boolean): Promise<PlanAttempt | undefined> {
   if (!response.ok) return planFailure(response);
   if (!streamed) return undefined;
-  const final = finalResponse(await response.text());
+  // a body that breaks off is like a stream that stops early: nothing was kept, so the call is simply made again
+  const final = finalResponse(await response.text().catch(() => ''));
   if (!final) return { kind: 'retry', problem: `${SERVICE} stopped answering` };
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };
 }
@@ -50,11 +55,22 @@ async function planFailure(response: Response): Promise<PlanAttempt | undefined>
   const body = await response.clone().text().catch(() => '');
   const code = errorCode(body);
   if (code === USAGE_LIMIT) throw new Error("the plan's usage limit is reached");
-  const meaning = code && STOPS[code];
-  if (!meaning) return undefined;
+  // Busy, sign-in and other failures are the connector's usual handling. A refusal of this route (403, or one of
+  // its own codes) ends the call and is told in neutral words: the service's text is never quoted.
+  const refusal = response.status === 403 || (response.status < 500 && ROUTE_CODE.test(code ?? ''));
+  if (!refusal || response.status === 401 || response.status === 429) return undefined;
   void response.body?.cancel().catch(() => undefined);
-  const text = JSON.stringify({ error: { message: meaning, code } });
+  const message = (code && STOPS[code]) || 'this request is not allowed on the plan';
+  const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });
   return { kind: 'reply', reply: { ok: false, status: response.status, text } };
+}
+
+/** the request field a refusal names, when it is a plain field name */
+function fieldOf(body: string): string | undefined {
+  try {
+    const param = (JSON.parse(body) as { error?: { param?: unknown } }).error?.param;
+    return typeof param === 'string' && /^[\w.[\]-]{1,100}$/.test(param) ? param : undefined;
+  } catch { return undefined; }
 }
 
 function errorCode(body: string): string | undefined {
@@ -74,7 +90,10 @@ function finalResponse(stream: string): string | undefined {
     try {
       const event = JSON.parse(line.slice(5)) as { type?: string; response?: Record<string, unknown> };
       const status = event.type && endings[event.type];
-      if (status && event.response) return JSON.stringify({ ...event.response, status });
+      // a failed ending is reported without the service's own text
+      if (status && event.response) {
+        return JSON.stringify({ ...event.response, status, ...(status === 'failed' ? { error: null } : {}) });
+      }
     } catch { /* a line cut short is not an ending */ }
   }
   return undefined;
@@ -82,7 +101,7 @@ function finalResponse(stream: string): string | undefined {
 
 /** the first configured model the signed-in account does not list, if any */
 export function unofferedModel(catalog: unknown, wanted: string[]): string | undefined {
-  const listed = (catalog as { data?: { slug?: string; visibility?: string }[] }).data ?? [];
+  const listed = (catalog as { models?: { slug?: string; visibility?: string }[] }).models ?? [];
   const offered = new Set(listed.filter((m) => m.visibility === 'list').map((m) => m.slug));
   return wanted.find((model) => !offered.has(model));
 }

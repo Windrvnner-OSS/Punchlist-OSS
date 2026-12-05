@@ -27,6 +27,7 @@ describe('signing in with a ChatGPT account', () => {
     expect(asked.searchParams.get('agent_name_hint')).toBeTruthy();
     expect(asked.searchParams.get('scope')).toBe(SCOPES);
     expect(asked.searchParams.get('nonce')).toBeTruthy();
+    expect(asked.searchParams.get('resource')).toBe('https://api.openai.com/v1');
     const redirect = new URL(asked.searchParams.get('redirect_uri')!);
     expect([redirect.hostname, redirect.pathname]).toEqual(['127.0.0.1', '/auth/callback']);
     const exchange = s.tokenBodies[0];

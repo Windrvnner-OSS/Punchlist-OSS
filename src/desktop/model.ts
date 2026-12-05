@@ -17,6 +17,7 @@ import { openAiService } from '../backend/openai';
 import { cloudClaudeService } from '../backend/cloudClaude';
 import type { SignInToken } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
+import { PLAN_ADDRESS } from '../backend/chatgptRoute';
 import { control, isCloudProvider, type CloudProvider, type Control, type ModelProvider } from '../control';
 
 /**
@@ -82,7 +83,7 @@ function cloudModelService(provider: CloudProvider, o: ModelOptions, c: Control)
   if (!o.token) throw new Error('The model service needs a sign-in token holder');
   const settings = c[provider];
   const models = { fast: settings.fast, standard: settings.standard, thorough: settings.thorough };
-  const address = o.address || settings.address;
+  const address = o.address || ('address' in settings ? settings.address : PLAN_ADDRESS);
   const options = { models, key: o.token, convert: o.convert, fetch: o.fetch };
   if (provider === 'gateway' || provider === 'azure' || provider === 'chatgpt') {
     const api = provider === 'gateway' ? c.gateway.api : 'responses';

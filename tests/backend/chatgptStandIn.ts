@@ -5,7 +5,9 @@ type Item = Record<string, any>;
 /** what a call is answered with: text, a status error, a stream cut short, or a failed or incomplete ending */
 export type Plan =
   | { text: string }
-  | { status: number; error: { code: string; message?: string } }
+  | { status: number; error: { code: string; message?: string; param?: string } }
+  | { status: number; detail: string }
+  | { drop: true }
   | { cut: true; partial?: string }
   | { failed: string }
   | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string };
@@ -44,7 +46,7 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
     const path = new URL(request.url).pathname;
     const body = request.method === 'POST' ? await request.json() as Item : {};
     sent.push({ path, method: request.method, body, auth: request.headers.get('authorization') ?? '' });
-    if (path === '/v1/models') return json({ data: models.map((slug) => ({ slug, visibility: 'list' })) });
+    if (path === '/v1/models') return json({ models: models.map((slug) => ({ slug, visibility: 'list' })) });
     if (path !== '/v1/responses' || request.method !== 'POST') {
       return json({ error: { message: 'no such route' } }, 404);
     }
@@ -55,7 +57,17 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
         message: 'unsupported' } }, 400);
     }
     const reply = queue.length ? queue.shift()! : { text: 'ok' };
+    if ('detail' in reply) return json({ detail: reply.detail }, reply.status);
     if ('status' in reply) return json({ error: reply.error }, reply.status);
+    if ('drop' in reply) {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('event: x\n'));
+          controller.error(new Error('reset'));
+        },
+      });
+      return new Response(body, { status: 200 });
+    }
     return new Response(stream(reply), { status: 200, headers: { 'content-type': 'text/event-stream' } });
   }) as typeof globalThis.fetch;
   return { fetch, sent, left: () => queue.length };

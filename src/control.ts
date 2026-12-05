@@ -140,7 +140,7 @@ export const isCloudProvider = (provider: ModelProvider): provider is CloudProvi
   cloudProviders.some((name) => name === provider);
 
 /** API roots and OAuth endpoints may have paths, but must not carry credentials or query parameters. */
-const endpoint = (note: string, value = '') => text(value, note, 0, 500, (value) => {
+const endpoint = (note: string) => text('', note, 0, 500, (value) => {
   if (!value) return null;
   try {
     const url = new URL(value);
@@ -264,10 +264,7 @@ const SPEC = {
     clientId: text('', 'The Google Cloud Desktop app OAuth client ID.', 0, 300),
     ...modelTiers,
   },
-  chatgpt: {
-    address: endpoint('The ChatGPT account service\u2019s Responses API root.', 'https://api.openai.com/v1'),
-    ...modelTiers,
-  },
+  chatgpt: { ...modelTiers },
   models: {
     service: choice<ModelProvider>(
       'claude',
@@ -727,7 +724,8 @@ function cloudProblem(c: Control): string | null {
   const provider = c.models.service;
   if (!isCloudProvider(provider)) return null;
   const settings = c[provider];
-  const required = ['address', 'fast', 'standard', 'thorough'];
+  // the ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts)
+  const required = ['fast', 'standard', 'thorough', ...(provider === 'chatgpt' ? [] : ['address'])];
   if (provider === 'bedrock') required.push('region');
   if (c.signIn.sso) required.push(...ssoFields[provider]);
   const missing = required.filter((key) => !(settings as Record<string, unknown>)[key]);
@@ -735,6 +733,7 @@ function cloudProblem(c: Control): string | null {
     const fields = missing.map((key) => `${provider}.${key}`).join(', ');
     return `models.service '${provider}' needs ${fields} set`;
   }
+  if (!('address' in settings)) return null;
   const path = new URL(settings.address).pathname.replace(/\/$/, '');
   if (provider === 'azure' && path !== '/openai/v1') return 'azure.address must end in /openai/v1';
   const vertexRoot = /^\/v1\/projects\/[\w-]+\/locations\/[\w-]+\/publishers\/anthropic\/models$/;
