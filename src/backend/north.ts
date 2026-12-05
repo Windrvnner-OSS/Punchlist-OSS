@@ -21,8 +21,8 @@
  * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
  * a kept conversation only retry a connection that never opened. An exhausted drop budget or a request that
  * takes longer than `timeoutMs` is `code: 'unreachable'`. A 408, 429 or 5xx is retried after the wait North asks for
- * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. Any other error fails that
- * one call with North's own message and error code.
+ * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. North's explicit retry
+ * hints are also honored except on permission refusals. An error not retried keeps North's message and error code.
  */
 import { toolCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
 import type { SignInToken } from './signInToken';
@@ -34,7 +34,7 @@ import {
 } from './requestRetry';
 import { doubled } from './retry';
 import type { Converter } from './convert';
-import { isStorableWorkbook, storable } from './claude';
+import { isStorableWorkbook, storable } from './modelDocuments';
 
 export interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */

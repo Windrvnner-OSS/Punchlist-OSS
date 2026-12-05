@@ -17,16 +17,16 @@
  * spreadsheets to .txt so they can be read as text. The connector calls the API with fetch.
  *
  * The connector retries HTTP 408, 429 and 5xx responses up to `maxRetries`. After a connection drop it repeats only
- * reads, deletes or requests that never went out (#454). A request past `timeoutMs` (control: timings.modelCall) or one
- * that cannot be repeated counts as `unreachable` immediately, so checks wait and resume later. A refused key from a
- * sign-in (401, 403) asks for a new one and waits.
+ * reads, deletes, new inference or requests that never went out (#454, #1886). A request past `timeoutMs`
+ * (control: timings.modelCall) or one that cannot be repeated counts as `unreachable` immediately. A refused key from
+ * a sign-in (401) asks for a new one and waits. A permission refusal (403) fails that call without dropping the key.
  */
 import { toolCall, withJoinedShared, type ModelService, type ToolCall } from './service';
 import { credentialFrom, type SignInToken } from './signInToken';
 import { documentText } from './documentData';
 import { inlineDocuments } from './inlineDocuments';
 import type { Converter } from './convert';
-import { isStorableWorkbook, storable } from './claude';
+import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import { busyWait, credentialRefused, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';

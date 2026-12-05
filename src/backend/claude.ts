@@ -9,9 +9,6 @@
  * The key is given by the caller and never written anywhere. Light by default: every tier goes to Haiku, as live tests
  * use; `routing` sends fast, standard and thorough to Haiku, Sonnet and Opus.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
 import { withJoinedShared, type ModelService } from './service';
 import type { SignInToken } from './signInToken';
@@ -19,14 +16,11 @@ import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import { requestAborted, retryDroppedRequest } from './requestRetry';
-import { commentLine } from './commentLines';
-import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
+import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
 export const CLAUDE_MODELS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
 const NAMES: Record<string, string> = { 'claude-haiku-5-5': 'Claude Haiku 5.5', 'claude-sonnet-5-5': 'Claude Sonnet 5.5', 'claude-opus-5-5': 'Claude Opus 5.5' };
-/** Workbook names that storable reads as a grid. CSV is already text. */
-export const isStorableWorkbook = (name: string): boolean => /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(name);
 
 export interface ClaudeOptions {
   /** the API key, or where the person's signed-in key comes from (src/backend/signInToken.ts): calls wait while there is none */
@@ -116,33 +110,6 @@ function untilAbort<T>(signal: AbortSignal, run: () => Promise<T>): Promise<T> {
     signal.addEventListener('abort', cancel, { once: true });
     void run().then(resolve, reject).finally(() => signal.removeEventListener('abort', cancel));
   });
-}
-
-/** a spreadsheet as text Claude can read: each sheet under its name, one row a line, cells split by tabs */
-async function sheetText(convert: Converter, file: { name: string; bytes: Uint8Array }): Promise<string> {
-  if (!convert.sheets) throw new Error(`${file.name} is a spreadsheet, and this converter cannot read one`);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-claude-'));
-  try {
-    const at = path.join(dir, path.basename(file.name)); fs.writeFileSync(at, file.bytes);
-    const sheets = await convert.sheets(at, true);
-    const grid = sheets.map((sheet) =>
-      `Sheet "${sheet.name}"\n${sheet.grid.map((row) => row.join('\t')).join('\n')}`).join('\n\n');
-    const comments = COMMENT_WORKBOOK.test(file.name) ? sheetComments(file.bytes) : [];
-    if (!comments.length) return grid;
-    const lines = comments.map((comment) => commentLine(`${comment.sheet}!${comment.cell}`, comment));
-    return `${grid}\n\nComments\n${lines.join('\n')}`;
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-}
-
-/** what goes into the store for a file: a PDF as it is, a spreadsheet as text, any other text as it is */
-export async function storable(file: { name: string; bytes: Uint8Array }, convert?: Converter): Promise<{ bytes: Uint8Array; type: string }> {
-  if (file.bytes[0] === 0x25 && file.bytes[1] === 0x50 && file.bytes[2] === 0x44 && file.bytes[3] === 0x46) return { bytes: file.bytes, type: 'application/pdf' };   // %PDF
-  if (isStorableWorkbook(file.name)) {
-    if (!convert) throw new Error(`${file.name} is a spreadsheet, and there is no converter to read it with`);
-    return { bytes: new TextEncoder().encode(await sheetText(convert, file)), type: 'text/plain' };
-  }
-  try { new TextDecoder('utf-8', { fatal: true }).decode(file.bytes); } catch { throw new Error(`${SERVICE} cannot read ${file.name}: only PDFs, text and spreadsheets`); }
-  return { bytes: file.bytes, type: 'text/plain' };
 }
 
 /** the text calls repeat, as the first block of a message, marked so that the service caches it up to here */
