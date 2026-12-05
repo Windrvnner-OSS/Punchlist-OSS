@@ -1,0 +1,38 @@
+import { fail, invalid, type Result } from '../domain/result';
+import type { ImportFile, ImportSource } from './importFile';
+
+const files = new WeakMap<object, ImportFile>();
+
+export function attachIntake(input: object, file: ImportFile): void {
+  files.set(input, file);
+}
+
+/** A copy of `input` with `fields` that keeps the staged file the original carries. */
+export function withIntake<T extends object>(input: object, fields: T): T {
+  const file = files.get(input);
+  if (file) files.set(fields, file);
+  return fields;
+}
+
+export const selectedIntake = (input: object) => files.get(input);
+
+export function intakeSource(input: { path: string }): ImportSource {
+  return selectedIntake(input) ?? input.path;
+}
+
+export const stageFirst = () => fail(invalid('stage the file first: pass the file with fileGrant'));
+
+export type TakeIntake = (grant: string) => Result<ImportFile>;
+
+/** The checklist reads that take a file; a paste or a held preview takes none. */
+const CHECKLIST_FILE_READS = ['ReadChecklistImport', 'PreviewChecklistImport'];
+
+export function hostedIntakeRequired(request: { name: string; input: unknown }): boolean {
+  if (request.name === 'AttachSelectedFile') return true;
+  const checklist = CHECKLIST_FILE_READS.includes(request.name);
+  // the input is read only for the requests that can take a file: a refused request never has its input touched
+  if (!checklist && request.name !== 'PreviewQaImport') return false;
+  const { input } = request;
+  const object = !!input && typeof input === 'object' && !Array.isArray(input);
+  return checklist ? object && Object.hasOwn(input, 'path') : object && !Object.hasOwn(input, 'rows');
+}

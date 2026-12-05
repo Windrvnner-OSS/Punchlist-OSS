@@ -79,3 +79,21 @@ test.each([
   peer.end();
   expect(await readFrames(peer).next()).toEqual({ value: request, done: false });
 });
+
+test.each([0, 4 * 1024 * 1024])('round trips a staged file with %i bytes', async (size) => {
+  const [peer, remote] = duplexPair();
+  const bytes = Buffer.alloc(size, 0xa7);
+  const request = {
+    kind: 'request', method: 'catalog.stageFile', payload: { name: 'Données été.xlsx' }, id: 'stage', bytes,
+  } as const;
+  try {
+    const reading = readFrames(peer).next();
+    await writeFrame(remote, request);
+    const { value } = await reading;
+    expect(value).toMatchObject({ kind: 'request', method: request.method, payload: request.payload });
+    expect(Buffer.compare(value.bytes, bytes)).toBe(0);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});

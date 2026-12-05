@@ -21,7 +21,6 @@ import { QueueStrip } from './queueStrip';
 import { scopeOfRoute, scopeValid } from '../app/conversations';
 import { AskFirst, NewDealDialog, DeleteDealDialog } from './dialogs';
 import { AddDealDialog, DealMore, RemoveDealDialog } from './addDeal';
-import { ExportQaDialog, ExportFindingsDialog } from './transfer';
 import { ImportDialog } from './qaImport';
 import { IssuesListDialog } from './issuesList';
 import { CloseSettledDialog } from './closeSettled';
@@ -133,7 +132,6 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
   const { dealId } = dialog;
   switch (dialog.kind) {
     case 'importQa': return <ImportDialog dealId={dealId} />;
-    case 'exportQa': return <ExportQaDialog dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'importIssues': return <IssuesListDialog dealId={dealId} />;
     case 'placeKept': return <PlaceKeptDialog dealId={dealId} />;
@@ -141,7 +139,6 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
     case 'undoImport': return <UndoImportDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
     case 'resolveQa': return <ResolveDialog key="rsv" dealId={dealId} questionId={dialog.questionId} />;
-    default: return <ExportFindingsDialog dealId={dealId} />;
   }
 }
 

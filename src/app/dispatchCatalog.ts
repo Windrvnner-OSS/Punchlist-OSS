@@ -4,7 +4,9 @@ import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
-import { confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry } from './actionConfirmation';
+import {
+  confirmationRegistry, type ConfirmationPreview, type ConfirmationRegistry, type ReceiptLifetime,
+} from './actionConfirmation';
 import {
   prepareCreation, prepareMembership, prepareEdit, prepareFolderRemoval, prepareQuestionDelete,
   prepareFindingDelete, prepareChatResponse, prepareListRemoval, prepareConflict, previewDealDeletion,
@@ -15,6 +17,7 @@ import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealRead
 import { loadedDeal } from './actions/loadedDeal';
 import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { prepareHostedQaImport } from './actions/qaImport';
+import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
@@ -35,9 +38,16 @@ import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
 import { folderAdmission, staleWindow } from './folderReplacement';
 import { dispatchWindowRecord, windowRecordRequest } from './windowRecordRequests';
 import { dispatchWindowStartup, windowStartupRequest } from './windowStartup';
+import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
 import type { Store } from './store';
 
-export type CatalogRequest = { name: string; input: unknown; submissionId?: string; base?: unknown };
+export type CatalogRequest = {
+  name: string;
+  input: unknown;
+  submissionId?: string;
+  base?: unknown;
+  fileGrant?: string;
+};
 export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
   | { kind: 'action'; data: unknown }
@@ -202,13 +212,29 @@ async function dispatchNotice(
   return store.runNotice(input.data.intentId, (opId) => dispatch({ name: 'Retry', input: { opId } }), live);
 }
 
-/** #1739: Both hosted transports keep a catalog session for each peer on its current Store. */
+function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: TakeIntake) {
+  const needsFile = hostedIntakeRequired(request);
+  if (needsFile && (!request.fileGrant || !takeIntake)) return stageFirst();
+  const parsed = parseHostedRequest(store, request);
+  if (!parsed.ok || !request.fileGrant) return parsed;
+  if (!needsFile) return fail(invalid('This request does not take a file grant'));
+  if (!takeIntake) return stageFirst();
+  const file = takeIntake(request.fileGrant);
+  if (!file.ok) return file;
+  const input = parsed.value.input as object;
+  if (request.name !== 'AttachSelectedFile') Object.assign(input, { path: file.value.name });
+  attachIntake(input, file.value);
+  return parsed;
+}
+
+/** #1739: Desktop peers keep a catalog session each; the outside peers of a folder runtime share one. */
 export function createCatalogSession(
   store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
+  receipts?: ReceiptLifetime,
 ) {
   const isWindow = context.kind === 'desktop' && context.window;
   const refusal = () => isWindow ? folderAdmission(store) : undefined;
-  const confirmations = confirmationRegistry(signal, () => !refusal());
+  const confirmations = confirmationRegistry(signal, () => !refusal(), receipts);
   let disposed = false;
   const live = () => confirmations.live() && !store.quiescing;
   const admitted = mode === 'inProcess' ? confirmations.live : live;
@@ -223,6 +249,8 @@ export function createCatalogSession(
     if (!live()) return dispatchLateWindowCheckpoint(store, request);
   }
   const cleanup = new Set<() => void>();
+  const checklists = checklistPreviewRegistry(live);
+  cleanup.add(checklists.dispose);
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -240,19 +268,28 @@ export function createCatalogSession(
       return keepSuggestionProposal('window', store, request.input);
     }
   }
-  async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+  // #1739: A request may carry its connection's signal, for a session shared by several outside connections.
+  async function dispatch(
+    request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
+  ): Promise<Result<ActionOutcome>> {
     const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
-    if (!admitted()) return staleWindow();
+    if (!admitted() || connection?.aborted) return staleWindow();
     if (mode === 'inProcess') return dispatchInProcess(store, request, context);
     if (isWindow) {
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
-    const parsed = parseHostedRequest(store, request);
-    if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, confirmations, context);
+    const parsed = parsePeerRequest(store, request, takeIntake);
+    if (!parsed.ok) return checklistImportFix(request.name, parsed);
+    const owned = ownedBy(confirmations, connection);
+    const run = () => runHostedRequest(store, parsed.value, owned.registry, context);
+    try {
+      return await checklists.route(store, parsed.value, request.name, owned.registry.live, run);
+    } finally {
+      owned.release();
+    }
   }
 
   return {
@@ -341,6 +378,23 @@ async function dispatchWindowAction(
   }
   const parsed = parseHostedRequest(store, request);
   return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
+}
+
+/**
+ * The registry as one connection sees it while its request runs: shared receipts, but nothing is live or published
+ * once that connection has closed. After the request settles, `release` hands back the plain registry, because a
+ * later stage of a receipt (the next step of a deal delete) belongs to whichever connection answers it.
+ */
+function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal) {
+  let released = false;
+  const open = () => released || !connection?.aborted;
+  const registry: ConfirmationRegistry = {
+    ...confirmations,
+    live: () => confirmations.live() && open(),
+    publish: (...args) => open()
+      ? confirmations.publish(...args) : fail(notFound('Confirmation is no longer available')),
+  };
+  return { registry, release: () => { released = true; } };
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];

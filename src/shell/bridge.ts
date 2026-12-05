@@ -37,7 +37,7 @@ export const BRIDGED = {
   local: ['snapshot', 'put', 'warnings'],
   keptImports: ['read', 'write'],
   conversations: ['load', 'save', 'saveSuggested', 'loadSuggested'],
-  fs: ['pickFolders', 'readPath', 'save', 'pickSave', 'writePicked', 'openPicked'],
+  fs: ['pickFolders', 'readPath'],
   place: ['get', 'use'],
   signin: ['status', 'signIn', 'paste'],
 } as const satisfies Record<string, readonly string[]>;
@@ -129,8 +129,6 @@ export function bridged(api: BridgeApi, available: Available): BridgedServices {
       pickFolders: (fsSide.pickFolders as FileSystem['pickFolders']) ?? null,
       pathFor: (file: File) => api.pathFor(file),
       ...(fsSide.readPath ? { readPath: fsSide.readPath as FileSystem['readPath'] } : {}),
-      save: (fsSide.save as FileSystem['save']) ?? (async () => fail({ kind: 'failed', message: 'Couldn’t save the file' })),
-      ...(fsSide.pickSave && fsSide.writePicked ? { pickSave: fsSide.pickSave as FileSystem['pickSave'], writePicked: fsSide.writePicked as FileSystem['writePicked'], ...(fsSide.openPicked ? { openPicked: fsSide.openPicked as FileSystem['openPicked'] } : {}) } : {}),
     },
     ...(available.sheets ? { sheets: of('sheets') as unknown as SpreadsheetCodec } : {}),
     ...(available.qaLogs ? { qaLogs: of('qaLogs') as unknown as QaLogFiles } : {}),

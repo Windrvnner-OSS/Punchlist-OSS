@@ -7,6 +7,7 @@ import { ExportFindings } from '../../src/app/actions/exportFindings';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { UpdateQaLog } from '../../src/app/actions/updateQaLog';
+import { checkExportPath, writeFileAtPath } from '../../src/backend/exportFile';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
 import { fail, ok } from '../../src/domain/result';
 import { readCsv } from '../../src/domain/sheets';
@@ -16,64 +17,60 @@ let root: string;
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-exports-')); });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
-const saveHere = (file: string) => async (_name: string, bytes: Uint8Array) => {
-  fs.writeFileSync(file, bytes);
-  return ok({ path: file });
-};
-const counsel = ['Counsel'];
-const qa = { status: 'all', workstream: '', askedBy: counsel } as const;
-const findings = { status: 'all', workstream: '', reviewedOnly: false } as const;
-
 function savedRows(file: string) {
   const result = readCsv(fs.readFileSync(file));
   if (!result.ok) throw new Error(result.error.message);
   return result.value.rows;
 }
 
-it('loads the deal on a cold client and returns the destinations of both sheet exports', async () => {
-  const questionsPath = path.join(root, 'reviewed questions.csv');
-  const findingsPath = path.join(root, 'reviewed findings.csv');
-  const made = make({ fs: { save: saveHere(questionsPath) } });
+it('loads both exports from a cold client and never replaces a file', async () => {
+  const to = path.join(root, 'questions.csv');
+  const findingsPath = path.join(root, 'findings.csv');
+  const made = make({ fs: { writePath: writeFileAtPath } });
   const dealId = await largeDeal(made);
   const fresh = await freshStore(made.store, dealId);
-  const questions = await ExportQuestions.run(fresh, { dealId, ...qa });
-  expect(questions).toMatchObject({ ok: true, value: { path: questionsPath, status: 'saved', rows: QUESTIONS } });
-  expect(savedRows(questionsPath)).toHaveLength(QUESTIONS);
-
+  fs.writeFileSync(to, 'Existing file');
+  expect(await ExportQuestions.run(fresh, { dealId, to })).toMatchObject({ ok: false, error: { kind: 'conflict' } });
+  expect(fs.readFileSync(to, 'utf8')).toBe('Existing file');
+  const free = path.join(root, 'questions-new.csv');
+  expect(await ExportQuestions.run(fresh, { dealId, to: free }))
+    .toMatchObject({ ok: true, value: { path: free, rows: QUESTIONS } });
+  expect(savedRows(free)).toHaveLength(QUESTIONS);
   const other = await freshStore(made.store, dealId);
-  other.services.fs = { ...other.services.fs, save: saveHere(findingsPath) };
-  const exported = await ExportFindings.run(other, { dealId, ...findings });
-  expect(exported).toMatchObject({ ok: true, value: { path: findingsPath, status: 'saved' } });
+  expect(await ExportFindings.run(other, { dealId, to: findingsPath }))
+    .toMatchObject({ ok: true, value: { path: findingsPath } });
   expect(savedRows(findingsPath).length).toBeGreaterThanOrEqual(FINDINGS);
+  expect(await ExportFindings.run(other, { dealId, to: path.join(root, 'missing', 'findings.csv') }))
+    .toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(fs.readdirSync(root).sort()).toEqual(['findings.csv', 'questions-new.csv', 'questions.csv']);
 });
 
-it('returns the chosen memo path after writing its file', async () => {
-  const file = path.join(root, 'signed off memo.fodt');
-  const made = make({ fs: { save: saveHere(file) } });
-  const dealId = await largeDeal(made);
-  expect(await MakeDealMemo.run(await freshStore(made.store, dealId), { dealId })).toEqual(ok({ path: file }));
-  expect(fs.readFileSync(file, 'utf8')).toContain('Project Proseware');
+const memoStore = () => make({
+  fs: { checkPath: checkExportPath, writePath: writeFileAtPath },
+  document: async (content) => ok({
+    docx: new TextEncoder().encode(content), pdf: new Uint8Array(),
+  }),
 });
 
-it('keeps the memo destination untouched if the cold client cannot load the deal', async () => {
-  const file = path.join(root, 'incomplete memo.fodt');
-  const made = make({ fs: { save: saveHere(file) } });
-  const dealId = await largeDeal(made);
-  const fresh = await freshStore(made.store, dealId);
-  failDealLoads(made);
-  expect(await MakeDealMemo.run(fresh, { dealId })).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
-  expect(fs.existsSync(file)).toBe(false);
-});
-
-it('keeps the memo destination untouched when its checklist read fails', async () => {
-  const file = path.join(root, 'incomplete checklist memo.fodt');
-  const made = make({ fs: { save: saveHere(file) } });
+it('loads the memo on a cold client and writes the requested destination', async () => {
+  const to = path.join(root, 'memo.docx');
+  const made = memoStore();
   const dealId = await largeDeal(made);
   const fresh = await freshStore(made.store, dealId);
-  fresh.services.ai.checklist = async () => fail({ kind: 'failed', message: 'Checklist could not be read' });
-  const result = await MakeDealMemo.run(fresh, { dealId });
-  expect(result).toMatchObject({ ok: false, error: { message: 'Checklist could not be read' } });
-  expect(fs.existsSync(file)).toBe(false);
+  expect(await MakeDealMemo.run(fresh, { dealId, to })).toEqual(ok({ path: to, format: 'docx' }));
+  expect(fs.readFileSync(to, 'utf8')).toContain('Project Proseware');
+});
+
+it.each(['load', 'checklist'])('does not write the memo when the cold %s read fails', async (stage) => {
+  const to = path.join(root, 'incomplete.docx');
+  const made = memoStore();
+  const dealId = await largeDeal(made);
+  const fresh = await freshStore(made.store, dealId);
+  if (stage === 'load') failDealLoads(made);
+  else fresh.services.ai.checklist = async () => fail({ kind: 'failed', message: 'Checklist could not be read' });
+  expect(await MakeDealMemo.run(fresh, { dealId, to }))
+    .toMatchObject({ ok: false, error: { kind: stage === 'load' ? 'unreachable' : 'failed' } });
+  expect(fs.existsSync(to)).toBe(false);
 });
 
 it('creates a complete new Q&A log at the first free destination from a cold client', async () => {

@@ -16,7 +16,6 @@ import { dealFacts, type DealFact } from '../app/dealView';
 import { EditField, ReadOnlyContext } from './editField';
 import { readDeal } from '../app/fieldDrafts';
 import { ConflictView } from './conflict';
-import { runMemo } from '../app/memo';
 import { openDeleteDeal } from '../app/dealSetup';
 import { DealRename } from '../app/dealRename';
 import { num } from './counts';
@@ -135,8 +134,7 @@ function act(done: () => void, then: () => void) {
 }
 
 /**
- * Check again, Deal memo…, Rename and Delete deal…, in one ⋯ menu. While the memo is made (its save dialog
- * comes first), ⋯ spins and the memo's item reads "Making the deal memo…", off. What cannot be used just now is off,
+ * Check again, Rename and Delete deal…, in one ⋯ menu. What cannot be used just now is off,
  * with the reason on hover; a deal that can't be deleted yet says why (decisions.md, Sync).
  */
 function DealMenu({ deal: d, lit, rename }: { deal: Deal; lit: boolean; rename: () => void }) {
@@ -144,14 +142,10 @@ function DealMenu({ deal: d, lit, rename }: { deal: Deal; lit: boolean; rename: 
   const s = useAppState();
   const locked = useDealLock(d);
   const ro = useContext(ReadOnlyContext);
-  // the memo and a check need Intelligence: off while nobody is signed in
+  // A check needs the model service.
   const signedOut = s.signin?.out ? store.readOnly() : null;
-  const making = s.ui.memoBusy.includes(d.id);
-  const busy = making ? 'Making the deal memo' : undefined;
-  return <MoreMenu id="deal-more" menuId="deal-menu" lit={lit} busy={busy} items={(done) => <>
+  return <MoreMenu id="deal-more" menuId="deal-menu" lit={lit} items={(done) => <>
     {s.can.checkAll && <CheckAgain deal={d} signedOut={signedOut} done={done} />}
-    {s.can.memo && <MenuItem id="deal-memo" off={making} why={making ? null : signedOut}
-      onClick={() => act(done, () => void runMemo(store, d.id))}>{busy ? `${busy}…` : 'Deal Memo…'}</MenuItem>}
     <MenuItem id="deal-rename" why={locked} onClick={() => act(done, rename)}>Rename</MenuItem>
     <div class="msep" />
     <MenuItem id="deal-delete" className="ddel" why={ro ?? deleteWaits(s, d.id)}

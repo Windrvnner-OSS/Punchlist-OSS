@@ -293,7 +293,10 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const { opIds } = await applied(app);
     expect(dealItems(app.store)).toHaveLength((ITEMS - REPEATS) * DEALS.length);
     expect(UndoChecklistImport.input.parse({ opIds })).toEqual({ opIds });
-    expect(await UndoChecklistImport.run(app.store, { opIds })).toEqual(ok(undefined));
+    const undone = await UndoChecklistImport.run(app.store, { opIds });
+    expect(undone).toMatchObject({ ok: true, value: {
+      reverted: { label: 'Checklist import', count: (ITEMS - REPEATS) * DEALS.length + 1 }, left: [],
+    } });
     expect(firmOf(app.store.get().firmList).lists).toEqual([]);
     expect(dealItems(app.store)).toEqual([]);
   });
@@ -332,22 +335,10 @@ describe('the checklist import undo on a general list of 300 items and 3 deals',
     const item = Object.values(app.store.get().items).find((held) => held.dealId === changed.id)!;
     expect((await app.store.dispatch(SetItemsOff, { dealId: changed.id, off: [item.id] })).ok).toBe(true);
     const undone = await UndoChecklistImport.run(app.store, { opIds });
-    expect(refusal(undone)).toEqual(rejected(`Changed since, so not undone: ${changed.name}`));
+    expect(undone).toMatchObject({ ok: true, value: {
+      reverted: { count: (ITEMS - REPEATS) * (DEALS.length - 1) + 1 }, left: [changed.name],
+    } });
     expect(dealItems(app.store).every((held) => held.dealId === changed.id)).toBe(true);
-  });
-
-  it('undoes nothing for no ids, as an apply that wrote nothing returns none', async () => {
-    const app = await firmApp();
-    await applied(app);
-    const before = operations(app.store);
-    expect(await UndoChecklistImport.run(app.store, { opIds: [] })).toEqual(ok(undefined));
-    expect(operations(app.store)).toBe(before);
-  });
-
-  it('refuses an id that names no operation, as the firm\'s checklist not undone', async () => {
-    const app = await firmApp();
-    const undone = await UndoChecklistImport.run(app.store, { opIds: ['op_none'] });
-    expect(refusal(undone)).toEqual(rejected('Changed since, so not undone: the firm’s checklist'));
   });
 });
 
@@ -429,7 +420,8 @@ it('reviews selected omissions before applying a checklist', async () => {
   ];
   expect(generalItems(app.store)).toEqual(saved);
   expect(dealItems(app.store)).toHaveLength(saved.length * DEALS.length);
-  expect(await UndoChecklistImport.run(app.store, { opIds: applied.value.opIds })).toEqual(ok(undefined));
+  expect(await UndoChecklistImport.run(app.store, { opIds: applied.value.opIds }))
+    .toMatchObject({ ok: true, value: { left: [] } });
   expect(generalItems(app.store)).toEqual([held]);
   expect(dealItems(app.store).map(({ id, text, from }) => ({ id, text, from }))).toEqual(activeBefore);
   const again = await ReviewChecklistImport.run(app.store, { ...input, bringIn: [2244] });

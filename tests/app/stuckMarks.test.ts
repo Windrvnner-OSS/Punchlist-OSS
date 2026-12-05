@@ -4,7 +4,6 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { MemoryLocal } from '../../src/adapters/local';
-import { ChecklistImportSession } from '../../src/app/checklistImportSession';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
@@ -24,7 +23,6 @@ import { readImportBytes, readImportFile, type ImportTable } from '../../src/app
 import { fail, ok } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
-import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp, type RecoveryApp } from './recoveryKit';
 
@@ -341,71 +339,6 @@ describe('Locate and Use these folders', () => {
     docs.placeFolders = async () => ok(1);
     await useLocated(made.store);
     expect(made.store.get().ui.locate).toBeNull();
-  });
-});
-
-describe('the checklist import dialog', () => {
-  let app: RecoveryApp;
-  const sessions: ChecklistImportSession[] = [];
-  beforeEach(async () => {
-    initializeKeptImports(new MemoryKeptImports());
-    await keptImportsReady;
-    app = recoveryApp();
-    await app.store.boot();
-  });
-  afterEach(async () => {
-    for (const session of sessions.splice(0)) session.dispose();
-    app.store.closing();
-    await app.repo.close();
-  });
-  function open() {
-    app.store.ui({ firmChecklist: { step: 'import' } });
-    const session = new ChecklistImportSession(app.store, {});
-    sessions.push(session);
-    void session.start();
-    return session;
-  }
-
-  it('stops reading when reading the file rejects, and reads the next file', async () => {
-    const session = open();
-    const text = rejecting(app.store.services.sheets, 'text');
-    await session.load(new File(['x'], 'Requests.docx'));
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.work.error).toContain('text rejected');
-    text.restore();
-    app.store.services.sheets.text = async () => ok('Tax returns\nTitle report');
-    await session.load(new File(['x'], 'Requests.docx'));
-    expect(session.view.work.error).toBe('');
-    expect(session.view.source.lines).toEqual(['Tax returns', 'Title report']);
-  });
-
-  it('stops asking when the model’s reading rejects, and reads again on Retry', async () => {
-    const session = open();
-    const read = rejecting(app.store.services.ai, 'readList');
-    session.setPaste('Tax returns\nTitle report');
-    await session.pasted();
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.source.readFailed).toBe('failed');
-    read.restore();
-    app.store.services.ai.readList = async ({ lines }) => {
-      return ok({ lines: lines.map((_, at) => ({ n: at + 1, k: 'item' })) });
-    };
-    await session.readNow();
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.source.readFailed).toBe('');
-  });
-
-  it('stops reading when a worksheet read rejects', async () => {
-    app.store.services.sheets = checklistSpreadsheet;
-    app.store.services.ai.readList = async () => fail({ kind: 'failed', message: 'Unavailable' });
-    await keepChecklistTable(app.store, new File(['Item,Section\nLegal opinion,Financing'], 'Lender list.ods'));
-    const session = open();
-    await vi.waitFor(() => expect(session.view.source.readFailed).toBe('failed'));
-    const read = rejecting(app.store.services.sheets, 'read');
-    await session.chooseColumns();
-    expect(session.view.work.busy).toBe('');
-    expect(session.view.work.error).toContain('read rejected');
-    expect(read.calls.count).toBe(1);
   });
 });
 

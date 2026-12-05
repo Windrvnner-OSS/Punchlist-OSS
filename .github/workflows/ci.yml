@@ -175,6 +175,7 @@ jobs:
           tests/desktop/hostLifecycle.test.ts tests/desktop/hostWork.test.ts tests/desktop/hostEcho.test.ts
           tests/desktop/folder.test.ts tests/desktop/windowClose.test.ts
           tests/desktop/hostConfirmation.test.ts tests/app/actionConfirmation.test.ts
+          tests/desktop/hostFiles.test.ts tests/host/fileGrants.test.ts tests/host/catalogFiles.test.ts
       - run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-linux/vitest.json --scope desktop
       - run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-linux/vitest.json
       - run: npm exec -- vite build

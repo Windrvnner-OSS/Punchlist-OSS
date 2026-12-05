@@ -56,7 +56,7 @@ export function SettingsDialog() {
       >{l}</button>)}</div></div>
       <div class="srow"><div class="k">Checklist</div><div class="imfile" id="s-checklist">{checklist} <button
         type="button" class="linkb" id="s-checklist-open"
-        onClick={() => store.ui({ settings: false, firmChecklist: { step: 'lists' } })}>Open</button></div></div>
+        onClick={() => store.ui({ settings: false, firmChecklist: true })}>Open</button></div></div>
       {/* each key cap with its short name, in two columns; the full description is the tooltip and is read out */}
       <div class="srow keys"><div class="k">Keyboard</div><dl class="keylist">{KEYS.map(([k, short, what]) => (
         <Fragment key={k}>
