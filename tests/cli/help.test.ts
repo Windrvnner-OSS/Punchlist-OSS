@@ -1,0 +1,54 @@
+// @vitest-environment node
+import { expect, test } from 'vitest';
+import type { CatalogDescription } from '../../src/app/catalog';
+import { commandHelp, topHelp } from '../../src/cli/help';
+import type { TypedRow } from '../../src/cli/resolve';
+
+const rows: TypedRow[] = [
+  { name: 'questions', aliases: ['question'], entries: ['ListQuestions', 'GetQuestion'] },
+  { name: 'deals', aliases: ['deal'], entries: ['ListDeals'] },
+  { name: 'planned things', aliases: [], entries: ['Later'], planned: true },
+];
+const described = (name: string, description: string, properties: object): CatalogDescription => ({
+  name, kind: 'action', description, confirms: false, inputSchema: { type: 'object', properties },
+});
+const descriptions = [
+  described('ListQuestions', 'List a deal\'s questions by number, a page at a time', {
+    deal: { type: 'string', description: 'A deal\'s id or its name' },
+    status: { type: 'string', description: 'open, answered, closed or all' },
+    page: { type: 'integer', description: 'The page to read, from 1' },
+  }),
+  described('GetQuestion', 'Read one question by its number or its id', {
+    deal: { type: 'string' }, question: { type: 'string', description: 'A question\'s id or its number' },
+  }),
+  described('ListDeals', 'List the deals the person has', { page: { type: 'integer', description: 'The page' } }),
+];
+const positionals = { GetQuestion: ['question'] };
+const help = (row: TypedRow) => commandHelp(row, descriptions, positionals, 25);
+
+test('the top lists each typed command once, with its singular alias, and skips planned ones', () => {
+  const text = topHelp(rows, descriptions);
+  expect(text).toContain('questions (question)');
+  expect(text.match(/^ +questions/gm)).toHaveLength(1);
+  expect(text).not.toContain('planned things');
+  expect(text).toContain('--format <text|json>');
+});
+
+test('a command help shows usage, each flag with its description, and what the entries do', () => {
+  const text = help(rows[0]);
+  expect(text).toContain('punchlist questions [question] [--status <text>] [--page <number>]');
+  expect(text).toMatch(/--status <text> +open, answered, closed or all/);
+  expect(text).toContain('Read one question by its number or its id');
+  expect(text).toContain('--deal <number or exact name>');
+});
+
+test('a list help names the page size and the exit codes are stated', () => {
+  const text = help(rows[1]);
+  expect(text).toContain('25 rows a page');
+  expect(text).toMatch(/Exit codes: 0 done, 1 .*, 2 .*, 3 /);
+});
+
+test('no help text is addressed to a model', () => {
+  const text = [topHelp(rows, descriptions), help(rows[0]), help(rows[1])].join('\n');
+  expect(text).not.toMatch(/\b(you are|assistant|model should|as an ai)\b/i);
+});

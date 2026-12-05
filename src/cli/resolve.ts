@@ -8,6 +8,8 @@ export interface TypedRow {
   entries: readonly string[];
   /** Flag values this name presets, such as `enable items` presetting `off`. */
   flags?: Readonly<Record<string, string>>;
+  /** Some of its entries are not public yet: the help leaves the name out until they are. */
+  planned?: true;
 }
 
 export type RowIndex = ReadonlyMap<string, TypedRow>;
