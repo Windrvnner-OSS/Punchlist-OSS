@@ -4,7 +4,7 @@ import type { SeenTurn } from './connectorAgentKit';
 
 export interface Reply {
   /** extra usage fields the reply reports, such as cache token counts */
-  usage?: Record<string, number>;
+  usage?: Record<string, number | undefined> | null;
   status?: number;
   body?: unknown;
   stop?: string;
@@ -84,7 +84,7 @@ function messageResponse(reply: Reply) {
   return json({
     id: 'msg_1', type: 'message', role: 'assistant', model: 'x', content,
     stop_reason: reply.stop ?? (reply.tool ? 'tool_use' : 'end_turn'),
-    usage: { input_tokens: 10, output_tokens: 2, ...reply.usage },
+    usage: reply.usage === null ? undefined : { input_tokens: 10, output_tokens: 2, ...reply.usage },
   });
 }
 

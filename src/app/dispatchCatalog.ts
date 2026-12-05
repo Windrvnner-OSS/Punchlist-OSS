@@ -203,7 +203,9 @@ function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: Ta
   const file = takeIntake(request.fileGrant);
   if (!file.ok) return file;
   const input = parsed.value.input as object;
-  if (request.name !== 'AttachSelectedFile') Object.assign(input, { path: file.value.name });
+  // an adopted log keeps the path typed: that is where the log lives, the staged file only supplies its rows
+  const keepsPath = request.name === 'AttachSelectedFile' || request.name === 'KeepImportedLog';
+  if (!keepsPath) Object.assign(input, { path: file.value.name });
   attachIntake(input, file.value);
   return parsed;
 }

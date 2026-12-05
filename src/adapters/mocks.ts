@@ -306,6 +306,7 @@ function standInOffer(message: string): { text?: string; sources?: []; offer?: u
 }
 
 export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => ({
+  usageLog: async () => [],
   async rankDocuments(dealId, query) {
     const listed = await mockDocuments(opts).list!(dealId);
     if (!listed.ok) return listed;

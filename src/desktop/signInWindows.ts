@@ -1,7 +1,7 @@
 import { BrowserWindow, shell } from 'electron';
 import type { Credential } from '../backend/signInToken';
 import { SERVICE } from '../control';
-import type { BrowserSignIn } from './oauth';
+import { SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 import { pickSsoToken, type Cookie } from './token';
 
 export function browserSignInPrompt(
@@ -16,7 +16,7 @@ export function browserSignInPrompt(
       failed = false;
       const controller = new AbortController();
       attempt = controller;
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10 * 60_000)]);
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SIGN_IN_WAIT_MS)]);
       void signIn({ signal, openBrowser: (url) => shell.openExternal(url) }).then((credential) => {
         if (attempt !== controller) return;
         attempt = undefined;
