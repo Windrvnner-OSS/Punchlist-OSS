@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Every list a person picks from is A to Z, with a "No …", "None" or "Not recorded" option last. Names
 // the app, the firm or an import brought sit together in one order: lower case, accents and numbers ("Phase 2" before
 // "Phase 10") as a person reads them. At deal scale: 2,000 questions from 30 parties, 40 technology lists.
@@ -19,11 +20,10 @@ const OWN_WS = ['Permitting', 'accounting', 'Água e meio'];   // workstreams an
 async function start(size, scheme, room) {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware');
-  // a data room (the stand-in's "reports") gives the Findings page, where a finding is added and edited
-  if (room) { await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); }
-  await page.click('#nd-create'); await page.waitForSelector('#ov-details');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', room ? ['reports'] : []);
+  await page.waitForSelector('#ov-details');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(async ([tech]) => {
     for (const name of tech) await store.dispatch(store.commandNamed('BringInList'), { list: { layer: 'technology', name, items: [{ id: `i_${name}`, text: `Item for ${name}` }] } }, { quiet: true });

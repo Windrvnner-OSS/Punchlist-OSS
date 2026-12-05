@@ -463,12 +463,6 @@ table.dg{width:100%;border-collapse:collapse}
   border-color:var(--high);box-shadow:0 0 0 3px color-mix(in srgb,var(--high) 22%,transparent);
 }
 .in:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent)}   /* a ring, not only a color change */
-.ndrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:12px;align-items:center;padding:9px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);font-size:13px}
-.ndrow .p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
-.ndrow .p small{display:block;color:var(--ink-2);font-size:11.5px;margin-top:1px}
-.ndrow input.lab{width:110px;height:26px;font-size:12px;color:var(--ink-2);border:1px solid var(--line);border-radius:999px;padding:0 9px;background:transparent;outline:0;text-align:center}
-.ndrow input.lab:focus{border-color:var(--accent);color:var(--ink)}
-.ndrow .x{background:none;border:0;color:var(--ink-3);font-size:16px;cursor:pointer;line-height:1}
 .dropzone{margin-top:8px;border:1px dashed var(--dash);border-radius:12px;padding:18px;text-align:center;color:var(--ink-2);font-size:13.5px;background:var(--dash-bg)}
 /* the icon above the words */
 .dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
@@ -557,7 +551,6 @@ table.dg{width:100%;border-collapse:collapse}
 .scrim .dlg{animation:lift var(--base) var(--ease) both}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 @keyframes lift{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
-.ndrow{animation:enter var(--fast) var(--ease) both}
 /* hover reference pop */
 .ref .pop{animation:lift var(--fast) var(--ease) both}
 /* rail collapse/expand */
@@ -661,8 +654,28 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 
 .scrim.blur{backdrop-filter:blur(14px) saturate(120%)}
 .sdlg{width:560px;padding:22px 26px 10px}
-.sdlg .shead,.nddlg .shead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.sdlg h2,.nddlg .shead h2{font:600 19px var(--display);letter-spacing:-.3px;margin:0}
-.sdlg .x,.nddlg .shead .x{width:30px;height:30px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.sdlg .shead{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:6px;
+}
+.sdlg h2{
+  font:600 19px var(--display);
+  letter-spacing:-.3px;
+  margin:0;
+}
+.sdlg .x{
+  width:30px;
+  height:30px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--card);
+  color:var(--ink);
+  display:grid;
+  place-items:center;
+  cursor:pointer;
+}
 .sdlg .srow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
 .sdlg .srow:first-of-type{border-top:0}.sdlg .srow .k{font-size:13.5px;color:var(--ink)}.sdlg .seg{width:max-content}
 .sdlg .who{display:flex;align-items:center;gap:12px;font-size:13.5px}.sdlg .who .avatar{width:34px;height:34px;font-size:12px}.sdlg .who b{font-weight:500;display:block}.sdlg .who span{color:var(--ink-2)}.sdlg .who .avatar{color:var(--accent-ink)}.sdlg .who .btn{margin-left:auto}

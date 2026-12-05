@@ -27,7 +27,7 @@ function policyEntries(entry: EntryPolicy, names: string[]): [string, EntryPolic
 export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: Follow-ups, inverses, private provenance, and Undo controls stay on their existing Store paths.
   ...policyEntries({ disposition: 'private', reference: 'dealId' }, [
-    'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
+    'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport',
     'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
     'RestoreQaVersion', 'RestoreIssuesList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
     'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
@@ -63,7 +63,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
 
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
-    'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
+    'KeepQaLog', 'SetQaLogFolder',
     'ReadCitedPage', 'PreviewIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
@@ -79,7 +79,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
-    'ApplyQaImport', 'AttachSelectedFile',
+    'ApplyQaImport', 'AttachSelectedFile', 'UseLocatedFolders',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
@@ -92,8 +92,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: A conversation command is off for the MCP server.
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
-    'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
-    'ReadDocumentFile', 'ReadSheet', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
+    'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
+    'MissingFolders', 'LocateDealFolder',
+    'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',

@@ -17,8 +17,13 @@ const LabelText = z.string().trim().max(FOLDER_LABEL_MAX, `Keep the label under 
   .describe('The name shown for the folder');
 // Older operations and callers can write deal records without asking this PC to index a folder.
 const IndexHere = z.literal(true).optional().describe('True when this PC indexes the folders now');
-const FolderInput = z.object({
+export const TypedFolderInput = z.strictObject({
   path: z.string().min(1).describe('The folder\'s path on the PC'),
+  label: LabelText.optional(),
+});
+// Internal callers may provide a stored folder. Indexing progress is not command input.
+const FolderInput = z.object({
+  ...TypedFolderInput.shape,
   label: LabelText,
   files: z.number().int().nonnegative().describe('How many files the folder holds'),
   size: z.string().describe('The folder\'s size as shown, such as "1.2 GB"'),
@@ -82,10 +87,13 @@ export const CreateDeal = define({
   targets: () => [],
   plan(state, input, ctx) {
     const seen = new Set<string>();
-    for (const f of input.folders) {
+    for (const [at, f] of input.folders.entries()) {
       const key = windowsPath(f.path);
       if (seen.has(key)) return fail(rejected(`${f.path} is listed twice`));
       seen.add(key);
+      // a folder inside another, or holding one, would have its documents read twice (#1739)
+      const inside = overlap(input.folders.slice(0, at).map((x) => Folder.parse(x)), f);
+      if (inside) return fail(rejected(inside));
     }
     const id = ctx.ids.next('d');
     const name = withProject(cleanName(input.name));
@@ -138,7 +146,7 @@ function liveAt(d: Pick<Deal, 'removed'>, at: number, path: string, n: number): 
 export const AddFolders = define({
   name: 'AddFolders',
   description: 'Add data room folders to a deal',
-  confirms: false,
+  confirms: true,
   input: z.object({
     dealId: DealId,
     folders: z.array(FolderInput).min(1).describe('The folders to add'),
@@ -219,7 +227,7 @@ export const RemoveFolder = define({
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
-    const i = d.folders.findIndex((f) => f.path === input.path);
+    const i = d.folders.findIndex((f) => windowsPath(f.path) === windowsPath(input.path));
     if (i < 0) return fail(rejected('That folder is no longer on this deal'));
     const f = d.folders[i];
     // where it stood among the deal's folders, removed ones counted, so Restore puts it back there whatever was removed or restored since
@@ -230,7 +238,7 @@ export const RemoveFolder = define({
       dealId: d.id, upserts: [{ kind: 'deal', record: deal, expectedRev: d.rev }],
       audit: [{ kind: 'edited', recordId: d.id, dealId: d.id, field: 'folders', from: f.path }],
       message: `${f.label || f.path} removed`,
-      inverse: { command: 'RestoreFolder', input: { dealId: d.id, folder: f, at } },
+      inverse: { command: 'RestoreFolder', input: { dealId: d.id, path: f.path } },
     });
   },
 });
@@ -257,33 +265,36 @@ export const RestoreFolder = define({
   confirms: false,
   input: z.object({
     dealId: DealId,
-    folder: Folder.describe('The folder to put back'),
-    at: z.number().int().nonnegative()
-      .describe('Where the folder stood among the deal\'s folders, removed ones counted'),
+    path: z.string().min(1).describe('The path of the folder to put back'),
     indexHere: IndexHere,
   }),
   targets: (_s, i) => [i.dealId],
   plan(state, input, ctx) {
     const d = state.deals[input.dealId];
     if (!d) return fail(notFound('Deal not found', input.dealId));
-    const folderKey = windowsPath(input.folder.path);
+    const folderKey = windowsPath(input.path);
     if (d.folders.some((f) => windowsPath(f.path) === folderKey)) {
-      return fail(rejected(`${input.folder.label || input.folder.path} is already on this deal`));
+      return fail(rejected(`${input.path} is already on this deal`));
     }
+    const row = d.removed.find((removed) => windowsPath(removed.path) === folderKey);
+    if (!row) return fail(notFound('Removed folder not found', input.path));
+    const { at, ...folder } = row;
     // a folder added since, inside this one or around it, would have its documents read twice: it says which
-    const o = overlap(d.folders, input.folder); if (o) return fail(rejected(o));
-    const folders = [...d.folders]; folders.splice(liveAt(d, input.at, input.folder.path, folders.length), 0, input.folder);
+    const conflict = overlap(d.folders, folder);
+    if (conflict) return fail(rejected(conflict));
+    const folders = [...d.folders];
+    folders.splice(liveAt(d, at, folder.path, folders.length), 0, folder);
     // Only the unread files remain when an unfinished folder is put back.
-    const unfinished = input.folder.indexed < input.folder.files;
+    const unfinished = folder.indexed < folder.files;
     const stage = unfinished ? 'indexing' : d.stage;
     const removed = d.removed.filter((r) => windowsPath(r.path) !== folderKey);
     const deal: Deal = { ...d, folders, stage, removed, updatedAt: ctx.at };
     return ok({
       dealId: d.id, upserts: [{ kind: 'deal', record: deal, expectedRev: d.rev }],
-      audit: [{ kind: 'edited', recordId: d.id, dealId: d.id, field: 'folders', to: [input.folder.path] }],
-      indexFolders: input.indexHere && unfinished ? [input.folder.path] : undefined,
-      message: `${input.folder.label || input.folder.path} restored`,
-      inverse: { command: 'RemoveFolder', input: { dealId: d.id, path: input.folder.path } },
+      audit: [{ kind: 'edited', recordId: d.id, dealId: d.id, field: 'folders', to: [folder.path] }],
+      indexFolders: input.indexHere && unfinished ? [folder.path] : undefined,
+      message: `${folder.label || folder.path} restored`,
+      inverse: { command: 'RemoveFolder', input: { dealId: d.id, path: folder.path } },
     });
   },
 });

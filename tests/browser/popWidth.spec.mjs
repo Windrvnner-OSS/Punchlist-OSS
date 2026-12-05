@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // A source popover is 360px wide with one look (design.md, Source popovers) and sits inside the window, on every
 // screen that shows one: the finding opened from the Findings list, a deal conversation answer, a question's Q&A draft
 // and a question's conversation, in light and dark at both window sizes. The `.chat` rules had made it 320px with
@@ -16,14 +17,8 @@ const SHOTS = process.env.SHOTS || '';
 
 async function newDeal(page) {
   await page.goto(URL);
-  await page.waitForSelector('#fr-new');
-  await page.click('#fr-new');
-  await page.fill('#nd-name', 'Proseware');
-  await page.click('#nd-paste');
-  await page.fill('#nd-path', 'reports');
-  await page.press('#nd-path', 'Enter');
-  await page.waitForSelector('.ndrow');
-  await page.click('#nd-create');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return page.evaluate(() => Object.keys(store.get().deals)[0]);
 }

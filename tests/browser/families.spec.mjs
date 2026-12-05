@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // A document's drafts in reading mode: the open draft's date in the reading bar opens the list of drafts,
 // newest first; an earlier draft opens on its own and is marked so under its name. Checked in both themes and both sizes.
 import { launchChrome } from './chrome.mjs';
@@ -14,8 +15,9 @@ const fits = (page) => page.evaluate(() => {
 for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark', 1024, 640], ['light', 1024, 640]]) {
   const tag = `${scheme}-${w}`;
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 60000 });
   const id = await page.evaluate(() => Object.keys(store.get().deals)[0]);
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');

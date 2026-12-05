@@ -95,7 +95,7 @@ const firstHalf: CoverageRow[] = [
     id: 'display#11b',
     what: 'A folder notice offers to locate the folder on this PC.',
     command: 'locate folders',
-    step: 2,
+    step: 'public',
   },
   {
     id: 'display#12',

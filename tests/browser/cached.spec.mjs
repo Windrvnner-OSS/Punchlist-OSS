@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The cached mark: shown beside a document that is loaded in the user's store right now, and nothing more.
 // A document without it still opens and can still be asked about.
 import { launchChrome } from './chrome.mjs';
@@ -71,9 +72,11 @@ async function retryCitation(page, source, key) {
 
 async function start(scheme, limit) {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   if (limit) await page.evaluate((n) => { window.__cacheLimit = n; }, limit);
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, 'Proseware', ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }

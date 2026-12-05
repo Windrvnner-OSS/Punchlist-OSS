@@ -1097,7 +1097,7 @@ describe('a kept conversation', () => {
     const seen = spied(s);
     const r = val(await s.ai.answer(ask('Take me to the Kestrel Q&A')));
     expect(r.text).toBe('Opening it.'); expect(r.offer).toEqual(offer);
-    if (toolCalls === 'inline') expect(seen[0].system).toContain('"offer": {"action": "new deal" | "open page"');
+    if (toolCalls === 'inline') expect(seen[0].system).toContain('"offer": {"action": "open page"');
     else expect(seen[0].tools!.find((t) => t.name === 'answer')!.parameters.properties).toHaveProperty('offer');
     const plain = () => ({ text: 'It is 1.25x.', sources: [] });
     const none = setup(reader, undefined, { talks: true, turn: plain, toolCalls });

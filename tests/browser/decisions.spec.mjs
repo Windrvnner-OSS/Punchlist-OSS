@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Ten decisions on records, folders and imports. Each check is the thing a person would do.
 import { checkDecisionDetails } from './decisionsDetails.mjs';
 import { waitForSavedRecord } from './savedState.mjs';
@@ -18,8 +19,10 @@ openOnFindings(browser);
 async function start(scheme = 'dark', name = 'Proseware') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', name); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, name, ['reports']);
+  await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
 }
@@ -194,7 +197,7 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   // Escape gives the focus back to ⋯, where Rename was chosen
   const ok = sel && kept[0] === 'Project Proseware' && kept[1] === 'deal-more' && renamedShown;
   say('rename-in-place', ok, JSON.stringify({ kept, renamed }));
-  // a name typed without "Project " has 8 characters less room, as in the New deal dialog, since "Project " is added to it
+  // a name typed without "Project " has 8 characters less room, since "Project " is added to it
   await openRename(page);
   await page.waitForSelector('#deal-name');
   await page.keyboard.type('x'.repeat(115));
@@ -213,15 +216,11 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
 
 // ---- indexing that did not finish is shown as stopped, never assumed done -----------------
 { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 }, colorScheme: 'light' }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   // the backend refuses to start
   await page.evaluate(() => { window.__fail = { index: true }; });
-  await page.click('#fr-new'); await page.waitForSelector('#nd-create');
-  // a deal needs a name: until it has one, Create is off, and pointing at it says why
-  const need0 = await page.evaluate(() => ({ off: document.getElementById('nd-create').disabled, why: document.getElementById('nd-need').title, text: document.getElementById('nd-create').textContent }));
-  await page.fill('#nd-name', 'Stalled'); const need1 = await page.evaluate(() => ({ off: document.getElementById('nd-create').disabled, why: document.getElementById('nd-need').title }));
-  say('create-is-off-until-the-deal-has-a-name-and-says-why', need0.off && need0.why === 'Give the deal a name' && need0.text === 'Create' && !need1.off && !need1.why, JSON.stringify({ need0, need1 }));
-  await page.fill('#nd-name', 'Stalled'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
+  await createDeal(page, 'Stalled', ['reports']);
   await page.waitForSelector('#ix-stalled'); const onFindings = await page.evaluate(() => ({ tab: document.querySelector('.dtabs a.on').textContent, docs: !!document.querySelector('.dcrow') }));
   await page.click('.dtabs a:has-text("Overview")'); await page.waitForSelector('#ov-docs .dcrow');      // the folders and how far they have got are on Overview; the stopped line is on both pages
   const s0 = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stage: d.stage, indexed: d.folders.map((f) => f.indexed), text: document.getElementById('ix-stalled').textContent, tip: document.getElementById('ix-resume').title, sub: document.querySelector('#ov-docs .dcrow .rd').textContent, live: !!document.querySelector('#ov-docs .fbar .live'), toast: document.querySelector('#toast .ttext')?.textContent, toasts: [...document.querySelectorAll('.toast .ttext')].map((t) => t.textContent).join('|'), trail: document.querySelector('.trail .facts')?.textContent }; });

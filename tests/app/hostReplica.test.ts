@@ -134,7 +134,6 @@ it.each([
   expect(actual.net).toBe(replica.snapshot.view.status.net);
   expect(actual.signin).toEqual(host.signin);
   expect(actual.prefs).toBe(windowState.prefs);
-  expect(actual.ui.locate).toBe(windowState.ui.locate);
 });
 
 it('publishes host activity and keeps dialog choices and window drafts local', () => {
@@ -144,8 +143,7 @@ it('publishes host activity and keeps dialog choices and window drafts local', (
   const attachment = publisher.attachView((change) => changes.push(change));
   const replica = createHostReplica(attachment.snapshot);
   const other = initialState();
-  const locate = { located: [], busy: true, error: 'Local dialog' };
-  const windowState = { ...other, ui: { ...other.ui, locate, confirmDraftAll: true } };
+  const windowState = { ...other, ui: { ...other.ui, confirmDraftAll: true } };
   try {
     store.ui({ settings: true, confirmDraftAll: true });
     expect(changes).toHaveLength(0);
@@ -163,7 +161,6 @@ it('publishes host activity and keeps dialog choices and window drafts local', (
     expect(composed.ui.batch).toEqual(store.get().ui.batch);
     expect(composed.ui.missingFolders).toEqual(store.get().ui.missingFolders);
     expect(composed.ui.researching).toEqual(store.get().ui.researching);
-    expect(composed.ui.locate).toBe(locate);
     expect(composed.ui.confirmDraftAll).toBe(true);
     expect(composed.ui.settings).toBe(false);
   } finally {

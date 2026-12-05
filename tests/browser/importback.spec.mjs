@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Going back in the browser while an import is open (#267). Only the browser build can do this: the desktop app has
 // no Back. The import closes as Escape closes it, and what was read and chosen is kept on this PC.
 import { waitForKeptImport } from './savedState.mjs';
@@ -15,7 +16,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 await page.goto(URL);
-await page.waitForSelector('#fr-new');
+await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
 
 /** whether `selector` shows within a few seconds */
 const shows = (selector, state = 'visible') => page.waitForSelector(selector, { state, timeout: 3000 })
@@ -24,9 +25,7 @@ const back = () => page.evaluate(() => history.back());
 const forward = () => page.evaluate(() => history.forward());
 
 // a deal with a finding an issues list's point can join
-await page.click('#fr-new');
-await page.fill('#nd-name', 'Back');
-await page.click('#nd-create');
+await createDeal(page, 'Back');
 await page.waitForSelector('.dtabs');
 const dealId = await page.evaluate(() => Object.values(store.get().deals)[0].id);
 const TITLE = 'Change of control definition omits the sponsor fund vehicles';

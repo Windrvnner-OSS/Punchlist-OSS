@@ -213,8 +213,8 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
           acts={counts.all > 0} more={counts.all > counts.off ? <CkMore dealId={d.id} /> : null} />
         {rows === 'failed' ? <ChecklistUnread dealId={d.id} />
           : rows === undefined && s.can.checklist ? <div class="ph"><i /><i /><i /><i /></div>
-          // with nothing checked yet, the same lines as Overview and Findings: add folders, or how indexing stands
-          : !counts.all ? (!d.folders.length ? <NoRoom deal={d} />
+          // with nothing checked yet, the same lines as Overview and Findings: no data room, or how indexing stands
+          : !counts.all ? (!d.folders.length ? <NoRoom />
             : d.stage === 'indexing' && s.ui.indexStalled.includes(d.id) ? null
             : <p class="emptyline" id="ck-none" title={d.stage === 'indexing' ? CHECKLIST_INDEXING_TIP : undefined}>{d.stage === 'indexing' ? 'Indexing' : 'Nothing has been checked yet.'}</p>)
           : <div class={`md ck ${wide ? 'wide' : ''}`} onKeyDown={(e) => { if (e.key === 'Escape' && sel && !e.defaultPrevented) { e.preventDefault(); close(); } }}>

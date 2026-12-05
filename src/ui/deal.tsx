@@ -245,11 +245,10 @@ export function Stalled({ deal: d }: { deal: Deal }) {
     ? 'Resume' : 'Start Indexing'}</button></p>;
 }
 /** A deal with no folders yet. */
-export function NoRoom({ deal: d }: { deal: Deal }) {
-  const store = useStore();
-  return <p class="emptyline" title="The first pass starts once the folders have been indexed.">No data room yet. <button type="button" class="linkb" id="add-first-folder" onClick={() => store.ui({ newDeal: { name: d.name, folders: [], error: '', busy: false, forDeal: d.id } })}>Add folders</button></p>;
+export function NoRoom() {
+  return <p class="emptyline" title="The first pass starts once the folders have been indexed.">No data room yet.</p>;
 }
-// the fact on the page; how it goes on is in the tooltip (no explainer text on screen)
+
 export const INDEXING_LINE = 'Indexing';
 export const INDEXING_TIP = 'The first pass starts when every folder has been indexed; findings appear here as they are found.';
 
@@ -266,7 +265,7 @@ export function DealPage({ dealId }: { dealId: string }) {
     <div class="home top wide">
       <PageTop deal={d} route="findings" />
       <Stalled deal={d} />
-      {noRoom ? <NoRoom deal={d} />
+      {noRoom ? <NoRoom />
         : showIndexing ? <p class="emptyline" title={INDEXING_TIP}>{INDEXING_LINE}</p>
         : !waiting && <FindingsSection deal={d} />}
     </div>

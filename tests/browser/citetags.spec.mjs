@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The finding editor's citations as tags (#636), and the reading bar's document arrows' tooltips.
 // Each check is what a person would do: type, delete, cut and paste, leave and come back, save.
 import { launchChrome } from './chrome.mjs';
@@ -22,14 +23,8 @@ async function start() {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
-  await page.waitForSelector('#fr-new');
-  await page.click('#fr-new');
-  await page.fill('#nd-name', 'Proseware');
-  await page.click('#nd-paste');
-  await page.fill('#nd-path', 'reports');
-  await page.press('#nd-path', 'Enter');
-  await page.waitForSelector('.ndrow');
-  await page.click('#nd-create');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const fid = await findingIn(page, 'Technical');
   await openFinding(page, fid);

@@ -7,7 +7,6 @@ import {
 } from './draftCheckpointKeepers';
 import { dispatchMergeCheckpoint, type MergeCheckpointRequest } from './windowMergeCheckpoints';
 import type { CatalogRequest } from './dispatchCatalog';
-import { keepNewDeal, newDealDraftInput } from './newDealDraft';
 import type { Store } from './store';
 
 const id = z.string().min(1);
@@ -16,7 +15,6 @@ const checkpoint = z.discriminatedUnion('kind', [
   z.strictObject({ ...durableInput, kind: z.literal('rename'), dealId: id, draft: nameDraftInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('finding'), findingId: id, draft: findingEditInput.nullable() }),
   z.strictObject({ ...durableInput, kind: z.literal('newFinding'), dealId: id, draft: findingDraftInput.nullable() }),
-  z.strictObject({ ...durableInput, kind: z.literal('newDeal'), draft: newDealDraftInput.nullable() }),
 ]);
 
 export type DraftCheckpoint = z.input<typeof checkpoint>;
@@ -39,9 +37,6 @@ export function dispatchDraftCheckpoint(store: Store, request: CatalogRequest) {
       break;
     case 'newFinding':
       retainDraft(newFindingCheckpoints(), input.dealId, input.draft);
-      break;
-    case 'newDeal':
-      keepNewDeal(input.draft);
       break;
   }
   return checkpointOutcome(input.durable, null);
