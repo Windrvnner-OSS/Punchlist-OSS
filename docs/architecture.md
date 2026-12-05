@@ -384,9 +384,10 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   individual notes and comments as separate units. Spreadsheets use one unit per worksheet with its name, cell
   lines in grid order, and separate comment units. CSV cells stream through the same splitter as citation reads.
   For attachments that need a PDF for viewing, successful direct Office text supplies the meaning index when
-  the direct reader handles the file. An annotation failure leaves meaning coverage pending. Batches are
-  acknowledged before the next batch is sent. An inference failure leaves a missing meaning frame, and the
-  word index and document record still save the successful extraction.
+  the direct reader handles the file. The worker writes and acknowledges each vector batch before requesting the
+  next batch. A final record commits a document's batches. Reopening an index verifies its frames and recovers
+  readable documents. Interrupted or corrupt documents are retried. Warm scans reuse unchanged cached rows.
+  Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
   Desktop meaning search runs inference, vector storage, and cosine scans in a worker tied to the open backend.
   The worker loads weights from local files on demand and handles ranks between ingestion batches.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
@@ -395,9 +396,11 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
 - **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
   Changed folders are indexed when their listings settle. Missing word or meaning coverage also returns through
   the normal indexing pass, including attached files in deals with no linked folders. The requested meaning model
-  replaces the serving model after a complete listing and a complete frame for each document in the reconciled
-  inventory. A successful read without text has a zero-vector frame. Failed extraction or inference leaves the
-  frame missing. The pass releases the encoder when it settles, and backend close closes the meaning index.
+  replaces the serving model after a complete listing and a completed embedding or a reader-reported extraction
+  failure for each document. Documents with failed extraction remain unembedded and are retried. A successful read
+  without text commits zero vectors. Inference failures leave work pending and missing model files pause meaning
+  extraction for the session. A corrupt manifest recovers from a verified complete generation when one exists.
+  The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).

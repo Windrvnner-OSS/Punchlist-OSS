@@ -46,20 +46,23 @@ npm run installer       # verify staged models and build the Windows x64 install
 
 Stage [LibreOffice](../vendor/libreoffice/README.md) and the
 [pinned meaning model asset](../vendor/meaning-models/README.md) before building a Windows x64 release.
-The installer verifies both bundles and keeps the worker and x64 CPU runtime outside the ASAR archive.
+The repository maintainer publishes the pinned `Meaning-Models-1` asset separately. The installer verifies both
+bundles and keeps the worker and x64 CPU runtime outside the ASAR archive.
 
 On Windows, run `node tests/desktop/meaningPackaged.spec.mjs` after the desktop build to package the app and
-smoke-test the small model. With neither model staged, it reports a skip. Incomplete staging fails.
+smoke-test the small model. With neither model staged, it reports a skip. Incomplete staging, a failed model load
+or a failed encode exits unsuccessfully. The `desktop-windows` job is non-gating for merges.
 To verify both models and index replacement from an installed copy, pass the installed executable path as the
 argument, quoted when it contains spaces. For release verification, install in a path with spaces and start the app
 offline with each model selected in the build's control file. Keep the same local deal data across the update and
 verify the previous generation serves until the replacement completes. Record installer size delta and the
 full-room build, cold model and vector load, query encode, warm scan and cross-deal timings on Windows x64. Record
-idle, peak and post-idle RSS and confirm replacement stays within the release budget in [decisions.md](decisions.md).
+idle, peak and post-idle RSS. The release budget is 1.2 GiB incremental peak RSS above packaged idle.
 
 The full seed-1 offline relevance benchmark is opt-in. With both bundles verified and staged, run the command
 below. It evaluates all 2,100 questions, reports hit@8 by question class for both models, and enforces the
-release thresholds recorded in [decisions.md](decisions.md).
+release thresholds. Both models must reach 99% exact hit@8. Partial and paraphrase hit@8 must be within two
+percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small, respectively.
 
 ```sh
 PUNCHLIST_MEANING_RELEVANCE=1 npx vitest run tests/backend/searchRelevance/meaningReal.test.ts

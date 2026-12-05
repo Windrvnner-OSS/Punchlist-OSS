@@ -308,10 +308,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D). An answer with no steps shows no research label (#1498).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
-- Chat search pages the document ranking in batches of `limits.docsPerCall` and uses BM25 when meaning is off.
-  Findings and Q&A use BM25 and return up to `limits.searchPage` records per page, each whole. Their pages shrink
-  when needed to fit within half of the kept conversation before compaction. The model can ask for any page
-  (#1102, #1091, #1823).
+- Chat pages document rankings by `limits.docsPerCall` (#1823).
+- Chat returns whole findings and Q&A records in BM25 pages up to `limits.searchPage` and half the kept conversation
+  before compaction. The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
@@ -364,16 +363,19 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
 - Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
-- Meaning search scores each eligible document by exact best-passage cosine, the maximum across all passage and
-  query slices (#1823).
-- Catalog and chat share the per-deal order. The cosine segment sorts by descending score, room path, and id,
-  then applies secondary-document and draft-family order. The unembedded tail includes zero-text reads and sorts by
-  room path and id. Chat interleaves deals within each segment, with every scored row before the tail (#1823).
-- Index status names the serving model and counts complete frames for the requested model over the full eligible
-  inventory. It counts documents without vectors for the serving model before paging. A failed meaning rank returns
-  its error with available status (#1823).
-- Scheduled indexing retries missing meaning frames even when listings are unchanged, including attached files.
-  The serving model stays active until a complete listing and complete frames cover the reconciled inventory (#1823).
+- Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
+  (#1823).
+- Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
+- Catalog and chat sort scored documents by descending score, room path and id, then apply secondary-document and
+  draft-family order (#1823).
+- The unembedded tail includes zero-text reads and sorts by room path and id. Chat interleaves deals within each
+  ranking segment and shows the scored segment first (#1823).
+- Index status names the serving model and counts its unembedded documents and the requested model’s indexed
+  documents before paging. A rank failure returns the error and available status (#1823).
+- Scheduled indexing retries missing frames, including attached files, on unchanged listings. Missing model files
+  pause meaning extraction for the session (#1823).
+- A replacement serves after a complete listing and a complete frame or a reported extraction failure for each
+  eligible document. Documents with failed extraction remain unembedded and are retried (#1823).
 - A deal whose word index file of the current version is missing has its folders read again at the next check, once
   (#1023).
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without
@@ -548,10 +550,6 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Built work is shown with a short screen recording and single, distinctly named screenshots.
 - The Windows x64 installer ships both checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on
   Windows on Arm are outside the supported and tested target (#1823).
-- The opt-in seed-1 release test requires exact hit@8 of at least 99% and partial/paraphrase within two percentage
-  points of 89.4%/70.9% for medium and 82.3%/60.9% for small (#1823).
-- The Windows x64 release target allows at most 1.2 GiB incremental peak RSS above packaged idle on the
-  reference room (#1823).
 - Before building the installer, set the organization name, model provider, and other shared settings in
   `src/control.ts`. Each person signs in after installation.
 
