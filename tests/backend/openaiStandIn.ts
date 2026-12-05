@@ -1,3 +1,6 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+
 // An OpenAI-compatible server in memory, for the connector's tests (tests/backend/openai.test.ts) and the AI check on
 // a stand-in (tests/e2e/ai-check.test.ts). No network and no key.
 
@@ -12,7 +15,16 @@ type Item = Record<string, any>;
  * Responses API with stored responses (previous_response_id, GET by id) and chat completions. Like the real ones, it
  * refuses a turn that leaves a tool call of the turn before unanswered, and an unknown previous response.
  */
-export function fakeServer(o: { replies?: Reply[]; answer?: (s: Seen) => Reply; page?: number; noTools?: boolean; noStore?: boolean } = {}) {
+interface FakeOptions {
+  replies?: Reply[];
+  answer?: (s: Seen) => Reply;
+  page?: number;
+  noTools?: boolean;
+  noStore?: boolean;
+  inputTokens?: number;
+}
+
+export function fakeServer(o: FakeOptions = {}) {
   const files = new Map<string, { name: string; type: string; purpose: string; text: string }>();
   const responses = new Map<string, { history: Item[]; calls: string[] }>();
   const sent: { path: string; body: Item }[] = []; const keys: string[] = []; const gets: string[] = []; let n = 0;
@@ -21,6 +33,18 @@ export function fakeServer(o: { replies?: Reply[]; answer?: (s: Seen) => Reply; 
   const bad = (message: string, param: string | null = null) => json({ error: { message, type: 'invalid_request_error', param, code: null } }, 400);
   const textOf = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text ?? '').join('') : '');
   const fileIds = (c: unknown): string[] => (Array.isArray(c) ? c.flatMap((p) => (p.file_id ? [p.file_id] : p.file?.file_id ? [p.file.file_id] : [])) : []);
+  const fileText = (content: unknown) => {
+    if (!Array.isArray(content)) return '';
+    const stored = fileIds(content).map((id) => files.get(id)?.text ?? '');
+    const inline = content.flatMap((part) => {
+      if (part.type !== 'input_file' || typeof part.file_data !== 'string') return [];
+      const prefix = 'data:application/pdf;base64,';
+      return part.file_data.startsWith(prefix)
+        ? [Buffer.from(part.file_data.slice(prefix.length), 'base64').toString()]
+        : [];
+    });
+    return [...stored, ...inline].join(' ');
+  };
   const pick = (s: Seen): Reply => o.answer?.(s) ?? o.replies?.shift() ?? {};
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {
     const req = new Request(url, init); const u = new URL(req.url); const p = u.pathname; keys.push(req.headers.get('authorization') ?? '');
@@ -36,12 +60,24 @@ export function fakeServer(o: { replies?: Reply[]; answer?: (s: Seen) => Reply; 
       const history = [...prev.history, ...b.input];
       const system = [b.instructions ?? '', ...history.filter((i) => i.role === 'system').map((i) => textOf(i.content))].join('\n');
       const said = history.map((i) => (i.role === 'user' ? textOf(i.content) : i.type === 'function_call_output' ? i.output : '')).filter(Boolean).join('\n');
-      const r = pick({ system, said, files: history.flatMap((i) => fileIds(i.content)).map((id) => files.get(id)?.text ?? '').join(' '), tools: !!b.tools });
+      const attachedText = history.map((item) => fileText(item.content)).filter(Boolean).join(' ');
+      const r = pick({ system, said, files: attachedText, tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
       const id = `resp_${++n}`; const call = r.call ? { type: 'function_call', call_id: `call_${++n}`, name: r.call.name, arguments: JSON.stringify(r.call.args) } : null;
       const output = call ? [call] : [{ type: 'message', role: 'assistant', content: r.refusal ? [{ type: 'refusal', refusal: r.refusal }] : [{ type: 'output_text', text: r.text ?? 'ok' }] }];
       if (b.store) responses.set(id, { history: [...history, ...output], calls: call ? [call.call_id] : [] });
-      return json({ id, object: 'response', status: r.finish ? 'incomplete' : 'completed', incomplete_details: r.finish ? { reason: r.finish === 'length' ? 'max_output_tokens' : 'content_filter' } : null, output, usage: { input_tokens: Math.round(JSON.stringify(history).length / 4), output_tokens: 10 } });
+      const inputTokens = o.inputTokens ?? Math.round(JSON.stringify(history).length / 4);
+      const outputTokens = 10;
+      const reason = r.finish === 'length' ? 'max_output_tokens' : 'content_filter';
+      return json({
+        id, object: 'response', status: r.finish ? 'incomplete' : 'completed',
+        incomplete_details: r.finish ? { reason } : null, output,
+        usage: {
+          input_tokens: inputTokens, input_tokens_details: { cached_tokens: 0 },
+          output_tokens: outputTokens, output_tokens_details: { reasoning_tokens: 0 },
+          total_tokens: inputTokens + outputTokens,
+        },
+      });
     }
     const got = /^\/v1\/responses\/(.+)$/.exec(p);
     if (got) { gets.push(got[1]); const r = responses.get(decodeURIComponent(got[1])); return r ? json({ id: got[1], output: r.history.filter((i) => i.type === 'function_call' || i.type === 'message').slice(-1) }) : json({ error: { message: 'No response found' } }, 404); }
@@ -55,7 +91,27 @@ export function fakeServer(o: { replies?: Reply[]; answer?: (s: Seen) => Reply; 
       const r = pick({ system: m.filter((x) => x.role === 'system').map((x) => textOf(x.content)).join('\n'), said, files: m.flatMap((x) => fileIds(x.content)).map((id) => files.get(id)?.text ?? '').join(' '), tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
       const tool_calls = r.call ? [{ id: `call_${++n}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] : undefined;
-      return json({ id: `c${++n}`, choices: [{ index: 0, message: { role: 'assistant', content: r.call ? null : r.text ?? 'ok', refusal: r.refusal ?? null, ...(tool_calls ? { tool_calls } : {}) }, finish_reason: r.finish ?? (r.call ? 'tool_calls' : 'stop') }], usage: { prompt_tokens: Math.round(JSON.stringify(m).length / 4), completion_tokens: 10 } });
+      const promptTokens = o.inputTokens ?? Math.round(JSON.stringify(m).length / 4);
+      const completionTokens = 10;
+      return json({
+        id: `c${++n}`,
+        choices: [{
+          index: 0,
+          message: {
+            role: 'assistant', content: r.call ? null : r.text ?? 'ok', refusal: r.refusal ?? null,
+            ...(tool_calls ? { tool_calls } : {}),
+          },
+          finish_reason: r.finish ?? (r.call ? 'tool_calls' : 'stop'),
+        }],
+        usage: {
+          prompt_tokens: promptTokens, completion_tokens: completionTokens,
+          total_tokens: promptTokens + completionTokens,
+        },
+      });
+    }
+    if (p === '/v1/models' && req.method === 'GET') {
+      const data = ['model-fast', 'model-standard', 'model-thorough'].map((id) => ({ id, object: 'model' }));
+      return json({ object: 'list', data });
     }
     if (o.noStore && p.startsWith('/v1/files')) return json({ error: { message: 'Not Found' } }, 404);
     if (p === '/v1/files' && req.method === 'POST') { const f = await req.formData(); const file = f.get('file') as File; const id = `file-${++n}`; files.set(id, { name: file.name, type: file.type, purpose: String(f.get('purpose')), text: await file.text() }); return json({ id, object: 'file', filename: file.name, purpose: String(f.get('purpose')) }); }
@@ -70,4 +126,87 @@ export function fakeServer(o: { replies?: Reply[]; answer?: (s: Seen) => Reply; 
     return json({ error: { message: p } }, 404);
   }) as typeof globalThis.fetch;
   return { fetch, files, responses, sent, keys, gets };
+}
+
+interface OpenAiFault {
+  path: string;
+  status?: number;
+  code?: string;
+  retryAfter?: string;
+  retryAfterMs?: string;
+  drop?: boolean;
+}
+
+interface HttpAttempt {
+  path: string;
+  method?: string;
+  authorization?: string;
+  apiKey?: string;
+  at: number;
+  body?: string;
+}
+
+/** Real loopback transport for the same protocol fake used by connector tests. */
+export async function openAiStandIn(options: Parameters<typeof fakeServer>[0] & {
+  azure?: boolean;
+  tokens?: string[];
+}) {
+  const fake = fakeServer(options);
+  const tokens = new Set(options.tokens ?? ['good-token']);
+  const seen: HttpAttempt[] = [];
+  const faults: OpenAiFault[] = [];
+
+  function error(res: ServerResponse, { status = 500, code, retryAfter, retryAfterMs }: Omit<OpenAiFault, 'path'>) {
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    if (retryAfter !== undefined) headers['retry-after'] = retryAfter;
+    if (retryAfterMs !== undefined) headers['retry-after-ms'] = retryAfterMs;
+    const type = status === 401 ? 'authentication_error' : 'invalid_request_error';
+    const message = code === 'context_length_exceeded' ? 'The context length was exceeded.' : `Test error ${status}`;
+    res.writeHead(status, headers);
+    res.end(JSON.stringify({ error: { type, code: code ?? null, param: null, message } }));
+  }
+
+  async function dispatch(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const { authorization } = req.headers;
+    const apiKey = req.headers['api-key'];
+    const parts: Buffer[] = [];
+    for await (const part of req) parts.push(Buffer.from(part));
+    const raw = Buffer.concat(parts);
+    const chat = /\/(responses|chat\/completions)$/.test(url.pathname);
+    seen.push({
+      path: url.pathname, method: req.method, authorization, at: Date.now(),
+      apiKey: typeof apiKey === 'string' ? apiKey : undefined,
+      ...(chat ? { body: raw.toString() } : {}),
+    });
+    const key = options.azure ? apiKey : /^Bearer (.+)$/.exec(authorization ?? '')?.[1];
+    if (typeof key !== 'string' || !tokens.has(key)) return error(res, { status: 401, code: 'invalid_api_key' });
+    const faultAt = faults.findIndex((fault) => fault.path === url.pathname);
+    if (faultAt >= 0) {
+      const fault = faults.splice(faultAt, 1)[0];
+      if (fault.drop) return req.socket.destroy();
+      return error(res, fault);
+    }
+    if (options.azure) {
+      if (!url.pathname.startsWith('/openai/v1/')) return error(res, { status: 404, code: 'not_found' });
+      url.pathname = url.pathname.slice('/openai'.length);
+    }
+    const body = raw.length ? new Uint8Array(raw) : undefined;
+    const headers = new Headers();
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (typeof value === 'string') headers.set(name, value);
+    }
+    const reply = await fake.fetch(url, { method: req.method, headers, body });
+    res.writeHead(reply.status, Object.fromEntries(reply.headers));
+    res.end(Buffer.from(await reply.arrayBuffer()));
+  }
+
+  const server = createServer((req, res) => { void dispatch(req, res).catch(() => res.destroy()); });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const close = () => new Promise<void>((resolve) => {
+    server.close(() => resolve());
+    server.closeAllConnections();
+  });
+  return { ...fake, seen, faults, tokens, address, close };
 }

@@ -65,7 +65,7 @@ type Reply = Pick<Response, 'ok' | 'status'> & { text: string };
 type Attempt =
   | { kind: 'reply'; reply: Reply }
   | { kind: 'signedOut' }
-  | { kind: 'retry'; problem: string; retryAfter?: string | null };
+  | { kind: 'retry'; problem: string; retryAfterMs?: number };
 type SkipBody = (status: number) => boolean;
 
 function canRetryConnection(error: unknown, method: string, signal: AbortSignal, reply?: Response): boolean {
@@ -73,6 +73,23 @@ function canRetryConnection(error: unknown, method: string, signal: AbortSignal,
   // Once headers arrive, the server has seen the request (#454).
   if (reply && (!reply.ok || (method !== 'GET' && method !== 'DELETE'))) return false;
   return retryDroppedRequest(error, method);
+}
+
+/** Azure 403 can deny access without refusing the credential.
+ * https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/troubleshoot-errors
+ */
+function refusesCredential(status: number, azure: boolean): boolean {
+  return status === 401 || (status === 403 && !azure);
+}
+
+/** Azure can send a millisecond delay instead of Retry-After.
+ * https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/quota
+ */
+function retryDelay(headers: Headers, azure: boolean): number | undefined {
+  const milliseconds = headers.get('retry-after-ms');
+  if (azure && milliseconds && Number.isFinite(+milliseconds) && +milliseconds >= 0) return +milliseconds;
+  const seconds = headers.get('retry-after');
+  return seconds && Number.isFinite(+seconds) && +seconds >= 0 ? +seconds * 1000 : undefined;
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
@@ -98,7 +115,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
           break;
         case 'retry':
           if (tries >= maxRetries) throw away(attempt.problem);
-          await wait(tries, attempt.retryAfter);
+          await wait(tries, attempt.retryAfterMs);
           break;
       }
     }
@@ -123,13 +140,13 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed) : undefined;
     if (planned) return planned;
     const { status, ok } = response;
-    if ((status === 401 || status === 403) && typeof o.key !== 'string') {
+    if (typeof o.key !== 'string' && refusesCredential(status, o.route === 'azure')) {
       void response.body?.cancel().catch(() => undefined);
       return { kind: 'signedOut' };
     }
     if (busy(status)) {
-      const retryAfter = response.headers.get('retry-after');
-      return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfter };
+      const retryAfterMs = retryDelay(response.headers, o.route === 'azure');
+      return { kind: 'retry', problem: `${SERVICE} is busy (${status})`, retryAfterMs };
     }
 
     const skip = skipBody?.(status);
@@ -137,8 +154,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const text = skip ? '' : await response.text();
     return { kind: 'reply', reply: { ok, status, text } };
   }
-  const wait = (tries: number, after?: string | null) => {
-    const delay = after && +after >= 0 ? Math.min(+after * 1000, 60_000) : doubled(o.retryMs ?? 1000, tries);
+  const wait = (tries: number, after?: number) => {
+    const delay = after === undefined ? doubled(o.retryMs ?? 1000, tries) : Math.min(after, 60_000);
     return new Promise((res) => setTimeout(res, delay));
   };
   /** the body of a response that should have succeeded; an error that says what the server said otherwise */

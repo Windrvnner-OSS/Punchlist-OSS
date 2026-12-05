@@ -186,6 +186,9 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   [Models API](https://learn.microsoft.com/en-us/rest/api/aifoundry/azureopenai/models)
 - **Models and limits.** Set the deployment name for each tier. For document work, use vision-capable deployments that
   support both Responses and PDF inputs. Set the input and output limits for those deployments.
+- **Retries.** A 401 refuses the credential. A 403 denies access without clearing the sign-in. For a busy response,
+  a valid `retry-after-ms` takes precedence over `Retry-After`.
+  [Azure OpenAI errors](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/troubleshoot-errors)
 
 | Setting | Value |
 | --- | --- |
@@ -301,7 +304,8 @@ The reference titles below are from Cohere's North documentation.
 - **Endpoints:** The API root is `<models.address>/api`. The app uses these endpoints.
   - `POST /v1/chat` with `stream: false`, the model name, and document IDs in `file_ids`. See **Chat**.
   - `POST /v1/files` and `GET /v1/files/{id}` to upload a file and wait for processing, `GET /v1/files` to list the
-    app's files, and `DELETE /v1/files/{id}` to remove one
+    app's files, and `DELETE /v1/files/{id}` to remove one. If polling the newly uploaded file fails, the app
+    attempts to delete that upload before reporting the failure.
   - `GET /v1/users/me` for the person's name, and to check a pasted token before accepting it
   - `GET /v2/models` to list models, or `GET /v1/models` on instances without that route. See **List models**.
 
