@@ -1,6 +1,6 @@
 /** Native OAuth uses the system browser and a one-use loopback callback (RFC 8252). */
 import { createHash, randomBytes } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
 import type { Credential } from '../backend/signInToken';
@@ -69,63 +69,83 @@ export async function authorize(
 ): Promise<Authorization> {
   io.signal.throwIfAborted();
   const path = o.redirectPath ?? '/';
+  const delivery = callbackDelivery(path, state);
   let origin = '';
-  let deliver!: (result: Delivered) => void;
-  let failed!: (reason: unknown) => void;
-  type Delivered = Omit<Authorization, 'redirectUri'>;
-  const result = new Promise<Delivered>((resolve, reject) => { deliver = resolve; failed = reject; });
-  let settled = false;
-  /** what a callback address holds for this sign-in: its code, a refusal, or nothing that is ours (#1739) */
-  const read = (url: URL): 'code' | 'declined' | 'foreign' => {
-    if (url.pathname !== path || url.searchParams.get('state') !== state) return 'foreign';
-    return url.searchParams.get('code') ? 'code' : 'declined';
-  };
-  const finish = (url: URL, outcome: 'code' | 'declined') => {
-    settled = true;
-    if (outcome === 'code') {
-      deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
-    }
-    else failed(new Error('Sign-in was declined.'));
-  };
-  const server = createServer((req, res) => {
-    if (!origin || req.method !== 'GET' || req.headers.host !== new URL(origin).host
-      || !req.url?.startsWith('/')) { res.writeHead(404).end(); return; }
-    const url = new URL(`${origin}${req.url}`);
-    const outcome = read(url);
-    if (outcome === 'foreign') {
-      res.writeHead(400).end('This is not the sign-in requested by Punchlist.');
-      return;
-    }
-    res.writeHead(200, {
-      'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', connection: 'close',
-    });
-    res.end(outcome === 'code' ? 'Return to Punchlist to finish signing in.' : 'Sign-in was declined. Return to Punchlist to retry.');
-    if (!settled) finish(url, outcome);
-  });
-  io.pasted?.((address) => {
-    // only the path and query count: the person's machine may show another host and port
-    const url = parsed(address);
-    if (!url || settled || read(url) === 'foreign' || !(url.searchParams.get('code') || url.searchParams.has('error'))) {
-      return false;
-    }
-    finish(url, read(url) as 'code' | 'declined');
-    return true;
-  });
-  const cancel = () => failed(new Error('Sign-in was closed or timed out.'));
+  const server = createServer((req, res) => answerLoopback(req, res, origin, delivery));
+  io.pasted?.((address) => submitPasted(address, delivery));
+  const cancel = () => delivery.failed(new Error('Sign-in was closed or timed out.'));
   io.signal.addEventListener('abort', cancel, { once: true });
   // The callback or cancellation can arrive while the OS is still opening the browser.
-  void result.catch(() => {});
+  void delivery.result.catch(() => {});
   try {
     await listen(server, o.preferredPort, io.signal);
     origin = `http://${o.redirectHost ?? HOST}:${(server.address() as AddressInfo).port}`;
     const redirectUri = path === '/' ? origin : `${origin}${path}`;
-    void io.openBrowser(authorizationUrl(o, redirectUri, verifier, state)).catch(failed);
-    return { ...await result, redirectUri };
+    void io.openBrowser(authorizationUrl(o, redirectUri, verifier, state)).catch(delivery.failed);
+    return { ...await delivery.result, redirectUri };
   } finally {
     io.signal.removeEventListener('abort', cancel);
     server.close();
     if (io.signal.aborted) server.closeAllConnections();
   }
+}
+
+/** Loopback and pasted input share the same path, state and one-use result (#1739). */
+function callbackDelivery(path: string, state: string) {
+  let deliver!: (result: Delivered) => void;
+  let failed!: (reason: unknown) => void;
+  type Delivered = Omit<Authorization, 'redirectUri'>;
+  const result = new Promise<Delivered>((resolve, reject) => {
+    deliver = resolve;
+    failed = reject;
+  });
+  let settled = false;
+  return {
+    result, failed,
+    read(url: URL): 'code' | 'declined' | 'foreign' {
+      if (url.pathname !== path || url.searchParams.get('state') !== state) return 'foreign';
+      return url.searchParams.get('code') ? 'code' : 'declined';
+    },
+    finish(url: URL, outcome: 'code' | 'declined') {
+      if (settled) return false;
+      settled = true;
+      if (outcome === 'code') {
+        deliver({ code: url.searchParams.get('code')!, clientId: url.searchParams.get('client_id') });
+      } else failed(new Error('Sign-in was declined.'));
+      return true;
+    },
+  };
+}
+
+type CallbackDelivery = ReturnType<typeof callbackDelivery>;
+
+function answerLoopback(req: IncomingMessage, res: ServerResponse, origin: string, delivery: CallbackDelivery) {
+  if (!origin || req.method !== 'GET' || req.headers.host !== new URL(origin).host || !req.url?.startsWith('/')) {
+    res.writeHead(404).end();
+    return;
+  }
+  const url = new URL(`${origin}${req.url}`);
+  const outcome = delivery.read(url);
+  if (outcome === 'foreign') {
+    res.writeHead(400).end('This is not the sign-in requested by Punchlist.');
+    return;
+  }
+  res.writeHead(200, {
+    'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', connection: 'close',
+  });
+  res.end(outcome === 'code'
+    ? 'Return to Punchlist to finish signing in.'
+    : 'Sign-in was declined. Return to Punchlist to retry.');
+  delivery.finish(url, outcome);
+}
+
+function submitPasted(address: string, delivery: CallbackDelivery): boolean {
+  // Only the path and query count: the browser on another machine may show a different host or port.
+  const url = parsed(address);
+  if (!url) return false;
+  const outcome = delivery.read(url);
+  if (outcome === 'foreign' || (outcome === 'declined' && !url.searchParams.has('error'))) return false;
+  return delivery.finish(url, outcome);
 }
 
 function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string, state: string): string {
