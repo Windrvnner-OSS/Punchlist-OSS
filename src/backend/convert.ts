@@ -45,13 +45,15 @@ export type Converter = ((
 /** run a program and wait; when it overruns, it and everything it started are stopped */
 function run(cmd: string, args: string[], timeoutMs: number): Promise<void> {
   return new Promise((done, failed) => {
+    const began = Date.now();
+    const finish = (how: string) => process.stderr.write(`[soffice-trace] ${how} ${Date.now() - began} ms ${args.filter((a) => a.startsWith('--') || a.startsWith('-env') === false).slice(0, 5).join(' ').slice(0, 90)}` + "\n");
     const child = spawn(cmd, args, { stdio: 'ignore', windowsHide: true, detached: process.platform !== 'win32' });
     const stop = setTimeout(() => {
       try { if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }); else process.kill(-(child.pid as number), 'SIGKILL'); } catch { /* already gone */ }
       failed(new Error('it took too long'));
     }, timeoutMs);
     child.on('error', (e) => { clearTimeout(stop); failed(e); });
-    child.on('exit', (code) => { clearTimeout(stop); if (code === 0) done(); else failed(new Error(`exit ${code}`)); });
+    child.on('exit', (code) => { clearTimeout(stop); finish(`exit${code}`); if (code === 0) done(); else failed(new Error(`exit ${code}`)); });
   });
 }
 

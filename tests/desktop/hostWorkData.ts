@@ -52,6 +52,11 @@ export const hasHostOffice = process.env.PUNCHLIST_OFFICE === 'required'
   || resolveInstall({ appData: os.tmpdir() }).soffice() !== null;
 
 export async function seedWorkbook(options: ReturnType<typeof fixture>) {
+  const seedBegan = Date.now();
+  try { return await seedWorkbookTimed(options); } finally { process.stderr.write(`[soffice-trace] seedWorkbook total ${Date.now() - seedBegan} ms` + "\n"); }
+}
+
+async function seedWorkbookTimed(options: ReturnType<typeof fixture>) {
   const input = await seed(options, undefined, undefined, ['What obligations remain outstanding?']);
   const soffice = options.install.soffice();
   if (!soffice) throw new Error('The host workbook fixture requires LibreOffice');
