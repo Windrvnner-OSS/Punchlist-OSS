@@ -5,10 +5,9 @@ import { libreOfficeConverter } from '../backend/convert';
 import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
-import { modelService } from '../desktop/model';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
-import { hostService } from './hostModel';
+import { hostKeyProbe, hostService } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
@@ -212,7 +211,7 @@ async function main() {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   };
   const holder = tokenHolder({ waitMs: 0 });
-  const validate = (key: string) => validateKey(key, (token) => modelService({ token }).service);
+  const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
   const signin = hostSignIn({ holder, validate });
   const peers = new Set<Duplex>();
   // #1739: Ownership can accept connections while the backend is still starting.

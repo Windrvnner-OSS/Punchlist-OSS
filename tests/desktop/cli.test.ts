@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -18,7 +18,7 @@ beforeAll(async () => {
   host = await buildFixture();
   mkdirSync('out', { recursive: true });
   program = mkdtempSync(path.resolve('out/cli-program-'));
-  await buildCli(program);
+  await buildCli(program, { realModel: false });
 }, processTimeout * 2);
 
 afterAll(() => {
@@ -87,3 +87,55 @@ test('a receipt printed by one run is approved by the next, a separate process',
   expect(again.code).toBe(1);
   expect(again.stderr).toContain('without --approve');
 }, processTimeout);
+
+/** Run the built program with a hidden-prompt answer on stdin, in a profile that has never been used. */
+function punchlistWithInput(appData: string, input: string, ...argv: string[]) {
+  const file = path.join(program as string, 'punchlist.mjs');
+  return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
+    const child = spawn('node', [file, ...argv], { env: { ...process.env, APPDATA: appData } });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout += chunk; });
+    child.stderr.on('data', (chunk) => { stderr += chunk; });
+    child.on('close', (code) => resolve({ code, stdout, stderr }));
+    child.stdin.end(input);
+  });
+}
+
+/** The program starts its host and leaves it running, so a test that started one stops it by its profile folder. */
+async function stopHostsStartedIn(profile: string) {
+  if (process.platform === 'win32') {
+    const match = `$_.CommandLine -like '*${profile}*'`;
+    const stop = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
+    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${stop}`;
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
+    return;
+  }
+  await execute('pkill', ['-f', profile]).catch(() => undefined);
+}
+
+test('a fresh profile signs in and sets its team folder through the built program', async () => {
+  const appData = mkdtempSync(path.resolve('out/cli-fresh-'));
+  const options = fixture();
+  await seed(options);
+  const folder = options.folder;
+  const canary = 'sk-canary-9f3a1c7e5b2d';
+  try {
+    const before = await punchlistWithInput(appData, '', 'deals');
+    expect(before.code).not.toBe(0);
+    expect(before.stderr).toContain('punchlist team --folder');
+    const login = await punchlistWithInput(appData, `${canary}\n`, 'login');
+    expect(login.code, login.stderr).toBe(0);
+    const team = await punchlistWithInput(appData, '', 'team', '--folder', folder);
+    expect(team.code, team.stderr).toBe(0);
+    for (const run of [before, login, team]) {
+      expect(run.stdout + run.stderr).not.toContain(canary);
+    }
+    const deals = await punchlistWithInput(appData, '', 'deals', '--format', 'json');
+    expect(deals.code, deals.stderr).toBe(0);
+    expect(JSON.parse(deals.stdout)).toMatchObject({ ok: true, command: 'deals', data: { total: 1 } });
+  } finally {
+    await stopHostsStartedIn(appData);
+    rmSync(appData, { recursive: true, force: true });
+  }
+}, processTimeout * 3);

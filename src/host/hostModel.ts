@@ -23,6 +23,16 @@ export function hostModel(holder: SignInToken) {
   return service;
 }
 
+/** The key check beside the stand-in: it takes any key the person types, as the stand-in answers any request. */
+export function standInProbe(token: SignInToken) {
+  return { async checkSignIn() { await token.get(); } };
+}
+
+/** The key check the host runs on a pasted key: the configured service's in the shipped program, else the stand-in's. */
+export function hostKeyProbe(token: SignInToken, real = realBuild()) {
+  return real ? modelService({ token }).service : standInProbe(token);
+}
+
 /**
  * Decision (#1739): the shipped program talks to the configured model service with the shared sign-in; every other
  * build keeps the stand-in for tests.

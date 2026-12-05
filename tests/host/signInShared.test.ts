@@ -31,7 +31,11 @@ const modelFixture: Plugin = {
     }
     if (id.endsWith('/src/host/hostModel.ts')) {
       // An absent key is the host's responsibility. The stand-in only refuses an incorrect active key.
-      return replaceFixtureSource(source, "new StandInService(() => '', '')", `new StandInService(async () => {
+      const probed = replaceFixtureSource(source, 'async checkSignIn() { await token.get(); }', `async checkSignIn() {
+        const candidate = await token.get();
+        if (candidate !== ${JSON.stringify(canary)}) token.refused(candidate);
+      }`);
+      return replaceFixtureSource(probed, "new StandInService(() => '', '')", `new StandInService(async () => {
         const key = await holder.get(0).catch(() => null);
         if (key !== null && key !== ${JSON.stringify(canary)}) throw new Error('The model refused the fixture key.');
         return ${JSON.stringify(JSON.stringify(verdict))};
