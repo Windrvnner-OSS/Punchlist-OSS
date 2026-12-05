@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import { control, SERVICE } from '../../control';
-import { fail, invalid, notFound, ok, settled, unavailable, type Failure, type Result } from '../../domain/result';
+import {
+  fail, invalid, notFound, ok, rejected, settled, unavailable, type Failure, type Result,
+} from '../../domain/result';
 import type { AiSignIn, SignInStatus } from '../../ports';
 import { defineAction } from '../action';
 
@@ -102,12 +104,19 @@ export const SignIn = defineAction({
     callback: z.string('The address must be a string.').min(1).optional()
       .describe('The address the browser ended on after approving the sign-in, supplied through hidden input'),
   }, { error: 'Invalid sign-in input.' }),
-  async run({ services: { signin } }, { key, sso, status, callback }) {
+  async run(store, { key, sso, status, callback }) {
+    const { signin } = store.services;
     const choices = [key, sso, status, callback].filter((value) => value !== undefined);
     if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, status, or callback.'));
     if (status) return readSignIn(signin);
     const result = callback !== undefined ? await finishSignIn(signin, callback)
       : key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
-    return result.ok ? readSignIn(signin) : result;
+    if (!result.ok) return result;
+    const stillReadOnly = await store.settleSignIn();
+    // single sign-on is finished in the browser, so only a key that was just accepted must show a session
+    if (key !== undefined && stillReadOnly) {
+      return fail(rejected('The key was accepted, but the session did not load. Try again in a moment'));
+    }
+    return readSignIn(signin);
   },
 });

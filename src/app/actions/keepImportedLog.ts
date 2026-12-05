@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { fail, ok, rejected } from '../../domain/result';
 import { defineAction } from '../action';
 import { keepImportedLog, logChoice } from '../qaLog';
+import { intakeSource } from '../intakeFile';
 import { readImportFile } from '../transfer';
 import { ImportPath } from './importParts';
 import { loadedDeal } from './loadedDeal';
@@ -16,7 +17,8 @@ export const KeepImportedLog = defineAction({
     dealId: z.string().min(1).describe('The deal that will use the file as its log'),
     path: ImportPath,
   }),
-  async run(store, { dealId, path }) {
+  async run(store, input) {
+    const { dealId, path } = input;
     const ready = await loadedDeal(store, dealId);
     if (!ready.ok) return ready;
     const taken = qaPathRefusal(store, dealId, path);
@@ -24,7 +26,7 @@ export const KeepImportedLog = defineAction({
     if (!logChoice(store, dealId, path)) {
       return fail(rejected('This file cannot be kept as the deal’s Q&A log'));
     }
-    const read = await readImportFile(store, path);
+    const read = await readImportFile(store, intakeSource(input));
     if (!read.ok) return read;
     const mapping = mappedQaColumns(read.value, {});
     if (!mapping.ok) return mapping;

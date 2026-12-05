@@ -294,18 +294,3 @@ test('a link that is not a web address is not passed on', async () => {
     expect(inspect(reply, { depth: 9 })).not.toContain('javascript');
   });
 });
-
-test('a replacement key makes chat writable before the next sign-in poll', async () => {
-  const holder = tokenHolder({ token: 'first-key', waitMs: 0 });
-  await withSignIn(headlessSignIn(holder), async (session, { store }) => {
-    holder.refused('first-key');
-    const stop = store.watchSignIn();
-    try {
-      await vi.waitFor(() => expect(store.readOnly()).not.toBeNull());
-    } finally {
-      stop();
-    }
-    expect(await session.dispatch(request({ key }))).toEqual(action(signedIn));
-    expect(store.readOnly()).toBeNull();
-  });
-});

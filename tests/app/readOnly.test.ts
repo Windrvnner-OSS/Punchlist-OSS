@@ -10,8 +10,9 @@ import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { SignIn } from '../../src/app/actions/signIn';
 import { draftAll } from '../../src/app/drafting';
-import { ok } from '../../src/domain/result';
+import { fail, ok } from '../../src/domain/result';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { MemoryLocal } from '../../src/adapters/local';
 import { connection } from '../../src/app/connection';
@@ -88,6 +89,20 @@ describe('read-only while nobody is signed in', () => {
     si.st.signedIn = true; await tick(30);
     expect(store.readOnly()).toBeNull();
     expect((await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease assignable?' }, { quiet: true })).ok).toBe(true);
+    stop();
+  });
+  it('a key pasted through SignIn returns once the session has loaded: the next command is not read-only', async () => {
+    const si = signIn(false);
+    si.s.paste = async () => { si.st.signedIn = true; si.st.revision++; return ok(undefined); };
+    const held = heldSession();
+    const store = makeStore(si.s, held.session); await store.boot();
+    const stop = store.watchSignIn(60_000); await tick(20);
+    expect(store.readOnly()).not.toBeNull();
+    const signing = SignIn.run(store, { key: 'sk-test' });
+    await tick(20); held.release();
+    expect((await signing).ok).toBe(true);
+    expect(store.readOnly()).toBeNull();
+    expect(store.get().models.length).toBeGreaterThan(0);
     stop();
   });
   it('without a sign-in service (the browser demo) nothing is ever read-only', async () => {
@@ -173,6 +188,26 @@ describe('read-only while nobody is signed in', () => {
     held.release();
     await tick(10);
     stop();
+  });
+  it('settling a sign-in while a look is under way waits for that look and the reload it starts', async () => {
+    const si = signIn(false);
+    const store = makeStore(si.s);
+    await store.boot();
+    const stop = store.watchSignIn(10);
+    await tick(20);
+    si.st.signedIn = true;
+    // called in the middle of the watcher's own look, as a sign-in that lands between two looks is
+    await Promise.all([tick(10), store.settleSignIn()]);
+    expect(store.readOnly()).toBeNull();
+    stop();
+  });
+  it('settling a sign-in whose session does not load says the app is still read-only', async () => {
+    const si = signIn(false);
+    const failing: Session = { load: async () => fail({ kind: 'unreachable', message: 'The service is down' }) };
+    const store = makeStore(si.s, failing);
+    await store.boot();
+    si.st.signedIn = true;
+    expect(await store.settleSignIn()).not.toBeNull();
   });
   it('after a sign-in the app stays read-only until the session reload has finished', async () => {
     const si = signIn(false);
