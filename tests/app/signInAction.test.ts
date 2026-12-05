@@ -70,7 +70,7 @@ test.each([{}, { key, status: true }, { sso: true, status: true }, { key, sso: t
   async (input) => {
     await withSignIn(headlessSignIn(), async (session) => {
       expect(await session.dispatch(request(input))).toEqual(
-        refusal('invalid', 'Pass exactly one of key, sso, or status.'),
+        refusal('invalid', 'Pass exactly one of key, sso, status, or callback.'),
       );
     });
   },
@@ -231,5 +231,66 @@ test('the public entry neither echoes nor retains the key', async () => {
     } finally {
       for (const spy of [...streams, ...logs, transactions]) spy.mockRestore();
     }
+  });
+});
+
+// ---- the account sign-in through the public command (#1739) ----------------------------------------
+
+const address = 'http://127.0.0.1:1455/auth/callback?code=secret-code-9&state=abc';
+const accountSignIn = (over: Partial<AiSignIn> = {}): AiSignIn => ({
+  status: async () => ok({ signedIn: false, sso: true, apiKey: false, link: 'https://auth.example.test/go?state=abc' }),
+  signIn: async () => ok(undefined),
+  paste: async () => fail({ kind: 'invalid', message: 'no key' }),
+  ...over,
+});
+
+test('SignIn takes the pasted address as the one operation, and the status carries the link', async () => {
+  let taken = '';
+  const signin = accountSignIn({ complete: async (value) => { taken = value; return ok(undefined); } });
+  await withSignIn(signin, async (session) => {
+    const started = await session.dispatch(request({ sso: true }));
+    expect(started).toMatchObject({ ok: true, value: { data: { link: 'https://auth.example.test/go?state=abc' } } });
+    expect((await session.dispatch(request({ callback: address }))).ok).toBe(true);
+    expect(taken).toBe(address);
+    for (const input of [{ callback: address, sso: true }, { callback: address, key }, { callback: '' }]) {
+      expect((await session.dispatch(request(input))).ok).toBe(false);
+    }
+  });
+});
+
+test('a refused address is a fixed refusal that names no part of it, however it fails', async () => {
+  const fails = [
+    fail({ kind: 'invalid' as const, message: `bad ${address}` }),
+    fail({ kind: 'failed' as const, message: address }),
+  ];
+  for (const result of fails) {
+    await withSignIn(accountSignIn({ complete: async () => result }), async (session) => {
+      const reply = await session.dispatch(request({ callback: address }));
+      expect(reply.ok).toBe(false);
+      expect(inspect(reply, { depth: 9 })).not.toMatch(/secret-code-9|abc/);
+    });
+  }
+  await withSignIn(accountSignIn(), async (session) => {
+    const reply = await session.dispatch(request({ callback: address }));
+    expect(reply.ok).toBe(false);
+    expect(inspect(reply, { depth: 9 })).not.toContain('secret-code-9');
+  });
+});
+
+test('a malformed address is refused without echoing it', async () => {
+  await withSignIn(accountSignIn({ complete: async () => ok(undefined) }), async (session) => {
+    const reply = await session.dispatch(request({ callback: 42, extra: address }));
+    expect(reply.ok).toBe(false);
+    expect(inspect(reply, { depth: 9 })).not.toContain('secret-code-9');
+  });
+});
+
+test('a link that is not a web address is not passed on', async () => {
+  const signin = accountSignIn({
+    status: async () => ok({ signedIn: false, sso: true, apiKey: false, link: 'javascript:alert(1)' }),
+  });
+  await withSignIn(signin, async (session) => {
+    const reply = await session.dispatch(request({ status: true }));
+    expect(inspect(reply, { depth: 9 })).not.toContain('javascript');
   });
 });
