@@ -25,7 +25,6 @@ import { ImportDialog } from './qaImport';
 import { IssuesListDialog } from './issuesList';
 import { CloseSettledDialog } from './closeSettled';
 import { AddUnresolvedDialog } from './addUnresolved';
-import { DeletedDialog } from './deleted';
 import { ResolveDialog } from './resolve';
 import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
@@ -127,7 +126,6 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
   const { dealId } = dialog;
   switch (dialog.kind) {
     case 'importQa': return <ImportDialog dealId={dealId} />;
-    case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'importIssues': return <IssuesListDialog dealId={dealId} />;
     case 'placeKept': return <PlaceKeptDialog dealId={dealId} />;
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;

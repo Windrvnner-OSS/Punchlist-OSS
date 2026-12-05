@@ -33,7 +33,6 @@ import {
 import { canSetQuestionStatus, isDraftStale } from '../domain/transitions';
 import { Ref } from './ref';
 import { withoutAbsentMarkers } from '../domain/cite';
-import { visibleDeletedNotes } from '../app/deletedView';
 import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model';
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
@@ -375,7 +374,7 @@ export function MoreMenu({ dealId }: { dealId: string }) {
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
   const log = logOf(store, dealId);
-  const openDialog = (kind: 'importQa' | 'deleted' | 'undoImport') => {
+  const openDialog = (kind: 'importQa' | 'undoImport') => {
     wrap.current?.querySelector('button')?.focus(); // Return focus here when the dialog closes.
     setOpen(false);
     store.ui({ dialog: { kind, dealId } });
@@ -402,9 +401,6 @@ export function MoreMenu({ dealId }: { dealId: string }) {
             }}><Icon name="folder" size={16} /></button>}</div>}
         {/* the seldom used ways back, apart from Import so neither is pressed for the other */}
         <div class="msep" />
-        <button type="button" class="mi" role="menuitem" id="qa-deleted"
-          disabled={!!ro || !visibleDeletedNotes(s, dealId).length} title={ro ?? undefined}
-          onClick={() => openDialog('deleted')}>Deleted…</button>
         {/* this PC's last import into the deal, at any time after, once confirmed */}
         <button type="button" class="mi" role="menuitem" id="qa-unimport" disabled={!!ro || !lastImport(s, dealId)}
           title={ro ?? undefined} onClick={() => openDialog('undoImport')}>Undo Last Import…</button>

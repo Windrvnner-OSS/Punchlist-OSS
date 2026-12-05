@@ -220,19 +220,7 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .scrim .dlg{max-height:calc(100vh - 32px - var(--notices-h,0px));overflow-y:auto}
 /* while notices show, the dialog is centered in the room below them */
 .scrim{padding-top:var(--notices-h,0px);transition:padding-top var(--base) var(--ease)}
-.deldlg .delscroll{max-height:min(56vh,460px);overflow-y:auto;margin:6px -8px 0;padding:0 8px 22px;-webkit-mask-image:linear-gradient(var(--mask) calc(100% - 24px),transparent);mask-image:linear-gradient(var(--mask) calc(100% - 24px),transparent)}
 /* group labels as the app's other group labels, each with its count beside it */
-.deldlg .lbl{margin:16px 0 2px;font-size:13px;color:var(--ink-2);font-weight:600}
-.deldlg .lbl .n{font-weight:400;color:var(--ink-3);margin-left:6px}
-.delrow{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
-.delrow:last-child{border-bottom:0}
-.delrow .dcode{font-weight:400;color:var(--ink-2);font-variant-numeric:tabular-nums}
-.delrow .dtext{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:5ch minmax(0,1fr);column-gap:8px;row-gap:2px}.delrow .dtext>*{grid-column:2}.delrow .dtext>.dcode{grid-column:1;grid-row:1;font-size:13.5px;line-height:inherit}
-.delrow .dtext b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.delrow .dtext b{font-weight:500;font-size:13.5px;overflow:hidden}
-.delrow .dtext .dmeta{font-size:12px;color:var(--ink-3)}.delrow .dmeta .dpc{color:var(--ink);font-weight:600}
-.delrow .btn{flex:none;margin-top:-2px}
-.delrow .dmeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---- import: what a merge will overwrite ---- */
 .imchg{max-height:150px}
@@ -1076,10 +1064,7 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 .qpanel #q-draft .short{display:none}
 @media (max-width:1180px){.qpanel .qlbl:has(.sub.by) #q-draft .long{display:none}.qpanel .qlbl:has(.sub.by) #q-draft .short{display:inline}}
 
-.delrow .dtext .dresp{font-size:12.5px;line-height:1.45;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}.delrow .dtext .dresp.none{color:var(--ink-3)}
 @media (max-width:1100px){.cfl-v{padding:10px 12px;row-gap:8px}.qpanel.conflict{padding-bottom:12px}.cfl .cfl-f .lbl{margin-bottom:2px}}
-.delrow.twin .dtext b{display:block;-webkit-line-clamp:none;overflow:visible}
-.delrow.nocode .dtext{grid-template-columns:minmax(0,1fr)}.delrow.nocode .dtext>*{grid-column:1}   /* a finding has no number: its title starts at the edge */
 /* Resolve: a question in two versions with the Q&A log, side by side (the conflict-screen design). The title
    and the buttons stay; the body between them scrolls as one, so a long response is read whole at 1024x640 too. */
 .scrim .dlg.rsvdlg{width:720px;height:min(612px,calc(100vh - 32px - var(--notices-h,0px)));display:flex;flex-direction:column;overflow:hidden;padding-bottom:0}   /* one height: the arrows and buttons stay put while stepping */

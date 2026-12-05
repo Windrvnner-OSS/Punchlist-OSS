@@ -73,16 +73,6 @@ export function deletedRows(notes: ShownNote[]): DeletedRow[] {
   ]).sort((a, b) => b.at.localeCompare(a.at));
 }
 
-/** Group labels show once Deleted holds more than one group, or a removed list beside a group (#1397). */
-export const showsGroupLabels = (groupCount: number, listCount: number) => groupCount > 1 || listCount > 0;
-
-export function deletedGroups(state: DeletedState, dealId: string) {
-  const rows = deletedRows(visibleDeletedNotes(state, dealId));
-  return (['finding', 'question'] as const).map((kind) => ({
-    kind, rows: rows.filter((row) => row.t.kind === kind),
-  })).filter(({ rows }) => rows.length);
-}
-
 /** Distinguish revisions by import time and number those with the same displayed name and time. */
 export function deletedIssuesLists(state: ListsState, dealId: string) {
   const lists = removableIssuesLists(state, dealId);

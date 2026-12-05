@@ -1,7 +1,6 @@
 import { selectedWorkstream } from '../domain/order';
 import type { Finding } from '../domain/model';
 import { conflictVersionCount, findingCounts } from './dealCounts';
-import { removableIssuesLists, visibleDeletedNotes } from './deletedView';
 import { findingListed, groupedFindings, type State } from './state';
 
 type FindingStatus = State['ui']['findingFilter']['status'];
@@ -51,8 +50,6 @@ export function findingsView(state: State, dealId: string) {
     showStatus: many || counts.closed > 0 || counts.reassess > 0 || status !== 'open',
     workstreams,
     rows: visibleRows(all.filter((finding) => findingListed(state, finding, filter)), state, head),
-    restorable: visibleDeletedNotes(state, dealId, 'finding').length > 0
-      || removableIssuesLists(state, dealId).length > 0,
   };
 }
 

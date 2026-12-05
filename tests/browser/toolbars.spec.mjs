@@ -1,7 +1,7 @@
 // The list toolbars at deal scale: 2,000 questions and 120 findings.
 // Q&A's workstream filter is a filter button opening the app's own menu (All, A to Z, No workstream last),
-// named while on; Findings' filter menu has Workstream and Reviewed as sections. Findings' ⋯ holds Import…
-// and Deleted…. Status is left out while every row shown has the same status; Response never is.
+// named while on; Findings' filter menu has Workstream and Reviewed as sections. Findings' ⋯ holds Import….
+// Status is left out while every row shown has the same status; Response never is.
 // Menus dim and blur nothing behind them.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -80,8 +80,8 @@ await page.click('#f-more');
 const menu = await page.$$eval('.fmore .mi',
   (m) => m.map((x) => `${x.id}:${x.textContent}:${x.disabled ? 'off' : 'on'}`));
 say('findings-shows-new-finding-and-the-more-menu', row.join() === 'f-filter,f-new,f-more', row.join());
-say('the-more-menu-holds-import-and-deleted',
-  menu.join() === 'f-import:Import…:on,f-deleted:Deleted…:off',
+say('the-more-menu-holds-import',
+  menu.join() === 'f-import:Import…:on',
   menu.join());
 await page.keyboard.press('Escape');
 await page.click('#f-filter'); await page.waitForSelector('.fmenu');

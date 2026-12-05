@@ -44,7 +44,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Overview shows Findings, Checklist, and Q&A side by side. Each has a heading with "N in all" and one bar in up to three parts (open in red, in progress in the accent color, and done in gray), each part named on a leader line. Below them are Gaps in the Documents and Documents. There is no AI summary and there are no big numbers.
 - Each heading and figure on Overview opens its page filtered to what it counts. The open part of the Checklist bar is "to resolve" (flagged items, gaps, and "finding deleted"); "not settled" is shown separately. Words that don't fit move to the part's hover text.
 - Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
-- The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…** and **Deleted…**.
+- The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…**; Deleted is read with the `Deleted` command.
   Its filter menu holds Workstream and Reviewed. The list does not mark who raised a finding. It is grouped by
   workstream (A to Z, with "No workstream" last), with open findings marked "May be out of date" first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.

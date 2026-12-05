@@ -171,7 +171,7 @@ export interface UiState extends HostActivity {
   palette: boolean;
   /** The open dialog, if any. Form state lives in the dialog. */
   dialog: null | { dealId: DealId;
-    kind: 'importQa' | 'deleted' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport' }
+    kind: 'importQa' | 'importIssues' | 'placeKept' | 'closeSettled' | 'addUnresolved' | 'undoImport' }
     | { kind: 'resolveQa'; dealId: DealId; questionId: QuestionId };
   selectedQuestion: QuestionId | null;
   searchFocus: string | null;

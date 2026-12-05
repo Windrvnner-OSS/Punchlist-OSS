@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealRows, interruptedOperations, railDealGroups } from '../../src/app/dealView';
 import { compareChecklistVersion } from '../../src/app/conflictView';
-import { deletedGroups, deletedIssuesLists, issuesListRemoval, visibleDeletedNotes } from '../../src/app/deletedView';
+import { deletedIssuesLists, deletedRows, issuesListRemoval, visibleDeletedNotes } from '../../src/app/deletedView';
 import { initialState, type Conflict } from '../../src/app/state';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -140,7 +140,7 @@ describe('kept records and list revisions', () => {
       ...note, copies: [{ ver: 'another', from: 'Other PC', actor: 'Reviewer', at: recent, snapshot: removed }],
     };
     const state = { ...stored, tombstones: { [removed.id]: withCopy } };
-    expect(deletedGroups(state, dealId)[0].rows.map(({ key }) => key)).toEqual([
+    expect(deletedRows(visibleDeletedNotes(state, dealId)).map(({ key }) => key)).toEqual([
       removed.id + '@another', removed.id,
     ]);
     const conflict: Conflict = {

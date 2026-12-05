@@ -31,7 +31,7 @@ say('the log holds both imports', (await count()) === 2 * SIZE, String(await cou
 
 await page.click('#qa-cols'); await page.waitForSelector('#colmenu');
 const order = await page.evaluate(() => [...document.querySelectorAll('#colmenu > .mi, #colmenu > .msep, #colmenu > .mirow')].map((e) => e.id || e.className));
-say('the item sits after Deleted…, a rule away from Import', JSON.stringify(order.slice(order.indexOf('qa-import'), order.indexOf('qa-unimport') + 1)).includes('"msep","qa-deleted","qa-unimport"') && order.indexOf('qa-unimport') - order.indexOf('qa-import') > 2, JSON.stringify(order));
+say('the item sits a rule away from Import', JSON.stringify(order.slice(order.indexOf('qa-import'), order.indexOf('qa-unimport') + 1)).includes('"msep","qa-unimport"'), JSON.stringify(order));
 await page.click('#qa-unimport'); await page.waitForSelector('#ui-what');
 const what = await page.textContent('#ui-what'); const kept = await page.textContent('#ui-kept');
 say('the confirmation says what will happen', what === '997 questions go to Deleted.', what);

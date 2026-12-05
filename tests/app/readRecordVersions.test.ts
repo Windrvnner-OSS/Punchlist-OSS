@@ -115,8 +115,11 @@ describe('Deleted', () => {
       snapshot: { id: 'q1', n: 7, text: 'What is the rate?', response: 'Two percent.' } } as never;
     state.tombstones.f1 = { ...base, at: '2026-11-03T10:00:00.000Z', kind: 'finding', id: 'f1', title: 'Old title',
       snapshot: { id: 'f1', title: 'Snapshot title', body: ['First line.', 'Second line.'] } } as never;
+    state.tombstones.f2 = { ...base, kind: 'finding', id: 'f2', title: 'The margin', from: 'PC', snapshot: {
+      id: 'f2', title: 'The margin', body: ['The reset date is unknown. [absent]'] } } as never;
     const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId }));
     const rows = result.ok ? result.value.items : [];
+    expect(rows.find((row) => row.id === 'f2')).toMatchObject({ detail: 'The reset date is unknown.' });
     expect(rows.find((row) => row.id === 'q1')).toMatchObject({
       text: 'What is the rate?', number: '7', detail: 'Two percent.', superseded: true,
     });

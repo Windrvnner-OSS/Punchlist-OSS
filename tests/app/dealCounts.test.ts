@@ -237,28 +237,6 @@ it('holds cached gaps until the deal’s first pass has a finding or finishes in
   expect(overviewStatus(state, deal)).toMatchObject({ waiting: false, gaps });
 });
 
-it('offers Deleted for a restorable finding or removable issues list on the deal', () => {
-  const state = checklistDeal();
-  const [note] = Object.values(state.tombstones);
-  const snapshot = note.snapshot as Finding;
-  const original = state.findings;
-  expect(findingsView(state, dealId).restorable).toBe(true);
-  state.findings = { ...original, [note.id]: snapshot };
-  expect(findingsView(state, dealId).restorable).toBe(false);
-  state.findings = original;
-  state.conflicts[note.id] = { id: note.id, kind: 'finding', dealId, versions: [] };
-  expect(findingsView(state, dealId).restorable).toBe(false);
-
-  const [finding] = Object.values(original);
-  const mark = { doc: 'doc_closing_issues', n: '12', list: 'Closing issues.pdf', text: finding.title };
-  state.findings = { ...original, [finding.id]: { ...finding, onLists: [mark] } };
-  expect(findingsView(state, dealId).restorable).toBe(true);
-  const ownId = derivedId('f', [dealId, mark.doc, mark.n, wording(mark.text), '0']);
-  state.findings = { ...original, [ownId]: { ...finding, id: ownId, onLists: [mark] } };
-  // The import made this finding, and a person has edited it since. There is nothing the import can take back.
-  expect(findingsView(state, dealId).restorable).toBe(false);
-});
-
 const legal = '/Southridge/Executed agreements';
 const finance = '/Southridge/Financial model';
 const permits = '/Southridge/Permits';

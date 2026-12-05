@@ -4,7 +4,6 @@ import { createDeal } from './createDeal.mjs';
 // point is on says "#N on issues list". A list the stand-in reads from a text file is checked end to end too.
 import { waitForKeptImport } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
-import { checkRemovalApproval } from './issueslistRemoval.mjs';
 import { checkPastedList } from './issueslistPaste.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
@@ -65,12 +64,12 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
     store.ui({ toasts: [] }); return out;
   }, dealId);
   await page.goto(`${URL}#deal-${dealId}`); await page.waitForSelector('.flagrow');
-  // New finding is the one button; the ⋯ menu holds Import… and Deleted…
+  // New finding is the one button; the ⋯ menu holds Import…
   //
   await page.click('#f-more');
   const heads = await page.$$eval('.fhead .btn.act, .fhead .fmore .mi', (els) => els.map((b) => b.id));
   await page.keyboard.press('Escape');
-  say(`Import sits before Deleted in the ⋯ menu (${w})`, heads.join() === 'f-new,f-import,f-deleted',
+  say(`The ⋯ menu holds Import after New finding (${w})`, heads.join() === 'f-new,f-import',
     heads.join());
 
   // a list read from a text file by the stand-in: one point repeats a finding
@@ -183,51 +182,12 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   await page.click('#il-go'); await page.waitForSelector('.ilf', { state: 'detached' });
   const n2 = await page.evaluate(() => Object.keys(store.get().findings).length);
   say(`the same list again: all 164 already raised, nothing made twice (${w})`, twice.rows === 164 && twice.line === '0 new findings' && n2 === 264, JSON.stringify({ twice, n2 }));
-  // long after its notice: the list is taken back from Deleted, whose button shows while there is a list to remove
+  // long after its notice: the list is taken back by the public command; Undo puts it back whole
   await page.evaluate(() => store.ui({ toasts: [] }));
-  await page.click('#f-more'); const btn = await page.textContent('#f-deleted');
-  await page.click('#f-deleted'); await page.waitForSelector('.deldlg [data-del="list"]');
-  // a group label's own words, without the count beside them
-  const labels = await page.$$eval('.deldlg .lbl', (all) => all.map((l) => l.firstChild.textContent));
-  const row = await page.evaluate(() => {
-    const r = document.querySelector('.deldlg [data-del="list"]');
-    const dlg = document.querySelector('.deldlg');
-    return {
-      name: r.querySelector('b').textContent,
-      meta: r.querySelector('.dmeta').textContent,
-      go: r.querySelector('button').textContent,
-      tip: r.querySelector('button').title,
-      over: dlg.scrollWidth - dlg.clientWidth,
-    };
-  });
-  say(`Deleted lists the issues list with Remove (${w})`, btn === 'Deleted…' && labels.join() === 'Issues Lists'
-    && row.name === LIST.replace(/\.pdf$/, '') && row.meta === '138 findings · 26 already raised' && row.go === 'Remove'
-    && row.tip.startsWith('Send its 138 findings to Deleted') && row.over <= 0, JSON.stringify({ btn, row }));
-  const removeList = page.locator('.deldlg [data-del="list"] button');
   const beforeRemove = await listStatus(page);
-  for (const keep of ['button', 'Escape']) {
-    await removeList.click();
-    await page.waitForSelector('#ask-go', { timeout: 4000 });
-    const prompt = await page.textContent('#ask-title');
-    const impact = await page.textContent('#ask-text');
-    const safeFocus = await page.evaluate(() => document.activeElement?.id === 'ask-keep');
-    say(`Remove asks what will change and writes nothing before approval (${w}, ${keep})`,
-      prompt === `Remove ${LIST}?`
-      && impact === '138 findings go to Deleted. Marks are removed from 22 findings.'
-      && safeFocus && (await listStatus(page)) === beforeRemove, JSON.stringify({ prompt, impact, safeFocus }));
-    if (keep === 'Escape') await page.keyboard.press('Escape');
-    else await page.click('#ask-keep');
-    await removeList.waitFor();
-    await page.waitForFunction(() => document.activeElement?.matches('.deldlg [data-del="list"] button'));
-    say(`Cancel keeps the list and restores focus (${w}, ${keep})`, (await listStatus(page)) === beforeRemove);
-  }
-  await removeList.click();
-  await page.click('#ask-go');
-  await page.waitForSelector('.deldlg [data-del="finding"]');
-  await page.waitForFunction(() => document.activeElement?.matches('.deldlg [data-restore]'), null, { timeout: 2000 }).catch(() => {});
-  const removed = await page.evaluate(() => ({ n: Object.keys(store.get().findings).length, marked: Object.values(store.get().findings).filter((f) => f.onLists?.length).length, rows: document.querySelectorAll('.deldlg [data-del="finding"]').length, list: !!document.querySelector('.deldlg [data-del="list"]'), toast: store.get().ui.toasts.at(-1), focus: !!document.activeElement?.matches('.deldlg [data-restore]') }));
-  say(`Remove sends its findings to Deleted and takes its marks off, with Undo (${w})`, removed.n === 126 && removed.marked === 0 && removed.rows === 138 && !removed.list && removed.toast?.text === 'Removed 138 findings' && removed.toast?.action?.label === 'Undo' && removed.focus, JSON.stringify({ ...removed, toast: removed.toast?.text }));
-  await page.keyboard.press('Escape'); await page.waitForSelector('.deldlg', { state: 'detached' });
+  await page.evaluate((d) => store.dispatch(store.commandNamed('RemoveIssuesList'), { dealId: d, doc: Object.values(store.get().findings).find((f) => f.onLists?.length).onLists[0].doc }), dealId);
+  const removed = await page.evaluate(() => ({ n: Object.keys(store.get().findings).length, marked: Object.values(store.get().findings).filter((f) => f.onLists?.length).length, toast: store.get().ui.toasts.at(-1) }));
+  say(`Remove sends its findings to Deleted and takes its marks off, with Undo (${w})`, removed.n === 126 && removed.marked === 0 && removed.toast?.text === 'Removed 138 findings' && removed.toast?.action?.label === 'Undo' && (await listStatus(page)) !== beforeRemove, JSON.stringify({ ...removed, toast: removed.toast?.text }));
   await page.evaluate((op) => store.dispatch(store.commandNamed('Undo'), { opId: op }), removed.toast.action.opId);
   const back = await page.evaluate(() => ({ n: Object.keys(store.get().findings).length, marked: Object.values(store.get().findings).filter((f) => f.onLists?.length).length }));
   say(`its Undo brings the list back whole (${w})`, back.n === 264 && back.marked === 160, JSON.stringify(back));
@@ -245,20 +205,9 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
   };
   const pts = (n, how) => Array.from({ length: n }, (_, k) => ({ n: String(k + 1), text: `Point ${k + 1}, as counsel ${how} it: the clause should follow the agreed term sheet position.`, title: `${how} point ${k + 1}`, workstream: 'Legal' }));
   await pick(pts(164, 'first wrote'), '%PDF-1.4 first'); await pick(pts(120, 'revised'), '%PDF-1.4 revised');
-  await page.click('#f-more'); await page.click('#f-deleted'); await page.waitForSelector('.deldlg [data-del="list"]');
-  const twins = await page.evaluate(() => [...document.querySelectorAll('.deldlg [data-del="list"]')].map((r) => ({ name: r.querySelector('b').textContent, meta: r.querySelector('.dmeta').textContent })));
-  say(`two lists under one name are two rows, each with when it came in (${w})`, twins.length === 2 && twins.every((t) => t.name === LIST.replace(/\.pdf$/, '') && /^Imported \w{3} \d+, \d+:\d\d(:\d\d)? [AP]M · /.test(t.meta)) && twins[0].meta.endsWith('164 findings · 0 already raised') && twins[1].meta.endsWith('120 findings · 0 already raised'), JSON.stringify(twins));
-  await page.locator('.deldlg [data-del="list"]').nth(1).locator('button').click();
-  const revisedTime = twins[1].meta.split(' · ')[0].replace(/^Imported /, '');
-  const revisedAsk = await page.textContent('#ask-title');
-  say(`Confirmation distinguishes revisions with the same name (${w})`,
-    revisedAsk === `Remove ${LIST} (imported ${revisedTime})?`, revisedAsk);
-  await page.click('#ask-go');
-  await page.waitForFunction(() => document.querySelectorAll('.deldlg [data-del="list"]').length === 1 && /^Removed/.test(store.get().ui.toasts.at(-1)?.text ?? ''), null, { timeout: 5000 }).catch(() => {});
-  const one = await page.evaluate(() => { const fs = Object.values(store.get().findings); return { n: fs.length, first: fs.filter((f) => f.title.startsWith('first wrote')).length, revised: fs.filter((f) => f.title.startsWith('revised')).length, rows: [...document.querySelectorAll('.deldlg [data-del="list"]')].map((r) => r.querySelector('.dmeta').textContent), toast: store.get().ui.toasts.at(-1)?.text }; });
-  say(`Remove takes only the revised list; the first stays whole (${w})`, one.n === 126 + 164 && one.first === 164 && one.revised === 0 && one.toast === 'Removed 120 findings' && one.rows.length === 1 && one.rows[0] === '164 findings · 0 already raised', JSON.stringify(one));
-  await page.keyboard.press('Escape'); await page.waitForSelector('.deldlg', { state: 'detached' });
-  await checkRemovalApproval(page, dealId, say, w);
+  await page.evaluate((d) => store.dispatch(store.commandNamed('RemoveIssuesList'), { dealId: d, doc: Object.values(store.get().findings).find((f) => f.title.startsWith('revised')).onLists[0].doc }), dealId);
+  const one = await page.evaluate(() => { const fs = Object.values(store.get().findings); return { n: fs.length, first: fs.filter((f) => f.title.startsWith('first wrote')).length, revised: fs.filter((f) => f.title.startsWith('revised')).length, toast: store.get().ui.toasts.at(-1)?.text }; });
+  say(`Remove takes only the revised list; the first stays whole (${w})`, one.n === 126 + 164 && one.first === 164 && one.revised === 0 && one.toast === 'Removed 120 findings', JSON.stringify(one));
   say(`no page errors (${w})`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }
