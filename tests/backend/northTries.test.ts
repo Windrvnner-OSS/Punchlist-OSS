@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
+import { DROP_PHASES, dropReply, failedBody } from './fixtures/transportFailure';
 
 const setting = vi.hoisted(() => ({ busyTries: 3, dropTries: 2, processWait: 5 * 60_000 }));
 vi.mock('../../src/control', async (original) => {
@@ -87,11 +87,53 @@ describe('North inference transport', () => {
     expect(messages).toEqual(['first', 'second']);
   });
 
+  it.each(DROP_PHASES)('does not create a second PDF when the upload reply drops %s', async (phase) => {
+    const uploads: string[] = [];
+    const north = service(async (url, init) => {
+      const request = new Request(url, init);
+      expect(new URL(request.url).pathname).toBe('/api/v1/files');
+      expect(request.method).toBe('POST');
+      const file = (await request.formData()).get('file') as File;
+      uploads.push(await file.text());
+      return dropReply(phase, json({ id: 'file_1', status: 'processed' }));
+    });
+    const file = { name: 'Memo.pdf', bytes: new TextEncoder().encode('%PDF-1.7 memo') };
+    await expect(north.upload(file)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(uploads).toEqual(['%PDF-1.7 memo']);
+  });
+
   it('still retries a received 408', async () => {
     let attempts = 0;
     const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, 408) : answer());
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(attempts).toBe(2);
+  });
+
+  it.each([200, 503])('does not retry a response with status %i whose body reports a timeout', async (status) => {
+    let attempts = 0;
+    const north = service(async () => {
+      if (++attempts > 1) return answer();
+      const timeout = new TypeError('terminated', { cause: { code: 'UND_ERR_BODY_TIMEOUT' } });
+      return failedBody(timeout, new Response(null, { status }));
+    });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(1);
+  });
+
+  it.each([200, 503])('does not retry a response with status %i whose body outlasts the deadline', async (status) => {
+    let attempts = 0;
+    const north = service(async (_url, init) => {
+      if (++attempts > 1) return answer();
+      const signal = init?.signal;
+      const body = new ReadableStream({
+        start(controller) {
+          signal?.addEventListener('abort', () => controller.error(new TypeError('terminated')), { once: true });
+        },
+      });
+      return new Response(body, { status });
+    }, { timeoutMs: 20 });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(1);
   });
 });
 

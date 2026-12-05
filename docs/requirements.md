@@ -92,9 +92,11 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   A Responses reply with status `incomplete` or a Chat Completions reply with reason `length` is treated as cut off.
   A refusal or `content_filter` is treated as a decline.
 
-  A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2). Each retry waits for a numeric `Retry-After` up to a
-  minute or uses the default delays of one then two seconds. A dropped connection is retried for reads and deletes
-  or when the request never connected. A timeout or a failed attempt with no retries left counts as unreachable.
+  A busy response (408, 429, or 500 and up) is retried `limits.aiRetries` times (default 2). Each retry waits for a
+  numeric `Retry-After` up to a minute or uses the default delays of one then two seconds. Reads, deletes, and
+  inference requests that do not continue a stored response use the same retry budget if the connection drops,
+  even while receiving a successful reply. Creating a file or continuing a stored response is retried after a
+  connection failure only if the request never connected. A timeout or exhausted retry budget counts as unreachable.
 - **Control file:** Set the following values.
 
 | Setting | Value |
@@ -131,9 +133,10 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   The app sends `limits.outputTokens` as `max_tokens`. A reply with `stop_reason: max_tokens` is treated as cut off,
   and `stop_reason: refusal` is treated as a decline.
 
-  A timeout counts as unreachable after one attempt. After a dropped connection, the SDK retries reads, deletes,
-  and requests that failed to connect. A rate limit, overload, or server error that persists after the SDK's two
-  retries counts as unreachable, so the check continues later.
+  A timeout counts as unreachable after one attempt. The SDK retries a dropped inference, read, or delete,
+  including a drop while receiving a successful reply. It retries a file creation after a connection failure only if
+  the request never connected. A rate limit, overload, or server error that persists after the SDK's two retries
+  counts as unreachable, so the check continues later.
 - **Control file:** Set the following values.
 
 | Setting | Value |
@@ -312,9 +315,11 @@ The reference titles below are from Cohere's North documentation.
   Punchlist checks these identifiers when it connects. See **Managing models and providers**.
 - **Limits:** North accepts an optional `max_tokens`. The **Chat** reference gives no default or maximum.
   The app sends `limits.outputTokens` or the model's own `max_tokens` from `/v2/models` when that is smaller.
-  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. When North is busy (429 or 503), the app
-  waits as North asks, for up to `limits.busyTries` tries (default 3). North's My files has a 100 MB total limit. See **Supported files**.
-  The app's separate `limits.storedFiles` limit counts files, so large files may reach North's limit first.
+  A reply ending with `finish_reason: MAX_TOKENS` is treated as cut off. When North is busy (408, 429, or 503), the app
+  waits as North asks, for up to `limits.busyTries` tries (default 3). A dropped read, delete, or inference request that
+  does not continue a stored conversation is retried up to `limits.dropTries` times.
+  North's My files has a 100 MB total limit. See **Supported files**. The app's separate `limits.storedFiles` limit
+  counts files, so large files may reach North's limit first.
 - **Control file:** Set the following values.
 
 | Setting | Value |
