@@ -7,6 +7,10 @@ import type { FileSystem } from '../ports';
 
 const code = (error: unknown) => (error as NodeJS.ErrnoException).code;
 const exists = () => fail({ kind: 'conflict', message: 'The destination file already exists' });
+const changedWhileWriting = () => Object.assign(new Error('changed'), { code: 'ECHANGED' });
+const changed = () => fail({
+  kind: 'conflict', message: 'The destination file changed while the memo was made',
+});
 const missing = () => fail(notFound('The destination folder does not exist'));
 
 const stampOf = (file: { dev: number; ino: number; size: number; mtimeMs: number }) =>
@@ -50,11 +54,13 @@ async function writeExclusive(path: string, bytes: Uint8Array) {
   }
 }
 
-async function replaceFile(path: string, bytes: Uint8Array, mode: number) {
+async function replaceFile(path: string, bytes: Uint8Array, mode: number, stamp?: string) {
   const temporary = join(dirname(path), `.punchlist-${randomUUID()}.tmp`);
   await writeExclusive(temporary, bytes);
   try {
     await chmod(temporary, mode & 0o7777);   // the replaced file keeps its permissions
+    // a save made while the temporary file was written must not be replaced
+    if (stamp !== undefined && stampOf(await lstat(path)) !== stamp) throw changedWhileWriting();
     await rename(temporary, path);
   } catch (error) {
     await unlink(temporary);
@@ -66,15 +72,16 @@ export const writeFileAtPath: NonNullable<FileSystem['writePath']> = async (path
   const checked = await checkExportPath(path, options);
   if (!checked.ok) return checked;
   if (options.stamp !== undefined && options.stamp !== checked.value.stamp) {
-    return fail({ kind: 'conflict', message: 'The destination file changed while the memo was made' });
+    return changed();
   }
   try {
-    if (options.replace) await replaceFile(path, bytes, (await lstat(path).catch(() => null))?.mode ?? 0o644);
+    if (options.replace) await replaceFile(path, bytes, (await lstat(path).catch(() => null))?.mode ?? 0o644, options.stamp);
     else await writeExclusive(path, bytes);
     return ok({ path });
   } catch (error) {
     if (code(error) === 'ENOENT' || code(error) === 'ENOTDIR') return missing();
     if (code(error) === 'EEXIST' && !options.replace) return exists();
+    if (code(error) === 'ECHANGED') return changed();
     return failedWith('The file could not be written', error);
   }
 };
