@@ -320,7 +320,13 @@ export async function reviewChecklistPlan(store: Store, plan: ReviewPlan) {
     : ok([null, null] as const);
   if (!replies.ok) return replies;
   const [rewordReply, sameReply] = replies.value;
-  return ok(makeReview({ ...plan, ...options, rewordReply, sameReply }));
+  const reviewed = makeReview({ ...plan, ...options, rewordReply, sameReply });
+  const missed = reviewed.review.sameMissed;
+  return ok({ ...reviewed, errors: {
+    ...(rewordReply?.ok === false ? { reword: rewordReply.error } : {}),
+    ...(sameReply?.ok === false ? { same: sameReply.error }
+      : missed ? { same: { kind: missed.kind, message: 'Some items could not be compared' } } : {}),
+  } });
 }
 type ReviewFailure = 'unreachable' | 'failed';
 
@@ -393,7 +399,8 @@ export function checklistReviewSession(store: Store, requests: ChecklistRequests
     });
   }
   function next(
-    plan: ReviewPlan, show: ShowReview, freshReview: (plan: ReviewPlan) => ReturnType<typeof reviewChecklistPlan>,
+    plan: ReviewPlan, show: ShowReview,
+    freshReview: (plan: ReviewPlan) => Promise<Result<ReturnType<typeof makeReview>>>,
   ) {
     const { target, texts, cached, needsCall } = plan;
     // The worksheet being read supplies the items only once its read ends (#821).
@@ -404,7 +411,7 @@ export function checklistReviewSession(store: Store, requests: ChecklistRequests
       if (!needsCall) return show({ kind: 'open', review });
       return duplicates(review, target.generalTexts, show, true, texts);
     }
-    const fresh = (result: Awaited<ReturnType<typeof reviewChecklistPlan>>) => {
+    const fresh = (result: Result<ReturnType<typeof makeReview>>) => {
       if (!result.ok) return events.failed?.(result.error.message);
       show({ kind: 'fresh', ...result.value, signature: plan.signature });
     };

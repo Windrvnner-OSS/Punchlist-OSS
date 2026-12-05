@@ -48,6 +48,7 @@ export const ChecklistReviewReading = z.union([
   ChecklistReadingData,
   z.strictObject({
     source: worksheetSource.extend({
+      rowNumbers: z.array(positive).optional().describe('The original worksheet row numbers'),
       mapping: z.object({
         item: columnIndex.describe('The item column'),
         section: columnIndex.describe('The section column'),

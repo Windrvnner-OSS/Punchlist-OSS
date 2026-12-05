@@ -1,31 +1,33 @@
 /**
- * Preview and apply a checklist list import (#1627): the preview reads a pasted list as the window does and writes
+ * Preview and apply a checklist import (#1627): the preview reads a file or pasted list and writes
  * nothing; the apply brings the previewed items in, to the firm's list and then to each deal that uses it.
  */
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { ListReviewRevisions } from '../commands/checklist';
-import {
-  bringInReviewed, checklistReviewPlan, checklistSelection, reviewChecklistPlan, undoBringIn,
-} from '../checklistImport';
-import { initialChoices } from '../checklistKept';
-import {
-  checklistDestination, checklistDestinationRefusal, checklistReviewRevisions, checklistReviewTarget,
-} from '../checklistReview';
-import { omittedChecklistLines } from '../checklistReadingData';
-import { checklistAsWritten, checklistCellRows, readChecklistSource, type ChecklistText } from '../listRead';
+import { bringInReviewed, checklistSelection, undoBringIn } from '../checklistImport';
+import { checklistDestination, checklistDestinationRefusal } from '../checklistReview';
+import type { ChecklistReviewReading } from '../checklistReadingData';
 import type { Store } from '../store';
 import { FirmLayerList, ListItem } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
 import { isPosition, NOT_IN_PREVIEW } from './importParts';
-import { ChecklistTextInput, checklistSource } from './checklistRead';
+import { ChecklistFileInput, ChecklistPasteInput, ReadChecklistImport } from './checklistRead';
+import { BringInLines, ChecklistDestinationInput, ReviewChecklistImport } from './checklistReview';
+import { checklistMappedReading, ChecklistColumns } from './checklistImportColumns';
+import { pageField } from './reads';
 
 const { layer, name, file } = FirmLayerList.shape;
-export const ChecklistDestinationInput = z.object({ layer, name: name.optional() });
-const [PathInput, TextInput] = ChecklistTextInput.options;
+const options = {
+  ...ChecklistDestinationInput.shape,
+  bringIn: BringInLines,
+  askSame: z.boolean().optional().describe('Check for repeats by meaning unless disabled with --no-same'),
+  askReword: z.boolean().optional().describe('Offer suggested wording unless disabled with --no-reword'),
+  page: pageField,
+};
 const PreviewInput = z.union([
-  ChecklistDestinationInput.extend(PathInput.shape),
-  ChecklistDestinationInput.extend(TextInput.shape),
+  ChecklistFileInput.extend({ ...options, columns: ChecklistColumns.optional() }),
+  ChecklistPasteInput.extend(options),
 ]);
 
 const RewordingInput = z.object({
@@ -56,45 +58,37 @@ function inPreview(input: z.infer<typeof ApplyInput>) {
   return (input.remove ?? []).every(isItem) && (input.useReword ?? []).every(isReworded);
 }
 
-/** The items and every line left out, as written. */
-async function readSource(store: Store, source: ChecklistText) {
-  const cells = checklistCellRows(source, null);
-  const read = await readChecklistSource(store, source.lines, cells);
+async function previewReading(store: Store, input: z.infer<typeof PreviewInput>) {
+  if ('text' in input) return ReadChecklistImport.run(store, { text: input.text });
+  const { path, sheet, headerRow, columns } = input;
+  return columns ? checklistMappedReading(store, { path, sheet, headerRow, columns })
+    : ReadChecklistImport.run(store, { path, sheet, headerRow });
+}
+
+async function previewReview(store: Store, input: z.infer<typeof PreviewInput>) {
+  const refused = checklistDestinationRefusal(checklistDestination(store, input));
+  if (refused) return fail(rejected(refused));
+  const read = await previewReading(store, input);
   if (!read.ok) return read;
-  const mapping = { item: null, section: null };
-  const asWritten = {
-    text: source, table: null, lines: source.lines, reads: read.value, bringIn: new Set<number>(),
-  };
-  // a reading of the lines always ties out, so neither part gives null
-  const { tied, prepared } = checklistAsWritten({ ...asWritten, mapping, byColumns: false });
-  const left = omittedChecklistLines(tied!);
-  return ok({ items: prepared!.items, left });
+  const reading: z.infer<typeof ChecklistReviewReading> = read.value.reading;
+  const { layer, name, bringIn, askSame = true, askReword = store.get().can.reword } = input;
+  return ReviewChecklistImport.run(store, { layer, name, reading, bringIn, askSame, askReword });
 }
 
 export const PreviewChecklistImport = defineAction({
   name: 'PreviewChecklistImport',
-  description: 'Preview the items, left-out lines, repeats and rewordings in a checklist file or paste',
+  description: 'Preview checklist items, left-out lines, repeats and rewordings. Example: import items -f '
+    + 'C:\\Diligence\\Checklist.txt --layer broad --preview',
   confirms: false,
   input: PreviewInput,
   async run(store, input) {
-    const source = await checklistSource(store, input);
-    if (!source.ok) return source;
-    const target = checklistDestination(store, input);
-    const refused = checklistDestinationRefusal(target);
-    if (refused) return fail(rejected(refused));
-    const read = await readSource(store, source.value);
-    if (!read.ok) return read;
-    const { can } = store.get();
-    const plan = checklistReviewPlan(can, read.value.items, target, initialChoices(input, can.reword), null, '');
-    const result = await reviewChecklistPlan(store, plan);
+    const result = await previewReview(store, input);
     if (!result.ok) return result;
-    const { review, checked } = result.value;
+    const { review, ...source } = result.value;
     return ok({
-      layer: target.layer, name: target.name, file: source.value.name, ...read.value,
-      target: checklistReviewTarget(target),
+      ...source, items: review.items,
       duplicates: review.pairs, generalTexts: review.generalTexts, rewords: review.rewords, asked: review.asked,
       missed: review.sameMissed?.at ?? [],
-      useReword: [...checked], revisions: checklistReviewRevisions(review, target),
     });
   },
 });

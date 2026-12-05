@@ -15,6 +15,7 @@ import { dispatchWindowDealRead, windowDealRead } from './actions/windowDealRead
 import { loadedDeal } from './actions/loadedDeal';
 import { dispatchWindowDealOperation, windowDealOperation } from './actions/windowDealOperations';
 import { prepareHostedQaImport } from './actions/qaImport';
+import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
@@ -224,6 +225,8 @@ export function createCatalogSession(
     if (!live()) return dispatchLateWindowCheckpoint(store, request);
   }
   const cleanup = new Set<() => void>();
+  const checklists = checklistPreviewRegistry(live);
+  cleanup.add(checklists.dispose);
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -251,9 +254,7 @@ export function createCatalogSession(
     if (isWindow) {
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
-    const parsed = parseHostedRequest(store, request);
-    if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, confirmations, context);
+    return dispatchPublicRequest(store, request, confirmations, context, checklists);
   }
 
   return {
@@ -261,6 +262,17 @@ export function createCatalogSession(
     dispatch, dispose, hasReceipt: confirmations.hasReceipt,
     confirm: async (receipt: string, answer: unknown) => refusal() ?? confirmations.confirm(receipt, answer),
   };
+}
+
+async function dispatchPublicRequest(
+  store: Store, request: CatalogRequest, confirmations: ConfirmationRegistry, context: CallContext,
+  held: ReturnType<typeof checklistPreviewRegistry>,
+) {
+  const parsed = parseHostedRequest(store, request);
+  const result = parsed.ok
+    ? await held.dispatch(store, parsed.value) ?? await runHostedRequest(store, parsed.value, confirmations, context)
+    : parsed;
+  return checklistImportFix(request.name, result);
 }
 
 function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {
