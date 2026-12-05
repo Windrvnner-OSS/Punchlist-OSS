@@ -251,11 +251,14 @@ it('keeps equivalent names out of the merge preview and writes a real edit exact
   });
 });
 
-it('uses the control collator for imported senders', async () => {
+it.each([
+  ['Müller Capital', 'MULLER CAPITAL', ['Müller Capital']],
+  ['ヒカリ Capital', 'ひかり Capital', ['ヒカリ Capital', 'ひかり Capital']],
+])('matches imported senders by the settled name rule (%j vs %j)', async (first, second, expected) => {
   const { store } = make();
   const dealId = await deal(store);
   const header = 'No.,Question,Submitted by\n';
-  await importCsv(store, dealId, header + '1,What is due?,ヒカリ Capital\n');
-  await importCsv(store, dealId, header + '1,What is due?,ひかり Capital\n');
-  expect(dealQuestions(store.get(), dealId).map((row) => row.askedBy)).toEqual(['ヒカリ Capital']);
+  await importCsv(store, dealId, header + `1,What is due?,${first}\n`);
+  await importCsv(store, dealId, header + `1,What is due?,${second}\n`);
+  expect(dealQuestions(store.get(), dealId).map((row) => row.askedBy)).toEqual(expected);
 });

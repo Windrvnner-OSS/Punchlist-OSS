@@ -1,5 +1,7 @@
 const displayOrder = new Intl.Collator('en-US', { sensitivity: 'base' });
 const NON_ASCII = /[^\x00-\x7f]/;
+const OUTSIDE_LATIN_1 = /[^\x00-\xff]/;
+const LATIN_1_ACCENTS = /[\u0300-\u036f]/g;
 const LETTER_RUN = /[\p{L}\p{M}]+/gu;
 const ACCENTED_LETTER = /([\p{Script=Latin}\p{Script=Greek}])(?:(?=\p{M})\p{Diacritic})+/gu;
 const CYRILLIC_CLUSTER = /\p{Script=Cyrillic}\p{M}*/gu;
@@ -15,6 +17,8 @@ function foldLetterRun(run: string): string {
 /** Only case and accents affect app name and typed text equality (#262, #1889). */
 export function comparisonKey(text: string): string {
   if (!NON_ASCII.test(text)) return text.toLowerCase();
+  // Latin-1 only decomposes accented letters, so it needs no per-letter script checks (#1889).
+  if (!OUTSIDE_LATIN_1.test(text)) return text.normalize('NFD').replace(LATIN_1_ACCENTS, '').toLowerCase();
   // Canonical normalization applies only to letters and marks, not written punctuation such as Greek ;.
   // The same sigma gets the same key at the end of a query and inside a matched word (#1889).
   return text.replace(LETTER_RUN, foldLetterRun).toLowerCase().replaceAll('ς', 'σ');

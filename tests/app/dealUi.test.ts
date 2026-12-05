@@ -36,11 +36,13 @@ it('offers the default-model choice only when multiple models are available', ()
   expect(canChooseModel(state)).toBe(true);
 });
 
-it('sorts pick names naturally and matches the trimmed query without changing the names or accents', () => {
+it('sorts pick names naturally and ignores accents when searching without changing written names', () => {
   const names = ['Phase 10', ' Résumé ', 'Phase 2', 'Résumé'].map((name, n) => ({ name, n }));
   expect(pickNames(names, '  PHASE ', '').shown.map((entry) => entry.n)).toEqual([2, 0]);
-  expect(pickNames(names, 'resume', '').shown).toEqual([]);
-  expect(pickNames(names, 'résumé', '').shown.map((entry) => entry.name)).toEqual([' Résumé ', 'Résumé']);
+  for (const query of ['resume', 'résumé']) {
+    expect(pickNames(names, query, '').shown.map((entry) => entry.name)).toEqual([' Résumé ', 'Résumé']);
+  }
+  expect(pickNames(names, 'phase  2', '').shown).toEqual([]);
   expect(names[0].name).toBe('Phase 10');
 });
 

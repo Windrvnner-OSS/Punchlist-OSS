@@ -11,6 +11,13 @@ it('folds case and accents only on trimmed names', () => {
   expect(namesMatch('   ', '')).toBe(true);
 });
 
+it('folds Latin-1 identically when it appears in a mixed-script name', () => {
+  for (let code = 0; code <= 0xff; code++) {
+    const latin = `${String.fromCharCode(code)} É`;
+    expect(names.comparisonKey(latin)).toBe(names.comparisonKey(`Ж ${latin}`).slice(2));
+  }
+});
+
 it('returns the same existing canonical spellings after shuffling over 2,000 names', () => {
   const spellings = ['Müller', 'Muller', 'MULLER', 'Légal', 'legal', 'LEGAL'];
   const input = Array.from({ length: 2_100 }, (_, index) => `${spellings[index % 6]} ${index % 175}`);
