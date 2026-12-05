@@ -38,6 +38,7 @@ test('a public row names a public command; a later step names a planned one or s
   for (const { id, command, step, ruling, gap } of all) {
     if (step === 'display') continue;
     if (!command) {
+      expect(step, `${id}: a public row names its command`).not.toBe('public');
       expect(ruling?.trim(), `${id} has no command and no ruling`).toBeTruthy();
       continue;
     }

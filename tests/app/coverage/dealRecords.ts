@@ -89,7 +89,7 @@ export const dealRecords: CoverageRow[] = [
     command: 'status', step: 3,
   },
   {
-    id: 'dealRecords#17', what: 'Make the deal memo', command: 'memo', step: 2,
+    id: 'dealRecords#17', what: 'Make the deal memo', command: 'memo', step: 'public',
   },
   {
     id: 'dealRecords#18', what: 'Delete the deal after two confirmations', command: 'delete deals', step: 'public',

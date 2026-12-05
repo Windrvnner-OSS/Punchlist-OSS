@@ -33,7 +33,6 @@ import { envKey, modelService } from './model';
 import { desktopMeaning } from './meaningWorkerClient';
 import { aiSignIn } from './signin';
 import { providerSignIn } from './providerSignIn';
-import { pickedFile, writePickedFile } from './pickedFile';
 import { pickedImports } from './importSelection';
 import { APP_ORIGIN, guarded, guardedListener } from './sender';
 import { signInBinding, assertControl, control } from '../control';
@@ -284,9 +283,7 @@ function compose(sharedPath: string, places: Places, person?: string | null): Ba
   });
 }
 
-/** The file dialogs: folders for a deal, and where to save an export. */
-const picked = new Map<string, ReturnType<typeof pickedFile>>();   // places picked with pickSave, by id
-const written = new Map<string, string>();  // files written there, by the same id, so the notice can open them
+/** The host file operations and folder picker. */
 function files() {
   return {
     readPath: selectedImports.read,
@@ -294,36 +291,6 @@ function files() {
       if (!win) return fail({ kind: 'failed', message: 'No window to show the folder picker in.' });
       const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'multiSelections'] });
       return ok(r.canceled ? [] : r.filePaths);
-    },
-    async save(name: string, bytes: Uint8Array) {
-      if (!win) return fail({ kind: 'failed', message: 'Couldn’t save the file' });
-      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), name) });
-      if (r.canceled || !r.filePath) return ok('canceled' as const);
-      try {
-        fs.writeFileSync(r.filePath, bytes);
-        return ok({ path: r.filePath });
-      } catch (error) {
-        return fail({ kind: 'failed', message: `Couldn’t save the file: ${(error as Error).message}` });
-      }
-    },
-    /** one file in more than one kind (the deal memo: Word or PDF), picked before it is made: the kind is the one the chosen name ends in, else the first, whose extension is then added */
-    async pickSave(name: string, kinds: { label: string; ext: string }[]) {
-      if (!win || !kinds.length) return fail({ kind: 'failed', message: 'Couldn’t save the file' });
-      const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), `${name}.${kinds[0].ext}`), filters: kinds.map((k) => ({ name: k.label, extensions: [k.ext] })) });
-      if (r.canceled || !r.filePath) return ok(null);
-      const ext = path.extname(r.filePath).slice(1).toLowerCase(); const k = kinds.find((x) => x.ext === ext);
-      const id = randomUUID();
-      picked.set(id, pickedFile(k ? r.filePath : `${r.filePath}.${kinds[0].ext}`));
-      return ok({ id, ext: (k ?? kinds[0]).ext });
-    },
-    /** writes successfully only once to a place the person picked: the window can't name a path of its own */
-    async writePicked(id: string, bytes: Uint8Array) {
-      return writePickedFile(picked, written, id, bytes);
-    },
-    /** opens a file written with writePicked, in the PC's own app for its kind (Word, a PDF reader) */
-    async openPicked(id: string) {
-      const file = written.get(id); if (!file) return fail({ kind: 'failed', message: 'Couldn’t open the file' });
-      const err = await shell.openPath(file); return err ? fail({ kind: 'failed', message: `Couldn’t open the file: ${err}` }) : ok('opened' as const);
     },
   };
 }

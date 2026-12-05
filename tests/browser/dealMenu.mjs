@@ -1,4 +1,4 @@
-// The deal header's ⋯ menu holds Check again, Deal memo…, Rename and Delete deal…: the suites
+// The deal header's ⋯ menu holds Check again, Rename and Delete deal…: the suites
 // open it here.
 
 /** Opens the deal header's ⋯ menu and waits for it. */

@@ -24,9 +24,9 @@ describe('an import kept as it was left', () => {
 
   it('keeps a part left out as it was, so a paste alone does not take the list it came from', async () => {
     const k = await load();
-    k.keepImport(k.importKey.checklist(), { paste: 'Insurance is in place', text: { lines: ['a'] } });
-    k.keepImport(k.importKey.checklist(), { paste: 'Insurance is in place\nSurvey delivered' });
-    expect(k.keptImport(k.importKey.checklist())).toEqual({
+    k.keepImport(k.importKey.issues('d_1'), { paste: 'Insurance is in place', text: { lines: ['a'] } });
+    k.keepImport(k.importKey.issues('d_1'), { paste: 'Insurance is in place\nSurvey delivered' });
+    expect(k.keptImport(k.importKey.issues('d_1'))).toEqual({
       paste: 'Insurance is in place\nSurvey delivered',
       text: { lines: ['a'] },
     });
@@ -92,7 +92,7 @@ describe('port-backed imports without a window', () => {
     const first = await load();
     first.initializeKeptImports(port);
     const key = first.importKey.qa('portfolio');
-    const other = first.importKey.checklist();
+    const other = first.importKey.issues('portfolio');
     const newer = portfolio();
     expect(first.areKeptImportsReady()).toBe(false);
     first.keepImport(key, newer);

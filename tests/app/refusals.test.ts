@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/app/action';
 import { ACTIONS } from '../../src/app/actions/all';
+import { AttachSelectedFile } from '../../src/app/actions/attachSelectedFile';
 import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
 import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
@@ -221,7 +222,7 @@ const rows = (): Row[] => {
       },
     },
     noDeal(CheckEverything, gone),
-    noDeal(MakeDealMemo, gone),
+    noDeal(MakeDealMemo, { ...gone, to: '/memo.pdf' }),
     noDeal(DealBrief, gone),
     noDeal(OpenGaps, gone),
     noDeal(ChecklistStanding, gone),
@@ -232,6 +233,10 @@ const rows = (): Row[] => {
     invalidConversation(CheckSuggestion, badSuggestion),
     invalidConversation(DismissSuggestion, badSuggestion),
     invalidConversation(ReadSuggestions, badConversation),
+    {
+      action: AttachSelectedFile, refusal: 'no staged file', expected: { kind: 'invalid' },
+      run: async () => refusal(await AttachSelectedFile.run(make().store, { dealId: 'deal' })),
+    },
     noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(PreviewCloseSettledQuestions, gone),
@@ -266,16 +271,16 @@ const rows = (): Row[] => {
       expect(refused?.message).toBe(LIST_HAS_NO_ITEMS);
       return refused;
     }),
-    noDeal(ExportFindings, { ...gone, status: 'all', workstream: '', reviewedOnly: false }),
-    noDeal(ExportQuestions, { ...gone, status: 'all', workstream: '', askedBy: ['Counsel'] }),
+    noDeal(ExportFindings, { ...gone, to: '/findings.csv' }),
+    noDeal(ExportQuestions, { ...gone, to: '/questions.csv' }),
     noDeal(UpdateQaLog, gone),
     noDeal(KeepImportedLog, logForGoneDeal),
     onDeal(ExportFindings, 'no finding matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
       refusal(await ExportFindings.run(made.store, {
-        dealId, status: 'all', workstream: 'No such workstream', reviewedOnly: false,
+        dealId, to: '/findings.csv', workstream: 'No such workstream',
       }))),
     onDeal(ExportQuestions, 'no question matches the filter', NOT_OFFERED, async ({ made, dealId }) =>
-      refusal(await ExportQuestions.run(made.store, { dealId, status: 'all', workstream: '', askedBy: [] }))),
+      refusal(await ExportQuestions.run(made.store, { dealId, to: '/questions.csv', from: 'Nobody' }))),
     {
       action: RequestQuestionDraft, refusal: 'a deal that is not there', expected: MISSING,
       run: async () => {

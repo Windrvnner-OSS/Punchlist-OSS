@@ -80,7 +80,10 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
   row('delete deals', ['DeleteDeal']),
-  row('join deals', ['SetDealMember'], { aliases: ['leave deals'] }),
+  row('join deals', ['SetDealMember'], {
+    aliases: ['leave deals'],
+    flags: { 'join deals': '--on true', 'leave deals': '--on false' },
+  }),
   row('add folders', ['AddFolders'], planned),
   row('remove folders', ['RemoveFolder']),
   row('restore folders', ['RestoreFolder'], planned),
@@ -147,6 +150,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('docs', ['ListDocuments', 'RankDocuments', 'GetDocument'], {
     by: [get('GetDocument'), { entry: 'RankDocuments', when: { flag: 'query' } }, { entry: 'ListDocuments' }],
   }),
+  row('add docs', ['AttachSelectedFile']),
   row('link docs', ['LinkDocuments']),
   row('unlink docs', ['UnlinkDocuments']),
   row('set current', ['SetCurrentDraft']),
@@ -161,10 +165,21 @@ export const TYPED_NAMES: readonly TypedName[] = [
   }),
   row('import items', [
     'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
-  ], planned),
+  ], {
+    by: [
+      { entry: 'ReadChecklistImport', when: { flag: 'read' } },
+      { entry: 'ReviewChecklistImport', when: { flag: 'review' } },
+      { entry: 'PreviewChecklistImport', when: { flag: 'preview' } },
+      { entry: 'ApplyChecklistImport' },
+    ],
+  }),
   row('import issues', ['PreviewIssuesList', 'ApplyIssuesList', 'ImportIssuesList'], planned),
-  row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport'], {
-    by: previewThen('PreviewUndoLastImport', 'UndoLastImport'),
+  row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport', 'UndoChecklistImport'], {
+    by: [
+      { entry: 'PreviewUndoLastImport', when: { flag: 'preview' } },
+      { entry: 'UndoChecklistImport', when: { flag: 'checklist' } },
+      { entry: 'UndoLastImport' },
+    ],
   }),
   row('remove issues', ['RemoveIssuesList']),
   row('resolve conflicts', ['ResolveConflict']),
@@ -182,9 +197,9 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('status', ['Status', 'IndexingProgress'], planned),
   row('conflicts', ['Conflicts'], planned),
   row('deleted', ['Deleted'], planned),
-  row('export questions', ['ExportQuestions'], planned),
-  row('export findings', ['ExportFindings'], planned),
-  row('memo', ['MakeDealMemo'], planned),
+  row('export questions', ['ExportQuestions']),
+  row('export findings', ['ExportFindings']),
+  row('memo', ['MakeDealMemo']),
   row('log', ['QaLogStatus', 'SetQaLogFolder'], planned),
   row('place edits', ['PlaceKeptEdit'], planned),
   row('login', ['SignIn'], planned),

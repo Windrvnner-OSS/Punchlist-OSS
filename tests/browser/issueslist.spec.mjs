@@ -62,12 +62,12 @@ for (const [w, h, scheme] of [[1280, 736, 'dark'], [1024, 640, 'light']]) {
     store.ui({ toasts: [] }); return out;
   }, dealId);
   await page.goto(`${URL}#deal-${dealId}`); await page.waitForSelector('.flagrow');
-  // New finding is the one button; the ⋯ menu holds Import…, Export… and, apart from them, Deleted…
+  // New finding is the one button; the ⋯ menu holds Import… and Deleted…
   //
   await page.click('#f-more');
   const heads = await page.$$eval('.fhead .btn.act, .fhead .fmore .mi', (els) => els.map((b) => b.id));
   await page.keyboard.press('Escape');
-  say(`Import sits just before Export in the ⋯ menu (${w})`, heads.join() === 'f-new,f-import,f-export,f-deleted',
+  say(`Import sits before Deleted in the ⋯ menu (${w})`, heads.join() === 'f-new,f-import,f-deleted',
     heads.join());
 
   // a list read from a text file by the stand-in: one point repeats a finding

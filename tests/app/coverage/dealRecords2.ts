@@ -51,7 +51,7 @@ export const dealRecords2: CoverageRow[] = [
     id: 'dealRecords#68', what: 'Menu: choose the Log folder', command: 'log', step: 2,
   },
   {
-    id: 'dealRecords#69', what: 'Menu: Export Q&A Log', command: 'export questions', step: 2,
+    id: 'dealRecords#69', what: 'Menu: Export Q&A Log', command: 'export questions', step: 'public',
   },
   {
     id: 'dealRecords#70a', what: 'Menu: Deleted, the list of deleted questions', command: 'deleted', step: 3,
@@ -117,7 +117,7 @@ export const dealRecords2: CoverageRow[] = [
     id: 'dealRecords#85a', what: 'Menu: Import an issues list', command: 'import issues', step: 2,
   },
   {
-    id: 'dealRecords#85b', what: 'Menu: Export findings', command: 'export findings', step: 2,
+    id: 'dealRecords#85b', what: 'Menu: Export findings', command: 'export findings', step: 'public',
   },
   {
     id: 'dealRecords#85c', what: 'Menu: Deleted, the list of deleted findings', command: 'deleted', step: 3,

@@ -93,19 +93,19 @@ export const files: CoverageRow[] = [
     reason: 'They only navigate the import dialog; the import itself is in the rows below.',
   },
   {
-    id: 'files#19', command: 'import items', step: 2,
+    id: 'files#19', command: 'import items', step: 'public',
     what: 'Pick, drop or paste a checklist file, with a line showing any error reading it.',
   },
   {
-    id: 'files#20', command: 'import items', step: 2,
+    id: 'files#20', command: 'import items', step: 'public',
     what: 'The model reads the list: shown items, left-out lines to include, Retry, columns, sheet and heading row.',
   },
   {
-    id: 'files#21', command: 'import items', step: 2,
+    id: 'files#21', command: 'import items', step: 'public',
     what: 'Review the import: duplicate pairs, wording suggestions, ask toggles, checks, destination name and layer.',
   },
   {
-    id: 'files#22', command: 'import items', step: 2,
+    id: 'files#22', command: 'import items', step: 'public',
     what: 'Import: apply the reviewed list to the firm list and to every deal.',
   },
   {
@@ -183,7 +183,7 @@ export const files: CoverageRow[] = [
     what: 'The log path is shown on hover over the Log folder button.',
   },
   {
-    id: 'files#38', command: 'export questions', step: 2,
+    id: 'files#38', command: 'export questions', step: 'public',
     what: 'Export the Q&A log to Excel by status, submitted by and workstream, with a note for cut cells.',
   },
   {
@@ -192,11 +192,11 @@ export const files: CoverageRow[] = [
     gap: 'the counts that follow the filters, returned with the list',
   },
   {
-    id: 'files#40', command: 'export findings', step: 2,
+    id: 'files#40', command: 'export findings', step: 'public',
     what: 'Export findings to Excel by status and workstream, with a Reviewed only choice.',
   },
   {
-    id: 'files#41', command: 'memo', step: 2,
+    id: 'files#41', command: 'memo', step: 'public',
     what: 'Make the deal memo, showing "Making the deal memo" progress and a Retry notice.',
   },
   {

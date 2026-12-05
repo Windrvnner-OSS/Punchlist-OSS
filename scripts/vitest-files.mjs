@@ -9,6 +9,7 @@ export const testInclude = [
   'tests/scripts/**/*.test.ts',
   'tests/desktop/**/*.test.ts',
   'tests/cli/**/*.test.ts',
+  'tests/host/**/*.test.ts',
 ];
 
 // The AI check against a real model service runs only when someone runs npm run ai:check -- <backend> themselves;

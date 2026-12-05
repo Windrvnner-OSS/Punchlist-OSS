@@ -11,6 +11,7 @@ import type { Store } from './store';
 
 type Edited = { records: 'questions' | 'findings'; field: 'questionId' | 'findingId' };
 
+// EditFinding is left out: its input already carries the finding as the edit began and writes only changed fields.
 const EDITED: Readonly<Record<string, Edited>> = {
   EditQuestionField: { records: 'questions', field: 'questionId' },
   SetQuestionStatus: { records: 'questions', field: 'questionId' },
