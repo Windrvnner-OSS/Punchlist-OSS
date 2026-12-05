@@ -93,7 +93,7 @@ export function fakeServer(o: FakeOptions = {}) {
       return json({
         id, object: 'response', status: r.finish ? 'incomplete' : 'completed',
         incomplete_details: r.finish ? { reason } : null, output,
-        usage: responseTokens(r, Math.round(JSON.stringify(history).length / 4)),
+        usage: responseTokens(r, o.inputTokens ?? Math.round(JSON.stringify(history).length / 4)),
       });
     }
     const got = /^\/v1\/responses\/(.+)$/.exec(p);
@@ -114,7 +114,7 @@ export function fakeServer(o: FakeOptions = {}) {
       };
       return json({
         id: `c${++n}`, choices: [{ index: 0, message, finish_reason: r.finish ?? (r.call ? 'tool_calls' : 'stop') }],
-        usage: chatTokens(r, Math.round(JSON.stringify(m).length / 4)),
+        usage: chatTokens(r, o.inputTokens ?? Math.round(JSON.stringify(m).length / 4)),
       });
     }
     if (p === '/v1/models' && req.method === 'GET') {
