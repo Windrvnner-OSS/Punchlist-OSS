@@ -8,12 +8,15 @@ import { tokenHolder } from '../../src/backend/signInToken';
 
 const REMOVED_KEYS = [
   'north.address', 'openai', 'chatgpt', 'vertex',
-  'models.northFast', 'models.claudeFast', 'models.openaiFast', 'models.northThorough', 'models.openaiStandard',
+  'models.northFast', 'models.claudeFast', 'models.openaiFast', 'models.northThorough',
+  'models.openaiStandard',
   'gateway.address', 'gateway.api', 'gateway.clientId', 'gateway.fast', 'gateway.standard', 'gateway.thorough',
   'azure.address', 'azure.clientId', 'azure.fast', 'azure.thorough',
   'bedrock.address', 'bedrock.fast', 'bedrock.standard', 'bedrock.thorough',
 ];
-const SHARED_KEYS = ['models.fast', 'models.standard', 'models.thorough', 'models.address', 'models.api', 'signIn.clientId'];
+const SHARED_KEYS = [
+  'models.fast', 'models.standard', 'models.thorough', 'models.address', 'models.api', 'signIn.clientId',
+];
 
 const valueAt = (c: Control, path: string): unknown => {
   const [group, key] = path.split('.');
@@ -22,7 +25,7 @@ const valueAt = (c: Control, path: string): unknown => {
 };
 
 const ADDRESSES: Record<string, string> = {
-  north: 'https://north.example.test',
+  north: 'https://models.example.test',
   openai: 'https://models.example.test/v1',
   gateway: 'https://models.example.test/v1',
   azure: 'https://models.example.test/openai/v1',
@@ -71,11 +74,13 @@ describe('one model setting for every provider', () => {
   });
 
   const providers = ['north', 'openai', 'gateway', 'azure', 'bedrock', 'vertex', 'chatgpt'] as const;
-  it.each(providers)('%s reads its models from models.fast, standard and thorough', async (provider) => {
+  it.each(providers)('%s reads its models and address from the shared settings', async (provider) => {
     const config = configured(provider);
-    const sent = await firstRequest(config, 'thorough');
-    expect(sent).toContain('shared-thorough');
-    expect(sent).not.toContain('shared-fast');
+    for (const tier of ['fast', 'standard', 'thorough'] as const) {
+      const sent = await firstRequest(config, tier);
+      expect(sent, `${provider} ${tier}`).toContain(`shared-${tier}`);
+    }
+    if (provider !== 'chatgpt') expect(await firstRequest(config, 'fast')).toContain('models.example.test');
   });
 
   it('sends every Claude tier to models.fast unless live routing is on (the Haiku-by-default decision)', async () => {
