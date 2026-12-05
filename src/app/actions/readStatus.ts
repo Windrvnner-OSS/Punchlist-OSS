@@ -42,13 +42,11 @@ function indexingOf(state: State, deal: Deal) {
   };
 }
 
-/** The folders the app cannot find on this PC for the deal, as the search for them reported. */
+/** The folders of this deal the app cannot find on this PC (the search's totals span every deal: left out). */
 function missingFoldersOf(state: State, dealId: string) {
   const search = state.activity.missingFolders;
   if (!search) return null;
   return {
-    missing: search.missing,
-    placed: search.placed,
     folders: search.tops.flatMap(({ top, folders }) => (
       folders.filter((folder) => folder.dealId === dealId).map((folder) => ({ top, ...folder }))
     )),

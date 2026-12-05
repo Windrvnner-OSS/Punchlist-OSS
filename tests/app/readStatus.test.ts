@@ -30,6 +30,17 @@ describe('DealStatus', () => {
     expect(status.counts.checklist?.all).toBeGreaterThan(0);
   });
 
+  it("lists only this deal's missing folders, not the totals of a search across every deal", async () => {
+    const { made, dealId } = await busyDeal();
+    made.store.get().activity.missingFolders = {
+      placed: 3, missing: 2,
+      tops: [{ top: 'D:/Rooms', folders: [{ dealId, folder: 'Legal' }, { dealId: 'another-deal', folder: 'Tax' }] }],
+      empty: [{ dealId: 'another-deal', folder: 'Old' }],
+    };
+    const status = await read(made, dealId);
+    expect(status.missingFolders).toEqual({ folders: [{ top: 'D:/Rooms', dealId, folder: 'Legal' }], empty: [] });
+  });
+
   it('reports Draft all, reassess, memo and indexing progress for this deal only', async () => {
     const { made, dealId } = await busyDeal();
     const activity = made.store.get().activity;

@@ -170,7 +170,8 @@ for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({
   // check everything: two findings come back marked, with the reason, at the top; nothing else about them changes
   const before = await page.evaluate((i) => Object.values(store.get().findings).filter((f) => f.dealId === i).map((f) => [f.id, f.title, f.body.join('|'), f.status, f.reviewed].join('~')).sort().join('\n'), id);
   await page.evaluate(() => { window.__check = { mark: 2, spot: { size: 5, overturned: 2 } }; });
-  await page.keyboard.press('Escape'); await page.evaluate((d) => store.checkEverything(d), id);
+  await page.keyboard.press('Escape');
+  await page.evaluate((d) => store.checkEverything(d), id);
   await page.waitForFunction(() => {
     return /Checklist and findings checked/.test(document.getElementById('toast')?.textContent ?? '');
   });
@@ -212,7 +213,8 @@ for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({
     JSON.stringify({ c0, c1, c2, note0, label1 }));
   say(`an-update-that-replaces-the-words-clears-the-review-${scheme}`, rv.pressed === 'false' && /updated · review cleared/.test(rv.toast) && /^Previous version · [A-Z][a-z]{2} \d{1,2} · reviewed by jdoe$/.test(rv.prev) && !/reviewed by/.test(rv.meta), JSON.stringify(rv));
   const cleared = await page.evaluate(() => { const f = Object.values(store.get().findings).find((x) => location.hash.endsWith(x.id)); return [f.updated, f.updatedWhy]; }); say(`reassess-clears-the-mark-${scheme}`, cleared[0] === false && cleared[1] === '', JSON.stringify(cleared));
-  await page.goto(URL + '#overview-' + id); await page.waitForSelector('#ov-standing');
+  await page.goto(URL + '#overview-' + id);
+  await page.waitForSelector('#ov-standing');
   await finds();
   // with a closed finding too there are four statuses to choose from (one not marked is closed, wherever its workstream puts it)
   await page.click('.flagrow:not(:has(.upd)) >> nth=0'); await page.waitForSelector('.opening'); await page.click('#f-status'); await page.click('.stmenu .mi:has-text("Closed")'); await page.click('#fnote-save'); await page.waitForFunction(() => /Closed/.test(document.getElementById('f-status').textContent));

@@ -1,5 +1,5 @@
 // History: a record's audit entries, newest first, with its last editor (step 3 of the CLI plan).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { History } from '../../src/app/actions/readAudit';
 import { EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
 import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
@@ -38,6 +38,16 @@ describe('History', () => {
     }
     const history = await read(made, dealId, 'finding', finding.id);
     expect(history.ok && history.value.items.filter((entry) => entry.kind === 'status')).toHaveLength(2);
+  });
+
+  it('reads the history again each time, as another PC may have added to it', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const question = dealQuestions(made.store.get(), dealId)[9];
+    const audit = vi.spyOn(made.repo, 'audit');
+    await read(made, dealId, 'question', question.id);
+    await read(made, dealId, 'question', question.id);
+    expect(audit).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the document an entry refers to', async () => {
