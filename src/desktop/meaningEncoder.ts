@@ -10,7 +10,7 @@ type Model = Awaited<ReturnType<Runtime['AutoModel']['from_pretrained']>>;
 
 const requiredFiles = ['config.json', 'tokenizer.json', 'tokenizer_config.json', 'onnx/model_quantized.onnx'];
 
-async function loadLocalModel(root: string, size: MeaningModel) {
+async function localModelFolder(root: string, size: MeaningModel) {
   const folder = path.resolve(root, size);
   try {
     await Promise.all(requiredFiles.map((file) => access(path.join(folder, file))));
@@ -18,6 +18,11 @@ async function loadLocalModel(root: string, size: MeaningModel) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     throw Object.assign(new Error(`The ${size} meaning search model files are missing.`), { code: 'missingModel' });
   }
+  return folder;
+}
+
+async function loadLocalModel(root: string, size: MeaningModel) {
+  const folder = await localModelFolder(root, size);
   process.stderr.write(`Loading the ${size} meaning search model.\n`);
   const runtime = await import('@huggingface/transformers');
   runtime.env.allowRemoteModels = false;
@@ -105,6 +110,9 @@ export function localMeaningEncoder(modelPath: string): MeaningEncoder {
   }
   return {
     dispose,
+    async check(size) {
+      await localModelFolder(modelPath, size);
+    },
     async encode(size, kind, texts) {
       if (!texts.length) throw new Error('Meaning search returned invalid vectors.');
       if (session?.size !== size) {

@@ -19,8 +19,8 @@ export async function ingestMeaning(
 
 async function* windowBatches(windows: AsyncIterable<string>): AsyncIterable<readonly string[]> {
   let batch: string[] = [];
-  for await (const window of windows) {
-    batch.push(window);
+  for await (const passage of windows) {
+    batch.push(passage);
     if (batch.length === BATCH_SIZE) {
       yield batch;
       batch = [];

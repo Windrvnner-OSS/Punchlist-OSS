@@ -6,6 +6,7 @@ import { retrier, type RetryOptions } from './retry';
 export interface MeaningCoverage {
   docIds: readonly string[];
   completeListing: boolean;
+  unreadableIds?: readonly string[];
 }
 
 export interface MeaningRanking {
@@ -14,6 +15,7 @@ export interface MeaningRanking {
 }
 
 export interface MeaningEncoder {
+  check?(model: MeaningModel): Promise<void>;
   encode(model: MeaningModel, kind: 'query' | 'passage', texts: readonly string[]): Promise<Float32Array>;
   dispose(): Promise<void>;
 }
@@ -45,6 +47,7 @@ function validVectors(vectors: Float32Array, dimensions: number): boolean {
 
 export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
   const retried = retrier(retry);
+  const missing = new Map<MeaningModel, unknown>();
   let loaded: MeaningModel | undefined;
 
   async function dispose(): Promise<void> {
@@ -53,20 +56,39 @@ export function meaningSession(encoder: MeaningEncoder, retry?: RetryOptions) {
     loaded = undefined;
   }
 
+  function rememberMissing(model: MeaningModel, error: unknown): void {
+    if ((error as NodeJS.ErrnoException | null)?.code === 'missingModel') missing.set(model, error);
+  }
+
   return {
     dispose,
+    async available(model: MeaningModel): Promise<boolean> {
+      if (missing.has(model)) return false;
+      try {
+        await encoder.check?.(model);
+        return true;
+      } catch (error) {
+        rememberMissing(model, error);
+        return false;
+      }
+    },
+    missing: (model: MeaningModel) => missing.has(model),
     async encode(
       model: MeaningModel,
       kind: 'query' | 'passage',
       texts: readonly string[],
       checkActive: () => void = () => {},
     ): Promise<Float32Array> {
+      if (missing.has(model)) throw missing.get(model);
       if (loaded !== model) await dispose();
       const { dimensions } = meaningModelSpec(model);
       return retried(async () => {
         checkActive();
         loaded = model;
-        const vectors = await encoder.encode(model, kind, texts);
+        const vectors = await encoder.encode(model, kind, texts).catch((error: unknown) => {
+          rememberMissing(model, error);
+          throw error;
+        });
         if (!validVectors(vectors, dimensions)) {
           throw new Error('Meaning search returned invalid vectors.');
         }

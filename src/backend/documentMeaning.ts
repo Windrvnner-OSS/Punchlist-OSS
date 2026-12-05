@@ -1,0 +1,149 @@
+import fs from 'node:fs';
+import type { DocRecord, Listed } from './documents';
+import { insideRoot } from './insideRoot';
+import { ingestMeaning, windowsFromUnits } from './meaningIngest';
+import type { MeaningSearch } from './meaningSearch';
+import { ATTACHED } from './roomPath';
+
+type Listing = Map<string, Set<string>>;
+export type MeaningReads = Map<string, boolean>;
+
+type ReadFolder = { folder: { path: string }; files: Listed[]; shut: string[] };
+
+interface Options {
+  search?: MeaningSearch;
+  attachments: string;
+  inventory(dealId: string): DocRecord[];
+  folders(dealId: string): Promise<string[]>;
+  foldersNow?(dealId: string): readonly string[] | null;
+  print(dealId: string, folder: string): string | undefined;
+  fingerprint(files: Listed[]): string;
+  list(dealId: string, folder: string, errors: { dir: string; code: string }[]): Promise<Listed[]>;
+}
+
+// #1823: One content id can have several copies. A readable copy wins over another copy's read failure.
+export function noteMeaningRead(reads: MeaningReads, docId: string, readable: boolean): void {
+  reads.set(docId, readable || reads.get(docId) === true);
+}
+
+export class DocumentMeaning {
+  private readonly attaching = new Map<string, number>();
+
+  constructor(private readonly options: Options) {}
+
+  async needs(dealId: string, docId: string): Promise<boolean> {
+    try {
+      return await this.options.search?.needs(dealId, docId) ?? false;
+    } catch {
+      return false; // A worker that cannot answer can be retried on the next scheduled look.
+    }
+  }
+
+  async end(): Promise<void> {
+    try {
+      await this.options.search?.endIngestion();
+    } catch {
+      // A local index failure does not interrupt word indexing.
+    }
+  }
+
+  private hasListedPlace(doc: DocRecord, listed: Listing): boolean {
+    return [doc, ...(doc.copies ?? [])].some((place) => {
+      if (place.folder !== ATTACHED) return listed.get(place.folder)?.has(place.rel);
+      const at = insideRoot(this.options.attachments, place.rel);
+      return at !== null && fs.existsSync(at);
+    });
+  }
+
+  private async publish(dealId: string, folders: Set<string>, listed: Listing, unreadableIds?: string[]) {
+    const { search, foldersNow, inventory } = this.options;
+    if (!search || this.attaching.has(dealId)) return;
+    const current = foldersNow?.(dealId);
+    const sameFolders = !current || (current.length === folders.size && current.every((folder) => folders.has(folder)));
+    try {
+      const docs = inventory(dealId);
+      await search.cover(dealId, {
+        docIds: docs.map((doc) => doc.docId),
+        unreadableIds,
+        completeListing: sameFolders && listed.size === folders.size
+          && docs.every((doc) => this.hasListedPlace(doc, listed)),
+      });
+    } catch {
+      // Keep the published index and retry coverage on the next ordinary look.
+    }
+  }
+
+  private async confirmFolder(dealId: string, folder: string, expected?: string): Promise<Set<string> | undefined> {
+    if (!expected) return;
+    const errors: { dir: string; code: string }[] = [];
+    const files = await this.options.list(dealId, folder, errors);
+    if (!errors.length && files.length && this.options.fingerprint(files) === expected) {
+      return new Set(files.map((file) => file.rel));
+    }
+  }
+
+  async settle(dealId: string, found: readonly ReadFolder[], reads: MeaningReads, current: () => boolean) {
+    if (!this.options.search) return;
+    try {
+      if (!current()) return;
+      const folders = new Set(await this.options.folders(dealId));
+      const listed: Listing = new Map();
+      const read = new Map(found.map((entry) => [entry.folder.path, entry]));
+      for (const folder of folders) {
+        const entry = read.get(folder);
+        if (entry?.shut.length) continue;
+        const expected = entry ? this.options.fingerprint(entry.files) : this.options.print(dealId, folder);
+        const paths = await this.confirmFolder(dealId, folder, expected);
+        if (paths) listed.set(folder, paths);
+      }
+      const unreadableIds = [...reads].flatMap(([docId, readable]) => readable ? [] : [docId]);
+      if (current()) await this.publish(dealId, folders, listed, unreadableIds);
+    } catch {
+      // Leave inventory pending if the deal's folders cannot be checked.
+    } finally {
+      await this.end();
+    }
+  }
+
+  async recheck(dealId: string, folders: Set<string>, hasPrevious: boolean) {
+    const { search } = this.options;
+    const listed: Listing = new Map();
+    const missing = new Set<string>();
+    const inventory = search ? this.options.inventory(dealId) : [];
+    for (const doc of inventory) {
+      if (!await this.needs(dealId, doc.docId)) continue;
+      for (const place of [doc, ...(doc.copies ?? [])]) missing.add(place.folder);
+    }
+    return {
+      known: hasPrevious || (!folders.size && !!inventory.length),
+      missing,
+      listed(folder: string, files: Listed[], closed: readonly string[]) {
+        if (search && !closed.length) listed.set(folder, new Set(files.map((file) => file.rel)));
+      },
+      publish: () => this.publish(dealId, folders, listed),
+    };
+  }
+
+  async ingest(dealId: string, docId: string, units?: readonly string[]): Promise<void> {
+    const { search } = this.options;
+    if (search && units) await ingestMeaning(search, dealId, docId, windowsFromUnits(units));
+  }
+
+  async attach<T>(dealId: string, run: () => Promise<T>): Promise<T> {
+    if (!this.options.search) return run();
+    this.attaching.set(dealId, (this.attaching.get(dealId) ?? 0) + 1);
+    try {
+      return await run();
+    } finally {
+      const remaining = (this.attaching.get(dealId) ?? 1) - 1;
+      if (remaining) this.attaching.set(dealId, remaining);
+      else this.attaching.delete(dealId);
+      await this.end();
+    }
+  }
+}
+
+/** #1823: A size change during copying means the bytes do not represent the listing used for publication. */
+export function meaningListingChanged(search: MeaningSearch | undefined, read: number, listed: number): boolean {
+  return !!search && read !== listed;
+}

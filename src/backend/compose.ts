@@ -105,6 +105,11 @@ async function dealFolders(repo: Repository, dealId: string): Promise<string[]> 
   return (deal?.folders ?? []).map((folder) => folder.path);
 }
 
+function dealFoldersNow(repo: LogRepository, dealId: string): string[] | null {
+  const data = repo.peek('deal', dealId)?.envelope.data as { folders?: { path: string }[] } | undefined;
+  return data ? (data.folders ?? []).map((folder) => folder.path) : null;
+}
+
 /** The repository supplies one current snapshot of the deal's link records and their clashes (#1802). */
 function familyLinksNow(repo: LogRepository, dealId: string): LinkRead[] | null {
   const rows = repo.peekAll('familyLink', dealId);
@@ -129,10 +134,7 @@ export function composeBackend(o: BackendOptions): Backend {
   const running = new Set<Promise<unknown>>();
   const track = (p: Promise<unknown>) => { running.add(p); void p.finally(() => running.delete(p)); };
   const folders = (dealId: string) => dealFolders(repo, dealId);
-  const foldersNow = (dealId: string): string[] | null => {
-    const d = repo.peek('deal', dealId)?.envelope.data as { folders?: { path: string }[] } | undefined;
-    return d ? (d.folders ?? []).map((f) => f.path) : null;
-  };
+  const foldersNow = (dealId: string) => dealFoldersNow(repo, dealId);
   const linksNow = (dealId: string) => familyLinksNow(repo, dealId);
   // eslint-disable-next-line prefer-const
   let ai: ReturnType<typeof nodeAi>;

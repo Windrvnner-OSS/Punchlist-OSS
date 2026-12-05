@@ -318,3 +318,141 @@ it('finishes word extraction after a UTF-8 CSV inference failure without parsing
   expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
   expect(await fixture.meaning.needs(dealId, idOf(text))).toBe(true);
 });
+
+it('switches models after the existing sheet reader reports a document unreadable', async () => {
+  const sheets = vi.fn(async () => [{ name: 'Debt', grid: [['Term loan maturity']] }]);
+  const convert = Object.assign(standInConverter().convert, { sheets });
+  const original = setup({ model: 'medium', convert });
+  await saveDeal(original.backend, [original.room]);
+  const workbook = commentWorkbook(1, 1);
+  const pdfBytes = pdf('Facilities agreement');
+  put(original.room, 'Debt.xlsx', workbook);
+  put(original.room, 'Facilities.pdf', pdfBytes);
+  await original.index();
+  await original.backend.close();
+
+  const replacement = setup({ root: original.root, convert });
+  const ids = [idOf(workbook), idOf(pdfBytes)];
+  sheets.mockRejectedValueOnce(new Error('Workbook is locked'));
+  expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+  await replacement.docs.settled(dealId);
+  expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status).toEqual({
+    serving: 'small', indexed: 1, total: 2, unembedded: 1,
+  });
+
+  expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+  await replacement.docs.settled(dealId);
+  expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status?.unembedded).toBe(0);
+});
+
+it('leaves unchanged folders alone after the worker reports missing model files', async () => {
+  const fixture = setup();
+  await saveDeal(fixture.backend, [fixture.room]);
+  put(fixture.room, 'Facilities.pdf', pdf('Facilities agreement'));
+  fixture.encode.mockRejectedValue(Object.assign(new Error('Missing weights'), { code: 'missingModel' }));
+  await fixture.index();
+  const extract = vi.spyOn(conversion, 'pdfLook');
+  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('same');
+  expect(extract).not.toHaveBeenCalled();
+});
+
+it('switches models when the room file is listed but its bytes are locked', async () => {
+  const original = setup({ model: 'medium' });
+  await saveDeal(original.backend, [original.room]);
+  const locked = pdf('Facilities agreement');
+  const other = pdf('Closing memorandum');
+  put(original.room, 'Facilities.pdf', locked);
+  put(original.room, 'Closing.pdf', other);
+  await original.index();
+  await original.backend.close();
+
+  const replacement = setup({ root: original.root });
+  const stream = fs.createReadStream.bind(fs);
+  const lockedPath = path.join(original.room, 'Facilities.pdf');
+  const read = vi.spyOn(fs, 'createReadStream').mockImplementation((file, options) => {
+    if (file !== lockedPath) return stream(file, options);
+    const blocked = stream(file, options);
+    blocked.destroy(Object.assign(new Error('File is locked'), { code: 'EBUSY' }));
+    return blocked;
+  });
+  const ids = [idOf(locked), idOf(other)];
+  expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+  await replacement.docs.settled(dealId);
+  expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status).toEqual({
+    serving: 'small', indexed: 1, total: 2, unembedded: 1,
+  });
+
+  read.mockRestore();
+  expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+  await replacement.docs.settled(dealId);
+  expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status?.unembedded).toBe(0);
+});
+
+it('switches models when a synced attachment exists but its bytes are locked', async () => {
+  const original = setup({ model: 'medium' });
+  await saveDeal(original.backend, []);
+  const locked = pdf('Facilities agreement');
+  const other = pdf('Closing memorandum');
+  const ids = [idOf(locked), idOf(other)];
+  val(await original.backend.docs.attach(dealId, { name: 'Facilities.pdf', bytes: locked }));
+  val(await original.backend.docs.attach(dealId, { name: 'Closing.pdf', bytes: other }));
+  await original.backend.docs.freshen!(dealId);
+  await original.backend.close();
+
+  const replacement = setup({ root: original.root });
+  const installedBy = path.join(original.root, 'shared', 'attachments', dealId, original.backend.installId);
+  const lockedPath = path.join(installedBy, `${ids[0]}.pdf`);
+  fs.utimesSync(lockedPath, new Date(0), new Date(0));
+  const open = fs.openSync.bind(fs);
+  const read = vi.spyOn(fs, 'openSync').mockImplementation((file, flags, mode) => {
+    if (file === lockedPath) throw Object.assign(new Error('File is locked'), { code: 'EBUSY' });
+    return open(file, flags, mode);
+  });
+
+  expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+  await replacement.docs.settled(dealId);
+  expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status).toEqual({
+    serving: 'small', indexed: 1, total: 2, unembedded: 1,
+  });
+
+  read.mockRestore();
+  expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+  await replacement.docs.settled(dealId);
+  expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status?.unembedded).toBe(0);
+});
+
+it('keeps replacement pending when an unlocked copy extracts but its embedding fails', async () => {
+  const original = setup({ model: 'medium' });
+  await saveDeal(original.backend, [original.room]);
+  const duplicated = 'Term loan facility matures in five years';
+  const covenants = 'Monthly covenants include liquidity';
+  put(original.room, 'A/Facility.csv', duplicated);
+  put(original.room, 'B/Facility.csv', duplicated);
+  put(original.room, 'Covenants.csv', covenants);
+  await original.index();
+  await original.backend.close();
+
+  const replacement = setup({ root: original.root });
+  const encode = replacement.encode.getMockImplementation()!;
+  replacement.encode.mockImplementation(async (model, kind, texts) => {
+    if (kind === 'passage' && texts.includes(duplicated)) throw new Error('Inference failed');
+    return encode(model, kind, texts);
+  });
+  const open = fs.createReadStream.bind(fs);
+  const lockedPath = path.join(original.room, 'A', 'Facility.csv');
+  const read = vi.spyOn(fs, 'createReadStream').mockImplementation((file, options) => {
+    const stream = open(file, options);
+    if (file === lockedPath) stream.destroy(Object.assign(new Error('File is locked'), { code: 'EBUSY' }));
+    return stream;
+  });
+  try {
+    expect(val(await replacement.backend.docs.freshen!(dealId))).toBe('running');
+    await replacement.docs.settled(dealId);
+    const ids = [idOf(duplicated), idOf(covenants)];
+    expect((await replacement.meaning.rank(dealId, 'maturity', ids)).status).toEqual({
+      serving: 'medium', indexed: 1, total: 2, unembedded: 0,
+    });
+  } finally {
+    read.mockRestore();
+  }
+});
