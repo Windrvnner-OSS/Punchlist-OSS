@@ -8,14 +8,7 @@ import { typedNameOf } from '../cli/proof/program';
 const office = test.skipIf(!hasHostOffice);
 
 /** Typed names the proof leaves to other tests, each with the reason (nothing is left out silently). */
-const INTERRUPTED = 'Needs an interrupted operation, which only a crash in the middle of a write leaves; '
-  + 'tests/desktop/hostLifecycle.test.ts.';
-const LEFT_OUT: Record<string, string> = {
-  retry: INTERRUPTED,
-  discard: INTERRUPTED,
-  'place edits': 'Needs a retained edit, which only a log saved over during an update leaves; '
-    + 'tests/app/qaLogKept.test.ts.',
-};
+const LEFT_OUT: Record<string, string> = {};
 
 /** The first words of every program call the proof scenarios make, read from their source. */
 function calledNames(): Set<string> {

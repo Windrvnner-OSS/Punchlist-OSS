@@ -1,6 +1,6 @@
 // The built `punchlist` program, run as separate processes in a fresh profile (#1739).
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { TYPED_NAMES } from '../../../src/app/typedNames';
@@ -44,12 +44,16 @@ export function profile(
     const result = await run([...argv, '--format', 'json']);
     return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
   };
-  /** Run a command on a terminal, as a person does: each answer is typed when the program asks for it. */
+  /**
+   * Run a command at a terminal, as a person does: each answer is typed when the program asks for it. The program
+   * treats a standard input that says it is a terminal as one, so a preload makes the piped input say so (no pty is
+   * needed, which also keeps this working on Windows).
+   */
   const terminal = (answers: string[], ...argv: string[]) => new Promise<Terminal>((resolve) => {
-    const command = ['node', file, ...argv].join(' ');
+    const preload = path.join(path.dirname(file), 'terminal.cjs');
+    writeFileSync(preload, "Object.defineProperty(process.stdin, 'isTTY', { value: true });\n");
     const options = { env: { ...process.env, PUNCHLIST_HOME: home, ...env } };
-    // `script` gives the program a terminal to type at (it is not on Windows)
-    const child = spawn('script', ['-qec', command, '/dev/null'], options);
+    const child = spawn('node', ['-r', preload, file, ...argv], options);
     const waiting = [...answers];
     let out = '';
     child.stdout.on('data', (chunk) => {
