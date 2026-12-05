@@ -234,7 +234,7 @@ test('the public entry neither echoes nor retains the key', async () => {
   });
 });
 
-// ---- the account sign-in through the public command (#1739) ----------------------------------------------------------
+// ---- the account sign-in through the public command (#1739) ----------------------------------------
 
 const address = 'http://127.0.0.1:1455/auth/callback?code=secret-code-9&state=abc';
 const accountSignIn = (over: Partial<AiSignIn> = {}): AiSignIn => ({

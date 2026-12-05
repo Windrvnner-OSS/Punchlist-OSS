@@ -146,7 +146,8 @@ test('login reads the key from the pipe, prompts on stderr, and prints it nowher
 
 test('login --sso starts the account sign-in and says where to go next, without reading a key', async () => {
   const link = 'https://auth.example.test/authorize?state=abc';
-  const { go, calls, out, err } = setup({ stdin: '', reply: () => ok({ kind: 'action', data: { signedIn: false, sso: true, link } }) });
+  const reply = () => ok({ kind: 'action' as const, data: { signedIn: false, sso: true, link } });
+  const { go, calls, out, err } = setup({ stdin: '', reply });
   expect(await go('login', '--sso', '--format', 'json')).toBe(0);
   expect(calls.at(-1)).toEqual({ name: 'SignIn', input: { sso: true } });
   expect(JSON.parse(out.join('')).data.link).toBe(link);

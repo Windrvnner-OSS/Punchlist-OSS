@@ -31,6 +31,9 @@ interface Attempt {
   submit?: (address: string) => boolean;
 }
 
+/** how long until just after a deadline; a timer holds at most about 24 days, and a later call asks again */
+const waitUntil = (deadline: number) => Math.min(Math.max(deadline - Date.now(), 0) + 100, 2 ** 31 - 1);
+
 export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): ChatgptHost {
   let attempt: Attempt | undefined;
   let problem: string | undefined;
@@ -41,9 +44,7 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
     deps.holder.set(credential.token, credential);
     clearTimeout(renewal);
     if (closed || credential.expiresAt === undefined) return;
-    // a timer holds at most about 24 days; a call after that finds the token expired and asks again
-    const wait = Math.min(Math.max(credential.expiresAt - Date.now(), 0) + 100, 2 ** 31 - 1);
-    renewal = setTimeout(() => { void host.renew(); }, wait);
+    renewal = setTimeout(() => { void host.renew(); }, waitUntil(credential.expiresAt));
     renewal.unref();
   }
 
