@@ -93,6 +93,10 @@ Add `--reporter=json --outputFile=out/meaning-relevance.json` to retain both mea
 | `npm run screens` | Takes screenshots of every main screen into `out/` (add `-- 1440x900 --pdfs <folder>` for options). Needs `npm run serve`. |
 | `npm run package` | Optional local release ZIP containing the app, source, and `docs/`, written to `out/punchlist-<version>.zip`. |
 
+To open a command to the command line, add its policy line, its row in `src/app/typedNames.ts` (drop `planned`), and
+move its rows in `tests/app/coverage/` to `step: 'public'`; `npx vitest run tests/app/typedNames.test.ts
+tests/app/coverage.test.ts` fails until all three agree.
+
 The app workflow test runs deal-scale imports, question drafting, folder matching, and Q&A log updates through a
 Store with stand-in ports. Run the test in Node without a window.
 

@@ -112,8 +112,9 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('scan docs', ['LookForNewDocuments']),
   row('index', ['IndexDeal']),
   row('import questions', ['PreviewQaImport', 'ApplyQaImport']),
-  row('import items', ['ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport'],
-    planned),
+  row('import items', [
+    'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  ], planned),
   row('import issues', ['PreviewIssuesList', 'ApplyIssuesList', 'ImportIssuesList'], planned),
   row('undo imports', ['PreviewUndoLastImport', 'UndoLastImport']),
   row('remove issues', ['RemoveIssuesList']),
