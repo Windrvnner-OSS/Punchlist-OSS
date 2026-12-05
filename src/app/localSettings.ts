@@ -4,33 +4,15 @@ import { ok, type Failure, type Result } from '../domain/result';
 import type { Store } from './store';
 import { DEFAULT_PREFS, type Prefs } from './state';
 
-function validEntries<T>(value: unknown, schema: z.ZodType<T>) {
+function seenUpdates(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
-    const parsed = schema.safeParse(entry);
-    return parsed.success ? [[key, parsed.data]] : [];
-  }));
+  return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] =>
+    typeof entry[1] === 'string'));
 }
 
-const defaults = DEFAULT_PREFS.hideCols;
 const preferences = z.object({
-  theme: z.enum(['system', 'light', 'dark']).catch(DEFAULT_PREFS.theme),
   model: z.string().nullable().catch(DEFAULT_PREFS.model),
-  hideCols: z.object({
-    priority: z.boolean().catch(defaults.priority),
-    askedBy: z.boolean().catch(defaults.askedBy),
-    response: z.boolean().catch(defaults.response),
-    status: z.boolean().catch(defaults.status),
-    respondedBy: z.boolean().catch(defaults.respondedBy),
-    responded: z.boolean().catch(defaults.responded),
-  }).catch(defaults),
-  qaOpen: z.unknown().optional().transform((value) => validEntries(value, z.string())),
-  qaSeen: z.unknown().optional().transform((value) => validEntries(value, z.string())),
-  landing: z.enum(['overview', 'findings', 'checklist', 'qa']).catch(DEFAULT_PREFS.landing),
-  railOpen: z.unknown().optional().transform((value) =>
-    value && typeof value === 'object' && !Array.isArray(value)
-      ? validEntries(value, z.boolean())
-      : DEFAULT_PREFS.railOpen),
+  qaSeen: z.unknown().optional().transform(seenUpdates),
 });
 
 export function prefsFrom(value: unknown) {

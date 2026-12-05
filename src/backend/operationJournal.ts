@@ -18,7 +18,7 @@ const entryOf = (env: Envelope): JournalEntry => ({ env, json: JSON.stringify(en
 
 /**
  * The undo journal is one local file, rewritten as a whole. Revisions guard its writes. It rereads the file on
- * each call so windows sharing it (including browser demo tabs) see each other's entries.
+ * each call so processes sharing it see each other's entries.
  */
 export class Journal {
   constructor(private folder: Pick<Folder, 'read' | 'write'>, private clock: () => string, private file = 'ops.json') {}
@@ -150,7 +150,7 @@ export class Journal {
 
   async transaction(tx: JournalChanges, fresh = false): Promise<Result<Record<string, number>>> {
     const map = this.all();
-    // Recovering receipts must never replace another window's newer journal entries with this cache (#565).
+    // Recovering receipts must never replace another writer's newer journal entries with this cache (#565).
     if (this.unread && (fresh || this.owed.size || !this.last)) return fail(UNOPENED);
     const refused = this.refusal(tx, map);
     if (refused) return fail(refused);

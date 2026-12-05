@@ -3,8 +3,8 @@
 import { describe, it, expect } from 'vitest';
 import { LogRepository, type Folder } from '../../src/backend/logRepository';
 import { Store } from '../../src/app/store';
-import { mockAi, mockDocuments } from '../../src/adapters/mocks';
-import { MemoryLocal } from '../../src/adapters/local';
+import { mockAi, mockDocuments } from '../adapters/mocks';
+import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import {
   CreateDeal,
@@ -30,7 +30,7 @@ async function setup() {
   const repo = new LogRepository({ shared: new Mem(), local: new Mem(), label: 'Office', user: () => 'sroe', clock: now, newId: () => 'office' });
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null }, sheets: csvCodec,
+    fs: {}, sheets: csvCodec,
     session: {
       load: async () => ({ ok: true as const, value: {
         user: { name: 'sroe', initials: 'SA' }, lastSeen: now(), models: [{ id: 'm', name: 'M' }], defaultModel: 'm',

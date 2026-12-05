@@ -31,7 +31,7 @@ type RecordRead = {
 
 type PeerReloadContext = {
   getState(): State;
-  setState(state: State, peer: boolean): void;
+  setState(state: State): void;
   read: Repository['get'];
   take(kind: RecordKind, value: Loaded, state: State): void;
   forgetVersions(key: string): void;
@@ -73,7 +73,7 @@ export class PeerReloads {
           const reads = await Promise.all([...batch.values()].map(({ kind, id }) => this.readRecord(kind, id)));
           const current = reads.filter((read): read is RecordRead => read !== null
             && this.context.isCurrent(read, before));
-          this.applyReloads(current, true);
+          this.applyReloads(current);
         } catch (error) {
           console.error('Peer reload batch failed', error);
         }
@@ -109,7 +109,7 @@ export class PeerReloads {
   async reloadRecord(kind: RecordKind, id: string): Promise<boolean> {
     const read = await this.readRecord(kind, id);
     if (!read) return false;
-    this.applyReloads([read], false);
+    this.applyReloads([read]);
     return true;
   }
 
@@ -146,8 +146,9 @@ export class PeerReloads {
   }
 
   /** Build one working copy of the state and publish it for the whole batch. */
-  private applyReloads(reads: RecordRead[], peer: boolean): void {
-    const state = { ...this.context.getState() };
+  private applyReloads(reads: RecordRead[]): void {
+    const before = this.context.getState();
+    const state = { ...before };
     const applied: RecordRead[] = [];
     for (const read of reads) {
       const { kind, id, value } = read;
@@ -164,28 +165,21 @@ export class PeerReloads {
     }
     if (!applied.length) return;
     try {
-      this.context.setState(state, peer && applied.every(({ kind }) => this.findingListRender(kind)));
+      this.context.setState(state);
     } finally {
-      this.refreshAfterFindingReloads(applied, state);
+      this.refreshAfterFindingReloads(applied, before, state);
     }
   }
 
   /** Touch the cache once and refresh gaps once per distinct loaded deal. */
-  private refreshAfterFindingReloads(applied: RecordRead[], state: State): void {
+  private refreshAfterFindingReloads(applied: RecordRead[], before: State, state: State): void {
     const findings = applied.filter(({ kind }) => kind === 'finding');
     if (!findings.length) return;
     this.context.touchCached();
-    const route = this.context.getState().ui.route;
-    const routeDealId = 'dealId' in route ? route.dealId : undefined;
-    const dealIds = new Set(findings.map(({ id, value }) =>
-      (value ? state.findings[id]?.dealId : undefined) ?? routeDealId));
+    // A deleted finding's deal is known from the state before this batch was published.
+    const dealIds = new Set(findings.map(({ id }) => state.findings[id]?.dealId ?? before.findings[id]?.dealId));
     for (const dealId of dealIds) {
       if (dealId && this.context.getState().dealLoad[dealId] === 'loaded') void this.context.refreshGaps(dealId);
     }
-  }
-
-  /** Editors see every applied batch. Only the read-only deal Findings list may skip intermediate renders (#359). */
-  private findingListRender(kind: RecordKind): boolean {
-    return kind === 'finding' && this.context.getState().ui.route.name === 'deal';
   }
 }

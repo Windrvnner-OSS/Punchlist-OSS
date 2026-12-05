@@ -2,16 +2,12 @@
  * Intelligence's sign-in token, as a connector sees it (src/backend/north.ts, src/backend/claude.ts): one place that
  * holds the current token or API key, hands it to each call, and makes calls wait while nobody is signed in.
  *
- * A person signs in two ways (decisions: "Intelligence sign-in"), each switched on or off in the control file (signIn):
- * by pasting an API key, or by single sign-on, where the desktop shell takes the token from the SSO site's cookie
- * (src/desktop/signin.ts), or gets a short-lived credential through the provider’s browser flow. Either way the shell
- * calls `set`. A refused or expired token is dropped and `needed` is called so the shell can ask for a sign-in
- * (the SSO window
- * opens by itself); calls wait for the next token and carry on.
+ * A person signs in by pasting an API key or with a provider's browser flow. The host supplies that credential
+ * through `set` and the holder drops it on refusal or expiry.
  *
  * A call waits until someone signs in, however long that takes, or until the app is closed: what a
- * person asked for carries on after sign-in instead of failing. `waitMs`, where given, caps the wait, after which the call
- * fails as "unreachable" (the stand-in services in tests use it). A shared check's work runs under `withSignInCap`: a
+ * person asked for carries on after sign-in instead of failing. The command-line host sets `waitMs: 0` so model calls
+ * fail immediately when that host is signed out. A shared check's work runs under `withSignInCap`: a
  * PC signed out mid-check fails its batch after the cap and lets go of its pieces, so the other PCs finish the check.
  * The token is never logged and never put in an error message.
  */
@@ -111,7 +107,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
       if (usable()) return held;
       if (held.token) drop();                                         // a JWT whose time has run out is not sent at all
       ask();
-      // A headless caller with a zero cap has no window to wait on (#1739).
+      // The command-line host does not wait for a new credential (#1739).
       if (stopped || waitMs === 0) throw signedOut();
       await new Promise<void>((resolve, reject) => {
         const w = { go: () => { clearTimeout(timer); resolve(); }, no: () => { clearTimeout(timer); reject(signedOut()); } };

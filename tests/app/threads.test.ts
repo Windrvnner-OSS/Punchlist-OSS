@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import { localConversations } from '../../src/app/threads';
 
 it('keeps conversations and valid suggestion facts when a sibling fact is damaged', async () => {

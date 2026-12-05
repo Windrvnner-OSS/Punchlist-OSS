@@ -69,9 +69,9 @@ export interface Grouped extends RiskGroup { rating: Rating | null; raisedAt: st
 /** a passage of a risk's detail, with the numbers of the references it rests on */
 export interface MemoPart { text: string; refs: number[] }
 /** a key risk: a paragraph or two, the last closing on what is still open */
-export interface MemoRisk { rating: Rating; title: string; workstream: string; paras: MemoPart[][]; open: string }
+interface MemoRisk { rating: Rating; title: string; workstream: string; paras: MemoPart[][]; open: string }
 /** a smaller risk: its rating and title, and a sentence or two */
-export interface MemoMinor { rating: Rating | null; title: string; workstream: string; detail: MemoPart[] }
+interface MemoMinor { rating: Rating | null; title: string; workstream: string; detail: MemoPart[] }
 export interface Memo {
   deal: string; facts: string[]; firm: string; date: string;
   summary: string[];

@@ -4,17 +4,17 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplyChecklistImport, PreviewChecklistImport } from '../../src/app/actions/checklistImport';
-import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { BringInList } from '../../src/app/commands/checklist';
+import { attachIntake } from '../../src/app/intakeFile';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { writeFileAtPath } from '../../src/backend/exportFile';
-import { readFileAtPath } from '../../src/backend/importFile';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { listId, type ListItem } from '../../src/domain/checklist';
 import { EXCEL_CELL_MAX } from '../../src/domain/importExport';
 import { hasOffice, soffice } from '../backend/officePrerequisites';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
+import { callHosted } from '../host/hostedCatalogCall';
 import { make } from './dealKit';
 
 let root: string;
@@ -35,7 +35,7 @@ const codecs = [
 ];
 
 async function checklist(items: ListItem[]) {
-  const { store } = make({ fs: { writePath: writeFileAtPath, readPath: readFileAtPath } });
+  const { store } = make({ fs: { writePath: writeFileAtPath } });
   await store.boot();
   expect(await store.dispatch(BringInList, { list: { layer, name, items, file: '', fileDate: '' } }))
     .toMatchObject({ ok: true });
@@ -43,8 +43,16 @@ async function checklist(items: ListItem[]) {
 }
 
 function exportItems(store: Awaited<ReturnType<typeof checklist>>, to: string) {
-  const peer = createCatalogSession(store, { kind: 'outside' });
-  return peer.dispatch({ name: 'ExportItems', input: { layer, name, to } });
+  return callHosted(store, { name: 'ExportItems', input: { layer, name, to } });
+}
+
+type WorksheetPreview = Extract<Parameters<typeof PreviewChecklistImport.run>[1], { path: string }>;
+
+function previewTemplate(store: Awaited<ReturnType<typeof checklist>>, input: WorksheetPreview) {
+  const parsed = PreviewChecklistImport.input.parse(input);
+  const bytes = new Uint8Array(fs.readFileSync(input.path));
+  attachIntake(parsed, { name: path.basename(input.path), arrayBuffer: async () => bytes.buffer });
+  return PreviewChecklistImport.runParsed(store, parsed);
 }
 
 describe.each(codecs)('$ext checklist templates', ({ ext, available, codec }) => {
@@ -69,7 +77,7 @@ describe.each(codecs)('$ext checklist templates', ({ ext, available, codec }) =>
     expect(workbook.value.rows[15]).toEqual(['16', 'Legal', '  Agreements\t', items[15].text]);
     expect(workbook.value.rows.slice(16, 21)).toEqual(Array.from({ length: 5 }, () => ['', 'Legal', '', '']));
     expect(workbook.value.rows.at(-1)).toEqual(['2000', '', '', 'Ungrouped request']);
-    const preview = await PreviewChecklistImport.run(store, { ...choices, path: to });
+    const preview = await previewTemplate(store, { ...choices, path: to });
     if (!preview.ok) throw new Error(preview.error.message);
     expect(preview.value).toMatchObject({ items, skipped: 625, left: [] });
     expect(readList).not.toHaveBeenCalled();
@@ -84,19 +92,19 @@ it('reads the three-column template, except when worksheet options are explicit'
   fs.writeFileSync(file, 'No.,Section,Request\n1,Legal,Lease\n2,,Insurance\n,Legal,\n');
   const readList = vi.spyOn(store.services.ai, 'readList');
   const input = { ...choices, path: file };
-  expect(await PreviewChecklistImport.run(store, input)).toMatchObject({ ok: true, value: {
+  expect(await previewTemplate(store, input)).toMatchObject({ ok: true, value: {
     items: [{ text: 'Lease', section: 'Legal' }, { text: 'Insurance' }], skipped: 1, left: [],
   } });
-  expect(await PreviewChecklistImport.run(store, { ...input, columns: { item: 3, section: 2 } }))
+  expect(await previewTemplate(store, { ...input, columns: { item: 3, section: 2 } }))
     .toMatchObject({ ok: true, value: { items: [{ text: 'Lease', section: 'Legal' },
       { text: 'Insurance', section: 'Legal' }], left: [{ line: 4 }] } });
   expect(readList).not.toHaveBeenCalled();
-  await PreviewChecklistImport.run(store, { ...input, headerRow: 1 });
+  await previewTemplate(store, { ...input, headerRow: 1 });
   expect(readList).toHaveBeenCalledTimes(1);
-  await PreviewChecklistImport.run(store, { ...input, sheet: 'Sheet1' });
+  await previewTemplate(store, { ...input, sheet: 'Sheet1' });
   expect(readList).toHaveBeenCalledTimes(2);
   fs.writeFileSync(file, 'No.,Section,request\n1,Legal,Lease\n');
-  expect(await PreviewChecklistImport.run(store, input)).toMatchObject({ ok: true });
+  expect(await previewTemplate(store, input)).toMatchObject({ ok: true });
   expect(readList).toHaveBeenCalledTimes(3);
 });
 
@@ -152,7 +160,7 @@ it('keeps distinct earlier wording for identical requests in different sections'
   const store = await checklist(items);
   const to = path.join(root, 'same-requests.csv');
   expect(await exportItems(store, to)).toMatchObject({ ok: true });
-  const preview = await PreviewChecklistImport.run(store, { ...choices, path: to });
+  const preview = await previewTemplate(store, { ...choices, path: to });
   if (!preview.ok) throw new Error(preview.error.message);
   expect(preview.value.items).toEqual(items);
 });
@@ -161,7 +169,7 @@ it('treats a request that is only spaces or a period as padding, not an item', a
   const store = await checklist([{ text: 'Held request' }]);
   const file = path.join(root, 'blank-looking.csv');
   fs.writeFileSync(file, 'No.,Section,Request\n1,Legal,Lease\n2,Legal,   \n3,Legal,.\n');
-  expect(await PreviewChecklistImport.run(store, { ...choices, path: file })).toMatchObject({
+  expect(await previewTemplate(store, { ...choices, path: file })).toMatchObject({
     ok: true, value: { items: [{ text: 'Lease', section: 'Legal' }], skipped: 2, left: [] },
   });
 });
@@ -173,7 +181,7 @@ it('keeps requests as written when one item\'s text is another item\'s earlier w
   ]);
   const file = path.join(root, 'earlier.csv');
   fs.writeFileSync(file, 'No.,Section,Request\n1,Legal,Provide all executed leases.\n2,Property,Provide leases.\n');
-  const preview = await PreviewChecklistImport.run(store, { ...choices, path: file });
+  const preview = await previewTemplate(store, { ...choices, path: file });
   expect(preview).toMatchObject({ ok: true, value: { useReword: [] } });
   expect(preview.ok && preview.value.items.map((item) => item.text))
     .toEqual(['Provide all executed leases.', 'Provide leases.']);

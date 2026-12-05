@@ -1,4 +1,4 @@
-/** The JSON Schema of a command's or action's input, generated from its zod schema, for a caller outside the window. */
+/** The JSON Schema of a command's or action's input, generated from its zod schema, for catalog callers. */
 import { z } from 'zod';
 import type { CatalogEntry } from './catalog';
 

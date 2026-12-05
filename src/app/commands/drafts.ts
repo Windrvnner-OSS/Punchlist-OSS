@@ -80,7 +80,10 @@ export const ApplyDraft = define({
     const q = liveQuestion(state, input);
     if (!q) return ok({ upserts: [], audit: [] });                       // question gone: nothing to apply
     if (!q.draft || q.draft.opId !== input.requestOpId) return ok({ upserts: [], audit: [] }); // superseded request
-    if (q.draft.status !== 'pending' && q.draft.status !== 'failed' && input.result.status !== 'failed') return ok({ upserts: [], audit: [] });   // already written (by another window of this PC, say): not written twice
+    // Do not write an answer twice if another Store already kept it.
+    if (q.draft.status !== 'pending' && q.draft.status !== 'failed' && input.result.status !== 'failed') {
+      return ok({ upserts: [], audit: [] });
+    }
     const r = input.result;
     // a draft longer than one cell holds is a failed draft, to try again: it is never cut
     const draft = r.status === 'failed' || r.text.length > TEXT_MAX
@@ -92,7 +95,7 @@ export const ApplyDraft = define({
 
 /**
  * Drafts left pending by a session that ended before the answer came back are retryable, not stuck. The store passes
- * every request it cannot be sure has ended (its own, another live window's, another PC's recent one) as live.
+ * every request it cannot be sure has ended (its own, another live Store's, another PC's recent one) as live.
  */
 export const RecoverDrafts = define({
   name: 'RecoverDrafts',
@@ -138,7 +141,7 @@ export const DiscardDraft = define({
 export const AcceptDraft = define({
     name: 'AcceptDraft',
     description: 'Use a question\'s draft as its response, marking the question answered if it is open',
-    // The window asks first when the draft would replace a response already there: Replace Your Text (src/ui/qa.tsx)
+    // Taking a draft over an existing response requires approval.
     confirms: true,
     // `replace`: the person confirmed the draft goes in place of the response already there; Undo brings it back
     // `over`: the response the person confirmed replacing. One that changed since (a coworker's, synced in) is not replaced
@@ -182,7 +185,7 @@ export const AcceptDraft = define({
         // the linked finding as it was, so Undo of a draft used in place of a response puts its mark back too
         inverse: { command: 'RestoreQuestionSnapshot', input: { dealId: q.dealId, questionId: q.id, snapshot: q, finding: r1.value.finding && linked ? linked : null } },
         message: q.response.trim() ? `Response to Q${q.n} replaced` : `Response recorded on Q${q.n}`,
-        alwaysSay: !!input.replace,   // the panel asks for a replace quietly, to say a refusal in its own words; the Undo is still offered   // as the side pane says it (sidePane.tsx)
+        alwaysSay: !!input.replace,   // A replacement reports its own refusal and still offers Undo.
       });
     },
 });

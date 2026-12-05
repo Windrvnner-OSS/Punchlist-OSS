@@ -5,7 +5,7 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
-import { processTimeout } from '../desktop/hostLifecycleHarness';
+import { processTimeout } from '../host/hostLifecycleHarness';
 
 const row = (id: string) => ({ id, name: id, number: 0 });
 const folderIn = () => nodeFolder(mkdtempSync(path.join(tmpdir(), 'cli-ledger-')));

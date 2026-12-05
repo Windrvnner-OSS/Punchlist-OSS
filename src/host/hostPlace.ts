@@ -51,7 +51,7 @@ export function hostFolderRequests(active: () => FolderRuntime | null, change: C
 
   async function accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal) {
     const runtime = active();
-    if (!runtime || signal?.aborted) return unavailable('The test host cannot accept this request.');
+    if (!runtime || signal?.aborted) return unavailable('The Punchlist host cannot accept this request.');
     if (reserved) return unavailable('The Punchlist folder is being changed.');
     const reply = replies.getStore();
     inFlight++;

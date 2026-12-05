@@ -1,15 +1,16 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryLocal } from '../../src/adapters/local';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { startQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
+import { resultValue } from '../../src/domain/result';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { EditQuestionField, SetResponse } from '../../src/app/commands/questions';
-import { canRequestDraft, eligibleForDraft, useQuestionDraft } from '../../src/app/drafting';
-import { initializeKeptText, saveKeptDrafts } from '../../src/app/keptText';
+import { canRequestDraft } from '../../src/app/commands/drafts';
+import { eligibleForDraft } from '../../src/app/actions/draftAll';
 import { wordingHash } from '../../src/domain/model';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
-import { windowCatalog } from '../../src/app/windowCatalog';
 import type { Question } from '../../src/domain/model';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
 import { fail, ok } from '../../src/domain/result';
@@ -18,9 +19,6 @@ import { disk, ELSEWHERE, refuse, toAQuestion } from '../adapters/memRepo';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 
-const storage = new MemoryLocal();
-initializeKeptText(storage);
-const { typedResponse, unsavedFields } = await import('../../src/app/fieldDrafts');
 const apps: RecoveryApp[] = [];
 const QUESTIONS = portfolioQuestions();
 const COLUMNS = ['Number', 'Question', 'Response', 'Submitted by'];
@@ -47,8 +45,6 @@ async function fixture(size = 312) {
 }
 
 afterEach(async () => {
-  unsavedFields.clear();
-  saveKeptDrafts();
   for (const { store, repo } of apps.splice(0)) {
     store.closing();
     await repo.close();
@@ -56,9 +52,7 @@ afterEach(async () => {
 });
 
 async function requestDraft(store: Store, { dealId, id: questionId }: Question) {
-  const result = await windowCatalog(store).dispatch({ name: 'RequestQuestionDraft', input: { dealId, questionId } });
-  if (!result.ok || result.value.kind !== 'command') throw new Error('Expected a draft request');
-  return result.value.opId;
+  return resultValue(await startQuestionDraft(store, { dealId, questionId })).opId;
 }
 
 it('requests a draft on a full portfolio, saves confirmed typing, and restores that typing on Undo', async () => {
@@ -69,8 +63,8 @@ it('requests a draft on a full portfolio, saves confirmed typing, and restores t
   expect(draft).toHaveBeenCalledExactlyOnceWith({ dealId, questionId: q.id, questionText: q.text });
   expect(question(1034).draft).toMatchObject({ status: 'found', text: DRAFT });
   const shown = store.get().questions[q.id];
-  const accepted = await useQuestionDraft(store, shown, { typed: TYPED, over: '', elsewhere: false });
-  if (accepted.kind !== 'accepted') throw new Error('Expected the draft to become the response');
+  const accepted = resultValue(await acceptDraft(store, shown, { typed: TYPED, over: '' }));
+  if (accepted.kind !== 'command') throw new Error('Expected the draft to become the response');
   expect(question(1034)).toMatchObject({ response: DRAFT, status: 'answered', provenance: { origin: 'ai' } });
   expect(await store.undo(accepted.opId)).toMatchObject({ ok: true });
   expect(question(1034)).toMatchObject({ response: TYPED, status: 'open', draft: { status: 'found' } });
@@ -90,26 +84,23 @@ it('retries a kept reply after its write attempts fail without asking the model 
   expect(await requestDraft(store, question(212))).toBe(opId);
   await vi.waitFor(() => expect(question(212).draft).toMatchObject({ status: 'found', text: DRAFT, opId }));
   expect(draft).toHaveBeenCalledTimes(1);
-  await expect(useQuestionDraft(store, store.get().questions[q.id])).resolves.toMatchObject({ kind: 'accepted' });
+  await expect(acceptDraft(store, store.get().questions[q.id])).resolves.toMatchObject({ ok: true });
 });
 
-it('preserves typed text and the draft when a colleague’s response prevents replacement', async () => {
+it('keeps the stored response and draft when an older replacement base is refused', async () => {
   const { store, repo, question } = await fixture();
   const q = question(81);
   const opId = await requestDraft(store, q);
   await store.settled(opId);
-  const entry = { text: TYPED, base: '', rev: question(81).rev };
-  unsavedFields.set(`${q.id}:response`, entry);
   const theirs = 'The remaining authorizations arrived with the supplemental disclosure.';
   const coworker = { ...ELSEWHERE, at: '2026-11-19T10:05:00.000Z' };
   repo.peer.change('question', q.id, { ...question(81), response: theirs, updatedAt: coworker.at }, coworker);
   await repo.sync();
   await vi.waitFor(() => expect(question(81).response).toBe(theirs));
   const shown = store.get().questions[q.id];
-  const accepted = await useQuestionDraft(store, shown, { typed: TYPED, over: '', elsewhere: false });
-  expect(accepted).toEqual({ kind: 'responseChanged' });
+  const accepted = await acceptDraft(store, shown, { typed: TYPED, over: '' });
+  expect(accepted).toMatchObject({ ok: false, error: { kind: 'conflict' } });
   expect(question(81)).toMatchObject({ response: theirs, draft: { status: 'found', text: DRAFT } });
-  expect(unsavedFields.get(`${q.id}:response`)).toEqual(entry);
 });
 
 it('shares single-request rules while Draft all limits replacements on a portfolio', async () => {
@@ -136,3 +127,15 @@ it('shares single-request rules while Draft all limits replacements on a portfol
       .toMatchObject({ ok: false, error: { message } });
   }
 });
+
+async function acceptDraft(store: Store, question: Question, replacement?: { typed: string; over: string }) {
+  const session = createCatalogSession(store);
+  const { dealId, id: questionId } = question;
+  try {
+    const result = await session.dispatch({ name: 'AcceptDraft', input: { dealId, questionId, replacement } });
+    return result.ok && result.value.kind === 'confirmation'
+      ? await session.confirm(result.value.receipt, { kind: 'approve' }) : result;
+  } finally {
+    session.dispose();
+  }
+}

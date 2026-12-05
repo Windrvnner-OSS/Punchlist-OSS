@@ -6,7 +6,7 @@
  *
  * A line is { v: 1, pc, seq, at, by, key, m }: `by` is the person, `key` the conversation (`deal:<id>:<conv>`, `f:…`, …)
  * and `m` the message. A message is never edited in place: an answer retried is written again under the same id, and the
- * newest line for an id wins. Only finished messages are written; one still waiting for its answer stays in the window.
+ * newest line for an id wins. Messages and pending replies are kept for the next host session.
  * A suggestion line has `s` in place of `m` and records one fact about a question suggested for an answer.
  * Every PC reads every `talk-*.jsonl` file, and returns only the conversations of the person signed in. The files are
  * readable by anyone with the folder, as the deal records are (nothing in them is privileged).
@@ -23,7 +23,7 @@ import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
-export interface ConversationLogOptions {
+interface ConversationLogOptions {
   shared: Folder; local: Folder;
   /** this install's id (the repository's) */
   installId: string;
@@ -81,7 +81,7 @@ function parse(text: string): Line[] {
   return out;
 }
 
-/** the same message, whatever order its fields come in (a window that read it back may have reordered them) */
+/** the same message, whatever order its fields come in (a reader may have reordered them) */
 const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
 const same = (a: KeptMessage, b: KeptMessage) => canon(a) === canon(b);
 

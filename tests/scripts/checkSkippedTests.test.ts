@@ -79,8 +79,8 @@ describe('skipped tests in a Vitest report', () => {
   });
 
   it('reads the file from tests/ on, with forward slashes', () => {
-    const results = vitestResults(report(['skipped'], 'C:\\work\\Punchlist\\tests\\desktop\\folder.test.ts'));
-    expect(results).toEqual([{ file: 'tests/desktop/folder.test.ts', fullName: 'test 0', status: 'skipped' }]);
+    const results = vitestResults(report(['skipped'], 'C:\\work\\Punchlist\\tests\\host\\folder.test.ts'));
+    expect(results).toEqual([{ file: 'tests/host/folder.test.ts', fullName: 'test 0', status: 'skipped' }]);
   });
 });
 
@@ -88,7 +88,7 @@ describe('the repo-relative test path (#1382)', () => {
   it.each([
     ['/home/ci/tests/a/repo/tests/app/x.test.ts', 'tests/app/x.test.ts'],
     ['/home/ci/b/repo/tests/app/x.test.ts', 'tests/app/x.test.ts'],
-    ['C:\\work\\tests\\Punchlist\\tests\\desktop\\x.test.ts', 'tests/desktop/x.test.ts'],
+    ['C:\\work\\tests\\Punchlist\\tests\\host\\x.test.ts', 'tests/host/x.test.ts'],
     ['/home/mytests/repo/tests/app/x.test.ts', 'tests/app/x.test.ts'],
   ])('reads %s as %s', (name, expected) => {
     const results = vitestResults(report(['passed'], name));
@@ -98,15 +98,15 @@ describe('the repo-relative test path (#1382)', () => {
 
 describe('test files Vitest never runs', () => {
   it('refuses a test file that Vitest does not list', () => {
-    const problems = unrunTestFiles(['tests/ui/a.test.ts', 'tests/ui/b.test.tsx'], ['tests/ui/b.test.tsx']);
-    expect(problems).toEqual(['tests/ui/a.test.ts is never run by Vitest']);
+    const problems = unrunTestFiles(['tests/cli/a.test.ts', 'tests/cli/b.test.tsx'], ['tests/cli/b.test.tsx']);
+    expect(problems).toEqual(['tests/cli/a.test.ts is never run by Vitest']);
   });
 
   it('counts .test files of any shape and .spec.ts(x) files, not the .spec.mjs files CI runs with node', () => {
     const names = ['a.test.mjs', 'b.test.tsx', 'c.test.cjs', 'd.spec.ts', 'e.spec.tsx'];
     expect(names.every((name) => isTestFile(`tests/x/${name}`))).toBe(true);
-    expect(isTestFile('tests/desktop/smoke.spec.mjs')).toBe(false);
-    expect(unrunTestFiles(['tests/ui/d.spec.ts'], [])).toEqual(['tests/ui/d.spec.ts is never run by Vitest']);
+    expect(isTestFile('tests/host/standalone.spec.mjs')).toBe(false);
+    expect(unrunTestFiles(['tests/cli/d.spec.ts'], [])).toEqual(['tests/cli/d.spec.ts is never run by Vitest']);
   });
 
   it('excuses only the live tests and the AI check that a plain run leaves out', () => {
@@ -116,12 +116,12 @@ describe('test files Vitest never runs', () => {
 
   it('reads the files Vitest runs from its own configuration, exclusions included', () => {
     const config = path.join(gateRoot, 'vitest.config.mjs');
-    const excluded = 'tests/scripts/browserReason.test.ts';
+    const excluded = 'tests/scripts/testShard.test.ts';
     const root = JSON.stringify(process.cwd());
-    writeFileSync(config, `export default { test: { root: ${root}, include: ['tests/scripts/browser*.test.ts'],
+    writeFileSync(config, `export default { test: { root: ${root}, include: ['tests/scripts/*Shard.test.ts'],
       exclude: [${JSON.stringify(excluded)}] } };`);
     const listed = vitestRunFiles(['--config', config]);
-    expect(listed).toContain('tests/scripts/browserShard.test.ts');
+    expect(listed).toContain('tests/scripts/vitestShard.test.ts');
     expect(listed).not.toContain(excluded);
   });
 
@@ -175,5 +175,21 @@ describe('the command', () => {
     expect(skipped.status).toBe(1);
     expect(skipped.stderr).toContain('not listed');
     expect(run(write(JSON.stringify(report(['passed'])))).status).toBe(0);
+  });
+
+  it('checks for stale platform allowances only in files covered by the run', () => {
+    const cwd = path.join(gateRoot, 'platform');
+    mkdirSync(path.join(cwd, 'scripts'), { recursive: true });
+    mkdirSync(path.join(cwd, 'docs'), { recursive: true });
+    writeFileSync(path.join(cwd, 'scripts/verified-decisions.json'), '[]');
+    writeFileSync(path.join(cwd, 'docs/decisions.md'), '');
+    const allowance = [listed({ platform: process.platform })];
+    writeFileSync(path.join(cwd, 'scripts/skipped-tests-allowance.json'), JSON.stringify(allowance));
+    const check = (reported: string) => spawnSync(process.execPath, [
+      script, write(JSON.stringify(report(['passed'], `/checkout/${reported}`))), '--scope', 'platform',
+    ], { cwd, encoding: 'utf8' });
+    const other = check('tests/app/b.test.ts');
+    expect(other.status, other.stderr).toBe(0);
+    expect(check(file).status).toBe(1);
   });
 });

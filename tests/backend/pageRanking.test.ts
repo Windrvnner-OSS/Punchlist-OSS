@@ -6,7 +6,7 @@ import path from 'node:path';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { wordIndex, countPages, countWords, bm25 } from '../../src/backend/wordIndex';
 import { indexWords } from '../../src/backend/words';
-import { processTimeout } from '../desktop/hostLifecycleHarness';
+import { processTimeout } from '../host/hostLifecycleHarness';
 import { buildRoom } from './pageRankingRoom';
 
 const roots: string[] = [];

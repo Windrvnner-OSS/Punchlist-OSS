@@ -1,10 +1,9 @@
 /**
  * Draft all: request a draft for every eligible open question, four in flight, stoppable, and say how each ended
  * (#1626). Progress lives in UI state; every change to a question still goes through RequestDraft/ApplyDraft, so a
- * stop or a reload leaves nothing half-done.
+ * stopping or restarting leaves no write half-done.
  */
 import { z } from 'zod';
-import { draftEditRefusal, hasDraftEdit } from '../draftEditPresence';
 import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
 import { dealQuestions } from '../state';
@@ -32,8 +31,6 @@ function stopsOf(store: Store): Map<string, boolean> {
   batchStops.set(store, added);
   return added;
 }
-/** questions whose response a person is typing right now (the response field has focus): Draft all leaves them alone */
-export const typingIn = new Set<string>();
 
 export function stopDraftAll(store: Store, dealId: string) {
   const stops = stopsOf(store);
@@ -45,7 +42,7 @@ export function stopDraftAll(store: Store, dealId: string) {
   return true;
 }
 
-/** One more question dealt with: the batch the window shows moves on. */
+/** Advance draft-batch progress after processing one question. */
 function countDone(store: Store, dealId: string) {
   store.activity(({ batch }) => ({
     batch: batch?.dealId === dealId ? { ...batch, done: batch.done + 1 } : batch,
@@ -71,10 +68,10 @@ type Tally = { refused: Set<string>; skipped: Set<string> };
 
 /** The question as it is now when its turn comes, or nothing when a draft would no longer be right for it. */
 function stillToDraft(store: Store, dealId: string, question: Question, held: Held): Question | undefined {
-  // a response typed or saved since the batch began is never replaced by a draft
+  // A response saved since the batch began is never replaced by a draft.
   const now = store.get().questions[question.id];
   if (now?.dealId !== dealId || !eligibleForDraft(now)) return undefined;
-  if (typingIn.has(now.id) || held(now) || hasDraftEdit(store, now)) return undefined;
+  if (held(now)) return undefined;
   return now;
 }
 
@@ -90,7 +87,7 @@ async function askOne(
   if (!requested.ok && store.readOnly()) return false;
   if (requested.ok) {
     await store.settled(requested.value.opId);
-  } else if (requested.error === draftEditRefusal || requested.error === worklistChanged) {
+  } else if (requested.error === worklistChanged) {
     tally.skipped.add(question.id);
   } else {
     tally.refused.add(question.id);   // refused (a paused deal, say): counted as failed, not lost
@@ -163,7 +160,7 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
 
 /**
  * The batch itself. `held`: a question whose response box holds text that is not saved, which a draft would hide: it
- * is left alone too. The batch the window shows ends here, however the run ends.
+ * is left alone too. The recorded batch ends here, however the run ends.
  */
 export function runDraftAll(
   store: Store, dealId: string, held?: Held, pauseForSignIn = true, approved?: Question[],

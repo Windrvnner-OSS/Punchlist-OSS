@@ -3,7 +3,7 @@
 // (decision: one model setting in the control file applies to every provider).
 import { describe, expect, it } from 'vitest';
 import { checkControl, control, type Control, type ModelProvider } from '../../src/control';
-import { modelService } from '../../src/desktop/model';
+import { modelService } from '../../src/backend/model';
 import { tokenHolder } from '../../src/backend/signInToken';
 
 const REMOVED_KEYS = [

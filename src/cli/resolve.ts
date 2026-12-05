@@ -15,7 +15,7 @@ export interface TypedRow {
   planned?: true;
 }
 
-export type RowIndex = ReadonlyMap<string, TypedRow>;
+type RowIndex = ReadonlyMap<string, TypedRow>;
 
 const MAX_WORDS = 2;
 

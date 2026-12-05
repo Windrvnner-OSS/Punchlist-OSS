@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SetResponse } from '../../src/app/commands/questions';
 import { ApplyQaImport } from '../../src/app/actions/qaImport';
-import { readFileAtPath } from '../../src/backend/importFile';
+import { readFileAtPath } from '../adapters/readFileAtPath';
 import { updateQaLog, keepImportedLog, logOf } from '../../src/app/qaLog';
 import { readImportFile } from '../../src/app/transfer';
 import { dealQuestions } from '../../src/app/state';

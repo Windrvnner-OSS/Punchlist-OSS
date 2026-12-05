@@ -1,8 +1,8 @@
-import { windowCatalog } from '../../src/app/windowCatalog';
+import { runIntent } from './runNoticeAction';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { Store, STALE_MS } from '../../src/app/store';
 import { memRepo, disk, refuse, quota, toAQuestion, type MemRepo } from '../adapters/memRepo';
-import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
+import { mockAi, mockDocuments, mockSession } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import {
   CreateQuestion,
@@ -13,7 +13,7 @@ import {
 } from '../../src/app/commands/questions';
 import { RequestDraft } from '../../src/app/commands/drafts';
 import { csvCodec } from '../../src/adapters/spreadsheet';
-import { MemoryLocal } from '../../src/adapters/local';
+import { MemoryLocal } from '../adapters/local';
 import type { Repository } from '../../src/ports';
 
 
@@ -29,7 +29,7 @@ function makeStore(kv = disk(), repo?: Repository, local = new MemoryLocal()) {
     repo: r,
     ai: mockAi(opts),
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null },
+    fs: {},
     sheets: csvCodec,
     session: mockSession(opts),
     local,
@@ -103,9 +103,7 @@ describe('Store', () => {
     const said = store.get().ui.toasts.find((t) => t.text === 'Couldn’t save ·');   // and the delete is said not to have happened, as any other failed action is
     expect(said?.action?.label).toBe('Retry');
     back();
-    await expect(windowCatalog(store).dispatch({
-      name: 'RunNotice', input: { intentId: said?.action?.intentId },
-    })).resolves.toMatchObject({ ok: true });
+    await expect(runIntent(store, said?.action?.intentId)).resolves.toMatchObject({ ok: true });
     expect(store.get().questions[qid]).toBeUndefined();
     expect(store.get().tombstones[qid]).toBeDefined();
   });

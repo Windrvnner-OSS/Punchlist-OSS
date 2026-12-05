@@ -1,4 +1,4 @@
-/** A page a source cites, read from its document, kept for the window, and handed back as data (#1629). */
+/** Read, cache and return a page cited by a source (#1629). */
 import { z } from 'zod';
 import { ok, type Result } from '../../domain/result';
 import type { PageView } from '../../ports';
@@ -9,7 +9,7 @@ import type { Store } from '../store';
 
 type PageRef = { doc: string; docId: string; loc: string };
 
-/** The page the window already shows, if the key holds a loaded one rather than a placeholder or an error. */
+/** Return an already-loaded page rather than a pending read or a failure. */
 function shownPage(store: Store, key: string): PageView | null {
   const held = store.get().pages[key];
   const loaded = !!held && held !== 'loading' && held.kind !== 'failed' && held.kind !== 'missing';
@@ -20,10 +20,10 @@ const reading = new WeakMap<Store, Map<string, Promise<Result<PageView>>>>();
 async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key: string): Promise<Result<PageView>> {
   const cited = { doc: ref.doc, docId: ref.docId };
   const shown = shownPage(store, key);
-  if (!shown) store.setPage(key, 'loading'); // a retry shows the placeholder; a page already shown stays until replaced
+  if (!shown) store.setPage(key, 'loading'); // A cached page stays until a successful replacement.
   const result = await settled(() => store.services.docs.page(dealId, cited, ref.loc.split(' · ')[0]));
   store.touchCached(); // opening a document loads it into the store
-  // the window shows what state holds: the page, or why there is none (a missing file apart from a failed read)
+  // Distinguish missing files from failed reads when there is no cached page.
   if (result.ok) {
     store.setPage(key, result.value);
   } else if (!shown) {
@@ -34,7 +34,7 @@ async function readDocumentPage(store: Store, dealId: string, ref: PageRef, key:
 }
 
 /**
- * Read the page `ref.loc` cites, as the document holds it now, and keep the outcome in state for the window.
+ * Read the page `ref.loc` cites, as the document holds it now, and cache its result.
  * A read of the same page already under way is joined rather than repeated; an empty `loc` is the first page.
  */
 export function readPage(store: Store, dealId: string, ref: PageRef): Promise<Result<PageView>> {

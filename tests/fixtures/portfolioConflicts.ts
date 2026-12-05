@@ -1,6 +1,6 @@
 import { copyFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
-import { ulidIds } from '../../src/adapters/mocks';
+import { ulidIds } from '../../src/adapters/runtime';
 import type { Backend } from '../../src/backend/compose';
 import type { Question } from '../../src/domain/model';
 import { resultValue } from '../../src/domain/result';

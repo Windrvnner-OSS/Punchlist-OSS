@@ -2,12 +2,12 @@
 import { expect, it, vi } from 'vitest';
 import { validateKey } from '../../src/backend/keyCheck';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { resultValue } from '../../src/domain/result';
+import { ok, resultValue } from '../../src/domain/result';
 import { hostModel } from '../../src/host/hostModel';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
-import { fixture } from '../desktop/hostLifecycleHarness';
+import { fixture } from './hostLifecycleHarness';
 
 const canary = 'sk-test-CANARY';
 
@@ -52,19 +52,13 @@ it.each([
   expect((await holder.get()) === canary).toBe(true);
 });
 
-it('offers no SSO without a desktop app', async () => {
+it('offers no SSO when no browser sign-in is configured', async () => {
   const { signin } = session();
   expect(resultValue(await signin.status()).sso).toBe(false);
   expect(await signin.signIn()).toEqual({
     ok: false,
-    error: { kind: 'rejected', reason: 'unavailable', message: 'Single sign-on needs the desktop app.' },
+    error: { kind: 'rejected', reason: 'unavailable', message: 'Single sign-on is not configured for this host.' },
   });
-});
-
-it('uses the desktop service when supplied', () => {
-  const { signin: desktop } = session();
-  const { holder, validate } = session();
-  expect(hostSignIn({ holder, validate, desktop })).toBe(desktop);
 });
 
 it('starts signed out on restart and fails model calls without waiting', async () => {

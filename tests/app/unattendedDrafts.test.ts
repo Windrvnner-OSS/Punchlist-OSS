@@ -2,7 +2,6 @@
 import { expect, test, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
 import { runDraftAll } from '../../src/app/actions/draftAll';
-import { holdDraftEdit } from '../../src/app/draftEditPresence';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { CreateDeal, EditDeal } from '../../src/app/commands/deals';
 import { RequestDraft } from '../../src/app/commands/drafts';
@@ -228,26 +227,6 @@ test.each([1, 2])('retirement journals a returned draft after %i refused appends
     answer.resolve();
     repo.transaction = transact;
     vi.useRealTimers();
-    await store.quiesce();
-    store.closing();
-    store.dispose();
-    await repo.close();
-  }
-});
-
-test('draft all skips a held response before dispatching a draft request', async () => {
-  const app = recoveryApp();
-  const { store, repo } = app;
-  const dealId = await recoveryDeal(app);
-  resultValue(await store.dispatch(CreateQuestion, { dealId, text: 'Which conditions remain?' }));
-  const questionId = Object.keys(store.get().questions)[0];
-  const release = holdDraftEdit(store, { dealId, questionId, field: 'response' });
-  const dispatched = vi.spyOn(store, 'dispatch');
-  try {
-    expect(resultValue(await runDraftAll(store, dealId))).toEqual([{ questionId, outcome: 'skipped' }]);
-    expect(dispatched.mock.calls.map(([command]) => command.name)).not.toContain('RequestDraft');
-  } finally {
-    release();
     await store.quiesce();
     store.closing();
     store.dispose();

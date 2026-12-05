@@ -56,7 +56,7 @@ it('previews 120 waiting rows and imports 1,880 from a staged spreadsheet', asyn
     question.id, { kind: 'question' as const, id: question.id, dealId, versions: [] },
   ]));
   (store as unknown as { set(state: State): void }).set({ ...state, conflicts });
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const before = operations(store);
   const durable = await repo.list('question', dealId);
   const bytes = answeredRows(questions);
@@ -83,7 +83,7 @@ it('undoes only the named import, reporting a record it cannot undo because it c
   const { store } = made;
   const dealId = await largeDeal(made);
   const questions = dealQuestions(store.get(), dealId);
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const { rows, previewId } = await reviewed(peer, dealId, answeredRows(questions));
   const applied = await apply(peer, { dealId, rows, previewId });
   if (!applied.ok || applied.value.kind !== 'action') throw new Error(JSON.stringify(applied));
@@ -109,7 +109,7 @@ it('undoes only the named import, reporting a record it cannot undo because it c
 it('refuses an apply whose rows differ from the preview they name', async () => {
   const app = make();
   const dealId = await emptyDeal(app);
-  const peer = createCatalogSession(app.store, { kind: 'outside' });
+  const peer = createCatalogSession(app.store);
   const { rows, previewId } = await reviewed(peer, dealId, csvOf(['1,"Confirm the signed copy.",Counsel,']));
   const changed = rows.map((row) => ({ ...(row as object), text: 'Confirm the marked copy.' }));
   const pending = await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: changed, previewId } });

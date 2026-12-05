@@ -1,4 +1,4 @@
-/** What the screens' status areas show, as data: a deal's progress and work in flight, and the app's own state. */
+/** Read a deal’s progress and work in flight, or the current app status. */
 import { APP_VERSION } from '../appVersion';
 import { z } from 'zod';
 import { LAYERS } from '../../domain/checklist';

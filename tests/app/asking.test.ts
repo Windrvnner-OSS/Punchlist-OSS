@@ -1,14 +1,13 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { askedAbout, askedAtGap, checklistAsk, findingAskTarget } from '../../src/app/asking';
+import { findingAskTarget } from '../../src/app/asking';
 import { AddDealItems } from '../../src/app/commands/checklist';
 import { CloseSettledQuestions, closeSettledQuestions } from '../../src/app/commands/closeSettled';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { CreateQuestion, EditQuestionField } from '../../src/app/commands/questions';
-import { logQuestionDraft, questionDraftAt } from '../../src/app/logQuestionDraft';
 import { settledPreview, settledQuestionIds } from '../../src/app/settledView';
-import { findingItem, initialState, itemStanding, unresolvedPoints } from '../../src/app/state';
+import { findingItem, initialState, unresolvedPoints } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { itemId, type Item } from '../../src/domain/checklist';
 import { derivedId } from '../../src/domain/derivedId';
@@ -35,7 +34,7 @@ function questionsFor(dealId: string) {
   }));
 }
 
-it('shares the existing finding, gap and off-item rules across the detail views and unresolved list', () => {
+it('shares the existing finding, gap and off-item rules for linked questions and the unresolved list', () => {
   const state = initialState();
   const finding = { ...sampleFinding, dealId: deal.id, status: 'open' as const, itemId: agreement.id };
   const row: ChecklistRow = { ...agreement, result: 'finding', findingId: finding.id };
@@ -52,15 +51,12 @@ it('shares the existing finding, gap and off-item rules across the detail views 
   state.questions = Object.fromEntries(questions.map((question) => [question.id, question]));
 
   const target = () => findingAskTarget(state.findings[finding.id], findingItem(state, finding));
-  const checklist = (off: boolean) => checklistAsk(itemStanding(state, deal.id, row), off, 0, false);
   const points = () => unresolvedPoints(state, deal.id).points.map(({ key }) => key);
   expect(target()).toMatchObject({ why: null, links: { linkedFinding: finding.id, linkedItem: row.id } });
-  expect(checklist(false)).toEqual({ canAsk: true, offerAsk: true });
   expect(points()).toEqual([`f:${finding.id}`, `i:${gap.id}`]);
 
   state.findings[finding.id] = { ...finding, status: 'closed' };
   expect(target().why).toBe('This finding is closed');
-  expect(checklist(false)).toEqual({ canAsk: false, offerAsk: false });
   expect(points()).toEqual([`i:${gap.id}`]);
 
   state.findings[finding.id] = finding;
@@ -68,28 +64,7 @@ it('shares the existing finding, gap and off-item rules across the detail views 
   expect(target()).toMatchObject({
     why: 'Its checklist item is turned off', links: { linkedFinding: finding.id, linkedItem: undefined },
   });
-  expect(checklist(true)).toEqual({ canAsk: false, offerAsk: false });
   expect(points()).toEqual([`i:${gap.id}`]);
-
-  const standing = itemStanding(state, deal.id, gap);
-  expect(checklistAsk(standing, false, 2, false)).toEqual({ canAsk: true, offerAsk: false });
-  expect(checklistAsk(standing, false, 2, true)).toEqual({ canAsk: true, offerAsk: true });
-});
-
-it('lists questions about an item and its finding once, by number and on the same deal', () => {
-  const state = initialState();
-  const questions = questionsFor(deal.id).reverse();
-  const [both, aboutFinding, aboutGap, fromAnotherDeal] = questions;
-  const linkedItem = { id: agreement.id };
-  const linkedFinding = sampleFinding.id;
-  state.questions = Object.fromEntries(questions.map((question) => [question.id, question]));
-  state.questions[both.id] = { ...both, linkedFinding, linkedItem };
-  state.questions[aboutFinding.id] = { ...aboutFinding, linkedFinding };
-  state.questions[aboutGap.id] = { ...aboutGap, linkedItem };
-  state.questions[fromAnotherDeal.id] = { ...fromAnotherDeal, dealId: 'other-deal', linkedItem };
-  expect(askedAbout(state, deal.id, agreement.id, sampleFinding).map(({ id }) => id))
-    .toEqual([aboutGap.id, aboutFinding.id, both.id]);
-  expect(askedAtGap(state, deal.id, agreement.id).map(({ id }) => id)).toEqual([aboutGap.id]);
 });
 
 async function closeFixture() {
@@ -197,30 +172,22 @@ it('reads the checklist after queued work finishes and refuses a selection that 
   expect(statuses()).toEqual(['open', 'open']);
 });
 
-it('refuses a queued ask after its finding closes and keeps the question text held by the card', async () => {
+it('refuses a queued ask after its finding closes', async () => {
   const { store, repo, dealId } = await closeFixture();
   expect((await store.dispatch(CreateFinding, { dealId, title: sampleFinding.title, workstream: 'Legal' })).ok)
     .toBe(true);
   const findingId = Object.keys(store.get().findings)[0];
   const text = 'Which version of the lock-up ratio governs the first distribution?';
-  const key = 'kept counterparty question';
-  const drafts = new Map([[key, text]]);
-  const draft = questionDraftAt(key, (id) => id, drafts, (id) => drafts.delete(id));
   const pending = holdNextQuestionWrite(repo);
   const created = store.dispatch(CreateQuestion, { dealId, text: 'Provide the exposure summary for the new asset.' });
   await pending.held;
-  const ask = logQuestionDraft(text, draft, async () => {
-    const result = await store.dispatch(CreateQuestion, {
-      dealId, text, askOrigin: { kind: 'finding', findingId, itemId: null },
-    });
-    expect(result).toMatchObject({ ok: false, error: { message: 'This finding is closed' } });
-    return result;
-  }, () => false);
+  const ask = store.dispatch(CreateQuestion, {
+    dealId, text, askOrigin: { kind: 'finding', findingId, itemId: null },
+  });
   expect((await store.dispatch(SetFindingStatus, { dealId, findingId, status: 'closed' })).ok).toBe(true);
   pending.release();
   expect((await created).ok).toBe(true);
-  await ask;
-  expect(drafts.get(key)).toBe(text);
+  expect(await ask).toMatchObject({ ok: false, error: { message: 'This finding is closed' } });
   expect(Object.values(store.get().questions).some((question) => question.text === text)).toBe(false);
 });
 

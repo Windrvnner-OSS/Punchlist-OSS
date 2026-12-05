@@ -25,11 +25,10 @@ export function isRealDate(s: string): boolean {
 
 /** a ULID as an id carries it after its kind prefix: 26 characters of Crockford base32 */
 export const ULID = '[0-9A-HJKMNP-TV-Z]{26}';
-export const id = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_${ULID}$`));
+const id = (prefix: string) => z.string().regex(new RegExp(`^${prefix}_${ULID}$`));
 export const DealId = id('d').describe('The id of a deal');
 export const QuestionId = id('q').describe('The id of a question');
 export const FindingId = id('f').describe('The id of a finding');
-export const DocumentId = id('doc').describe('The id of a document');
 export const OpId = id('op').describe('The id of an operation in the history');
 export type DealId = z.infer<typeof DealId>;
 export type QuestionId = z.infer<typeof QuestionId>;
@@ -47,8 +46,8 @@ const Record = z.object({
  * A citation. `loc` is as precise as the backend can honestly be: for PDF and Word documents that is a
  * page ("p. 41") of the PDF rendering the app displays, never a clause or passage; for a spreadsheet it
  * is a sheet and cell ("Revenue!D14"). `quote` is the short passage the backend used to confirm the page;
- * the app stores it untouched; a source popover shows it as an excerpt, and the reading pane marks it on the cited
- * page when it occurs there exactly once. `quoteConfirmed` marks an exact match in the checked text.
+ * the app stores it untouched and returns it with the citation. `quoteConfirmed` marks an exact match in the
+ * checked text.
  * `quoteUnconfirmed` marks a missing quote or a failed match. `dealId` is needed only on answers that
  * range across deals, so the page can be fetched from the right one. `reading` marks a page of a blackline: what it
  * shows of a change is the model's reading, to be checked on the page.
@@ -125,11 +124,11 @@ export type QaLog = z.infer<typeof QaLog>;
 
 /** The firm's workstreams, from the control file (firm.workstreams). A record may carry another (an imported log keeps
  * the other side's own categories, and a name the firm takes off its list stays on the records that have it). Lists show
- * them A to Z through `workstreamChoices` (src/domain/order.ts), never in this order. */
+ * them A to Z through the ordering helpers in src/domain/order.ts. */
 export const WORKSTREAMS: readonly string[] = control.firm.workstreams;
 
 export const DealGroup = z.enum(['live', 'monitor', 'pitch', 'closed']);
-export const DealStage = z.enum(['indexing', 'ready']);
+const DealStage = z.enum(['indexing', 'ready']);
 
 /**
  * Deal, Question, Finding and Tombstone keep fields this build does not know (`loose`): a newer build on another PC may
@@ -151,7 +150,7 @@ export const Deal = Record.extend({
   stage: DealStage.default('indexing'),
   folders: z.array(Folder).default([]),
   /**
-   * folders a person took off the deal: kept with their counts, so the Folders dialog lists each one under Removed and
+   * folders a person took off the deal: kept with their counts, so removed folders can be listed and
    * Restore brings it back without indexing it again. `at` is where it stood among the deal's folders, removed ones counted.
    */
   removed: z.array(Folder.extend({ at: z.number().int().nonnegative() })).default([]),
@@ -197,14 +196,12 @@ export function ownFilesId(person: string): string {
   const secondHex = (secondHash >>> 0).toString(16).padStart(8, '0');
   return `me_${firstHex}${secondHex}`;
 }
-/** Is this id a person's own files (ownFilesId) rather than a deal? */
-export const isOwnFiles = (id: string | undefined): boolean => !!id && id.startsWith('me_');
 
 export const QuestionStatus = z.enum(['open', 'answered', 'closed']);
 export type QuestionStatus = z.infer<typeof QuestionStatus>;
 export const Priority = z.enum(['', 'High', 'Medium', 'Low']);
 
-export const DraftStatus = z.enum(['pending', 'found', 'none', 'failed']);
+const DraftStatus = z.enum(['pending', 'found', 'none', 'failed']);
 export const Draft = z.object({
   status: DraftStatus.describe('Whether the draft is being written, found, found nothing, or failed'),
   text: z.string().default('').describe('The drafted response'),
@@ -363,7 +360,7 @@ export const AuditEntry = z.object({
 });
 export type AuditEntry = z.infer<typeof AuditEntry>;
 
-export const OperationState = z.enum(['pending', 'succeeded', 'failed', 'interrupted', 'discarded']);
+const OperationState = z.enum(['pending', 'succeeded', 'failed', 'interrupted', 'discarded']);
 export const Operation = z.object({
   id: OpId,
   command: z.string(),
@@ -372,7 +369,7 @@ export const Operation = z.object({
   targets: z.array(z.string()),
   dealId: DealId.optional(),
   state: OperationState,
-  /** the window that started it: its pending work is interrupted only once that window is gone */
+  /** the Store that started it: its pending work is interrupted only once that Store is gone */
   window: z.string().optional(),
   startedAt: ISO,
   settledAt: ISO.optional(),
@@ -423,10 +420,6 @@ export function schemaOf(kind: string, data: unknown): number {
 /** `item`: one checklist item of a deal; `firmList`: the firm's checklist, one record (src/domain/checklist.ts); `member`: a person's place on a deal */
 export type RecordKind = 'deal' | 'question' | 'finding' | 'tombstone' | 'op' | 'audit' | 'item' | 'firmList' | 'member'
   | 'familyLink';
-type SeparateSchema = 'audit' | 'item' | 'firmList' | 'member' | 'familyLink';
-export const schemaFor: Record<Exclude<RecordKind, SeparateSchema>, z.ZodTypeAny> = {
-  deal: Deal, question: Question, finding: Finding, tombstone: Tombstone, op: Operation,
-};
 /** the kinds a person can have two versions of, and choose between */
 export const CLASH_KINDS = ['deal', 'question', 'finding', 'item', 'firmList', 'familyLink'] as const;
 export type ClashKind = typeof CLASH_KINDS[number];

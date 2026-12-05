@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
-import { shardOf } from '../../scripts/browser-shard.mjs';
+import { shardOf } from '../../scripts/test-shard.mjs';
 import unitTimes from '../unit-times.json' with { type: 'json' };
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
@@ -58,7 +58,7 @@ it('discovers every file exactly once across three time-balanced CI shards', () 
     const times = Object.fromEntries(files.map((name) => [name, measured[name] ?? unitTimes.medianMs]));
     const totals = shards.map((names) => names.reduce((total, name) => total + times[name], 0));
     expect(Math.max(...totals) - Math.min(...totals)).toBeLessThanOrEqual(Math.max(...Object.values(times)));
-    // The browser split is tested separately. Verify Vitest uses that split with its discovered files and times.
+    // The grouping algorithm is tested separately. Verify Vitest uses that split with its discovered files and times.
     const expected = indices.map((index) => shardOf(files, index, indices.length, times).sort());
     expect(shards).toEqual(expected);
   } finally {

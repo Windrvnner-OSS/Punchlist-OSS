@@ -39,7 +39,7 @@ export type MatchRow = Pick<ImportRow, 'n' | 'text' | 'askedBy'>;
  */
 export type MatchQuestion = Pick<Question, 'id' | 'text' | 'askedBy'> & { n: number | null };
 /** a name a question is known by in one sender tier */
-export type SenderOf<Q extends MatchQuestion = Question> = (q: Q) => string;
+type SenderOf<Q extends MatchQuestion = Question> = (q: Q) => string;
 type SenderOfName = ReturnType<typeof senderFor>;
 const OWN_SENDER: SenderOf<MatchQuestion>[] = [(q) => q.askedBy];
 
