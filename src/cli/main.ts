@@ -107,7 +107,7 @@ function readBase(text: string | undefined): Result<number | undefined> {
   return /^\d+$/.test(text) ? ok(Number(text)) : fail(invalid(`--base needs the rev a read returned, not "${text}"`));
 }
 
-/** Identifiers typed as flags (`--question 12`) count like the words that would fill them, so they pick a get (#1739). */
+/** Identifiers typed as flags (`--question 12`) count as the words that would fill them, picking a get (#1739). */
 function flaggedIds(row: TypedRow, args: Parsed, positionals: Deps['positionals']): number {
   const names = new Set(row.entries.flatMap((entry) => (positionals[entry] ?? []).map(kebab)));
   return [...args.flags.keys()].filter((name) => names.has(name)).length;
@@ -397,9 +397,8 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
   if (context.files.length > 1) return report.usage(row.name, `${row.name} reads one file: give one --file`);
   const input = request.input as Record<string, unknown>;
   const typedPath = typeof input.path === 'string' ? input.path : undefined;
-  if (typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath) {
-    return report.usage(row.name, '--file and --path name different files: give one');
-  }
+  const conflict = fileConflict(typedFile, typedPath);
+  if (conflict) return report.usage(row.name, conflict);
   const file = typedFile ?? typedPath;
   const takesPath = 'path' in (propertiesOf(schemaOf(context.deps, request.name)));
   const candidate = takesPath && file !== undefined ? { ...input, path: file } : input;
@@ -410,6 +409,11 @@ async function attachFile(context: Context, request: CatalogRequest): Promise<Ca
   const staged = await stageFileAtPath({ catalog: client }, file);
   if (!staged.ok) return report.show(row.name, null, staged);
   return { ...request, input: candidate, fileGrant: staged.value.fileGrant };
+}
+
+function fileConflict(typedFile: string | undefined, typedPath: string | undefined): string | undefined {
+  const differs = typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath;
+  return differs ? '--file and --path name different files: give one' : undefined;
 }
 
 /** `--file` also names the `path` input of entries that require one, so the request is complete before staging. */
