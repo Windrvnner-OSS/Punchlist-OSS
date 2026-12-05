@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { ok } from '../../src/domain/result';
-import { allDeals, openedDeal, resolveDealArg, saveOpenedDeal } from '../../src/cli/current';
+import { allDeals, openedDeal, openTarget, resolveDealArg, saveOpenedDeal } from '../../src/cli/current';
 
 const rows = Array.from({ length: 60 }, (_, at) => ({ id: `d_${at}`, name: `Deal ${at}` }));
 const read = async (page: number) => ok({ items: rows.slice((page - 1) * 25, page * 25), page, pages: 3, total: 60 });
@@ -54,4 +54,24 @@ test('no file means no opened deal and a corrupt file is reported, not trusted',
   expect(openedDeal(home)).toEqual({ ok: true, value: undefined });
   writeFileSync(path.join(home, 'cli.json'), '{nope');
   expect(openedDeal(home)).toMatchObject({ ok: false, error: { message: expect.stringContaining('cli.json') } });
+});
+
+const atlas = [
+  { number: 1, id: 'd_a', name: 'Project Atlas' },
+  { number: 2, id: 'd_b', name: 'Project Atlas Holdings' },
+  { number: 3, id: 'd_c', name: 'Project Atlas' },
+];
+
+test('open takes a number, an id or a name that is in the list', () => {
+  expect(openTarget('2', atlas)).toMatchObject({ ok: true, value: { id: 'd_b' } });
+  expect(openTarget('d_c', atlas)).toMatchObject({ ok: true, value: { id: 'd_c' } });
+  expect(openTarget('Project Atlas Holdings', atlas)).toMatchObject({ ok: true, value: { id: 'd_b' } });
+});
+
+test('open refuses a name that is not in the list and a name two deals share, listing the matches', () => {
+  expect(openTarget('Project Atl', atlas)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  const shared = openTarget('Project Atlas', atlas);
+  expect(shared).toMatchObject({
+    ok: false, error: { kind: 'rejected', reason: 'ambiguous', matches: [{ id: 'd_a' }, { id: 'd_c' }] },
+  });
 });

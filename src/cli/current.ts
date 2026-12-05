@@ -17,7 +17,7 @@ export async function allDeals(read: ReadDeals): Promise<Result<NumberedDeal[]>>
     const result = await read(page);
     if (!result.ok) return result;
     pages = result.value.pages;
-    for (const row of result.value.items) deals.push({ ...row, number: deals.length + 1 });
+    for (const row of result.value.items) deals.push({ number: deals.length + 1, ...row });
   }
   return ok(deals);
 }
@@ -60,4 +60,19 @@ export function openedDeal(home: string): Result<string | undefined> {
   } catch {
     return fail(invalid(`${STATE_FILE} is damaged; delete it and run \`punchlist open <deal>\``));
   }
+}
+
+/** `open` takes only a deal the list shows: by number, id or exact name; two deals of one name are refused (#1739). */
+export function openTarget(arg: string, deals: readonly NumberedDeal[]): Result<NumberedDeal> {
+  const byNumber = /^\d+$/.test(arg) ? deals[Number(arg) - 1] : undefined;
+  const matches = byNumber ? [byNumber] : deals.filter((deal) => deal.id === arg || deal.name === arg);
+  if (matches.length === 1) return ok(matches[0]);
+  if (matches.length === 0) {
+    return fail(notFound(`No deal is named or numbered "${arg}". Run \`punchlist deals\` to see them.`));
+  }
+  return fail({
+    kind: 'rejected', reason: 'ambiguous',
+    message: `More than one deal is named "${arg}". Open one by its number from \`punchlist deals\`.`,
+    matches: matches.map(({ id, name }) => ({ id, name })),
+  });
 }
