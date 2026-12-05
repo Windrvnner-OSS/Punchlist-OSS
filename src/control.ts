@@ -137,10 +137,13 @@ const endpoint = (note: string) => text('', note, 0, 500, (value) => {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (value.startsWith('https://') && !url.username && !url.password && !url.search && !url.hash) return null;
+    if (value.startsWith('https://') && !url.username && !url.password && !/[?#]/.test(value)) return null;
   } catch { /* the address is malformed */ }
   return 'must be an HTTPS address without credentials, a query or a fragment';
 });
+
+/** An address that is only a host, like https://north.example.com (North and the Bedrock Runtime origin). */
+const hostOnly = (address: string) => new URL(address).origin === address;
 
 /** The shipped model names for the three tiers (decision: one setting for every service). */
 const DEFAULT_TIERS = { fast: 'claude-haiku-5-5', standard: 'claude-sonnet-5-5', thorough: 'claude-opus-5-5' };
@@ -256,7 +259,9 @@ const SPEC = {
     ),
     fast: text(DEFAULT_TIERS.fast, 'Model name for fast sorting and search, for whichever service is used.', 1, 200),
     standard: text(DEFAULT_TIERS.standard, 'Model name for answers and drafts, for whichever service is used.', 1, 200),
-    thorough: text(DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200),
+    thorough: text(
+      DEFAULT_TIERS.thorough, 'Model name for the thorough fallback, for whichever service is used.', 1, 200,
+    ),
     toolCalls: choice<'inline' | 'hybrid' | 'native'>(
       'inline',
       "How the chat agent calls its tools: 'inline' (asked for as JSON in the reply; the default), 'hybrid' (the " +
@@ -266,7 +271,11 @@ const SPEC = {
     ),
   },
   picker: {
-    fast: flag(true, 'Offer Fast in the model picker (conversations, and Default model in Settings). The model behind it is models.fast.'),
+    fast: flag(
+      true,
+      'Offer Fast in the model picker (conversations, and Default model in Settings). ' +
+        'The model behind it is models.fast.',
+    ),
     standard: flag(true, 'Offer Standard in the model picker. The model behind it is models.standard.'),
     thorough: flag(true, 'Offer Thorough in the model picker. The model behind it is models.thorough.'),
   },
@@ -675,7 +684,7 @@ const valueAt = (c: Control, path: string): unknown => {
   return (c as unknown as Record<string, Record<string, unknown>>)[group][key];
 };
 
-/** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the others read models.address. */
+/** The ChatGPT account service's address is fixed in code (src/backend/chatgptRoute.ts); the rest use models.address. */
 const needsAddress = (provider: CloudProvider) => provider !== 'chatgpt';
 
 /**
@@ -700,11 +709,15 @@ function cloudProblem(c: Control): string | null {
   const azureIdProblem = provider === 'azure' ? uuidProblem(c.signIn.clientId) : null;
   if (azureIdProblem) return `signIn.clientId ${azureIdProblem} with azure`;
   if (!needsAddress(provider)) return null;
+  if (provider === 'bedrock' && !hostOnly(c.models.address)) {
+    return 'models.address must be a host name only with bedrock, like https://bedrock-runtime.us-east-1.amazonaws.com';
+  }
   const path = new URL(c.models.address).pathname.replace(/\/$/, '');
   if (provider === 'azure' && path !== '/openai/v1') return 'models.address must end in /openai/v1 with azure';
   const vertexRoot = /^\/v1\/projects\/[\w-]+\/locations\/[\w-]+\/publishers\/anthropic\/models$/;
   if (provider === 'vertex' && !vertexRoot.test(path)) {
-    return 'models.address must include /v1/projects/PROJECT/locations/LOCATION/publishers/anthropic/models with vertex';
+    return 'models.address must include /v1/projects/PROJECT/locations/LOCATION/publishers/anthropic/models ' +
+      'with vertex';
   }
   return null;
 }
@@ -722,7 +735,7 @@ const ACROSS: ((c: Control) => string | null)[] = [
   (c) => c.models.service !== 'north' && c.models.service !== 'openai' || c.models.address ? null
     : `models.service '${c.models.service}' needs models.address set`,
   // North takes the host only, like https://north.example.com
-  (c) => c.models.service !== 'north' || !c.models.address || new URL(c.models.address).origin === c.models.address ? null
+  (c) => c.models.service !== 'north' || !c.models.address || hostOnly(c.models.address) ? null
     : 'models.address must be a host name only with north, like https://north.example.com',
   (c) => c.models.service !== 'north' || !c.signIn.sso || c.north.ssoSite ? null : "signIn.sso on North needs north.ssoSite set (or turn signIn.sso off)",
   (c) => c.limits.outputTokens < c.limits.inputTokens ? null : 'limits.outputTokens must be less than limits.inputTokens',

@@ -255,6 +255,27 @@ describe('the control file', () => {
       expect(signInBinding(chatgpt((c) => { c.models.fast = 'other'; }))).toBe(bound);
     });
   });
+  it('checks each provider\'s address and Azure client ID at startup', () => {
+    const route = (provider: string, address: string, clientId = '') => edited((c) => {
+      c.models.service = provider;
+      c.models.address = address;
+      c.signIn.sso = false;
+      c.signIn.clientId = clientId;
+      c.bedrock.region = 'us-east-1';
+    });
+    const bad: [string, string, string?][] = [
+      ['bedrock', 'https://bedrock.example.test/wrong'],
+      ['azure', 'https://azure.example.test/other'],
+      ['azure', 'https://azure.example.test/openai/v1?'],
+      ['azure', 'https://azure.example.test/openai/v1', 'not-a-uuid'],
+      ['vertex', 'https://vertex.example.test/v1/projects/p/locations/global/publishers/other'],
+      ['vertex', 'https://vertex.example.test/v1/projects/p/locations/global/publishers/anthropic/models#'],
+      ['north', 'https://north.example.com/login'],
+    ];
+    for (const [provider, address, clientId] of bad) {
+      expect(checkControl(route(provider, address, clientId)), `${provider} ${address}`).toHaveLength(1);
+    }
+  });
   it('takes a North address and SSO site as https and a host only, or empty while not set', () => {
     for (const ok of ['', 'https://north.example.com', 'https://sso.example.com:8443']) expect(checkControl(edited((c) => { c.models.address = ok; c.north.ssoSite = ok; }))).toEqual([]);
     for (const bad of ['http://north.example.com', 'https://north.example.com/', 'https://north.example.com/login', 'north.example.com']) {
