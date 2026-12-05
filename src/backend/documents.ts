@@ -45,7 +45,9 @@ import { indexedSheetText } from './indexedSheetText';
 import { indexLog } from './indexingLog';
 import { deckComments, DIRECT, officeNotes } from './officeText';
 import { readDirect } from './directRead';
-import { DocumentMeaning, type MeaningReads, meaningListingChanged, noteMeaningRead } from './documentMeaning';
+import {
+  DocumentMeaning, findMatchingAttachment, type MeaningReads, meaningListingChanged, noteMeaningRead,
+} from './documentMeaning';
 import type { MeaningSearch } from './meaningSearch';
 import { automaticFamilies } from './families';
 import { applyFamilyLinks, type LinkRead } from './familyLinks';
@@ -727,19 +729,6 @@ export function nodeDocuments(o: DocumentsOptions) {
     const at = placeOf(dealId, place);
     return at !== null && fs.existsSync(at) && hashOf(at, undefined, failed) === hash ? at : null;
   }
-  function findMatchingAttachment(
-    dealId: string, places: readonly DocPlace[], hash: string, unread?: { value: boolean },
-  ) {
-    for (const place of places) {
-      if (place.folder !== ATTACHED) continue;
-      const failure: { code?: string } = {};
-      const at = matchingPlace(dealId, place, hash, failure);
-      if (unread && failure.code !== undefined && failure.code !== 'ENOENT') unread.value = true;
-      if (at) return { place, at };
-    }
-    return undefined;
-  }
-
   /** #1804: A readable app attachment supplies the draft even when its data-room folders are closed. */
   function closedFamilyDrafts(dealId: string, docIds: string[]): Map<string, string> {
     const closed = shut(dealId, docIds);
@@ -748,7 +737,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     for (const id of closed.keys()) {
       const doc = docs.get(id);
       if (!doc) continue;
-      if (findMatchingAttachment(dealId, [doc, ...(doc.copies ?? [])], doc.hash)) closed.delete(id);
+      if (findMatchingAttachment([doc, ...(doc.copies ?? [])], (place, failed) => matchingPlace(dealId, place, doc.hash, failed))) closed.delete(id);
     }
     return closed;
   }
@@ -1123,7 +1112,7 @@ export function nodeDocuments(o: DocumentsOptions) {
       const unreadSource = { value: false };
       // #1823: Retry from any synced copy with the recorded bytes. A listed copy can still be locked.
       const source = missingMeaning
-        ? findMatchingAttachment(dealId, attached, d.hash, unreadSource)
+        ? findMatchingAttachment(attached, (place, failed) => matchingPlace(dealId, place, d.hash, failed), unreadSource)
         : { place: first, at: insideRoot(attachments, first.rel) };
       if (!source?.at || !fs.existsSync(source.at)) {
         if (unreadSource.value) noteMeaningRead(meaningReads, d.docId, false);

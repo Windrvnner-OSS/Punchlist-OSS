@@ -26,6 +26,25 @@ export function noteMeaningRead(reads: MeaningReads, docId: string, readable: bo
   reads.set(docId, readable || reads.get(docId) === true);
 }
 
+/**
+ * #1823: The first attached copy whose bytes match the recorded hash. `unread.value` is set when a copy exists but
+ * cannot be read (locked), so the document is not reported as missing.
+ */
+export function findMatchingAttachment<Place extends { folder: string }>(
+  places: readonly Place[],
+  match: (place: Place, failed: { code?: string }) => string | null,
+  unread?: { value: boolean },
+): { place: Place; at: string } | undefined {
+  for (const place of places) {
+    if (place.folder !== ATTACHED) continue;
+    const failure: { code?: string } = {};
+    const at = match(place, failure);
+    if (unread && failure.code !== undefined && failure.code !== 'ENOENT') unread.value = true;
+    if (at) return { place, at };
+  }
+  return undefined;
+}
+
 export class DocumentMeaning {
   private readonly attaching = new Map<string, number>();
 
