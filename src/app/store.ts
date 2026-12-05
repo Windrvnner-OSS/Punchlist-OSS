@@ -2166,7 +2166,10 @@ export class Store {
     this.latestRevision = revision;
     if (this.reloadingSession) return;
     const unseen = this.loadedRevision === undefined && this.state.models.length > 0;
-    if (unseen) { this.loadedRevision = revision; return; }
+    if (unseen) {
+      this.loadedRevision = revision;
+      return;
+    }
     const changed = revision !== undefined && revision !== this.loadedRevision;
     if (!changed && (this.state.models.length || !this.state.user)) return;
     this.reloadingSession = true;
@@ -2177,10 +2180,16 @@ export class Store {
       .catch(() => undefined)
       .finally(() => this.reloadFinished(revision));
   }
-  /** A reload ended: a newer key meanwhile means loading again; the app stays read-only until the latest has loaded. */
+  /**
+   * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
+   * session has loaded.
+   */
   private reloadFinished(revision: number | undefined) {
     this.reloadingSession = false;
-    if (this.latestRevision !== revision) { this.reloadAfterSignIn(this.latestRevision); return; }
+    if (this.latestRevision !== revision) {
+      this.reloadAfterSignIn(this.latestRevision);
+      return;
+    }
     if (this.loadedRevision === revision) this.setSessionStale(false);
   }
   /** a new sign-in's session has not loaded yet (or has): the app is read-only meanwhile, and screens see it in state */
