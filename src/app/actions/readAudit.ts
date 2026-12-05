@@ -40,10 +40,8 @@ export const History = defineAction({
     if (!id.ok) return id;
     const read = await store.loadAudit(id.value);
     if (!read.ok) return read;
-    const entries = read.value.map(({ at, actor, kind, opId, field, from, to, text, undoes }) => (
-      { at, actor, kind, opId, field, from, to, text, undoes }
-    ));
-    const newestFirst = [...entries].reverse();
-    return ok({ ...paged(newestFirst, input.page), lastEditor: entries.at(-1)?.actor ?? '' });
+    // every field of each entry, the document or record it refers to (`ref`) included
+    const newestFirst = [...read.value].reverse();
+    return ok({ ...paged(newestFirst, input.page), lastEditor: read.value.at(-1)?.actor ?? '' });
   },
 });

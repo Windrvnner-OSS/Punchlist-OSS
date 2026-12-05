@@ -68,7 +68,7 @@ function dealStatus(store: Store, deal: Deal) {
     check: checkOf(state, deal),
     draftAll: activity.batch?.dealId === deal.id
       ? { total: activity.batch.total, done: activity.batch.done, stopping: activity.batch.stopping } : null,
-    reassessing: activity.reassessing,
+    reassessing: activity.reassessing.filter((id) => state.findings[id]?.dealId === deal.id),
     memo: activity.memoBusy.includes(deal.id),
     indexing: indexingOf(state, deal),
     reviewProgress: state.progress[deal.id] ?? null,
@@ -82,9 +82,10 @@ function dealStatus(store: Store, deal: Deal) {
 
 export const DealStatus = defineAction({
   name: 'DealStatus',
-  description: "Read a deal's status as of now (it first re-reads the last check, the review progress and the "
-    + 'checklist): counts, the last check, Draft all, memo and indexing progress, work that stopped, missing '
-    + 'folders, why it is read-only and the Q&A log',
+  description: "Read a deal's status as of now: it first re-reads the last check, the review progress and the "
+    + 'checklist, and starts a check the person asked for that was waiting for sync. Returns counts, the last '
+    + 'check, Draft all, memo and indexing progress, work that stopped, missing folders, why it is read-only '
+    + 'and the Q&A log',
   confirms: false,
   input: z.object({ deal: dealField }),
   async run(store, input) {

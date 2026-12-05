@@ -63,6 +63,19 @@ describe('Conflicts', () => {
   });
 });
 
+describe('Conflicts of the firm checklist', () => {
+  it('lists a firm checklist clash under any deal and filters it by its stored kind', async () => {
+    const made: Made = make();
+    const dealId = await largeDeal(made);
+    made.store.get().conflicts.firm = { kind: 'firmList', id: 'firm', dealId: '', versions: [
+      version('v1', { name: 'Firm list' }), version('v2', { name: 'Firm list copy' }, { here: true }),
+    ] };
+    const result = await Conflicts.run(made.store, Conflicts.input.parse({ deal: dealId, kind: 'firmList' }));
+    const listed = result.ok ? result.value.items.map(({ kind, recordId }) => [kind, recordId]) : [];
+    expect(listed).toEqual([['firmList', 'firm']]);
+  });
+});
+
 describe('Deleted', () => {
   it('lists deleted records newest first with each copy a PC kept, leaving out restored ones', async () => {
     const made: Made = make();

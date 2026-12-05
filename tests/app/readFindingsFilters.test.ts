@@ -55,14 +55,14 @@ describe('ListFindings filters', () => {
     expect(closed.total).toBe(all.filter((f) => f.status === 'closed').length);
   });
 
-  it('filters by workstream under the name rule and by reviewed, and counts ignore the status filter', async () => {
+  it("filters by workstream under the name rule and by reviewed, and counts stay the deal's", async () => {
     const { made, dealId } = await deal();
     const all = dealFindings(made.store.get(), dealId);
     const result = await collect(made, dealId, { workstream: 'legal', reviewed: 'yes', status: 'open' });
     const apart = all.filter((f) => f.workstream === 'Légal' && f.reviewed);
     expect(result.total).toBe(apart.filter((f) => f.status === 'open').length);
-    expect(result.counts.all).toBe(apart.length);
-    expect(result.counts.closed).toBe(apart.filter((f) => f.status === 'closed').length);
+    expect(result.counts.all).toBe(all.length);
+    expect(result.counts.closed).toBe(all.filter((f) => f.status === 'closed').length);
     const unreviewed = await collect(made, dealId, { reviewed: 'no' });
     expect(unreviewed.rows.every((f) => !f.reviewed)).toBe(true);
   });

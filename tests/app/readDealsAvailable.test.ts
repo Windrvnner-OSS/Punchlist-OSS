@@ -81,7 +81,22 @@ describe('SearchAllDeals', () => {
     const second = await page(3);
     expect(first.ok && [first.value.total, first.value.hits.length]).toEqual([120, 50]);
     expect(second.ok && second.value.hits).toHaveLength(20);
-    const empty = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: ' ' }));
-    expect(empty.ok && empty.value.total).toBe(0);
+  });
+
+  it('lists the deals for no words and groups mixed hits as the window does', async () => {
+    const made = make();
+    const deals = await dealsOf(made, ['Alpha', 'Beta']);
+    const blank = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: ' ' }));
+    expect(blank.ok && blank.value.hits.map((hit) => [hit.kind, hit.dealId])).toEqual(deals.map((d) => ['deal', d.id]));
+    for (const deal of deals) {
+      await made.store.loadDeal(deal.id);
+      for (let index = 0; index < 30; index++) {
+        const input = { dealId: deal.id, title: `Alpha covenant ${index}`, workstream: 'Legal' };
+        await made.store.dispatch(CreateFinding, input, { quiet: true });
+      }
+    }
+    const mixed = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'alpha' }));
+    expect(mixed.ok && mixed.value.hits[0]).toMatchObject({ kind: 'deal', dealId: deals[0].id });
+    expect(mixed.ok && mixed.value.hits.slice(1).every((hit) => hit.kind === 'finding')).toBe(true);
   });
 });

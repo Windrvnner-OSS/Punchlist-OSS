@@ -33,13 +33,16 @@ describe('DealStatus', () => {
     const { made, dealId } = await busyDeal();
     const activity = made.store.get().activity;
     activity.batch = { dealId, total: 2000, done: 640, stopping: false };
-    activity.reassessing = ['f_1', 'f_2'];
+    const own = dealFindings(made.store.get(), dealId).slice(0, 2).map(({ id }) => id);
+    const state = made.store.get();
+    state.findings.f_elsewhere = { ...state.findings[own[0]], id: 'f_elsewhere', dealId: 'another-deal' };
+    activity.reassessing = [...own, 'f_elsewhere'];
     activity.memoBusy = [dealId];
     activity.indexStalled = [dealId];
     activity.indexWhy[dealId] = 'Disk is full';
     const status = await read(made, dealId);
     expect(status.draftAll).toEqual({ total: 2000, done: 640, stopping: false });
-    expect(status.reassessing).toEqual(['f_1', 'f_2']);
+    expect(status.reassessing).toEqual(own);
     expect(status.memo).toBe(true);
     expect(status.indexing).toMatchObject({ stalled: true, why: 'Disk is full' });
     activity.batch = { dealId: 'other', total: 5, done: 1, stopping: false };

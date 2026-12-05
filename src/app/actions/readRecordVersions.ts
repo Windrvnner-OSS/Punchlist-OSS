@@ -6,7 +6,9 @@ import { deletedIssuesLists, deletedRows, visibleDeletedNotes } from '../deleted
 import { storedConflict, type Conflict } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
-const CONFLICT_KINDS = ['question', 'finding', 'deal', 'item', 'list'] as const;
+
+/** Family link clashes are read with `ListFamilies`; a firm checklist clash is in no deal, so every deal lists it. */
+const CONFLICT_KINDS = ['question', 'finding', 'deal', 'item', 'firmList'] as const;
 
 /** What names a record in a clash: the words of its first readable version, or nothing. */
 function titleOf(conflict: Conflict): string {
@@ -29,7 +31,7 @@ export const Conflicts = defineAction({
     if (!deal.ok) return deal;
     const { id } = deal.value;
     const rows = Object.values(store.get().conflicts)
-      .filter((conflict) => conflict.dealId === id || conflict.id === id)
+      .filter((conflict) => conflict.dealId === id || conflict.id === id || conflict.kind === 'firmList')
       .filter((conflict) => !input.kind || conflict.kind === input.kind)
       .sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id))
       .map((conflict) => ({ kind: conflict.kind, title: titleOf(conflict), ...storedConflict(conflict) }));

@@ -22,7 +22,7 @@ import { shownParts, shownSubParts } from '../app/overviewParts';
 
 /**
  * The page a deal opens on unless the person chose another in Settings: how the findings, the checklist and the
- * questions stand, side by side; Check again, only when a check is due; the gaps in the documents; and how far the
+ * questions stand, side by side; the gaps in the documents; and how far the
  * documents have been indexed and read.
  */
 export function OverviewPage({ dealId }: { dealId: string }) {

@@ -50,7 +50,7 @@ function listedApartFromStatus(state: State, dealId: string, filter: QuestionFil
   ));
 }
 
-/** The rows the filter lists, in the Q&A list's order, and the status counts under the rest of the filter. */
+/** The rows the filter lists, in the Q&A list's order, and the deal's status counts (the tabs', whatever the filter). */
 export function questionRows(state: State, dealId: string, filter: QuestionFilter) {
   const apart = listedApartFromStatus(state, dealId, filter);
   const status = filter.status ?? 'all';
@@ -65,5 +65,5 @@ export function questionRows(state: State, dealId: string, filter: QuestionFilte
         sameNumber: shared.has(question.n),
       },
     }));
-  return { rows, counts: qaStatusCounts(state, apart) };
+  return { rows, counts: qaStatusCounts(state, dealQuestions(state, dealId)) };
 }

@@ -29,7 +29,7 @@ function statusCounts(findings: Finding[]): FindingStatusCounts {
   return counts;
 }
 
-/** The rows the filter lists, grouped by workstream with those to update first, and the counts under the rest of it. */
+/** The rows the filter lists, grouped by workstream with those to update first, and the deal's counts (the tabs'). */
 export function findingRows(state: State, dealId: string, filter: FindingFilter) {
   const { workstream = '', reviewed = '', status = 'all' } = filter;
   const apart = groupedFindings(state, dealId).findings.filter((finding) => (
@@ -41,5 +41,5 @@ export function findingRows(state: State, dealId: string, filter: FindingFilter)
       ...finding,
       marks: { versions: state.conflicts[finding.id]?.versions.length ?? 0 },
     }));
-  return { rows, counts: statusCounts(apart) };
+  return { rows, counts: statusCounts(groupedFindings(state, dealId).findings) };
 }

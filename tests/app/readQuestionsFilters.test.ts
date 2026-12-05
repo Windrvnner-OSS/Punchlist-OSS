@@ -67,13 +67,13 @@ describe('ListQuestions filters', () => {
     expect((await list(made, dealId, { from: 'LenderA' })).total).toBe(0);
   });
 
-  it('filters by workstream under the name rule, and counts follow the other filters', async () => {
+  it("filters by workstream under the name rule, and counts stay the deal's, as the tabs show them", async () => {
     const { made, dealId } = await deal();
     const legal = await list(made, dealId, { workstream: 'legal', from: 'counsel' });
     const rows = dealQuestions(made.store.get(), dealId);
     const want = rows.filter((question) => question.askedBy === 'Counsel' && question.workstream === 'Légal');
     expect(legal.total).toBe(want.length);
-    expect(legal.counts.all).toBe(want.length);
+    expect(legal.counts.all).toBe(rows.length);
   });
 
   it('filters by words at the start of a word in the question, response, asker and number', async () => {

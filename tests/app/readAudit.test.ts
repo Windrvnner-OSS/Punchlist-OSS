@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { History } from '../../src/app/actions/readAudit';
 import { EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
-import { SetFindingStatus } from '../../src/app/commands/findings';
+import { AttachDocumentToFinding, SetFindingStatus } from '../../src/app/commands/findings';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { largeDeal, make, refusal } from './dealKit';
 
@@ -38,6 +38,18 @@ describe('History', () => {
     }
     const history = await read(made, dealId, 'finding', finding.id);
     expect(history.ok && history.value.items.filter((entry) => entry.kind === 'status')).toHaveLength(2);
+  });
+
+  it('keeps the document an entry refers to', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const finding = dealFindings(made.store.get(), dealId)[5];
+    const attach = { dealId, findingId: finding.id, doc: 'Side letter.pdf', docId: 'side-letter' };
+    expect((await made.store.dispatch(AttachDocumentToFinding, attach)).ok).toBe(true);
+    const history = await read(made, dealId, 'finding', finding.id);
+    expect(history.ok && history.value.items[0]).toMatchObject({
+      kind: 'document', recordId: finding.id, ref: { doc: 'Side letter.pdf' },
+    });
   });
 
   it('pages a long history and gives a record with no history an empty page', async () => {

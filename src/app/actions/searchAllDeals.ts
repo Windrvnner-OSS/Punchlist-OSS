@@ -3,13 +3,22 @@ import { z } from 'zod';
 import { fail, ok } from '../../domain/result';
 import { defineAction } from '../action';
 import { myDeals } from '../dealUi';
-import { allHits, fold, GROUP_PAGE, loadAllForSearch, type Hit } from '../search';
+import { allHits, GROUP_PAGE, loadAllForSearch, type Hit, type HitKind } from '../search';
 import type { Store } from '../store';
 import { foundHit, unreadFailure } from './searchDeal';
 
+/** The window's search lists deals first, then findings, checklist items, questions and documents (`searchGroups`). */
+const KIND_ORDER: HitKind[] = ['deal', 'finding', 'item', 'question', 'document'];
+
+/** Hits grouped by kind in the window's order, each kind keeping its own best-first order; none when it has no hits. */
+const inWindowOrder = (hits: Hit[]): Hit[] => (
+  KIND_ORDER.flatMap((kind) => hits.filter((hit) => hit.kind === kind))
+);
+
 export const SearchAllDeals = defineAction({
   name: 'SearchAllDeals',
-  description: "Search every deal's findings, checklist, Q&A and cited documents, a page of hits at a time",
+  description: "Search every deal's findings, checklist, Q&A and cited documents, a page of hits at a time "
+    + '(with no words, the deals)',
   confirms: false,
   input: z.object({
     query: z.string().describe('The words to look for, whatever their case or accents'),
@@ -22,8 +31,7 @@ export const SearchAllDeals = defineAction({
       if (unread) return fail(unread);
     }
     const page = input.page ?? 1;
-    // an empty query matches nothing here, as in SearchDeal (the window's search lists deals for it)
-    const hits: Hit[] = fold(input.query) ? allHits(store.get(), input.query) : [];
+    const hits = inWindowOrder(allHits(store.get(), input.query));
     const first = (page - 1) * GROUP_PAGE;
     const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => ({
       dealId: hit.dealId,
