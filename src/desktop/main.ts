@@ -31,7 +31,7 @@ import {
 } from './host';
 import { envKey, modelService } from './model';
 import { desktopMeaning } from './meaningWorkerClient';
-import { aiSignIn } from './signin';
+import { aiSignIn, chatgptSession } from './signin';
 import { providerSignIn } from './providerSignIn';
 import { pickedImports } from './importSelection';
 import { APP_ORIGIN, guarded, guardedListener } from './sender';
@@ -167,7 +167,7 @@ async function start() {
     ssoSite: control.north.ssoSite,
     sso: control.signIn.sso,
     apiKey: control.signIn.apiKey,
-    browserSignIn: providerSignIn(),
+    browserSignIn: providerSignIn(control, { store: chatgptSession(install.places().localPath) }),
     binding: signInBinding(control),
     dir: install.places().localPath,
     fallback: control.models.service === 'claude' ? envKey() : undefined,

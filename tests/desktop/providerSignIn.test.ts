@@ -131,3 +131,12 @@ it('exchanges AWS device approval for the configured account and role', async ()
   const result = await providerSignIn(c)!({ fetch: standIn, openBrowser, signal: AbortSignal.timeout(4000) });
   expect(result).toEqual({ token: JSON.stringify(role), kind: 'sso', expiresAt: expiry });
 });
+
+describe('the ChatGPT account service', () => {
+  const chatgpt: Control = { ...control, models: { ...control.models, service: 'chatgpt' } };
+  it('signs in through the account flow once it has somewhere to keep its session', () => {
+    expect(providerSignIn(chatgpt)).toBeUndefined();
+    const store = { read: () => undefined, write: () => undefined };
+    expect(providerSignIn(chatgpt, { store })).toBeTypeOf('function');
+  });
+});
