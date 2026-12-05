@@ -3,7 +3,7 @@
 // The phrase is allowed right after a double quote, so the rule can quote it.
 
 const CREDIT_VERBS = 'wants?|wanted|asks?|asked|decides?|decided|prefers?|preferred|requested';
-const OWNER_ROLE = '(?:(?:app|project|current)\\s+)?(?:owner|maintainer)';
+const OWNER_ROLE = '(?:(?:app|project|current|product)\\s+)?(?:owner|maintainer)';
 // Ordinary workflow prose can describe approvals, confirmations, or what a user said.
 // Keep direct credits and reserve says/said for attribution to an owner or maintainer.
 const ROLE_VERB = new RegExp(

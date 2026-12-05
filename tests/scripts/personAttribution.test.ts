@@ -47,6 +47,7 @@ describe('credits to a person', () => {
     ['project owner', 'decided'],
     ['owner', 'wants'],
     ['app owner', 'decided'],
+    ['product owner', 'wants'],
     ['current maintainer', 'said'],
     ['user', 'asks'],
     ['user', 'wants'],
