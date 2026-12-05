@@ -17,8 +17,8 @@ import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../deskt
 
 const shared = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-  'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
-  'RequestDraft', 'DiscardDraft',
+  'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'SetResponse', 'RestoreQuestion',
+  'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
   'PreviewQaImport', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',

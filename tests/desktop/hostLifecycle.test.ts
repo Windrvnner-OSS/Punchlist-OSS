@@ -445,9 +445,8 @@ async function drainPortfolioDraft(
     ...options, storeServices: (backend) => ({ ...hostServices(backend), ai: { ...backend.ai, draft } }),
   }));
   let host = await start();
-  const request = () => host.accept(({ store }) => dispatchCatalog(
-    store, { name: 'RequestDraft', input }, { kind: 'outside' },
-  ));
+  // The raw write returns its receipt at once; the public RequestQuestionDraft waits for the model.
+  const request = () => host.accept(({ store }) => store.dispatch(store.commandNamed('RequestDraft')!, input));
   const { store, backend } = host.active()!;
   const original = store.quiesce.bind(store);
   const entered = deferred<void>();
@@ -465,7 +464,6 @@ async function drainPortfolioDraft(
   let close: Promise<void> | undefined;
   try {
     const first = resultValue(await request());
-    if (first.kind !== 'command') throw new Error('Expected a draft command receipt');
     expect(await request()).toMatchObject({ ok: false, error: { kind: 'rejected', reason: 'busy' } });
     expect(draft).toHaveBeenCalledTimes(1);
     void store.settled(first.opId).then(() => {
