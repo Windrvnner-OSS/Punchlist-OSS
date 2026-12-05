@@ -3,10 +3,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { tokenHolder } from '../../src/backend/signInToken';
 import { resultValue } from '../../src/domain/result';
 import { chatgptSignIn } from '../../src/desktop/chatgptSignIn';
 import { SIGN_IN_WAIT_MS } from '../../src/desktop/oauth';
 import { aiSignIn } from '../../src/desktop/signin';
+import { chatgptHost } from '../../src/host/chatgptHostSignIn';
+import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore } from './chatgptStandIn';
 
 const browser = vi.hoisted(() => vi.fn(async (_url: string) => {}));
@@ -78,6 +81,15 @@ function desktop(provider: 'chatgpt' | 'gateway' = 'chatgpt') {
   return { ...source, ...desktop, status: async () => resultValue(await desktop.service.status()) };
 }
 
+function headless() {
+  const source = identity();
+  const holder = tokenHolder({ waitMs: 0, needed: () => { void host.renew(); } });
+  const host = chatgptHost({ ...source.deps, holder });
+  cleanup.push(host.close);
+  const service = hostSignIn({ chatgpt: host, holder, validate: async () => ({ ok: true, value: undefined }) });
+  return { ...source, ...host, holder, service, status: async () => resultValue(await service.status()) };
+}
+
 it('recovers an expired desktop session that started offline without a model call or a browser', async () => {
   const t = desktop();
   t.mode('offline');
@@ -107,4 +119,69 @@ it('recovers a desktop renewal when its response body hangs until the exchange d
   await vi.advanceTimersByTimeAsync(100);
   expect(t.forms).toHaveLength(2);
   expect(t.holder.signedIn()).toBe(true);
+});
+
+it('recovers the host at expiry and does not let model calls bypass the scheduled wait', async () => {
+  const t = headless();
+  t.lifetime(1);
+  await t.start();
+  expect(t.holder.signedIn()).toBe(true);
+  t.mode('busy');
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(t.forms).toHaveLength(2);
+  expect((await t.status()).problem).toBeUndefined();
+  expect((await t.status()).link).toBeUndefined();
+  expect(t.deps.store.read()?.refreshToken).toBe('next-refresh');
+  t.mode('ready');
+  t.lifetime(3600);
+  await expect(t.holder.get()).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(99);
+  expect(t.forms).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(t.holder.signedIn()).toBe(true);
+  expect(t.forms).toHaveLength(3);
+});
+
+it.each([['desktop', desktop], ['host', headless]] as const)(
+  'stops a scheduled %s renewal on close', async (_kind, setup) => {
+    const t = setup();
+    t.mode('offline');
+    await t.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await t.status()).problem).toBeUndefined();
+    expect(t.forms).toHaveLength(1);
+    t.close();
+    t.mode('ready');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.forms).toHaveLength(1);
+  },
+);
+
+it.each([['desktop', desktop], ['host', headless]] as const)(
+  'replaces a scheduled %s renewal when single sign-on starts explicitly', async (_kind, setup) => {
+    const t = setup();
+    t.mode('offline');
+    await t.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect((await t.status()).problem).toBeUndefined();
+    t.mode('ready');
+    expect((await t.service.signIn()).ok).toBe(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.holder.signedIn()).toBe(true);
+    expect(t.forms).toHaveLength(2);
+  },
+);
+
+it('discards a scheduled browser renewal when the shared desktop prompt accepts a pasted key', async () => {
+  const t = desktop('gateway');
+  t.mode('offline');
+  t.start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect((await t.status()).problem).toBeUndefined();
+  expect((await t.service.paste('replacement-key')).ok).toBe(true);
+  t.mode('ready');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(await t.holder.get()).toBe('replacement-key');
+  expect(t.forms).toHaveLength(1);
+  expect(browser).not.toHaveBeenCalled();
 });

@@ -1,14 +1,25 @@
 // @vitest-environment node
 // The standalone host signing in with a ChatGPT account through the public sign-in, with the session in memory (#1739).
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { resultValue } from '../../src/domain/result';
 import { accountSignInOn, chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from '../desktop/chatgptStandIn';
 
+vi.mock(import('../../src/control'), async (actual) => {
+  const real = await actual();
+  const { limits, timings } = real.control;
+  return {
+    ...real, control: { ...real.control, limits: { ...limits, aiRetries: 1 }, timings: { ...timings, aiRetryWait: 100 } },
+  };
+});
+
 const open: ChatgptHost[] = [];
-afterEach(() => { for (const host of open.splice(0)) host.close(); });
+afterEach(() => {
+  for (const host of open.splice(0)) host.close();
+  vi.useRealTimers();
+});
 
 function setup(expiresIn = 3600, gate?: Promise<void>) {
   const s = standIn();
@@ -144,16 +155,21 @@ describe('the account sign-in under pressure', () => {
     expect((await t.status()).signedIn).toBe(false);
   });
 
-  it('asks again on the next call after a renewal fails, so a recovered service signs the host in', async () => {
+  it('renews again without a model call after a busy service recovers', async () => {
+    vi.useFakeTimers({ fakeNodeBuiltins: true });
     const t = setup(1);
     expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
     let refusals = 2;
     const normal = t.s.tokenReplies[0];
     t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
       ? { status: 503, body: { error: 'unavailable' } } : normal(body);
-    await new Promise((resolve) => setTimeout(resolve, 1300));
-    await expect.poll(async () => { try { return await t.holder.get(); } catch { return ''; } },
-      { timeout: 4000, interval: 150 }).toBe('access-2');
+    await vi.advanceTimersByTimeAsync(1200);
+    expect(t.holder.signedIn()).toBe(false);
+    expect(t.s.tokenBodies).toHaveLength(3);
+    expect((await t.status()).problem).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(t.holder.signedIn()).toBe(true);
+    expect(await t.holder.get()).toBe('access-2');
   });
 
   it('follows the control file: the account sign-in is offered only with the account service and sso on', () => {
