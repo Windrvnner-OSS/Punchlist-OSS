@@ -9,7 +9,7 @@ import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
 import { closeSettledSelection } from '../app/closeSettledSelection';
-import { settledChecklistAvailable, settledPreview, settledQuestionCount, settledQuestionIds, unreadChecklist }
+import { settledChecklistAvailable, settledPreview, settledQuestionCount, unreadChecklist }
   from '../app/settledView';
 import type { Settled } from '../app/state';
 import type { Question } from '../domain/model';
@@ -27,13 +27,12 @@ export function SettledLine({ dealId }: { dealId: string }) {
 }
 
 /**
- * The preview. It reads the checklist again first, so what it offers is how the items stand now; a question that was
- * offered and no longer is, and a question in two versions, are named under Left out. Each question can be unchecked.
+ * The preview. It reads the checklist again first, so what it offers is how the items stand now; a question held back,
+ * such as one in two versions, is named under Left out, as `close settled` lists it. Each question can be unchecked.
  */
 export function CloseSettledDialog({ dealId }: { dealId: string }) {
   const store = useStore(); const s = useAppState();
   const [fresh, setFresh] = useState(false); const [busy, setBusy] = useState(false);
-  const [offered] = useState(() => settledQuestionIds(store.get(), dealId));
   // unchecked questions are kept per deal, so a stray click outside loses none of them (lost work first)
   const [off, setOffNow] = useState<Set<string>>(unchecked.get(dealId) ?? new Set()); const setOff = (o: Set<string>) => { setOffNow(o); unchecked.set(dealId, o); };
   const [tries, setTries] = useState(0);
@@ -47,8 +46,8 @@ export function CloseSettledDialog({ dealId }: { dealId: string }) {
   }, [dealId, tries]);
   // a checklist that could not be read says so, with Retry, rather than an empty list that says nothing is settled
   const failed = fresh && !settledChecklistAvailable(s, dealId);
-  const { close, out, pickedIds } = useMemo(() => settledPreview(s, dealId, offered, off),
-    [s.questions, s.checklists[dealId], s.findings, s.conflicts, s.dealLoad[dealId], s.items, offered, off]);
+  const { close, out, pickedIds } = useMemo(() => settledPreview(s, dealId, off),
+    [s.questions, s.checklists[dealId], s.findings, s.conflicts, s.dealLoad[dealId], s.items, off]);
   const shut = () => { if (!busy) store.ui({ dialog: null }); };
   const [moved, setMoved] = useState(0); const [wrote, setFailed] = useState('');   // why the close was refused, said in the footer
   // the checklist is read again just before writing (section 13): if any checked question is no longer settled, nothing is

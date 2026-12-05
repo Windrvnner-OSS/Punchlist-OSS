@@ -6,7 +6,7 @@ import { prepareGuardedCommand } from '../actionConfirmation';
 import { CloseSettledQuestions } from '../commands/closeSettled';
 import { UndoImportId, UndoLastImport, undoLastImportPlan } from '../commands/importQuestions';
 import { operationChanged, readJournalOperation } from '../operationControls';
-import { settledChecklistAvailable, unreadChecklist } from '../settledView';
+import { settledChecklistAvailable, settledPreview, unreadChecklist } from '../settledView';
 import { settledQuestions, type State } from '../state';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -104,10 +104,11 @@ function settledRows(state: State, dealId: string) {
   return ok(close.map(({ q, item, where }) => ({ questionId: q.id, n: q.n, text: q.text, item, where })));
 }
 
-/** The settled-looking questions the close leaves out and why, as the Close Settled screen lists them (#1739). */
+/** The settled-looking questions the close leaves out and why: the list the Close Settled screen shows (#1739). */
 function leftOutRows(state: State, dealId: string) {
-  const { left } = settledQuestions(state, dealId);
-  return left.map(({ q, why }) => ({ questionId: q.id, n: q.n, text: q.text, why })).sort((a, b) => a.n - b.n);
+  return settledPreview(state, dealId, new Set()).out.map(({ q, why }) => ({
+    questionId: q.id, n: q.n, text: q.text, why,
+  }));
 }
 
 async function checklistReady(store: Store, { dealId }: Pick<PreviewInput, 'dealId'>) {
