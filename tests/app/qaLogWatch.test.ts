@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from 'vitest';
+import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { SetResponse } from '../../src/app/commands/questions';
 import { keepImportedLog, logOf, qaLogStatus, updateQaLog } from '../../src/app/qaLog';
@@ -8,6 +9,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions } from '../../src/app/state';
 import { control } from '../../src/control';
 import { prepareImport } from '../../src/domain/importExport';
+import type { Question } from '../../src/domain/model';
 import { fail, ok, rejected } from '../../src/domain/result';
 import { val } from '../backend/reviewKit';
 import { files, importedLog, LOG, PATH } from './qaLogFixture';
@@ -122,6 +124,32 @@ it('reads once for a changed stamp and not again for the same bytes', async () =
   await tick();
   expect(port.read).toHaveBeenCalledTimes(1);
   expect(port.stamp).toHaveBeenCalledTimes(2);
+});
+
+it('takes a workbook edit on the next poll after its question conflict is resolved', async () => {
+  const { app, dealId, direct, edit, port, question, store } = await fixture();
+  const base = app.repo.peek('question', question.id)!.envelope.data as Question;
+  await edit('A');
+  await tick();
+  const actor = { by: 'Peer', from: 'PC 2', at: store.services.clock.now() };
+  expect(app.repo.peer.edit('question', question.id, { ...base, response: 'Peer response' }, actor))
+    .toBe('conflict');
+  await store.refreshSync();
+  const conflict = store.get().conflicts[question.id];
+  const keep = conflict.versions.find(({ data }) => (data as Question | null)?.response === 'A')!;
+
+  direct('B');
+  await tick();
+  expect(qaLogStatus(store, dealId).outcome).toMatchObject({
+    kind: 'failed', error: { kind: 'rejected', versions: true },
+  });
+  const reads = port.read.mock.calls.length;
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(reads);
+  expect((await store.dispatch(ResolveConflict, { dealId, recordId: question.id, keep: keep.id })).ok).toBe(true);
+  expect(store.get().questions[question.id].response).toBe('A');
+  await tick();
+  expect(store.get().questions[question.id].response).toBe('B');
 });
 
 it('merges a retained edit within one poll of eligibility without a new workbook stamp', async () => {

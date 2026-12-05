@@ -173,7 +173,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
 - The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
-  Updates are automatic and a no-op preserves Changed marks. An update that sees retained edits schedules one
+  Updates are automatic and a no-op preserves Changed marks. A workbook edit blocked by a two-PC conflict is
+  retried on the next poll after that conflict is resolved (#1739). An update that sees retained edits schedules one
   follow-up, even if the workbook is unchanged, after any young retained edit is eligible. `log` shows the last
   update and waiting state.
   `log --retry` retries a busy log immediately (#1739).

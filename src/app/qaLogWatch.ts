@@ -3,6 +3,7 @@ import { cellValue, FIELDS, holds } from '../domain/logWrite';
 import type { QaLog, Question } from '../domain/model';
 import { logOf, qaLogStatus, sameLogLink, updateQaLog } from './qaLog';
 import { readCells } from './qaLogCells';
+import { conflictFor } from './recordBuckets';
 import { settled } from './settled';
 import type { State } from './state';
 import type { Store } from './store';
@@ -23,6 +24,13 @@ type Pending = { log: QaLog; questions: Set<string>; cancel: () => void };
 function canUpdate(store: Store, dealId: string): boolean {
   const { running, outcome } = qaLogStatus(store, dealId);
   return !running && outcome?.kind !== 'retrying';
+}
+
+// #1739: Unchanged workbook bytes can be taken once the version choice that blocked them is resolved.
+function conflictResolved(state: State, outcome: ReturnType<typeof qaLogStatus>['outcome']): boolean {
+  if (outcome?.kind !== 'failed' || outcome.error.kind !== 'rejected') return false;
+  const recordId = outcome.error.versionConflict?.recordId;
+  return !!recordId && !conflictFor(state, recordId);
 }
 
 function hasUnsentEdit(store: Store, log: QaLog, question: Question, previous?: State): boolean {
@@ -110,7 +118,8 @@ export function watchQaLogs(store: Store): () => void {
       const seen = status.stamp ?? log.last?.stamp;
       const retainedDue = status.retainedRetryAt !== undefined && Date.now() >= status.retainedRetryAt;
       // An unknown initial stamp must not send an app burst before it settles.
-      const changed = stamp.ok && stamp.value !== seen && (seen || !edits.pending.has(deal.id));
+      const changed = stamp.ok && (conflictResolved(store.get(), status.outcome)
+        || (stamp.value !== seen && (seen || !edits.pending.has(deal.id))));
       if (stamp.ok && (changed || retainedDue)) {
         await updateQaLog(store, deal.id, { observedStamp: stamp.value, retainedFollowUp: !changed });
       } else if (store.get().dealLoad[deal.id] !== 'loaded') {
