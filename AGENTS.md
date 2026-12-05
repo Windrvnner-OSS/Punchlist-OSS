@@ -57,6 +57,8 @@ npm run ai:check -- <openai|claude|north>    # the AI check on a live service, w
   and services only through `src/ports`, so that every workflow can run without a window. The UI never imports the
   backend, adapters, desktop, or shell. Formatting a value for display, and screen-only state such as focus, an open
   menu, or scroll position, stay in `src/ui`. New or changed UI code that breaks this is a review blocker.
+  Every screen action and display is a public command, named in `src/app/typedNames.ts` and listed in
+  `tests/app/coverage/`; a test fails when they disagree (#1739).
   `npm run check` fails on forbidden UI imports, service or repository access, browser storage, cookies, the Cache
   API, and network calls, and on timers, list work, loops, length limits, dates, and patterns in screens. Each one is
   listed line by line in `scripts/pane-of-glass-baseline.json` with an open issue or a verified decision

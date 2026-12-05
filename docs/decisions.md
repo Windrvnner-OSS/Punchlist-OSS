@@ -614,8 +614,20 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `src/ui` (#1384).
 - The window, a command-line program and an MCP server call one list of actions that runs in the backend, and only
   display work stays in the window (#1619).
-- The current UI is being replaced; its code, its browser tests and the code that only serves it are removed once the
-  command-line program can do everything the current screens do (#1735).
+- The current UI is removed area by area as the command-line program covers that area's actions and displays. Each
+  area's pull request deletes its old screens, its browser suites, its window requests and its direct port calls
+  (#1735).
+- Every screen action and every display is a public command. Going through the backend does not count (#1739).
+- A checked-in coverage list names each screen action and display and the public command that does it. A test fails
+  when a row names a command that is missing, or lists a public command under a later step (#1739).
+- Each public command has one typed name in one table; a noun works as singular or plural, and a name is at most two
+  words. A test fails on a public command without a name, a name used twice, or a longer name (#1739).
+- Each command carries an on/off flag for the MCP server in the policy list. A conversation command starts off
+  (#1739).
+- A write may carry the `rev` a read returned for the record. It is refused as changed elsewhere when the record has
+  been written since; left out, the last write wins. A command that cannot compare it refuses it (#1739).
+- A raw write that has a public wrapper (`RequestDraft` behind `RequestQuestionDraft`, `AddUnresolved` behind
+  `ApplyUnresolved`) stays in-process, and an outside caller can still retry its operation (#1739).
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Command-line sign-in accepts a pasted API key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
