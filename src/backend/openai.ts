@@ -329,7 +329,9 @@ type Responded = {
   status?: string;
   incomplete_details?: { reason?: string } | null;
   error?: { message?: string; code?: string } | null;
-  output?: { type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string }[];
+  output?: {
+    type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string;
+  }[];
   usage?: { input_tokens?: number; output_tokens?: number };
 };
 /** a chat completions message, as kept for a conversation and resent */
