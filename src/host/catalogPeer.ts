@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { ClientKind } from '../app/catalog';
 import { createCatalogSession } from '../app/dispatchCatalog';
+import { control } from '../control';
 import { fail, invalid, ok } from '../domain/result';
 import type { FolderRuntime } from './runtime';
 import type { catalogMethods } from './socketFrames';
@@ -19,11 +20,28 @@ const confirmPayload = z.strictObject({
 
 type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
 
-// #1739: Transport identity supplies the client kind. A session is scoped to that connection and one folder runtime.
+type Session = ReturnType<typeof createCatalogSession>;
+
+// #1739: The outside peers of one folder runtime share a session, so a confirmation receipt a command-line run was
+// given can be approved by the next run, until it expires or the runtime retires.
+const outsideSessions = new WeakMap<FolderRuntime, Session>();
+
+function outsideSession(runtime: FolderRuntime): Session {
+  let active = outsideSessions.get(runtime);
+  if (!active) {
+    const lifetimeMs = control.limits.receiptMinutes * 60_000;
+    active = createCatalogSession(runtime.store, { kind: 'outside' }, runtime.retired, 'hosted', { lifetimeMs });
+    outsideSessions.set(runtime, active);
+  }
+  return active;
+}
+
+// #1739: The desktop peer's session is scoped to that connection and one folder runtime; outside peers share one.
 export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
-  const sessions = new WeakMap<FolderRuntime, ReturnType<typeof createCatalogSession>>();
+  const sessions = new WeakMap<FolderRuntime, Session>();
 
   function session(runtime: FolderRuntime) {
+    if (kind === 'outside') return outsideSession(runtime);
     let active = sessions.get(runtime);
     if (!active) {
       const signal = AbortSignal.any([peer, runtime.retired]);

@@ -422,6 +422,12 @@ const SPEC = {
     sampleLeast: count(5,
       'The fewest passes the standard model checks again as a sample (all of them when fewer passed).',
       1),
+    receiptMinutes: count(
+      10,
+      'Minutes a big action\u2019s confirmation receipt can be approved after it is shown to an outside client '
+      + 'such as the command-line program.',
+      1,
+    ),
     searchPage: count(
       25,
       'Findings or questions one search of them gives the chat at a time; the chat asks for the next page. ' +
