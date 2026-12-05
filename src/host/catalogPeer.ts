@@ -38,7 +38,7 @@ function stageFile(grants: ReturnType<typeof createFileGrants>, payload: unknown
   return grants.stage({ ...parsed.data, bytes });
 }
 
-type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
+export type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
 
 type Session = ReturnType<typeof createCatalogSession>;
 
@@ -56,8 +56,10 @@ function outsideSession(runtime: FolderRuntime): Session {
   return active;
 }
 
-function sessionReply(
-  active: Session, method: Request['method'], payload: unknown, connection: AbortSignal, take?: TakeIntake,
+/** Validate a catalog frame's payload and pass it to a session; shared by the catalog and the setup host (#1739). */
+export function sessionReply(
+  active: Pick<Session, 'describe' | 'dispatch' | 'confirm'>, method: Request['method'], payload: unknown,
+  connection?: AbortSignal, take?: TakeIntake,
 ) {
   if (method === 'catalog.describe') {
     return payload === null ? ok(active.describe()) : fail(invalid('Catalog discovery takes no input'));

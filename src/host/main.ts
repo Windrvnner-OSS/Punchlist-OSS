@@ -50,7 +50,7 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
     return host.withReply(async () => {
       const { id, method, payload, bytes } = frame;
       // #1739: With no runtime yet (a fresh install), only the setup commands answer.
-      const result = isCatalogMethod(method) && !host.active()
+      const result = isCatalogMethod(method) && host.inSetup()
         ? await setup({ method, payload }).then(ok, requestFailed)
         : isCatalogMethod(method)
         ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)

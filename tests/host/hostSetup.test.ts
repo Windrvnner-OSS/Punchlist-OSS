@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, test, vi } from 'vitest';
 import { StandInService } from '../../src/backend/service';
-import { fail, invalid, ok, resultValue } from '../../src/domain/result';
+import { fail, invalid, ok, resultValue, unavailable } from '../../src/domain/result';
 import { hostSetup } from '../../src/host/hostSetup';
 import { resolveInstall } from '../../src/host/install';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
 import type { AiSignIn } from '../../src/ports';
+import { deferred } from '../desktop/hostLifecycleHarness';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const clean of cleanups.splice(0)) clean(); });
@@ -98,4 +99,57 @@ test('a pasted key reaches sign-in and never comes back in a reply', async () =>
   expect(pasted).toContain(key);
   expect(JSON.stringify(reply)).not.toContain(key);
   vi.restoreAllMocks();
+});
+
+test('the setup route is only for a fresh install, and ends once a folder is chosen', async () => {
+  const { host, home, setup } = await setupHost();
+  expect(host.inSetup()).toBe(true);
+  const use = { method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: teamFolder(home) } } };
+  expect(await setup(use as never)).toMatchObject({ ok: true });
+  expect(host.inSetup()).toBe(false);
+});
+
+test('unreadable saved settings stop the start instead of looking like a fresh install', async () => {
+  const profile = freshProfile();
+  const { localPath } = profile.install.places();
+  mkdirSync(localPath, { recursive: true });
+  writeFileSync(path.join(localPath, 'settings.json'), '{');
+  const started = await startHost({
+    install: profile.install, backendOptions: profile.backendOptions, storeServices: hostServices, allowNoFolder: true,
+  });
+  expect(started).toMatchObject({ ok: false });
+});
+
+test('the setup route checks a request like the catalog does', async () => {
+  const { setup } = await setupHost();
+  const withSubmission = { name: 'SignIn', input: { status: true }, submissionId: 's-1' };
+  expect(await setup({ method: 'catalog.dispatch', payload: withSubmission })).toMatchObject({ ok: true });
+  expect(await setup({ method: 'catalog.describe', payload: { extra: true } })).toMatchObject({ ok: false });
+  const withBytes = { method: 'catalog.dispatch', payload: withSubmission, bytes: new Uint8Array(1) } as const;
+  expect(await setup(withBytes)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+});
+
+test('a second folder choice while one is being made is refused', async () => {
+  const profile = freshProfile();
+  const release = deferred<void>();
+  const place = {
+    get: async () => ok({ path: null, found: [], suggested: '' }),
+    use: async () => { await release.promise; return ok(undefined); },
+  };
+  const setup = hostSetup({ place, signin });
+  const payload = { name: 'TeamFolder', input: { folder: profile.home } };
+  const request = { method: 'catalog.dispatch', payload } as const;
+  const first = setup(request);
+  expect(await setup(request)).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+  release.resolve();
+  expect(await first).toMatchObject({ ok: true });
+});
+
+test('a provider refusal that quotes the key does not reach the reply', async () => {
+  const key = 'sk-canary-987';
+  const leaky: AiSignIn = { ...signin, paste: async () => unavailable(`provider said ${key} is wrong`) };
+  const place = { get: async () => ok({ path: null, found: [], suggested: '' }), use: async () => ok(undefined) };
+  const setup = hostSetup({ place, signin: leaky });
+  const reply = await setup({ method: 'catalog.dispatch', payload: { name: 'SignIn', input: { key } } });
+  expect(JSON.stringify(reply)).not.toContain(key);
 });

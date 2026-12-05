@@ -3,6 +3,7 @@ import { composeBackend, type Backend, type BackendOptions } from '../backend/co
 import { nodeFolder } from '../backend/nodeFolder';
 import { windowLocal } from '../backend/windowLocal';
 import { folderKeeper } from '../desktop/host';
+import { settingsProblem } from '../desktop/folderKeeper';
 import { failedWith, ok, resultValue, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace } from '../ports';
 import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
@@ -25,6 +26,8 @@ export interface RunningHost {
   active(): FolderRuntime | null;
   /** The folder service that works with or without a running runtime. */
   place: SharedPlace;
+  /** True only on a fresh install: the host allows no folder and none has been saved yet. */
+  inSetup(): boolean;
   onRuntime(listener: RuntimeListener): () => void;
   accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
   /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
@@ -70,6 +73,8 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
       for (const listener of listeners) listener(runtime);
     },
   });
+  const unreadable = allowNoFolder ? settingsProblem(install.places().localPath) : null;
+  if (unreadable) return failedWith('Could not start the test host', unreadable);
   const opened = await keeper.openReady();
   const noFolderYet = allowNoFolder && !startupError && keeper.state().path === null;
   if (!opened && !noFolderYet) {
@@ -87,6 +92,7 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   return ok<RunningHost>({
     active,
     place,
+    inSetup: () => allowNoFolder === true && !active() && keeper.state().path === null,
     accept: requests.accept,
     withReply: requests.withReply,
     changeFolder,
