@@ -7,7 +7,9 @@
  * a window. Replying to one party is an export filtered by Submitted by, not a write into their file.
  */
 import { control } from '../control';
-import { changedLog, finishLogWrite, type ExportOutcome, type ExportResult } from './qaLogCommit';
+import {
+  changedLog, finishLogWrite, savedLogWrite, type ExportOutcome, type ExportResult, type SavedLogWrite,
+} from './qaLogCommit';
 import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
@@ -26,9 +28,6 @@ import { questionsSheet, suggestMapping, type Mapping } from '../domain/importEx
 import { errorText, ok, fail, rejected, type Failure, type Result } from '../domain/result';
 import { logHeaders } from '../domain/qaLogLayout';
 import { readLinkedLog, writeLinkedLog, type PlaceKept } from './qaLogFile';
-
-export type { ExportOutcome } from './qaLogCommit';
-export { keptRowTaken } from './qaLogFile';
 
 /** a log's name: its file's name without the extension, and without " - vCurrent" */
 export const logName = (file: string) => {
@@ -187,15 +186,6 @@ export function sameLogLink(current: QaLog | undefined, captured: QaLog): boolea
   return sameContent(currentLink, capturedLink);
 }
 
-export function exportQaLog(store: Store, dealId: string, place?: PlaceKept): Promise<ExportResult> {
-  return runLogUpdate(store, dealId, fail(rejected('Q&A log is being updated')),
-    async () => {
-      const written = await writeQaLogSettled(store, dealId, place, logOf(store, dealId));
-      const { retryLink: _, stamp: _stamp, ...result } = written;
-      return result;
-    });
-}
-
 /** A log file, folder or workbook call that rejects is a failed result with its own text (#1643). */
 async function writeQaLogSettled(
   store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,
@@ -223,7 +213,7 @@ async function writeQaLog(
 
 async function writeLogFile(
   store: Store, dealId: string, place: PlaceKept | undefined,
-  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, tries: number,
+  files: NonNullable<Store['services']['qaLogs']>, log: QaLog, tries: number, prior?: SavedLogWrite,
 ): Promise<WriteResult> {
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
@@ -232,15 +222,17 @@ async function writeLogFile(
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
   const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
-  if (!written.ok) return written;
+  const stamp = read.value.table.stamp;
+  if (!written.ok) return { ...written, stamp };
   // #1739: A busy save retries the association it used, including one created by this update.
-  if (written.value.status === 'later') return { ...ok(written.value), retryLink: log };
-  if (written.value.status === 'canceled') return ok(current() ? written.value : changedLog);
-  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value);
+  if (written.value.status === 'later') return { ...ok(written.value), retryLink: log, stamp };
+  if (written.value.status === 'canceled') return { ...ok(current() ? written.value : changedLog), stamp };
+  const saved = savedLogWrite(written.value, prior);
+  const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, saved);
   if (!finished.ok && finished.retryTake && tries > 1 && current() && !store.quiescing) {
-    return writeLogFile(store, dealId, place, files, log, tries - 1);
+    return writeLogFile(store, dealId, place, files, log, tries - 1, saved.archive ? saved : undefined);
   }
-  return finished;
+  return { ...finished, stamp: finished.stamp ?? saved.stamp };
 }
 
 type WrittenLog = Extract<ExportOutcome, { status: 'written' }>;
@@ -254,7 +246,7 @@ export type QaLogStatusData =
   | { kind: 'retryLimit'; minutes: number }
   | { kind: 'updated'; path: string; counts: UpdateCounts; clashed: number };
 
-type UpdateOptions = { place?: PlaceKept };
+type UpdateOptions = { place?: PlaceKept; observedStamp?: string };
 type WaitingUpdate = { cancel: () => void; linked: QaLog; tries: number };
 type LogStatus = { linked: QaLog; outcome: QaLogStatusData; stamp?: string; lastStamp?: string };
 type LogUpdates = {
@@ -334,26 +326,48 @@ async function attemptQaLog(
   store: Store, dealId: string, options: UpdateOptions, automatic: boolean, original?: QaLog,
 ) {
   return runLogUpdate<QaLogStatusData>(store, dealId, { kind: 'busy' }, async (updates) => {
-    const queued = updates.waiting.get(dealId);
-    // #1739: An attempt for an old association cannot replace the new one's queued work.
     const stale = original && !sameLogLink(logOf(store, dealId), original);
-    if (queued && (!stale || queued.linked === original)) {
-      queued.cancel();
-      updates.waiting.delete(dealId);
-    }
+    const queued = replaceWaitingUpdate(updates, dealId, original, stale);
     const linked = original ?? logOf(store, dealId);
+    const seen = stale ? undefined
+      : await observedLogStamp(store, linked, automatic ? undefined : options.observedStamp);
     const result = await writeUpdate(store, dealId, options.place, linked, stale);
     const outcome = updateOutcome(store, dealId, options, updates, result, automatic ? queued?.tries ?? 0 : 0);
-    const association = linked ?? result.retryLink ?? logOf(store, dealId);
-    if (association && !stale && sameLogLink(logOf(store, dealId), association)) {
-      const prior = qaLogStatus(store, dealId);
-      updates.status.set(dealId, {
-        linked: association, outcome, stamp: result.stamp ?? prior.stamp,
-        lastStamp: logOf(store, dealId)?.last?.stamp,
-      });
+    if (!stale) {
+      const association = linked ?? result.retryLink ?? logOf(store, dealId);
+      recordLogOutcome(store, dealId, updates, association, outcome, result.stamp ?? seen);
     }
     return outcome;
   });
+}
+
+function replaceWaitingUpdate(updates: LogUpdates, dealId: string, original?: QaLog, stale?: boolean) {
+  const queued = updates.waiting.get(dealId);
+  // #1739: An attempt for an old association cannot replace the new one's queued work.
+  if (queued && (!stale || queued.linked === original)) {
+    queued.cancel();
+    updates.waiting.delete(dealId);
+  }
+  return queued;
+}
+
+function recordLogOutcome(
+  store: Store, dealId: string, updates: LogUpdates, linked: QaLog | undefined,
+  outcome: QaLogStatusData, stamp: string | undefined,
+) {
+  const current = logOf(store, dealId);
+  if (!linked || !sameLogLink(current, linked)) return;
+  updates.status.set(dealId, {
+    linked, outcome, stamp: stamp ?? qaLogStatus(store, dealId).stamp, lastStamp: current?.last?.stamp,
+  });
+}
+
+// A read can fail before returning a stamp. Use the bytes observed before that attempt (#1739).
+async function observedLogStamp(store: Store, log: QaLog | undefined, observed?: string) {
+  const files = store.services.qaLogs;
+  if (observed !== undefined || !files || !log || store.quiescing) return observed;
+  const stamp = await settled(() => files.stamp({ folder: log.folder, file: log.file }));
+  return stamp.ok ? stamp.value : undefined;
 }
 
 function writeUpdate(store: Store, dealId: string, place: PlaceKept | undefined, linked: QaLog | undefined,

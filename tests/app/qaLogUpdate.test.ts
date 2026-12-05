@@ -6,7 +6,7 @@ import { ImportQuestions } from '../../src/app/commands/importQuestions';
 import { RecordQaLogExport, MoveQaLogFolder } from '../../src/app/commands/qaLogs';
 import { DeleteQuestion, SetResponse } from '../../src/app/commands/questions';
 import {
-  exportQaLog, keepImportedLog, keptRowTaken, logOf, markQaLogSeen, qaLogStatus, updateQaLog,
+  keepImportedLog, logOf, markQaLogSeen, qaLogStatus, updateQaLog,
 } from '../../src/app/qaLog';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
@@ -300,41 +300,6 @@ it('replaces a waiting timer when Retry Now succeeds', async () => {
   expect(save).toHaveBeenCalledTimes(2);
 });
 
-it('keeps the scheduled retry when a direct export also finds the log in use', async () => {
-  const { store, dealId, save } = await fixture();
-  save.mockResolvedValueOnce(BUSY).mockResolvedValueOnce(BUSY);
-  vi.useFakeTimers();
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying' });
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect(await exportQaLog(store, dealId)).toEqual(BUSY);
-  await vi.advanceTimersByTimeAsync(19_999);
-  expect(save).toHaveBeenCalledTimes(2);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(save).toHaveBeenCalledTimes(3);
-  expect(qaLogStatus(store, dealId).outcome).toEqual(expect.objectContaining({ kind: 'updated' }));
-});
-
-it('waits for a pending direct export before making the due automatic retry', async () => {
-  const { store, dealId, read, save } = await fixture();
-  save.mockResolvedValueOnce(BUSY);
-  vi.useFakeTimers();
-  await updateQaLog(store, dealId);
-  const held = holdSave(save, BUSY);
-  const direct = exportQaLog(store, dealId);
-  await held.entered;
-  try {
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(read).toHaveBeenCalledTimes(2);
-  } finally {
-    held.finish();
-    await direct;
-  }
-  expect(await direct).toEqual(BUSY);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(save).toHaveBeenCalledTimes(3);
-  expect(qaLogStatus(store, dealId).outcome).toEqual(expect.objectContaining({ kind: 'updated' }));
-});
-
 it('refuses a second update for the same deal while the file save is pending', async () => {
   const { store, dealId, read, save } = await fixture();
   const held = holdSave(save, WRITTEN);
@@ -342,7 +307,6 @@ it('refuses a second update for the same deal while the file save is pending', a
   await held.entered;
   try {
     expect(await updateQaLog(store, dealId)).toEqual({ kind: 'busy' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(read).toHaveBeenCalledTimes(1);
   } finally {
     held.finish();
@@ -387,8 +351,6 @@ it('refuses two kept edits aimed at the same log row before writing or filing ei
   store.services.qaLogs!.settle = settle;
   const kept = { files: [{ name: file, hash: 'saved-edit' }], steps: [], clashes: [], ask };
   read.mockResolvedValue(ok({ ...table, kept }));
-  expect(keptRowTaken(ask, [0, undefined], 1, 1)).toBe(true);
-  expect(keptRowTaken(ask, [0, undefined], 1, 0)).toBe(false);
   expect(await updateQaLog(store, dealId, { place: async () => [0, 1] }))
     .toMatchObject({ kind: 'failed', error: { kind: 'invalid' } });
   expect(save).not.toHaveBeenCalled();
@@ -440,28 +402,4 @@ it('leaves the replacement log and app cells alone when reassociated during a sa
   expect(save).toHaveBeenCalledOnce();
   expect(logOf(store, dealId)).toEqual(replacement);
   expect(store.get().questions[questions[1].id].response).toBe('');
-});
-
-it('cancels a due retry when its association changes while a direct export is still saving', async () => {
-  const { store, dealId, save } = await fixture();
-  save.mockResolvedValueOnce(BUSY);
-  vi.useFakeTimers();
-  expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'retrying' });
-  const held = holdSave(save, BUSY);
-  const direct = exportQaLog(store, dealId);
-  await held.entered;
-  try {
-    await vi.advanceTimersByTimeAsync(30_000);
-    const name = logOf(store, dealId)!.name;
-    const linked = await store.dispatch(MoveQaLogFolder, { dealId, name, folder: 'X:\\Replacement' });
-    expect(linked.ok).toBe(true);
-  } finally {
-    held.finish();
-    await direct;
-  }
-  const replacement = logOf(store, dealId);
-  await vi.advanceTimersByTimeAsync(0);
-  expect(save).toHaveBeenCalledTimes(2);
-  expect(logOf(store, dealId)).toEqual(replacement);
-  expect(qaLogStatus(store, dealId).outcome).toBeUndefined();
 });

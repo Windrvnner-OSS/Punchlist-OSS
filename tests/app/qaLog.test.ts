@@ -12,13 +12,13 @@ import { Undo } from '../../src/app/commands/undo';
 import { dealQuestions, qaChanged } from '../../src/app/state';
 import { entriesOf } from '../../src/app/commands/keptVersions';
 import {
-  keepImportedLog, exportQaLog, startLog, logName, logOf, logChoice, logTakenBy,
+  keepImportedLog, updateQaLog, startLog, logName, logOf, logChoice, logTakenBy,
 } from '../../src/app/qaLog';
 import { suggestMapping } from '../../src/domain/importExport';
 import { ok, fail } from '../../src/domain/result';
 import type { QaLogFiles } from '../../src/ports';
 import {
-  columns, files, firstWrittenLog, headers, importedLog, LOG, originalStamp, PATH,
+  columns, files, headers, importedLog, LOG, originalStamp, PATH,
 } from './qaLogFixture';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 15, 10, 0, 0, t++)).toISOString() };
@@ -108,7 +108,9 @@ describe('a deal\'s Q&A log', () => {
     const { f, saves, reads } = files(); const { store, dealId } = await make(f);
     const [q1, q2] = dealQuestions(store.get(), dealId);
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '1.20x' });
-    expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: firstWrittenLog });
+    expect(await updateQaLog(store, dealId)).toEqual({
+      kind: 'updated', path: PATH, counts: { added: 0, answered: 1, updated: 0, changed: 0, unmerged: 0 }, clashed: 0,
+    });
     expect(reads[0]).toEqual({ folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx' });
     expect(saves[0]).toEqual({
       folder: 'X:\\Deals\\Proseware\\Q&A', file: 'Lender A Q&A.xlsx', sheet: 'Log', stamp: originalStamp,
@@ -123,7 +125,8 @@ describe('a deal\'s Q&A log', () => {
     const { f } = files({ save: async () => ok({ status: 'later' as const }) }); const { store, dealId } = await make(f);
     await store.dispatch(SetResponse, { dealId, questionId: dealQuestions(store.get(), dealId)[0].id, response: '1.20x' });
     const before = logOf(store, dealId)!.last;
-    expect(await exportQaLog(store, dealId)).toEqual({ ok: true, value: { status: 'later' } }); expect(logOf(store, dealId)!.last).toEqual(before);
+    expect(await updateQaLog(store, dealId)).toEqual({ kind: 'retrying', by: undefined });
+    expect(logOf(store, dealId)!.last).toEqual(before);
   });
   // An answer changed in the app to a question that came in with the log never reached it
   it('takes what the file held when it became the log as what the app wrote, so an answer changed in the app reaches it', async () => {
@@ -134,7 +137,7 @@ describe('a deal\'s Q&A log', () => {
       response: 'Fabrikam',
     });
     await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: 'Fabrikam Construction, fixed price' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: 'Fabrikam Construction, fixed price' }]);
   });
   it('clears a response erased in the app, when the file still holds what it took in (#39)', async () => {
@@ -142,7 +145,7 @@ describe('a deal\'s Q&A log', () => {
     const { store, dealId } = await make(f);
     const q2 = dealQuestions(store.get(), dealId)[1];
     await store.dispatch(SetResponse, { dealId, questionId: q2.id, response: '' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', updated: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
     expect(saves[0].steps).toEqual([{ kind: 'cell', row: 2, col: 2, value: '' }]);
     expect(logOf(store, dealId)!.last!.sent[q2.id].response).toBe('');
   });
@@ -155,7 +158,7 @@ describe('a deal\'s Q&A log', () => {
     const question = dealQuestions(store.get(), dealId)[1];
     await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Fabrikam Construction' });
 
-    expect(await exportQaLog(store, dealId)).toMatchObject({ ok: true });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated' });
     expect(store.get().questions[question.id].response).toBe('Contoso');
     expect(entriesOf(store.get(), question.id)).toMatchObject([
       { snapshot: { response: 'Fabrikam Construction' }, edited: true, from: 'In the app' },
@@ -173,7 +176,7 @@ describe('a deal\'s Q&A log', () => {
     const { store, dealId } = await make(f); const q2 = dealQuestions(store.get(), dealId)[1];
     // changed in the file; the app's still says Fabrikam
     box.file = at('Fabrikam SA, signed November 14');
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
     expect(saves).toEqual([]);
     const q = store.get().questions[q2.id];
     expect([
@@ -182,9 +185,41 @@ describe('a deal\'s Q&A log', () => {
       logOf(store, dealId)!.last!.changed[q2.id],
     ]).toEqual(['Fabrikam SA, signed November 14', ['response'], { response: 'Fabrikam' }]);
     // the next update finds nothing to write, and the question no longer counts as changed then
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 0, updated: 0 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 0, updated: 0 } });
     expect(saves).toEqual([]);
   });
+  it('records a matching cell without a write so a later app edit is sent, not taken', async () => {
+    const { f, saves } = files();
+    const { store, dealId } = await make(f, PATH, [LOG[0], [LOG[1][0], LOG[1][1], 'Old response']]);
+    const question = dealQuestions(store.get(), dealId)[1];
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 0 } });
+    expect(saves).toHaveLength(0);
+    await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Later app edit' });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { updated: 1, changed: 0 } });
+    expect(saves).toHaveLength(1);
+    expect(store.get().questions[question.id].response).toBe('Later app edit');
+    expect(qaChanged(store.get(), store.get().questions[question.id])).toEqual([]);
+  });
+
+  it('refuses to undo a take after naming the question edited in the app', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    const question = dealQuestions(store.get(), dealId)[1];
+    await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Before the take' });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { updated: 1 } });
+    await f.save({
+      folder: logOf(store, dealId)!.folder, file: logOf(store, dealId)!.file, sheet: 'Log',
+      stamp: logOf(store, dealId)!.last!.stamp!,
+      steps: [{ kind: 'cell', row: 2, col: 2, value: 'Workbook edit' }],
+    });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
+    const take = Object.values(store.get().ops).find((op) => op.command === 'TakeFromQaLog')!;
+    await store.dispatch(SetResponse, { dealId, questionId: question.id, response: 'Later app edit' });
+    const undo = await store.dispatch(Undo, { opId: take.id });
+    expect(store.get().questions[question.id].response).toBe('Later app edit');
+    expect(undo).toMatchObject({ ok: false, error: { message: expect.stringContaining(question.text) } });
+  });
+
   it('re-reads after a competing app edit during the workbook save', async () => {
     const rows = (r: string) => [['1', 'What is the DSCR?', ''], ['2', 'Who is the EPC contractor?', r]];
     const at = (r: string) => ({ columns, cols: [0, 1, 2], lines: [2, 3], lastRow: 3, rows: rows(r), stamp: r });
@@ -205,7 +240,13 @@ describe('a deal\'s Q&A log', () => {
       expect(typed.ok).toBe(true);
       return saved;
     };
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
+    expect(logOf(store, dealId)?.last).toMatchObject({
+      archive: 'Lender A Q&A 2026-11-15 1001.xlsx',
+      stamp: await f.stamp({ folder: logOf(store, dealId)!.folder, file: logOf(store, dealId)!.file })
+        .then((result) => result.ok && result.value),
+      wrote: { added: 0, answered: 1, updated: 0, changed: 1 },
+    });
     expect(box.reads).toBe(2);
     expect(saves).toHaveLength(1);
     expect(store.get().questions[q2.id].response).toBe('Fabrikam SA, signed November 14');
@@ -236,7 +277,7 @@ describe('a deal\'s Q&A log', () => {
       mapping: suggestMapping(cols4), make: true, rows: box.file.rows,
     });
     box.file = at('Outstanding', '11/20/2026');
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
     expect(saves).toEqual([]);
     const q = store.get().questions[q2.id];
     expect([q.status, q.responded, qaChanged(store.get(), q).sort()])
@@ -262,7 +303,7 @@ describe('a deal\'s Q&A log', () => {
       ['2', 'Who is the EPC contractor?', 'Contoso (in the file before import)'],
     ]);
     const question = dealQuestions(store.get(), dealId)[1];
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { status: 'written', changed: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
     expect(store.get().questions[question.id].response).toBe('Contoso (in the file before import)');
     expect(entriesOf(store.get(), question.id)).toMatchObject([{ snapshot: { response: 'Fabrikam' } }]);
     expect(saves).toEqual([]);
@@ -315,15 +356,15 @@ describe('a deal\'s Q&A log', () => {
   });
   it('leaves the file alone when it already holds everything', async () => {
     const { f, saves } = files(); const { store, dealId } = await make(f);
-    expect(await exportQaLog(store, dealId)).toMatchObject({
-      value: { status: 'written', added: 0, answered: 0, updated: 0 },
+    expect(await updateQaLog(store, dealId)).toMatchObject({
+      kind: 'updated', counts: { added: 0, answered: 0, updated: 0 },
     });
     expect(saves).toEqual([]);
   });
   it('says so when the file is not where it was, and can be found again in another folder', async () => {
     const gone = fail({ kind: 'notFound', message: 'The Q&A log isn’t at X:\\Deals\\Proseware\\Q&A\\Lender A Q&A.xlsx any more' });
     const { f } = files({ read: async () => gone }); const { store, dealId } = await make(f);
-    expect(await exportQaLog(store, dealId)).toEqual(gone);
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'failed', error: { kind: 'notFound' } });
     await store.dispatch(MoveQaLogFolder, { dealId, name: 'Lender A Q&A', folder: 'X:\\Deals\\Proseware\\Q&A v2' });
     expect(logOf(store, dealId)).toMatchObject({ folder: 'X:\\Deals\\Proseware\\Q&A v2', file: 'Lender A Q&A.xlsx' });
   });
@@ -331,7 +372,7 @@ describe('a deal\'s Q&A log', () => {
     const { f, saves } = files(); const { store, dealId } = await make(f);
     await store.dispatch(CreateQuestion, { dealId, text: 'Is there a tax equity investor?' });
     await store.dispatch(EditQuestionField, { dealId, questionId: dealQuestions(store.get(), dealId)[2].id, field: 'askedBy', value: 'Bidder C' });
-    expect(await exportQaLog(store, dealId)).toMatchObject({ value: { added: 1 } });
+    expect(await updateQaLog(store, dealId)).toMatchObject({ kind: 'updated', counts: { added: 1 } });
     expect(saves[0].steps).toContainEqual({ kind: 'cell', row: 3, col: 1, value: 'Is there a tax equity investor?' });
   });
   it('is not made, and says why, when the workbook cannot be written', async () => {

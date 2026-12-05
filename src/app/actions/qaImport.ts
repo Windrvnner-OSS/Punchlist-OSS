@@ -67,8 +67,8 @@ async function withRows(store: Store, input: ApplyRequest): Promise<Result<{ inp
 }
 
 // The reviewed content as the apply input reads it, so rows prepared in the app and rows sent back agree on key order.
-const reviewedContent = ImportQuestionsInput.pick({ rows: true, skippedRows: true, answerResponded: true, accepted: true })
-  .partial();
+const reviewedContent = ImportQuestionsInput
+  .pick({ rows: true, skippedRows: true, answerResponded: true, accepted: true }).partial();
 
 // #1739: Bind apply to the prepared rows and choices, independent of the page the caller read and of the path.
 function previewIdOf(input: Pick<Input, 'dealId' | 'rows' | 'skippedRows' | 'answerResponded' | 'accepted'>) {

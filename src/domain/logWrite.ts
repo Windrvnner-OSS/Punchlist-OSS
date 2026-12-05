@@ -166,7 +166,11 @@ export function logWrite(table: Pick<ReadTable, 'rows' | 'lines' | 'cols' | 'las
   for (const q of questions) {
     const i = rowOf.get(q.id); if (i === undefined) continue;
     const imported = read.get(i) as unknown as Record<string, unknown> | undefined;
-    const r = table.rows[i]; const before = sent.get(q.id) ?? {}; const now: Record<string, string> = {}; let filled = false, changed = false;
+    const r = table.rows[i];
+    const before = sent.get(q.id) ?? {};
+    const now: Record<string, string> = {};
+    let filled = false;
+    let changed = false;
     for (const k of FIELDS) {
       const c = col(k); if (c == null) continue; const v = cellValue(q, k); const has = cell(r, k);
       if (k === 'n') { if (has.trim()) now.n = has; continue; }                       // a row keeps the number the log gave it

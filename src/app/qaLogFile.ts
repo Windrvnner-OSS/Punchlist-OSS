@@ -22,7 +22,7 @@ export const NEW_KEPT_ROW = -1;
 export const LEAVE_KEPT_OUT = -2;
 
 /** Each existing row can take at most one of the edits being placed. */
-export function keptRowTaken(asks: KeptAsk[], choices: (number | undefined)[], edit: number, candidate: number) {
+function keptRowTaken(asks: KeptAsk[], choices: (number | undefined)[], edit: number, candidate: number) {
   const row = asks[edit]?.rows[candidate]?.row;
   return row !== undefined && choices.some((choice, index) =>
     index !== edit && choice !== undefined && asks[index]?.rows[choice]?.row === row);

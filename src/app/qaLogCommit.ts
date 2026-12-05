@@ -43,11 +43,41 @@ function logCommitRev(store: Store, dealId: string, log: QaLog): number | undefi
   return deal && sameContent(deal.qaLogs[0], log) ? deal.rev : undefined;
 }
 
+type SavedTable = Extract<WrittenTable, { status: 'written' }>;
+export type SavedLogWrite = Pick<SavedTable, 'archive' | 'stamp'> & Pick<LogWrite, 'added' | 'answered' | 'updated'>;
+
+// #1739: A take can retry after the file was saved. Keep the write's archive and counts across that retry.
+export function savedLogWrite(written: SavedTable, prior?: SavedLogWrite): SavedLogWrite {
+  if (!written.archive && prior) return prior;
+  return {
+    archive: written.archive, stamp: written.stamp,
+    added: written.plan.added + (prior?.added ?? 0),
+    answered: written.plan.answered + (prior?.answered ?? 0),
+    updated: written.plan.updated + (prior?.updated ?? 0),
+  };
+}
+
+function lastLogWrite(
+  store: Store, log: QaLog, saved: SavedLogWrite, sent: LogWrite['sent'], changed: LogWrite['sent'],
+  displaced: number, preserveMarks: boolean,
+): NonNullable<QaLog['last']> {
+  const { archive, stamp, added, answered, updated } = saved;
+  const count = Object.keys(changed).length;
+  // #1739: Refresh the baseline without resetting Changed marks or the time they were seen.
+  if (!archive && !count && log.last) return { ...log.last, sent, stamp };
+  const marks = preserveMarks && !count && log.last ? { at: log.last.at, changed: log.last.changed }
+    : { at: store.services.clock.now(), changed };
+  return {
+    ...marks, stamp, archive, by: store.get().user?.name ?? '', sent,
+    wrote: { added, answered, updated, changed: count }, displaced,
+  };
+}
+
 export async function finishLogWrite(
   store: Store, dealId: string, files: NonNullable<Store['services']['qaLogs']>, log: QaLog,
-  qs: Question[], held: LogWrite['sent'], written: Extract<WrittenTable, { status: 'written' }>,
+  qs: Question[], held: LogWrite['sent'], written: SavedTable, saved: SavedLogWrite,
 ): Promise<ExportResult & { retryTake?: true }> {
-  const { plan, kept, archive, stamp } = written;
+  const { plan, kept } = written;
   const sent = new Map(Object.entries(held));
   const { asked, clash } = keptClashes(written, qs, sent);
   const settle = () => settleKeptLogEdits(files, log, kept, asked);
@@ -71,12 +101,9 @@ export async function finishLogWrite(
   }
   const recordRev = logCommitRev(store, dealId, log);
   if (recordRev === undefined) return settleThen(ok(changedLog));
-  // #1739: A no-op never replaces the previous update or clears its Changed marks.
-  const { added, answered, updated } = plan;
-  const wrote = { added, answered, updated, changed: Object.keys(changed).length };
-  if (archive || wrote.changed) {
-    const last = { stamp, archive, at: store.services.clock.now(), by: store.get().user?.name ?? '',
-      sent: now, changed, wrote, displaced: Object.keys(plan.displaced).length };
+  const { archive, stamp, added, answered, updated } = saved;
+  const last = lastLogWrite(store, log, saved, now, changed, Object.keys(plan.displaced).length, !written.archive);
+  if (!sameContent(log.last, last)) {
     const rec = await store.dispatch(RecordQaLogExport, { dealId, name: log.name, last, dealRev: recordRev },
       { quiet: true });
     if (!rec.ok) return settleThen(rec);

@@ -67,7 +67,9 @@ it('leaves a conflicted destination waiting and imports the other points', async
   await store.refreshSync();
   expect(store.get().conflicts[finding.id]).toBeDefined();
   expect(await dispatch('PreviewIssuesList', { path })).toMatchObject({
-    ok: true, value: { data: { waiting: 1, items: expect.arrayContaining([expect.objectContaining({ n: '1', waiting: true })]) } },
+    ok: true, value: { data: {
+      waiting: 1, items: expect.arrayContaining([expect.objectContaining({ n: '1', waiting: true })]),
+    } },
   });
   expect(await dispatch('ApplyIssuesList', { path })).toMatchObject({
     ok: true, value: { kind: 'action', data: { created: 499, joined: 0, waiting: 1 } },
@@ -84,7 +86,9 @@ it('reports a repeat as unchanged and gives Undo only for the original import', 
   expect(undo.handle).toEqual(expect.any(String));
   const before = operations(store);
   expect(await dispatch('ApplyIssuesList', { path })).toMatchObject({
-    ok: true, value: { kind: 'action', data: { created: 0, joined: 0, message: 'Every point is already on its finding' } },
+    ok: true, value: {
+      kind: 'action', data: { created: 0, joined: 0, message: 'Every point is already on its finding' },
+    },
   });
   expect(operations(store)).toBe(before);
   expect(await peer.dispatch({ name: 'Undo', input: { opId: undo.handle } })).toMatchObject({ ok: true });

@@ -10,7 +10,8 @@ const WAITING = 120;
 type Peer = ReturnType<typeof createCatalogSession>;
 type Page = { items: { input: unknown }[]; pages: number; previewId: string };
 
-const csvOf = (lines: string[]) => new TextEncoder().encode(['No.,Question,Submitted by,Response', ...lines].join('\n'));
+const csvOf = (lines: string[]) =>
+  new TextEncoder().encode(['No.,Question,Submitted by,Response', ...lines].join('\n'));
 const answeredRows = (questions: { n: number; text: string }[]) =>
   csvOf(questions.map(({ n, text }) => `${n},"${text}",Counsel,Sent.`));
 
@@ -111,7 +112,9 @@ it('refuses an apply whose rows differ from the preview they name', async () => 
   const { rows, previewId } = await reviewed(peer, dealId, csvOf(['1,"Confirm the signed copy.",Counsel,']));
   const changed = rows.map((row) => ({ ...(row as object), text: 'Confirm the marked copy.' }));
   const pending = await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, rows: changed, previewId } });
-  expect(pending).toMatchObject({ ok: false, error: { message: 'The import source or choices changed. Preview it again' } });
+  expect(pending).toMatchObject({
+    ok: false, error: { message: 'The import source or choices changed. Preview it again' },
+  });
   expect(dealQuestions(app.store.get(), dealId)).toEqual([]);
   peer.dispose();
 });

@@ -51,7 +51,8 @@ describe('writing back into a Q&A log', () => {
     expect(w.added).toBe(1);
   });
   it('writes nothing when the app has nothing the log lacks', () => {
-    expect(logWrite(table, map, [q(1, 'What is the minimum DSCR covenant?', { response: '1.20x' })])).toMatchObject({ steps: [], added: 0, answered: 0, updated: 0, displaced: {} });
+    const plan = logWrite(table, map, [q(1, 'What is the minimum DSCR covenant?', { response: '1.20x' })]);
+    expect(plan).toMatchObject({ steps: [], added: 0, answered: 0, updated: 0, displaced: {} });
   });
   it('replaces an answer that still reads as the app last sent it, once the app\'s answer has changed', () => {
     const qs = [q(1, 'What is the minimum DSCR covenant?', { response: '1.25x, stepping up to 1.30x' }), q(3, 'What insurances are in place?', { response: 'See the advisor report' })];
@@ -158,7 +159,9 @@ describe('a log that writes its cells its own way', () => {
   const log = { columns: cols, cols: cols.map((_, i) => i), rows: [['1', 'What is the minimum DSCR covenant?', '', '11/12/2026', 'Outstanding', '']], lines: [2], lastRow: 2 };
   it('leaves a blank Priority blank: the High a question with none came in with is the app\'s default, not a value anyone gave', () => {
     const w = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { priority: 'High', received: '2026-11-12', status: 'open' })]);
-    expect(w.steps).toEqual([]); expect(w).toMatchObject({ updated: 0, displaced: {} }); expect(w.sent.q1.priority).toBeUndefined();
+    expect(w.steps).toEqual([]);
+    expect(w).toMatchObject({ updated: 0, displaced: {} });
+    expect(w.sent.q1.priority).toBeUndefined();
     const lowered = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { priority: 'Medium', received: '2026-11-12', status: 'open' })]);
     expect(lowered.steps).toEqual([{ kind: 'cell', row: 1, col: 2, value: 'Medium' }]);           // one a person set is written
   });
@@ -171,7 +174,8 @@ describe('a log that writes its cells its own way', () => {
   });
   it('knows a date it wrote, read back in the column\'s own date format, as its own', () => {
     const w = logWrite(log, m, [q(1, 'What is the minimum DSCR covenant?', { received: '2026-11-14', status: 'open' })], new Map([['q1', { received: '2026-11-12', status: 'Open' }]]));
-    expect(w.steps).toEqual([{ kind: 'cell', row: 1, col: 3, value: '2026-11-14', date: true }]); expect(w.displaced).toEqual({});
+    expect(w.steps).toEqual([{ kind: 'cell', row: 1, col: 3, value: '2026-11-14', date: true }]);
+    expect(w.displaced).toEqual({});
   });
 });
 
@@ -204,7 +208,9 @@ describe('every column of the log', () => {
   // An edit made directly in the log wins, including when the app changed it too.
   it('takes a status only the log changed since the app wrote it', () => {
     const w = logWrite(T([['1', 'Lender A', 'DSCR?', '', 'Closed', '', '']]), m, [q(1, 'DSCR?', { status: 'open' })], new Map([['q1', { status: 'Open' }]]));
-    expect(w).toMatchObject({ steps: [], displaced: {}, taken: { q1: { status: 'Closed' } }, sent: { q1: { status: 'Closed' } } });
+    expect(w).toMatchObject({
+      steps: [], displaced: {}, taken: { q1: { status: 'Closed' } }, sent: { q1: { status: 'Closed' } },
+    });
   });
   it('takes the log status and sets the changed app status aside', () => {
     const w = logWrite(T([['1', 'Lender A', 'DSCR?', '', 'Closed', '', '']]), m, [q(1, 'DSCR?', { status: 'answered', response: '1.3x' })], new Map([['q1', { status: 'Open' }]]));

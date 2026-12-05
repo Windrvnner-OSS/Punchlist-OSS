@@ -22,7 +22,7 @@ type Pending = { log: QaLog; questions: Set<string>; cancel: () => void };
 
 function canUpdate(store: Store, dealId: string): boolean {
   const { running, outcome } = qaLogStatus(store, dealId);
-  return !running && outcome?.kind !== 'retrying' && outcome?.kind !== 'retryLimit';
+  return !running && outcome?.kind !== 'retrying';
 }
 
 /** Collect app edits until the deal has been quiet for one log interval (#1739). */
@@ -99,7 +99,7 @@ export function watchQaLogs(store: Store): () => void {
       const seen = qaLogStatus(store, deal.id).stamp ?? log.last?.stamp;
       // An unknown initial stamp must not send an app burst before it settles.
       if (stamp.ok && stamp.value !== seen && (seen || !edits.pending.has(deal.id))) {
-        await updateQaLog(store, deal.id);
+        await updateQaLog(store, deal.id, { observedStamp: stamp.value });
       } else if (store.get().dealLoad[deal.id] !== 'loaded') {
         // Boot reads deal headers only. Load the questions to recover any unsent edits after a restart.
         await store.loadDeal(deal.id, { gaps: false });

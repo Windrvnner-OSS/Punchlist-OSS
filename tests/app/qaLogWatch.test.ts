@@ -8,7 +8,7 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { dealQuestions } from '../../src/app/state';
 import { control } from '../../src/control';
 import { prepareImport } from '../../src/domain/importExport';
-import { ok } from '../../src/domain/result';
+import { fail, ok, rejected } from '../../src/domain/result';
 import { files, importedLog, LOG, PATH } from './qaLogFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 
@@ -228,4 +228,43 @@ it('finds an unsent app edit after restarting before the debounce ended', async 
   await tick();
   expect(rows[0][2]).toBe('Unsent edit');
   expect(port.save).toHaveBeenCalledTimes(2);
+});
+
+it.each(['stamp', 'app edit'])('resumes after the retry limit on a new %s', async (trigger) => {
+  const { dealId, direct, edit, port, store } = await fixture();
+  port.save.mockResolvedValue(ok({ status: 'later' }));
+  await edit('Pending response');
+  for (let retry = 0; retry <= control.limits.logRetries; retry++) await tick();
+  expect(qaLogStatus(store, dealId).outcome?.kind).toBe('retryLimit');
+  const reads = port.read.mock.calls.length;
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(reads);
+  if (trigger === 'stamp') direct('Workbook response');
+  else await edit('New app response');
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(reads + 1);
+  expect(qaLogStatus(store, dealId).outcome?.kind).toBe(trigger === 'stamp' ? 'updated' : 'retrying');
+});
+
+it('does not parse failed workbook bytes again until the stamp or an app edit changes', async () => {
+  const { dealId, direct, edit, port, store } = await fixture();
+  port.read.mockResolvedValue(fail(rejected('Cannot read workbook')));
+  await tick();
+  expect(qaLogStatus(store, dealId).outcome?.kind).toBe('failed');
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(1);
+  direct('New workbook bytes');
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(2);
+  await edit('New app response');
+  await tick();
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(3);
+});
+
+it('does not parse the same workbook again after a canceled placement', async () => {
+  const { dealId, port, store } = await fixture();
+  expect(await updateQaLog(store, dealId, { place: async () => null })).toEqual({ kind: 'canceled' });
+  await tick();
+  expect(port.read).toHaveBeenCalledTimes(1);
 });

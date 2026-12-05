@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 import { expect, test } from 'vitest';
 import { MoveQaLogFolder } from '../../src/app/commands/qaLogs';
-import { exportQaLog, logOf, updateQaLog } from '../../src/app/qaLog';
+import { logOf, updateQaLog } from '../../src/app/qaLog';
 import { editXlsx } from '../../src/backend/xlsxEdit';
 import { resultValue } from '../../src/domain/result';
 import { startHost } from '../../src/host/lifecycle';
@@ -35,7 +35,7 @@ function expectOriginalArchive(folder: string, original: Buffer, edited: Uint8Ar
 
 const workbookCases = test.skipIf(!hasHostOffice);
 
-workbookCases.each(['update', 'export'])('%s settles the original workbook after reassociation', async (kind) => {
+workbookCases('settles the original workbook after reassociation', async () => {
   const options = fixture();
   const { input, log, logs, lenderQuestion, read } = await seedWorkbook(options);
   const { dealId, questionId } = input;
@@ -55,7 +55,7 @@ workbookCases.each(['update', 'export'])('%s settles the original workbook after
   }));
   try {
     const { backend, store } = host.active()!;
-    const run = kind === 'update' ? updateQaLog(store, dealId) : exportQaLog(store, dealId);
+    const run = updateQaLog(store, dealId);
     await Promise.race([saved.promise, run.then((outcome) => {
       throw new Error(`Workbook operation ended before saving: ${JSON.stringify(outcome)}`);
     })]);
@@ -64,8 +64,7 @@ workbookCases.each(['update', 'export'])('%s settles the original workbook after
     expect(linked?.last).toBeDefined();
     release.resolve();
     const outcome = await run;
-    expect(outcome).toEqual(kind === 'update' ? { kind: 'canceled', logChanged: true, unmerged: 1 }
-      : { ok: true, value: { status: 'canceled', logChanged: true }, unmerged: 1 });
+    expect(outcome).toEqual({ kind: 'canceled', logChanged: true, unmerged: 1 });
     expect(readFileSync(replacement)).toEqual(Buffer.from(edited));
     expect(resultValue(await read()).rows[0][2]).toBe('App response');
     expect(existsSync(kept)).toBe(false);

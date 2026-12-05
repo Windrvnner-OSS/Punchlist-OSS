@@ -213,17 +213,17 @@ function findingForLogTake(question: Question, findings: Record<string, Finding>
   return question.linkedFinding ? findings[question.linkedFinding] : undefined;
 }
 
-/**
- * An update takes in the cells only the Q&A log changed (an edit in the log is the latest), in one step:
- * `set` by question id, each field in the app's terms. The questions are marked Changed by the log's record (`changed`),
- * which the update writes. A question whose cells cannot be used stays as it is. Undo restores the changed questions
- * and their findings.
- */
-function keepLogDisplacement(
+// #1739: The workbook wins a both-changed cell. Keep the app version in the same commit and Undo.
+function recordLogDisplacement(
   question: Question, next: Question, actor: string, tombstones: Parameters<typeof keepAside>[5],
+  set: Record<string, string>, displaced: Record<string, string> | undefined,
+  changes: { upserts: Upsert[]; entries: string[] },
 ) {
+  if (!Object.keys(set).some((field) => displaced?.[field] !== undefined)) return;
   const version = { snapshot: question, by: actor, from: 'In the app', at: question.updatedAt, edited: true };
-  return keepAside('question', question.dealId, question.id, [version], [next], tombstones);
+  const aside = keepAside('question', question.dealId, question.id, [version], [next], tombstones);
+  changes.upserts.push(...aside.upserts);
+  changes.entries.push(...aside.ids);
 }
 
 function logDisplacementEntries(entries: string[]) {
@@ -246,7 +246,11 @@ export const TakeFromQaLog = define({
       questions: z.record(QuestionId, z.number().int()).describe('Revisions of the questions compared to the log'),
     }).optional().describe('The question revisions the update must still be using'),
   }),
-  targets: (s, i) => [...Object.keys(i.set), ...Object.keys(i.set).map((id) => s.questions[id]?.linkedFinding).filter((x): x is string => !!x)],
+  targets: (state, input) => {
+    const questions = Object.keys(input.set);
+    const findings = questions.map((id) => state.questions[id]?.linkedFinding).filter((id): id is string => !!id);
+    return [...questions, ...findings];
+  },
   plan(state, input, ctx) {
     if (logTakeLinkChanged(state.deals[input.dealId]?.rev, input.dealRev)) {
       return fail(rejected('The linked Q&A log changed'));
@@ -270,11 +274,8 @@ export const TakeFromQaLog = define({
       if (!applied.ok || applied.value.next === question) continue;
       upserts.push({ kind: 'question', record: applied.value.next, expectedRev: question.rev });
       snapshots.push(question);
-      if (Object.keys(set).some((field) => input.displaced[id]?.[field] !== undefined)) {
-        const aside = keepLogDisplacement(question, applied.value.next, ctx.actor, state.tombstones);
-        upserts.push(...aside.upserts);
-        entries.push(...aside.ids);
-      }
+      recordLogDisplacement(question, applied.value.next, ctx.actor, state.tombstones, set, input.displaced[id],
+        { upserts, entries });
       const { finding } = applied.value;
       if (finding && original) findingEdits.set(original.id, { original, latest: finding });
     }

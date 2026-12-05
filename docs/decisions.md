@@ -167,8 +167,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A Q&A log update first archives the file it replaces and never deletes anything else.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
   times (default 40, 20 minutes). A retry reports who has it open only when the lock file does.
-- The linked Q&A log updates automatically after its file changes or app edits settle. A no-op preserves Changed
-  marks. `log` shows the last update and waiting state. `log --retry` retries a busy log immediately (#1739).
+- The linked Q&A log is polled and app edits settle on the `timings.logRetryEvery` interval (30 seconds by default).
+  Updates are automatic and a no-op preserves Changed marks. `log` shows the last update and waiting state.
+  `log --retry` retries a busy log immediately (#1739).
 - An edit made in the log wins over the app's value, exactly as written. Party names and workstreams use the name
   rule (#262). Every other cell is compared character for character as the file holds it, so a "?" stays a "?".
   Each format keeps its own storage, including line breaks and Excel's "_xHHHH_" control characters (#1149).
