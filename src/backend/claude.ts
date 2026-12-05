@@ -18,7 +18,7 @@ import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { retryDroppedRequest } from './requestRetry';
+import { requestAborted, retryDroppedRequest } from './requestRetry';
 import { commentLine } from './commentLines';
 import { COMMENT_WORKBOOK, sheetComments } from './sheetComments';
 
@@ -70,38 +70,32 @@ class RequestEnded extends Error {
   }
 }
 
-function requestAborted(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (error.name === 'AbortError' || error.name === 'TimeoutError') return true;
-  const failure = error as { cause?: { code?: unknown }; code?: unknown };
-  const code = failure.cause?.code ?? failure.code;
-  return code === 'UND_ERR_HEADERS_TIMEOUT' || code === 'UND_ERR_BODY_TIMEOUT';
-}
-
 /** Undici reports a lost response body as a terminated stream. */
 const replyDropped = (error: unknown) => error instanceof TypeError && error.message === 'terminated';
 
 function requestRetries(timeoutMs: number): Middleware {
-  return async (request, next) => {
+  return async (request, next, { options }) => {
     const deadline = AbortSignal.timeout(timeoutMs);
     const signal = request.signal ? AbortSignal.any([request.signal, deadline]) : deadline;
     const method = request.method ?? 'GET';
+    const inference = method === 'POST' && options?.path === '/v1/messages';
+    const readInsideAttempt = inference || method === 'GET' || method === 'DELETE';
     try {
       return await untilAbort(signal, async () => {
         const response = await next({ ...request, signal });
-        if (response.ok && response.body && (method === 'GET' || method === 'DELETE')) return finishRead(response);
+        if (response.ok && response.body && readInsideAttempt) return finishRead(response);
         return response;
       });
     } catch (error) {
-      if (!signal.aborted && !requestAborted(error) && retryDroppedRequest(error, method)) throw error;
+      if (!signal.aborted && retryDroppedRequest(error, method, inference)) throw error;
       // No cause: the SDK inspects causes for fetch failures and kicks off its own retry.
       throw new RequestEnded(error);
     }
   };
 }
 
-/** Read successful GET/DELETE replies inside the SDK attempt so a dropped body uses the same retry budget as a drop
- * before headers. The SDK can still parse the complete response. */
+/** Read successful bodies inside the SDK attempt when they can be retried after a drop. The SDK can still parse
+ * the complete response. */
 async function finishRead(response: Response): Promise<Response> {
   let body: ArrayBuffer;
   try {

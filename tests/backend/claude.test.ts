@@ -12,6 +12,7 @@ import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { retryDroppedRequest } from '../../src/backend/requestRetry';
+import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
 const svc = (api: ReturnType<typeof fakeApi>, more: Partial<Parameters<typeof claudeService>[0]> = {}) => claudeService({ key: 'test', fetch: api.fetch, maxRetries: 0, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
@@ -260,17 +261,30 @@ describe('request retries', () => {
   const question = { model: 'fast', prompt: 'What ratio?' };
   const dropped = (code: string) => new TypeError('fetch failed', { cause: { code } });
 
-  it.each(['complete', 'converse'] as const)('does not resend a dropped %s POST', async (operation) => {
+  it.each(DROP_PHASES)('retries a Messages POST when the reply drops %s', async (phase) => {
     const api = fakeApi();
     let posts = 0;
-    const service = claudeService({
-      key: 'test',
+    const service = svc(api, {
+      maxRetries: 1,
       fetch: async (url, init) => {
-        if (init?.method === 'POST' && ++posts === 1) throw dropped('UND_ERR_SOCKET');
-        return api.fetch(url, init);
+        const reply = await api.fetch(url, init);
+        return ++posts === 1 ? dropReply(phase, reply) : reply;
       },
     });
-    await expect(service[operation]!(question)).rejects.toMatchObject({ code: 'unreachable' });
+    await expect(service.complete(question)).resolves.toBe('ok');
+    expect(posts).toBe(2);
+  });
+
+  it('reports a dropped inference reply as unreachable with no retries configured', async () => {
+    const api = fakeApi();
+    let posts = 0;
+    const service = svc(api, {
+      fetch: async (url, init) => {
+        posts++;
+        return dropReply('in the body', await api.fetch(url, init));
+      },
+    });
+    await expect(service.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
     expect(posts).toBe(1);
   });
 
@@ -325,7 +339,7 @@ describe('request retries', () => {
     expect(signal?.aborted).toBe(true);
   });
 
-  it.each(['stalled', 'dropped'])('counts a %s response body as unreachable after one POST', async (failure) => {
+  it('counts a stalled response body as unreachable after one POST', async () => {
     let posts = 0;
     const service = claudeService({
       key: 'test',
@@ -335,8 +349,7 @@ describe('request retries', () => {
         const signal = init?.signal;
         const body = new ReadableStream({
           start(controller) {
-            if (failure === 'dropped') controller.error(new TypeError('terminated'));
-            else signal?.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+            signal?.addEventListener('abort', () => controller.error(signal.reason), { once: true });
           },
         });
         return new Response(body, { headers: { 'content-type': 'application/json' } });
@@ -346,30 +359,23 @@ describe('request retries', () => {
     expect(posts).toBe(1);
   });
 
-  it('leaves a dropped upload alone and retries a dropped list and delete', async () => {
+  it.each(DROP_PHASES)('does not create a second PDF when the upload reply drops %s', async (phase) => {
     const api = fakeApi();
-    const upload = { name: 'a.pdf', bytes: PDF };
-    const id = await svc(api).upload(upload);
-    const methods: string[] = [];
-    const service = claudeService({
-      key: 'test',
+    let posts = 0;
+    const service = svc(api, {
+      maxRetries: 2,
       fetch: async (url, init) => {
         if (url === 'data:,') return new Response(); // the SDK checks its multipart implementation
-        const method = init?.method ?? 'GET';
-        const first = !methods.includes(method);
-        methods.push(method);
-        if (first) throw dropped('UND_ERR_SOCKET');
-        return api.fetch(url, init);
+        posts++;
+        return dropReply(phase, await api.fetch(url, init));
       },
     });
-    await expect(service.upload(upload)).rejects.toMatchObject({ code: 'unreachable' });
-    await expect(service.list()).resolves.toEqual([{ id, name: upload.name }]);
-    await service.remove(id);
-    expect(api.files.size).toBe(0);
-    expect(methods).toEqual(['POST', 'GET', 'GET', 'DELETE', 'DELETE']);
+    await expect(service.upload({ name: 'a.pdf', bytes: PDF })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(posts).toBe(1);
+    expect(api.files.size).toBe(1);
   });
 
-  it('retries list and delete when the response body drops after headers', async () => {
+  it.each(DROP_PHASES)('retries list and delete when the response drops %s', async (phase) => {
     const api = fakeApi();
     const file = { name: 'a.pdf', bytes: PDF };
     const id = await svc(api).upload(file);
@@ -381,11 +387,7 @@ describe('request retries', () => {
         const first = !methods.includes(method);
         methods.push(method);
         const reply = await api.fetch(url, init);
-        if (!first) return reply;
-        const body = new ReadableStream({
-          start(controller) { controller.error(new TypeError('terminated')); },
-        });
-        return new Response(body, reply);
+        return first ? dropReply(phase, reply) : reply;
       },
     });
     await expect(service.list()).resolves.toEqual([{ id, name: file.name }]);
