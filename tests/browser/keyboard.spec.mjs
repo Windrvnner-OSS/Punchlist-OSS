@@ -119,6 +119,8 @@ for (const scheme of ['dark', 'light']) {
   await page.focus('#view'); await page.waitForTimeout(350);
 
   // ---- dialogs start where the typing goes ---------------------------------------------------------------------------
+  // the rail is open on the deals page, which the steps above left
+  await page.goto(URL + '#deals'); await page.waitForSelector('#new-deal');
   await page.focus('#u-menu'); const uName = await page.getAttribute('#u-menu', 'aria-label'); await page.keyboard.press('Enter'); await page.waitForSelector('#s-title');
   const sFocus = await page.evaluate(() => ({ close: document.activeElement.id === 's-close', inDialog: !!document.activeElement.closest('.dlg'), text: document.activeElement.textContent }));
   const avatar = await page.evaluate(`(() => { const lum = ${lum}; const rgb = (v) => v.match(/[\\d.]+/g).slice(0, 3).map((x) => +x / 255); const cs = getComputedStyle(document.getElementById('s-ini')); const a = lum(rgb(cs.color)), b = lum(rgb(cs.backgroundColor)); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); })()`);
@@ -126,6 +128,7 @@ for (const scheme of ['dark', 'light']) {
   say(`${scheme}:settings-opens-on-its-first-control-and-names-its-button`, !sFocus.close && sFocus.inDialog && sFocus.text === 'Match Windows' && uName === 'jdoe · Settings' && (await active(page)) === '#u-menu', JSON.stringify({ sFocus, uName }));
   say(`${scheme}:settings-initials-can-be-read`, avatar >= 4.5, avatar.toFixed(2));
   // ⋯, then its last item, Delete deal…
+  await page.goto(URL + '#overview-' + id); await page.waitForSelector('#deal-more');
   await page.focus('#deal-more');
   await page.keyboard.press('Enter');
   await page.keyboard.press('End');
