@@ -109,9 +109,16 @@ updates to the next animation frame (#359).
   `ACTIONS` (`src/app/actions/all.ts`) lists them. `CATALOG` (`src/app/catalog.ts`) holds the public commands and
   actions, each marked by `kind`. The window reacts to an action's result, for example with a toast. A caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
-  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`) take a deal by
-  id or name and a question by id or number, refuse a name or number that matches more than one record and list the
-  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
+  `ListFindings`/`GetFinding`, `ListChecklistItems`/`GetChecklistItem`, `ListDocuments`/`GetDocument`, `ListFamilies`)
+  take a deal by id or name and a question by id or number, refuse a name or number that matches more than one record and list the
+  matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
+  `ListQuestions` and `ListFindings` take the filters the screens had (`status`, `workstream`, `text`, `from`,
+  `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
+  screen's order and return each row's marks and the status counts. `ChecklistStanding` takes the checklist's filter and
+  returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
+  `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read what the screens showed from the store and
+  the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
+  the app's account, connection, sign-in, models and notices, every shared deal, and a search across all deals. The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
   each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
   query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
