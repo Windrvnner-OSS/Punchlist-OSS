@@ -257,7 +257,12 @@ export function createCatalogSession(
     }
     const parsed = parseHostedRequest(store, request);
     if (!parsed.ok) return parsed;
-    return runHostedRequest(store, parsed.value, ownedBy(confirmations, connection), context);
+    const owned = ownedBy(confirmations, connection);
+    try {
+      return await runHostedRequest(store, parsed.value, owned.registry, context);
+    } finally {
+      owned.release();
+    }
   }
 
   return {
@@ -350,10 +355,21 @@ async function dispatchWindowAction(
   return parsed.ok ? runHostedRequest(store, parsed.value, confirmations, context) : parsed;
 }
 
-/** The registry as one connection sees it: shared receipts, but never live once that connection has closed. */
-function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal): ConfirmationRegistry {
-  if (!connection) return confirmations;
-  return { ...confirmations, live: () => confirmations.live() && !connection.aborted };
+/**
+ * The registry as one connection sees it while its request runs: shared receipts, but nothing is live or published
+ * once that connection has closed. After the request settles, `release` hands back the plain registry, because a
+ * later stage of a receipt (the next step of a deal delete) belongs to whichever connection answers it.
+ */
+function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal) {
+  let released = false;
+  const open = () => released || !connection?.aborted;
+  const registry: ConfirmationRegistry = {
+    ...confirmations,
+    live: () => confirmations.live() && open(),
+    publish: (...args) => open()
+      ? confirmations.publish(...args) : fail(notFound('Confirmation is no longer available')),
+  };
+  return { registry, release: () => { released = true; } };
 }
 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];

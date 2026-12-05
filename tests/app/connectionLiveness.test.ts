@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { resultValue } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
@@ -66,4 +66,47 @@ test('a second connection\'s import preview replaces the first one\'s receipt in
     expect(shared.hasReceipt(first.receipt)).toBe(false);
     expect(shared.hasReceipt(second.receipt)).toBe(true);
   }, async (options) => { seeded = await seedCatalogPortfolio(options); });
+}, processTimeout);
+
+test('a connection that closes while its Undo reads the journal never reaches the Store', async () => {
+  let input!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const shared = createCatalogSession(store, { kind: 'outside' });
+    const { dealId, questionId } = input;
+    const edited = resultValue(await shared.dispatch({
+      name: 'EditQuestionField', input: { dealId, questionId, field: 'text', value: 'Revised' },
+    }));
+    if (edited.kind !== 'command') throw new Error('Expected command');
+    const connection = new AbortController();
+    const repo = store.services.repo;
+    const read = repo.get.bind(repo);
+    const spy = vi.spyOn(repo, 'get').mockImplementation(async (...args) => {
+      const value = await read(...args);
+      connection.abort();
+      return value;
+    });
+    const result = await shared.dispatch({ name: 'Undo', input: { opId: edited.opId } }, connection.signal);
+    spy.mockRestore();
+    expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    expect(store.get().questions[questionId].text).toBe('Revised');
+  }, async (options) => { input = await seed(options); });
+}, processTimeout);
+
+test('a deal delete begun on one connection is finished by another after the first closed', async () => {
+  let input!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    const shared = createCatalogSession(store, { kind: 'outside' });
+    const first = new AbortController();
+    const request = { name: 'DeleteDeal', input: { dealId: input.dealId } };
+    const begun = resultValue(await shared.dispatch(request, first.signal));
+    if (begun.kind !== 'confirmation') throw new Error('Expected confirmation');
+    first.abort();
+    const name = store.get().deals[input.dealId].name;
+    const named = resultValue(await shared.confirm(begun.receipt, { kind: 'typeName', name }));
+    if (named.kind !== 'confirmation') throw new Error('Expected a final confirmation');
+    expect(await shared.confirm(named.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
+    expect(store.get().deals[input.dealId]).toBeUndefined();
+  }, async (options) => { input = await seed(options); });
 }, processTimeout);
