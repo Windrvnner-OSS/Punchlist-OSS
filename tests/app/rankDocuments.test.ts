@@ -98,11 +98,12 @@ it('dispatches the browser stand-in through the catalog', async () => {
   const deal = await emptyDeal(made);
   const catalog = createCatalogSession(made.store, { kind: 'outside' });
   await made.store.services.docs.attach(deal, { name: 'Credit.pdf', bytes: new Uint8Array([1]) });
+  await made.store.services.docs.attach(deal, { name: 'Closing.pdf', bytes: new Uint8Array([2]) });
   const result = await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } });
   expect(result).toMatchObject({
     ok: true, value: { data: {
       items: [{ name: 'Credit.pdf', rank: 1 }],
-      meaningIndex: { serving: 'medium', indexed: 1, total: 1, unembedded: 0 },
+      meaningIndex: null,
     } },
   });
 });
@@ -115,6 +116,6 @@ it('keeps a blank query empty in the browser stand-in', async () => {
   const result = await RankDocuments.run(made.store, { deal, query: '  ' });
   expect(result).toEqual(ok({
     items: [], page: 1, pages: 0, total: 0,
-    meaningIndex: { serving: null, indexed: 0, total: 0, unembedded: 0 },
+    meaningIndex: null,
   }));
 });

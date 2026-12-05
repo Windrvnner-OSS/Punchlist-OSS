@@ -1,5 +1,6 @@
 import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import { fail, ok, type Result } from '../domain/result';
+import type { ChatDocumentRanking, DealDoc } from './agentKit';
 import type { DocRecord } from './documents';
 import type { MeaningSearch } from './meaningSearch';
 
@@ -42,4 +43,40 @@ export async function rankMeaning(
   tail.sort(byPath);
   const records = [...order.present(scored.map(({ record }) => record)), ...tail];
   return ok({ records, meaningIndex: status });
+}
+
+function interleave(lists: DealDoc[][]): DealDoc[] {
+  const rows: DealDoc[] = [];
+  const length = lists.reduce((longest, list) => Math.max(longest, list.length), 0);
+  for (let index = 0; index < length; index++) {
+    for (const list of lists) {
+      if (index < list.length) rows.push(list[index]);
+    }
+  }
+  return rows;
+}
+
+/** Interleave deals within each segment before cutting the existing chat batches (#1823). */
+export async function rankChatDocuments(
+  deals: readonly string[], enabled: boolean, rank: (dealId: string) => Promise<Result<DocumentRanking>>,
+): Promise<Result<ChatDocumentRanking>> {
+  const scored: DealDoc[][] = [];
+  const tail: DealDoc[][] = [];
+  const meaning = enabled ? { ranked: 0, unembedded: 0 } : null;
+  for (const dealId of deals) {
+    const result = await rank(dealId);
+    if (!result.ok) return result;
+    const { records, meaningIndex } = result.value;
+    const rows = records.map((rec) => ({ dealId, rec }));
+    if (!meaning || !meaningIndex) {
+      scored.push(rows);
+      continue;
+    }
+    const ranked = meaningIndex.total - meaningIndex.unembedded;
+    meaning.ranked += ranked;
+    meaning.unembedded += meaningIndex.unembedded;
+    scored.push(rows.slice(0, ranked));
+    tail.push(rows.slice(ranked));
+  }
+  return ok({ rows: [...interleave(scored), ...interleave(tail)], meaning });
 }

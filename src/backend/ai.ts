@@ -61,7 +61,7 @@ import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
 import type { MeaningSearch } from './meaningSearch';
-import { emptyMeaningRanking, rankMeaning, type DocumentRanking } from './meaningRanking';
+import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
 import type { DocRecord, Review } from './documents';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
@@ -113,7 +113,7 @@ import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
 import type {
-  ChatDocumentRanking, DealDoc, FittedAnswer, FolderFound, Looked, QuestionRecord, Unusable,
+  DealDoc, FittedAnswer, FolderFound, Looked, QuestionRecord, Unusable,
 } from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
@@ -1531,28 +1531,8 @@ export function nodeAi(o: AiOptions) {
     });
   }
 
-  /** Interleave deals within each segment before cutting the existing chat batches (#1823). */
-  async function searchRanking(deals: string[], query: string): Promise<Result<ChatDocumentRanking>> {
-    const scored: DealDoc[][] = [];
-    const tail: DealDoc[][] = [];
-    const meaning = o.meaning ? { ranked: 0, unembedded: 0 } : null;
-    for (const dealId of deals) {
-      const result = await settled(() => rankForSearch(dealId, query));
-      if (!result.ok) return result;
-      const { records, meaningIndex } = result.value;
-      const rows = records.map((rec) => ({ dealId, rec }));
-      if (meaning && meaningIndex) {
-        const ranked = meaningIndex.total - meaningIndex.unembedded;
-        meaning.ranked += ranked;
-        meaning.unembedded += meaningIndex.unembedded;
-        scored.push(rows.slice(0, ranked));
-        tail.push(rows.slice(ranked));
-      } else {
-        scored.push(rows);
-      }
-    }
-    return ok({ rows: [...interleave(scored), ...interleave(tail)], meaning });
-  }
+  const searchRanking = (deals: string[], query: string) =>
+    rankChatDocuments(deals, !!o.meaning, (dealId) => settled(() => rankForSearch(dealId, query)));
 
   /** The per-deal order before chat batching, with absolute positions and coverage. */
   async function rankedDocuments(dealId: string, query: string): Promise<Result<RankedDocuments>> {
@@ -1613,7 +1593,6 @@ export function nodeAi(o: AiOptions) {
     return list.filter((r) => (s.get(r.docId) ?? 0) > 0).slice(0, Math.max(0, room));
   }
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
-  const interleave = <T,>(lists: T[][]): T[] => { const out: T[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !out.includes(l[i])) out.push(l[i]); return out; };
 
   /** the searches made for an item and how many documents answered each: kept on its result, shown on a gap */
   type Trail = { q: string; n: number }[];
