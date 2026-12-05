@@ -153,3 +153,19 @@ test('a provider refusal that quotes the key does not reach the reply', async ()
   const reply = await setup({ method: 'catalog.dispatch', payload: { name: 'SignIn', input: { key } } });
   expect(JSON.stringify(reply)).not.toContain(key);
 });
+
+test('while a folder is being chosen the route reports busy, so other requests stay on it', async () => {
+  const release = deferred<void>();
+  const place = {
+    get: async () => ok({ path: null, found: [], suggested: '' }),
+    use: async () => { await release.promise; return ok(undefined); },
+  };
+  const setup = hostSetup({ place, signin });
+  expect(setup.busy()).toBe(false);
+  const payload = { name: 'TeamFolder', input: { folder: '/tmp/x' } };
+  const first = setup({ method: 'catalog.dispatch', payload });
+  expect(setup.busy()).toBe(true);
+  release.resolve();
+  await first;
+  expect(setup.busy()).toBe(false);
+});
