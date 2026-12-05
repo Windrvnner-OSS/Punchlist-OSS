@@ -22,7 +22,8 @@ const P: Record<string, string> = {folder:'<path d="M3.5 7.5a2 2 0 0 1 2-2h3.9l2
     unlisted:'<path d="M3 5h15M3 11h9M3 17h6M14 13l7 7M21 13l-7 7"/>',
     copy:'<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
     addq:'<path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12Z"/><path d="M12 8.5v6M9 11.5h6"/>',
-    addf: '<path d="M5 21V4.5a.5.5 0 0 1 .3-.4A5 5 0 0 1 8 3.5c2.5 0 4 1.5 6.5 1.5a5 5 0 0 0 2.7-.6.5.5 0 0 1 .8.4v8.3a.5.5 0 0 1-.3.4 5 5 0 0 1-3.2 1c-2.5 0-4-1.5-6.5-1.5a5 5 0 0 0-3 .9"/>'
+    addf: '<path d="M5 21V4.5a.5.5 0 0 1 .3-.4A5 5 0 0 1 8 3.5c2.5 0 4 1.5 6.5 1.5a5 5 0 0 0 2.7-.6'
+      + '.5.5 0 0 1 .8.4v8.3a.5.5 0 0 1-.3.4 5 5 0 0 1-3.2 1c-2.5 0-4-1.5-6.5-1.5a5 5 0 0 0-3 .9"/>'
       + '<path d="M19 17v6M16 20h6"/>',
     use:'<path d="M4 4v7a4 4 0 0 0 4 4h12"/><path d="m15 10 5 5-5 5"/>'};
 export function Icon({ name, size = 16, sw = 1.75 }: { name: string; size?: number; sw?: number }) {
