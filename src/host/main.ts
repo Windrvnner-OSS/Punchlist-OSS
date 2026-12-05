@@ -8,7 +8,7 @@ import { memorySession } from '../desktop/chatgptSession';
 import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
-import { chatgptHost } from './chatgptHostSignIn';
+import { accountSignInOn, chatgptHost } from './chatgptHostSignIn';
 import { hostKeyProbe, hostModelOptions } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
@@ -215,7 +215,7 @@ async function main() {
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
   // #1739: with the ChatGPT account service the host signs in with the account, kept in memory only.
-  const account = control.models.service === 'chatgpt' ? chatgptHost({ holder, store: memorySession() }) : undefined;
+  const account = accountSignInOn(control) ? chatgptHost({ holder, store: memorySession() }) : undefined;
   asked.renew = () => { void account?.renew(); };
   const validate = (key: string) => validateKey(key, (token) => hostKeyProbe(token));
   const signin = hostSignIn({ holder, validate, ...(account ? { chatgpt: account } : {}) });

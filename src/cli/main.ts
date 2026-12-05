@@ -251,7 +251,13 @@ async function login(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
   const sso = args.booleans.has('sso');
   const callback = args.booleans.has('callback');
-  if (sso && callback) return report.usage(row.name, 'Use --sso or --callback, not both.');
+  const status = args.booleans.has('status');
+  if ([sso, callback, status].filter(Boolean).length > 1) {
+    return report.usage(row.name, 'Use one of --sso, --callback or --status.');
+  }
+  if (status) {
+    return report.show(row.name, null, await client.dispatch({ name: row.entries[0], input: { status: true } }));
+  }
   if (sso) return startAccountSignIn(context);
   const label = callback ? 'Sign-in address: ' : 'API key: ';
   const secret = await readSecret(deps.io.stdin, deps.io.stderr, label);
@@ -267,7 +273,8 @@ async function login(context: Context): Promise<number> {
 async function startAccountSignIn(context: Context): Promise<number> {
   const { deps, client, report, row } = context;
   const result = await client.dispatch({ name: row.entries[0], input: { sso: true } });
-  if (result.ok) {
+  const link = result.ok ? (result.value as { data?: { link?: unknown } }).data?.link : undefined;
+  if (typeof link === 'string') {
     deps.io.stderr.write('Open the link, approve, then run `punchlist login --callback` and paste the address.\n');
   }
   return report.show(row.name, null, result);
@@ -451,7 +458,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const context: Context = { ...command, deps, report, client: connected.value };
   const { args } = command;
   const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
-  const loginSwitches = [...args.booleans].filter((name) => name !== 'sso' && name !== 'callback');
+  const loginSwitches = [...args.booleans].filter((name) => !['sso', 'callback', 'status'].includes(name));
   if (command.row.name === 'login' && (args.words.length + args.flags.size + loginSwitches.length > 0 || given)) {
     return report.usage('login', 'login takes no arguments: the key is asked for at a prompt');
   }

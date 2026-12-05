@@ -562,8 +562,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `SignIn` accepts an API key, starts single sign-on where the desktop supports it, or reports status. The
   control file switches each sign-in method on or off. A refused or unreachable key check keeps the current key (#1739).
 - Decision: The ChatGPT account service signs in with single sign-on only, through the official sign-in for
-  open-source apps. Its host id, client id and refresh token are kept encrypted on this PC apart from the access token,
-  and a refresh runs before the browser opens again (#1739).
+  open-source apps. In the desktop app its host id, client id and refresh token are kept encrypted on this PC apart from
+  the access token; the standalone host keeps them in memory only. A refresh runs before the browser opens again (#1739).
+- Decision: The standalone program signs in with the account through `SignIn`: `sso` starts it and the status carries
+  the link to approve, and `callback` finishes it with the address the browser ended on, read from hidden input (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole
   conversation, sends documents inline, and takes no native tool calls (#1739).
 - Decision: The ChatGPT account service's tiers are fast `gpt-6-luna`, standard `gpt-6.1-terra` and thorough

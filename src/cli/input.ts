@@ -28,6 +28,7 @@ const DEAL_SLOTS = ['deal', 'dealId'];
 const SECRETS = ['key', 'callback'];
 /** A secret's flag only says one is coming and takes no value; the secret itself comes from the prompt (#1739). */
 const SECRET_SWITCHES = ['callback'];
+export const isSecretSwitch = (property: string) => SECRET_SWITCHES.includes(property);
 const notFlag = (property: string) => DEAL_SLOTS.includes(property) || SECRETS.includes(property);
 
 export const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);

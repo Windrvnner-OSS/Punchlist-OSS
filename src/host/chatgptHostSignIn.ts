@@ -6,7 +6,7 @@
  * when it runs out; a refresh the account refuses starts a new sign-in whose link shows in the status.
  */
 import type { Credential, TokenHolder } from '../backend/signInToken';
-import { SERVICE } from '../control';
+import { SERVICE, type Control } from '../control';
 import { chatgptSignIn, type ChatgptDeps } from '../desktop/chatgptSignIn';
 import { SIGN_IN_WAIT_MS } from '../desktop/oauth';
 
@@ -27,12 +27,23 @@ export interface ChatgptHost {
 interface Attempt {
   controller: AbortController;
   link?: string;
-  done?: Promise<void>;
+  /** whether this attempt signed in; false when it failed or a newer one replaced it */
+  done?: Promise<boolean>;
   submit?: (address: string) => boolean;
 }
 
+/** The host signs in with the account when the control file selects that service and switches single sign-on on. */
+export const accountSignInOn = (c: Pick<Control, 'models' | 'signIn'>) =>
+  c.models.service === 'chatgpt' && c.signIn.sso;
+
 /** how long until just after a deadline; a timer holds at most about 24 days, and a later call asks again */
 const waitUntil = (deadline: number) => Math.min(Math.max(deadline - Date.now(), 0) + 100, 2 ** 31 - 1);
+
+/** a timer that renews just after the credential runs out; it never keeps the host alive */
+function renewAt(credential: Credential, renew: () => void) {
+  if (credential.expiresAt === undefined) return undefined;
+  return setTimeout(renew, waitUntil(credential.expiresAt)).unref();
+}
 
 export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): ChatgptHost {
   let attempt: Attempt | undefined;
@@ -43,9 +54,7 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
   function use(credential: Credential) {
     deps.holder.set(credential.token, credential);
     clearTimeout(renewal);
-    if (closed || credential.expiresAt === undefined) return;
-    renewal = setTimeout(() => { void host.renew(); }, waitUntil(credential.expiresAt));
-    renewal.unref();
+    renewal = closed ? undefined : renewAt(credential, () => { void host.renew(); });
   }
 
   const host: ChatgptHost = {
@@ -62,21 +71,24 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
         openBrowser: async (url) => { mine.link = url; ready(); },
         pasted: (submit) => { mine.submit = submit; },
       }).then((credential) => {
-        if (attempt !== mine) return;
+        if (attempt !== mine) return false;
         attempt = undefined;
         use(credential);
+        return true;
       }, () => {
-        if (attempt !== mine) return;
+        if (attempt !== mine) return false;
         attempt = undefined;
         problem = `Signing in to ${SERVICE} with the account did not work.`;
+        // a failed renewal is asked for again by the next call, once the service answers
+        if (deps.store.read()?.refreshToken) deps.holder.tryAgain();
+        return false;
       });
       await Promise.race([linked, done]);
     },
     async complete(address) {
       const pending = attempt;
       if (!pending?.submit?.(address)) return false;
-      await pending.done;
-      return problem === undefined;
+      return (await pending.done) === true;
     },
     link: () => attempt?.link,
     problem: () => problem,

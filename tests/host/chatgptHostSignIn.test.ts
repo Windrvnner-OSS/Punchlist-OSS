@@ -3,14 +3,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { resultValue } from '../../src/domain/result';
-import { chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
+import { accountSignInOn, chatgptHost, type ChatgptHost } from '../../src/host/chatgptHostSignIn';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { ISSUED, ISSUER, memoryStore, standIn, tokenReply } from '../desktop/chatgptStandIn';
 
 const open: ChatgptHost[] = [];
 afterEach(() => { for (const host of open.splice(0)) host.close(); });
 
-function setup(expiresIn = 3600) {
+function setup(expiresIn = 3600, gate?: Promise<void>) {
   const s = standIn();
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
@@ -21,7 +21,16 @@ function setup(expiresIn = 3600) {
   s.tokenReplies.push((body) => body.get('grant_type') === 'refresh_token'
     ? { body: { access_token: 'access-2', refresh_token: 'refresh-2', token_type: 'Bearer', expires_in: 3600 } }
     : { body: tokenReply({ nonce: nonceOf(body), expiresIn }) });
-  const host = chatgptHost({ holder, store, fetch: s.fetch, issuer: ISSUER, port: 0 });
+  const fetcher: typeof fetch = async (url, init) => {
+    if (gate && String(url).endsWith('/oauth/token')) {
+      const aborted = new Promise<never>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+      });
+      await Promise.race([gate, aborted]);
+    }
+    return s.fetch(url, init);
+  };
+  const host = chatgptHost({ holder, store, fetch: fetcher, issuer: ISSUER, port: 0 });
   open.push(host);
   asked.renew = () => { void host.renew(); };
   const signin = hostSignIn({ holder, validate: async () => ({ ok: true, value: undefined }), chatgpt: host });
@@ -119,5 +128,38 @@ describe('the host signing in with the account', () => {
   it('keeps an API key out of it: the account service takes no key', async () => {
     const { signin } = setup();
     expect((await signin.paste('sk-anything')).ok).toBe(false);
+  });
+});
+
+describe('the account sign-in under pressure', () => {
+  it('tells a callback whose sign-in was replaced while it was finishing that it did not sign in', async () => {
+    let release!: () => void;
+    const t = setup(3600, new Promise<void>((resolve) => { release = resolve; }));
+    const first = await t.start();
+    const finishing = t.signin.complete!(t.approved(first));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await t.start();
+    release();
+    expect((await finishing).ok).toBe(false);
+    expect((await t.status()).signedIn).toBe(false);
+  });
+
+  it('asks again on the next call after a renewal fails, so a recovered service signs the host in', async () => {
+    const t = setup(1);
+    expect((await t.signin.complete!(t.approved(await t.start()))).ok).toBe(true);
+    let refusals = 2;
+    const normal = t.s.tokenReplies[0];
+    t.s.tokenReplies[0] = (body) => body.get('grant_type') === 'refresh_token' && refusals-- > 0
+      ? { status: 503, body: { error: 'unavailable' } } : normal(body);
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    await expect.poll(async () => { try { return await t.holder.get(); } catch { return ''; } },
+      { timeout: 4000, interval: 150 }).toBe('access-2');
+  });
+
+  it('follows the control file: the account sign-in is offered only with the account service and sso on', () => {
+    const on = { models: { service: 'chatgpt' }, signIn: { sso: true } };
+    expect(accountSignInOn(on as never)).toBe(true);
+    expect(accountSignInOn({ ...on, signIn: { sso: false } } as never)).toBe(false);
+    expect(accountSignInOn({ ...on, models: { service: 'claude' } } as never)).toBe(false);
   });
 });
