@@ -264,3 +264,21 @@ it('refuses a path on the hosted apply input', () => {
   expect(HostedQaApplyInput.safeParse(input).success).toBe(true);
   expect(HostedQaApplyInput.safeParse({ ...input, path: '/etc/hostname' }).success).toBe(false);
 });
+
+it('returns a staged file\'s skipped-row cells so the apply can keep them', async () => {
+  const made = importApp();
+  const { store } = made;
+  const dealId = await emptyDeal(made);
+  const file = inputFile('Lender log.csv', 'Number,Question,Note\n1,Confirm maturities,\n2,,Retention detail\n');
+  const peer = hostedImports(store);
+  const result = value(await peer.preview({ dealId, path: file }));
+  if (result.kind !== 'action') throw new Error('Expected a preview');
+  const data = result.data as { skippedRows?: { line: number; cells: unknown[] }[]; skipped: number };
+  expect(data.skipped).toBe(1);
+  expect(data.skippedRows).toHaveLength(1);
+  const cells = data.skippedRows?.[0].cells;
+  expect(cells).toEqual(expect.arrayContaining([expect.objectContaining({ value: 'Retention detail' })]));
+  const apply = { dealId, rows: [], skippedRows: data.skippedRows };
+  expect(HostedQaApplyInput.safeParse(apply).success).toBe(true);
+  peer.dispose();
+});
