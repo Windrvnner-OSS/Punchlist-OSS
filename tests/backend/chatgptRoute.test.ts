@@ -50,7 +50,8 @@ describe('the ChatGPT account route', () => {
     const turns = 400;
     let conversation: string | undefined;
     for (let turn = 1; turn <= turns; turn++) {
-      const reply = await s.converse!({ model: 'standard', system: 'Be brief.', prompt: `question ${turn}`, conversation });
+      const prompt = `question ${turn}`;
+      const reply = await s.converse!({ model: 'standard', system: 'Be brief.', prompt, conversation });
       conversation = reply.conversation;
       expect(reply.text).toBe('ok');
     }
@@ -124,7 +125,8 @@ describe('how a call to the ChatGPT account route ends', () => {
   });
 
   it('tries again when the plan service is unavailable, and fails an unsupported field by name', async () => {
-    const { server, s } = service([{ status: 503, error: { code: 'subscription_sharing_usage_unavailable' } }, { text: 'back' }]);
+    const unavailable = { status: 503, error: { code: 'subscription_sharing_usage_unavailable' } };
+    const { server, s } = service([unavailable, { text: 'back' }]);
     expect(await s.complete({ model: 'standard', prompt: 'q' })).toBe('back');
     expect(posts(server)).toHaveLength(2);
     const bad = service([{ status: 400, error: { code: 'subscription_sharing_unsupported_capability' } }]);
@@ -132,7 +134,8 @@ describe('how a call to the ChatGPT account route ends', () => {
   });
 
   it('drops a refused token so the account signs in again', async () => {
-    const { key, s } = service([{ status: 401, error: { code: 'subscription_sharing_invalid_user' } }], { maxRetries: 0 });
+    const refused = { status: 401, error: { code: 'subscription_sharing_invalid_user' } };
+    const { key, s } = service([refused], { maxRetries: 0 });
     const call = s.complete({ model: 'standard', prompt: 'q' });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(key.signedIn()).toBe(false);

@@ -62,9 +62,10 @@ export async function authorize(
   io.signal.throwIfAborted();
   const path = o.redirectPath ?? '/';
   let origin = '';
-  let deliver!: (result: Omit<Authorization, 'redirectUri'>) => void;
+  let deliver!: (result: Delivered) => void;
   let failed!: (reason: unknown) => void;
-  const result = new Promise<Omit<Authorization, 'redirectUri'>>((resolve, reject) => { deliver = resolve; failed = reject; });
+  type Delivered = Omit<Authorization, 'redirectUri'>;
+  const result = new Promise<Delivered>((resolve, reject) => { deliver = resolve; failed = reject; });
   const server = createServer((req, res) => {
     if (!origin || req.method !== 'GET' || req.headers.host !== new URL(origin).host
       || !req.url?.startsWith('/')) { res.writeHead(404).end(); return; }

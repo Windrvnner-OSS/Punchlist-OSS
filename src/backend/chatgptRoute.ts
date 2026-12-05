@@ -64,7 +64,7 @@ function errorCode(body: string): string | undefined {
   } catch { return undefined; }
 }
 
-/** the response a finished stream ends with, as JSON text (failed and incomplete endings keep their status), if it has one */
+/** the response a finished stream ends with as JSON text, if it has one (failed and incomplete keep their status) */
 function finalResponse(stream: string): string | undefined {
   const endings: Record<string, string> = {
     'response.completed': 'completed', 'response.failed': 'failed', 'response.incomplete': 'incomplete',

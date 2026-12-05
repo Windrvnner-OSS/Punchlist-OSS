@@ -192,7 +192,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>): Promise<Responding> {
-    const r = await post<Responded>('/responses', o.route === 'chatgpt' ? planRequest(payload) : { ...payload, max_output_tokens: MAX_TOKENS });
+    const body = o.route === 'chatgpt' ? planRequest(payload) : { ...payload, max_output_tokens: MAX_TOKENS };
+    const r = await post<Responded>('/responses', body);
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
@@ -215,6 +216,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const u = r.usage; const tokens = typeof u?.prompt_tokens === 'number' ? u.prompt_tokens + (u.completion_tokens ?? 0) : undefined;
     return { text, calls, message: { role: 'assistant', content: text || null, ...(c.message?.tool_calls?.length ? { tool_calls: c.message.tool_calls } : {}) }, ...(tokens !== undefined ? { tokens } : {}) };
   }
+
+  const planTalk = planConversations({ ask: respond, parts: inputParts, model: tier });
 
   return {
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
@@ -244,7 +247,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
     // are not carried on. On chat completions it is kept here and resent; after a restart it is gone, and the app carries
     // on in a new conversation with the transcript attached. Every tool the model called on the turn before is answered
     // first, as both APIs require: with its result (native), or pointing to the message, where the result is (hybrid).
-    converse: o.route === 'chatgpt' ? planConversations({ ask: respond, parts: inputParts, model: tier }) : async function converse(input) {
+    async converse(input) {
+      if (o.route === 'chatgpt') return planTalk(input);
       const model = tier(input.model);
       const answer = (ids: string[]) => ids.map((id) => ({ id, text: input.results?.find((x) => x.id === id)?.text || 'Its result is in the message that follows.' }));
       if (o.api === 'chat') {

@@ -20,7 +20,8 @@ export function planConversations(deps: {
   let count = 0;
   return async function converse(input: ConverseInput): Promise<Conversed> {
     if (input.tools) {
-      throw Object.assign(new Error(`${SERVICE} does not take tool calls on this service`), { status: 400, param: 'tools' });
+      const message = `${SERVICE} does not take tool calls on this service`;
+      throw Object.assign(new Error(message), { status: 400, param: 'tools' });
     }
     let id = input.conversation;
     const kept = id ? talks.get(id) : undefined;

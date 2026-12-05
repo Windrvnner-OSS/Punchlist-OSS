@@ -26,7 +26,8 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
     const created = event('response.created', { response: { id: 'resp_1', status: 'in_progress' } });
     if ('cut' in reply) return created + event('response.output_text.delta', { delta: reply.partial ?? 'par' });
     if ('failed' in reply) {
-      return created + event('response.failed', { response: { id: 'resp_1', status: 'failed', error: { message: reply.failed } } });
+      const response = { id: 'resp_1', status: 'failed', error: { message: reply.failed } };
+      return created + event('response.failed', { response });
     }
     if ('incomplete' in reply) {
       const output = [message(reply.partial ?? 'part')];
@@ -44,7 +45,9 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
     const body = request.method === 'POST' ? await request.json() as Item : {};
     sent.push({ path, method: request.method, body, auth: request.headers.get('authorization') ?? '' });
     if (path === '/v1/models') return json({ data: models.map((slug) => ({ slug, visibility: 'list' })) });
-    if (path !== '/v1/responses' || request.method !== 'POST') return json({ error: { message: 'no such route' } }, 404);
+    if (path !== '/v1/responses' || request.method !== 'POST') {
+      return json({ error: { message: 'no such route' } }, 404);
+    }
     const bad = FORBIDDEN.find((field) => field in body);
     if (bad || body.store !== false || body.stream !== true || !Array.isArray(body.input)
       || body.input.some((item: Item) => item.role === 'system')) {

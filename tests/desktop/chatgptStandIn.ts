@@ -83,7 +83,8 @@ export function browserThat(
     const url = new URL(address);
     seen.url = url;
     const back = new URL(url.searchParams.get('redirect_uri')!);
-    const params = { state: url.searchParams.get('state')!, code: `code-${randomBytes(3).toString('hex')}`, ...callback(url) };
+    const code = `code-${randomBytes(3).toString('hex')}`;
+    const params = { state: url.searchParams.get('state')!, code, ...callback(url) };
     back.search = new URLSearchParams(params).toString();
     void fetch(back).catch(() => undefined);
   };

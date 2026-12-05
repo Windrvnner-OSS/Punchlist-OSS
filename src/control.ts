@@ -271,7 +271,8 @@ const SPEC = {
   models: {
     service: choice<ModelProvider>(
       'claude',
-      'The model service: direct Claude or OpenAI, North, a gateway, Azure OpenAI, Bedrock, Vertex AI, or a ChatGPT account.',
+      'The model service: direct Claude or OpenAI, North, a gateway, Azure OpenAI, Bedrock, Vertex AI, ' +
+        'or a ChatGPT account.',
       ['claude', 'north', 'openai', ...cloudProviders],
     ),
     northFast: text(

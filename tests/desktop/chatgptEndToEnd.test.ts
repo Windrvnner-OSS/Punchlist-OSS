@@ -40,7 +40,9 @@ it('signs in, asks the model on the plan, and renews after a restart without the
     String(url).startsWith(ISSUER) ? identity.fetch(url, init) : model.fetch(url, init);
   const config: Control = {
     ...control, models: { ...control.models, service: 'chatgpt' }, signIn: { sso: true, apiKey: false },
-    chatgpt: { address: 'https://plan.example.test/v1', fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large' },
+    chatgpt: {
+      address: 'https://plan.example.test/v1', fast: 'plan-small', standard: 'plan-mid', thorough: 'plan-large',
+    },
   };
   const options = () => ({
     provider: 'chatgpt' as const, address: '', ssoSite: '', sso: true, apiKey: false, binding: 'chatgpt-1', dir,

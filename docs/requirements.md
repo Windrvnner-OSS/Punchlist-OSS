@@ -44,8 +44,8 @@ sign-in status reports the enabled methods. Direct Anthropic and OpenAI require 
 option. North, custom model gateways, Azure OpenAI, Bedrock and Vertex support either or both. Each PC keeps its
 credential encrypted on that PC, outside the shared folder. A refused or expired credential pauses model calls until the
 person signs in again. The gateway, Azure, Bedrock and Vertex use the PC's browser for sign-in and repeat the sign-in flow
-when the credential expires or is refused. The ChatGPT account uses the PC's browser too and renews its sign-in from a saved
-refresh token before it opens the browser again. North uses its own sign-in window.
+when the credential expires or is refused. The ChatGPT account uses the PC's browser too and renews its sign-in from a
+saved refresh token before it opens the browser again. North uses its own sign-in window.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public desktop client for
 authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port
