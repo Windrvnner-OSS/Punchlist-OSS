@@ -65,6 +65,7 @@ export async function summarizeMeasurement(page, trace, references, run) {
     references: references.references,
     referenceFrames: references.referenceFrames,
     stalls: trace.stalls,
+    frameStalls: trace.frameStalls,
   };
   const diagnose = () => rankGlyphs(page, screenshots, references);
   return summarize({
