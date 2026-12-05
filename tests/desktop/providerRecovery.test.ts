@@ -33,7 +33,9 @@ const ADDRESSES = {
 function deployment(provider: CloudProvider) {
   return {
     ...control,
-    models: { ...control.models, ...MODEL_TIERS, service: provider, address: ADDRESSES[provider], api: 'chat' as const },
+    models: {
+      ...control.models, ...MODEL_TIERS, service: provider, address: ADDRESSES[provider], api: 'chat' as const,
+    },
     signIn: { sso: true, apiKey: false, clientId: 'desktop-app' },
     gateway: {
       ...control.gateway, authorize: `${IDENTITY}/authorize`, token: `${IDENTITY}/token`, scope: 'inference',
