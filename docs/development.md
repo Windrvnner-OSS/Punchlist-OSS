@@ -60,10 +60,11 @@ verify the previous generation serves until the replacement completes. Record in
 full-room build, cold model and vector load, query encode, warm scan and cross-deal timings on Windows x64. Record
 idle, peak and post-idle RSS. The release budget is 1.2 GiB incremental peak RSS above packaged idle.
 
-The full seed-1 offline relevance benchmark is opt-in. With both bundles verified and staged, run the command
-below. It evaluates all 2,100 questions, reports hit@8 by question class for both models, and enforces the
-release thresholds. Both models must reach 99% exact hit@8. Partial and paraphrase hit@8 must be within two
-percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small, respectively.
+The manually triggered Windows installer job runs the full seed-1 offline relevance benchmark after staging
+the pinned models and before building the installer. It evaluates all 2,100 questions, reports hit@8 by
+question class for both models, and enforces the release thresholds. To run it locally, verify and stage both
+bundles first, then use the command below. Both models must reach 99% exact hit@8. Partial and paraphrase hit@8
+must be within two percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small, respectively.
 
 ```sh
 PUNCHLIST_MEANING_RELEVANCE=1 npx vitest run tests/backend/searchRelevance/meaningReal.test.ts

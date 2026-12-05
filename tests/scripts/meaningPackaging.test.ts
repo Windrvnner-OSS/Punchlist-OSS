@@ -85,7 +85,7 @@ it('requires and accepts complete staging before packaged inference', async () =
   expect(await verifySmokeStaging(root, { manifest: join(root, 'SHA256SUMS') })).toBe(true);
 });
 
-it('wires the smoke and pinned stage into their Windows CI jobs', () => {
+it('wires the smoke and pinned relevance benchmark into their Windows CI jobs', () => {
   const workflow = readFileSync('.github/workflows/ci.yml', 'utf8');
   const [, windows, installer] = workflow.split(/\n  (?:desktop-windows|installer):\n/);
   expect(windows).toContain('node tests/desktop/meaningPackaged.spec.mjs');
@@ -94,6 +94,17 @@ it('wires the smoke and pinned stage into their Windows CI jobs', () => {
   const readme = readFileSync('vendor/meaning-models/README.md', 'utf8');
   expect(readme).toContain(`/releases/download/${release?.[1]}/meaning-models.zip`);
   expect(installer).toMatch(/Expand-Archive[\s\S]*npm run installer[\s\S]*upload-artifact/);
+  expect(workflow).toMatch(/^  workflow_dispatch:$/m);
+  expect(installer).toContain("    if: github.event_name == 'workflow_dispatch'");
+  const steps = installer.split(/\n      - /);
+  const staged = steps.findIndex((step) => step.includes('Expand-Archive'));
+  const relevanceRun = '        run: npx vitest run tests/backend/searchRelevance/meaningReal.test.ts';
+  const relevance = steps.findIndex((step) => step.split('\n').includes(relevanceRun));
+  const build = steps.findIndex((step) => step.trim() === 'run: npm run installer');
+  expect(relevance, 'the benchmark runs after model staging').toBeGreaterThan(staged);
+  expect(relevance, 'the benchmark runs before the installer builds').toBeLessThan(build);
+  expect(steps[relevance]).toContain("\n        env:\n          PUNCHLIST_MEANING_RELEVANCE: '1'\n");
+  expect(workflow.match(/PUNCHLIST_MEANING_RELEVANCE:/g)).toHaveLength(1);
 });
 
 it('keeps the relevance benchmark in the list of release-only tests', async () => {

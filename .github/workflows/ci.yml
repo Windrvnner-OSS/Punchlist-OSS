@@ -1,5 +1,5 @@
 # Runs the steps of `npm run check:all` on every pull request and every push to main, split into jobs that run at
-# the same time. Nothing here reads a model key: every step uses the mock backend and stand-in model.
+# the same time. Nothing here reads a model key. The manual installer job tests the staged offline models.
 name: CI
 
 on:
@@ -243,6 +243,10 @@ jobs:
           gh release download Meaning-Models-1 --pattern meaning-models.zip --dir out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive -Path out/meaning-models.zip -DestinationPath vendor/meaning-models
+      - name: Test offline meaning relevance
+        env:
+          PUNCHLIST_MEANING_RELEVANCE: '1'
+        run: npx vitest run tests/backend/searchRelevance/meaningReal.test.ts
       - run: npm run installer
       - run: node tests/desktop/meaningPackaged.spec.mjs out/installer/win-unpacked/Punchlist.exe
       - uses: actions/upload-artifact@v4
