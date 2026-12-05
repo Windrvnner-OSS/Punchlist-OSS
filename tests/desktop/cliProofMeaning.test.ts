@@ -13,7 +13,7 @@ let program: { dir: string; file: string };
 let root: string;
 let pc: Pc;
 beforeAll(async () => {
-  program = await buildProofProgram();
+  program = await buildProofProgram(true);
   mkdirSync('out', { recursive: true });
   root = mkdtempSync(path.resolve('out/cli-proof-meaning-'));
 }, processTimeout * 3);

@@ -10,10 +10,10 @@ import { buildCli } from '../../../scripts/cli-build.mjs';
 export type Run = { code: number; stdout: string; stderr: string };
 
 /** Build the program with the scripted model into a new folder under out/, and return its entry file. */
-export async function buildProofProgram(): Promise<{ dir: string; file: string }> {
+export async function buildProofProgram(meaning = false): Promise<{ dir: string; file: string }> {
   mkdirSync('out', { recursive: true });
   const dir = mkdtempSync(path.resolve('out/cli-proof-'));
-  await buildCli(dir, { realModel: false, standIn: path.resolve('tests/cli/proof/standIn.ts') });
+  await buildCli(dir, { realModel: false, meaning, standIn: path.resolve('tests/cli/proof/standIn.ts') });
   return { dir, file: path.join(dir, 'punchlist.mjs') };
 }
 
