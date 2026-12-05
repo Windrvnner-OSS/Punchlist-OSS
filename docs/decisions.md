@@ -664,8 +664,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   Staged chunks allow 32 MiB of decoded bytes, with no new limit on whole files or other catalog content (#1884).
 - The only actions come from the command line; the frontend is a pane of glass and the command line is the app (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
-  filesystem socket (#1739).
-  Another local user can squat on the abstract name and only deny host startup. macOS is unsupported.
+  filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).
+  macOS is unsupported.
+- An outside caller verifies a fresh host proof against a per-start key in the install home before sending catalog
+  input. Only the outside-enabled host that owns the endpoint publishes the key, protected for the local user (#1884).
 - Same-PC source reads return local PDFs and page counts, and spreadsheet display text joined to native workbook
   coordinates and formatting. Older workbooks use one XLSX re-export for both text and formatting (#1766).
 

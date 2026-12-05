@@ -251,10 +251,15 @@ interrupted work or retained draft requests. Opening a deal joins any active rec
 and shares document refresh with the periodic check.
 The test connector probes before reading saved settings, checking the shared directory, or finding LibreOffice.
 Peers exchange the wire version and canonical install ID before requesting services. The host supplies an epoch
-that stays the same until that process exits. The public socket admits peers only when outside access is enabled
-and refuses bridge requests. Both ends bound the public hello to 4 KiB before the line feed and close the peer
-if the exchange exceeds `control.timings.hostHello`. A connector timeout reports the endpoint busy without
-starting another host. Inherited IPC offers the private bridge. Detached peers lose replies while work continues.
+that stays the same until that process exits. On the public socket the caller sends a fresh challenge and checks
+the host's proof before opening the catalog channel. The owning host with outside access enabled replaces the
+per-start key in the canonical install home. Linux restricts the file to the current user and Windows protects
+it with current-user DPAPI bound to the install ID. Neither transport carries this key (#1884).
+The public socket refuses private bridge requests. Both ends bound the public hello to 4 KiB before the line feed
+and close the peer if the exchange exceeds `control.timings.hostHello`. A connector timeout before proof
+verification reports the endpoint busy without starting another host. An invalid proof or unreadable key refuses
+the connection. Only inherited IPC offers the private bridge, and it keeps its own hello without a proof.
+Detached peers lose replies while work continues.
 Shutdown stops intake and wakes retired Store waits. The first drain journals outstanding draft replies and the second
 drains tracked continuations. The heartbeat stays active through backend drain, then backend and endpoint close. Folder
 changes close the old pair and boot the candidate before saving. On startup or save failure, the keeper disposes the

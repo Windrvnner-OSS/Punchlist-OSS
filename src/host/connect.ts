@@ -14,8 +14,10 @@ import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
+import { receivePublicHello } from './publicHello';
+import { readPublicHostKey } from './publicHostKey';
 import {
-  FILE_CHUNK_BYTES, handshake, MAX_HELLO_BYTES, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame,
+  FILE_CHUNK_BYTES, MAX_HELLO_BYTES, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame,
   type Hello, type WireFrame,
 } from './socketFrames';
 
@@ -96,7 +98,7 @@ function fileStager(request: SendRequest, binary?: true): StageFile {
   };
 }
 
-function bridge(remote: Hello, channel: Channel): HostConnection {
+function bridge(remote: Pick<Hello, 'installId' | 'epoch'>, channel: Channel): HostConnection {
   let closed = false;
   const pending = new Map<string, (response: unknown) => void>();
   const close = () => {
@@ -139,7 +141,9 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
   };
 }
 
-async function probe(endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection> | null> {
+async function probe(
+  endpoint: string, install: Install, installId: string, client: Client,
+): Promise<Result<HostConnection> | null> {
   let peer: Awaited<ReturnType<typeof connectLocal>>;
   try {
     peer = await connectLocal(endpoint);
@@ -151,7 +155,8 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
 
   const frames = readFrames(peer, MAX_HELLO_BYTES);
   try {
-    const remote = await handshake(peer, frames, local);
+    const remote = await receivePublicHello(peer, frames, installId,
+      (signal) => readPublicHostKey(install, installId, signal));
     // #1739: An existing public endpoint cannot grant desktop authority.
     if (client === 'desktop') {
       peer.destroy();
@@ -252,7 +257,9 @@ async function stopIncompatibleChild(child: ChildProcess): Promise<void> {
   await exited;
 }
 
-async function launch(args: string[], endpoint: string, local: Hello, client: Client): Promise<Result<HostConnection>> {
+async function launch(
+  args: string[], endpoint: string, install: Install, local: Hello, client: Client,
+): Promise<Result<HostConnection>> {
   const entry = fileURLToPath(new URL('./host.mjs', import.meta.url));
   const child = childProcess.fork(entry, args, {
     execArgv: [],
@@ -268,7 +275,7 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
     const message = await bootstrap(child) as { kind: string; code?: string; message?: string };
     if (message.kind === 'startupFailed') {
       // #1739: Only the child's ownership failure authorizes a single contender probe.
-      if (message.code === 'EADDRINUSE') return (await probe(endpoint, local, client)) ?? busy();
+      if (message.code === 'EADDRINUSE') return (await probe(endpoint, install, local.installId, client)) ?? busy();
       return fail({ kind: 'failed', message: message.message ?? 'The test host failed during startup.' });
     }
     let remote: Hello;
@@ -289,7 +296,7 @@ async function launch(args: string[], endpoint: string, local: Hello, client: Cl
         throw error;
       }
     }
-    return (await probe(endpoint, local, client)) ?? unavailable('The started host is no longer available.');
+    return (await probe(endpoint, install, local.installId, client)) ?? unavailable('The started host is no longer available.');
   } finally {
     // #1739: Only a successful private connection keeps the inherited channel.
     if (!inherited && child.connected) child.disconnect();
@@ -303,11 +310,11 @@ export async function connectOrStart(install: Install, client: Client): Promise<
     const local: Hello = {
       kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
     };
-    const attached = await probe(endpoint, local, client);
+    const attached = await probe(endpoint, install, local.installId, client);
     if (attached) return attached;
     const args = await launchArgs(install, client);
     if (!args) return unavailable('Saved settings, a Punchlist folder and LibreOffice are required.');
-    return await launch(args, endpoint, local, client);
+    return await launch(args, endpoint, install, local, client);
   } catch (error) {
     return failedWith('Could not start the test host', error);
   }
