@@ -107,6 +107,12 @@ updates to the next animation frame (#359).
   New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
+  Each public command has one typed name in `src/app/typedNames.ts` (a noun works singular or plural; a row is
+  `planned` until every command it names is public; `entryFor` picks the entry a call runs from the ids and flags typed,
+  never one that is not public yet), and an `mcp` flag in the policy list. A caller may send the `rev`
+  a read returned as `base`; `src/app/staleBase.ts` compares it inside the record queue, right before planning, and
+  refuses a command that cannot compare it. `tests/app/coverage/` lists every screen action and display with its
+  command, and `tests/app/coverage.test.ts` checks it against the table and the policy list.
   `ACTIONS` (`src/app/actions/all.ts`) lists them. `CATALOG` (`src/app/catalog.ts`) holds the public commands and
   actions, each marked by `kind`. The window reacts to an action's result, for example with a toast. A caller
   outside the window reads the data. The read actions (`ListDeals`/`GetDeal`, `ListQuestions`/`GetQuestion`,
