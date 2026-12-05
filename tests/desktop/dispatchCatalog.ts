@@ -27,11 +27,11 @@ const confirming = [
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'AddFolders', 'KeepQaLog', 'ReadCitedPage',
+  'AddFolders', 'KeepQaLog', 'ReadCitedPage', 'RequestDraft', 'AddUnresolved',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
-  'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
+  'CloseSettledQuestions', 'SetResponse', 'RestoreQuestion', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
   'QaLogStatus', 'PlaceKeptEdit', 'SetQaLogFolder', 'KeepImportedLog', 'MarkQuestionsSeen',
   'RetryQaLog', 'AttachSelectedFile', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport',

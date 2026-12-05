@@ -5,7 +5,7 @@ import type { Action } from './action';
 import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
 import { hostedChecklistImportInput } from './actions/checklistImportHeld';
-import { admittedPolicy, hostedPolicy, type ReferenceSlot } from './catalogPolicy';
+import { admittedPolicy, hostedPolicy, mcpEnabled, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
@@ -78,6 +78,8 @@ export interface CatalogDescription {
   inputSchema: object;
   outputSchema?: object;
   confirms: boolean;
+  /** Whether the MCP server may offer the command (#1739). */
+  mcp: boolean;
 }
 
 type Schema = {
@@ -122,7 +124,7 @@ export function describeCatalog(client: ClientKind, mode: 'hosted' | 'inProcess'
       ? z.object({ kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional() })
       : undefined;
     const output = commandOutput ?? (entry.kind === 'action' && 'output' in entry ? entry.output : undefined);
-    return [{ name, kind, description, confirms, inputSchema: schema,
+    return [{ name, kind, description, confirms, mcp: mcpEnabled(name), inputSchema: schema,
       ...(output ? { outputSchema: z.toJSONSchema(output) } : {}) }];
   });
 }
