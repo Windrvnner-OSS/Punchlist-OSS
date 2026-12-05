@@ -31,6 +31,8 @@ export const ConfirmationAnswer = z.discriminatedUnion('kind', [
 export type ConfirmationAnswer = z.infer<typeof ConfirmationAnswer>;
 
 type Continuation = {
+  /** When the receipt was issued, by the registry's clock. */
+  at: number;
   stage: ConfirmationPreview['stage'];
   replaceKey?: string;
   perform(): Promise<Result<ActionOutcome>>;
@@ -39,9 +41,22 @@ type Continuation = {
 
 const missingReceipt = () => fail(notFound('Confirmation is no longer available'));
 
-// #1739: Each catalog peer keeps its own receipts and discards them with the peer or folder runtime.
-export function confirmationRegistry(signal?: AbortSignal, available: () => boolean = () => true) {
+export interface ReceiptLifetime {
+  /** How long a receipt can be approved after it is issued; with none it lasts until the registry ends. */
+  lifetimeMs?: number;
+  now?: () => number;
+}
+
+// #1739: A registry keeps its receipts until it ends. One shared by the outside peers of a folder runtime also lets
+// a receipt expire, so a later run of the command-line program can approve what an earlier run described.
+export function confirmationRegistry(
+  signal?: AbortSignal, available: () => boolean = () => true, { lifetimeMs, now = Date.now }: ReceiptLifetime = {},
+) {
   const pending = new Map<string, Continuation>();
+  const expired = ({ at }: Continuation) => lifetimeMs !== undefined && now() - at > lifetimeMs;
+  const dropExpired = () => {
+    for (const [receipt, continuation] of pending) if (expired(continuation)) pending.delete(receipt);
+  };
   let disposed = false;
   const live = () => !disposed && !signal?.aborted && available();
   function dispose() {
@@ -56,16 +71,18 @@ export function confirmationRegistry(signal?: AbortSignal, available: () => bool
     check?: Continuation['check'], replaceKey?: string,
   ): Result<ConfirmationPreview> {
     if (!live()) return missingReceipt();
+    dropExpired();
     const receipt = globalThis.crypto.randomUUID();
     // #1773: A fresh import confirmation supersedes the one this peer had for the deal.
     for (const [old, continuation] of pending) {
       if (replaceKey !== undefined && continuation.replaceKey === replaceKey) pending.delete(old);
     }
-    pending.set(receipt, { stage, perform, check, replaceKey });
+    pending.set(receipt, { at: now(), stage, perform, check, replaceKey });
     return ok(structuredClone<ConfirmationPreview>({ kind: 'confirmation', receipt, stage, affected, impact }));
   }
 
   async function confirm(receipt: string, rawAnswer: unknown): Promise<Result<ActionOutcome>> {
+    dropExpired();
     const continuation = live() ? pending.get(receipt) : undefined;
     if (!continuation) return missingReceipt();
     const parsed = ConfirmationAnswer.safeParse(rawAnswer);
@@ -83,8 +100,11 @@ export function confirmationRegistry(signal?: AbortSignal, available: () => bool
     return continuation.perform();
   }
 
-  const hasReceipt = (receipt: string) => live() && pending.has(receipt);
-  return { live, publish, confirm, hasReceipt, dispose };
+  const hasReceipt = (receipt: string) => {
+    dropExpired();
+    return live() && pending.has(receipt);
+  };
+  return { live, publish, confirm, hasReceipt, size: () => pending.size, dispose };
 }
 
 export type Observation = {

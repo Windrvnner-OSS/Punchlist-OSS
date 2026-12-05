@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 /** Everything a caller can ask the app to do: the commands that change records and the actions that return data. */
 import type { Action } from './action';
+import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
 import { admittedPolicy, hostedPolicy, mcpEnabled, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
@@ -41,6 +42,8 @@ const replacement = z.strictObject({
 }).optional().describe('The saved base and typed response when replacing editor text');
 
 export function hostedInput(entry: HostedEntry): z.ZodType {
+  if (entry.name === 'PreviewQaImport') return HostedQaPreviewInput;
+  if (entry.name === 'ApplyQaImport') return HostedQaApplyInput;
   if (!(entry.input instanceof z.ZodObject)) return entry.input;
   const omitted = internalFields[entry.name];
   if (!omitted) return entry.input.strict();

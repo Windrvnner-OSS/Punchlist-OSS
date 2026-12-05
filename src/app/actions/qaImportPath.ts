@@ -6,6 +6,8 @@ import { logTakenBy } from '../qaLog';
 import { prepareQaImport } from '../qaImport';
 import { settled } from '../settled';
 import { proposeLayout, readImportFile, type ImportTable } from '../transfer';
+import { intakeSource } from '../intakeFile';
+import type { ImportSource } from '../importFile';
 import type { Store } from '../store';
 import { ImportPath, isPosition } from './importParts';
 
@@ -32,17 +34,20 @@ export function mappedQaColumns(
   return mapping.text === null ? fail(rejected('Choose the question column')) : ok(mapping);
 }
 
-export function qaPathRefusal(store: Store, dealId: string, path: string) {
+export function qaPathRefusal(store: Store, dealId: string, path: ImportSource) {
+  // #1739: Staged files have a display name and cannot claim a persistent log path.
+  if (typeof path !== 'string') return undefined;
   if (!qaLogPlace(path)) return 'Give the full path of the import file';
   return logTakenBy(store, dealId, path);
 }
 
 /** The path preview returns the exact read used to prepare its rows and associate the log later. */
 export async function readQaPath(store: Store, dealId: string, input: QaPath) {
-  const taken = qaPathRefusal(store, dealId, input.path);
+  const file = intakeSource(input);
+  const taken = qaPathRefusal(store, dealId, file);
   if (taken) return fail(rejected(taken));
   const { sheet, headerRow, path, mapping } = input;
-  const read = await readImportFile(store, path, { sheet, headerRow });
+  const read = await readImportFile(store, file, { sheet, headerRow });
   if (!read.ok) return read;
   let table = read.value;
   if ((sheet !== undefined && table.sheet !== sheet) || (headerRow !== undefined && table.headerRow !== headerRow)) {
