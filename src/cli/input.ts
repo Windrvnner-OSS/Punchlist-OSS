@@ -110,6 +110,8 @@ function fillPositionals(
   const used = arrayAt < 0 ? before : before + after;
   if (words.length === 0) return ok({});
   if (words.length > used && arrayAt < 0) return fail(invalid(`Unexpected "${words[used]}"`));
+  // fewer words fill the first properties; flags may supply the rest, and a required one left out is reported later
+  if (words.length < used && arrayAt < 0) return ok(Object.fromEntries(words.map((word, at) => [names[at], word])));
   if (words.length < used) return fail(invalid(`Expected ${names.join(' ')}`));
   const value: Record<string, unknown> = {};
   names.forEach((name, at) => {

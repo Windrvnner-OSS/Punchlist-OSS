@@ -190,3 +190,16 @@ test('JSON strings are not numbers in a number list, though typed text is', () =
   expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', '["1"]'])).toMatchObject({ ok: false });
   expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', '1'])).toMatchObject({ ok: true });
 });
+
+test('a flag may supply a positional property the words leave out', () => {
+  const entries = [{ name: 'SetResponse', inputSchema: schemaOf('SetResponse') }];
+  const parsed = parseArgv(['q_1', '--response', 'Answer'], { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error('parse');
+  const spec = { SetResponse: ['questionId', 'response'] };
+  expect(chooseRequest(entries, parsed.value, spec, {}, 'd_1')).toMatchObject({
+    ok: true, value: { input: { questionId: 'q_1', response: 'Answer' } },
+  });
+  const bare = parseArgv(['q_1'], { booleans: names, short: {} });
+  if (!bare.ok) throw new Error('parse');
+  expect(chooseRequest(entries, bare.value, spec, {}, 'd_1')).toMatchObject({ ok: false });
+});
