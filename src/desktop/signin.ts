@@ -26,6 +26,7 @@ import { pastedKey, validateKey, type KeyProbe } from '../backend/keyCheck';
 import type { BrowserSignIn } from './oauth';
 import { ssoTries, tokenFile } from './token';
 import { browserSignInPrompt, northSignInPrompt } from './signInWindows';
+import { sessionFile } from './chatgptSession';
 
 const CREDENTIAL_FILE_PREFIX = 'punchlist-credential-v1\n';
 
@@ -135,12 +136,18 @@ function atExpiry(credential: Credential, expire: () => void) {
   return setTimeout(expire, Math.min(Math.max(at - Date.now(), 0) + 100, 2 ** 31 - 1));
 }
 
+/** Electron's encryption for this Windows user */
+const thisUser = {
+  available: () => safeStorage.isEncryptionAvailable(),
+  encrypt: (value: string) => safeStorage.encryptString(value),
+  decrypt: (bytes: Buffer) => safeStorage.decryptString(bytes),
+};
+
+/** where the ChatGPT account sign-in keeps its host id, client id and refresh token (#1739) */
+export const chatgptSession = (dir: string) => sessionFile(dir, thisUser);
+
 function keptSignIn(o: SignInOptions) {
-  const kept = tokenFile(o.dir, {
-    available: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (value) => safeStorage.encryptString(value),
-    decrypt: (bytes) => safeStorage.decryptString(bytes),
-  }, `${o.provider}-token.bin`);
+  const kept = tokenFile(o.dir, thisUser, `${o.provider}-token.bin`);
   return {
     saved: readSignIn(kept.read(), o),
     write(credential: Credential) {

@@ -25,6 +25,7 @@ The control file sets which model serves each tier. On screen, the service is on
 | Azure OpenAI | `'azure'` | Responses API, with Microsoft Entra ID or a resource key. |
 | Amazon Bedrock | `'bedrock'` | Claude on Bedrock Runtime, with IAM Identity Center or a Bedrock API key. |
 | Google Vertex AI | `'vertex'` | Claude publisher models, with Google OAuth or a bound API key. |
+| ChatGPT account | `'chatgpt'` | Responses API on the person's ChatGPT plan, with account sign-in only (no API key). |
 | Anthropic (Claude API) | `'claude'` | Messages API, with an API key. |
 | North (Cohere) | `'north'` | North API, with single sign-on or a developer token. |
 
@@ -43,7 +44,8 @@ sign-in status reports the enabled methods. Direct Anthropic and OpenAI require 
 option. North, custom model gateways, Azure OpenAI, Bedrock and Vertex support either or both. Each PC keeps its
 credential encrypted on that PC, outside the shared folder. A refused or expired credential pauses model calls until the
 person signs in again. The gateway, Azure, Bedrock and Vertex use the PC's browser for sign-in and repeat the sign-in flow
-when the credential expires or is refused. North uses its own sign-in window.
+when the credential expires or is refused. The ChatGPT account uses the PC's browser too and renews its sign-in from a
+saved refresh token before it opens the browser again. North uses its own sign-in window.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public desktop client for
 authorization code with PKCE (S256). Use `http://127.0.0.1` as the loopback redirect with an ephemeral port
@@ -258,6 +260,31 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 | `vertex.clientId` | Google Desktop app OAuth client ID. Required for single sign-on. |
 | `vertex.fast`, `vertex.standard`, `vertex.thorough` | Required Claude publisher model IDs. |
 | `signIn.sso`, `signIn.apiKey` | Which methods the app offers. |
+
+### ChatGPT account
+
+- **Account:** An eligible ChatGPT plan (Go, Plus, Pro, or Business). Business workspaces enable plan usage for apps in
+  their admin settings. Calls count toward the plan's own limits. See the
+  [sign-in documentation for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source).
+- **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The app registers itself once per PC, then
+  signs in with authorization code and PKCE (S256), asking for the scopes `openid profile email offline_access
+  resource.invoke chatgpt.tokens.use.direct`, on `http://127.0.0.1:1455/auth/callback`, or another free port. It
+  checks the ID token's signature, issuer, audience, expiry and nonce, and requires that the person allowed plan usage.
+  The host id, issued client id and refresh token are kept encrypted on that PC, apart from the access token. A refresh
+  token the service no longer accepts starts the browser sign-in again with the same client.
+- **Endpoints:** `POST https://api.openai.com/v1/responses` (the address is fixed in code, not a setting), sent with `store: false` and
+  `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
+  no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
+  reply counts only when its stream ends with the completed event.
+- **Models:** `chatgpt.fast`, `chatgpt.standard` and `chatgpt.thorough` are model slugs the account must list in
+  `GET https://api.openai.com/v1/models`. Punchlist reports a configured slug the account does not offer.
+- **Limits:** A usage limit pauses calls through the same wait as an unreachable service and keeps the sign-in.
+
+| Setting | Value |
+| --- | --- |
+| `models.service` | `'chatgpt'` |
+| `signIn.sso`, `signIn.apiKey` | `true`, `false` |
+| `chatgpt.fast`, `chatgpt.standard`, `chatgpt.thorough` | Model slugs for the three tiers; `gpt-6-luna`, `gpt-6.1-terra` and `gpt-6.2-sol` unless changed. |
 
 ### North (Cohere)
 
