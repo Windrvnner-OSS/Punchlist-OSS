@@ -80,7 +80,10 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('add deals', ['CreateDeal']),
   row('edit deals', ['EditDeal']),
   row('delete deals', ['DeleteDeal']),
-  row('join deals', ['SetDealMember'], { aliases: ['leave deals'] }),
+  row('join deals', ['SetDealMember'], {
+    aliases: ['leave deals'],
+    flags: { 'join deals': '--on true', 'leave deals': '--on false' },
+  }),
   row('add folders', ['AddFolders'], planned),
   row('remove folders', ['RemoveFolder']),
   row('restore folders', ['RestoreFolder'], planned),

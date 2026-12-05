@@ -44,6 +44,11 @@ test('a preset flag belongs to a spelling of its own row', () => {
   }
 });
 
+test('joining and leaving a deal preset opposite values of the one flag', () => {
+  const { flags } = rowNamed('join deals');
+  expect(flags).toMatchObject({ 'join deals': '--on true', 'leave deals': '--on false' });
+});
+
 test('the MCP flag is on unless a command turns it off', () => {
   expect(mcpEnabled('ListQuestions')).toBe(true);
   expect(mcpEnabled('Ask')).toBe(false);
