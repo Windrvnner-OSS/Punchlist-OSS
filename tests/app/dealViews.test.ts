@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { dealRows, interruptedOperations, railDealGroups } from '../../src/app/dealView';
 import { compareChecklistVersion } from '../../src/app/conflictView';
-import { deletedGroups, deletedIssuesLists, issuesListRemoval, visibleDeletedNotes } from '../../src/app/deletedView';
+import { deletedIssuesLists, deletedRows, visibleDeletedNotes } from '../../src/app/deletedView';
 import { initialState, type Conflict } from '../../src/app/state';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -125,22 +125,13 @@ describe('kept records and list revisions', () => {
       [second.doc, true, 'Credit diligence'], [first.doc, true, 'Credit diligence'],
     ]);
     expect(lists.every(({ when, at }) => when === formatDateTime(at, true))).toBe(true);
-    expect(lists.map((list) => issuesListRemoval(list, dealId))).toMatchObject([
-      {
-        ask: `Remove Credit diligence.docx (imported ${lists[0].when})?`,
-        text: '110 findings go to Deleted.',
-      },
-      {
-        ask: `Remove Credit diligence.pdf (imported ${lists[1].when})?`,
-        text: '109 findings go to Deleted.',
-      },
-    ]);
+    expect(lists.map((list) => [list.made.length, list.joined.length])).toEqual([[110, 0], [109, 0]]);
     const note = stored.tombstones[removed.id];
     const withCopy = {
       ...note, copies: [{ ver: 'another', from: 'Other PC', actor: 'Reviewer', at: recent, snapshot: removed }],
     };
     const state = { ...stored, tombstones: { [removed.id]: withCopy } };
-    expect(deletedGroups(state, dealId)[0].rows.map(({ key }) => key)).toEqual([
+    expect(deletedRows(visibleDeletedNotes(state, dealId)).map(({ key }) => key)).toEqual([
       removed.id + '@another', removed.id,
     ]);
     const conflict: Conflict = {
@@ -155,9 +146,6 @@ describe('kept records and list revisions', () => {
     const join = { dealId, doc: 'doc_joined', list: 'Loan covenants.pdf', points: [{ ...point, join: finding.id }] };
     expect((await store.dispatch(ImportIssuesList, join)).ok).toBe(true);
     const joined = deletedIssuesLists(store.get(), dealId).find(({ doc }) => doc === join.doc)!;
-    expect(issuesListRemoval(joined, dealId)).toMatchObject({
-      ask: 'Remove Loan covenants.pdf?',
-      text: 'No findings go to Deleted. Marks are removed from 1 finding.',
-    });
+    expect([joined.made.length, joined.joined.length]).toEqual([0, 1]);
   });
 });

@@ -15,7 +15,7 @@ import {
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
 import { conversationDocs, docIndex, loadPage, pageKeyFor, convKey } from '../../src/app/conversations';
-import { search } from '../../src/app/search';
+import { allHits } from '../../src/app/search';
 import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService } from '../../src/ports';
 import { ok } from '../../src/domain/result';
@@ -101,7 +101,7 @@ describe('documents are told apart by id, not name', () => {
     expect(docs.map((d) => d.docId)).toEqual(['doc_one', 'doc_two']);
     expect(docIndex(docs, srcs[1])).toBe(1);
     expect(pageKeyFor(dealId, docs[0])).not.toBe(pageKeyFor(dealId, docs[1]));
-    const hits = search(m.store.get(), 'agreement.pdf');
+    const hits = allHits(m.store.get(), 'agreement.pdf');
     expect(hits.map((h) => h.doc?.docId)).toEqual(['doc_one', 'doc_two']); expect(hits.map((h) => h.ui?.doc)).toEqual([0, 1]);
   });
 

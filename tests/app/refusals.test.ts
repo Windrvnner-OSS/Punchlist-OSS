@@ -43,7 +43,6 @@ import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
 import { ReadSheet } from '../../src/app/actions/readSheet';
-import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
@@ -81,7 +80,8 @@ type Row = {
 };
 
 /** These take only a page or nothing, and read what the app holds: none of them can refuse. */
-const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals'];
+// SearchAllDeals reports an unreadable deal beside the hits instead of refusing (#1739)
+const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals', 'SearchAllDeals'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
@@ -162,16 +162,6 @@ const documentRows = (): Row[] => [
     refusal(await SearchDeal.run(made.store, { dealId, query: 'x' })), { checklist: async () => ({
     ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
   }) }),
-  {
-    action: SearchAllDeals, refusal: 'a deal whose load failed', expected: { kind: 'unreachable' },
-    run: async () => {
-      const made = make();
-      await made.store.boot();
-      await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
-      failDealLoads(made);
-      return refusal(await SearchAllDeals.run(made.store, { query: 'x' }));
-    },
-  },
   {
     action: IndexDeal, refusal: 'a deal that is already ready', expected: NOT_OFFERED,
     run: async () => {

@@ -3,7 +3,6 @@
 // the sheet picker (#1401, #1397, #1409, #1410).
 import { describe, expect, it } from 'vitest';
 import { canChooseModel, offersSearch, SEARCH_FROM } from '../../src/app/dealUi';
-import { showsGroupLabels } from '../../src/app/deletedView';
 import { offersSheetPicker } from '../../src/app/listRead';
 
 const names = (count: number) => Array.from({ length: count }, (_, i) => ({ name: `Sector ${i}`, n: i }));
@@ -12,14 +11,6 @@ describe('search box on a list menu', () => {
   it('starts from nine lists', () => expect(SEARCH_FROM).toBe(9));
   it.each([[0, false], [1, false], [8, false], [9, true], [10, true], [240, true]])(
     '%i lists -> %s', (count, offered) => expect(offersSearch(names(count))).toBe(offered));
-});
-
-describe('group labels in Deleted', () => {
-  it.each([
-    [0, 0, false], [1, 0, false], [2, 0, true], [0, 1, true], [1, 1, true], [2, 3, true], [1, 12, true],
-  ])('%i groups, %i lists -> %s', (groups, lists, shown) => {
-    expect(showsGroupLabels(groups, lists)).toBe(shown);
-  });
 });
 
 describe('model picker', () => {

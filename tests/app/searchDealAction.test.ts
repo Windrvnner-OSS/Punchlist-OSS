@@ -104,6 +104,24 @@ describe('the search deal action', () => {
     expect(page.ok && page.value).toMatchObject({ kind: 'pdf', page: 7 });
   });
 
+  it('says whether a document hit is loaded in the store, as the search mark did', async () => {
+    const made = await twoDeals();
+    const doc = 'Escrow side letter.pdf';
+    const docId = mockDocId(made.first, doc);
+    const sources = [{ doc, docId, loc: 'p. 7' }];
+    const input = { dealId: made.first, title: 'Covenant', workstream: 'Legal', sources };
+    await made.store.dispatch(CreateFinding, input, { quiet: true });
+    const documentHit = async () => {
+      const result = await search(made, { query: 'escrow side' });
+      return result.ok ? result.value.hits.find((found) => found.kind === 'document') : undefined;
+    };
+    expect((await documentHit())?.cached).toBe(false);
+    made.store.get().cached[docId] = true as never;
+    expect((await documentHit())?.cached).toBe(true);
+    const finding = await search(made, { query: 'finding' });
+    expect(finding.ok && finding.value.hits[0].cached).toBeUndefined();
+  });
+
   it('gives a document hit its place as cited, with the spaces in a sheet name kept', async () => {
     const made = await twoDeals();
     const doc = 'Debt model.xlsx';

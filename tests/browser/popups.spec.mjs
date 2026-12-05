@@ -69,11 +69,6 @@ const gap = () => page.evaluate(() => Math.round(document.getElementById('q-prli
 const g0 = await gap(); await page.evaluate(() => { const q = store.get().questions[store.get().ui.selectedQuestion]; return store.dispatch(store.commandNamed('EditQuestionField'), { dealId: q.dealId, questionId: q.id, field: 'workstream', value: 'Commercial and Regulatory Affairs' }, { quiet: true }); });
 await page.waitForTimeout(400); const g1 = await gap(); await page.keyboard.press('Escape');
 say('open-list-follows-its-button', Math.abs(g0 - g1) <= 1, JSON.stringify({ g0, g1 }));
-// search results: on top, no backdrop
-await page.keyboard.press('Control+k'); await page.waitForFunction(() => document.activeElement?.id === 'pal-in'); await page.keyboard.type('question'); await page.waitForSelector('#pal-drop'); await page.waitForTimeout(300);
-const sd = await state('#pal-drop');
-say('search-results-on-top-without-backdrop', !!sd && sd.top && sd.lift === 'bare' && !sd.shield, JSON.stringify(sd));
-await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
 // a finding's status menu
 await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow'); await page.click('.flagrow'); await page.waitForSelector('.opening');
 await menu('status-menu', () => page.click('#f-status'), '.stmenu', '.opening');

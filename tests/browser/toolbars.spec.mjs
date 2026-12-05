@@ -1,7 +1,7 @@
 // The list toolbars at deal scale: 2,000 questions and 120 findings.
 // Q&A's workstream filter is a filter button opening the app's own menu (All, A to Z, No workstream last),
-// named while on; Findings' filter menu has Workstream and Reviewed as sections. Findings' ⋯ holds Import…
-// and Deleted…. Status is left out while every row shown has the same status; Response never is.
+// named while on; Findings' filter menu has Workstream and Reviewed as sections.
+// Status is left out while every row shown has the same status; Response never is.
 // Menus dim and blur nothing behind them.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -74,16 +74,9 @@ const added = await page.evaluate(() => store.get().questions[store.get().ui.sel
 say('a-question-added-under-no-workstream-has-none', added === '', JSON.stringify(added));
 await page.keyboard.press('Escape');
 // Findings: filter and More menus
-await page.goto(`${URL}#deal-${id}`); await page.waitForSelector('#f-more');
+await page.goto(`${URL}#deal-${id}`); await page.waitForSelector('#f-new');
 const row = await page.$$eval('.fhead .btn', (b) => b.map((x) => x.id));
-await page.click('#f-more');
-const menu = await page.$$eval('.fmore .mi',
-  (m) => m.map((x) => `${x.id}:${x.textContent}:${x.disabled ? 'off' : 'on'}`));
-say('findings-shows-new-finding-and-the-more-menu', row.join() === 'f-filter,f-new,f-more', row.join());
-say('the-more-menu-holds-deleted',
-  menu.join() === 'f-deleted:Deleted…:off',
-  menu.join());
-await page.keyboard.press('Escape');
+say('findings-shows-new-finding-and-the-filter', row.join() === 'f-filter,f-new', row.join());
 await page.click('#f-filter'); await page.waitForSelector('.fmenu');
 const sections = await page.$$eval('.fmenu [role="radiogroup"]', (g) => g.map((x) => x.getAttribute('aria-label')));
 say('findings-filter-has-workstream-and-reviewed-sections', sections.join() === 'Workstream,Reviewed'
