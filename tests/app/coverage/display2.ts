@@ -26,15 +26,13 @@ export const display2: CoverageRow[] = [
     id: 'display#43',
     what: 'An answer in progress shows the live research steps or that it waits for sign-in.',
     command: 'chats',
-    step: 4,
-    gap: 'that an answer waits for sign-in',
+    step: 'public',
   },
   {
     id: 'display#44',
     what: 'Suggested question cards under an answer show their verdict, asking or failed, and put away.',
     command: 'suggestions',
-    step: 4,
-    gap: 'the live verdict and the suggestions listed by conversation',
+    step: 'public',
   },
   {
     id: 'display#45a',

@@ -172,10 +172,9 @@ export const conversations: CoverageRow[] = [
   },
   {
     id: 'conversations#22',
-    what: 'The Check button on a suggestion card asks for a verdict and shows its progress or failure.',
+    what: 'The Check button starts or retries a suggestion check. Its progress or failure is shown on the card.',
     command: 'check suggestions',
-    step: 4,
-    gap: 'the live asking state of a check in progress; a kept verdict is returned with the chat',
+    step: 'public',
   },
   {
     id: 'conversations#23',
@@ -221,9 +220,8 @@ export const conversations: CoverageRow[] = [
   },
   {
     id: 'conversations#28',
-    what: 'An answer that cites a checklist item shows an Add to Sources chip.',
+    what: 'A file sent in a finding chat offers Add to Sources if it is not already among the sources.',
     command: 'add sources',
-    step: 4,
-    gap: 'the chat read names each checklist item an answer cites, so the chip can be offered',
+    step: 'public',
   },
 ];

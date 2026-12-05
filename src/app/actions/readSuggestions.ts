@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { fail, notFound, ok, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
 import { dealIdOf, scopeOfKey } from '../conversationScope';
-import { suggestedCards } from '../suggestedQuestion';
+import { chatSuggestions } from './chats';
 import { loadedDeal } from './loadedDeal';
 
 export const ReadSuggestions = defineAction({
@@ -29,6 +29,6 @@ export const ReadSuggestions = defineAction({
     const state = store.get();
     if (!samePerson(state.user?.name, person)) return fail(signedOut('Sign-in changed'));
     if (!Object.hasOwn(state.threads, conversation)) return missing();
-    return ok(suggestedCards(state, conversation).kept);
+    return ok(chatSuggestions(state, conversation));
   },
 });
