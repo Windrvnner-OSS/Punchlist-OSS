@@ -269,11 +269,16 @@ operation ID and any unchanged marker. Actions return their own data, including 
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
 the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
-`PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input
-on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
-`readPath`) and returns counts and the first
-page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
-peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
+An outside caller reads a typed path locally and uses `catalog.stageFile` to send the display name and bytes.
+The host keeps one pending grant per connection and drops it when that connection closes or the runtime retires.
+`PreviewQaImport` and `AttachSelectedFile` consume the grant after input validation, even if the action then fails.
+The host does not read paths from these requests. Native window file selection stays in process (#1739).
+
+`PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
+put the prepared input on each outcome row. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
+and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
+replaces the peer's earlier one. A caller sends accepted suggestions with the apply request and approves once
+(#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,
