@@ -1,0 +1,76 @@
+// @vitest-environment node
+import { expect, test } from 'vitest';
+import { describeCatalog } from '../../src/app/catalog';
+import { parseArgv } from '../../src/cli/argv';
+import { booleanFlagNames, buildInput, type InputSpec } from '../../src/cli/input';
+
+const schemas = new Map(describeCatalog('outside').map((entry) => [entry.name, entry.inputSchema]));
+const schemaOf = (name: string) => schemas.get(name)!;
+// A list schema shaped like the filtered lists step 3 adds, for the flags the current lists do not have yet.
+const filtered = {
+  type: 'object',
+  properties: {
+    deal: { type: 'string' }, status: { type: 'string' }, workstream: { type: 'string' },
+    from: { type: 'string' }, page: { type: 'integer' }, preview: { type: 'boolean' }, ids: { type: 'array' },
+  },
+  required: ['deal'],
+};
+const names = new Set(['preview']);
+
+function build(schema: object, argv: string[], spec: InputSpec = {}, deal?: string) {
+  const parsed = parseArgv(argv, { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error(parsed.error.message);
+  return buildInput(schema, parsed.value, spec, deal);
+}
+
+test('the deal slot is filled from the resolved deal, whichever name the schema uses', () => {
+  expect(build(schemaOf('ListQuestions'), [], {}, 'd_1')).toEqual({ ok: true, value: { deal: 'd_1' } });
+  expect(build(schemaOf('SearchDeal'), ['--query', 'lease'], {}, 'd_1'))
+    .toEqual({ ok: true, value: { dealId: 'd_1', query: 'lease' } });
+});
+
+test('a flag fills the property of the same name, kebab-cased, and a number flag is a number', () => {
+  const result = build(filtered, ['--workstream', 'Tax', '--from', 'Lender A', '--page', '2'], {}, 'd_1');
+  expect(result).toEqual({ ok: true, value: { deal: 'd_1', workstream: 'Tax', from: 'Lender A', page: 2 } });
+});
+
+test('a number flag that is not a number is refused', () => {
+  expect(build(filtered, ['--page', 'two'], {}, 'd_1')).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: expect.stringContaining('--page') },
+  });
+});
+
+test('a flag that is no property is refused and the valid flags are named', () => {
+  const result = build(schemaOf('ListQuestions'), ['--colour', 'red'], {}, 'd_1');
+  expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('--page') } });
+  expect(JSON.stringify(result)).toContain('--colour');
+});
+
+test('positionals fill properties in order: one word each, the last quoted text last', () => {
+  const spec = { positionals: ['questionId', 'response'] };
+  expect(build(schemaOf('SetResponse'), ['q_1', 'the text'], spec, 'd_1')).toEqual({
+    ok: true, value: { dealId: 'd_1', questionId: 'q_1', response: 'the text' },
+  });
+});
+
+test('an array positional takes the words between the scalars around it', () => {
+  expect(build(filtered, ['4', '9', '12', 'closed'], { positionals: ['ids', 'status'] }, 'd_1')).toEqual({
+    ok: true, value: { deal: 'd_1', ids: ['4', '9', '12'], status: 'closed' },
+  });
+});
+
+test('a word with no property to take it is refused', () => {
+  expect(build(schemaOf('ListQuestions'), ['extra'], {}, 'd_1')).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('extra') },
+  });
+});
+
+test('a flag the row presets is applied and a boolean flag sets true', () => {
+  expect(build(filtered, ['--preview'], { flags: { status: 'open' } }, 'd_1')).toEqual({
+    ok: true, value: { deal: 'd_1', status: 'open', preview: true },
+  });
+});
+
+test('the boolean flag names come from the schemas', () => {
+  expect(booleanFlagNames([filtered])).toEqual(new Set(['preview']));
+});

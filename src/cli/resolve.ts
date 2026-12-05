@@ -35,6 +35,6 @@ export function resolveWords(index: RowIndex, words: string[]): Result<{ row: Ty
   }
   return fail({
     kind: 'notFound',
-    message: `"${words.slice(0, MAX_WORDS).join(' ')}" is not a command. Run \`punchlist --help\` to list the commands.`,
+    message: `"${words.slice(0, MAX_WORDS).join(' ')}" is not a command. Run \`punchlist --help\` for the list.`,
   });
 }

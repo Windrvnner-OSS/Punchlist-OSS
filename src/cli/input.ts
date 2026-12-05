@@ -1,0 +1,92 @@
+import { fail, invalid, ok, type Result } from '../domain/result';
+import type { Parsed } from './argv';
+
+/** What a typed name adds to the schema: the order its words fill properties, and the flag values it presets. */
+export interface InputSpec {
+  positionals?: readonly string[];
+  flags?: Readonly<Record<string, string>>;
+}
+
+interface Property { type?: string }
+interface ObjectSchema { properties?: Record<string, Property> }
+
+const DEAL_SLOTS = ['deal', 'dealId'];
+
+const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+
+/** The names of the flags that take no value: every boolean property in the given schemas. */
+export function booleanFlagNames(schemas: readonly object[]): Set<string> {
+  const names = new Set<string>();
+  for (const schema of schemas) {
+    for (const [property, { type }] of Object.entries((schema as ObjectSchema).properties ?? {})) {
+      if (type === 'boolean') names.add(kebab(property));
+    }
+  }
+  return names;
+}
+
+function coerce(property: string, type: string | undefined, values: string[]): Result<unknown> {
+  if (type === 'array') return ok(values);
+  const value = values[values.length - 1];
+  if (type === 'boolean') return ok(value !== 'false');
+  if (type !== 'integer' && type !== 'number') return ok(value);
+  const number = Number(value);
+  const whole = type === 'number' || Number.isInteger(number);
+  return value.trim() !== '' && Number.isFinite(number) && whole
+    ? ok(number)
+    : fail(invalid(`--${kebab(property)} needs a number, not "${value}"`));
+}
+
+/** Words fill the positional properties in order; an array property takes whatever lies between the scalars. */
+function fillPositionals(
+  words: string[], names: readonly string[], properties: Record<string, Property>,
+): Result<Record<string, unknown>> {
+  const arrayAt = names.findIndex((name) => properties[name]?.type === 'array');
+  const before = arrayAt < 0 ? names.length : arrayAt;
+  const after = arrayAt < 0 ? 0 : names.length - arrayAt - 1;
+  const used = arrayAt < 0 ? before : before + after;
+  if (words.length > used && arrayAt < 0) return fail(invalid(`Unexpected "${words[used]}"`));
+  if (words.length < used) return fail(invalid(`Expected ${names.join(' ')}`));
+  const value: Record<string, unknown> = {};
+  names.forEach((name, at) => {
+    if (at < before) value[name] = words[at];
+    else if (at === arrayAt) value[name] = words.slice(before, words.length - after);
+    else value[name] = words[words.length - (names.length - at)];
+  });
+  return ok(value);
+}
+
+function setFlag(
+  value: Record<string, unknown>, properties: Record<string, Property>, flag: string, values: string[],
+): Result<void> {
+  const property = Object.keys(properties).find((name) => kebab(name) === flag && !DEAL_SLOTS.includes(name));
+  if (!property) {
+    const own = Object.keys(properties).filter((name) => !DEAL_SLOTS.includes(name));
+    const valid = own.map((name) => `--${kebab(name)}`);
+    return fail(invalid(`Unknown flag --${flag}. Flags here: ${valid.join(', ') || 'none'}`));
+  }
+  const coerced = coerce(property, properties[property].type, values);
+  if (!coerced.ok) return coerced;
+  value[property] = coerced.value;
+  return ok(undefined);
+}
+
+/** Turn what was typed into the entry's input; the host validates the values against its own schema (#1739). */
+export function buildInput(
+  schema: object, parsed: Parsed, spec: InputSpec = {}, deal?: string,
+): Result<Record<string, unknown>> {
+  const properties = (schema as ObjectSchema).properties ?? {};
+  const positional = fillPositionals(parsed.words, spec.positionals ?? [], properties);
+  if (!positional.ok) return positional;
+  const value: Record<string, unknown> = { ...positional.value };
+  const slot = DEAL_SLOTS.find((name) => name in properties);
+  if (slot && deal !== undefined) value[slot] = deal;
+  const flags = new Map<string, string[]>(Object.entries(spec.flags ?? {}).map(([name, v]) => [name, [v]]));
+  for (const [name, values] of parsed.flags) flags.set(name, values);
+  for (const name of parsed.booleans) flags.set(name, ['true']);
+  for (const [flag, values] of flags) {
+    const set = setFlag(value, properties, flag, values);
+    if (!set.ok) return set;
+  }
+  return ok(value);
+}
