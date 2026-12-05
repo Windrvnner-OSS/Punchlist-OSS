@@ -20,23 +20,22 @@ const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs', 'RestoreQaVersion',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'UndoChecklistImport', 'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions',
-  'WriteFamilyLinks',
+  'ChooseQaVersion', 'TakeFromQaLog', 'ImportQuestions', 'WriteFamilyLinks',
 ];
 const confirming = [
   'CreateDeal', 'RemoveFolder', 'EditDeal', 'DeleteDeal', 'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList',
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ExportQuestions', 'ExportFindings',
-  'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
-  'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
+  'AddFolders', 'KeepQaLog', 'SetQaLogFolder', 'KeepImportedLog', 'UpdateQaLog', 'ReadCitedPage', 'PreviewIssuesList',
+  'ApplyIssuesList',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'CloseSettledQuestions', 'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-  'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions', 'UndoLastImport',
+  'AttachSelectedFile', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
+  'UndoLastImport',
   'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
@@ -45,7 +44,10 @@ const sharedNames = [
   'ListAvailableDeals', 'SearchAllDeals', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments',
   'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
-  'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet',
+  'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
+  'ExportQuestions', 'ExportFindings',
+  'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
+  'UndoChecklistImport',
 ];
 
 const cases = [

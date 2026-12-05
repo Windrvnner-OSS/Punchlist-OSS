@@ -3,7 +3,7 @@ import { initialState, listedFindings, findingListed, workstreamHead, type State
 import '../ui/keptTextSession';
 import { findingsView, responseQuestions } from '../../src/app/findingsView';
 import { markText } from '../../src/ui/findings';
-import { findingRowsFor } from '../../src/app/transfer';
+import { findingsToExport } from '../../src/app/exportRows';
 import type { Finding } from '../../src/domain/model';
 
 const D = 'd_01HZZZZZZZZZZZZZZZZZZZZZZZ';
@@ -93,7 +93,7 @@ describe('Export holds what the filtered Findings list shows', () => {
     const s = state(Array.from({ length: 2000 }, (_, i) => f(i + 10, { workstream: names[i % names.length], status: i % 3 ? 'open' : 'closed' })));
     for (const ws of ['No workstream', 'Legal', 'Tax']) {
       const listed = listedFindings(s, D).filter((x) => findingListed(s, x, FF({ status: 'open', workstream: ws }))).length;
-      expect(findingRowsFor(s, D, { status: 'open', workstream: ws, reviewedOnly: false }).length).toBe(listed);
+      expect(findingsToExport(s, D, { status: 'open', workstream: ws }).length).toBe(listed);
       expect(listed).toBeGreaterThan(100);
     }
   });
@@ -125,7 +125,7 @@ it('groups 2,100 findings and exports the IDs selected by an older spelling', ()
   expect(view.filter.workstream).toBe('Legal');
   expect(view.workstreams).toEqual(['Legal', 'Phase 2', 'Phase 10', 'Real estate', 'Tax', 'No workstream']);
   expect(view.rows.flatMap((row) => row.heading ?? [])).toEqual([{ name: 'Legal', count: expected.length }]);
-  const exported = findingRowsFor(s, D, { status: 'all', workstream: 'Légal', reviewedOnly: false });
+  const exported = findingsToExport(s, D, { status: 'all', workstream: 'Légal' });
   expect(new Set(exported.map((row) => row.id))).toEqual(new Set(view.rows.map((row) => row.finding.id)));
   expect(new Set(exported.map((row) => row.id))).toEqual(new Set(expected.map((row) => row.id)));
 });

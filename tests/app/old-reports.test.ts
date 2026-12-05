@@ -34,7 +34,7 @@ function windowOn(kv = disk(), wrap: (r: Repository) => Repository = (r) => r, t
     repo: wrap(memRepo(clock.now, tab ? { shared: kv.shared } : kv)),
     ai: { ...mockAi(opts), draft: foundDraft },
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

@@ -3,7 +3,7 @@
  * while a file is dragged over it. Every drop zone shows the import icon above its words (design.md, drop areas).
  */
 import type { ComponentChildren, Ref } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { Icon } from './icons';
 
 /** The hidden file input. It is cleared after each pick, so choosing the same file again still reads it. */
@@ -23,15 +23,14 @@ export function FileInput({ id, accept, inputRef, onFile }: {
 }
 
 /**
- * The drop zone: its words and the "choose a file…" button come in as children. `tall` is the 160px area that stands in
- * for an empty list (the firm's checklist with no lists yet). `compact` is the one-line area under a list, with the
- * icon at 16px before its words (Folders). `onDrop` takes the whole drop, for folders, in place of `onFile`.
+ * The drop zone: its words and the "choose a file…" button come in as children. `compact` is the one-line area
+ * under a list, with the icon at 16px before its words (Folders). `onDrop` takes the whole drop, for folders,
+ * in place of `onFile`.
  */
-export function DropZone({ id, onFile, onDrop, tall, compact, children }: {
+export function DropZone({ id, onFile, onDrop, compact, children }: {
   id: string;
   onFile?: (file: File) => void;
   onDrop?: (e: DragEvent) => void;
-  tall?: boolean;
   compact?: boolean;
   children: ComponentChildren;
 }) {
@@ -53,7 +52,7 @@ export function DropZone({ id, onFile, onDrop, tall, compact, children }: {
   };
   const leave = () => setOver(false);
   return (
-    <div class={['dropzone', over ? 'over' : '', tall ? 'tall' : '', compact ? 'row' : ''].filter(Boolean).join(' ')}
+    <div class={`dropzone${over ? ' over' : ''}${compact ? ' row' : ''}`}
       id={id} onDragOver={dragOver} onDragLeave={leave} onDrop={drop}>
       <Icon name="import" size={compact ? 16 : 20} />
       <div>{children}</div>
@@ -77,32 +76,7 @@ export function PickFileRow({ dropId, errorId, error, onFile, children }: {
   );
 }
 
-/** A drop zone with its own "choose a file…" button and file input, for a dialog that needs neither elsewhere */
-export function FileDrop(props: {
-  /** ids of the zone, its "choose a file…" button and its hidden file input, which the tests find it by */
-  id: string;
-  browseId: string;
-  fileId: string;
-  accept: string;
-  /** the words before "choose a file…", such as "Drop a file here, or" */
-  words: string;
-  /** the tooltip on "choose a file…", naming the kinds of file it takes */
-  browseTitle?: string;
-  tall?: boolean;
-  onFile: (file: File) => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  return (
-    <DropZone id={props.id} onFile={props.onFile} tall={props.tall}>
-      {props.words}{' '}
-      <button type="button" class="linkb" id={props.browseId} title={props.browseTitle}
-        onClick={() => inputRef.current?.click()}>choose a file…</button>
-      <FileInput id={props.fileId} accept={props.accept} inputRef={inputRef} onFile={props.onFile} />
-    </DropZone>
-  );
-}
-
-/** The box a list is pasted into, under the file row, as the checklist and issues-list imports both take one */
+/** The box a list is pasted into, under the file row, in the issues-list import */
 export function PasteRow({ id, value, onInput }: { id: string; value: string; onInput: (text: string) => void }) {
   return (
     <div class="srow top cl-pasterow"><div class="k">Paste</div><div>

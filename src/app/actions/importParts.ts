@@ -2,6 +2,8 @@
 import { z } from 'zod';
 import type { Store } from '../store';
 
+export { paged as pagedPreview } from './reads';
+
 export const ImportPath = z.string().min(1).describe('The full path of the import file');
 
 /** A paste of no words holds no list, and so nothing to import. */

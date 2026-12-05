@@ -81,7 +81,6 @@ function IssuesListImport({ dealId, fresh: afresh }: { dealId: string; fresh: bo
   useLayoutEffect(keep, [list, kept]);
   const close = () => { if (busy === 'importing') return; setSwapping(false); token.current++; store.ui({ dialog: null }); };
   const startOver = () => { token.current++; dropImport(KEY); setRestart(false); setSwapping(false); setBusy(''); setError(''); setList(null); setKept(new Set()); };
-  // back to the file and the paste box, the paste as it was left, as the checklist's change; the list stays kept
   const change = () => {
     setSwapping(false);
     setRestart(false);
@@ -173,7 +172,7 @@ interface PickProps {
   onClose: () => void;
 }
 
-/** Step 1: a file, or the list pasted into the box and sent with Next, as a checklist is pasted (firmChecklistSteps) */
+/** Step 1: a file, or the list pasted into the box and sent with Next */
 function PickStep({ keyName, fresh, error, reading, onFile, onPaste, onClose }: PickProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [paste, setPaste] = useState(() => (fresh ? '' : keptIssuesPaste(keyName)));

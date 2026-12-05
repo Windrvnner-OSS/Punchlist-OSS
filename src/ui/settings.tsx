@@ -64,7 +64,7 @@ export function SettingsDialog() {
       >{l}</button>)}</div></div>
       <div class="srow"><div class="k">Checklist</div><div class="imfile" id="s-checklist">{checklist} <button
         type="button" class="linkb" id="s-checklist-open"
-        onClick={() => store.ui({ settings: false, firmChecklist: { step: 'lists' } })}>Open</button></div></div>
+        onClick={() => store.ui({ settings: false, firmChecklist: true })}>Open</button></div></div>
       {canChooseModel(s) && <div class="srow" id="s-modelrow"><div class="k">Default Model</div><div class="seg"
         id="s-model" role="group" aria-label="Default model">{s.models.map((m) => <button type="button" key={m.id}
         class={s.model === m.id ? 'on' : ''} aria-pressed={s.model === m.id}

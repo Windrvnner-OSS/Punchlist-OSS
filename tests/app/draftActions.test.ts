@@ -51,7 +51,7 @@ function make(draft: DraftCall = standIn) {
     repo,
     ai: { ...mockAi(opts, repo), draft } as any,
     docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

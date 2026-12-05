@@ -35,7 +35,7 @@ export async function start(
   const asked = vi.fn(async () => ok({ text: answer.text, sources }));
   const store = new Store({
     repo, ai: { ...mockAi(opts, repo), answer: asked }, docs: { ...mockDocuments(opts), ...docs },
-    fs: { pickFolders: null, pathFor: null, save: async () => ok('saved' as const) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec, session: mockSession(opts), local, clock, ids, conversations,
   });
   await store.boot();

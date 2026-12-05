@@ -1,5 +1,6 @@
 /** Every action in the catalog. */
 import { Ask } from './ask';
+import { AttachSelectedFile } from './attachSelectedFile';
 import { CheckAnswer } from './checkAnswer';
 import { CheckSuggestion } from './checkSuggestion';
 import { DismissSuggestion } from './dismissSuggestion';
@@ -48,7 +49,7 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   ListFindings, GetFinding, ListChecklistItems, GetChecklistItem, ListOfferedItems, ListDocuments, GetDocument,
   RankDocuments,
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
-  ReadDocumentFile, ReadSheet,
+  ReadDocumentFile, ReadSheet, AttachSelectedFile,
   ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
   LookForNewDocuments, SearchDeal, SearchAllDeals,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,

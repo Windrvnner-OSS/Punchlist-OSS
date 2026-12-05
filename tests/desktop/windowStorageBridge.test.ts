@@ -50,7 +50,7 @@ async function storeFor(api: BridgeApi) {
   const opts = { latency: [0, 0] as [number, number] };
   const store = new Store({
     repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), session: mockSession(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true, value: 'saved' }) },
+    fs: { pickFolders: null, pathFor: null },
     clock: systemClock, ids: ulidIds, sheets: csvCodec, local: local.value,
   });
   await store.boot();

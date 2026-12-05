@@ -81,7 +81,7 @@ updates to the next animation frame (#359).
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
-  `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
+  `CheckEverything`, `MakeDealMemo` (written path and format), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
@@ -90,7 +90,7 @@ updates to the next animation frame (#359).
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
-  `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
+  `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
   `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
@@ -98,11 +98,12 @@ updates to the next animation frame (#359).
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
   worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
-  chosen columns. Apply takes the data from the corresponding
-  preview or review.
-  An apply returns what it wrote with the id of its operation for **Undo**, or, for
-  `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. Q&A import matches rows by number, wording and sender, then by wording and sender.
+  chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
+  to apply after the reviewed list changes. An apply returns what it wrote with the id of its operation for **Undo**.
+  A checklist apply returns the handles for the list and deal operations and names any deals it could not update.
+  `UndoChecklistImport` takes back the list first, then any deal operations that have not changed. It reports the
+  records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
+  by wording and sender.
   New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
@@ -239,10 +240,10 @@ candidate and reopens the previous folder.
 
 Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
 correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
-fields supplied by confirmation or follow-ups. Desktop file selection and native exports keep their own paths. Window
-and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
-Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
-restores its worksheet and choices for a separate Import request.
+fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path on the host.
+Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry
+and bases. Hosted Undo checks the original journal revision in the inverse transaction. Retrying an interrupted Q&A
+import restores its worksheet and choices for a separate Import request.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
 and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
@@ -279,11 +280,16 @@ one until `limits.receiptMinutes` has passed (an expired receipt is dropped when
 at the moment it expires). A newer preview for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
 a desktop peer's detach. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
-`PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input
-on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
-`readPath`) and returns counts and the first
-page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
-peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
+An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
+The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
+`PreviewQaImport`, `AttachSelectedFile`, and `ReadChecklistImport` and `PreviewChecklistImport` with a `path`, consume the grant after input validation, even if the action then fails.
+The host does not read paths from these requests. Native window file selection stays in process (#1739).
+
+`PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
+put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
+and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
+replaces the peer's earlier one. A caller sends accepted suggestions with the apply request and approves once
+(#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,
@@ -564,11 +570,13 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The content of a version is its items, in order. The name as typed, the file, and who brought the list in are
   bookkeeping fields. While a list is in two versions, deals get only the items that every version holds
   (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
-- **A bring-in** (bringing in a list from the master checklist) adds the new items to every deal that uses the list and is not marked Closed. "Undo all" first restores the list. If that is refused (because the list has changed since, or another PC brought in the same items), it undoes nothing else. Otherwise, it then undoes each deal's additions, leaving turned on any item that another of the deal's lists holds (`undoBringIn`).
+- **A bring-in** adds new items to every deal that uses the list and is not marked Closed. `undo imports` restores the
+  list first. If the list changed or another PC brought in the same items, it undoes nothing. Otherwise, it undoes
+  unchanged deal operations, leaving on any item another of the deal's lists still holds.
   The checklist import retains the reviewed destination items and General wording. `BringInList` checks the destination
   revision at planning and writing, and uses a read-only General revision check for removals based on that list.
   An unchanged import checks its revisions without appending a list version.
-  When the shared list files cannot be read, the import keeps its draft for retry.
+  An apply refusal leaves the preview available on the same peer.
   While General has multiple versions, the duplicate check uses the same common items as checklist additions.
 - **A deal's items** (kind `item`) are only ever added, never removed. An item's ID is `i_` derived from the deal and its wording's `key()` (`norm()`, with case folded and any trailing period removed), so the same wording added on two PCs is one item. The wording, `from` (the list and its `rev`), and the section are bookkeeping fields. Turned off (`off`) is the only field a person sets, and a write of bookkeeping fields alone folds into a concurrent change of `off` (#19).
 - **Items are added** when a deal is created; when a deal gets a new structure, sector, or technology (in the same change); by a bring-in; and by "Add them" when the master checklist's lists hold items the deal lacks. "Add them" is offered only on a loaded deal that is not marked Closed and not in two versions, and only while this PC's copy of each list the items name is at least as new as the `rev` they name (`offeredItems`). Picking another list swaps lists: items that only the old list held are turned off and marked `offBySwap`, and they are turned back on when a list that holds them returns.
@@ -619,25 +627,19 @@ A deal's checklist is made up of its own item records, linked to the findings an
   entries. The form reports failures, and an interrupted-action notice reopens the correlated submission with its
   original choices. Starting over or replacing the file discards unfinished entries. Committed and discarded entries
   keep their correlation until local storage confirms removal, so a stale draft cannot write rows again.
-- **The master checklist** is pasted or imported from a Word, RTF, OpenDocument text (`.odt`), or plain text file.
-  The model reads it whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
-  the reply off). The thorough model rereads any unplaced lines, and the app accounts for every line (`src/app/listRead.ts`,
-  `src/domain/listRead.ts`). Its items go to every deal that uses the list and is not marked Closed, with one
-  **Undo** for all of them. The import session rebinds section metadata and refreshes recalled approvals.
-  The retained review keeps checks inactive when a service failure leaves suggestions or matches unavailable. A
-  check returns only when the same row offers the same wording or all the same duplicate matches.
-  `ReadChecklistImport` captures pasted or extracted file text and the model classifications as JSON. It makes its
-  model calls before a destination is supplied. `ReviewChecklistImport` replays the captured reading with selected
-  one-based omitted line numbers (or prepares a worksheet's chosen columns), then checks the resulting items for repeats and wording. Both actions write no
-  operations. `ApplyChecklistImport` takes the review's items and suggestions, zero-based removal and wording
-  positions, and reviewed list revisions. The review includes General's revision when it returns a General match.
-  The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
-  revisions required for its checked removals. Worksheet readings capture their original columns and rows. For
-  manual column mapping, the review action uses the chosen columns to prepare items in code without a model read.
+- **The master checklist** is imported with `import items --preview` from a paste or a typed path. The model
+  reads text whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
+  the reply off). The thorough model rereads unplaced lines, and the app accounts for each line
+  (`src/app/listRead.ts`, `src/domain/listRead.ts`). A worksheet can be read with an explicit sheet, heading
+  row, and column mapping. Manual mapping prepares the selected columns in code without a model read.
+  `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
+  that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
+  the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
+  `undo imports` takes back the list and unchanged deal operations using the returned handles.
 - **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.
-- **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
+- **A Q&A or issues-list import in progress** (the file, reading, and choices) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
   IndexedDB. `src/app/keptImports.ts` keeps
   the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts

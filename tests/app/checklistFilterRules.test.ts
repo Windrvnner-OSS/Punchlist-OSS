@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { checklistFilterSplit } from '../../src/app/checklistView';
-import { toggledFirm } from '../../src/app/transfer';
 
 type Pair = Parameters<typeof checklistFilterSplit>[0][number];
 const all: Pair[] = [
@@ -31,23 +30,5 @@ describe('the checklist header filter split', () => {
     const split = checklistFilterSplit(all.slice(0, 3), true, 'all');
     expect(split.folded).toEqual([]);
     expect(split.shown).toEqual(all.slice(0, 3));
-  });
-});
-
-describe('the Q&A export asked-by toggle', () => {
-  const firms = Array.from({ length: 150 }, (_, i) => `Firm ${i + 1}`);
-  it('adds a firm at the end when turned on', () => {
-    expect(toggledFirm(firms.slice(0, 120), 'Firm 150', true)).toEqual([...firms.slice(0, 120), 'Firm 150']);
-  });
-  it('lists a firm once when it is turned on again', () => {
-    expect(toggledFirm(['A', 'B'], 'A', true)).toEqual(['B', 'A']);
-  });
-  it('removes every copy of a firm when turned off, keeping the order of the rest', () => {
-    expect(toggledFirm(['A', 'B', 'A', 'C'], 'A', false)).toEqual(['B', 'C']);
-    expect(toggledFirm(firms, 'Firm 77', false)).toHaveLength(149);
-  });
-  it('turns the not-recorded firm (empty name) on and off', () => {
-    expect(toggledFirm(['A'], '', true)).toEqual(['A', '']);
-    expect(toggledFirm(['A', ''], '', false)).toEqual(['A']);
   });
 });
