@@ -63,6 +63,8 @@ export function fixture() {
 const fixtureModule = path.resolve('tests/desktop/hostLifecycleProcess.mjs');
 export const base = Date.UTC(2026, 11, 3);
 export const processTimeout = 30_000;
+// A host test that converts a workbook through LibreOffice takes 14 to 22 s on the Windows job (under 4 s on Linux).
+export const workbookTimeout = 120_000;
 export let output: string;
 
 // @ts-expect-error The injected clock runs as standalone JavaScript.
