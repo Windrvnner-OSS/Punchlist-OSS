@@ -426,7 +426,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app never deletes documents. Drafts group by name across dated sibling folders or by explicit version marks.
   Undated siblings stay independent of dated families. A person can link or unlink drafts and choose the current one
   (#1415, #1807).
-- Reading mode shows a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
+- `GetDocument` and `ListFamilies` return a draft's date and its family's drafts. Chat can compare the files named in the request (#1415).
 - The check agent sees every draft with its file name, folder, and the model's reading of the version and date inside
   it, followed by supporting file dates and properties. The clues are unranked and missing drafts are named (#1807).
 - A document-page error and its **Retry** use the paper text color. **Retry** is always underlined (#439).
