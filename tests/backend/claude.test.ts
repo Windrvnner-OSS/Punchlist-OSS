@@ -74,10 +74,17 @@ describe('asking', () => {
     for (const n of [429, 529, 500, 408]) { const e = await s.complete({ model: 'fast', prompt: 'q' }).catch((x) => x); expect(e.code).toBe('unreachable'); expect(e.message).toMatch(String(n)); }
     const e = await s.complete({ model: 'fast', prompt: 'q' }).catch((x) => x); expect(e.message).toMatch(/404/); expect(e.code).toBeUndefined();
   });
-  it('a declined or cut-off reply is a failure, not an answer', async () => {
-    const s = svc(fakeApi([{ stop: 'refusal' }, { stop: 'max_tokens', text: '{"cut' }]));
+  it('a declined reply is a failure, not an answer', async () => {
+    const s = svc(fakeApi([{ stop: 'refusal' }, { stop: 'refusal' }]));
     await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/declined/);
-    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toThrow(/cut off/);
+    await expect(s.converse!({ model: 'fast', prompt: 'q' })).rejects.toThrow(/declined/);
+  });
+  it.each(['max_tokens', 'model_context_window_exceeded'])('preserves prose cut off by %s', async (stop) => {
+    const partial = 'Payment is due after';
+    const s = svc(fakeApi([{ stop, text: partial }, { stop: 'end_turn', text: partial }]));
+    const input = { model: 'fast', prompt: 'When is payment due?' };
+    await expect(s.complete(input)).rejects.toMatchObject({ code: 'cutoff', text: partial, message: /cut off/ });
+    await expect(s.complete(input)).resolves.toBe(partial);
   });
   it('marks a reply cut off at the length limit, in a single call and a conversation alike, and a request refused as too long', async () => {
     const tooBig = { status: 400, body: { type: 'error', error: { type: 'invalid_request_error', message: 'prompt is too long: 210000 tokens > 200000 maximum' } } };
@@ -226,6 +233,23 @@ describe('the Claude chat agent', () => {
 });
 
 describe('conversations', () => {
+  it.each(['max_tokens', 'model_context_window_exceeded'])('does not keep a turn cut off by %s', async (stop) => {
+    const partial = 'Payment is due after';
+    const api = fakeApi([{ text: 'ok' }, { stop, text: partial }, { stop: 'end_turn', text: partial }]);
+    const s = svc(api);
+    const first = await s.converse!({ model: 'fast', prompt: 'first' });
+    const input = { model: 'fast', conversation: first.conversation };
+    await expect(s.converse!({ ...input, prompt: 'interrupted' })).rejects.toMatchObject({
+      code: 'cutoff', text: partial, message: /cut off/,
+    });
+    await expect(s.converse!({ ...input, prompt: 'follow-up' })).resolves.toMatchObject({ text: partial });
+    expect(api.sent[2].messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'first' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'ok' }] },
+      { role: 'user', content: [{ type: 'text', text: 'follow-up' }] },
+    ]);
+  });
+
   it('keeps each conversation and resends it with prompt caching on; its size counts what was read from the cache', async () => {
     const api = fakeApi([{ text: 'one' }, { text: 'two' }]); const s = svc(api);
     const a = await s.converse!({ model: 'standard', system: 'Rules', prompt: 'first' });

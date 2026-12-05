@@ -167,6 +167,15 @@ const oneShotRequest = (
 const inputTokensOf = (u: Anthropic.Usage) =>
   u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
 
+/** Cut-off text belongs to the caller's recovery path, not to a completed turn. */
+function checkStop(reason: Anthropic.Message['stop_reason'], text: string, maxTokens: number): void {
+  if (reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
+  if (reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${maxTokens} tokens`, text);
+  if (reason === 'model_context_window_exceeded') {
+    throw cutOff(`${SERVICE}'s reply was cut off at the context limit`, text);
+  }
+}
+
 export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse } {
   // one client per key: a new key from a sign-in makes a new client, and a refused key asks for a sign-in and waits
   // the client's timeout is the control file's, as on the other connectors; set, it also lets the SDK send any limits.outputTokens
@@ -243,8 +252,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
-      if (r.stop_reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
-      if (r.stop_reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
+      checkStop(r.stop_reason, text, MAX_TOKENS);
       return text;
     },
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
@@ -274,8 +282,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const read = r.usage.cache_read_input_tokens ?? 0, wrote = r.usage.cache_creation_input_tokens ?? 0;
       use.input += r.usage.input_tokens + read + wrote; use.output += r.usage.output_tokens;
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
-      if (r.stop_reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
-      if (r.stop_reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
+      checkStop(r.stop_reason, text, MAX_TOKENS);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
