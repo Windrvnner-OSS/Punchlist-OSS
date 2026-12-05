@@ -3,8 +3,9 @@ import type { ViewSnapshot } from '../../src/app/hostChanges';
 import { saveSharedFolder } from '../../src/desktop/host';
 import { resultValue } from '../../src/domain/result';
 import { connectLocal } from '../../src/host/localSocket';
-import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
-import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import { ownershipEndpoint } from '../../src/host/ownership';
+import { readFrames, writeFrame } from '../../src/host/socketFrames';
+import { rawPublicHello } from './publicHelloFixture';
 import { connectHostView } from '../../src/shell/hostBridge';
 import type { PrivateViewEvent, PrivateViewFrame } from '../../src/shell/bridge';
 import { fixtureCall, processHost, type fixture } from './hostLifecycleHarness';
@@ -102,9 +103,7 @@ export async function expectPublicRefusal(options: ReturnType<typeof fixture>) {
   const peer = await connectLocal(await ownershipEndpoint(options.install));
   try {
     const frames = readFrames(peer);
-    const hello = await handshake(peer, frames, {
-      kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(options.install), epoch: null,
-    });
+    const hello = await rawPublicHello(peer, frames, options.install);
     await writeFrame(peer, {
       kind: 'request', id: 'outside', method: 'on', payload: { action: 'attachView', subscriptionId: 'valid' },
     });

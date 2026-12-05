@@ -8,8 +8,9 @@ import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { pastedRows } from './hostConfirmationPortfolio';
 import { hasHostOffice } from './hostWorkData';
 import { connectLocal } from '../../src/host/localSocket';
-import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
-import { handshake, readFrames, WIRE_VERSION, writeFrame, type WireFrame } from '../../src/host/socketFrames';
+import { ownershipEndpoint } from '../../src/host/ownership';
+import { readFrames, writeFrame, type WireFrame } from '../../src/host/socketFrames';
+import { rawPublicHello } from './publicHelloFixture';
 import { stageFileAtPath } from '../../src/host/stageFile';
 import { resultValue } from '../../src/domain/result';
 import {
@@ -154,9 +155,7 @@ async function rawCatalog(install: ReturnType<typeof fixture>['install']) {
   const peer = await connectLocal(await ownershipEndpoint(install));
   const frames = readFrames(peer);
   try {
-    await handshake(peer, frames, {
-      kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
-    });
+    await rawPublicHello(peer, frames, install);
   } catch (error) {
     peer.destroy();
     throw error;
