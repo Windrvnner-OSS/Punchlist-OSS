@@ -53,20 +53,38 @@ it.each([{ remove: [-1] }, { remove: [3] }, { useReword: [3] }, { useReword: [0]
     const { preview } = actionData<Preview>(await app.preview());
     const before = app.snapshot();
     expect(await app.apply(preview, choices)).toMatchObject({ ok: false, error: {
-      code: 'rejected', message: expect.stringMatching(/0 to 2/), fix: expect.any(String),
+      code: 'rejected', message: expect.stringMatching(/0 to 2.*--remove\b.*--use-reword\b/), fix: expect.any(String),
     } });
     expect(app.snapshot()).toEqual(before);
   },
 );
+
+it('applies the same preview after correcting a mistyped position, then consumes the handle', async () => {
+  const app = await checklistHost(1);
+  const { preview } = actionData<Preview>(await app.preview());
+  const before = app.snapshot();
+  expect(await app.apply(preview, { useReword: [0] })).toMatchObject({ ok: false, error: { code: 'rejected' } });
+  expect(app.snapshot()).toEqual(before);
+  expect(await app.apply(preview, { useReword: [1] })).toMatchObject({
+    ok: true, value: { kind: 'action', data: { items: 3, deals: 1, missed: [] } },
+  });
+  expect(app.store.get().firmList[generalId].items[1].text).toBe('Reworded second request');
+  const after = app.snapshot();
+  expect(await app.apply(preview)).toMatchObject({ ok: false, error: { code: 'notFound' } });
+  expect(app.snapshot()).toEqual(after);
+});
 
 it('refuses a changed destination without writing the list or deal items', async () => {
   const app = await checklistHost(1);
   const { preview } = actionData<Preview>(await app.preview());
   resultValue(await app.changeList());
   const before = app.snapshot();
-  expect(await app.apply(preview)).toMatchObject({ ok: false, error: {
+  const stale = { ok: false, error: {
     code: 'rejected', message: 'The list changed since the preview: run the preview again',
-  } });
+  } };
+  expect(await app.apply(preview)).toMatchObject(stale);
+  expect(app.snapshot()).toEqual(before);
+  expect(await app.apply(preview)).toMatchObject(stale);
   expect(app.snapshot()).toEqual(before);
 });
 
