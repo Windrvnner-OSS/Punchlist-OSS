@@ -7,7 +7,8 @@ import { realTime, type Time } from '../app/storeTime';
 import { systemClock, ulidIds } from '../adapters/mocks';
 import { csvCodec } from '../adapters/spreadsheet';
 import type { Backend } from '../backend/compose';
-import { fail, ok, unavailable, type Result } from '../domain/result';
+import { checkExportPath, writeFileAtPath } from '../backend/exportFile';
+import { fail, ok, type Result } from '../domain/result';
 import { serve, startTrim } from '../desktop/host';
 import type { Services } from '../ports';
 
@@ -25,7 +26,8 @@ export function hostServices(backend: Backend): StoreServices {
     fs: {
       pickFolders: null,
       pathFor: null,
-      save: async () => unavailable('Native file operations are unavailable.'),
+      checkPath: checkExportPath,
+      writePath: writeFileAtPath,
     },
     clock: systemClock,
     ids: ulidIds,

@@ -17,7 +17,7 @@ it('starts a kept reply waiting at timings.replyRetryFirst and doubling to timin
   const clock = { now: () => new Date().toISOString() };
   const opts = { latency: [0, 0] as [number, number] };
   const repo = memRepo(clock.now, disk());
-  const fs = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+  const fs = { pickFolders: null, pathFor: null };
   const services = { repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids: { next: (p: string) => `${p}_1` } };
   const store = new Store(services);

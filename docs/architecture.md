@@ -81,7 +81,7 @@ updates to the next animation frame (#359).
 - Startup moves through stages (`session`, `deals`, `journal`, `ready`), and recovery re-enters at the stage that failed. Operations that a crash left pending are offered with **Retry** and **Discard**. **Retry** waits for other saves, loads its target records, and checks their original revisions. It then reuses the interrupted entry with its current journal revision until the result is durable.
 - A save that couldn't be written stays pending in the journal and is offered again, including after a restart. The app never re-runs a person's action by itself, with one exception: once the app is connected again, it saves a field's own typed text.
 - Work that is not a change to a record is an action (`src/app/action.ts`, `src/app/actions/`), for example
-  `CheckEverything`, `MakeDealMemo` (saved or canceled), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
+  `CheckEverything`, `MakeDealMemo` (written path and format), `DealBrief`, `OpenGaps`, `ChecklistStanding`, `Ask`,
   `CheckAnswer`, `CheckSuggestion`, `DismissSuggestion`, `ReadSuggestions`,
   `RequestQuestionDraft` (how the draft ended), `DraftAll` (how each question ended), `ReadCitedPage`
   (the page a citation points at), `ReadDocumentFile` (deal and document IDs, document name and optional one-based page,
@@ -90,7 +90,7 @@ updates to the next animation frame (#359).
   `IndexingProgress` (how far a deal's indexing and review have got), `IndexDeal`
   (whether the start of indexing was taken), `LookForNewDocuments` (how the run that a look starts ended),
   `SearchDeal` (a page of one deal's hits),
-  `ExportFindings` and `ExportQuestions` (saved path or canceled, with row count, suggested file name and cells cut),
+  `ExportFindings` and `ExportQuestions` (written path, row count, ordered record IDs and cut cells),
   `UpdateQaLog` (the saved path and how the update ended), and a preview and an apply for each import:
   `PreviewQaImport`/`ApplyQaImport`, `PreviewIssuesList`/`ApplyIssuesList`,
   `PreviewChecklistImport`/`ApplyChecklistImport` and `PreviewUnresolved`/`ApplyUnresolved`. A preview writes no
@@ -238,10 +238,10 @@ candidate and reopens the previous folder.
 
 Inherited IPC and the enabled public socket share catalog discovery, dispatch and confirmation (#1739). Replies
 correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
-fields supplied by confirmation or follow-ups. Desktop file selection and native exports keep their own paths. Window
-and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
-Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
-restores its worksheet and choices for a separate Import request.
+fields supplied by confirmation or follow-ups. Exports and the deal memo take an absolute destination path on the host.
+Window and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry
+and bases. Hosted Undo checks the original journal revision in the inverse transaction. Retrying an interrupted Q&A
+import restores its worksheet and choices for a separate Import request.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
 and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
