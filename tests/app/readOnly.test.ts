@@ -26,7 +26,11 @@ const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 function signIn(start: boolean) {
   const st = { signedIn: start, revision: 1 };
-  const s: AiSignIn = { status: async () => ({ ok: true, value: { signedIn: st.signedIn, sso: true, apiKey: true, revision: st.revision } }), signIn: async () => ({ ok: true, value: undefined }), paste: async () => ({ ok: true, value: undefined }) };
+  const s: AiSignIn = {
+    status: async () => ok({ signedIn: st.signedIn, sso: true, apiKey: true, revision: st.revision }),
+    signIn: async () => ok(undefined),
+    paste: async () => ok(undefined),
+  };
   return { s, st };
 }
 /** A session with no models at first, whose later loads each wait until `release()` is called. */
