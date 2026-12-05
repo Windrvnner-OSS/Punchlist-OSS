@@ -25,20 +25,31 @@ const signInFlags = z.object({
   firstSetup: z.boolean().optional(),
   sso: z.boolean(),
   apiKey: z.boolean(),
+  revision: z.number().int().optional(),
 });
 
 function unreadableStatus(kind: Failure['kind']) {
   return fail({ kind, message: 'Sign-in status could not be read.' });
 }
 
-export async function readSignIn(signin: AiSignIn | undefined): Promise<Result<SignInStatus>> {
+/** Sign-in status for the app itself: as `readSignIn`, plus the revision that tells it a key was replaced. */
+export async function readSignInRevision(signin: AiSignIn | undefined): Promise<Result<SignInStatus>> {
   if (!signin) return missingSignIn();
   const result = await safeSignIn(() => signin.status(), ({ kind }) => unreadableStatus(kind));
   if (!result.ok) return result;
   const flags = signInFlags.safeParse(result.value);
   if (!flags.success) return unreadableStatus('failed');
-  const { signedIn, firstSetup, sso, apiKey } = flags.data;
-  return ok({ signedIn, firstSetup, sso, apiKey, ...(result.value.problem ? statusProblem(sso, apiKey) : {}) });
+  const { signedIn, firstSetup, sso, apiKey, revision } = flags.data;
+  const problem = result.value.problem ? statusProblem(sso, apiKey) : {};
+  return ok({ signedIn, firstSetup, sso, apiKey, revision, ...problem });
+}
+
+/** Sign-in status for callers outside the app: the revision is the app's own business and is not passed on. */
+export async function readSignIn(signin: AiSignIn | undefined): Promise<Result<SignInStatus>> {
+  const result = await readSignInRevision(signin);
+  if (!result.ok) return result;
+  const { revision: _revision, ...status } = result.value;
+  return ok(status);
 }
 
 function keyFailure(kind: Failure['kind']) {

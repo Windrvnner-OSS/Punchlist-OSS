@@ -25,9 +25,30 @@ let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${Strin
 const tick = (ms = 5) => new Promise((r) => setTimeout(r, ms));
 
 function signIn(start: boolean) {
-  const st = { signedIn: start };
-  const s: AiSignIn = { status: async () => ({ ok: true, value: { signedIn: st.signedIn, sso: true, apiKey: true } }), signIn: async () => ({ ok: true, value: undefined }), paste: async () => ({ ok: true, value: undefined }) };
+  const st = { signedIn: start, revision: 1 };
+  const s: AiSignIn = {
+    status: async () => ok({ signedIn: st.signedIn, sso: true, apiKey: true, revision: st.revision }),
+    signIn: async () => ok(undefined),
+    paste: async () => ok(undefined),
+  };
   return { s, st };
+}
+/** A session with no models at first, whose later loads each wait until `release()` is called. */
+function heldSession() {
+  const base = mockSession({ latency: [0, 0] });
+  let calls = 0;
+  let release = () => {};
+  const session: Session = {
+    async load() {
+      const first = calls++ === 0;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      const loaded = await base.load();
+      if (first) return loaded.ok ? { ...loaded, value: { ...loaded.value, models: [], defaultModel: '' } } : loaded;
+      await gate;
+      return loaded;
+    },
+  };
+  return { session, release: () => release() };
 }
 const drafted: string[] = [];   // the questions the model was asked to draft, by id
 function makeStore(signin: AiSignIn, session?: Session, draftMs = 0) {
@@ -136,14 +157,89 @@ describe('read-only while nobody is signed in', () => {
     stop();
   });
   it('a sign-in reload that waits does not hold up read-only: signed out meanwhile, the app turns read-only', async () => {
-    const si = signIn(false); let release = () => {};
-    const opts = { latency: [0, 0] as [number, number] }; const base = mockSession(opts); let calls = 0;
-    const session: Session = { load: async () => { if (calls++ === 0) return base.load().then((r) => (r.ok ? { ...r, value: { ...r.value, models: [], defaultModel: '' } } : r)); await new Promise<void>((res) => { release = res; }); return base.load(); } };
-    const store = makeStore(si.s, session); await store.boot();
-    const stop = store.watchSignIn(10); await tick(20); expect(store.readOnly()).not.toBeNull();
-    si.st.signedIn = true; await tick(30); expect(store.readOnly()).toBeNull();     // the reload is now waiting on the service
-    si.st.signedIn = false; await tick(30); expect(store.readOnly()).not.toBeNull();
-    release(); await tick(10); stop();
+    const si = signIn(false);
+    const held = heldSession();
+    const store = makeStore(si.s, held.session);
+    await store.boot();
+    const stop = store.watchSignIn(10);
+    await tick(20);
+    expect(store.readOnly()).not.toBeNull();
+    si.st.signedIn = true;
+    await tick(30);
+    expect(store.readOnly()).not.toBeNull();     // the reload is waiting on the service
+    si.st.signedIn = false;
+    await tick(30);
+    expect(store.readOnly()).not.toBeNull();
+    held.release();
+    await tick(10);
+    stop();
+  });
+  it('after a sign-in the app stays read-only until the session reload has finished', async () => {
+    const si = signIn(false);
+    const held = heldSession();
+    const store = makeStore(si.s, held.session);
+    await store.boot();
+    const stop = store.watchSignIn(10);
+    await tick(20);
+    si.st.signedIn = true;
+    si.st.revision++;
+    await tick(30);
+    expect(store.readOnly()).not.toBeNull();
+    expect(store.get().models).toEqual([]);
+    const refused = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
+    expect(refused.ok).toBe(false);
+    held.release();
+    await tick(30);
+    expect(store.readOnly()).toBeNull();
+    expect(store.get().models.length).toBeGreaterThan(0);
+    const accepted = await store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
+    expect(accepted.ok).toBe(true);
+    stop();
+  });
+  it('a newer key accepted during a held reload keeps the app read-only until that key has loaded', async () => {
+    const si = signIn(false);
+    const held = heldSession();
+    const store = makeStore(si.s, held.session);
+    await store.boot();
+    const stop = store.watchSignIn(10);
+    await tick(20);
+    si.st.signedIn = true;
+    si.st.revision = 2;
+    await tick(30);
+    si.st.revision = 3;
+    await tick(30);
+    held.release();                             // the reload for revision 2 ends, before the next look
+    await tick(1);
+    expect(store.readOnly()).not.toBeNull();    // revision 3 has not loaded yet
+    held.release();
+    await tick(30);
+    expect(store.readOnly()).toBeNull();
+    stop();
+  });
+  it('a replaced key (a new sign-in revision while signed in) loads the session again', async () => {
+    const si = signIn(true);
+    const base = mockSession({ latency: [0, 0] });
+    let calls = 0;
+    const session: Session = {
+      load: async () => {
+        calls++;
+        const r = await base.load();
+        if (!r.ok || calls < 2) return r;
+        return { ...r, value: { ...r.value, user: { ...r.value.user, name: 'second' } } };
+      },
+    };
+    const store = makeStore(si.s, session);
+    await store.boot();
+    const stop = store.watchSignIn(10);
+    await tick(30);
+    const before = calls;
+    expect(store.get().user?.name).not.toBe('second');
+    si.st.revision++;
+    await tick(40);
+    expect(calls).toBeGreaterThan(before);
+    expect(store.get().user?.name).toBe('second');
+    expect(store.readOnly()).toBeNull();
+    stop();
   });
   it('Draft all on a big deal waits while signed out and carries on after sign-in: nothing is counted as failed', async () => {
     const si = signIn(true); const store = makeStore(si.s, undefined, 15); await store.boot();

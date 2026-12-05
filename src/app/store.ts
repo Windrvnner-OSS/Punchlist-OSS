@@ -27,7 +27,7 @@ import { observeServices, projectCapabilities } from './serviceCapabilities';
 import { folderAdmission, trackFolderWrite } from './folderReplacement';
 import { draftEditRefusal, queuedDraftEdit } from './draftEditPresence';
 import { releaseImportJournal, retireImportOperation, type QaStepAdmission } from './qaImportJournal';
-import { readSignIn } from './actions/signIn';
+import { readSignInRevision } from './actions/signIn';
 import { listDealRecords, settled as settleResult } from './settled';
 import { changedElsewhere } from './changedElsewhere';
 import { checkRecordAfter } from './checkRecord';
@@ -2135,28 +2135,73 @@ export class Store {
   watchSignIn(every = 2000) {
     const { signin } = this.services;
     if (!signin) return () => undefined;
-    let busy = false, reloading = false;
+    let busy = false;
     const look = async () => {
       if (busy) return; busy = true;
       try {
-        const r = await readSignIn(signin);
+        const r = await readSignInRevision(signin);
         if (!r.ok) return;
-        const next = { out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
+        const next = { ...this.state.signin, out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
         const was = this.state.signin;
         if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
           this.set({ ...this.state, signin: next });
         }
-        // the reload can wait a long time on the service: it runs beside the look, so a sign-out meanwhile still makes the app read-only
-        if (!next.out && this.state.user && !this.state.models.length && !reloading) { reloading = true; void this.reloadSession().catch(() => undefined).finally(() => { reloading = false; }); }
+        if (!next.out) this.reloadAfterSignIn(r.value.revision);
       } catch { /* looked at again on the next round */ } finally { busy = false; }
     };
     this.lifetime.run(look);
     return this.repeat(every, look);
   }
+  /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
+  private loadedRevision: number | undefined;
+  private reloadingSession = false;
+  /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
+  private latestRevision: number | undefined;
+  /**
+   * Loads the session again when the sign-in changed since it was loaded (a new key or account), or when it never
+   * brought models in. Until a new sign-in's session has loaded the app stays read-only (readOnly()): a change must not
+   * be saved under the previous account. The reload runs beside the look, so a sign-out meanwhile still makes the app
+   * read-only.
+   */
+  private reloadAfterSignIn(revision: number | undefined) {
+    this.latestRevision = revision;
+    if (this.reloadingSession) return;
+    const unseen = this.loadedRevision === undefined && this.state.models.length > 0;
+    if (unseen) {
+      this.loadedRevision = revision;
+      return;
+    }
+    const changed = revision !== undefined && revision !== this.loadedRevision;
+    if (!changed && (this.state.models.length || !this.state.user)) return;
+    this.reloadingSession = true;
+    if (changed) this.setSessionStale(true);
+    // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
+    void this.track(this.reloadSession())
+      .then((loaded) => { if (loaded) this.loadedRevision = revision; })
+      .catch(() => undefined)
+      .finally(() => this.reloadFinished(revision));
+  }
+  /**
+   * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
+   * session has loaded.
+   */
+  private reloadFinished(revision: number | undefined) {
+    this.reloadingSession = false;
+    if (this.latestRevision !== revision) {
+      this.reloadAfterSignIn(this.latestRevision);
+      return;
+    }
+    if (this.loadedRevision === revision) this.setSessionStale(false);
+  }
+  /** a new sign-in's session has not loaded yet (or has): read-only meanwhile; screens see it in state */
+  private setSessionStale(stale: boolean) {
+    const signin = this.state.signin;
+    if (signin && !!signin.stale !== stale) this.set({ ...this.state, signin: { ...signin, stale } });
+  }
   /** the session again after a sign-in: the models on offer, and the person as the service names them */
-  private async reloadSession() {
+  private async reloadSession(): Promise<boolean> {
     const sess = await settleResult(() => this.services.session.load());
-    if (!sess.ok || !sess.value.models.length) return;
+    if (!sess.ok || !sess.value.models.length) return false;
     const sessionDefaultModel = sess.value.defaultModel;
     const model = preferredModel(this.state.prefs, sess.value.models, sessionDefaultModel);
     // #1739: Restored history and in-flight answers belong to the account that loaded them.
@@ -2167,9 +2212,13 @@ export class Store {
       ...this.state, ...conversations, user: sess.value.user, models: sess.value.models, model, sessionDefaultModel,
     });
     if (changedPerson) this.conversationThreads.startRestore();
+    return true;
   }
   /** why nothing can be changed just now, if it cannot: nobody is signed in to Intelligence */
-  readOnly(): string | null { return this.state.signin?.out ? `Sign in to ${SERVICE} to make changes` : null; }
+  readOnly(): string | null {
+    if (this.state.signin?.out || this.state.signin?.stale) return `Sign in to ${SERVICE} to make changes`;
+    return null;
+  }
   private netDown() {
     if (this.state.net.down) return;
     this.set({ ...this.state, net: { ...this.state.net, down: true } });

@@ -68,7 +68,10 @@ app.whenReady().then(async () => {
     check('paste-refused-not-taken', !no.ok && no.error.kind === 'invalid' && /didn’t accept that key/.test(no.error.message) && !s.holder.signedIn(), JSON.stringify(no));
     north.tokens.add('pasted-token');
     check('paste-accepted', (await s.service.paste('pasted-token')).ok && s.holder.signedIn());
-    check('status-offers-both', JSON.stringify((await s.service.status()) as unknown) === JSON.stringify({ ok: true, value: { signedIn: true, sso: true, apiKey: true, firstSetup: false } }));
+    const offered = await s.service.status();
+    const { revision, ...flags } = offered.ok ? offered.value : { revision: undefined };
+    const wanted = { signedIn: true, sso: true, apiKey: true, firstSetup: false };
+    check('status-offers-both', typeof revision === 'number' && JSON.stringify(flags) === JSON.stringify(wanted));
     // with no answer from the service the key is not taken either, and the one in use stays
     const away = aiSignIn({ provider: 'north', address: 'http://127.0.0.1:9', ssoSite: 'http://127.0.0.1:9', sso: false, apiKey: true, dir: path.join(dir, 'away'), parent: () => null, probe: (t) => northService({ address: 'http://127.0.0.1:9', token: t, models: { fast: 'f', standard: 's', thorough: 't' } }) });
     const unreach = await away.service.paste('any-key');

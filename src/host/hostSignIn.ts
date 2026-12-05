@@ -16,7 +16,7 @@ export function hostSignIn({ holder, validate, desktop }: HostSignInOptions): Ai
   const { apiKey } = control.signIn;
   return {
     async status() {
-      return ok({ signedIn: holder.signedIn(), sso: false, apiKey });
+      return ok({ signedIn: holder.signedIn(), sso: false, apiKey, revision: holder.revision() });
     },
     async signIn() {
       return unavailable('Single sign-on needs the desktop app.');
