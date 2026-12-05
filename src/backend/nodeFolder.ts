@@ -32,7 +32,12 @@ function writeAll(fd: number, text: string) {
   }
 }
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Required<Pick<LockableFolder, 'move'>> {
+/** What `nodeFolder` adds to a lockable folder: a move, and a whole file published once under a name. */
+type NodeFolder = LockableFolder & Required<Pick<LockableFolder, 'move'>> & {
+  publishExclusive(name: string, text: string): void;
+};
+
+export function nodeFolder(dir: string, waits = BUSY_WAITS): NodeFolder {
   fs.mkdirSync(dir, { recursive: true });
   const resting = new Map<string, number>();                                // file name → until when it is tried once per write
   /** The waits one write may use: its steps share them, so a write holds the process for one wait in all, not one per step. */
@@ -51,21 +56,21 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Re
   };
   const at = (name: string) => path.join(dir, name);
 
-  /** Remove this write's working file if staging or replacement fails (#213). */
-  const writeWorkingFile = (name: string, text: string) => {
+  /** Stage `text`, flush it, and `place` it (rename over `name`, or a link refused if it is held); clean up (#213). */
+  const stageAndPlace = (name: string, text: string, place: (temporary: string, target: string) => void) => {
     const temporary = at(temporaryFileName(name));
     const left = budget(name);
     try {
       whenFree(name, left, () => fs.writeFileSync(temporary, text, { flush: true }));
-      whenFree(name, left, () => fs.renameSync(temporary, at(name)));
-    } catch (error) {
+      whenFree(name, left, () => place(temporary, at(name)));
+    } finally {
       try {
         fs.rmSync(temporary, { force: true });
       } catch { /* The working file can stay if it is held too. Report the original failure. */ }
-      throw error;
     }
   };
   return {
+    publishExclusive: (name, text) => stageAndPlace(name, text, fs.linkSync),
     modifiedAt: (name) => fs.statSync(at(name)).mtimeMs,
     createExclusive: (name) => fs.writeFileSync(at(name), '', { flag: 'wx' }),
     remove: (name, retryBusy = false) => {
@@ -89,6 +94,6 @@ export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Re
     },
     // written beside the file, forced to the disk, and moved over it, so a crash or a power cut leaves the old file or the
     // new one, never half of one: without the flush, Windows may put the move on disk before the new text
-    write: writeWorkingFile,
+    write: (name, text) => stageAndPlace(name, text, fs.renameSync),
   };
 }

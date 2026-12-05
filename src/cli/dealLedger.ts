@@ -1,0 +1,59 @@
+import { fail, invalid, ok, type Result } from '../domain/result';
+import type { NumberedDeal } from './current';
+
+/** The part of the app's `nodeFolder` the ledger uses: list, read, and publish a whole file once under a name. */
+export interface LedgerFolder {
+  list(): string[];
+  read(name: string): string | null;
+  publishExclusive(name: string, text: string): void;
+}
+
+const NAME = /^ledger-(\d{8})\.json$/;
+const nameOf = (generation: number) => `ledger-${String(generation).padStart(8, '0')}.json`;
+
+interface Ledger { generation: number; ids: string[] }
+
+const damaged = (name: string) =>
+  fail(invalid(`${name} is damaged; remove the deal-numbers folder to start the numbers again`));
+
+/** The newest published ledger: files are only ever added, so the highest generation is the current record. */
+function latest(folder: LedgerFolder): Result<Ledger> {
+  const generations = folder.list().flatMap((name) => (NAME.test(name) ? [Number(NAME.exec(name)?.[1])] : []));
+  const generation = Math.max(0, ...generations);
+  if (generation === 0) return ok({ generation, ids: [] });
+  const name = nameOf(generation);
+  try {
+    const ids = JSON.parse(folder.read(name) ?? 'null') as unknown;
+    return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ok({ generation, ids }) : damaged(name);
+  } catch {
+    return damaged(name);
+  }
+}
+
+const isTaken = (error: unknown) => (error as NodeJS.ErrnoException).code === 'EEXIST';
+
+/**
+ * Decision (#1739): a deal's number is its place in the install's append-only record of deals seen. A new deal
+ * takes the next number and a deleted deal's number stays unused, so a number never names another deal later.
+ * Each change is a whole new file published under the next generation, which the file system refuses when another
+ * run published it first. That run's deals are then read and this run's new deals go after them, so no run needs a
+ * lock and none can overwrite another's numbers (same atomic write path as the app's records, `nodeFolder`).
+ */
+export function numberDeals(folder: LedgerFolder, listed: readonly NumberedDeal[]): Result<NumberedDeal[]> {
+  for (;;) {
+    const ledger = latest(folder);
+    if (!ledger.ok) return ledger;
+    const added = listed.filter((deal) => !ledger.value.ids.includes(deal.id)).map((deal) => deal.id);
+    const order = [...ledger.value.ids, ...added];
+    if (added.length > 0) {
+      try {
+        folder.publishExclusive(nameOf(ledger.value.generation + 1), JSON.stringify(order));
+      } catch (error) {
+        if (isTaken(error)) continue;
+        return fail(invalid(`deal numbers could not be saved: ${(error as Error).message}`));
+      }
+    }
+    const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));
+    return ok(numbered.sort((a, b) => a.number - b.number));
+  }
+}

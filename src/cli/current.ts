@@ -1,16 +1,17 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { nodeFolder } from '../backend/nodeFolder';
 import { fail, invalid, notFound, ok, type Result } from '../domain/result';
 import type { Page } from '../domain/page';
 import type { DealLabel } from './output';
-import { withStateLock } from './stateLock';
+import { numberDeals } from './dealLedger';
 
 export interface DealRow { id: string; name: string }
 export type NumberedDeal = DealRow & { number: number };
 export type ReadDeals = (page: number) => Promise<Result<Page<DealRow>>>;
 
 const STATE_FILE = 'cli.json';
-const lockOf = (home: string) => path.join(home, `${STATE_FILE}.lock`);
+const LEDGER_FOLDER = 'deal-numbers';
 
 /** Every deal, in the host's order across all pages, numbered from 1 as `deals` prints them (#1739). */
 export async function allDeals(read: ReadDeals): Promise<Result<NumberedDeal[]>> {
@@ -43,82 +44,53 @@ export function resolveDealArg(
 
 const damaged = () => fail(invalid(`${STATE_FILE} is damaged; run \`punchlist open <deal>\` to replace it`));
 
-/** Cleanup after a failed save must not hide the failure by throwing itself (a home that is not a folder). */
-function removeQuietly(file: string): void {
-  try {
-    rmSync(file, { force: true });
-  } catch {
-    // the save already failed and is reported
-  }
-}
-
-interface State { deal?: string; deals: string[] }
+interface State { deal?: string }
 
 function readState(home: string): Result<State> {
   let text: string;
   try {
     text = readFileSync(path.join(home, STATE_FILE), 'utf8');
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({ deals: [] }) : damaged();
+    return (error as NodeJS.ErrnoException).code === 'ENOENT' ? ok({}) : damaged();
   }
   try {
-    const { deal, deals } = JSON.parse(text) as { deal?: unknown; deals?: unknown };
-    const known = Array.isArray(deals) && deals.every((id) => typeof id === 'string');
-    const chosen = deal === undefined || typeof deal === 'string';
-    return chosen && known ? ok({ deal, deals } as State) : damaged();
+    const { deal } = JSON.parse(text) as { deal?: unknown };
+    return deal === undefined || typeof deal === 'string' ? ok({ deal }) : damaged();
   } catch {
     return damaged();
   }
 }
 
-/** The state is written whole and renamed into place, so a failed save leaves the earlier state (#1739). */
+/**
+ * The state is written whole beside the file and moved over it (the app's `nodeFolder` write), so a failed save
+ * leaves the earlier state and the last of two saves wins whole (#1739).
+ */
 function writeState(home: string, state: State): Result<void> {
-  const file = path.join(home, STATE_FILE);
-  const temporary = `${file}.${process.pid}.tmp`;
   try {
-    mkdirSync(home, { recursive: true });
-    writeFileSync(temporary, JSON.stringify(state), { mode: 0o600 });
-    renameSync(temporary, file);
+    nodeFolder(home).write(STATE_FILE, JSON.stringify(state));
     return ok(undefined);
   } catch (error) {
-    removeQuietly(temporary);
     return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));
   }
 }
 
 /** `open` replaces a damaged state file, as its error tells the person to do. */
 export function healState(home: string): Result<void> {
-  return withStateLock(lockOf(home), () => (readState(home).ok ? ok(undefined) : writeState(home, { deals: [] })));
+  return readState(home).ok ? ok(undefined) : writeState(home, {});
 }
 
 /** The deal `open` chose, saved in the install's home so later commands in this program use it. */
 export function saveOpenedDeal(home: string, id: string): Result<void> {
-  return withStateLock(lockOf(home), () => {
-    const state = readState(home);
-    return writeState(home, { deals: state.ok ? state.value.deals : [], deal: id });
-  });
+  return writeState(home, { deal: id });
 }
 
-/**
- * Decision (#1739): a deal's number is its place in the install's append-only record of deals seen. A new deal
- * takes the next number and a deleted deal's number stays unused, so a number never names another deal later.
- */
+/** A deal's number is stable across runs, even runs at the same moment (`dealLedger.ts`). */
 export function stableNumbers(home: string, listed: readonly NumberedDeal[]): Result<NumberedDeal[]> {
-  return withStateLock(lockOf(home), () => numberDeals(home, listed));
-}
-
-function numberDeals(home: string, listed: readonly NumberedDeal[]): Result<NumberedDeal[]> {
-  const state = readState(home);
-  if (!state.ok) return state;
-  const known = state.value.deals;
-  const added = listed.filter((deal) => !known.includes(deal.id)).map((deal) => deal.id);
-  if (added.length > 0) {
-    const saved = writeState(home, { ...state.value, deals: [...known, ...added] });
-    if (!saved.ok) return saved;
+  try {
+    return numberDeals(nodeFolder(path.join(home, LEDGER_FOLDER)), listed);
+  } catch (error) {
+    return fail(invalid(`deal numbers could not be saved: ${(error as Error).message}`));
   }
-  const order = [...known, ...added];
-  const numbered = listed.map((deal) => ({ ...deal, number: order.indexOf(deal.id) + 1 }));
-  return ok(numbered.sort((a, b) => a.number - b.number));
 }
 
 export function openedDeal(home: string): Result<string | undefined> {
