@@ -12,7 +12,8 @@ afterEach(() => { for (const host of open.splice(0)) host.close(); });
 
 function setup(expiresIn = 3600) {
   const s = standIn();
-  const holder = tokenHolder({ waitMs: 0 });
+  const asked: { renew?: () => void } = {};
+  const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
   const { store, writes } = memoryStore();
   const nonceOf = (body: URLSearchParams) => linkOf().searchParams.get('nonce')!;
   let latest = '';
@@ -22,6 +23,7 @@ function setup(expiresIn = 3600) {
     : { body: tokenReply({ nonce: nonceOf(body), expiresIn }) });
   const host = chatgptHost({ holder, store, fetch: s.fetch, issuer: ISSUER, port: 0 });
   open.push(host);
+  asked.renew = () => { void host.renew(); };
   const signin = hostSignIn({ holder, validate: async () => ({ ok: true, value: undefined }), chatgpt: host });
   const status = async () => resultValue(await signin.status());
   const start = async () => {
@@ -40,6 +42,13 @@ function setup(expiresIn = 3600) {
 }
 
 describe('the host signing in with the account', () => {
+  it('does not start a sign-in by itself when there is nothing to renew', async () => {
+    const { holder, status } = setup();
+    await expect(holder.get()).rejects.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect((await status()).link).toBeUndefined();
+  });
+
   it('offers single sign-on and gives the link in the status once started', async () => {
     const { status, start } = setup();
     expect(await status()).toMatchObject({ signedIn: false, sso: true });

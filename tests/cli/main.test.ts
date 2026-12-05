@@ -144,6 +144,35 @@ test('login reads the key from the pipe, prompts on stderr, and prints it nowher
   expect(refused.out.join('')).toContain('not accepted');
 });
 
+test('login --sso starts the account sign-in and says where to go next, without reading a key', async () => {
+  const link = 'https://auth.example.test/authorize?state=abc';
+  const { go, calls, out, err } = setup({ stdin: '', reply: () => ok({ kind: 'action', data: { signedIn: false, sso: true, link } }) });
+  expect(await go('login', '--sso', '--format', 'json')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'SignIn', input: { sso: true } });
+  expect(JSON.parse(out.join('')).data.link).toBe(link);
+  expect(err.join('')).toContain('punchlist login --callback');
+});
+
+test('login --callback reads the pasted address from the pipe and prints it nowhere, even in a refusal', async () => {
+  const address = 'http://127.0.0.1:1455/auth/callback?code=secret-code-1&state=s';
+  const { go, calls, out, err } = setup({ stdin: `${address}\n` });
+  expect(await go('login', '--callback', '--format', 'json')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'SignIn', input: { callback: address } });
+  expect(out.join('') + err.join('')).not.toContain('secret-code-1');
+  const refused = setup({
+    stdin: `${address}\n`, reply: () => fail(invalid(`The address ${address} was not accepted`)),
+  });
+  expect(await refused.go('login', '--callback', '--format', 'json')).toBe(1);
+  expect(refused.out.join('') + refused.err.join('')).not.toContain('secret-code-1');
+});
+
+test('login takes one way at a time, and the address is never an argument', async () => {
+  const { go, calls } = setup({ stdin: '' });
+  expect(await go('login', '--sso', '--callback')).toBe(2);
+  expect(await go('login', '--callback=http://x.test/?code=c')).toBe(2);
+  expect(calls).toEqual([]);
+});
+
 test('what cannot be understood is a usage error and sends nothing', async () => {
   const cases = [
     ['questions', '--help', '--bogus=x'], ['deals', '--bogus=x'], ['login', '--key', 'dummy'],

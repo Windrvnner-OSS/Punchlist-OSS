@@ -19,7 +19,7 @@ export interface ChatgptHost {
   link(): string | undefined;
   /** what is wrong with the last sign-in, in plain words, until a new one starts */
   problem(): string | undefined;
-  /** renews the access token now, from the kept refresh token */
+  /** renews the access token now, from the kept refresh token; does nothing when none is kept */
   renew(): Promise<void>;
   close(): void;
 }
@@ -80,7 +80,8 @@ export function chatgptHost(deps: ChatgptDeps & { holder: TokenHolder }): Chatgp
     link: () => attempt?.link,
     problem: () => problem,
     async renew() {
-      if (!closed && !attempt) await host.start();
+      // with no refresh token kept there is nothing to renew, and a sign-in waits for someone to ask for it
+      if (!closed && !attempt && deps.store.read()?.refreshToken) await host.start();
     },
     close() {
       closed = true;
