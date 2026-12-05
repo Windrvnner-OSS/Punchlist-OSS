@@ -18,7 +18,6 @@ import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { ResolveDialog } from '../../src/ui/resolve';
 import { IssuesListDialog } from '../../src/ui/issuesList';
 import { ImportDialog } from '../../src/ui/qaImport';
-import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
 import { ConflictView } from '../../src/ui/conflict';
@@ -50,7 +49,6 @@ vi.mock('../../src/app/issuesList', async (original) =>
   swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
 vi.mock('../../src/app/qaImport', async (original) =>
   swapped.wrap(await original(), ['loadQaImport', 'replaceQaImport', 'clearQaImport']));
-vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
 // Three tests inject a rejection no port can produce, and only check that the busy mark ends; their rethrow is
@@ -361,35 +359,6 @@ describe('Q&A import', () => {
     expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
     await startOver();
     expect(calls.count).toBe(2);
-  });
-});
-
-describe('Export', () => {
-  it('enables Export again when the write rejects, and Export works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const calls = rejectingPort(store.services.sheets, 'write');
-    const host = await mount(store, <ExportQaDialog dealId={dealId} />);
-    const go = () => host.querySelector<HTMLButtonElement>('.xfoot .btn.pri')!;
-    expect(go().disabled).toBe(false);
-    await click(go());
-    expect(calls.count).toBe(1);
-    expect(host.querySelector('.xfoot .err')?.textContent).toBe('Couldn’t build the export: write rejected');
-    expect(go().disabled).toBe(false);
-    await click(go());
-    expect(calls.count).toBe(2);
-    expect(go().disabled).toBe(false);
-  });
-});
-
-describe('Export, a failed write', () => {
-  it('shows the failure’s own text after the usual sentence, and offers Retry', async () => {
-    const { store, dealId } = await bigDeal();
-    store.services.fs.save = async () => { throw new Error('disk full'); };
-    const host = await mount(store, <ExportQaDialog dealId={dealId} />);
-    const go = () => host.querySelector<HTMLButtonElement>('.xfoot .btn.pri')!;
-    await click(go());
-    expect(host.querySelector('.xfoot .err')?.textContent).toBe('Couldn’t build the export: disk full');
-    expect(go().textContent).toBe('Retry');
   });
 });
 

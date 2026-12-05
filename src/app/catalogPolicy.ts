@@ -47,7 +47,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   // #1739: The remaining file workflows stay on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop', reference: 'dealId' }, [
     'AddFolders', 'KeepQaLog', 'SetQaLogFolder',
-    'ExportQuestions', 'ExportFindings', 'MakeDealMemo', 'ReadCitedPage', 'PreviewIssuesList',
+    'ReadCitedPage', 'PreviewIssuesList',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', loadRecords: 'checklistEdit' }, [
     'EditDeal',
@@ -75,7 +75,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'Ask', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
-    'ReadDocumentFile', 'ReadSheet',
+    'ReadDocumentFile', 'ReadSheet', 'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',

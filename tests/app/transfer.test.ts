@@ -11,9 +11,9 @@ import { CreateFinding } from '../../src/app/commands/findings';
 import { RequestDraft, AcceptDraft } from '../../src/app/commands/drafts';
 import { ok } from '../../src/domain/result';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { dealQuestions, dealFindings } from '../../src/app/state';
+import { dealQuestions } from '../../src/app/state';
 import {
-  qaFilterFromPage, exportQuestions, exportFindings, readImportFile, previewImport, type QaExportFilter,
+  exportQuestions, readImportFile, previewImport,
 } from '../../src/app/transfer';
 import { loadChecklistSource } from '../../src/app/listRead';
 import { search, loadAllForSearch } from '../../src/app/search';
@@ -23,7 +23,7 @@ let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 10, 0, 0, t
 let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${String(seq++).padStart(7, '0')}` };
 function make(kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] }; const repo = memRepo(clock.now, kv);
-  const saved: { name: string; bytes: Uint8Array }[] = []; const calls = { brief: 0 }; let saveResult: any = { ok: true, value: 'saved' };
+  const saved: { name: string; bytes: Uint8Array }[] = []; const calls = { brief: 0 };
   // a draft is always found, with two sources, so a test can take an AI draft as a response
   const ai = { ...mockAi(opts, repo), draft: async () => ok({ status: 'found' as const, text: 'The lock-up is 1.10x.', sources: [{ doc: 'Credit agreement.pdf', loc: 'p. 41', docId: 'doc_fa' }, { doc: 'Model.xlsx', loc: 'CFADS!C3', docId: 'doc_model' }] }) };
   const store = new Store({
@@ -33,9 +33,9 @@ function make(kv = disk()) {
     fs: {
       pickFolders: null,
       pathFor: null,
-      save: async (name, bytes) => {
-        if (saveResult.ok && saveResult.value === 'saved') saved.push({ name, bytes });
-        return saveResult;
+      writePath: async (name, bytes) => {
+        saved.push({ name, bytes });
+        return ok({ path: name });
       },
     },
     sheets: csvCodec,
@@ -44,7 +44,7 @@ function make(kv = disk()) {
     clock,
     ids,
   });
-  return { store, kv, repo, saved, calls, setSave: (r: any) => { saveResult = r; } };
+  return { store, kv, repo, saved, calls };
 }
 const fileOf = (name: string, bytes: Uint8Array) => ({ name, size: bytes.length, arrayBuffer: async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer });
 
@@ -69,9 +69,9 @@ describe('export and import through the ports', () => {
     await store.dispatch(SetQuestionStatus, { dealId, questionId: q1.id, status: 'answered' });
     const before = JSON.stringify(store.get().questions);
 
-    const r = await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: ['Lender A'] });
+    const r = await exportQuestions(store, dealId, { to: '/log.csv', from: 'Lender A' });
     expect(r.ok && r.value.rows).toBe(1);
-    expect(saved[0].name).toBe('Project Datum Q4 Q&A log - Lender A.csv');                  // the stand-in writes CSV; the app writes .xlsx through LibreOffice (tests/backend/sheets)
+    expect(saved[0].name).toBe('/log.csv');
     expect(JSON.stringify(store.get().questions)).toBe(before);                 // exporting changes nothing
 
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
@@ -106,7 +106,7 @@ describe('export and import through the ports', () => {
     expect(before.provenance).toMatchObject({
       origin: 'ai', sources: [{ doc: 'Credit agreement.pdf' }, { doc: 'Model.xlsx' }],
     });
-    await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: [before.askedBy] });
+    await exportQuestions(store, dealId, { to: '/log.csv', from: before.askedBy });
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes));
     if (!back.ok) throw new Error(back.error.message);
     const p = prepareImport(back.value.rows, back.value.mapping, undefined, { headings: back.value.columns });
@@ -153,7 +153,7 @@ describe('export and import through the ports', () => {
     }
     await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: '  Yes, as written.\n' });
     const before = JSON.stringify(store.get().questions);
-    await exportQuestions(store, dealId, { status: 'all', workstream: '', askedBy: ['Lender A '] });
+    await exportQuestions(store, dealId, { to: '/log.csv', from: 'Lender A ' });
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
     const p = prepareImport(back.value.rows, back.value.mapping);
     expect(p.rows[0]).toMatchObject({
@@ -232,7 +232,7 @@ describe('export and import through the ports', () => {
     // exactly a cell: saved, exported whole, and a merge of that file changes nothing
     const full = Array.from({ length: 900 }, (_, i) => `Clause ${i}: the lender may sweep cash.\r\n`).join('').slice(0, TEXT_MAX);
     expect((await store.dispatch(SetResponse, { dealId, questionId: q1.id, response: full })).ok).toBe(true);
-    const filter: QaExportFilter = { status: 'all', workstream: '', askedBy: [q1.askedBy] };
+    const filter = { to: '/log.csv', from: q1.askedBy };
     const ex = await exportQuestions(store, dealId, filter);
     expect(ex.ok && ex.value.rows).toBe(1);
     const back = await readImportFile(store, fileOf('log.csv', saved[0].bytes)); if (!back.ok) throw new Error(back.error.message);
@@ -240,24 +240,6 @@ describe('export and import through the ports', () => {
     expect(p.rows[0].response.endsWith('[cut: longer than Excel allows in one cell]')).toBe(false);
     // its line breaks are stored as CR LF in the app and come back as LF: that is no change to the response
     expect(previewImport(store, dealId, p.rows)).toEqual(NOTHING_TO_CHANGE);
-  });
-
-  it('reports a canceled save, an empty selection and a failed save without claiming an export', async () => {
-    const { store, saved, setSave } = make(); await store.boot();
-    await store.dispatch(CreateDeal, { name: 'Datum', folders: [] }); const dealId = Object.keys(store.get().deals)[0]; await store.loadDeal(dealId);
-    await store.dispatch(CreateFinding, { dealId, title: 'Curtailment risk', workstream: 'Technical' });
-    expect((await exportFindings(store, dealId, { status: 'closed', workstream: '', reviewedOnly: false })).ok).toBe(false);
-    setSave({ ok: true, value: 'canceled' });
-    const c = await exportFindings(store, dealId, { status: 'all', workstream: '', reviewedOnly: false });
-    expect(c.ok && c.value.status).toBe('canceled');
-    setSave({ ok: false, error: { kind: 'failed', message: 'disk' } });
-    expect((await exportFindings(store, dealId, { status: 'all', workstream: '', reviewedOnly: false })).ok).toBe(false);
-    setSave({ ok: true, value: 'saved' });
-    const okr = await exportFindings(store, dealId, { status: 'all', workstream: '', reviewedOnly: false });
-    expect(okr.ok && okr.value.rows).toBe(1);
-    expect(saved.map((s) => s.name)).toEqual(['Project Datum findings.csv']);                      // the stand-in writes CSV; the app writes .xlsx through LibreOffice
-    const t = readCsv(saved[0].bytes); expect(t.ok && t.value.columns.slice(0, 5)).toEqual(['Title', 'Detail', 'Workstream', 'Status', 'Raised']);
-    expect(t.ok && [t.value.rows[0][0], t.value.rows[0][2], t.value.rows[0][3]]).toEqual(['Curtailment risk', 'Technical', 'Open']);
   });
 
   it('refuses files it cannot read, by type and content', async () => {
@@ -343,12 +325,11 @@ describe('a port that rejects gives a failed result with its own text', () => {
     return { ...made, dealId };
   }
 
-  it.each(['sheets.write', 'fs.save'] as const)('exports when %s rejects', async (port) => {
+  it.each(['sheets.write', 'fs.writePath'] as const)('exports when %s rejects', async (port) => {
     const { store, dealId } = await dealWithQuestion();
     if (port === 'sheets.write') store.services.sheets = { ...store.services.sheets, write: boom };
-    else store.services.fs = { ...store.services.fs, save: boom };
-    const filter = qaFilterFromPage(store.get(), dealId);
-    expect(text(await exportQuestions(store, dealId, { ...filter, status: 'all' }))).toBe('boom');
+    else store.services.fs = { ...store.services.fs, writePath: boom };
+    expect(text(await exportQuestions(store, dealId, { to: '/log.csv' }))).toBe('boom');
   });
 
   it('reads an import file when sheets.read rejects', async () => {
@@ -364,7 +345,7 @@ describe('a port that rejects gives a failed result with its own text', () => {
   });
 });
 
-it('names a single-firm export by the canonical spelling and keeps each original cell', async () => {
+it('matches a sender by canonical spelling and keeps each original cell', async () => {
   const { store, saved } = make();
   await store.boot();
   await store.dispatch(CreateDeal, { name: 'Datum', folders: [] });
@@ -373,10 +354,10 @@ it('names a single-firm export by the canonical spelling and keeps each original
   const mapping = suggestMapping(['No.', 'Question', 'Submitted by']);
   const rows = prepareImport([['1', 'Confirm leverage', 'Müller'], ['2', 'Confirm pricing', 'MULLER']], mapping).rows;
   expect((await store.dispatch(ImportQuestions, { dealId, rows })).ok).toBe(true);
-  const filter: QaExportFilter = { status: 'all', workstream: '', askedBy: ['Muller'] };
+  const filter = { to: '/log.csv', from: 'Muller' };
   const result = await exportQuestions(store, dealId, filter);
   expect(result.ok && result.value.rows).toBe(2);
-  expect(saved[0].name).toBe('Project Datum Q&A log - MULLER.csv');
+  expect(saved[0].name).toBe('/log.csv');
   const file = await readImportFile(store, fileOf(saved[0].name, saved[0].bytes));
   expect(file.ok && prepareImport(file.value.rows, file.value.mapping).rows.map((row) => row.askedBy))
     .toEqual(['Müller', 'MULLER']);

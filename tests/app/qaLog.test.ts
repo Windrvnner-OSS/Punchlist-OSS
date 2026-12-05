@@ -32,7 +32,6 @@ async function make(qaLogs: QaLogFiles, picks: string[] = ['X:\\Deals\\Proseware
     fs: {
       pickFolders: async () => { asked.push(1); return ok(picks); },
       pathFor: null,
-      save: async () => ok('saved' as const),
     },
     sheets: csvCodec,
     session: mockSession(opts),

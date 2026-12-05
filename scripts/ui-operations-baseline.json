@@ -279,29 +279,6 @@
       "unresolved capability access"
     ],
     "files": {
-      "src/ui/deal.tsx": [
-        {
-          "source": "onClick={() => act(done, () => void runMemo(store, d.id))}>{busy ? `${busy}…` : 'Deal Memo…'}</MenuItem>}",
-          "column": 43,
-          "chains": [
-            [1, 62, 58, 63, 110],
-            [1, 62, 59, 57, 61, 113],
-            [1, 62, 59, 57, 61, 116],
-            [1, 62, 59, 57, 137],
-            [1, 62, 59, 57, 139],
-            [1, 62, 59, 57, 140],
-            [1, 62, 59, 57, 143],
-            [1, 62, 59, 57, 147],
-            [1, 62, 59, 57, 159],
-            [1, 62, 59, 57, 160],
-            [1, 62, 59, 57, 166],
-            [1, 62, 59, 57, 167],
-            [1, 62, 60, 134],
-            [1, 62, 60, 162],
-            [1, 62, 107]
-          ]
-        }
-      ],
       "src/ui/dialogs.tsx": [
         {
           "source": "const kept = useNewDealDraft({ nd, path, restore: putBack, read: (p) => addPath(p) });",
@@ -1240,48 +1217,6 @@
             [1, 211, 29, 81, 95, 147],
             [1, 211, 29, 81, 95, 160],
             [1, 211, 29, 81, 111]
-          ]
-        }
-      ],
-      "src/ui/transfer.tsx": [
-        {
-          "source": "const exporting = useExport(store, () => exportQuestions(store, dealId, filter), 'question');",
-          "column": 44,
-          "chains": [
-            [1, 126, 131, 139],
-            [1, 126, 131, 162],
-            [1, 126, 131, 166],
-            [1, 126, 131, 170]
-          ]
-        },
-        {
-          "source": "<ExportFoot countId=\"x-count\" goId=\"x-go\" word=\"question\" total={total} exporting={exporting} />",
-          "column": 90,
-          "chains": [
-            [1, 212, 126, 131, 139],
-            [1, 212, 126, 131, 162],
-            [1, 212, 126, 131, 166],
-            [1, 212, 126, 131, 170]
-          ]
-        },
-        {
-          "source": "const exporting = useExport(store, () => exportFindings(store, dealId, filter), 'finding');",
-          "column": 44,
-          "chains": [
-            [1, 125, 131, 139],
-            [1, 125, 131, 162],
-            [1, 125, 131, 166],
-            [1, 125, 131, 170]
-          ]
-        },
-        {
-          "source": "<ExportFoot countId=\"fx-count\" goId=\"fx-go\" word=\"finding\" total={total} exporting={exporting} />",
-          "column": 91,
-          "chains": [
-            [1, 212, 125, 131, 139],
-            [1, 212, 125, 131, 162],
-            [1, 212, 125, 131, 166],
-            [1, 212, 125, 131, 170]
           ]
         }
       ]

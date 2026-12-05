@@ -33,7 +33,7 @@ async function mount(signin: AiSignIn) {
   const repo = memRepo(systemClock.now, disk());
   const store = new Store({
     repo, ai: mockAi({}, repo), docs: mockDocuments({}), session: mockSession({}), sheets: csvCodec,
-    local: new MemoryLocal(), fs: { pickFolders: null, pathFor: null, save: async () => ok('canceled') },
+    local: new MemoryLocal(), fs: { pickFolders: null, pathFor: null },
     clock: systemClock, ids: ulidIds, signin,
   });
   const { signIn: form } = windowSetupForms(store);

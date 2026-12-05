@@ -39,14 +39,17 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search shows “No matches.” once it finishes reading My Deals and finds no results (#491).
 - Search keeps the highlighted result when more records arrive, while that result is still listed (#501).
 - A deal's pages are Overview, Findings, Checklist, and Q&A; **Settings** → **Deals Open On** picks which page opens first (Overview by default). No new tabs are added.
-- The deal header holds Deal status and one ⋯ menu with **Check Again** (showing "Last checked [date]"), **Deal Memo…**, **Rename**, and, set apart, **Delete Deal…**.
+- The deal header holds Deal status and one ⋯ menu with **Check Again** (showing "Last checked [date]"),
+  **Rename**, and, set apart, **Delete Deal…**.
 - **Rename** saves the deal name only on Enter or leaving the box, with an edit field's save outcome; a name typed
   while its save is out stays kept, and Enter or leaving the box then sends it once the save lands (#1204).
 - The counterparty sits alone at the top right of every deal page. Structure, Sector, and Technology appear on Overview only.
 - Overview shows Findings, Checklist, and Q&A side by side. Each has a heading with "N in all" and one bar in up to three parts (open in red, in progress in the accent color, and done in gray), each part named on a leader line. Below them are Gaps in the Documents and Documents. There is no AI summary and there are no big numbers.
 - Each heading and figure on Overview opens its page filtered to what it counts. The open part of the Checklist bar is "to resolve" (flagged items, gaps, and "finding deleted"); "not settled" is shown separately. Words that don't fit move to the part's hover text.
 - Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
-- The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…**, **Export…**, and **Deleted…**; its filter menu holds Workstream and Reviewed. The list doesn't mark who raised a finding. It is grouped by workstream (A to Z, with "No workstream" last), and open findings marked "May be out of date" come first in each group.
+- The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…** and **Deleted…**.
+  Its filter menu holds Workstream and Reviewed. The list does not mark who raised a finding. It is grouped by
+  workstream (A to Z, with "No workstream" last), with open findings marked "May be out of date" first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
@@ -163,7 +166,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   dates and omit the reviewer. Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
 - An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or more parties). If there is no log, the first update creates one in the app's layout, in a folder a person picks. A later party's file only adds and updates questions and is never written to.
-- Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
+- Updates add no columns and never write to a formula cell. To reply to one party, pass `from` to `ExportQuestions`.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
   and review in Import Q&A Log before Update Q&A Log writes to the file. Update Q&A Log also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
@@ -338,8 +341,13 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The memo asks for a key risk write-up of at most two paragraphs and `memo.riskWords` words (default 200, at least
   50). A longer one is sent back to be shortened through the usual retry and escalation, and is kept as the model wrote it if it stays long (#659, #806).
 - The memo reports facts only: no recommendation, mitigants, next steps, or judging words.
-- A memo whose one-page summary can't be written fails with Retry and is not saved (#1065).
-- **Deal Memo…** in the deal header's ⋯ menu asks where to save (Word or PDF), then makes the memo; there is no review step.
+- A memo whose one-page summary cannot be written fails without saving a file (#1065).
+- Decision: `memo --to` checks its Word or PDF destination before generation. A failed write keeps the generated
+  bytes for the same deal and destination until a successful write or a different destination (#1739).
+- Decision: `export questions --to` and `export findings --to` use the list order and filters, including
+  Changed, Versions, and Reassess. Conflicts follow the list rules and question text matches word starts (#1739).
+- Decision: Hosted and MCP callers can use any absolute path on the host for all three commands. An existing file
+  is never replaced; a destination that exists is refused (#1739).
 - The memo has no text in capitals, headings included.
 - Risks are rated High, Medium, or Low, only in the memo, by the model against the control file's definitions. A finding keeps its rating until the finding changes, so two memos agree. The memo carries no AI mark, only one disclaimer at the end. High prints in red; Medium and Low print in the text color.
 - When ratings are unresolved, the memo asks the model to say so and describe risks from the evidence. The first-page
@@ -628,8 +636,8 @@ These decisions are for the rebuilt deal screen in [deal-screen-design.md](deal-
 (#881). Once built, they replace Deal status wherever it appears (Look and feel, Pages and navigation), **Past
 Conversations** in every composer (Conversations), and **Keep It** in confirms (Working rules).
 They also replace the deal header, Overview, the Findings page, and **Deals Open On** (Pages and navigation); the
-Findings worklist beside the Checklist (Findings, Checklist); Overview's counts (Checklist); **Deal Memo…** in the ⋯
-menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings, AI and models).
+Findings worklist beside the Checklist (Findings, Checklist); Overview's counts (Checklist); and Check again's place and
+**Check the N Left Out** (Findings, AI and models).
 
 - A deal shows its conversation on the left and, when opened, one pane on the right. The pane's tabs are Tasks, Diligence, and Q&A, always in that order, followed by any opened finding, document, or task, each with ×.
 - The selected tab is 1.5 times as wide as each other tab, and the rest share the bar equally. A hairline separates unselected tabs, the selected tab sits raised, and tabs show no counts. An unselected tab too narrow for its name drops its icon before shortening the word. The Diligence tab uses the Checklist's icon.

@@ -86,19 +86,8 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
   await shot(page, 'question-workstream', scheme, size);
   await page.keyboard.press('Escape'); await page.waitForTimeout(150);
 
-  if (full) {   // the dialogs: the same lists in the same order
-    await page.evaluate((d) => store.ui({ dialog: { kind: 'exportQa', dealId: d } }), id); await page.waitForSelector('#x-by');
-    const firms = await page.$$eval('#x-by label > span:not(.c)', (s) => s.map((x) => x.textContent));
-    const xws = await texts(page, '#x-ws option');
-    say(`${tag}: ` + 'Q&A export: the Submitted by check marks are as before, a blank party named Not recorded', firms[0] === 'All firms' && firms.includes('Not recorded') && firms.length === PARTIES.length + 2, JSON.stringify(firms));
-    // No workstream last, as the page's filter has it
-    const xOrder = JSON.stringify(['All Workstreams', ...allWs, 'No workstream']);
-    say(`${tag}: ` + 'Q&A export: workstreams All, then A to Z, No workstream last', JSON.stringify(xws) === xOrder,
-      JSON.stringify(xws));
-    await shot(page, 'export-qa', scheme, size);
-    await page.keyboard.press('Escape'); await page.waitForSelector('#x-by', { state: 'detached' });
-
-    // findings: a new finding's workstream, an edit's (with an imported name of its own), and the export's
+  if (full) {
+    // Findings: workstreams when adding or editing a finding.
     await page.goto(URL + '#deal-' + id); await page.waitForSelector('#f-new', { timeout: 60000 });
     await page.click('#f-new'); await page.waitForSelector('#af-ws');
     const add = await texts(page, '#af-ws option');
@@ -113,7 +102,7 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
     say(`${tag}: ` + 'Editing a finding: its own workstream takes its place A to Z', JSON.stringify(edit) === JSON.stringify(az([...app, 'Permitting'])), JSON.stringify(edit));
     await page.keyboard.press('Escape');
     // a finding the model left with no workstream: "No workstream" is shown, last, and the title alone saves (#1062)
-    // its own finding, so the deal's other workstreams (Permitting, checked by the export below) stay as they are
+    // its own finding, so the deal's other workstreams stay as they are
     const blankId = await page.evaluate(async (d) => {
       const made = { dealId: d, title: 'Survey not dated', workstream: 'Tax' };
       await store.dispatch(store.commandNamed('CreateFinding'), made, { quiet: true });
@@ -145,14 +134,7 @@ for (const [size, scheme] of [[[1280, 736], 'dark'], [[1280, 736], 'light'], [[1
     const fused = await page.evaluate(() => Object.values(store.get().findings).map((f) => f.workstream));
     say(`${tag}: ` + 'Findings filter: workstreams All, then A to Z, No workstream last as the list heads them', JSON.stringify(ff) === JSON.stringify(['All Workstreams', ...az(new Set(fused.map((w) => w.trim()).filter(Boolean))), ...(fused.some((w) => !w.trim()) ? ['No workstream'] : [])]), JSON.stringify(ff));
     await page.keyboard.press('Escape');
-    await page.evaluate((d) => store.ui({ dialog: { kind: 'exportFindings', dealId: d } }), id); await page.waitForSelector('#fx-ws');
-    const fx = await texts(page, '#fx-ws option'); const all = await page.evaluate(() => Object.values(store.get().findings).map((f) => f.workstream)); const used = all.map((w) => w.trim()).filter(Boolean);
-    say(`${tag}: ` + 'Findings export: workstreams All, then A to Z', used.includes('Permitting')
-      && JSON.stringify(fx) === JSON.stringify(['All Workstreams', ...az(new Set(used)),
-      ...(all.some((w) => !w.trim()) ? ['No workstream'] : [])]), JSON.stringify(fx));
-    await page.keyboard.press('Escape');
-
-    // Settings keeps the firm’s checklist shelf.
+    // Settings, the firm's checklist: the technology lists A to Z, and the name field suggests them A to Z
     await page.goto(URL + '#overview-' + id); await page.waitForSelector('#u-menu');   // the finding page's slim rail has no account row
     await page.click('#u-menu');
     await page.click('#s-checklist-open');

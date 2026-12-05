@@ -23,7 +23,7 @@ function makeStore(kv = disk()) {
   const opts = { latency: [0, 0] as [number, number] };
   return new Store({
     repo: memRepo(clock.now, kv), ai: mockAi(opts), docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   });
 }
