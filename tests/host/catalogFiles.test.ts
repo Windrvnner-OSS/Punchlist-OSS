@@ -149,3 +149,15 @@ test('reviewed preview rows apply without the consumed grant', async () => {
   })).toMatchObject({ ok: true, value: { kind: 'action', data: { created: 1 } } });
   controller.abort();
 });
+
+test('a partly staged file does not continue on another runtime', async () => {
+  const peer = createCatalogPeer('outside', new AbortController().signal);
+  const first = { retired: new AbortController().signal } as FolderRuntime;
+  const second = { retired: new AbortController().signal } as FolderRuntime;
+  const method = 'catalog.stageFile' as const;
+  const bytes = new Uint8Array([1, 2]);
+  const opened = await peer(first, { method, payload: { name: 'a.pdf', offset: 0, last: false }, bytes });
+  expect(opened).toMatchObject({ ok: true, value: { received: 2 } });
+  const moved = await peer(second, { method, payload: { name: 'a.pdf', offset: 2, last: true }, bytes });
+  expect(moved).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+});

@@ -68,7 +68,7 @@ function* fileChunks(bytes: Uint8Array | undefined) {
   const chunked = length > FILE_CHUNK_BYTES;
   for (let offset = 0; ; offset += FILE_CHUNK_BYTES) {
     const end = Math.min(offset + FILE_CHUNK_BYTES, length);
-    yield { chunk: chunked ? bytes?.subarray(offset, end) : bytes, last: end === length, end, chunked };
+    yield { chunk: chunked ? bytes?.subarray(offset, end) : bytes, last: end === length, offset, end, chunked };
     if (end === length) return;
   }
 }
@@ -76,8 +76,9 @@ function* fileChunks(bytes: Uint8Array | undefined) {
 function fileStager(request: SendRequest, binary?: true): StageFile {
   async function stage({ name, bytes }: Parameters<StageFile>[0]): ReturnType<StageFile> {
     try {
-      for (const { chunk, last, end, chunked } of fileChunks(binary ? bytes : undefined)) {
-        const reply = await request('catalog.stageFile', chunked ? { name, last } : { name }, chunk);
+      for (const { chunk, last, offset, end, chunked } of fileChunks(binary ? bytes : undefined)) {
+        const payload = chunked ? { name, offset, last } : { name };
+        const reply = await request('catalog.stageFile', payload, chunk);
         const settled = chunkReply(reply as StageReply, last, end);
         if (settled) return settled;
       }

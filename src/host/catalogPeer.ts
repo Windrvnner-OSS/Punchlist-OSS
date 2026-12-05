@@ -19,7 +19,11 @@ const confirmPayload = z.strictObject({
   answer: ConfirmationAnswer,
 });
 
-const stagePayload = z.strictObject({ name: z.string(), last: z.boolean().optional() });
+const stagePayload = z.strictObject({
+  name: z.string(),
+  offset: z.number().int().nonnegative().optional(),
+  last: z.boolean().optional(),
+});
 
 function stageFile(grants: ReturnType<typeof createFileGrants>, payload: unknown, bytes?: Uint8Array) {
   const parsed = stagePayload.safeParse(payload);
@@ -57,6 +61,8 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
       grants.discardStaging();
       return fail(notFound('Catalog entry not found'));
     }
+    // A partly staged file belongs to the runtime that received its first chunk.
+    if (stagedRuntime !== runtime.retired) grants.discardStaging();
     const staged = stageFile(grants, payload, bytes);
     if (staged.ok && stagedRuntime !== runtime.retired) {
       stagedRuntime?.removeEventListener('abort', grants.clear);

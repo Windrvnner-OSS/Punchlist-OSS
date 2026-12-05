@@ -32,11 +32,14 @@ export function createFileGrants() {
     staging = undefined;
   }
 
-  function stage({ name, bytes, last = true }: {
-    name: string; bytes: Uint8Array; last?: boolean;
+  /** Offset 0 starts a file afresh; a later chunk must continue the open staging exactly where it stopped. */
+  function stage({ name, bytes, offset = 0, last = true }: {
+    name: string; bytes: Uint8Array; offset?: number; last?: boolean;
   }): Result<FileStageReply> {
-    const current = staging ?? { name, chunks: [], received: 0 };
+    const open = offset === 0 ? undefined : staging;
+    const current = open ?? { name, chunks: [], received: 0 };
     discardStaging();
+    if (offset !== current.received) return fail(invalid('File chunk does not continue the staged file'));
     if (!name || name === '.' || name === '..' || posix.basename(name) !== name || win32.basename(name) !== name) {
       return fail(invalid('Expected a file name without a directory'));
     }

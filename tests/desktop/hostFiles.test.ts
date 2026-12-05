@@ -193,7 +193,7 @@ test('a different chunk name drops staging and a dispatch needs a completed gran
     expect(await peer.send('catalog.dispatch', { name: 'AttachSelectedFile', input: { dealId } })).toMatchObject({
       ok: false, error: { kind: 'invalid' },
     });
-    expect(await peer.send('catalog.stageFile', { name: 'different.bin' }, bytes)).toMatchObject({
+    expect(await peer.send('catalog.stageFile', { name: 'different.bin', offset: 1 }, bytes)).toMatchObject({
       ok: false, error: { kind: 'invalid' },
     });
     expect(await peer.send('catalog.stageFile', { name: 'first.bin', last: false }, bytes)).toEqual({
@@ -241,8 +241,8 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
     const pdf = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
     const bytes = Buffer.concat([pdf, Buffer.alloc(450 * 1024 * 1024, 0x5a)]);
     // Distinct boundary bytes distinguish reordered chunks from an exact copy.
-    for (let index = pdf.length; index < bytes.length; index += 1024 * 1024) {
-      bytes[index] = index / (1024 * 1024) % 256;
+    for (let index = pdf.length, mark = 0; index + 4 <= bytes.length; index += 1024 * 1024, mark += 1) {
+      bytes.writeUInt32BE(mark, index);
     }
     const digest = createHash('sha256').update(bytes).digest('hex');
     const grant = resultValue(await outside.catalog.stageFile({ name: 'Large.pdf', bytes }));

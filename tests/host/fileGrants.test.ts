@@ -26,10 +26,11 @@ describe('file grants', () => {
     const grants = createFileGrants();
     const name = 'room.pdf';
     const bytes = Uint8Array.of(1, 2);
-    expect(resultValue(grants.stage({ name, bytes, last: false }))).toEqual({ received: 2 });
+    expect(resultValue(grants.stage({ name, bytes, offset: 0, last: false }))).toEqual({ received: 2 });
     bytes.fill(0);
-    expect(resultValue(grants.stage({ name, bytes: Uint8Array.of(3), last: false }))).toEqual({ received: 3 });
-    const result = resultValue(grants.stage({ name, bytes: Uint8Array.of(4) }));
+    const third = grants.stage({ name, bytes: Uint8Array.of(3), offset: 2, last: false });
+    expect(resultValue(third)).toEqual({ received: 3 });
+    const result = resultValue(grants.stage({ name, bytes: Uint8Array.of(4), offset: 3 }));
     expect(result).toMatchObject({ fileGrant: expect.any(String) });
     const file = resultValue(grants.take(fileGrant(result)));
     expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3, 4]);
@@ -39,7 +40,7 @@ describe('file grants', () => {
     const grants = createFileGrants();
     const file = { name: 'room.pdf', bytes: Uint8Array.of(1) };
     grants.stage({ ...file, last: false });
-    expect(grants.stage({ ...file, name: 'different.pdf' }).ok).toBe(false);
+    expect(grants.stage({ ...file, name: 'different.pdf', offset: 1 }).ok).toBe(false);
     expect(resultValue(grants.stage({ ...file, last: false }))).toEqual({ received: 1 });
   });
 
@@ -76,5 +77,37 @@ describe('file grants', () => {
     const grant = fileGrant(resultValue(grants.stage({ name: 'empty.pdf', bytes: new Uint8Array() })));
     const results = await Promise.all([0, 1].map(async () => grants.take(grant)));
     expect(results.filter((result) => result.ok)).toHaveLength(1);
+  });
+
+  const part = (...values: number[]) => Uint8Array.from(values);
+
+  test('a chunk must continue exactly where the staged file stopped', () => {
+    const grants = createFileGrants();
+    expect(grants.stage({ name: 'a.pdf', bytes: part(1, 2), offset: 0, last: false }).ok).toBe(true);
+    expect(grants.stage({ name: 'a.pdf', bytes: part(3), offset: 1, last: true }).ok).toBe(false);
+    // The refusal dropped the staging, so even the right offset has nothing to continue.
+    expect(grants.stage({ name: 'a.pdf', bytes: part(3), offset: 2, last: true }).ok).toBe(false);
+  });
+
+  test('a last chunk with no staged start gets no grant (a truncated file)', () => {
+    const grants = createFileGrants();
+    expect(grants.stage({ name: 'a.pdf', bytes: part(9), offset: 4, last: true }).ok).toBe(false);
+  });
+
+  test('offset 0 discards a leftover partial upload of the same name', async () => {
+    const grants = createFileGrants();
+    grants.stage({ name: 'a.pdf', bytes: part(1, 1, 1), offset: 0, last: false });
+    const grant = fileGrant(resultValue(grants.stage({ name: 'a.pdf', bytes: part(7, 8) })));
+    const file = resultValue(grants.take(grant));
+    expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([7, 8]);
+  });
+
+  test('chunks in order assemble one exact file', async () => {
+    const grants = createFileGrants();
+    expect(resultValue(grants.stage({ name: 'a.pdf', bytes: part(1, 2), offset: 0, last: false })))
+      .toEqual({ received: 2 });
+    const grant = fileGrant(resultValue(grants.stage({ name: 'a.pdf', bytes: part(3, 4), offset: 2, last: true })));
+    const file = resultValue(grants.take(grant));
+    expect([...new Uint8Array(await file.arrayBuffer())]).toEqual([1, 2, 3, 4]);
   });
 });
