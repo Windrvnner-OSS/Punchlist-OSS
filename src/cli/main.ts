@@ -2,6 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { Page } from '../domain/page';
+import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Result } from '../domain/result';
 import { parseArgv, type Parsed } from './argv';
 import { confirmHere } from './confirm';
@@ -74,6 +75,16 @@ type Understood =
 function readBase(text: string | undefined): Result<number | undefined> {
   if (text === undefined) return ok(undefined);
   return /^\d+$/.test(text) ? ok(Number(text)) : fail(invalid(`--base needs the rev a read returned, not "${text}"`));
+}
+
+/** The entries a call may run: the table's pick for what was typed, or all of a row that has no picks (#1739). */
+function pickedEntries(row: TypedRow, args: Parsed): readonly string[] | string {
+  if (!row.by) return row.entries;
+  const count = args.words.length;
+  const flags = [...args.flags.keys(), ...args.booleans];
+  const use: Use = { ids: count === 0 ? 'none' : count === 1 ? 'one' : 'many', flags };
+  const entry = entryFor({ ...row, by: row.by }, use);
+  return entry ? [entry] : `${row.name} does not take that combination of words and flags`;
 }
 
 /** A flag typed with no command is a mistake unless it is one every command takes. */
@@ -203,7 +214,9 @@ function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]
 
 async function runEntry(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
-  const entries = row.entries.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
+  const picked = pickedEntries(row, args);
+  if (typeof picked === 'string') return report.usage(row.name, picked);
+  const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));
   const dealWord = entries.some(({ name }) => wordOf(name) !== undefined);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);

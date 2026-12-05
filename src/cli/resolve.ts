@@ -1,3 +1,4 @@
+import type { TypedName } from '../app/typedNames';
 import { fail, ok, type Result } from '../domain/result';
 
 /** One typed command: the shape of a row in the typed-name table (`src/app/typedNames.ts`). */
@@ -6,6 +7,8 @@ export interface TypedRow {
   aliases: readonly string[];
   /** The catalog names this typed name stands for. */
   entries: readonly string[];
+  /** Which entry a call runs when several fit the name: the typed-name table's picks (`entryFor`). */
+  by?: TypedName['by'];
   /** A spelling that presets a flag, as the table writes it: `reopen findings` is `--status open`. */
   flags?: Readonly<Record<string, string>>;
   /** Some of its entries are not public yet: the help leaves the name out until they are. */

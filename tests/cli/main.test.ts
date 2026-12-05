@@ -26,6 +26,12 @@ const descriptions = [
 const rows: TypedRow[] = [
   { name: 'deals', aliases: ['deal'], entries: ['ListDeals', 'GetDeal'] },
   { name: 'questions', aliases: ['question'], entries: ['ListQuestions'] },
+  {
+    name: 'questions by',
+    aliases: [],
+    entries: ['ListQuestions', 'DeleteQuestion'],
+    by: [{ entry: 'DeleteQuestion', when: { ids: 'one' } }, { entry: 'ListQuestions' }],
+  },
   { name: 'delete questions', aliases: ['delete question'], entries: ['DeleteQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
   { name: 'login', aliases: [], entries: ['SignIn'] },
@@ -281,4 +287,12 @@ test('--base is sent with the write, and must be a whole number', async () => {
   expect(await go('delete', 'questions', 'q1', '--deal', '1', '--base', '4')).toBe(0);
   expect(wrote('DeleteQuestion')[0].base).toBe(4);
   expect(await go('delete', 'questions', 'q1', '--deal', '1', '--base', 'x')).toBe(2);
+});
+
+test('a typed name with picks runs the entry its words and flags fit', async () => {
+  const { go, calls } = setup();
+  expect(await go('questions', 'by', '--deal', '1')).toBe(0);
+  expect(calls.at(-1)?.name).toBe('ListQuestions');
+  expect(await go('questions', 'by', 'q1', '--deal', '1')).toBe(0);
+  expect(calls.at(-1)?.name).toBe('DeleteQuestion');
 });
