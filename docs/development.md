@@ -100,6 +100,9 @@ Store with stand-in ports. Run the test in Node without a window. The fake-clock
 npx vitest run tests/app/coreWorkflows.test.ts --environment node --no-file-parallelism
 ```
 
+The Q&A log and file-import command scenarios live in [the Q&A log command rows](cli-rows-qa-log.md).
+The hosted tests exercise command dispatch without a window. The same cases define what the built CLI must verify.
+
 The search relevance report (`tests/backend/searchRelevance.test.ts`) ranks 2,000 labelled questions over a seeded room
 of 1,000 documents and 12,000 pages through `AiService.rankDocuments`, and prints, for each class of question, how
 often the right document is first, within the first page of results (`limits.docsPerCall`) and found at all. It runs

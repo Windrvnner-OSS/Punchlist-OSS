@@ -107,8 +107,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
 - Emptying a response is announced in a notice with **Undo**.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
-- Q&A import finds the table and its columns in code and asks the model only when it cannot find a question column.
-  Checklist imports keep an unused heading row as typed and mark it “Not used” (#380, #1739).
+- `import questions -f <path>` finds the table and columns in code and asks the model only when it cannot find a
+  question column. `--preview` pages the outcomes without writing. Conflicted rows wait while the rest import (#1739).
+- Checklist imports keep an unused heading row as typed and mark it “Not used” (#380).
 - `undo imports` takes back this PC’s last Q&A import after confirmation. It refuses a handle that no longer names
   the last import and lists questions it leaves alone because they changed since (#1739).
 - A responder column is read as the response's author.
@@ -194,11 +195,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Title, workstream, and detail stay editable; a finding has no next step. The fast model fills in the
   workstream from the firm's list only, or leaves it blank.
 - The workstreams are Technical, Legal, Commercial, Financial, Structure, Insurance, Tax, Regulatory & permits, Real estate, HR & benefits, IT & cyber, Antitrust & FDI, Compliance, and Environmental & social. A firm can set its own in `firm.workstreams`, and a record keeps a workstream that was taken off the list.
-- `import issues` imports a file (PDF, Word, or email) or supplied text into Findings. `--preview` pages every point and its destination without attaching the source. Points on findings in two versions wait while the rest import (#1229, #1739).
-- `remove issues <list>` uses the list number shown in Findings or the import preview and asks before removing the list (#410, #1739).
-  Each point joins an existing finding it repeats, or becomes a new finding titled with the point's own words;
-  points are compared with open and closed findings and shown under **Already Raised** (each with **Keep separate**) and
-  **New Findings** before **Import**.
+- `import issues` imports a file (PDF, Word, or email) or supplied text into Findings. `--preview` pages every point
+  and its destination without attaching the source. A point joins a finding it repeats or becomes its own finding.
+  Points on findings in two versions wait while the rest import (#1229, #1739).
+- `remove issues <list>` uses the list number shown in Findings or the import preview and asks before removing the
+  list (#410, #1739).
 - A finding's page shows the checklist item that raised it, the questions asked about the finding or its item, and **Ask the Counterparty** while the finding is open and its item is turned on. The question is linked to both and takes the finding's workstream (#2).
 - A file attached on a finding goes with the next message only, and joins the finding's sources through **Add to Sources**.
 - Every source of a finding is within reach, listed by document with its places. A hover lists up to four documents, each with the quote of its first citation as a three-line excerpt; a longer list opens under the detail (flow A).

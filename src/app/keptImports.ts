@@ -1,4 +1,3 @@
-import { fail, ok, type Result } from '../domain/result';
 import type { KeptImportChange, KeptImportPart, KeptImports } from '../ports';
 
 type Parts = Record<string, unknown>;
@@ -186,50 +185,7 @@ export function dropImport(key: string) { imports.drop(key); }
 
 export function dropSavedImport(key: string) { return imports.dropSaved(key); }
 
-/** A deal's imports and each way into the firm's checklist keep their own choices. */
+/** Each way into the firm's checklist keeps its own choices. */
 export const importKey = {
-  qa: (dealId: string) => `qa:${dealId}`,
-  issues: (dealId: string) => `issues:${dealId}`,
   checklist: (layer?: string, name?: string) => (layer ? `checklist:${layer}:${name ?? ''}` : 'checklist'),
 } as const;
-
-interface SubmissionActions<Submission> {
-  admit?: () => Result<never> | undefined;
-  importRows: (submission: Submission) => Promise<Result<unknown>>;
-  keepLog: (submission: Submission) => Promise<Result<unknown>>;
-  release: (correlation: string) => Promise<Result<boolean>>;
-}
-
-/** Keep the correlation durable before sending rows and until the file choice and completion have landed. */
-export async function finishKeptSubmission<Submission extends { key: string; done?: boolean }>(
-  key: string,
-  submission: Submission,
-  actions: SubmissionActions<Submission>,
-  parts: Parts = {},
-): Promise<Result<void>> {
-  if (!(await saveImport(key, { ...parts, submission }))) {
-    return fail({ kind: 'storageFull', message: 'Couldn’t keep this import on this PC. Nothing was imported.' });
-  }
-  const imported = await actions.importRows(submission);
-  if (!imported.ok) return fail({ ...imported.error, message: `Couldn’t import: ${imported.error.message}` });
-  const log = await actions.keepLog(submission);
-  if (!log.ok) {
-    return fail({ ...log.error, message: `Imported, but the Q&A log could not be kept: ${log.error.message}` });
-  }
-  // #1739: Completion cannot replace or clear a submission that has since been retired.
-  const completionRefused = actions.admit?.();
-  if (completionRefused) return completionRefused;
-  if (!(await saveImport(key, { submission: { ...submission, done: true } }))) {
-    const message = 'Imported, but completion could not be kept on this PC. Retry to finish.';
-    return fail({ kind: 'storageFull', message });
-  }
-  const released = await actions.release(submission.key);
-  if (!released.ok) return released;
-  if (!released.value) {
-    return fail({ kind: 'rejected', message: 'Imported, but completion could not be recorded. Retry to finish.' });
-  }
-  const removalRefused = actions.admit?.();
-  if (removalRefused) return removalRefused;
-  dropImport(key);
-  return ok(undefined);
-}

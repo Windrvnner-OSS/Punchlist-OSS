@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect, vi } from 'vitest';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { ok, fail } from '../../src/domain/result';
 import type { KeptImportPart } from '../../src/ports';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 
@@ -32,13 +31,13 @@ describe('an import kept as it was left', () => {
     });
   });
 
-  it('is per deal, and dropping one lets only that one go', async () => {
+  it('keeps checklist drafts separate when one is dropped', async () => {
     const k = await load();
-    k.keepImport(k.importKey.issues('d_1'), { kept: new Set([2]) });
-    k.keepImport(k.importKey.issues('d_2'), { kept: new Set([5]) });
-    k.dropImport(k.importKey.issues('d_1'));
-    expect(k.keptImport(k.importKey.issues('d_1'))).toBeUndefined();
-    expect(k.keptImport(k.importKey.issues('d_2'))?.kept).toEqual(new Set([5]));
+    k.keepImport(k.importKey.checklist('sector', 'Energy'), { kept: new Set([2]) });
+    k.keepImport(k.importKey.checklist('sector', 'Transport'), { kept: new Set([5]) });
+    k.dropImport(k.importKey.checklist('sector', 'Energy'));
+    expect(k.keptImport(k.importKey.checklist('sector', 'Energy'))).toBeUndefined();
+    expect(k.keptImport(k.importKey.checklist('sector', 'Transport'))?.kept).toEqual(new Set([5]));
     k.dropImport('none');   // nothing kept: nothing happens
   });
 });
@@ -67,7 +66,7 @@ describe('port-backed imports without a window', () => {
     const port = new MemoryKeptImports();
     const write = vi.spyOn(port, 'write');
     const first = await start(port);
-    const key = first.importKey.qa('portfolio');
+    const key = first.importKey.checklist('sector', 'Portfolio');
     const original = portfolio();
     first.keepImport(key, original);
     await Promise.resolve();
@@ -91,7 +90,7 @@ describe('port-backed imports without a window', () => {
     vi.spyOn(port, 'read').mockReturnValueOnce(read.promise);
     const first = await load();
     first.initializeKeptImports(port);
-    const key = first.importKey.qa('portfolio');
+    const key = first.importKey.checklist('sector', 'Portfolio');
     const other = first.importKey.checklist();
     const newer = portfolio();
     expect(first.areKeptImportsReady()).toBe(false);
@@ -110,7 +109,7 @@ describe('port-backed imports without a window', () => {
   it('leaves earlier parts readable on a failed batch and retries the whole current snapshot', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
-    const key = first.importKey.qa('portfolio');
+    const key = first.importKey.checklist('sector', 'Portfolio');
     const original = portfolio();
     expect(await first.saveImport(key, original)).toBe(true);
     const changed = { table: { ...original.table, name: 'Revised lender requests.csv' }, choices: { mode: 'merge' } };
@@ -134,7 +133,7 @@ describe('port-backed imports without a window', () => {
   it('does not commit a checkbox to older bytes while a workbook replacement is awaiting refusal', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
-    const key = first.importKey.qa('portfolio');
+    const key = first.importKey.checklist('sector', 'Portfolio');
     const original = portfolio();
     expect(await first.saveImport(key, original)).toBe(true);
     const refused = defer<boolean>();
@@ -156,7 +155,7 @@ describe('port-backed imports without a window', () => {
   it('reports the refusal of the automatic batch that contained a waiting checkpoint', async () => {
     const port = new MemoryKeptImports();
     const first = await start(port);
-    const key = first.importKey.qa('portfolio');
+    const key = first.importKey.checklist('sector', 'Portfolio');
     const pending = defer<void>();
     const write = port.write.bind(port);
     vi.spyOn(port, 'write').mockImplementationOnce(async (changes) => {
@@ -174,60 +173,5 @@ describe('port-backed imports without a window', () => {
 
     expect(await checkpoint).toBe(false);
     expect((await port.read()).some(({ part }) => part === 'submission')).toBe(false);
-  });
-
-  it('checkpoints the original submission before journal work and through log failure, retry and release', async () => {
-    const port = new MemoryKeptImports();
-    const first = await start(port);
-    const key = first.importKey.qa('portfolio');
-    const state = portfolio();
-    expect(await first.saveImport(key, state)).toBe(true);
-    const submission = { key: 'qa-import:portfolio', rows: state.table.rows };
-    const writing = defer<void>();
-    const write = port.write.bind(port);
-    vi.spyOn(port, 'write').mockImplementationOnce(async (changes) => {
-      await writing.promise;
-      return write(changes);
-    });
-    const importRows = vi.fn(async () => {
-      expect(await port.read()).toContainEqual({ key, part: 'submission', value: submission });
-      return ok(undefined);
-    });
-    const keepLog = vi.fn(async () => {
-      expect(await port.read()).toContainEqual({ key, part: 'submission', value: submission });
-      return fail({ kind: 'failed', message: 'Workbook is open on another PC' });
-    });
-    const release = vi.fn(async () => ok(true));
-    const interrupted = first.finishKeptSubmission(key, submission, { importRows, keepLog, release });
-    await Promise.resolve();
-    expect(importRows).not.toHaveBeenCalled();
-    writing.resolve();
-    expect(await interrupted).toMatchObject({
-      ok: false,
-      error: { message: expect.stringContaining('Workbook is open') },
-    });
-    expect(importRows).toHaveBeenCalledWith(submission);
-    expect(keepLog).toHaveBeenCalledWith(submission);
-    expect(release).not.toHaveBeenCalled();
-
-    const restarted = await start(port);
-    expect(restarted.keptImport(key)?.submission).toEqual(submission);
-    const completed = await restarted.finishKeptSubmission(key, submission, {
-      importRows: async (saved) => {
-        expect(saved.key).toBe(submission.key); // Same key lets Store resume the rows already in its journal.
-        return ok(undefined);
-      },
-      keepLog: async (saved) => {
-        expect(saved).toEqual(submission);
-        return ok(undefined);
-      },
-      release: async (correlation) => {
-        expect(correlation).toBe(submission.key);
-        expect(await port.read()).toContainEqual({ key, part: 'submission', value: { ...submission, done: true } });
-        return ok(true);
-      },
-    });
-    expect(completed.ok).toBe(true);
-    expect((await start(port)).keptImport(key)).toBeUndefined();
   });
 });

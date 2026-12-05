@@ -599,8 +599,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
 ## Q&A log, imports, and the memo
 
 - **The Q&A log** (`src/app/qaLog.ts`, `src/backend/qaLogs.ts`) is the team's own spreadsheet; the deal records its location and selected columns. An update reads the log as it is, works out the cells to change (`logWrite` in `src/domain/logWrite.ts`, which finds each question's row with the import's own lookup, `matchQuestions` in `src/domain/qaMatch.ts`), and writes them into a copy (`editLog` in `src/backend/spreadsheets.ts`). It then checks that only those cells changed, archives the old version, and saves the copy over the log (`src/backend/qaLogFolder.ts`). An edit saved to the log just before an update moved it is merged back in cell by cell (`mergeKept` in `src/domain/keptMerge.ts`), with its rows lined up by the same lookup.
-  The catalog exposes its status, creation or relocation by folder, adoption by file path, and retained-edit placement.
-  Placement re-reads the workbook and checks the retained file hashes before applying the submitted choices.
+  `watchQaLogs` in `src/app/qaLogWatch.ts` polls the workbook stamp and waits for app edits to settle using
+  `timings.logRetryEvery`. It runs without a window or an update button. `log` shows status and pending placements.
+  `log --folder` creates or relocates a log, `log --adopt` links an existing file, and `log --retry` retries a busy log.
+  `place edits` re-reads the workbook and checks the retained file hashes before applying the submitted choices.
   The link stores the chosen mapping and headings with their worksheet positions. The update resolves the mapping on
   the file it read before planning writes (`src/domain/qaLogLayout.ts`). A selected unnamed column prompts for
   remapping. Retained cells also follow exact headings across saved versions. The write uses the mapping resolved
@@ -610,7 +612,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
 - **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout.
   `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
   `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
-  The apply receipt returns the handle that `UndoLastImport` checks against the last import.
+  The `import questions` receipt returns the handle that `undo imports` checks against the last import.
 - **The master checklist** is pasted or imported from a Word, RTF, OpenDocument text (`.odt`), or plain text file.
   The model reads it whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads any unplaced lines, and the app accounts for every line (`src/app/listRead.ts`,
@@ -632,7 +634,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   rules in `src/app/issuesListJoins.ts`, and refuses if its destinations changed while queued. Points on findings
   in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
   Findings or the preview and confirms the removal before dispatching it.
-- **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
+- **A checklist import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
   IndexedDB. `src/app/keptImports.ts` keeps the parts.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.

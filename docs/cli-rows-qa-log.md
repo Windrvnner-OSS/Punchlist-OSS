@@ -47,3 +47,24 @@ Previews are read-only. Apply and Undo require confirmation.
 Preview is read-only. Apply writes without a separate confirmation. Removal is destructive and requires approval.
 `tests/app/issuesListCatalog.test.ts` covers the hosted scenarios for all three typed invocations, including a
 500-point preview, points waiting on conflicts, a queued destination change, repeat imports and Undo.
+
+## Built CLI scenarios
+
+Run these against a seeded deal through the built CLI when the CLI runner is available. The hosted tests above
+exercise the catalog entries now. The built runner must also verify typed routing, confirmation, and receipts.
+
+| Invocation | Expected result |
+|---|---|
+| `mark questions 4 9 seen` | Clears Changed for Q4 and Q9 on this PC only. A later log edit marks them again. |
+| `log --folder <folder>` | Creates the first log in the typed folder and returns an Undo handle. |
+| `log --adopt <file>` | Links an existing spreadsheet. Refuses a file already linked to another deal. |
+| `log` | Shows the linked file, last update, wait state, and any pending placement file names and hashes. |
+| `log --retry` | Starts a fresh attempt while the busy log is waiting. |
+| `place edits` | Accepts the file, hash and offered row from `log`. Refuses stale file and hash choices. |
+| `import questions --preview -f <file>` | Pages all 2,000 outcomes, including 120 waiting rows, without changing the repository. |
+| `import questions -f <file>` | Confirms the preview identity, imports 1,880 rows, and returns an Undo handle. |
+| `undo imports --preview` | Pages the changes for the last import and identifies questions changed since it. |
+| `undo imports` | Confirms and reverts the named import. Refuses a handle superseded by a later import. |
+| `import issues --preview -f <file>` | Pages all 500 points and destinations without attaching the source. |
+| `import issues -f <file>` | Imports unblocked points and returns Undo. A repeat makes no new changes. |
+| `remove issues <list>` | Confirms removal using the list number from preview or Findings and returns Undo. |
