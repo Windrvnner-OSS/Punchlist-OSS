@@ -22,7 +22,7 @@ import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './action
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
 import { dispatchSetup } from './installCatalog';
-import { EditDeal } from './commands/deals';
+import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
@@ -377,8 +377,15 @@ function runHostedRequest(
   if (entry.name === 'DeleteDeal') {
     return previewDealDeletion(store, (input as { dealId: string }).dealId, confirmations, submissionId);
   }
+  if (entry.name === 'RestoreFolder') return restoreHostedFolder(store, request);
   if (entry.confirms || entry.name === 'ResolveConflict') return guardHostedRequest(store, request, confirmations);
   return executeHostedRequest(store, request);
+}
+
+// #1739: The host resumes local indexing for an unfinished folder, as the Folders dialog did.
+function restoreHostedFolder(store: Store, request: ParsedRequest) {
+  const input = request.input as z.output<typeof RestoreFolder.input>;
+  return executeHostedRequest(store, { ...request, input: { ...input, indexHere: true } });
 }
 
 async function retryOperation(
