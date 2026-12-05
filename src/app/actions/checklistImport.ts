@@ -118,7 +118,7 @@ export const ApplyChecklistImport = defineAction({
 
 export const UndoChecklistImport = defineAction({
   name: 'UndoChecklistImport',
-  description: 'Take back a checklist import and report what was reverted. Example: undo imports <handles>',
+  description: 'Take back a checklist import and report what was reverted. Example: undo imports --checklist <handles>',
   confirms: false,
   input: z.object({
     opIds: z.array(z.string()).describe('The undo handles returned by the checklist import apply'),
