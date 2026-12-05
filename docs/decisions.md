@@ -456,6 +456,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Storage and sharing between PCs
 
+- Decision: A path typed in the terminal is the caller's own selection: the caller reads it and stages the bytes,
+  and the host grants them once per connection (#1739).
+
 - For now, the app is designed around one person at a time on each deal, across any of their own PCs, syncing through
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
   coordination layer, such as a database backend, and nothing built now may block them (#834).

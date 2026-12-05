@@ -248,6 +248,7 @@ export async function storeRequest(runtime, [action, value]) {
 function callerRequest(connectHostView, connection, kind, value) {
   if (kind.startsWith('echo ')) return echoRequest(connectHostView, connection.fixtureView, kind, value);
   if (kind === 'catalog.describe') return connection.catalog?.describe() ?? { ok: false };
+  if (kind === 'catalog.stageFile') return connection.catalog.stageFile(value);
   if (kind === 'catalog.dispatch') return connection.catalog.dispatch(value);
   if (kind === 'catalog.confirm') return connection.catalog.confirm(value.receipt, value.answer);
   if (kind === 'catalog.close') return connection.close();

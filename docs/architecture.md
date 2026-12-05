@@ -272,14 +272,22 @@ Both writes scan any supplied paths before saving and ask for approval if the pa
 requires approval and supports Undo. `RestoreFolder` uses the saved removed row. `MissingFolders` lists
 missing or empty paths, `LocateDealFolder` looks for local copies, and `UseLocatedFolders` applies placements.
 The window shows indexing and missing-folder status but has no deal-creation or folder-management dialog.
-A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
-the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
+A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
+outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
+one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
+at the moment it expires). A newer preview for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
+a desktop peer's detach. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
-`PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input
-on its outcome row. `ApplyQaImport` takes the rows or a spreadsheet path (read as the preview reads it, by the stock host's
-`readPath`) and returns counts and the first
-page for approval, binding the matching and numbering records. A new confirmation for the same deal replaces the
-peer's earlier one. A caller sends accepted suggestions with the apply request and approves once (#1772, #1773).
+An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
+The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
+`PreviewQaImport` and `AttachSelectedFile` consume the grant after input validation, even if the action then fails.
+The host does not read paths from these requests. Native window file selection stays in process (#1739).
+
+`PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
+put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
+and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
+replaces the peer's earlier one. A caller sends accepted suggestions with the apply request and approves once
+(#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
 Deal deletion captures the repository observation before asking for the name typed exactly, character for character,

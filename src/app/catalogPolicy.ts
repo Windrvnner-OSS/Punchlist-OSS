@@ -60,7 +60,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'PreviewQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [
-    'ApplyQaImport', 'UseLocatedFolders',
+    'ApplyQaImport', 'AttachSelectedFile', 'UseLocatedFolders',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'dealId', loadRecords: true }, [
     'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
