@@ -467,8 +467,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Storage and sharing between PCs
 
-- Decision: A path typed in the terminal is the caller's own selection: the caller reads it and stages the bytes,
-  and the host grants them once per connection (#1739).
+- Decision: An intake file typed in the terminal is read by the caller, which stages the bytes for a one-use
+  grant from the host (#1739). Relative data-room folder paths resolve against the terminal's working directory (#1885).
 
 - For now, the app is designed around one person at a time on each deal, across any of their own PCs, syncing through
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
@@ -481,7 +481,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - An import in progress is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
-  `AddFolders` asks for approval if the paths hold another deal's room. Its planned typed name is `add folders` (#1739).
+  `AddFolders` asks for approval if the paths hold another deal's room. Its typed name is `add folders` (#1739).
+  New data-room folder paths and selected local copies must be full paths on the host before any lookup or save (#1885).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - Text typed into a new finding (New finding or **Add as finding**) while **Create Finding** is saving goes to the finding made: its page opens in Edit with that text. A form that held only what was sent closes (#115).
 - A form closed and opened again while its save is out shares one kept draft with it: the save settles that draft once when it lands, and the form on screen then closes only if nothing typed is kept, so the typing is in one place (#771).

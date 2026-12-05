@@ -10,11 +10,40 @@ const folderCli = (cwd = '/Terminal/Project', pathStyle: 'win32' | 'posix' = 'po
   cwd, pathStyle, rows: TYPED_NAMES, descriptions, positionals: POSITIONALS,
 });
 
-it('resolves typed paths from the terminal cwd without changing absolute spelling', async () => {
+const given = '../Data Room';
+const absolute = '/Archive/./Contracts/';
+const folders = JSON.stringify([{ path: given, label: 'Signed agreements' }, { path: absolute }]);
+const resolved = [{ path: '/Terminal/Data Room', label: 'Signed agreements' }, { path: absolute }];
+
+it.each([
+  ['ScanDealFolder', ['add', 'folders', '--preview', '--paths', given, '--paths', absolute],
+    { paths: ['/Terminal/Data Room', absolute] }],
+  ['AddFolders', ['add', 'folders', '--deal', '1', '--folders', folders], { dealId: 'd_a', folders: resolved }],
+  ['CreateDeal', ['add', 'deals', '--name', 'Birch', '--folders', folders], { name: 'Birch', folders: resolved }],
+] as const)('%s resolves newly typed folders from the terminal cwd', async (entry, args, input) => {
   const cli = folderCli();
-  const absolute = '/Archive/./Contracts/';
-  expect(await cli.go('add', 'folders', '--preview', '--paths', '../Data Room', '--paths', absolute)).toBe(0);
-  expect(cli.wrote('ScanDealFolder')[0]?.input).toEqual({ paths: ['/Terminal/Data Room', absolute] });
+  expect(await cli.go(...args)).toBe(0);
+  expect(cli.wrote(entry)[0]?.input).toEqual(input);
+});
+
+const folder = 'Recorded/Legal/';
+const local = 'Local/Legal';
+const resolvedLocal = '/Terminal/Project/Local/Legal';
+
+it.each([
+  ['LocateDealFolder', ['--folder', folder, '--path', local], { folder, path: resolvedLocal }],
+  ['UseLocatedFolders', ['--use', '--placements', JSON.stringify({ folder, local })],
+    { placements: [{ folder, local: resolvedLocal }] }],
+] as const)('%s resolves only the selected local folder', async (entry, args, input) => {
+  const cli = folderCli();
+  expect(await cli.go('locate', 'folders', '--deal', '1', ...args)).toBe(0);
+  expect(cli.wrote(entry)[0]?.input).toEqual({ dealId: 'd_a', ...input });
+});
+
+it('leaves restored-folder references unchanged', async () => {
+  const cli = folderCli();
+  expect(await cli.go('restore', 'folders', '--deal', '1', '--path', folder)).toBe(0);
+  expect(cli.wrote('RestoreFolder')[0]?.input).toEqual({ dealId: 'd_a', path: folder });
 });
 
 it('uses the calling drive for root-only and same-drive relative Windows paths', async () => {
@@ -38,4 +67,11 @@ it('does not guess the working directory on a different Windows drive', async ()
   expect(await cli.go('add', 'folders', '--preview', '--paths', 'C:Room')).toBe(2);
   expect(cli.wrote('ScanDealFolder')).toEqual([]);
   expect(cli.err.join('')).toContain('Give the full path of the data room folder');
+});
+
+it('leaves missing, empty and malformed fields for catalog validation', async () => {
+  const cli = folderCli();
+  const folders = [{ path: '' }, { label: 'Unspecified' }, { path: 42 }, 'Room'];
+  expect(await cli.go('add', 'deals', '--name', 'Birch', '--folders', JSON.stringify(folders))).toBe(0);
+  expect(cli.wrote('CreateDeal')[0]?.input).toEqual({ name: 'Birch', folders });
 });
