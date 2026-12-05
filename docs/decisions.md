@@ -308,7 +308,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D). An answer with no steps shows no research label (#1498).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
-- The chat's search gives its results a page at a time, ranked by one keyword scoring (BM25): documents `limits.docsPerCall` a page from the ranking, findings and Q&A `limits.searchPage` a page, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted, each record whole and each Q&A row in full. The model asks for any page (#1102, #1091).
+- Chat pages document rankings by `limits.docsPerCall` (#1823).
+- Chat returns whole findings and Q&A records in BM25 pages up to `limits.searchPage` and half the kept conversation
+  before compaction. The model can ask for any page (#1102, #1091).
 - A question asked across deals reaches only the person's own deals.
 - A chat is one conversation on the model service; past its limit, it is compacted into an uploaded transcript.
 - Each PC keeps its own word index of the data room; nothing is added to the shared folder.
@@ -349,12 +351,34 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Punchlist reads linked data-room files in place. An empty folder is never taken as a deal folder. Each PC finds a deal's folders by itself where it can; otherwise it asks once, with **Locate…**.
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
-- Indexing (building each PC's word index of the data room) asks no model and uploads nothing, and it resumes by itself once the data room is available again.
+- Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
+  Spreadsheet words are saved before inference starts. Indexing calls no shared model service, uploads nothing,
+  and resumes when the data room is available again (#1823).
+- Meaning indexing uses three-line windows with a two-line step within each native extraction unit, including
+  the final nonblank window (#1823).
+- Meaning inference slices source token IDs to fit 512 tokens including the prefix and special tokens.
+  Every source token is preserved across the slices (#1823).
 - A spreadsheet is read for its words whatever its size, after every other file; a .csv is read a piece at a time.
   One that cannot be read is named in the indexing log on every run and never recorded as having no text; it is read
   again by every later run and every 5-minute check of the folders (#427).
 - Every cell of a spreadsheet is content, numbers and dates included, in its words and in the index (#1023).
 - A successful read of a deal-folder document's words replaces a recorded empty word list for every PC (#1023).
+- Meaning search defaults on with the medium model. When off, document search uses keyword ranking (#1823).
+- Meaning ranks by exact best-passage cosine across all passage and query slices, without keyword mixing or reranking
+  (#1823).
+- Meaning search embeds document text and queries on this PC. Its extracted text and vectors stay on this PC (#1823).
+- Catalog and chat sort scored documents by descending score, room path and id, then apply secondary-document and
+  draft-family order (#1823).
+- The unembedded tail includes zero-text reads and sorts by room path and id. Chat interleaves deals within each
+  ranking segment and shows the scored segment first (#1823).
+- Index status names the serving model and counts its unembedded documents and the requested model’s indexed
+  documents before paging. A rank failure returns the error and available status (#1823).
+- Scheduled indexing retries missing frames, including attached files, on unchanged listings. Missing model files
+  pause meaning extraction for the session (#1823).
+- A replacement serves after a complete listing and a complete frame or a reported extraction failure for each
+  eligible document. Documents with failed extraction remain unembedded and are retried (#1823).
+- An empty eligible inventory preserves the current meaning index. Pruning requires a complete, non-empty listing (#1823).
+- A byte count that differs from the listed size leaves the listing unconfirmed for meaning publication (#1823).
 - A deal whose word index file of the current version is missing has its folders read again at the next check, once
   (#1023).
 - A PDF, or a document converted to one, any page of whose text cannot be read keeps its pages and is listed without
@@ -497,6 +521,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.
+- Local meaning inference uses the existing `limits.aiRetries` budget (#1823).
 - Retryable model failures and empty replies are retried quietly, up to twice by default after 2 and 4 seconds.
   An unreachable service follows its own recovery path. Keep everything the person typed.
 - A connector retries a busy or failing service up to `limits.aiRetries` times (default 2), honoring Retry-After, before it reports the service
@@ -526,6 +551,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   on a pull request's latest commit, with its adversarial review, gate its merge; a local `npm run check:all` is
   optional (#710, #718).
 - Built work is shown with a short screen recording and single, distinctly named screenshots.
+- The Windows x64 installer ships both checksum-pinned q8 CPU models. Native Arm64 and x64 emulation on
+  Windows on Arm are outside the supported and tested target (#1823).
 - Before building the installer, set the organization name, model provider, and other shared settings in
   `src/control.ts`. Each person signs in after installation.
 

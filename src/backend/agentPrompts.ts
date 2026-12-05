@@ -23,11 +23,11 @@ export const SENTENCE_CITATIONS = 'End every sentence with a [n] marker whose so
 const CITE_RULE = 'Cite only documents listed under "Documents opened so far", by their ids. '
   + 'Name a question of the Q&A log only as "response <id>", with the id its row is shown by. '
   + SENTENCE_CITATIONS;
-const SEARCH_HELP = 'Use search when you need evidence from the deal. Choose a few specific words from the '
-  + 'conversation that are likely to appear in the sources. A helper searches documents by words, names and paths, '
-  + 'reads a page of the best matches, and returns passages with document and page. "findings" and "qa" search the '
-  + 'deal\'s findings and its questions and responses. Search in other words, or for a document by the name it is '
-  + 'likely to have, when a search finds nothing useful. Results come a page at a time: give "page" for the next one.';
+const SEARCH_HELP = 'Use search when you need evidence from the deal. Describe what you want to find. '
+  + 'A helper reads a page of ranked documents and returns passages with document and page. '
+  + '"findings" and "qa" search the deal’s findings and its questions and responses by keyword. '
+  + 'Use read for a known document id or path. Try different wording when a search finds nothing useful. '
+  + 'Results come a page at a time: give "page" for the next one.';
 const readHelp = (width: number) => `Have up to ${width} documents attached to your next turn, by id or by path, so `
   + 'that you can look through them yourself. Do this when the passages a search returned are not enough to answer.';
 const FOLDER_WHEN = 'Have every document in a folder read, the most important first, when you are asked to read or '
@@ -50,7 +50,7 @@ const FOLDER_RESULT = 'You get what each batch of its documents says, with docum
 /** the tools as JSON blocks in the reply (`inline`): the system prompt of every turn */
 export const inlineTools = (width: number, adding = false) => [
   `${ROLE} Each turn, reply with one JSON object and nothing else, one of these:`,
-  '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "a few words to search for", '
+  '{"tool": "search", "what": "documents" | "findings" | "qa" | "all", "query": "what you want to find", '
     + '"page": 1, "notes": "what you have learned so far, with document and page"}',
   `  ${SEARCH_HELP}`,
   '{"tool": "read", "docs": ["a document\'s id", "or its path"], "notes": "…"}',
@@ -130,7 +130,7 @@ export const toolSpecs = (width: number, adding = false): ToolSpec[] => [
       type: 'object',
       properties: {
         what: { type: 'string', enum: ['documents', 'findings', 'qa', 'all'] },
-        query: text('A few words to search for.'),
+        query: text('What you want to find.'),
         page: { type: 'integer', minimum: 1, description: 'Which page of the results: 1 if left out.' },
         notes,
       },

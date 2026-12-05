@@ -22,19 +22,19 @@ function head(at: string): Uint8Array {
   }
 }
 
-async function eachPiece(at: string, skip: number, onPiece: (piece: Uint8Array) => void): Promise<void> {
+async function* pieces(at: string, skip: number): AsyncIterable<Uint8Array> {
   let left = skip;
   for await (const chunk of fs.createReadStream(at, { highWaterMark: PIECE }) as AsyncIterable<Uint8Array>) {
     const cut = Math.min(left, chunk.length);
     left -= cut;
-    if (cut < chunk.length) onPiece(chunk.subarray(cut));
+    if (cut < chunk.length) yield chunk.subarray(cut);
   }
 }
 
 async function isUtf8(at: string, skip: number): Promise<boolean> {
   const decoder = new TextDecoder('utf-8', { fatal: true });
   try {
-    await eachPiece(at, skip, (piece) => decoder.decode(piece, { stream: true }));
+    for await (const piece of pieces(at, skip)) decoder.decode(piece, { stream: true });
     decoder.decode();
     return true;
   } catch {
@@ -54,15 +54,10 @@ async function labelOf(at: string): Promise<{ label: string; skip: number }> {
   return { label: 'windows-1252', skip };
 }
 
-/** each cell of a CSV file, in order, handed to `onCell` as it ends, and `onRow` as each row does */
-export async function eachCsvCell(
-  at: string,
-  onCell: (cell: string) => void,
-  onRow?: () => void,
-): Promise<void> {
+/** Parse with the existing cell visitor, pausing between decoded pieces. */
+async function* parsePieces(at: string, cells: CsvCells): AsyncIterable<void> {
   const { label, skip } = await labelOf(at);
   const decoder = new TextDecoder(label, { fatal: true });
-  // only the decoding is refused as invalid text: an error from `onCell` or the splitter is not
   const decode = (piece?: Uint8Array): string => {
     try {
       return piece ? decoder.decode(piece, { stream: true }) : decoder.decode();
@@ -70,10 +65,28 @@ export async function eachCsvCell(
       throw new Error(invalidTextMessage(label));
     }
   };
-  const cells = new CsvCells(onCell, onRow);
-  await eachPiece(at, skip, (piece) => cells.push(decode(piece)));
+  for await (const piece of pieces(at, skip)) {
+    cells.push(decode(piece));
+    yield;
+  }
   cells.push(decode());
   cells.end();
+  yield;
+}
+
+/** Each cell of a CSV file, in order, handed to the visitor as it ends. */
+export async function eachCsvCell(at: string, onCell: (cell: string) => void, onRow?: () => void): Promise<void> {
+  for await (const _ of parsePieces(at, new CsvCells(onCell, onRow))) { /* visitation happens inside the splitter */ }
+}
+
+/** Pull cells from the same visitor without keeping more than one piece of completed cells. */
+export async function* csvCellPieces(at: string): AsyncIterable<readonly string[]> {
+  let completed: string[] = [];
+  const cells = new CsvCells((cell) => completed.push(cell));
+  for await (const _ of parsePieces(at, cells)) {
+    yield completed;
+    completed = [];
+  }
 }
 
 /** thrown from the cell handler to end the read once the wanted cell is in hand */

@@ -19,10 +19,10 @@ it('ranks indexed page matches and expands short names on the first read', async
   add(doc('definition', 'Network Access Protocol (NAP)/Reference.pdf'), ['Introduction']);
   add(doc('protocol', 'Exhibit D.pdf'), ['Introduction', 'network access protocol']);
 
-  expect(await ai.rankDocuments!(DEAL, 'PPA')).toEqual(ok([
+  expect(await ai.rankDocuments!(DEAL, 'PPA')).toEqual(ok({ items: [
     { docId: 'supply', name: 'Exhibit A.pdf', folder: 'VDR/Contracts', rank: 1 },
-  ]));
-  const learned = resultValue(await ai.rankDocuments!(DEAL, 'NAP'));
+  ], meaningIndex: null }));
+  const learned = resultValue(await ai.rankDocuments!(DEAL, 'NAP')).items;
   expect(learned.map(({ docId }) => docId)).toEqual(['definition', 'protocol']);
   expect(models).not.toHaveBeenCalled();
   expect(complete).not.toHaveBeenCalled();
@@ -43,7 +43,7 @@ it('orders positive hits by score and path, keeping a family together, with the 
   add(doc('secondary-a', 'Covenant guarantee blackline.pdf'), ['covenant']);
 
   const expected = ['secondary-a', 'secondary-b', 'strong', 'tie-a', 'march', 'april', 'tie-z', 'secondary-c'];
-  const rows = resultValue(await ai.rankDocuments!(DEAL, 'covenant'));
+  const rows = resultValue(await ai.rankDocuments!(DEAL, 'covenant')).items;
   expect(rows.map(({ docId, rank }) => [docId, rank])).toEqual(expected.map((id, index) => [id, index + 1]));
 });
 
@@ -55,7 +55,7 @@ it('ranks 1,101 indexed documents without a chat cutoff', async () => {
   }
   add(doc('permit', 'Permit.pdf'), ['permit']);
 
-  const rows = resultValue(await ai.rankDocuments!(DEAL, 'covenant'));
+  const rows = resultValue(await ai.rankDocuments!(DEAL, 'covenant')).items;
   expect(rows.map(({ docId, rank }) => [docId, rank])).toEqual(ids.map((id, index) => [id, index + 1]));
 });
 
@@ -70,9 +70,9 @@ it('reports a ranking failure and allows the next read to succeed', async () => 
     ok: false,
     error: { kind: 'failed', message: expect.stringContaining('index unavailable') },
   });
-  expect(await ai.rankDocuments!(DEAL, 'covenant')).toEqual(ok([
+  expect(await ai.rankDocuments!(DEAL, 'covenant')).toEqual(ok({ items: [
     { docId: 'hit', name: 'Exhibit A.pdf', folder: 'VDR', rank: 1 },
-  ]));
+  ], meaningIndex: null }));
 });
 
 it('finds a document the index has not read yet by its name, and not by its text', async () => {
@@ -81,6 +81,6 @@ it('finds a document the index has not read yet by its name, and not by its text
   add(doc('textual', 'Exhibit E.pdf'), ['covenant']);
   add(doc('unread', 'Exhibit F.pdf'), null);
 
-  const ranked = resultValue(await ai.rankDocuments!(DEAL, 'covenant'));
+  const ranked = resultValue(await ai.rankDocuments!(DEAL, 'covenant')).items;
   expect(ranked.map(({ docId }) => docId)).toEqual(['named', 'textual']);
 });

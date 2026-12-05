@@ -201,6 +201,8 @@ jobs:
       - run: node scripts/host-build.mjs
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
+      - name: Smoke-test the packaged meaning model when staged
+        run: node tests/desktop/meaningPackaged.spec.mjs
       - run: node tests/desktop/hostPaint.spec.mjs
       - run: node tests/desktop/smoke.spec.mjs
       - if: ${{ !cancelled() }}
@@ -237,7 +239,15 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
+      - name: Stage pinned meaning models
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download Meaning-Models-1 --pattern meaning-models.zip --dir out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Expand-Archive -Path out/meaning-models.zip -DestinationPath vendor/meaning-models
       - run: npm run installer
+      - run: node tests/desktop/meaningPackaged.spec.mjs out/installer/win-unpacked/Punchlist.exe
       - uses: actions/upload-artifact@v4
         with:
           name: punchlist-installer

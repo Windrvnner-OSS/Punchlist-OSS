@@ -163,7 +163,14 @@ describe('desktop bridge', () => {
     const backend = backendAt(tmp());
     const { api } = channel({ repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session });
     const services = bridged(api, await api.describe());
-    expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual(ok([]));
+    expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual(ok({ items: [], meaningIndex: null }));
+    const error = {
+      kind: 'failed',
+      message: 'The medium meaning search model files are missing.',
+      meaningIndex: { serving: null, indexed: 0, total: 1000, unembedded: 1000 },
+    } as const;
+    backend.ai.rankDocuments = async () => ({ ok: false, error });
+    expect(await services.ai.rankDocuments?.('d_1', 'credit')).toEqual({ ok: false, error });
   });
 
   it('passes changes from the backend to the window', async () => {

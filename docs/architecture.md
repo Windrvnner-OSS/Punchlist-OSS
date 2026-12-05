@@ -114,9 +114,13 @@ updates to the next animation frame (#359).
   matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`). The documents are
   every one in the deal's data room (`DocumentService.list`, which a backend may lack) with the findings that cite
   each, and each cited document no longer in it under its cited name. `RankDocuments` takes a deal id or name and a
-  query. It pages the keyword ranking before chat batching by `control.limits.searchPage` and returns the document
-  id, name, folder, and one-based rank across all pages. Until a deal is indexed, search returns matches from
-  document names, paths, summaries, and keywords. An empty page can miss matches in document text.
+  query. It pages the search ranking before chat batching by `control.limits.searchPage` and returns the document
+  id, name, folder, and one-based rank across all pages. Every page includes `meaningIndex` for the full eligible
+  inventory, including empty and out-of-range pages. `indexed/total` tracks the requested model, and
+  `unembedded` counts documents without vectors for the serving model. Keyword ranking returns null status.
+  A failed meaning read carries its error and available status through the bridge and catalog. The catalog and
+  chat share the per-deal order: exact best-passage cosine, path and id ties, then the existing secondary-document
+  and draft-family presentation for scored rows. Documents without vectors follow in path and id order.
   `ListFamilies` returns every draft of each listed family with its clues, current and missing flags, and any links
   that need review. Drafts behind closed folders retain their membership, name, and path in the catalog.
   `LinkDocuments`, `UnlinkDocuments`, and `SetCurrentDraft` each write one transaction through the private
@@ -369,15 +373,39 @@ The code is in `src/backend/documents.ts`, `convert.ts`, `officeText.ts`, `wordI
   nonzero timestamps per place and PC, and the journal keeps the original Office property parts or PDF metadata (#1800).
 - **A document's ID is derived from the SHA-256 hash of its bytes** (`docIdFor`), so every PC gets the same ID, and a citation opens the document by its content or not at all.
 - **Everything with pages becomes a PDF**, so the page cited is the page shown. LibreOffice does the conversion without a window, with its own profile, and shows tracked changes as markup. Spreadsheets stay in their own format and are cited by sheet and cell. The viewer draws each page on a canvas and lays PDF.js's text layer over it (`src/ui/pdfPage.tsx`) so the text can be selected, copied, and found; `findQuoteInItems` (`src/app/quoteMark.ts`) decides whether the cited quote occurs exactly once in that text, and the viewer marks it with a CSS highlight. Find (Ctrl or Cmd F, `src/ui/docFind.tsx`) searches every page's text items with `src/app/docFind.ts` and marks the matches the same way.
-- **Indexing asks no model and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
+- **Indexing runs on the PC and uploads nothing.** Supported files that can be read are fingerprinted and page-counted. Their words go into this PC's own word index (`wordIndex.ts`) page by page (a Word or PowerPoint file read straight from the file, and a spreadsheet, is one page), which ranks a document by name and path, title, and BM25 on its best pages, as many as `limits.pagesCounted` (2 by default), with no length penalty held against a page. Text in Word and PowerPoint files is read straight from the file.
   The direct Office reader indexes Word comments and PowerPoint comments and speaker notes in OOXML decks, including
   .ppsx and .ppsm. The converter supplies comment text for Word formats that use PDF conversion. The shared record keeps
   the counts, and the app reads PowerPoint annotations when a prompt sends the document. Body text supplies the title
   and document-text quote checks.
+- **Meaning indexing reuses extraction.** When a meaning index is supplied, it takes three-line windows with a
+  two-line step, keeping the final nonblank window of each PDF page and the converter's annotation text in a
+  separate unit. Direct Office reads use each slide, the unpaginated Word body and its auxiliary parts, and
+  individual notes and comments as separate units. Spreadsheets use one unit per worksheet with its name, cell
+  lines in grid order, and separate comment units. Word indexing and the spreadsheet read record finish before
+  inference. CSV cells stream through the same splitter as citation reads, once for words and again for meaning.
+  For attachments that need a PDF for viewing, successful direct Office text supplies the meaning index when
+  the direct reader handles the file. The worker writes and acknowledges each vector batch before requesting the
+  next batch. A final record commits a document's batches. Reopening an index verifies its frames and recovers
+  readable documents. Interrupted or corrupt documents are retried. Warm scans reuse unchanged cached rows.
+  Oversized documents or rows beyond the cache budget stream through a bounded read buffer.
+  Desktop meaning search runs inference, vector storage, and cosine scans in a worker tied to the open backend.
+  The worker loads weights from local files on demand and handles ranks between ingestion batches.
+  After a worker exits, subsequent requests can restart it with a fixed delay and the existing inference retry budget.
+  A successful put or rank restores that budget. Shutdown gives pending calls time to finish before it terminates
+  a worker that cannot close.
 - **Excel cell comments are separate from the grid.** For .xlsx and .xlsm, indexing includes legacy comments and
   threaded comments with their replies. Model connectors send spreadsheets as text and append the comments after the
   grid, labeled by sheet and cell. Cited cells use grid values.
-- **Folders are checked again** every `timings.folderCheck` without opening any files (`freshen` in `src/app/folderWatch.ts`). A folder that has changed is indexed again once its listing stops changing.
+- **Folders are checked again** every `timings.folderCheck` (`freshen` in `src/app/folderWatch.ts`).
+  Changed folders are indexed when their listings settle. Missing word or meaning coverage also returns through
+  the normal indexing pass, including attached files in deals with no linked folders. The requested meaning model
+  replaces the serving model after a complete listing and a completed embedding or a reader-reported extraction
+  failure for each document. Documents with failed extraction remain unembedded and are retried. A successful read
+  without text commits zero vectors. Inference failures leave work pending and missing model files pause meaning
+  extraction for the session. A corrupt manifest recovers from a verified complete generation when one exists.
+  An empty eligible inventory keeps the current index. A complete non-empty inventory prunes departed documents.
+  The pass releases the encoder when it settles, and backend close closes the meaning index.
 - **A document leaves a deal only when a PC sees that it has gone** (`spot` in `documents.ts`):
   - A folder that is out of reach, empty, or closed to this person removes nothing.
   - A PC speaks only for its own copy of a folder. Once at least `limits.sameFolder` (70%) of the folder is unchanged, it also speaks for PCs that haven't read the folder for `timings.folderIdle` (30 days).
@@ -439,7 +467,29 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   Folder listings and searches show one clue block per family. Each block includes every draft's name, folder, and
   the model's reading of the version and date inside it, with file dates and properties as supporting clues. The
   model weighs these unranked clues. A read of a different draft names the person's chosen current when one exists.
-- **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`, `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a finding's own documents among them); from the first turn the model chooses whether to search and what to search for, and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Every search is ranked by the same keyword scoring (BM25, `bm25` in `wordIndex.ts`) and comes a page at a time: a document page is the next batch of the ranking's matches, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each. What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes. Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with the answer, and runs only when the person presses its button. The composer's slash commands are in `src/app/slashCommands.ts`.
+- **The chat agent** (`src/backend/agent.ts`) works in turns on the model the person chose, calling its `search`,
+  `read`, `folder`, and `brief` tools until it answers, within `limits.chatTurns` turns; a tool call that a tool
+  declines (no query, an unknown tool, a folder or page that is not there, arguments that could not be read) is
+  remembered by `ToolFailures` (`agentFailures.ts`), and when the same call is declined twice the next turn is the run's
+  last (the check agent's loop does the same). Before its first turn, code attaches the files given with the question (a
+  finding's own documents among them); from the first turn the model chooses whether to search and what to search for,
+  and `limits.chatTurns` is at least 2, so that a run can use a tool and then answer. Search comes a page at a time.
+  Findings, Q&A and document search with meaning off use keyword scoring. A document page is the next batch of the
+  ranking, at most `limits.docsPerCall`, cut as a folder read's batches are (a blackline with its clean draft), which a
+  helper on the fast model reads with no pick of its own, naming any it could not open, and findings and Q&A come
+  `limits.searchPage` records a page, each whole, or fewer when that many would hold more than half of what the kept
+  conversation holds before it is compacted (`limits.compactAt`), so that a search of everything fits its page of each.
+  What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
+  holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
+  any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
+  Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add
+  unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
+  the answer, and runs only when the person presses its button. The composer's slash commands are in
+  `src/app/slashCommands.ts`.
+  With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
+  research step and both model-facing texts report full-query ranked and unranked counts before paging. The
+  page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
+  reports a read error. The backend takes the meaning index through an optional composition dependency.
   The folder tool reconciles all batch outcomes before it records successful reads and counts each requested
   document once. A later citation can bring a previously quiet document into the model's visible listing.
   A batch the service refuses as too long, after `withFewerChanges`, is read in halves by document (a blackline stays

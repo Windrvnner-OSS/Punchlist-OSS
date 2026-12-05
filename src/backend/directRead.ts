@@ -21,6 +21,7 @@ export interface DirectRead {
  */
 export function readDirect(
   index: WordIndex | undefined, dealId: string, docId: string, name: string, src: string, fileRead: DirectRead,
+  onText?: (units: readonly string[]) => void,
 ): boolean {
   try {
     const text = officeText(fs.readFileSync(src), name);
@@ -31,6 +32,7 @@ export function readDirect(
     if (text.notes) fileRead.notes = text.notes;
     if (text.tracked && fileRead.pages === undefined) fileRead.tracked = text.tracked;
     index?.add(dealId, docId, countWords(searchable, text.first));
+    onText?.(text.units);
     return true;
   } catch (error) {
     // The PDF fallback cannot recover Office annotations (#1780, #1784, #1786).

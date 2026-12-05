@@ -14,7 +14,7 @@ import { pathToFileURL } from 'node:url';
 import { allowanceProblems, decisionEntries, entryProblems, groupMatches } from './allowance.mjs';
 import { vitestResults } from './gate-compare.mjs';
 import { insideGate } from './gate-dir.mjs';
-import { liveExclude } from './vitest-files.mjs';
+import { liveExclude, releaseTests } from './vitest-files.mjs';
 
 const allowancePath = 'scripts/skipped-tests-allowance.json';
 const notRun = new Set(['skipped', 'pending', 'todo']);
@@ -38,9 +38,11 @@ export function skippedProblems(matches, allowance, { decisions, verified, scope
 }
 
 // The test files, among `files`, that Vitest does not list in `runFiles`. A plain run leaves out the live tests and
-// the AI check (scripts/vitest-files.mjs), so they are not reported; any other exclusion is.
+// the AI check, and the release measurements that need staged artifacts (scripts/vitest-files.mjs), so they are not
+// reported; any other exclusion is.
 export function unrunTestFiles(files, runFiles) {
-  const leftOutOnPurpose = (file) => liveExclude({}).some((pattern) => path.matchesGlob(file, pattern));
+  const leftOutOnPurpose = (file) => [...liveExclude({}), ...releaseTests]
+    .some((pattern) => path.matchesGlob(file, pattern));
   return files
     .filter((file) => !runFiles.includes(file) && !leftOutOnPurpose(file))
     .map((file) => `${file} is never run by Vitest`);

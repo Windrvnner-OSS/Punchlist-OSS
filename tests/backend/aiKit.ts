@@ -38,6 +38,7 @@ vi.mock('../../src/control', async (original) => {
   };
   const search = {
     ...actual.control.search,
+    meaningSearch: false,
     get builtInSynonyms() {
       return describing.builtInSynonyms;
     },

@@ -2,7 +2,7 @@ import { defineConfig, configDefaults } from 'vitest/config';
 import preact from '@preact/preset-vite';
 import path from 'node:path';
 import { insideGate } from './scripts/gate-dir.mjs';
-import { isAiCheck, isLive, liveExclude, testInclude } from './scripts/vitest-files.mjs';
+import { isAiCheck, isLive, liveExclude, releaseTests, testInclude } from './scripts/vitest-files.mjs';
 import { RunningTestFiles } from './scripts/vitest-running-files.ts';
 import { TimedShards } from './scripts/vitest-shard.ts';
 // check:all sets this folder so the run leaves a machine-readable result (scripts/gate-compare.mjs)
@@ -20,7 +20,10 @@ const serialFiles = [
 ];
 export default defineConfig({ plugins: [preact()], test: { environment: 'jsdom',
   ...(gateDir ? { cache: false, projects: [
-    { extends: true, test: { name: 'parallel', include: testInclude, exclude: serialFiles } },
+    {
+      extends: true,
+      test: { name: 'parallel', include: testInclude, exclude: [...serialFiles, ...releaseTests] },
+    },
     ...serialFiles.map((file, index) => ({
       extends: true as const,
       test: { name: path.basename(file, '.test.ts'), include: [file], sequence: { groupOrder: index + 1 } },

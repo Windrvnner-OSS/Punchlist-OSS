@@ -1,5 +1,4 @@
-// The desktop app end to end: the built Electron app (npm run desktop:build) on the real backend, on temporary folders,
-// signed in on a test key, with no model service reachable. Run: node tests/desktop/smoke.spec.mjs (on Linux it needs a display: xvfb-run -a).
+// End-to-end checks for the built Electron app on temporary folders with a loopback model service.
 import { _electron as electron } from 'playwright';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -11,6 +10,7 @@ import { checkSettingsReplacement } from './folderReplacement.mjs';
 import { checkDelayedFolderRollback } from './folderRollback.mjs';
 import { checkWindowClose, openQuestionResponse, responseBox } from './closeWindow.mjs';
 import { waitForKeptDraft } from './keptDraftFile.mjs';
+import { desktopFixtureLaunch, stageDesktopFixture } from './desktopFixture.ts';
 
 const results = [];
 const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
@@ -20,13 +20,11 @@ fs.mkdirSync(path.join(home, 'local'), { recursive: true }); fs.mkdirSync(room, 
 fs.writeFileSync(path.join(room, 'Term sheet.pdf'), pdf('The lock-up ratio is 1.30x.', 2));
 const shots = path.resolve('out/desktop'); fs.mkdirSync(shots, { recursive: true });
 
-// running as root, or on a CI runner whose Linux blocks Chromium's sandbox, needs the sandbox off; on a PC it stays on
-// the PC's OneDrive is a temporary folder; the shared folder is the Punchlist folder in it, connected on the first start.
-// Sign-in comes first, so the PC is signed in with a test key (the fallback a key in the environment gives, which the app
-// takes only with PUNCHLIST_LIVE=1) whatever this shell holds, and the model service is a closed port on this PC: no call
-// ever reaches a real service.
-const launch = (at = home) => electron.launch({ args: [...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : []), '.'], env: { ...process.env, PUNCHLIST_HOME: at, PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9', OneDrive: path.dirname(shared), OneDriveCommercial: '' } });
-// the window is shown once it has painted (ready-to-show): a screenshot before then has nothing to capture
+const appDir = stageDesktopFixture(path.join(root, 'app'));
+const launch = (at = home) => electron.launch(desktopFixtureLaunch(appDir, at, {
+  PUNCHLIST_DESKTOP_FIXTURE_KEY: 'test-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+  OneDrive: path.dirname(shared), OneDriveCommercial: '',
+}));
 async function shown(app) {
   const deadline = Date.now() + 30_000;
   let windows;
@@ -462,7 +460,9 @@ await checkWindowClose(started, { dealId, csv: closeCsv }, say);
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`;
   const fresh = path.join(root, 'fresh'); fs.mkdirSync(path.join(fresh, 'local'), { recursive: true }); fs.mkdirSync(path.join(fresh, 'OneDrive'));   // an empty OneDrive, so the folder page follows
-  const app = await electron.launch({ args: [...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : []), '.'], env: { ...process.env, PUNCHLIST_HOME: fresh, PUNCHLIST_AI_KEY: '', ANTHROPIC_BASE_URL: base, OneDrive: path.join(fresh, 'OneDrive'), OneDriveCommercial: '' } });
+  const app = await electron.launch(desktopFixtureLaunch(appDir, fresh, {
+    ANTHROPIC_BASE_URL: base, OneDrive: path.join(fresh, 'OneDrive'), OneDriveCommercial: '',
+  }));
   const page = await app.firstWindow(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.waitForSelector('#signin #si-key'); await shown(app);
   const heading = await page.textContent('#signin h1');

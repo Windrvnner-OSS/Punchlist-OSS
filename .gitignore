@@ -18,3 +18,8 @@ out/
 # LibreOffice copied in for the installer (see vendor/libreoffice/README.md)
 vendor/libreoffice/*
 !vendor/libreoffice/README.md
+
+# Offline meaning model payloads staged for the Windows installer
+vendor/meaning-models/*
+!vendor/meaning-models/README.md
+!vendor/meaning-models/SHA256SUMS

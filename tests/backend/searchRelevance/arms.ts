@@ -19,7 +19,7 @@ export function searchArm(documents: RoomDoc[]): { rankFor(question: string): Pr
   }
 
   async function rankFor(question: string): Promise<string[]> {
-    const ranked = resultValue(await ai.rankDocuments!(RANKING_DEAL, question));
+    const ranked = resultValue(await ai.rankDocuments!(RANKING_DEAL, question)).items;
     return ranked.map(({ docId }) => docId);
   }
 

@@ -1,17 +1,18 @@
 /**
- * The chat agent's search tool (agent.ts), a page at a time, every kind ranked by the same keyword scoring (#1102):
+ * The chat agent's search tool (agent.ts), a page at a time (#1102):
  * a page of documents read by the search helper on the fast model, and the deal's findings and Q&A log, the records
  * the app holds, with no model call.
  */
 import { int, prose } from './lenient';
 import { asData } from './documentData';
 import { pageOfList, type Page } from '../domain/page';
+import type { Failure } from '../domain/result';
 import { rankRecords } from './recordSearch';
 import { findPage } from './agentBatches';
 import { qaRow, qaText } from './qaRow';
 import type { AgentRun } from './agentRun';
 import { foundAt, withPlaces } from './agentRun';
-import type { Cited, DealDoc } from './agentKit';
+import type { ChatDocumentRanking, Cited, DealDoc } from './agentKit';
 import { findAsk, noun, oneLine, quoted, shorten } from './agentPrompts';
 
 /** what each kind of search is called in its step and in what the main session is told */
@@ -70,26 +71,44 @@ function queryWords(run: AgentRun, query: string): Set<string> {
   return out;
 }
 
-/** a page of the documents' keyword ranking, read by the search helper: what it says and the passages it cites */
+function documentReadError(report: Report, error: Failure): void {
+  if (error.kind === 'unreachable') throw Object.assign(new Error(error.message), { code: 'unreachable' });
+  report.out.push(`Documents: ${error.message}.`);
+  report.said.push(error.message);
+}
+
+function reportMeaning(report: Report, meaning: ChatDocumentRanking['meaning']): string {
+  if (!meaning) return '';
+  const counts = `Ranked by meaning: ${meaning.ranked} · Unranked: ${meaning.unembedded}`;
+  const detail = `${counts}. The unranked tail is in path/id order within each deal.`;
+  report.said.push(counts);
+  report.out.push(detail);
+  return detail;
+}
+
+/** A page of the shared document ranking, read by the search helper. */
 async function searchDocuments(run: AgentRun, asked: Asked, query: string, report: Report): Promise<void> {
   const { kit, question } = run;
-  const ranking = await kit.ranking(question.deals, query);
-  const shown = documentPage(run, ranking, asked.page);
+  const ranked = await kit.ranking(question.deals, query);
+  if (!ranked.ok) {
+    documentReadError(report, ranked.error);
+    return;
+  }
+  const { rows, meaning } = ranked.value;
+  const coverage = reportMeaning(report, meaning);
+  const shown = documentPage(run, rows, asked.page);
   if (!shown.items.length) {
-    const none = 'Documents: none answers to these words.';
-    report.out.push(ranking.length ? noPage('Documents', 'documents', asked, shown) : none);
-    report.said.push(`${shown.total} listed · none opened`);
+    const none = meaning ? 'No eligible documents to search.' : 'Documents: none answers to these words.';
+    report.out.push(rows.length ? noPage('Documents', 'documents', asked, shown) : none);
+    report.said.push(meaning ? '0 opened · 0 passages' : `${shown.total} listed · none opened`);
     return;
   }
   asked.shown++;
-  const ask = findAsk('these documents', query, question.message);
+  const request = findAsk('these documents', query, question.message);
+  const ask = coverage ? `${request}\n${coverage}` : request;
   const looked = await kit.readPage(question.deals, (await kit.models()).fast, ask, shown.items);
   if (!looked.ok) {
-    if (looked.error.kind === 'unreachable') {
-      throw Object.assign(new Error(looked.error.message), { code: 'unreachable' });
-    }
-    report.out.push(`Documents: ${looked.error.message}.`);
-    report.said.push(looked.error.message);
+    documentReadError(report, looked.error);
     return;
   }
   const { reply, sent } = looked.value;
@@ -111,7 +130,8 @@ async function searchDocuments(run: AgentRun, asked: Asked, query: string, repor
   const families = run.familyBlocks(shown.items);
   report.out.push(`Documents: the helper opened ${opens.join(', ')}.${says}${passages}${unread}${families}\n${page}`);
   const passageCount = `${sources.length} ${noun(sources.length, 'passage')}`;
-  report.said.push(`${shown.total} listed · ${sent.length} opened · ${passageCount}`);
+  const listed = meaning ? '' : `${shown.total} listed · `;
+  report.said.push(`${listed}${sent.length} opened · ${passageCount}`);
 }
 
 /** page `page` of the documents' ranking: one call's batch of it, cut as a folder read's batches are */

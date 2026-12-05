@@ -4,6 +4,7 @@ import path from 'node:path';
 import { _electron as electron } from 'playwright';
 import { build } from 'vite';
 import { replaceFixtureSource as replace } from './fixtureSource.ts';
+import { desktopFixtureLaunch, stageDesktopFixture } from './desktopFixture.ts';
 
 const checkout = process.cwd();
 
@@ -31,10 +32,7 @@ function rendererProbe(mode) {
 
 async function stage(root, mode, built) {
   const appDir = path.join(root, mode);
-  fs.mkdirSync(appDir);
-  fs.cpSync(path.join(built, 'dist-desktop'), path.join(appDir, 'dist-desktop'), { recursive: true });
-  fs.copyFileSync(path.join(built, 'package.json'), path.join(appDir, 'package.json'));
-  fs.symlinkSync(path.join(built, 'node_modules'), path.join(appDir, 'node_modules'), 'junction');
+  stageDesktopFixture(appDir, { built, renderer: false });
   await build({
     plugins: [rendererProbe(mode)],
     logLevel: 'warn',
@@ -44,15 +42,9 @@ async function stage(root, mode, built) {
 }
 
 export async function openPaint(appDir, home) {
-  const live = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
-    !['PUNCHLIST_AI_KEY', 'PUNCHLIST_LIVE', 'PUNCHLIST_AI_CHECK'].includes(name.toUpperCase())));
-  const app = await electron.launch({
-    args: [...(process.getuid?.() === 0 || process.env.CI ? ['--no-sandbox'] : []), appDir],
-    env: {
-      ...live, PUNCHLIST_HOME: home, PUNCHLIST_LIVE: '1', PUNCHLIST_AI_KEY: 'test-key',
-      ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
-    },
-  });
+  const app = await electron.launch(desktopFixtureLaunch(appDir, home, {
+    PUNCHLIST_DESKTOP_FIXTURE_KEY: 'test-key', ANTHROPIC_BASE_URL: 'http://127.0.0.1:9',
+  }));
   try {
     const page = await app.firstWindow();
     await app.evaluate(({ BrowserWindow }) => {

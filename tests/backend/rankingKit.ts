@@ -1,6 +1,7 @@
 import { strict as assert } from 'node:assert';
 import { nodeAi, type AiDocs } from '../../src/backend/ai';
 import type { DocRecord } from '../../src/backend/documents';
+import type { MeaningSearch } from '../../src/backend/meaningSearch';
 import { StandInService } from '../../src/backend/service';
 import { StoreKeeper } from '../../src/backend/storeKeeper';
 import { countPages, wordIndex } from '../../src/backend/wordIndex';
@@ -9,7 +10,7 @@ import { Mem, memRepo } from '../adapters/memRepo';
 export const RANKING_DEAL = 'd1';
 export const RANKING_ROOM = '/fixtures/VDR';
 
-export function rankingKit() {
+export function rankingKit(meaning?: MeaningSearch) {
   const index = wordIndex(new Mem());
   const rooms = new Map<string, DocRecord[]>();
   const docs: AiDocs = {
@@ -22,7 +23,7 @@ export function rankingKit() {
     throw new Error('Document ranking must not call a model');
   });
   const keeper = new StoreKeeper(service, new Mem());
-  const ai = nodeAi({ service, keeper, repo: memRepo(), docs });
+  const ai = nodeAi({ service, keeper, repo: memRepo(), docs, meaning });
 
   function add(record: DocRecord, pages: string[] | null, dealId = RANKING_DEAL) {
     const room = rooms.get(dealId) ?? [];

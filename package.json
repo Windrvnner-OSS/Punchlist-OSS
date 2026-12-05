@@ -30,7 +30,8 @@
     "desktop:live": "node scripts/live.mjs --desktop",
     "desktop:test": "npm run desktop:build && node tests/desktop/smoke.spec.mjs",
     "desktop:signin": "node tests/desktop/signin.spec.mjs",
-    "installer": "npm run desktop:build && electron-builder --win nsis --x64"
+    "installer:verify-models": "node scripts/check-meaning-models.mjs vendor/meaning-models",
+    "installer": "npm run installer:verify-models && npm run desktop:build && electron-builder --win nsis --x64"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.7",
@@ -51,8 +52,10 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.8.0",
+    "@huggingface/transformers": "4.3.2",
     "aws4": "1.13.2",
     "jsonrepair": "^3.15.0",
+    "onnxruntime-node": "1.30.0",
     "pdfjs-dist": "^4.10.38",
     "preact": "^11.2.0",
     "ulid": "^3.0.2",
@@ -80,7 +83,15 @@
     "files": [
       "dist/**",
       "dist-desktop/**",
-      "package.json"
+      "package.json",
+      "!**/node_modules/onnxruntime-node/bin/!(napi-v6)/**",
+      "!**/node_modules/onnxruntime-node/bin/napi-v6/!(win32)/**",
+      "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/!(x64)/**",
+      "!**/node_modules/onnxruntime-node/bin/napi-v6/win32/x64/!(onnxruntime.dll|onnxruntime_binding.node)",
+      "!**/node_modules/sharp/**",
+      "!**/node_modules/onnxruntime-web/**",
+      "!**/node_modules/@huggingface/transformers/**",
+      "!**/node_modules/@img/**"
     ],
     "extraResources": [
       {
@@ -89,6 +100,15 @@
         "filter": [
           "**/*",
           "!README.md"
+        ]
+      },
+      {
+        "from": "vendor/meaning-models",
+        "to": "meaning-models",
+        "filter": [
+          "**/*",
+          "!README.md",
+          "!SHA256SUMS"
         ]
       }
     ],
@@ -102,6 +122,12 @@
       "allowToChangeInstallationDirectory": false,
       "license": "build/license.txt"
     },
-    "publish": null
+    "publish": null,
+    "asarUnpack": [
+      "dist-desktop/meaning-worker.mjs",
+      "dist-desktop/meaning-runtime-*.mjs",
+      "**/node_modules/onnxruntime-node/**",
+      "**/node_modules/onnxruntime-common/**"
+    ]
   }
 }

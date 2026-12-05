@@ -32,7 +32,7 @@ function writeAll(fd: number, text: string) {
   }
 }
 
-export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder {
+export function nodeFolder(dir: string, waits = BUSY_WAITS): LockableFolder & Required<Pick<LockableFolder, 'move'>> {
   fs.mkdirSync(dir, { recursive: true });
   const resting = new Map<string, number>();                                // file name → until when it is tried once per write
   /** The waits one write may use: its steps share them, so a write holds the process for one wait in all, not one per step. */

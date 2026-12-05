@@ -23,6 +23,17 @@ npm ci                  # install dependencies and the pre-commit hook (lint-sta
 cp .env.example .env    # for live runs only: put the model key in .env, which git ignores
 ```
 
+### Meaning search controls
+
+Control edits in `src/control.ts` take effect on the first launch of the installed build that carries them. When the
+desktop meaning search route is enabled, an unstaged build reports missing model files with index status. To build
+locally without model files, set `search.meaningSearch` to `false` before building. Tests can inject a deterministic
+encoder or turn meaning search off in their control override. Browser mock builds use deterministic fixtures and
+require no native inference imports. The desktop build emits `dist-desktop/meaning-worker.mjs` separately.
+The worker loads q8 CPU models on demand from `vendor/meaning-models/{small,medium}` in development and
+`resources/meaning-models/{small,medium}` when installed. It reports model loading to standard error.
+Inference reads local files and does not download model assets.
+
 ## Run
 
 ```sh
@@ -30,8 +41,36 @@ npm run dev             # run the browser demo with Vite
 npm run build           # type-check and build into dist/
 npm run serve           # serve dist/ on port 4178 (used by the browser tests and screenshots)
 npm run desktop         # build and open the desktop app on the real backend (folders in %LOCALAPPDATA%\Punchlist)
-npm run installer       # build the Windows installer into out/installer (on Windows; see vendor/libreoffice/README.md)
+npm run installer       # verify staged models and build the Windows x64 installer into out/installer
 ```
+
+Stage [LibreOffice](../vendor/libreoffice/README.md) and the
+[pinned meaning model asset](../vendor/meaning-models/README.md) before building a Windows x64 release.
+The repository maintainer publishes the pinned `Meaning-Models-1` asset separately. The installer verifies both
+bundles and keeps the worker and x64 CPU runtime outside the ASAR archive.
+
+On Windows, run `node tests/desktop/meaningPackaged.spec.mjs` after the desktop build to package the app and
+smoke-test the small model. With neither model staged, it reports a skip. Incomplete staging, a failed model load
+or a failed encode exits unsuccessfully. The `desktop-windows` job is non-gating for merges.
+To verify both models and index replacement from an installed copy, pass the installed executable path as the
+argument, quoted when it contains spaces. For release verification, install in a path with spaces and start the app
+offline with each model selected in the build's control file. Keep the same local deal data across the update and
+verify the previous generation serves until the replacement completes. Record installer size delta and the
+full-room build, cold model and vector load, query encode, warm scan and cross-deal timings on Windows x64. Record
+idle, peak and post-idle RSS. The release budget is 1.2 GiB incremental peak RSS above packaged idle.
+
+The full seed-1 offline relevance benchmark is opt-in. With both bundles verified and staged, run the command
+below. It evaluates all 2,100 questions, reports hit@8 by question class for both models, and enforces the
+release thresholds. Both models must reach 99% exact hit@8. Partial and paraphrase hit@8 must be within two
+percentage points of 89.4% and 70.9% for medium and 82.3% and 60.9% for small, respectively.
+
+```sh
+PUNCHLIST_MEANING_RELEVANCE=1 npx vitest run tests/backend/searchRelevance/meaningReal.test.ts
+```
+
+For an alternate cache, set `PUNCHLIST_MEANING_MODELS_DIR` to a directory with the same `small/` and `medium/`
+runtime layout. The benchmark verifies those bytes against the tracked manifest.
+Add `--reporter=json --outputFile=out/meaning-relevance.json` to retain both measured tables in test metadata.
 
 ## Test and check
 
@@ -176,7 +215,9 @@ Any other method, property, or construct is review's job, for example `.map`, `.
 logic on state, references that are not called (`const f = Date.now`, `rows.sort` passed as a value), and named
 constants.
 
-- `ci.yml` runs the repository checks and builds the Windows installer when started by hand.
+- `ci.yml` runs the repository checks. The `desktop-windows` job is non-gating for merges. It runs the packaged
+  model smoke when the payload is staged. The manually dispatched installer job depends on this job and stages
+  the pinned model asset before building, running the both-model check, and uploading the installer.
 - `pr-body-attribution.yml` uses the shared attribution patterns on a pull request's title and description. It only
   reads: the check fails and names each line to delete, and fails when the GitHub API read fails.
 

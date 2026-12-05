@@ -8,6 +8,7 @@
  * The rules from docs/architecture.md that this file keeps:
  * - Every bridged method resolves to a `Result`. If the main process cannot be reached (the call rejects), the method
  *   resolves to `unreachable`, because the app has no handler for a rejected promise.
+ * - The entire Result crosses the bridge, including fields such as rankDocuments index status on failure.
  * - An optional method the backend leaves out is left out here too, so its feature hides rather than fails.
  * - Repository, conversation, and local changes arrive over the watch channel.
  * - Window data writes are acknowledged synchronously so a close can wait for them.

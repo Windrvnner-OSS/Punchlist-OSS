@@ -5,6 +5,7 @@
  * in use. Every method returns a Result rather than throwing.
  */
 import type { SheetPreviewOptions, SheetReadResult } from './sheetRead';
+import type { MeaningIndexStatus } from '../domain/meaningSearch';
 import type { Result } from '../domain/result';
 import type { ConversationStore } from './conversations';
 import type { RecordKind, Envelope, Source, Folder, AuditEntry } from '../domain/model';
@@ -78,11 +79,12 @@ export interface Repository {
 /** a point `AiService.phrase` puts as a question: a checklist gap or an open finding, by its record id (#1162) */
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
 
+export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
 export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
 export interface AiService {
-  /** One deal's keyword ranking before chat batching, with one-based positions. */
-  rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocument[]>>;
+  /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
+  rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocuments>>;
 
   /**
    * `read`, where the backend gives it, is how many documents the answer was read from, out of how many the deal (or deals) hold.

@@ -14,6 +14,10 @@ import type { SendBack } from './reportTypes';
 export interface Sent { dealId: string; rec: DocRecord }
 /** a document of a deal, before it is given to a model */
 export interface DealDoc { dealId: string; rec: DocRecord }
+export interface ChatDocumentRanking {
+  rows: DealDoc[];
+  meaning: { ranked: number; unembedded: number } | null;
+}
 /** a citation as a model writes it */
 export interface Cited {
   doc?: unknown;
@@ -74,10 +78,9 @@ export interface AgentKit {
    */
   folder(deals: string[], said: string, what: string): Promise<FolderFound>;
   /**
-   * the chat's document search as fixed pages: every document of these deals that answers to a word of the query, best
-   * first by the keyword ranking, the deals taken in turn
+   * The chat's document ranking before batching, with full-query meaning coverage when enabled.
    */
-  ranking(deals: string[], query: string): Promise<DealDoc[]>;
+  ranking(deals: string[], query: string): Promise<Result<ChatDocumentRanking>>;
   /** the search helper's reading of one page of that ranking, on the service, as it is: no pick, one round */
   readPage(deals: string[], model: string, ask: string, docs: DealDoc[]): Promise<Looked>;
   /**

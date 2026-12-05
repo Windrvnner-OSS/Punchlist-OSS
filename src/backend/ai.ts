@@ -50,7 +50,7 @@ import {
   errorText, failedWith, ok, fail, resultValue, settled, rejected, signedOut, type Failure, type Result,
 } from '../domain/result';
 import type {
-  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocument,
+  AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
 import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
@@ -60,6 +60,8 @@ import { addToTally } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
+import type { MeaningSearch } from './meaningSearch';
+import { emptyMeaningRanking, rankChatDocuments, rankMeaning, type DocumentRanking } from './meaningRanking';
 import type { DocRecord, Review } from './documents';
 import { keepFamiliesTogether, statedOf } from './draftOrder';
 import type { Folder } from './logRepository';
@@ -110,7 +112,9 @@ import { codeOf } from './agentKit';
 import type { SendBack } from './reportTypes';
 import { fittedRead, readReassessment, readReassessmentRound, type ReadAgain } from './reassessReads';
 import { createListedSend } from './listedSend';
-import type { DealDoc, FittedAnswer, FolderFound, Looked, QuestionRecord, Unusable } from './agentKit';
+import type {
+  DealDoc, FittedAnswer, FolderFound, Looked, QuestionRecord, Unusable,
+} from './agentKit';
 import { checkBatch, checkLine, findDocuments, FIND_FOR, type BatchResult } from './agentCheck';
 import { checkAgent } from './agentCheckLoop';
 import { treeKit } from './agentTreeKit';
@@ -195,6 +199,7 @@ export interface AiOptions {
   service: Pick<ModelService, 'complete' | 'models'> &
     Partial<Pick<ModelService, 'converse' | 'upload' | 'remove' | 'outputLimit' | 'inputLimit' | 'cachesPrefix'>>;
   linksNow?: (dealId: string) => LinkRead[] | null;
+  meaning?: MeaningSearch;
   docs: AiDocs; keeper: Pick<StoreKeeper, 'ensure'>; repo: Repository;
   /** tell the window about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
@@ -1485,13 +1490,12 @@ export function nodeAi(o: AiOptions) {
     const q = words(what, dealId);
     const all = pre?.all ?? o.docs.records(dealId);
     const bl = pre?.bl ?? cleanOf(dealId);
-    // a blackline whose clean draft is unclear is not read for its changes; a standalone one is
-    const recs = all.filter((r) => !not.has(r.docId) && bl.get(r.docId) !== null);
+    const recs = eligibleForSearch(all, bl).filter((r) => !not.has(r.docId));
     const s = scores(dealId, recs, q);
     const path = whereIn(dealId);
     const order = recs.map((r) => ({ r, n: s.get(r.docId) ?? 0, at: path(r) })).filter((x) => !hits || x.n > 0)
       .sort(byScoreAndPath).map((x) => x.r);
-    return draftsInOrder(dealId, all, aside(dealId, order, all));
+    return presentSearch(dealId, all, order);
   }
   /**
    * Sources that are never a main one take at most `SECONDARY_AHEAD` places among this deal's own documents: the rest
@@ -1504,28 +1508,44 @@ export function nodeAi(o: AiOptions) {
     for (const r of order) (sec.has(r.docId) && n++ >= SECONDARY_AHEAD ? after : ahead).push(r);
     return [...ahead, ...after];
   }
-  /**
-   * The chat's document search as fixed pages (#1102): the keyword ranking as `top` gives it with no room set, only the
-   * documents that answer to a word of the query, best first, across deals in turn as `folderList` takes them. A page
-   * of it is cut as a folder read's batches are (agentBatches.ts `batchesOf`).
-   */
-  async function searchRanking(deals: string[], query: string): Promise<DealDoc[]> {
-    const per = deals.map((dealId) => {
-      shortNamesFor(dealId);
-      return top(dealId, query, new Set(), Infinity).map((rec) => ({ dealId, rec }));
-    });
-    return interleave(per);
+  /** A blackline with an unclear clean draft is excluded. A standalone one can be read. */
+  function eligibleForSearch(all: DocRecord[], pairs: ReturnType<typeof cleanOf>): DocRecord[] {
+    return all.filter(({ docId }) => pairs.get(docId) !== null);
   }
-  /** the keyword ranking before chat batching, as rows for a caller outside the chat: id, name, folder, position */
-  async function rankedDocuments(dealId: string, query: string): Promise<RankedDocument[]> {
-    const ranked = await searchRanking([dealId], query);
+
+  function presentSearch(dealId: string, all: DocRecord[], order: DocRecord[]): DocRecord[] {
+    return draftsInOrder(dealId, all, aside(dealId, order, all));
+  }
+
+  async function rankForSearch(dealId: string, query: string): Promise<Result<DocumentRanking>> {
+    if (!o.meaning) {
+      shortNamesFor(dealId);
+      return ok({ records: top(dealId, query, new Set(), Infinity), meaningIndex: null });
+    }
+    if (!query.trim()) return ok(emptyMeaningRanking());
+    const all = o.docs.records(dealId);
+    const eligible = eligibleForSearch(all, kindsOf(dealId, all).pairs);
+    return rankMeaning(o.meaning, dealId, query, eligible, {
+      pathOf: whereIn(dealId),
+      present: (scored) => presentSearch(dealId, all, scored),
+    });
+  }
+
+  const searchRanking = (deals: string[], query: string) =>
+    rankChatDocuments(deals, !!o.meaning, (dealId) => settled(() => rankForSearch(dealId, query)));
+
+  /** The per-deal order before chat batching, with absolute positions and coverage. */
+  async function rankedDocuments(dealId: string, query: string): Promise<Result<RankedDocuments>> {
+    const ranked = await rankForSearch(dealId, query);
+    if (!ranked.ok) return ranked;
     let attachedRoom: string | undefined;
-    return ranked.map(({ rec }, index) => ({
+    const items = ranked.value.records.map((rec, index) => ({
       docId: rec.docId,
       name: rec.name,
       folder: shownFolder(rec, rec.folder === ATTACHED ? (attachedRoom ??= o.docs.attachedRoom(dealId)) : ''),
       rank: index + 1,
     }));
+    return ok({ items, meaningIndex: ranked.value.meaningIndex });
   }
   /** one page of the chat's document search, read by the helper under a search's budget of calls (`budgetOf`) */
   function readSearchPage(budgetOf: { left: number }, deals: string[], model: string, ask: string,
@@ -1573,7 +1593,6 @@ export function nodeAi(o: AiOptions) {
     return list.filter((r) => (s.get(r.docId) ?? 0) > 0).slice(0, Math.max(0, room));
   }
   /** several lists as one, taking each list's first, then each one's second, and so on: no list crowds out the others */
-  const interleave = <T,>(lists: T[][]): T[] => { const out: T[] = []; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && !out.includes(l[i])) out.push(l[i]); return out; };
 
   /** the searches made for an item and how many documents answered each: kept on its result, shown on a gap */
   type Trail = { q: string; n: number }[];
@@ -2494,7 +2513,7 @@ export function nodeAi(o: AiOptions) {
     ...agentKit,
     questions: async () => pool as QuestionRecord[],
     records: () => [],
-    ranking: async () => [],
+    ranking: async () => ok({ rows: [], meaning: null }),
     folder: async () => ({ folders: [], docs: [], near: [] }),
     brief: async () => ok([]),
     rules: EARLIER_RULES,
@@ -2605,9 +2624,9 @@ export function nodeAi(o: AiOptions) {
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
   const service: AiService = {
-    rankDocuments: (dealId, query) => attempt(
-      'The ranked documents could not be read',
+    rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
+      (error) => failedWith('The ranked documents could not be read', error),
     ),
     async answer(i) {
       const deals = i.dealId ? [i.dealId] : [...(i.dealIds ?? await dealIds())]; const must: Record<string, string[]> = {}; let about = '';

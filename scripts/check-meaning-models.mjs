@@ -1,0 +1,70 @@
+import { createHash } from 'node:crypto';
+import { createReadStream, existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const staging = new URL('../vendor/meaning-models/SHA256SUMS', import.meta.url);
+const models = ['medium', 'small'];
+const runtime = ['config.json', 'onnx/model_quantized.onnx', 'tokenizer.json', 'tokenizer_config.json'];
+const stagingFiles = ['README.md', 'SHA256SUMS'];
+const runtimePaths = models.flatMap((model) => runtime.map((file) => model + '/' + file));
+
+function checksums(manifest) {
+  const entries = new Map();
+  for (const line of readFileSync(manifest, 'utf8').trimEnd().split(/\r?\n/)) {
+    const match = /^([a-f0-9]{64})  (.+)$/.exec(line);
+    if (!match || !runtimePaths.includes(match[2]) || entries.has(match[2])) {
+      throw new Error('Invalid meaning model checksum entry: ' + line);
+    }
+    entries.set(match[2], match[1]);
+  }
+  for (const file of runtimePaths) {
+    if (!entries.has(file)) throw new Error('Missing meaning model checksum: ' + file);
+  }
+  return entries;
+}
+
+function* payload(root, folder = '') {
+  for (const entry of readdirSync(join(root, folder), { withFileTypes: true })) {
+    const name = folder ? folder + '/' + entry.name : entry.name;
+    if (entry.isDirectory()) yield* payload(root, name);
+    else yield name;
+  }
+}
+
+export async function checkMeaningModels(root, { manifest = staging, licenses = true } = {}) {
+  const hashes = checksums(manifest);
+  const notices = models.map((model) => model + '/LICENSE');
+  const required = licenses ? [...runtimePaths, ...notices] : runtimePaths;
+  const allowed = new Set([...required, ...stagingFiles]);
+  for (const file of payload(root)) {
+    if (!allowed.has(file)) throw new Error('Unexpected staged file: ' + file);
+  }
+  for (const file of required) {
+    const fullPath = join(root, file);
+    const stat = lstatSync(fullPath, { throwIfNoEntry: false });
+    if (!stat?.isFile() || !stat.size) throw new Error('Missing or invalid staged file: ' + file);
+    const expected = hashes.get(file);
+    if (!expected) continue;
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(fullPath)) hash.update(chunk);
+    if (hash.digest('hex') !== expected) throw new Error('Meaning model checksum mismatch: ' + file);
+  }
+}
+
+export async function verifySmokeStaging(root, options) {
+  if (!existsSync(root) || readdirSync(root).every((entry) => stagingFiles.includes(entry))) return false;
+  await checkMeaningModels(root, options);
+  return true;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  const root = resolve(process.argv[2] ?? 'vendor/meaning-models');
+  try {
+    await checkMeaningModels(root);
+    console.log('Verified both staged meaning models.');
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}

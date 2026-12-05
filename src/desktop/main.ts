@@ -30,6 +30,7 @@ import {
   teamFolders, syncedFolders, startTrim, windowServices, type Places,
 } from './host';
 import { envKey, modelService } from './model';
+import { desktopMeaning } from './meaningWorkerClient';
 import { aiSignIn } from './signin';
 import { providerSignIn } from './providerSignIn';
 import { pickedFile, writePickedFile } from './pickedFile';
@@ -273,7 +274,10 @@ function compose(sharedPath: string, places: Places, person?: string | null): Ba
   const convert = soffice ? libreOfficeConverter({ soffice, profile: places.libreOfficeProfile }) : undefined;
   const { service } = modelService({ convert, ...(signin ? { token: signin.holder } : {}) });
   const machine = machineIdentity();
+  const resources = app.isPackaged ? process.resourcesPath : undefined;
+  const meaning = desktopMeaning(places.localPath, app.getAppPath(), resources);
   return composeBackend({
+    meaning,
     sharedPath, localPath: places.localPath, workPath: places.workPath, person,
     label: os.hostname(), user: () => os.userInfo().username, machine: machine ? () => machine : undefined,
     service, convert, inTouch: inTouchWith(sharedPath), ...(signin ? ((si) => ({ signingIn: () => si.holder.waiting() && si.prompting(), signedOut: () => si.holder.waiting() && !si.prompting(), signedInNow: () => si.holder.signedIn(), ...(si.sso ? { signInAgain: () => void si.service.signIn() } : {}) }))(signin) : {}),
