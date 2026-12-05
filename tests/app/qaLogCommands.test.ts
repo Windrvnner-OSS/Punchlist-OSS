@@ -113,9 +113,14 @@ it('names the other deal when adopting a claimed workbook', async () => {
   await emptyDeal(app, 'Second borrower');
   const other = Object.keys(app.store.get().deals).find((id) => id !== dealId)!;
   expect(await link(other)).toMatchObject({ ok: true });
-  expect(await call('KeepImportedLog', { dealId, path: PATH })).toMatchObject({
+  // adopting takes the file as an import does: the typed path names the log, the staged file holds its rows
+  const staged = { name: 'Lender A Q&A.xlsx', arrayBuffer: async () => new ArrayBuffer(0) };
+  const session = createCatalogSession(app.store, { kind: 'outside' });
+  const request = { name: 'KeepImportedLog', input: { dealId, path: PATH }, fileGrant: 'staged' };
+  expect(await session.dispatch(request, () => ok(staged))).toMatchObject({
     ok: false, error: { message: expect.stringContaining('Second borrower') },
   });
+  session.dispose();
 });
 
 it('refuses a folder when another deal uses the workbook there', async () => {

@@ -203,7 +203,9 @@ function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: Ta
   const file = takeIntake(request.fileGrant);
   if (!file.ok) return file;
   const input = parsed.value.input as object;
-  if (request.name !== 'AttachSelectedFile') Object.assign(input, { path: file.value.name });
+  // an adopted log keeps the path typed: that is where the log lives, the staged file only supplies its rows
+  const keepsPath = request.name === 'AttachSelectedFile' || request.name === 'KeepImportedLog';
+  if (!keepsPath) Object.assign(input, { path: file.value.name });
   attachIntake(input, file.value);
   return parsed;
 }
@@ -430,15 +432,9 @@ async function guardHostedRequest(
   return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
-/** Status and starting OAuth do not install a credential (#1739). */
-function isCredentialSubmission(input: unknown) {
-  return typeof input === 'object' && input !== null && ('key' in input || 'callback' in input);
-}
-
 async function executeHostedRequest(store: Store, { entry, policy, input, submissionId, base }: ParsedRequest) {
   if (entry.kind === 'action' && 'runParsed' in entry) {
     const result = await entry.runParsed(store, input, 'hosted');
-    if (result.ok && entry.name === 'SignIn' && isCredentialSubmission(input)) await store.refreshSignIn();
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));

@@ -2133,52 +2133,48 @@ export class Store {
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
   watchSignIn(every = 2000) {
+    if (!this.services.signin) return () => undefined;
+    this.lifetime.run(() => this.lookAtSignIn());
+    return this.repeat(every, () => this.lookAtSignIn());
+  }
+  private signInLook: Promise<void> | undefined;
+  /** one look at the sign-in; a call during a look shares that look, so it also waits for the look's result */
+  private lookAtSignIn(): Promise<void> {
+    this.signInLook ??= this.lookOnceAtSignIn().finally(() => { this.signInLook = undefined; });
+    return this.signInLook;
+  }
+  /** the screen state follows the look, and a changed sign-in starts the session's reload */
+  private async lookOnceAtSignIn() {
     const { signin } = this.services;
-    if (!signin) return () => undefined;
-    let busy = false;
-    const look = async () => {
-      if (busy) return; busy = true;
-      try {
-        await this.refreshSignIn(false);
-      } catch { /* looked at again on the next round */ } finally { busy = false; }
-    };
-    this.lifetime.run(look);
-    return this.repeat(every, look);
-  }
-  /** Apply the checked sign-in before reporting a hosted login complete (#1739). */
-  async refreshSignIn(waitForSession = true) {
-    const result = await readSignInRevision(this.services.signin);
-    if (!result.ok) return;
-    const { signedIn, sso, apiKey, revision } = result.value;
-    const out = !signedIn;
-    const was = this.state.signin;
-    if (!was || was.out !== out || was.sso !== sso || was.apiKey !== apiKey) {
-      this.set({ ...this.state, signin: { ...was, out, sso, apiKey } });
-    }
-    if (!out) {
-      this.reloadAfterSignIn(revision);
-      if (waitForSession) await this.waitForSessionReload();
-    }
-  }
-  /** Bound the hosted reply, leaving the session read-only until its reload completes (#1739). */
-  private async waitForSessionReload() {
-    if (!this.reloadingSession) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<false>((resolve) => {
-      timer = setTimeout(() => resolve(false), control.timings.modelWait);
-    });
+    if (!signin) return;
     try {
-      while (this.reloadingSession) {
-        const finished = await Promise.race([this.reloadingSession.then(() => true), timeout]);
-        if (!finished) return;
+      const r = await readSignInRevision(signin);
+      if (!r.ok) return;
+      const next = { ...this.state.signin, out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
+      const was = this.state.signin;
+      if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
+        this.set({ ...this.state, signin: next });
       }
-    } finally {
-      clearTimeout(timer);
-    }
+      if (!next.out) this.reloadAfterSignIn(r.value.revision);
+    } catch { /* looked at again on the next round */ }
+  }
+  /**
+   * Looks at the sign-in now and waits until the session of the sign-in it sees has loaded, so a command that follows
+   * a sign-in is not refused as read-only while the next look is two seconds away (#1739). It returns why the app is
+   * still read-only afterwards, or null, so a sign-in whose session did not load is not reported as done.
+   */
+  async settleSignIn(): Promise<string | null> {
+    // a look already under way may have read the status before the sign-in landed, so it is waited out and a new one made
+    await this.signInLook;
+    await this.lookAtSignIn();
+    while (this.reloading) await this.reloading;
+    return this.readOnly();
   }
   /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
   private loadedRevision: number | undefined;
-  private reloadingSession: Promise<void> | undefined;
+  private reloadingSession = false;
+  /** the session reload under way, for `settleSignIn` to wait on */
+  private reloading: Promise<unknown> | undefined;
   /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
   private latestRevision: number | undefined;
   /**
@@ -2197,19 +2193,23 @@ export class Store {
     }
     const changed = revision !== undefined && revision !== this.loadedRevision;
     if (!changed && (this.state.models.length || !this.state.user)) return;
+    this.reloadingSession = true;
     if (changed) this.setSessionStale(true);
     // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
-    this.reloadingSession = this.track(this.reloadSession())
+    this.reloading = this.track(this.reloadSession())
       .then((loaded) => { if (loaded) this.loadedRevision = revision; })
       .catch(() => undefined)
-      .finally(() => this.reloadFinished(revision));
+      .finally(() => {
+        this.reloading = undefined;
+        this.reloadFinished(revision);
+      });
   }
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
    * session has loaded.
    */
   private reloadFinished(revision: number | undefined) {
-    this.reloadingSession = undefined;
+    this.reloadingSession = false;
     if (this.latestRevision !== revision) {
       this.reloadAfterSignIn(this.latestRevision);
       return;
