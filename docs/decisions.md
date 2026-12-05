@@ -48,7 +48,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - "Project " is added in front of a deal name that lacks it. A name that starts with that word in any capitalization,
   followed by anything other than a letter, accent, or digit, has the word rewritten as "Project" and the rest kept as
   typed; misspellings are not corrected. A deal's name keeps its spaces as typed; only the spaces at its ends go.
-- Looking up a deal by a typed name, including a typed chat reference, ignores how many spaces lie between words.
+- Typed deal references use the app's name rule, including inner spaces, after applying the "Project " prefix (#1889).
 - The chat's deal pointer (#1054) and renames compare the exact deal name.
 - Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
 - The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
@@ -599,8 +599,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 [CLAUDE.md](../CLAUDE.md) covers how to work on the app: commits, checks, mock-ups, readable code, and asking before design decisions. Beyond it, these rules apply:
 
 - The file is the source of truth. The app never changes, repairs, normalizes or reinterprets content handed to it; what
-  it shows matches what the file's native app shows. The "Project " prefix and the spacing rule for deal lookup by
-  typed name apply to deal names only.
+  it shows matches what the file's native app shows. The "Project " prefix applies only to deal names.
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
