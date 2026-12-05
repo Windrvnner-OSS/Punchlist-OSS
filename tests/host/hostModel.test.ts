@@ -9,6 +9,13 @@ test('a build that is not the shipped program keeps the stand-in model', () => {
   expect(hostService(tokenHolder({ waitMs: 0 }), undefined, false)).toBeInstanceOf(StandInService);
 });
 
+test('the host stand-in reports the joined prompt length after sign-in', async () => {
+  const service = hostService(tokenHolder({ token: 'test-key' }), undefined, false);
+  const recorded: number[] = [];
+  await service.complete({ model: 'fast', shared: 'LIST', prompt: 'ASK' }, (chars) => recorded.push(chars));
+  expect(recorded).toEqual([9]);
+});
+
 test('the shipped program uses the configured model service, never the stand-in', () => {
   const service = hostService(tokenHolder({ waitMs: 0 }), undefined, true);
   expect(service).not.toBeInstanceOf(StandInService);

@@ -11,9 +11,9 @@ const realBuild = () => typeof __REAL_MODEL__ !== 'undefined' && __REAL_MODEL__;
 export function hostModel(holder: SignInToken) {
   const service = new StandInService(() => '', '');
   const complete = service.complete.bind(service);
-  service.complete = async (input) => {
+  service.complete = async (...args) => {
     await holder.get();
-    return complete(input);
+    return complete(...args);
   };
   const converse = service.converse.bind(service);
   service.converse = async (input) => {
