@@ -772,7 +772,9 @@ describe('the chat agent', () => {
     await deal(unread.repo);
     await finding(unread.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
     const failed = val(await unread.ai.answer(ask('Catch me up')));
-    expect(unread.turns[1].prompt).toContain(`the catch-up could not be written: ${SERVICE}’s reply could not be read.`);
+    expect(unread.turns[1].prompt).toContain(
+      `the catch-up could not be written: ${SERVICE}’s reply could not be read.`,
+    );
     expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');
     // findings that cannot be read just now: named as such, no brief asked, and the answer goes on

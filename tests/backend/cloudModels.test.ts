@@ -178,7 +178,10 @@ it.each([
   },
   { provider: 'bedrock', status: 400, headers: undefined, body: { __type: 'UnrecognizedClientException' } },
   { provider: 'bedrock', status: 400, headers: undefined, body: { code: 'UnrecognizedClientException' } },
-  { provider: 'vertex', status: 400, headers: undefined, body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } } },
+  {
+    provider: 'vertex', status: 400, headers: undefined,
+    body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } },
+  },
 ] as const)('$provider signs in again for an explicit credential error ($status)', async (fixture) => {
   const fake = standIn(fixture.provider);
   const needed = vi.fn(() => {
