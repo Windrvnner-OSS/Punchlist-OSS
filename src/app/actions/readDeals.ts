@@ -2,7 +2,9 @@
 import { z } from 'zod';
 import { byName } from '../../domain/order';
 import { defineAction } from '../action';
+import { dealTwinLabels } from '../state';
 import { myDeals } from '../dealUi';
+import { dealRows } from '../dealView';
 import { dealField, pageField, paged, resolveDeal } from './reads';
 
 export const ListDeals = defineAction({
@@ -23,5 +25,23 @@ export const GetDeal = defineAction({
   input: z.object({ deal: dealField }),
   async run(store, input) {
     return resolveDeal(store, input.deal);
+  },
+});
+
+export const ListAvailableDeals = defineAction({
+  name: 'ListAvailableDeals',
+  description: 'List every shared deal, those not yet joined first, with whether it is yours and whether it is closed',
+  confirms: false,
+  input: z.object({
+    page: pageField,
+    text: z.string().optional().describe('Only deals with a word starting with this in the name or counterparty'),
+  }),
+  async run(store, input) {
+    const state = store.get();
+    const labelFor = dealTwinLabels(Object.values(state.deals));
+    const rows = dealRows(state, 'add', input.text).map(({ deal, mine }) => (
+      { ...deal, member: mine, closed: deal.group === 'closed', label: labelFor(deal) || deal.name }
+    ));
+    return { ok: true, value: paged(rows, input.page) };
   },
 });

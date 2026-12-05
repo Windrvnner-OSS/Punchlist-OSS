@@ -41,10 +41,14 @@ import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { ReadCitedPage } from '../../src/app/actions/readCitedPage';
 import { ReadDocumentFile } from '../../src/app/actions/readDocumentFile';
 import { ReadSheet } from '../../src/app/actions/readSheet';
+import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
 import { SearchDeal } from '../../src/app/actions/searchDeal';
 import { SetDealMember } from '../../src/app/commands/members';
 import { mockDocId } from '../../src/adapters/mocks';
-import { GetChecklistItem, ListChecklistItems } from '../../src/app/actions/readItems';
+import { History } from '../../src/app/actions/readAudit';
+import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
+import { DealStatus } from '../../src/app/actions/readStatus';
+import { GetChecklistItem, ListChecklistItems, ListOfferedItems } from '../../src/app/actions/readItems';
 import { GetDeal } from '../../src/app/actions/readDeals';
 import { RankDocuments } from '../../src/app/actions/rankDocuments';
 import { GetDocument, ListDocuments } from '../../src/app/actions/readDocuments';
@@ -67,8 +71,8 @@ type Row = {
   run: () => Promise<Failure | null | undefined>;
 };
 
-/** ListDeals takes only a page, which its schema checks, so it has nothing to refuse. */
-const CANNOT_REFUSE = ['ListDeals'];
+/** These take only a page or nothing, and read what the app holds: none of them can refuse. */
+const CANNOT_REFUSE = ['ListDeals', 'AppStatus', 'ListAvailableDeals'];
 
 const MISSING = { kind: 'notFound' } as const;
 const NOT_OFFERED = { kind: 'rejected' } as const;
@@ -152,6 +156,16 @@ const documentRows = (): Row[] => [
     ok: false, error: { kind: 'failed', message: 'the checklist service is down' },
   }) }),
   {
+    action: SearchAllDeals, refusal: 'a deal whose load failed', expected: { kind: 'unreachable' },
+    run: async () => {
+      const made = make();
+      await made.store.boot();
+      await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [] });
+      failDealLoads(made);
+      return refusal(await SearchAllDeals.run(made.store, { query: 'x' }));
+    },
+  },
+  {
     action: IndexDeal, refusal: 'a deal that is already ready', expected: NOT_OFFERED,
     run: async () => {
       const made = make();
@@ -190,6 +204,11 @@ const rows = (): Row[] => {
     noReadDeal(GetFinding, { finding: 'f' }),
     noReadDeal(ListChecklistItems),
     noReadDeal(GetChecklistItem, { item: 'i' }),
+    noReadDeal(ListOfferedItems),
+    noReadDeal(History, { kind: 'question', record: '1' }),
+    noReadDeal(Conflicts),
+    noReadDeal(Deleted),
+    noReadDeal(DealStatus),
     noReadDeal(ListDocuments),
     noReadDeal(RankDocuments, { query: 'q' }),
     onDeal(RankDocuments, 'a backend that does not rank documents', NOT_OFFERED, async ({ made, dealId }) =>

@@ -27,14 +27,27 @@ test('closes only selected settled questions with one prewrite refresh and Undo'
       kind: 'question', id: q.id, expectedRev: q.rev, data: { ...q, linkedItem: { id: q.id } },
     })) }));
     await store.retryDeal(dealId);
+    // retryDeal's own background reload of the deal's gaps, and the checklist it triggers, finish first
+    await vi.waitFor(() => expect(store.get().gaps[dealId]).toBeDefined());
+    await store.refreshChecklist(dealId);
     store.services.ai.checklist = async () => ok(rows);
+    // the close's own refresh runs before its write; one after the write is the background reload (refreshGaps)
+    const refreshedBeforeWrite: boolean[] = [];
+    let closing: string[] = [];
+    const original = store.refreshChecklist.bind(store);
     const refresh = vi.spyOn(store, 'refreshChecklist');
+    refresh.mockImplementation((...args) => {
+      refreshedBeforeWrite.push(closing.every((id) => store.get().questions[id].status !== 'closed'));
+      return original(...args);
+    });
     const catalog = windowCatalog(store);
     const all = selected.map(({ id }) => id);
     for (const [questionIds, base, suffix] of [
       [[all[0]], undefined, all[0]], [[all[0]], 'bulk', dealId], [all, 'bulk', dealId],
     ] as const) {
       refresh.mockClear();
+      refreshedBeforeWrite.length = 0;
+      closing = [...questionIds];
       const before = store.get().questions;
       const request = {
         name: 'CloseSettledQuestions' as const, input: { dealId, questionIds: [...questionIds] },
@@ -42,7 +55,7 @@ test('closes only selected settled questions with one prewrite refresh and Undo'
       };
       const result = resultValue(await catalog.dispatch(request));
       if (result.kind !== 'command') throw new Error('Expected a close write');
-      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(refreshedBeforeWrite.filter(Boolean)).toHaveLength(1);
       const state = store.get();
       expect(state.ops[result.opId]?.idempotencyKey).toBe('close-settled-' + suffix);
       expect(Object.keys(before).filter((id) => before[id].status !== state.questions[id].status))

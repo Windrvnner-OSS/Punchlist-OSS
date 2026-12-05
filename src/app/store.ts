@@ -84,7 +84,7 @@ import { seenSince } from './draftsSeen';
 import { CheckPolling } from './checkPolling';
 import { CHECK_UNFINISHED, showCheckSummary } from './checking';
 import { runCheck } from './actions/checkEverything';
-import { ChecklistStanding } from './actions/checklistStanding';
+import { readChecklistRows } from './actions/checklistStanding';
 import { OpenGaps } from './actions/openGaps';
 import { reassess } from './findings';
 import { indexCommittedFolders } from './indexing';
@@ -1436,9 +1436,9 @@ export class Store {
     recoverPending: (operation, attempted) => this.recoverPending(operation, attempted),
   });
 
-  /** History for one record, loaded on demand. */
-  loadAudit(recordId: string, rev?: number) {
-    return rev === undefined ? this.auditHistory.load(recordId)
+  /** History for one record, loaded on demand; `refresh` reads it again, as another PC may have added to it. */
+  loadAudit(recordId: string, rev?: number, refresh = false) {
+    return rev === undefined ? this.auditHistory.load(recordId, refresh)
       : this.auditHistory.load(recordId, true, { rev, current: () => this.state.questions[recordId]?.rev === rev });
   }
 
@@ -1904,7 +1904,7 @@ export class Store {
     return current;
   }
   private async readChecklist(dealId: string, current: Promise<void>): Promise<void> {
-    const c = await ChecklistStanding.run(this, { dealId });
+    const c = await readChecklistRows(this, dealId);
     const latest = this.checklistReads.get(dealId);
     if (latest !== current) return latest;
     const failures = { ...this.state.checklistFailures };

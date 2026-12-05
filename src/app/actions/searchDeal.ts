@@ -8,7 +8,7 @@ import type { Store } from '../store';
 import { isMine } from '../commands/members';
 import { allHits, fold, GROUP_PAGE, loadDealForSearch, type Hit, type HitKind } from '../search';
 
-interface FoundHit {
+export interface FoundHit {
   kind: HitKind;
   key: string;
   title: string;
@@ -25,7 +25,7 @@ interface Found {
 }
 
 /** A hit as data: a document hit carries its document and place, so `ReadCitedPage` can read the page. */
-const foundHit = (hit: Hit): FoundHit => ({
+export const foundHit = (hit: Hit): FoundHit => ({
   kind: hit.kind,
   key: hit.key,
   title: hit.title,
@@ -38,7 +38,7 @@ const foundHit = (hit: Hit): FoundHit => ({
 const hasOwnItems = (state: State, dealId: string) => Object.values(state.items).some((item) => item.dealId === dealId);
 
 /** A read that failed is not an empty search: the records, or the checklist items, could not be read. */
-function unreadFailure(store: Store, dealId: string): Failure | undefined {
+export function unreadFailure(store: Store, dealId: string): Failure | undefined {
   const state = store.get();
   if (state.dealLoad[dealId] !== 'loaded') return { kind: 'unreachable', message: DEAL_LOAD_FAILED };
   if (hasOwnItems(state, dealId)) return undefined;

@@ -493,7 +493,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A deal's analysis is split between the PCs that have the deal open, in rounds (a round is one shared run of checks on the deal, split into pieces of work) that any PC can take over. A requested check that an abandoned round doesn't cover writes that round off.
 - Two rounds of one kind open at once become the one with the lower id. A batch still running in the other counts
   for the kept round, unless a later check has begun (#795).
-- The check line names who is working.
+- A deal's status names who is working on its check.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
 - A deal's recovered copy keeps the deal's attached files, and files attached and not yet sent follow their conversation to the copy (#117).
@@ -539,7 +539,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   the check loop above.
 - Check again runs the fast model on everything, then the standard model to confirm what it flags and a sample of what passed, and offers **Check Again in Depth** when too much is overturned. It runs the check loop above on every item.
 - The standard model's sample of passes is a tenth of them, at least five, set by `limits.samplePercent` (10) and `limits.sampleLeast` (5) in the control file (#1553).
-- Check again is always in the deal's ⋯ menu. On Overview, a Check again line shows only when a check is due (running, incomplete, or with items not yet checked), and offers **Check the N Left Out** when that applies. A check requested while the PC is out of sync starts once it is back in sync.
+- Check again is always in the deal's ⋯ menu. A deal's status says when a check is due (running, incomplete, or with items not yet checked) and offers the check of the N left out when that applies. A check requested while the PC is out of sync starts once it is back in sync: the app reads a running or shared check's state every three seconds (`watchChecks`), with or without a window.
 - A gap shows its search trail ("Searched for …").
 - For new documents and responses, one fast call says what they affect, and only that is looked at.
 - An unreadable reply is repaired or sent back once; a thin reply is sent back with what is wrong.

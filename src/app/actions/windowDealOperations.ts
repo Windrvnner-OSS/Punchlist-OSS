@@ -19,7 +19,6 @@ export const windowDealOperation = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('RefreshChecklist'), input: checklistDealInput }),
   z.strictObject({ name: z.literal('CheckEverything'), input: checkEverythingInput.strict() }),
   z.strictObject({ name: z.literal('IndexDeal'), input: indexDealInput.strict() }),
-  z.strictObject({ name: z.literal('PollDealCheck'), input: checklistDealInput }),
   z.strictObject({ name: z.literal('LoadDealsForSearch'), input: z.strictObject({}) }),
 ]);
 
@@ -55,9 +54,6 @@ export async function dispatchWindowDealOperation(
       if (result && !result.ok) return result;
       break;
     }
-    case 'PollDealCheck':
-      await store.refreshChecked(request.input.dealId);
-      break;
     case 'LoadDealsForSearch':
       await loadAllForSearch(store);
       break;
