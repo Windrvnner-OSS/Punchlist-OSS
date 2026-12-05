@@ -1,7 +1,9 @@
 import { z } from 'zod';
 import { fail, ok, rejected } from '../../domain/result';
+import { checklistTemplateHeadings } from '../../domain/checklistImport';
+import type { ImportTable } from '../transfer';
 import type { Store } from '../store';
-import { ChecklistFileInput, checklistWorksheet, worksheetSource } from './checklistRead';
+import { ChecklistFileInput, checklistWorksheet, readChecklistWorksheet, worksheetSource } from './checklistRead';
 
 const column = z.number().int().positive();
 export const ChecklistColumns = z.strictObject({
@@ -36,4 +38,25 @@ export async function checklistMappedReading(store: Store, input: ColumnInput) {
     rows: table.rows.map((row) => restoreColumns(row, cols)),
   };
   return ok({ reading: { source } });
+}
+
+/** #1896: Match the exact headings in their original worksheet positions, regardless of the sheet name. */
+function checklistTemplateMapping({ columns, cols }: ImportTable) {
+  const hasSubsections = columns.length === 4;
+  const headings = checklistTemplateHeadings(hasSubsections);
+  const exact = columns.length === headings.length
+    && headings.every((heading, at) => heading === columns[at] && (!cols || cols[at] === at));
+  if (exact) return { item: hasSubsections ? 3 : 2, section: 1, subsection: hasSubsections ? 2 : null };
+}
+
+export async function checklistTemplateOrModelReading(store: Store, input: z.infer<typeof ChecklistFileInput>) {
+  const loaded = await checklistWorksheet(store, input);
+  if (!loaded.ok) return loaded;
+  const table = loaded.value;
+  const mapping = checklistTemplateMapping(table);
+  if (!mapping) {
+    const read = await readChecklistWorksheet(store, table);
+    return read.ok ? ok({ reading: read.value }) : read;
+  }
+  return ok({ reading: { source: { ...worksheetSource(table), mapping, rowNumbers: table.lines, template: true } } });
 }
