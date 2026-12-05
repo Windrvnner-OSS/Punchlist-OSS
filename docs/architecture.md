@@ -742,6 +742,14 @@ flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from 
 append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
 deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 
+Each completed model run, including one that ends in failure after making calls, appends one line to
+`usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
+split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
+
+`punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
+`--since` to filter. Damaged lines are reported separately from the totals. Calls with no token counts are marked
+`unreported`. If an append fails, the run is shown with the write error until this app session ends.
+
 ## UI rules
 
 - Components read state with `useAppState()` and change records only through `store.dispatch(Command, input)`.
@@ -766,7 +774,6 @@ The following can't be tested here: OneDrive itself, the real model service, and
 ## Known limits
 
 - The installer needs Windows (or Wine) to build, and it isn't signed. Shipping LibreOffice needs a Windows copy of it in `vendor/libreoffice`.
-- `composeBackend` doesn't yet pass `usage` through to the AI runners.
 - There is no migration code: a record that needs a newer schema is read-only.
 - A component that throws an error while rendering is not caught.
 - When two people sign in to one PC, each runs their own copy of the app.

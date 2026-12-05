@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import Anthropic, { toFile, type Middleware } from '@anthropic-ai/sdk';
-import type { ModelService } from './service';
+import type { ModelService, ReportUse } from './service';
 import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
@@ -201,6 +201,20 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     }));
   const tiers = o.models ?? CLAUDE_MODELS;
   const use: ClaudeUse = { calls: 0, input: 0, output: 0, byModel: {}, uploaded: [], log: [] };
+
+  function countUsage(usage: Anthropic.Usage | undefined, report?: ReportUse): number | undefined {
+    // a block missing either count is not counted: the call shows as unreported rather than as a part of its cost
+    if (typeof usage?.input_tokens !== 'number' || typeof usage.output_tokens !== 'number') return undefined;
+    const input = inputTokensOf(usage);
+    const output = usage.output_tokens;
+    use.input += input;
+    use.output += output;
+    report?.({
+      input, output, cacheRead: usage.cache_read_input_tokens ?? 0,
+      cacheWrite: usage.cache_creation_input_tokens ?? 0,
+    });
+    return input + output;
+  }
   const names = new Map<string, string>();                                         // file id → its name, for the document's title
   const talks = new Map<string, { system?: string; messages: Anthropic.MessageParam[] }>(); let talkN = 0;   // the conversations kept (converse)
   // the model for a call: a tier's name (what the stand-in uses, and older tests) or a model's own id
@@ -237,7 +251,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
       return o.routing ? { models, default: tiers.standard, ...tiers } : { models, default: tiers.fast, fast: tiers.fast, standard: tiers.fast, thorough: tiers.fast };
     },
-    async complete(input) {
+    async complete(input, report) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       const model = pick(input.model); use.calls++; use.byModel[model] = (use.byModel[model] ?? 0) + 1;
       const docs = documents(input.files);
@@ -245,7 +259,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
       try {
         r = await send(oneShotRequest(model, input, docs, MAX_TOKENS));
       } catch (e) { return failed(e); }
-      use.input += inputTokensOf(r.usage); use.output += r.usage.output_tokens;
+      countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       use.log.push({ ask: input.prompt.split('\n').find((l) => /\?|Reply as JSON/.test(l))?.slice(0, 160) ?? input.prompt.slice(0, 160), files: (input.files ?? []).map((id) => names.get(id) ?? id), reply: text.slice(0, 1500) });
       if (use.log.length > 200) use.log.shift();
@@ -256,7 +270,7 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     // The Anthropic API keeps no conversation, so this connector keeps each one itself, in memory, and resends it with
     // prompt caching on: the part sent before is read from the cache at about a tenth of the price. After a
     // restart the conversation is gone, and the app carries on in a new one with the transcript attached.
-    async converse(input) {
+    async converse(input, report) {
       if (o.maxCalls !== undefined && use.calls >= o.maxCalls) throw Object.assign(new Error(`stopped at the limit of ${o.maxCalls} calls`), { code: 'maxcalls' });   // a guard on spend, never asked again
       let id = input.conversation; let c = id ? talks.get(id) : undefined;
       if (id && !c) throw Object.assign(new Error(`${SERVICE} no longer has this conversation`), { code: 'gone' });
@@ -277,15 +291,16 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
           ...(tools ? { tools, tool_choice: { type: 'any' } } : {}),
         });
       } catch (e) { return failed(e); }
-      const read = r.usage.cache_read_input_tokens ?? 0, wrote = r.usage.cache_creation_input_tokens ?? 0;
-      use.input += r.usage.input_tokens + read + wrote; use.output += r.usage.output_tokens;
+      const tokens = countUsage(r.usage, report);
       const text = r.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
       if (r.stop_reason === 'refusal') throw new Error(`${SERVICE} declined to answer this`);
       if (r.stop_reason === 'max_tokens') throw cutOff(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);
       const calls = r.content.flatMap((b) => (b.type === 'tool_use' ? [{ id: b.id, name: b.name, args: (b.input && typeof b.input === 'object' ? b.input : {}) as Record<string, unknown> }] : []));
       const kept: Anthropic.ContentBlockParam[] = [...(text ? [{ type: 'text' as const, text }] : []), ...calls.map((x): Anthropic.ToolUseBlockParam => ({ type: 'tool_use', id: x.id, name: x.name, input: x.args }))];
       c.messages = [...messages, { role: 'assistant', content: kept.length ? kept : '(no reply)' }];   // kept only once the turn is whole; an empty turn is refused by the API
-      return { text, conversation: id, tokens: r.usage.input_tokens + read + wrote + r.usage.output_tokens, ...(calls.length ? { calls } : {}) };
+      return {
+        text, conversation: id, ...(tokens !== undefined ? { tokens } : {}), ...(calls.length ? { calls } : {}),
+      };
     },
     async upload(file) {
       if (o.transport) return o.transport.upload(file);

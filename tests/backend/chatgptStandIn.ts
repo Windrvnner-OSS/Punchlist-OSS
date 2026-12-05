@@ -11,8 +11,8 @@ export type Plan =
   | { cut: true; partial?: string }
   | { failed: string; code?: string }
   | { itemsOnly: string }
-  | { emptyCompleted: true }
-  | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string };
+  | { emptyCompleted: true; withUsage?: boolean; cached?: number }
+  | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string; withUsage?: boolean };
 
 const FORBIDDEN = [
   'background', 'conversation', 'max_output_tokens', 'max_tool_calls', 'metadata', 'moderation', 'multi_agent',
@@ -33,10 +33,12 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
       const response = { id: 'resp_1', status: 'failed', error: { message: reply.failed, code: reply.code } };
       return created + event('response.failed', { response });
     }
+    const usage = { input_tokens: 5, output_tokens: 3 };
     if ('incomplete' in reply) {
       const output = [message(reply.partial ?? 'part')];
       return created + event('response.incomplete', {
-        response: { id: 'resp_1', status: 'incomplete', incomplete_details: { reason: reply.incomplete }, output },
+        response: { id: 'resp_1', status: 'incomplete', incomplete_details: { reason: reply.incomplete }, output,
+          usage: reply.withUsage ? usage : undefined },
       });
     }
     if ('itemsOnly' in reply) {
@@ -45,10 +47,14 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
       return created + done + event('response.completed', { response });
     }
     if ('emptyCompleted' in reply) {
-      return created + event('response.completed', { response: { id: 'resp_1', status: 'completed', output: [] } });
+      const details = reply.cached === undefined ? {} : { input_tokens_details: { cached_tokens: reply.cached } };
+      const response = {
+        id: 'resp_1', status: 'completed', output: [], usage: reply.withUsage ? { ...usage, ...details } : undefined,
+      };
+      return created + event('response.completed', { response });
     }
     const response = { id: 'resp_1', status: 'completed', output: [message((reply as { text: string }).text)],
-      usage: { input_tokens: 5, output_tokens: 3 } };
+      usage };
     return created + event('response.completed', { response });
   };
   const fetch = (async (url: string | URL | Request, init?: RequestInit) => {

@@ -5,8 +5,31 @@ import type { AddressInfo } from 'node:net';
 // a stand-in (tests/e2e/ai-check.test.ts). No network and no key.
 
 /** a scripted reply: an error status, a dropped connection, a cut-off or filtered finish, a refusal, text, or a tool call */
-export type Reply = { status?: number; error?: { message: string; code?: string }; finish?: 'length' | 'content_filter'; text?: string; refusal?: string; down?: boolean; call?: { name: string; args: Record<string, unknown> } };
+export type Reply = {
+  withoutUsage?: boolean;
+  inputOnlyUsage?: boolean;
+  knownUsage?: boolean;
+  status?: number;
+  error?: { message: string; code?: string };
+  finish?: 'length' | 'content_filter';
+  text?: string;
+  refusal?: string;
+  down?: boolean;
+  call?: { name: string; args: Record<string, unknown> };
+};
 /** what a reply is chosen from: the whole conversation as text (system, user turns and tool results), its files' text, whether tools were offered */
+const responseTokens = (reply: Reply, input: number) => {
+  if (reply.withoutUsage) return undefined;
+  if (reply.inputOnlyUsage) return { input_tokens: 20 };
+  return { input_tokens: reply.knownUsage ? 20 : input, output_tokens: 10, input_tokens_details: { cached_tokens: 4 } };
+};
+const chatTokens = (reply: Reply, input: number) => {
+  if (reply.withoutUsage) return undefined;
+  if (reply.inputOnlyUsage) return { prompt_tokens: 20 };
+  const prompt_tokens = reply.knownUsage ? 20 : input;
+  return { prompt_tokens, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 4 } };
+};
+
 export type Seen = { system: string; said: string; files: string; tools: boolean };
 type Item = Record<string, any>;
 
@@ -66,17 +89,11 @@ export function fakeServer(o: FakeOptions = {}) {
       const id = `resp_${++n}`; const call = r.call ? { type: 'function_call', call_id: `call_${++n}`, name: r.call.name, arguments: JSON.stringify(r.call.args) } : null;
       const output = call ? [call] : [{ type: 'message', role: 'assistant', content: r.refusal ? [{ type: 'refusal', refusal: r.refusal }] : [{ type: 'output_text', text: r.text ?? 'ok' }] }];
       if (b.store) responses.set(id, { history: [...history, ...output], calls: call ? [call.call_id] : [] });
-      const inputTokens = o.inputTokens ?? Math.round(JSON.stringify(history).length / 4);
-      const outputTokens = 10;
       const reason = r.finish === 'length' ? 'max_output_tokens' : 'content_filter';
       return json({
         id, object: 'response', status: r.finish ? 'incomplete' : 'completed',
         incomplete_details: r.finish ? { reason } : null, output,
-        usage: {
-          input_tokens: inputTokens, input_tokens_details: { cached_tokens: 0 },
-          output_tokens: outputTokens, output_tokens_details: { reasoning_tokens: 0 },
-          total_tokens: inputTokens + outputTokens,
-        },
+        usage: responseTokens(r, Math.round(JSON.stringify(history).length / 4)),
       });
     }
     const got = /^\/v1\/responses\/(.+)$/.exec(p);
@@ -91,22 +108,13 @@ export function fakeServer(o: FakeOptions = {}) {
       const r = pick({ system: m.filter((x) => x.role === 'system').map((x) => textOf(x.content)).join('\n'), said, files: m.flatMap((x) => fileIds(x.content)).map((id) => files.get(id)?.text ?? '').join(' '), tools: !!b.tools });
       if (r.status) return json({ error: r.error ?? { message: 'no' } }, r.status);
       const tool_calls = r.call ? [{ id: `call_${++n}`, type: 'function', function: { name: r.call.name, arguments: JSON.stringify(r.call.args) } }] : undefined;
-      const promptTokens = o.inputTokens ?? Math.round(JSON.stringify(m).length / 4);
-      const completionTokens = 10;
+      const message = {
+        role: 'assistant', content: r.call ? null : r.text ?? 'ok', refusal: r.refusal ?? null,
+        ...(tool_calls ? { tool_calls } : {}),
+      };
       return json({
-        id: `c${++n}`,
-        choices: [{
-          index: 0,
-          message: {
-            role: 'assistant', content: r.call ? null : r.text ?? 'ok', refusal: r.refusal ?? null,
-            ...(tool_calls ? { tool_calls } : {}),
-          },
-          finish_reason: r.finish ?? (r.call ? 'tool_calls' : 'stop'),
-        }],
-        usage: {
-          prompt_tokens: promptTokens, completion_tokens: completionTokens,
-          total_tokens: promptTokens + completionTokens,
-        },
+        id: `c${++n}`, choices: [{ index: 0, message, finish_reason: r.finish ?? (r.call ? 'tool_calls' : 'stop') }],
+        usage: chatTokens(r, Math.round(JSON.stringify(m).length / 4)),
       });
     }
     if (p === '/v1/models' && req.method === 'GET') {

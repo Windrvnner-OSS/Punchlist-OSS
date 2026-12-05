@@ -195,6 +195,11 @@ function withoutOffSelectors(deps: Deps, parsed: Parsed): Parsed {
   return { ...parsed, flags };
 }
 
+/** Decision (#1739): `usage` without --deal reads every deal's runs, so the opened deal does not narrow it. */
+function allDealsByDefault(command: string): boolean {
+  return command === 'usage';
+}
+
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
   const read = parseFor(deps);
@@ -368,7 +373,7 @@ async function runEntry(context: Context): Promise<number> {
     return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
   }
   // an explicit all-deals question must not pick up the opened deal
-  const useOpened = scoped && !dealWord && !args.booleans.has('all-deals');
+  const useOpened = scoped && !dealWord && !allDealsByDefault(row.name) && !args.booleans.has('all-deals');
   const chosen = chosenDeal(context, deals.value, useOpened);
   if (!chosen.ok) return report.show(row.name, null, chosen);
   if (needsDeal && !dealWord && chosen.value.id === undefined) {

@@ -16,6 +16,7 @@ import { nodeDocuments } from './documents';
 import { wordIndex } from './wordIndex';
 import { nodeAi, type AiOptions, type Checklist } from './ai';
 import { nodeSession } from './session';
+import { usageLog } from './usageLog';
 import { nodeFolder } from './nodeFolder';
 import { StoreKeeper } from './storeKeeper';
 import { conversationLog } from './conversationLog';
@@ -74,7 +75,7 @@ export interface BackendOptions {
 
 export interface Backend {
   repo: Repository;
-  ai: AiService;
+  ai: AiService & Pick<ReturnType<typeof nodeAi>, 'usage'>;
   docs: DocumentService;
   /** spreadsheets in and out, through LibreOffice (the converter) */
   sheets?: SpreadsheetCodec;
@@ -155,7 +156,7 @@ export function composeBackend(o: BackendOptions): Backend {
       pageText: docs.pageText,
       changes: docs.changes, notes: docs.notes, deckComments: docs.deckComments, indexing: docs.indexing,
     },
-    keeper, repo, shared, local, installId, clock,
+    keeper, repo, shared, local, installId, clock, usage: usageLog(local).append,
     // a record the backend wrote itself (a finding raised or marked) is announced like one from another PC, so the window reads it again
     checklist: o.checklist, label: o.label, person: o.user, announce: (kind, id) => repo.announce(kind, id), ...(o.tuning ?? {}), timing: o.timing, inTouch: o.inTouch, now: o.now, retry: o.retry,
   });
