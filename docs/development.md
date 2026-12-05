@@ -385,7 +385,7 @@ src/backend/   the real backend on Node.js, put together in compose.ts
 src/ui/        Preact components
 src/shell/     wiring for the browser demo and the desktop window, and the bridge between the window and the backend
 src/desktop/   the Electron main process and preload script
-src/cli/       the `punchlist` program: words and flags in, one catalog request to the host out, result printed
+src/cli/       the `punchlist` program: reads words and flags, sends catalog requests to the host, and prints results
 tests/         unit, backend, end-to-end, and browser tests
 scripts/       test runners, screenshots, packaging, and the secrets and attribution checks
 public/vendor/ License for the PDF.js preview and worker bundled from pdfjs-dist
@@ -459,7 +459,9 @@ when used wrongly and 3 when a big action waits for `--approve <receipt>`; a rec
 until `limits.receiptMinutes` has passed. At a terminal the stages of a big action are answered on the same connection
 instead, and deleting a deal is answered only there. `open <deal>` saves the deal's id in `cli.json` in the install
 home, and a deal's list number is kept in the append-only `deal-numbers` folder there (each change is a whole file
-published once with a link, so runs at the same moment never share a number); `login` reads the key from a hidden prompt (shown on stderr) or a pipe. With the ChatGPT account service,
+published once with a link, so runs at the same moment never share a number). `login` checks sign-in status first. If
+API-key sign-in is enabled, it reads the key from a hidden prompt (shown on stderr) or a pipe. Otherwise it shows the
+status without reading input. With the ChatGPT account service,
 `login --sso` starts the account sign-in and prints its link, and `login --callback` reads the address the browser ended on
 (from the same prompt or a pipe) to finish it; the account is kept in the host's memory only.
 Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
