@@ -53,9 +53,13 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
+import {
+  replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse,
+} from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
+import { matchesUsage, usageLog } from './usageLog';
+import type { UsageFilter, UsageLine, UsageRun, UsageWriteFailure } from '../ports/usage';
 import { addToTally, addUse } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
@@ -190,20 +194,6 @@ export interface AiDocs {
   deckComments?(dealId: string, docId: string): Promise<Result<DeckComment[]>>;
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
-/**
- * What one kind of call cost in a run: how many calls, how many documents they were given, and the characters sent and
- * received (the documents' own text is not counted: the model service reads those itself). The token fields are the
- * counts the service returned, summed; `unreported` is how many calls it returned none for.
- */
-export interface UsageLine {
-  kind: string; model: string; calls: number; docs: number; sent: number; received: number;
-  inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; unreported: number;
-}
-/**
- * One run's calls. `run` is what was run: firstPass, checkAll, responses, describe, reports (third-party reports read
- * for their issues), answer, draft, reassess, dealBrief, memo, layout, issuesList.
- */
-export interface UsageEntry { run: string; dealId?: string; at: string; calls: UsageLine[] }
 export interface AiOptions {
   /** `converse`, where the service has it, makes a chat one conversation there; `upload` and `remove` then keep its transcript at a compaction */
   service: Pick<ModelService, 'complete' | 'models'> &
@@ -214,7 +204,7 @@ export interface AiOptions {
   /** tell the window about a finding the first pass wrote */
   announce?: (kind: 'finding', id: string) => void;
   /** what each run cost in calls, told when the run ends; a run that made no call tells nothing */
-  usage?: (entry: UsageEntry) => void;
+  usage?: (entry: UsageRun) => void;
   /** why a document was read: called once per branch-out */
   trace?: (entry: { dealId: string; reason: string; docs: string[] }) => void;
   /** The deal's checklist, in its four layers. Without it the first pass checks nothing and there are no gaps. */
@@ -789,11 +779,25 @@ export function nodeAi(o: AiOptions) {
       if (tally) addToTally(tally, kind, input, reply, use);
     }
   };
+  const readUsage = o.local ? usageLog(o.local).read : async () => [];
+  const unsavedUsage: UsageWriteFailure[] = [];
+  function saveUsage(run: string, dealId: string | undefined, tally: Tally): void {
+    if (!tally.size || !o.usage) return;
+    const calls = [...tally.values()].map((line) => ({ ...line }));
+    const entry: UsageRun = { run, ...(dealId ? { dealId } : {}), at: clock(), calls };
+    try {
+      o.usage(entry);
+    } catch {
+      // Keep paid calls visible without failing the work or counting a possibly written line twice.
+      unsavedUsage.push({ error: 'Could not save usage log entry', entry });
+    }
+  }
+
   /** Run something as one run for the usage log. */
   async function logged<T>(run: string, dealId: string | undefined, go: () => Promise<T>): Promise<T> {
     const tally: Tally = new Map();
     try { return await runs.run(tally, go); }
-    finally { if (tally.size) { try { o.usage?.({ run, ...(dealId ? { dealId } : {}), at: clock(), calls: [...tally.values()].map((l) => ({ ...l })) }); } catch { /* the log is not worth failing a run for */ } } }
+    finally { saveUsage(run, dealId, tally); }
   }
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
@@ -2644,7 +2648,7 @@ export function nodeAi(o: AiOptions) {
     return about;
   }
   let briefs = new Map<string, { key: string; paragraphs: string[] }>();
-  const service: AiService = {
+  const service: Omit<AiService, 'usageLog'> = {
     rankDocuments: (dealId, query) => settled(
       () => rankedDocuments(dealId, query),
       (error) => failedWith('The ranked documents could not be read', error),
@@ -5502,6 +5506,10 @@ export function nodeAi(o: AiOptions) {
       return Promise.allSettled(said).then(() => undefined);
     },
     /** every call made since the app started, by what it was for and which model took it */
+    async usageLog(filter?: UsageFilter) {
+      const entries = await readUsage(filter);
+      return [...entries, ...unsavedUsage.filter(({ entry }) => matchesUsage(entry, filter))];
+    },
     usage: (): UsageLine[] => [...total.values()].map((l) => ({ ...l })),
     /** resolves when the documents of a deal that were waiting to be described have been */
     described, describeSoon,

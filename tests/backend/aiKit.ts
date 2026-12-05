@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { expect, vi } from 'vitest';
-import { nodeAi, type AiDocs, type AiOptions, type Checklist, type UsageEntry } from '../../src/backend/ai';
+import { nodeAi, type AiDocs, type AiOptions, type Checklist } from '../../src/backend/ai';
+import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import type { DocRecord } from '../../src/backend/documents';
 import type { Folder } from '../../src/backend/logRepository';
 import { StandInService } from '../../src/backend/service';

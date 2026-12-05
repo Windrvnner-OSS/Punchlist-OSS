@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { deal, itemsIn, OK, setup, val } from './reviewKit';
 import { arrivals, base, items } from './arrivalEvidenceKit';
 
-const ASK = (call: Parameters<typeof itemsIn>[0]) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) });
+const ASK = (call: Parameters<typeof itemsIn>[0]) => ({
+  items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })),
+});
 
 async function firstPassOf(report: boolean) {
   const result = setup(ASK, { d1: [base, ...arrivals.slice(0, 3)] }, {

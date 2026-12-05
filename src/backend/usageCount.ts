@@ -1,4 +1,4 @@
-import type { UsageLine } from './ai';
+import type { UsageLine } from '../ports/usage';
 import type { ModelService, TokenUse } from './service';
 
 /** A call's counts added to another's: a call the service answered in more than one piece reports each piece. */
