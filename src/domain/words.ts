@@ -4,7 +4,7 @@
  * word. Nothing is left out for being short, a letter, or a number.
  */
 import { control } from '../control';
-import { compareNameWords, nameWords, prepareNameWord } from './names';
+import { comparisonKey } from './names';
 
 /** the control file's filler words, in lower case: the words every sentence has */
 const INDEX_FILLER = new Set(control.lists.indexFiller.map((w) => w.toLowerCase()));
@@ -43,100 +43,28 @@ export function distinctWordOverlap(query: ReadonlySet<string>, document: Readon
   return count;
 }
 
-const LETTER_WITH_MARKS = /[\p{L}\p{N}]\p{M}*/gu;
-const ASCII = /^[\x00-\x7F]*$/;
-const ASCII_WORD = /[a-z0-9]/;
-const ORDERED_PREFIX_WORD = /^[\p{Script=Latin}\p{Unified_Ideograph}\p{M}0-9]+$/u;
-
-export interface WordText { text: string; ascii?: string }
-
-export function prepareWordText(text: string): WordText {
-  return { text, ...(ASCII.test(text) && { ascii: text.toLowerCase() }) };
-}
-
-function asciiStart(typed: string, text: string, leading: string): number {
-  let offset = text.indexOf(typed);
-  while (offset > 0 && !leading && ASCII_WORD.test(text[offset - 1])) offset = text.indexOf(typed, offset + 1);
-  return offset;
-}
-
-/** Search from actual letter boundaries, not inside the weights of a letter such as ß (#1889). */
-function collatedPrefix(text: string, typed: string): boolean {
-  if (ASCII.test(text) && ASCII.test(typed)) return text.toLowerCase().startsWith(typed.toLowerCase());
-  const ends = Array.from(text.matchAll(LETTER_WITH_MARKS), ({ 0: letters, index }) => index + letters.length);
-  const compareAt = (end: number) => compareNameWords(prepareNameWord(text.slice(0, end)), typed);
-  // The en-US collator orders Latin and unified Han prefixes. Other scripts can reorder earlier letters as a
-  // prefix grows (Thai and Lao visual-order vowels), so check their real boundaries with the same collator.
-  if (!ORDERED_PREFIX_WORD.test(prepareNameWord(text))) return ends.some((end) => compareAt(end) === 0);
-  let left = 0;
-  let right = ends.length - 1;
-  while (left <= right) {
-    const middle = Math.floor((left + right) / 2);
-    const order = compareAt(ends[middle]);
-    if (order === 0) return true;
-    if (order < 0) left = middle + 1;
-    else right = middle - 1;
-  }
-  return false;
-}
-
-type TypedWord = { word: string; after: string };
-
-function matchesSpan(text: string, words: RegExpExecArray[], first: number, typed: TypedWord[]): boolean {
-  for (const [index, { word, after }] of typed.entries()) {
-    const run = words[first + index];
-    if (!run) return false;
-    const last = index === typed.length - 1;
-    if (last && !after) return collatedPrefix(run[0], word);
-    if (compareNameWords(prepareNameWord(run[0]), word) !== 0) return false;
-    const end = run.index + run[0].length;
-    if (last) return text.startsWith(after, end);
-    const next = words[first + index + 1];
-    if (!next || text.slice(end, next.index) !== after) return false;
-  }
-  return false;
-}
-
-/** Separators are compared as written, outside the name collator (#1889). */
-function collatedStart(text: string, leading: string, typed: TypedWord[]): number {
-  const words = [...nameWords(text)];
-  for (const [index, run] of words.entries()) {
-    const start = run.index - leading.length;
-    if (start >= 0 && text.startsWith(leading, start) && matchesSpan(text, words, index, typed)) return start;
-  }
-  return -1;
-}
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
+const INSIDE_WORD = /(?<=[\p{L}\p{N}\p{M}])/uy;
 
 export type WordStartRank = 0 | 1 | 2;
 
-interface WordStartSearch {
-  matches(text: string): boolean;
-  /** The exact start (0), a later word start (1), or no match here (2). */
-  rank(text: string | WordText): WordStartRank;
-}
-
-let lastTyped: { text: string; search: WordStartSearch } | undefined;
-
-/** One contiguous phrase beginning at a word start. Blank keeps all, and punctuation alone matches nothing. */
-export function wordStartSearch(typed: string): WordStartSearch {
-  if (lastTyped?.text === typed) return lastTyped.search;
-  const query = prepareWordText(typed.trim());
-  const words = [...nameWords(query.text)];
-  const leading = words.length ? query.text.slice(0, words[0].index) : '';
-  const parts = words.map(({ 0: word, index }, at) => ({
-    word: prepareNameWord(word), after: query.text.slice(index + word.length, words[at + 1]?.index),
-  }));
-  const rank = (input: string | WordText): WordStartRank => {
-    if (!query.text) return 0;
-    if (!parts.length) return 2;
-    const text = typeof input === 'string' ? prepareWordText(input) : input;
-    const offset = query.ascii !== undefined && text.ascii !== undefined
-      ? asciiStart(query.ascii, text.ascii, leading) : collatedStart(text.text, leading, parts);
-    return offset < 0 ? 2 : offset === 0 ? 0 : 1;
+/** Match one contiguous phrase from a word start, with written separators (#1889). */
+export function wordStartSearch(typed: string) {
+  const query = comparisonKey(typed.trim());
+  const leadingSeparator = !LETTER_OR_NUMBER.test(String.fromCodePoint(query.codePointAt(0) ?? 0));
+  const hasWord = LETTER_OR_NUMBER.test(query);
+  const rank = (input: string): WordStartRank => {
+    if (!query) return 0;
+    if (!hasWord) return 2;
+    const text = comparisonKey(input);
+    for (let offset = text.indexOf(query); offset >= 0; offset = text.indexOf(query, offset + 1)) {
+      // Use a Unicode lookbehind so a supplementary-plane letter still counts as one letter.
+      INSIDE_WORD.lastIndex = offset;
+      if (leadingSeparator || !INSIDE_WORD.test(text)) return offset === 0 ? 0 : 1;
+    }
+    return 2;
   };
-  const search = { rank, matches: (text: string) => rank(text) !== 2 };
-  lastTyped = { text: typed, search };
-  return search;
+  return { rank, matches: (text: string) => rank(text) !== 2 };
 }
 
 export const wordStartMatcher = (typed: string): ((text: string) => boolean) => wordStartSearch(typed).matches;

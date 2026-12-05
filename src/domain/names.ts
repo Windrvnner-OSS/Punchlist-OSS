@@ -39,8 +39,3 @@ export const isNameField = (field: string): boolean =>
 
 /** Derived question IDs use the same comparison key for the party name (#262, #1889). */
 export const partyIdPart = (name: string): string => comparisonKey(name.trim());
-
-const NAME_WORD = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
-export const nameWords = (text: string) => text.matchAll(NAME_WORD);
-export const prepareNameWord = (word: string) => word.normalize('NFKC');
-export const compareNameWords = displayOrder.compare;

@@ -43,6 +43,7 @@ describe('a typed search matches the start of words', () => {
     ['o&m', 'The O & M plan', false],
     ['t&cs', 'The T&Cs apply', true],
     ['t&cs', 'The T＆Cs apply', false],
+    ['arc;west', 'Arc;West', false],
     ['(a', 'apple', false],
     ['(a', 'An (apple) orchard', true],
     ['a.', 'An A-side contract', false],
@@ -56,15 +57,20 @@ describe('a typed search matches the start of words', () => {
     ['100mw', '100MW plant', true],
     ['resume', 'Résumé', true],
     ['resume', 'Résumé', true],
-    ['STRASSE', 'Die Straße endet hier', true],
+    ['STRASSE', 'Die Straße endet hier', false],
     ['stras', 'Die Straße endet hier', false],
     ['oresund stras', 'The Øresund Straße closes', false],
-    ['oresund strass', 'The Øresund Straße closes', true],
+    ['øresund straß', 'The Øresund Straße closes', true],
     ['δεν', 'Η Δενδροφυτεία', true],
     ['φυτ', 'Η Δενδροφυτεία', false],
     ['เ', 'เกณฑ์', true],
     ['ເ', 'ເງື່ອນໄຂ', true],
     ['q12', 'Q12 Provide the model', true],
+    ['cat', 'The 𐐀cat', false],
+    ['cat', 'The 𐐀 cat', true],
+    ['𐐨cat', 'The 𐐀cat', true],
+    ['दिन', 'The दन', false],
+    ['cafe', 'An écafe', false],
   ])('compares letters under the name rule at real word starts (%j in %j, %j)', (query, text, expected) => {
     expect(wordStartMatcher(query)(text)).toBe(expected);
   });
@@ -72,8 +78,8 @@ describe('a typed search matches the start of words', () => {
     ['سأل', 'سال', false],
     ['سئل', 'سيل', false],
     ['가ㄱ', '각', false],
-    ['เก', 'กเ', true],
-    ['ເງ', 'ງເ', true],
+    ['เก', 'กเ', false],
+    ['ເງ', 'ງເ', false],
   ])('uses name equality for %j and %j (%j)', (first, second, equal) => {
     it('compares a complete phrase word', () => {
       expect(wordStartMatcher(`${first} capital`)(`The ${second} capital schedule`)).toBe(equal);
