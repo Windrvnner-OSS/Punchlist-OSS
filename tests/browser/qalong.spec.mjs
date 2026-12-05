@@ -52,10 +52,13 @@ const timed = async (act) => { const t = await page.evaluate(() => performance.n
 const opens = [];
 for (let i = 0; i < 5; i++) {
   opens.push(await timed(() => page.keyboard.press('Enter')));
-  await page.keyboard.press('Escape'); await page.waitForTimeout(150); await page.focus('.md .li[tabindex="0"]');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  await page.focus('.md .li[tabindex="0"]');
 }
 const open = opens.sort((a, b) => a - b)[2];
-await page.keyboard.press('Enter'); await page.waitForTimeout(150);
+await page.keyboard.press('Enter');
+await page.waitForTimeout(150);
 const steps = []; for (let i = 0; i < 5; i++) steps.push(await timed(() => page.keyboard.press('ArrowDown')));
 const at = await page.evaluate(() => document.querySelector('.md .li.on .n')?.textContent);
 say('the-open-question-is-drawn-as-the-arrows-step', at === '6', at);
