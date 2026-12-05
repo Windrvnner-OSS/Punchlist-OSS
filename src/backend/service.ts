@@ -10,7 +10,11 @@ export type ModelUpload = { name: string; bytes: Uint8Array; transcript?: boolea
  * The token counts a service returned for one call, as it returned them: `input` is every input token the call
  * was billed for, `cacheRead` and `cacheWrite` the parts of it a cache served or stored, and `output` the reply's.
  */
-export interface TokenUse { input: number; output: number; cacheRead?: number; cacheWrite?: number }
+export interface TokenUse {
+  input: number; output: number; cacheRead?: number; cacheWrite?: number;
+  /** attempts of the call the connector repeated for want of an answer, with no counts (added to `unreported`) */
+  unreported?: number;
+}
 /** Called by a connector, at most once per answer it receives, with what the service said the call used. */
 export type ReportUse = (use: TokenUse) => void;
 

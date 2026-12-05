@@ -1,5 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
+import { addToTally, addUse } from '../../src/backend/usageCount';
+import type { UsageLine } from '../../src/ports/usage';
 import { deal, itemsIn, OK, setup, val } from './reviewKit';
 import { arrivals, base, items } from './arrivalEvidenceKit';
 
@@ -50,4 +52,11 @@ describe('token usage', () => {
     expect(lines.reduce((sum, l) => sum + l.unreported, 0)).toBe(svc.calls.length);
     expect(lines.reduce((sum, l) => sum + l.inputTokens + l.outputTokens, 0)).toBe(0);
   });
+});
+
+it('keeps a connector attempt that carried no counts as unreported beside the counts of the one that did', () => {
+  const tally = new Map<string, UsageLine>();
+  const ask = { model: 'fast', prompt: 'q' };
+  addToTally(tally, 'check', ask, 'ok', addUse({ input: 0, output: 0, unreported: 1 }, { input: 5, output: 3 }));
+  expect(tally.get('check|fast')).toMatchObject({ calls: 1, inputTokens: 5, outputTokens: 3, unreported: 1 });
 });

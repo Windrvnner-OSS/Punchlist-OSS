@@ -244,3 +244,10 @@ it('reports the cached input of an ending that carried no answer', async () => {
   await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
   expect(seen[0]).toEqual({ input: 5, output: 3, cacheRead: 2 });
 });
+
+it('reports an ending with no counts as unreported before the call is made again', async () => {
+  const { s } = service([{ emptyCompleted: true }, { text: 'ok' }]);
+  const seen: unknown[] = [];
+  await s.complete({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([{ input: 0, output: 0, unreported: 1 }, { input: 5, output: 3 }]);
+});

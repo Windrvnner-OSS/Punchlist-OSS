@@ -52,8 +52,8 @@ export async function planAttempt(
   const final = finalResponse(stream);
   if (!final) {
     // Decision (#1739): an ending with no answer was still paid for, so its token counts are reported before the retry.
-    const paid = endingUsage(stream);
-    if (paid) report?.(paid);
+    // With no counts on it, it is reported as an attempt that has none.
+    report?.(endingUsage(stream) ?? { input: 0, output: 0, unreported: 1 });
     return { kind: 'retry', problem: `${SERVICE} stopped answering` };
   }
   return { kind: 'reply', reply: { ok: true, status: response.status, text: final } };

@@ -9,6 +9,7 @@ export function addUse(sum: TokenUse | undefined, use: TokenUse): TokenUse {
     output: sum.output + use.output,
     cacheRead: (sum.cacheRead ?? 0) + (use.cacheRead ?? 0),
     cacheWrite: (sum.cacheWrite ?? 0) + (use.cacheWrite ?? 0),
+    unreported: (sum.unreported ?? 0) + (use.unreported ?? 0),
   };
 }
 
@@ -38,6 +39,7 @@ export function addToTally(
     line.outputTokens += use.output;
     line.cacheReadTokens += use.cacheRead ?? 0;
     line.cacheWriteTokens += use.cacheWrite ?? 0;
+    line.unreported += use.unreported ?? 0;
   } else {
     line.unreported++;
   }
