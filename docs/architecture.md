@@ -269,8 +269,8 @@ operation ID and any unchanged marker. Actions return their own data, including 
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
 the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
-An outside caller reads a typed path locally and uses `catalog.stageFile` to send the display name and bytes.
-The host keeps one pending grant per connection and drops it when that connection closes or the runtime retires.
+An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
+The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
 `PreviewQaImport` and `AttachSelectedFile` consume the grant after input validation, even if the action then fails.
 The host does not read paths from these requests. Native window file selection stays in process (#1739).
 

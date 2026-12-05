@@ -10,7 +10,7 @@ import type { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { CatalogDescription } from '../app/catalog';
 import type { CatalogRequest, ActionOutcome } from '../app/dispatchCatalog';
 import type { Available, BridgeApi } from '../shell/bridge';
-import type { FileGrant } from './fileGrants';
+import type { FileGrant, FileStageReply } from './fileGrants';
 import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
@@ -20,6 +20,8 @@ import {
 
 type Client = 'desktop' | 'outside';
 type Request = Omit<Extract<WireFrame, { kind: 'request' }>, 'payload'> & { payload: unknown };
+
+const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
 
 type StageFile = (file: { name: string; bytes: Uint8Array }) => Promise<Result<{ fileGrant: FileGrant }>>;
 
@@ -47,6 +49,53 @@ type Channel = {
 const unreachable = () => fail({ kind: 'unreachable', message: 'The test host connection closed.' });
 const busy = () => fail({ kind: 'rejected', reason: 'busy', message: 'The host endpoint is occupied.' });
 
+type SendRequest = (method: Request['method'], payload: unknown, bytes?: Uint8Array) => Promise<unknown>;
+
+type StageReply = Result<FileStageReply>;
+type Granted = Result<{ fileGrant: string }>;
+
+/** Checks one chunk's reply: the grant on the last chunk, otherwise the running byte count. */
+function chunkReply(reply: StageReply, last: boolean, end: number): Granted | undefined {
+  if (!reply.ok) return reply;
+  const value = reply.value;
+  if (last) return 'fileGrant' in value ? ok(value) : fail(invalid('Unexpected file staging reply'));
+  return 'received' in value && value.received === end ? undefined : fail(invalid('Unexpected file staging reply'));
+}
+
+/** The file's chunks in order; a file that fits one chunk is sent whole, as one frame without `last`. */
+function* fileChunks(bytes: Uint8Array | undefined) {
+  const length = bytes?.byteLength ?? 0;
+  const chunked = length > FILE_CHUNK_BYTES;
+  for (let offset = 0; ; offset += FILE_CHUNK_BYTES) {
+    const end = Math.min(offset + FILE_CHUNK_BYTES, length);
+    yield { chunk: chunked ? bytes?.subarray(offset, end) : bytes, last: end === length, end, chunked };
+    if (end === length) return;
+  }
+}
+
+function fileStager(request: SendRequest, binary?: true): StageFile {
+  async function stage({ name, bytes }: Parameters<StageFile>[0]): ReturnType<StageFile> {
+    try {
+      for (const { chunk, last, end, chunked } of fileChunks(binary ? bytes : undefined)) {
+        const reply = await request('catalog.stageFile', chunked ? { name, last } : { name }, chunk);
+        const settled = chunkReply(reply as StageReply, last, end);
+        if (settled) return settled;
+      }
+      return fail(invalid('Unexpected file staging reply'));
+    } catch (error) {
+      return failedWith('Could not stage the file', error);
+    }
+  }
+
+  // One connection has one open staging buffer, so whole-file calls cannot interleave.
+  let previous = Promise.resolve();
+  return (file) => {
+    const result = previous.then(() => stage(file));
+    previous = result.then(() => undefined);
+    return result;
+  };
+}
+
 function bridge(remote: Hello, channel: Channel): HostConnection {
   let closed = false;
   const pending = new Map<string, (response: unknown) => void>();
@@ -63,7 +112,7 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
     pending.get(response.id)?.(response.payload);
     pending.delete(response.id);
   }, close);
-  const request = (method: Request['method'], payload: unknown, bytes?: Uint8Array): Promise<unknown> => {
+  const request: SendRequest = (method, payload, bytes) => {
     if (closed) return Promise.resolve(unreachable());
     if (method.startsWith('catalog.') && !wirePayload.safeParse(payload).success) {
       return Promise.resolve(fail(invalid('Invalid catalog payload')));
@@ -82,8 +131,7 @@ function bridge(remote: Hello, channel: Channel): HostConnection {
     call: (service, method, args) => request('call', { service, method, args }),
     catalog: {
       describe: () => request('catalog.describe', null) as Promise<Result<CatalogDescription[]>>,
-      stageFile: ({ name, bytes }) =>
-        request('catalog.stageFile', { name }, channel.binary ? bytes : undefined) as ReturnType<StageFile>,
+      stageFile: fileStager(request, channel.binary),
       dispatch: (input) => request('catalog.dispatch', input) as Promise<Result<ActionOutcome>>,
       confirm: (receipt, answer) => request('catalog.confirm', { receipt, answer }) as Promise<Result<ActionOutcome>>,
     },

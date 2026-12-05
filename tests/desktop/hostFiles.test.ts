@@ -1,12 +1,15 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createReadStream, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { libreOfficeConverter } from '../../src/backend/convert';
 import { libreOfficeSheets } from '../../src/backend/spreadsheets';
 import { pastedRows } from './hostConfirmationPortfolio';
 import { hasHostOffice } from './hostWorkData';
+import { connectLocal } from '../../src/host/localSocket';
+import { installIdentity, ownershipEndpoint } from '../../src/host/ownership';
+import { handshake, readFrames, WIRE_VERSION, writeFrame, type WireFrame } from '../../src/host/socketFrames';
 import { stageFileAtPath } from '../../src/host/stageFile';
 import { resultValue } from '../../src/domain/result';
 import {
@@ -147,3 +150,114 @@ test('a typed path stages caller bytes and reports filesystem errors', async () 
     await host.close();
   }
 }, processTimeout);
+
+async function rawCatalog(install: ReturnType<typeof fixture>['install']) {
+  const peer = await connectLocal(await ownershipEndpoint(install));
+  const frames = readFrames(peer);
+  try {
+    await handshake(peer, frames, {
+      kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: null,
+    });
+  } catch (error) {
+    peer.destroy();
+    throw error;
+  }
+  let nextId = 0;
+  return {
+    close: () => peer.destroy(),
+    async send(
+      method: 'catalog.stageFile' | 'catalog.dispatch',
+      payload: Extract<WireFrame, { kind: 'request' }>['payload'],
+      bytes?: Uint8Array,
+    ) {
+      const id = String(++nextId);
+      await writeFrame(peer, { kind: 'request', id, method, payload, ...(bytes === undefined ? {} : { bytes }) });
+      const { value } = await frames.next();
+      expect(value).toMatchObject({ kind: 'response', id });
+      if (value?.kind !== 'response') throw new Error('Expected a catalog response');
+      return value.payload;
+    },
+  };
+}
+
+test('a different chunk name drops staging and a dispatch needs a completed grant', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options);
+  const peer = await rawCatalog(options.install);
+  const bytes = Uint8Array.of(1);
+  try {
+    expect(await peer.send('catalog.stageFile', { name: 'first.bin', last: false }, bytes)).toEqual({
+      ok: true, value: { received: 1 },
+    });
+    expect(await peer.send('catalog.dispatch', { name: 'AttachSelectedFile', input: { dealId } })).toMatchObject({
+      ok: false, error: { kind: 'invalid' },
+    });
+    expect(await peer.send('catalog.stageFile', { name: 'different.bin' }, bytes)).toMatchObject({
+      ok: false, error: { kind: 'invalid' },
+    });
+    expect(await peer.send('catalog.stageFile', { name: 'first.bin', last: false }, bytes)).toEqual({
+      ok: true, value: { received: 1 },
+    });
+  } finally {
+    peer.close();
+    await host.close();
+  }
+}, processTimeout);
+
+test('disconnecting mid-staging leaves a clean connection that accepts a legacy frame', async () => {
+  const options = fixture();
+  const host = await processHost(options);
+  const first = await rawCatalog(options.install);
+  const bytes = Uint8Array.of(1, 2);
+  try {
+    expect(await first.send('catalog.stageFile', { name: 'partial.bin', last: false }, bytes)).toEqual({
+      ok: true, value: { received: 2 },
+    });
+    first.close();
+    await host.control.next('public retired');
+    const next = await rawCatalog(options.install);
+    try {
+      expect(await next.send('catalog.stageFile', { name: 'legacy.bin' }, bytes)).toMatchObject({
+        ok: true, value: { fileGrant: expect.any(String) },
+      });
+    } finally {
+      next.close();
+    }
+  } finally {
+    first.close();
+    await host.close();
+  }
+}, processTimeout);
+
+test('a 450 MiB file stages over the socket and attaches with the exact bytes', async () => {
+  const options = fixture();
+  const { dealId } = await seed(options);
+  const host = await processHost(options);
+  const connect = await fixtureConnector(enabled);
+  const outside = resultValue(await connect(options.install, 'outside'));
+  try {
+    // A valid PDF followed by padding after its end marker, so the attach reads it as a real document.
+    const pdf = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
+    const bytes = Buffer.concat([pdf, Buffer.alloc(450 * 1024 * 1024, 0x5a)]);
+    // Distinct boundary bytes distinguish reordered chunks from an exact copy.
+    for (let index = pdf.length; index < bytes.length; index += 1024 * 1024) {
+      bytes[index] = index / (1024 * 1024) % 256;
+    }
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const grant = resultValue(await outside.catalog.stageFile({ name: 'Large.pdf', bytes }));
+    expect(await outside.catalog.dispatch({ name: 'AttachSelectedFile', input: { dealId }, ...grant }))
+      .toMatchObject({ ok: true, value: { kind: 'action' } });
+    const folder = path.join(options.folder, 'attachments', dealId);
+    const files = readdirSync(folder, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    expect(files).toHaveLength(1);
+    const stored = createHash('sha256');
+    for await (const chunk of createReadStream(path.join(files[0].parentPath, files[0].name))) {
+      stored.update(chunk);
+    }
+    expect(stored.digest('hex')).toBe(digest);
+  } finally {
+    await outside.close();
+    await host.close();
+  }
+}, 300_000);
