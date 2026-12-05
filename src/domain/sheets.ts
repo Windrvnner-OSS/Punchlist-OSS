@@ -99,40 +99,65 @@ export function tableFrom(all: Sheet[], opts?: SheetReadOptions): ReadTable | nu
 /** column letters for a 0-based index: 0 → A, 26 → AA */
 export const colName = (i: number): string => (i < 26 ? String.fromCharCode(65 + i) : colName(Math.floor(i / 26) - 1) + String.fromCharCode(65 + (i % 26)));
 
-/** A place such as "Model!B12", "B12" or "'Debt'!$C$3": the sheet (if any), the column letters and the row. */
-const CELL_PLACE = /^(?:(.*)!)?\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
+/** A workbook tab uses its written name, ignoring case only (#1889). */
+export const sameSheetName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
 
-/** The sheet, 0-based row and 0-based column a citation of one cell names ("Model!B12"); null when it names none. */
-export function cellPlace(loc: string): { sheet: string; row: number; column: number } | null {
-  const m = CELL_PLACE.exec(loc.trim());
-  if (!m?.[1]) return null;
-  const column = [...m[2].toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
-  return { sheet: m[1].trim().replace(/^'(.*)'$/, '$1'), row: +m[3] - 1, column };
+export function findSheet<T>(all: readonly T[], name: string, nameOf: (item: T) => string): T | undefined {
+  return all.find((item) => nameOf(item) === name) ?? all.find((item) => sameSheetName(nameOf(item), name));
 }
 
-/** The text of the one cell a citation names ("Model!B12", the sheet's name in any case); null when there is none. */
+const unquoteSheet = (name: string) => name.replace(/^'(.*)'$/, (_, sheet: string) => sheet.replaceAll("''", "'"));
+
+// A suffix may follow the cell address, but " · " in a worksheet qualifier is part of the name (#1889).
+const CELL_PLACE = /^(?:('(?:[^']|'')*'|.+?)!|\s*)\$?([A-Za-z]{1,3})\$?(\d+)(?: · .*)?\s*$/;
+
+type SheetCellPlace = { sheet?: string; row: number; column: number; cell: string };
+
+/** The written worksheet (if present) and the coordinates for a single cited cell. */
+export function citedCellPlace(loc: string): SheetCellPlace | null {
+  const match = CELL_PLACE.exec(loc);
+  if (!match) return null;
+  const [, sheet, letters, number] = match;
+  const columnName = letters.toUpperCase();
+  const column = [...columnName].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
+  return { sheet: sheet === undefined ? undefined : unquoteSheet(sheet), row: +number - 1, column,
+    cell: columnName + number };
+}
+
+/** Cell evidence must name a worksheet, even though a preview can open an unqualified address. */
+export function cellPlace(loc: string): (SheetCellPlace & { sheet: string }) | null {
+  const place = citedCellPlace(loc);
+  return place?.sheet === undefined ? null : { ...place, sheet: place.sheet };
+}
+
+/** The text of the one cell a citation names; null when the sheet or cell is missing. */
 export function cellText(all: Sheet[], loc: string): string | null {
   const place = cellPlace(loc);
   if (!place) return null;
-  const sheet = all.find((x) => x.name === place.sheet)
-    ?? all.find((x) => x.name.toLowerCase() === place.sheet.toLowerCase());
+  const sheet = findSheet(all, place.sheet, (item) => item.name);
   return sheet?.grid[place.row]?.[place.column] ?? null;
 }
 
-/** The part of a sheet a citation points at ("Model!B12", "B12" or a sheet name): the cited row with eight either side, or the top of the sheet. */
-export function sheetPart(all: Sheet[], loc: string): { cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string } {
-  const m = CELL_PLACE.exec(loc.trim());
-  const asked = (m ? m[1] ?? '' : loc).trim().replace(/^'(.*)'$/, '$1');
-  const s = all.find((x) => x.name === asked) ?? all.find((x) => x.name.toLowerCase() === asked.toLowerCase()) ?? all[0];
-  const grid = s?.grid ?? [];
-  const at = m ? { r: +m[3] - 1, c: [...m[2].toUpperCase()].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1 } : null;
-  const WIDE = 12; const lastCol = Math.max(0, ...grid.map((r) => r.length - 1), at?.c ?? 0);
-  const c0 = at && at.c >= WIDE ? at.c - WIDE + 4 : 0; const c1 = Math.min(lastCol, c0 + WIDE - 1);
-  const r0 = at ? Math.max(0, at.r - 8) : 0; const r1 = at ? at.r + 8 : Math.min(grid.length - 1, 39);
-  const cols: string[] = []; for (let c = c0; c <= c1; c++) cols.push(colName(c));
-  const rows: { r: number; cells: string[] }[] = [];
+type SheetPart = { cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
+
+/** Show the cited row with eight on either side, or the top of the sheet. */
+export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
+  const at = citedCellPlace(loc);
+  const asked = at ? at.sheet : loc === '' ? undefined : unquoteSheet(loc);
+  const sheet = asked === undefined ? all[0] : findSheet(all, asked, (item) => item.name);
+  if (!sheet) return null;
+  const { grid } = sheet;
+  const wide = 12;
+  const lastCol = Math.max(0, ...grid.map((row) => row.length - 1), at?.column ?? 0);
+  const c0 = at && at.column >= wide ? at.column - wide + 4 : 0;
+  const c1 = Math.min(lastCol, c0 + wide - 1);
+  const r0 = at ? Math.max(0, at.row - 8) : 0;
+  const r1 = at ? at.row + 8 : Math.min(grid.length - 1, 39);
+  const cols: string[] = [];
+  for (let c = c0; c <= c1; c++) cols.push(colName(c));
+  const rows: SheetPart['rows'] = [];
   for (let r = r0; r <= r1; r++) rows.push({ r: r + 1, cells: cols.map((_, i) => grid[r]?.[c0 + i] ?? '') });
-  return { cols, rows, ...(m ? { cell: `${m[2].toUpperCase()}${m[3]}` } : {}) };
+  return { cols, rows, ...(at && { cell: at.cell }) };
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
