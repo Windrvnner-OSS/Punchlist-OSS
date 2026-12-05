@@ -62,6 +62,8 @@ describe('a typed search matches the start of words', () => {
     ['oresund strass', 'The Øresund Straße closes', true],
     ['δεν', 'Η Δενδροφυτεία', true],
     ['φυτ', 'Η Δενδροφυτεία', false],
+    ['เ', 'เกณฑ์', true],
+    ['ເ', 'ເງື່ອນໄຂ', true],
     ['q12', 'Q12 Provide the model', true],
   ])('compares letters under the name rule at real word starts (%j in %j, %j)', (query, text, expected) => {
     expect(wordStartMatcher(query)(text)).toBe(expected);
@@ -86,4 +88,21 @@ describe('a typed search matches the start of words', () => {
     expect(found).toEqual([`${body}Offtake contract 2999 for the lender`]);
     expect(performance.now() - started).toBeLessThan(1500);
   });
+  it('filters 3,000 accented long texts with the same wait bound', () => {
+    const body = 'Répartition de la réserve du projet pour le prêteur. '.repeat(60);
+    const texts = Array.from({ length: 3000 }, (_, i) => `${body}Dépôt de garantie ${i}`);
+    const started = performance.now();
+    const found = texts.filter(wordStartMatcher('depot de garantie 2999'));
+    expect(found).toEqual([`${body}Dépôt de garantie 2999`]);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+  it('rejects a nonmatch in a long unbroken CJK word without rescanning growing prefixes', () => {
+    const match = wordStartMatcher('風力');
+    const text = '海'.repeat(32000) + '風力';
+    const started = performance.now();
+    for (let pass = 0; pass < 4; pass++) expect(match(text)).toBe(false);
+    expect(performance.now() - started).toBeLessThan(400);
+    expect(wordStartMatcher('海'.repeat(32000) + '風')(text)).toBe(true);
+  });
+
 });

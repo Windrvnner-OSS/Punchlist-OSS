@@ -63,3 +63,16 @@ it('recognizes signed-in spelling variants and requires both names', () => {
   expect(names.samePerson('Ann', undefined)).toBe(false);
   expect(names.samePerson(undefined, 'Ann')).toBe(false);
 });
+
+it.each([
+  ['Arc-West', 'Arc－West'],
+  ['Arc West', 'Arc West'],
+  ['ArcWest', 'Arc­West'],
+  ['Tranche ¼', 'Tranche 1⁄4'],
+])('keeps distinct separators distinguishable in names, groups and IDs (%j vs %j)', (first, second) => {
+  expect(names.namesMatch(first, second)).toBe(false);
+  expect(names.partyIdPart(first)).not.toBe(names.partyIdPart(second));
+  const canon = names.nameCanon([first, second]);
+  expect(canon(first)).toBe(first);
+  expect(canon(second)).toBe(second);
+});

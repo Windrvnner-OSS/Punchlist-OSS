@@ -4,7 +4,7 @@
  * word. Nothing is left out for being short, a letter, or a number.
  */
 import { control } from '../control';
-import { compareNameText } from './names';
+import { compareNameWords, nameWords, prepareNameWord } from './names';
 
 /** the control file's filler words, in lower case: the words every sentence has */
 const INDEX_FILLER = new Set(control.lists.indexFiller.map((w) => w.toLowerCase()));
@@ -32,7 +32,6 @@ export function indexWords(text: string, filler = INDEX_FILLER): string[] {
   return tokens(text).filter((w) => !filler.has(w)).map(fold);
 }
 
-const WORD_RUN = /[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu;
 const LETTER_WITH_MARKS = /[\p{L}\p{N}]\p{M}*/gu;
 const ASCII = /^[\x00-\x7F]*$/;
 const ASCII_WORD = /[a-z0-9]/;
@@ -49,11 +48,19 @@ function asciiStart(typed: string, text: string, leading: string): number {
   return offset;
 }
 
-/** Test each letter boundary, including its attached marks. One letter may collate as more than one (#1889). */
+/** Search from actual letter boundaries, not inside the weights of a letter such as ß (#1889). */
 function collatedPrefix(text: string, typed: string): boolean {
   if (ASCII.test(text) && ASCII.test(typed)) return text.toLowerCase().startsWith(typed.toLowerCase());
-  for (const letter of text.matchAll(LETTER_WITH_MARKS)) {
-    if (compareNameText(text.slice(0, letter.index + letter[0].length), typed) === 0) return true;
+  const ends = Array.from(text.matchAll(LETTER_WITH_MARKS), ({ 0: letters, index }) => index + letters.length);
+  // Search collation orders prefixes by their weights. Probe logarithmically, without a cap on the word's length.
+  let left = 0;
+  let right = ends.length - 1;
+  while (left <= right) {
+    const middle = Math.floor((left + right) / 2);
+    const order = compareNameWords(prepareNameWord(text.slice(0, ends[middle])), typed);
+    if (order === 0) return true;
+    if (order < 0) left = middle + 1;
+    else right = middle - 1;
   }
   return false;
 }
@@ -66,7 +73,7 @@ function matchesSpan(text: string, words: RegExpExecArray[], first: number, type
     if (!run) return false;
     const last = index === typed.length - 1;
     if (last && !after) return collatedPrefix(run[0], word);
-    if (compareNameText(run[0], word) !== 0) return false;
+    if (compareNameWords(prepareNameWord(run[0]), word) !== 0) return false;
     const end = run.index + run[0].length;
     if (last) return text.startsWith(after, end);
     const next = words[first + index + 1];
@@ -77,7 +84,7 @@ function matchesSpan(text: string, words: RegExpExecArray[], first: number, type
 
 /** Separators are compared as written, outside the name collator (#1889). */
 function collatedStart(text: string, leading: string, typed: TypedWord[]): number {
-  const words = [...text.matchAll(WORD_RUN)];
+  const words = [...nameWords(text)];
   for (const [index, run] of words.entries()) {
     const start = run.index - leading.length;
     if (start >= 0 && text.startsWith(leading, start) && matchesSpan(text, words, index, typed)) return start;
@@ -99,10 +106,10 @@ let lastTyped: { text: string; search: WordStartSearch } | undefined;
 export function wordStartSearch(typed: string): WordStartSearch {
   if (lastTyped?.text === typed) return lastTyped.search;
   const query = prepareWordText(typed.trim());
-  const words = [...query.text.matchAll(WORD_RUN)];
+  const words = [...nameWords(query.text)];
   const leading = words.length ? query.text.slice(0, words[0].index) : '';
   const parts = words.map(({ 0: word, index }, at) => ({
-    word, after: query.text.slice(index + word.length, words[at + 1]?.index),
+    word: prepareNameWord(word), after: query.text.slice(index + word.length, words[at + 1]?.index),
   }));
   const rank = (input: string | WordText): WordStartRank => {
     if (!query.text) return 0;

@@ -51,7 +51,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Typed deal references use the app's name rule, including inner spaces, after applying the "Project " prefix (#1889).
 - The chat's deal pointer (#1054) and renames compare the exact deal name.
 - Deleting a deal asks for its name typed exactly, including every character, capital, accent and space.
-- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and counts inner spaces.
+- The app's name rule (#262) trims edge spaces, ignores capitals and accents, and keeps inner spaces and punctuation
+  as written (#1889).
 - Two deals are twins when their names match under that rule. A new deal is a duplicate by name and counterparty
   when both its name and its non-blank counterparty match the corresponding fields of an existing deal under that rule.
 - Labels tell twins apart by counterparty, then by creation date, in the sidebar, Add Deal, search, and the
@@ -147,8 +148,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   paged `--preview` reports outcomes, changes, suggestions and skipped rows without writing. A row that would
   edit a conflicted question or linked finding waits for resolution without blocking other rows (#1739).
 - The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party in
-  lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make a duplicate and two
-  parties that do not match never share an ID (#262).
+  lowercase with Latin and Greek accents removed, and wording. Party separators stay as written, so two parties
+  that do not match never share an ID (#262, #1889).
 - Two questions with the same number are both kept and marked; a person renumbers one. Undo, Restore, and a kept
   version's Restore bring a deleted question back under its own number, even when another question holds it (#13, #116).
 - Export has no finding or link columns and always carries every column of the log.
@@ -603,7 +604,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Text a file holds or the model writes is stored, shown and written back as given, edge spaces and tabs included (#1215).
 - That covers a model's answer, title, quote, reason, paragraphs, rewording, question wording and merged answer, a left-out line, a firm, a log's name and a file's name (#1215).
 - Party names (Submitted by, Responded by) and workstreams match using the app's name rule (#262): the en-US base
-  collator compares NFKC text after trimming edge spaces. Capitals and accents are ignored, and inner spaces count.
+  search collator compares NFKC words after trimming edge spaces. Capitals and accents are ignored, and separators
+  match as written (#1889).
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
