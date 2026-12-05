@@ -10,6 +10,8 @@ const dispatchPayload = z.strictObject({
   name: z.string().min(1),
   input: z.json(),
   submissionId: z.string().min(1).optional(),
+  // #1739: The rev a read returned for the record being edited.
+  base: z.number().int().nonnegative().optional(),
 });
 
 const confirmPayload = z.strictObject({
