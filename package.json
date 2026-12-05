@@ -25,6 +25,7 @@
     "screens": "node scripts/screens.mjs",
     "package": "npm run build && node scripts/package.mjs",
     "prepare": "simple-git-hooks",
+    "cli:build": "node scripts/cli-build.mjs",
     "desktop:build": "npm run build && node scripts/desktop-build.mjs",
     "desktop": "npm run desktop:build && electron .",
     "desktop:live": "node scripts/live.mjs --desktop",

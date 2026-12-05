@@ -66,7 +66,8 @@ const rowNamed = (name: string) => TYPED_NAMES.find((row) => row.name === name)!
 test('a row that names several public entries says which one each call runs, and none shadows another', () => {
   for (const row of TYPED_NAMES) {
     if (row.entries.length < 2 || row.planned) continue;
-    expect(row.by?.map(({ entry }) => entry).sort(), row.name).toEqual([...row.entries].sort());
+    const picked = [...new Set(row.by?.map(({ entry }) => entry))].sort();
+    expect(picked, row.name).toEqual([...row.entries].sort());
     for (const pick of row.by ?? []) {
       const { ids = 'none', flag } = pick.when ?? {};
       const use = { ids: ids === 'some' ? 'one' : ids, flags: flag ? [flag] : [] } as const;
@@ -81,6 +82,7 @@ test.each([
   ['docs', { ids: 'none' }, 'ListDocuments'],
   ['deals', { ids: 'one' }, 'GetDeal'],
   ['mark questions', { ids: 'many' }, 'SetQuestionsStatus'],
+  ['mark questions', { ids: 'none', flags: ['set'] }, 'SetQuestionsStatus'],
   ['mark questions', { ids: 'one' }, 'SetQuestionStatus'],
   ['undo imports', { ids: 'none', flags: ['preview'] }, 'PreviewUndoLastImport'],
   ['undo imports', { ids: 'none' }, 'UndoLastImport'],
