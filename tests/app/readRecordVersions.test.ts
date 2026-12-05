@@ -1,0 +1,95 @@
+// Conflicts and Deleted: the records in two versions and the deleted records (step 3 of the CLI plan).
+import { describe, expect, it } from 'vitest';
+import { Conflicts, Deleted } from '../../src/app/actions/readRecordVersions';
+import { dealFindings, dealQuestions, type ConflictVersion } from '../../src/app/state';
+import { largeDeal, make } from './dealKit';
+
+type Made = ReturnType<typeof make>;
+
+const version = (id: string, data: unknown, extra = {}): ConflictVersion => ({
+  id, by: 'Pat', from: 'PC A', at: '2026-11-02T10:00:00.000Z', data: data as ConflictVersion['data'],
+  raw: { stored: id }, ...extra,
+});
+
+async function collect<Row>(read: (page: number) => Promise<{ items: Row[]; pages: number } | undefined>) {
+  const first = await read(1);
+  const rows = [...(first?.items ?? [])];
+  for (let page = 2; page <= (first?.pages ?? 0); page++) rows.push(...((await read(page))?.items ?? []));
+  return rows;
+}
+
+describe('Conflicts', () => {
+  it('lists every record in two versions with the stored versions, at 150 conflicts', async () => {
+    const made: Made = make();
+    const dealId = await largeDeal(made);
+    const state = made.store.get();
+    const questions = dealQuestions(state, dealId).slice(0, 100);
+    const findings = dealFindings(state, dealId).slice(0, 50);
+    for (const question of questions) {
+      state.conflicts[question.id] = { kind: 'question', id: question.id, dealId, versions: [
+        version('v1', question), version('v2', { ...question, response: 'Other' }, { here: true }),
+      ] };
+    }
+    for (const finding of findings) {
+      state.conflicts[finding.id] = { kind: 'finding', id: finding.id, dealId, versions: [
+        version('v1', finding), version('v2', null, { deleted: true }),
+      ] };
+    }
+    const rows = await collect(async (page) => {
+      const result = await Conflicts.run(made.store, Conflicts.input.parse({ deal: dealId, page }));
+      return result.ok ? result.value : undefined;
+    });
+    expect(rows).toHaveLength(150);
+    const first = rows.find((row) => row.recordId === questions[0].id)!;
+    expect(first).toMatchObject({ kind: 'question', title: questions[0].text });
+    expect(first.versions.map((v) => v.data)).toEqual([{ stored: 'v1' }, { stored: 'v2' }]);
+    expect(first.versions[1]).toMatchObject({ here: true, by: 'Pat', from: 'PC A' });
+    expect(JSON.stringify(first)).not.toContain('"raw"');
+    const gone = rows.find((row) => row.recordId === findings[0].id)!;
+    expect(gone.versions[1].deleted).toBe(true);
+  });
+
+  it('keeps one kind apart and leaves another deal\'s conflicts out', async () => {
+    const made: Made = make();
+    const dealId = await largeDeal(made);
+    const state = made.store.get();
+    const [question] = dealQuestions(state, dealId);
+    state.conflicts[question.id] = { kind: 'question', id: question.id, dealId, versions: [version('a', question)] };
+    state.conflicts.elsewhere = { kind: 'finding', id: 'elsewhere', dealId: 'other', versions: [version('a', null)] };
+    const only = await Conflicts.run(made.store, Conflicts.input.parse({ deal: dealId, kind: 'finding' }));
+    expect(only.ok && only.value.total).toBe(0);
+    const all = await Conflicts.run(made.store, Conflicts.input.parse({ deal: dealId }));
+    expect(all.ok && all.value.items.map((row) => row.recordId)).toEqual([question.id]);
+  });
+});
+
+describe('Deleted', () => {
+  it('lists deleted records newest first with each copy a PC kept, leaving out restored ones', async () => {
+    const made: Made = make();
+    const dealId = await largeDeal(made);
+    const state = made.store.get();
+    const note = (id: string, kind: 'question' | 'finding', at: string, extra = {}) => ({
+      kind, dealId, id, title: `Gone ${id}`, at, actor: 'Pat', snapshot: { id }, ...extra,
+    });
+    for (let index = 0; index < 120; index++) {
+      const id = `del_${index}`;
+      const day = String(1 + (index % 28)).padStart(2, '0');
+      state.tombstones[id] = note(id, index % 2 ? 'question' : 'finding', `2026-11-${day}T09:00:00.000Z`) as never;
+    }
+    state.tombstones.del_0 = note('del_0', 'finding', '2026-12-01T09:00:00.000Z', {
+      copies: [{ ver: 'c1', from: 'PC B', actor: 'Sam', at: '2026-11-30T09:00:00.000Z', snapshot: { id: 'del_0' } }],
+    }) as never;
+    const live = dealQuestions(state, dealId)[0];
+    state.tombstones[live.id] = note(live.id, 'question', '2026-12-02T09:00:00.000Z') as never;
+    const rows = await collect(async (page) => {
+      const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId, page }));
+      return result.ok ? result.value : undefined;
+    });
+    expect(rows).toHaveLength(121);
+    expect(rows.some((row) => row.id === live.id)).toBe(false);
+    expect(rows[0]).toMatchObject({ id: 'del_0', kind: 'finding', actor: 'Pat' });
+    expect(rows[1]).toMatchObject({ id: 'del_0', copy: 'c1', actor: 'Sam', from: 'PC B' });
+    const times = rows.map((row) => row.at);
+    expect([...times].sort().reverse()).toEqual(times);
+  });
+});

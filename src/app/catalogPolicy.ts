@@ -79,6 +79,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
+    'Conflicts', 'Deleted',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
