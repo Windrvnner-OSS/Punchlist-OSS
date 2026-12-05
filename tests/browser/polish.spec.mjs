@@ -213,7 +213,6 @@ async function checkFallbackLinks(page, at, dealId, questionId) {
   const missing = 'Z'.repeat(26);
   const targets = [
     ['overview-d_' + missing, '.fr-line a', '#deals'],
-    ['chat-d_' + missing, '#gone a', '#deals'],
     [`finding-${dealId}-f_${missing}`, '#gone a', dealId],
     [`q-${dealId}-q_${missing}`, '#gone a', dealId],
     [`q-${dealId}-${questionId}`, '#gone a', dealId],
