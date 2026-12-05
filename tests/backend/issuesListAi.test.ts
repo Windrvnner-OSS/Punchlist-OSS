@@ -323,10 +323,12 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
     expect(val(r).points[3].same).toEqual({ finding: 'f5' });
   });
 
-  it('keeps complete sorting rows before the last row of a cut-off reply', async () => {
+  it.each([
+    '{"points":[{"p":1,"workstream":"Financial","same":"f5"},{"p":2,"workstream":"Legal","same":"f6"}',
+    '{"points":[{"p":1,"workstream":"Financial","same":"f5"},{"p":2,"works',
+  ])('keeps the first sorting row when a reply cuts off in or just after the next row', async (cut) => {
     let tries = 0;
-    const sort = (call: Call) => ++tries > 1 ? sorter()(call)
-      : '{"points":[{"p":1,"workstream":"Financial","same":"f5"},{"p":2,"workstream":"Legal","same":"f6"}';
+    const sort = (call: Call) => ++tries > 1 ? sorter()(call) : cut;
     const { r, s, sorts } = await sortWith(sort);
     const points = val(r).points;
     expect(sorts.slice(1).flatMap(pointsAsked)).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10]);
@@ -342,14 +344,14 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
       n++;
       const asked = pointsAsked(c);
       const row = (p: number, same: string) => ({ p, workstream: n === 1 ? 'Financial' : 'Legal', same });
-      if (n > 1) return { points: asked.map((p) => row(p, p === 4 ? 'f5' : '')) };
-      const points = asked.slice(0, 6).map((p) => row(p, p === 4 ? 'f9999' : ''));
-      throw cutOff('cut off', JSON.stringify({ points }).slice(0, -2));
+      if (n > 1) return { points: asked.map((p) => row(p, p === 2 ? 'f5' : '')) };
+      const points = [row(1, 'f5'), row(2, 'f9999')];
+      throw cutOff('cut off', JSON.stringify({ points }).slice(0, -2) + ',{"p":3,"works');
     };
     const { r, s, sorts } = await sortWith(sort);
     expect(sorts.slice(1).flatMap(pointsAsked)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     expect(val(r).points[0].workstream).toBe('Legal');
-    expect(val(r).points[3].same).toEqual({ finding: 'f5' });
+    expect(val(r).points[1].same).toEqual({ finding: 'f5' });
     expect(s.fixCalls).toEqual([]);
   });
 

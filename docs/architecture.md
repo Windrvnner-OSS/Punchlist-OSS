@@ -693,7 +693,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   Applying previewed points attaches the exact bytes the preview read without another model call.
   Apply uses the join rules in `src/app/issuesListJoins.ts` and refuses if its destinations changed while queued.
   Points on findings in two versions wait. Apply returns an Undo handle for a write.
-  `remove issues <list>` takes the list number from Findings or the preview and confirms the removal before dispatching it.
+  `remove issues <list>` takes the list number from Findings or the preview and confirms before dispatching the removal.
 - **An import in progress** (the file, reading, and choices) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
   IndexedDB. `src/app/keptImports.ts` keeps the parts.

@@ -1096,10 +1096,10 @@ export function nodeAi(o: AiOptions) {
   }
 
   /** The last entry of a cut-off reply may itself be cut short (#1162). */
-  const cutIssueArray = <T = unknown>(error: unknown, field: IssueArrayField): T[] => {
-    const partial = (error as { partial?: Record<string, unknown> | null }).partial;
-    return issueArray<T>(partial, field)?.slice(0, -1) ?? [];
-  };
+  const cutIssueArray = <T = unknown>(
+    partial: Record<string, unknown> | null | undefined, field: IssueArrayField,
+  ): T[] => issueArray<T>(partial, field)?.slice(0, -1) ?? [];
+  type IssueCutoff = { text?: string; partial?: Record<string, unknown> | null };
 
   type SortedIssuePoint = { p?: unknown; workstream?: unknown; same?: unknown };
   async function askIssueSort(input: Ask, unusable: ReturnType<typeof sameUnusable>): Promise<SortedIssuePoint[]> {
@@ -1107,7 +1107,9 @@ export function nodeAi(o: AiOptions) {
       return await askIssueArray<SortedIssuePoint>({ ...input, unusable }, 'points');
     } catch (error) {
       if (!isCutOff(error)) throw error;
-      const points = cutIssueArray<SortedIssuePoint>(error, 'points');
+      const text = (error as IssueCutoff).text ?? '';
+      const partial = readJson(text, ['points'], { tailFirst: true });
+      const points = cutIssueArray<SortedIssuePoint>(partial, 'points');
       // A shown-ID check applies to the whole retained prefix, just as it does to a complete reply (#1162).
       return unusable(JSON.stringify({ points })) ? [] : points;
     }
@@ -1123,7 +1125,7 @@ export function nodeAi(o: AiOptions) {
       reply = await askIssueArray(input, 'same');
     } catch (error) {
       if (!isCutOff(error)) throw error;
-      reply = cutIssueArray(error, 'same');
+      reply = cutIssueArray((error as IssueCutoff).partial, 'same');
       cut = true;
     }
     const yes = new Set(reply.map(int));
