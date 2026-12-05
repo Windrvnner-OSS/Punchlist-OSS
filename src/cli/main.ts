@@ -111,17 +111,27 @@ function parseFor(deps: Deps): Result<Parsed> {
     ...selectorFlags(deps, deps.rows),
     'help',
   ]);
-  const first = parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT, lenient: true });
-  const words = first.ok ? first.value.words.filter((word) => word !== 'help') : [];
-  const found = first.ok ? resolveWords(indexRows(deps.rows), words) : undefined;
-  if (!found?.ok) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT });
-  const { row } = found.value;
+  const found = findRow(deps, everyBoolean) ?? findRow(deps, new Set(['help']));
+  if (!found) return parseArgv(deps.argv, { booleans: everyBoolean, short: SHORT });
   const own = new Set([
-    ...booleanFlagNames(row.entries.map((name) => schemaOf(deps, name))),
-    ...selectorFlags(deps, [row]),
+    ...booleanFlagNames(found.entries.map((name) => schemaOf(deps, name))),
+    ...selectorFlags(deps, [found]),
     'help',
   ]);
   return parseArgv(deps.argv, { booleans: own, short: SHORT });
+}
+
+/**
+ * The row the typed words name, reading flags leniently with the given booleans. A flag before the command may be a
+ * boolean for one command and a valued filter for another (`--reviewed yes export findings`), so the caller tries
+ * the booleans of every command first and then none (#1739).
+ */
+function findRow(deps: Deps, booleans: ReadonlySet<string>): TypedRow | undefined {
+  const first = parseArgv(deps.argv, { booleans, short: SHORT, lenient: true });
+  if (!first.ok) return undefined;
+  const words = first.value.words.filter((word) => word !== 'help');
+  const found = resolveWords(indexRows(deps.rows), words);
+  return found.ok ? found.value.row : undefined;
 }
 
 /** What typing no command, or a receipt with a command, means; undefined when a command was typed (#1739). */
@@ -136,6 +146,10 @@ function withoutCommand(
   const unknown = strayWithoutCommand(parsed);
   if (!asked && unknown) {
     return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
+  }
+  const scoped = ['deal', 'base'].find((name) => flag(parsed, name) !== undefined);
+  if (receipt !== undefined && !asked && scoped) {
+    return report.usage('', `--approve takes only the receipt: --${scoped} does not apply to it`);
   }
   if (receipt !== undefined && !asked) return { kind: 'approve', receipt };
   return { kind: 'topHelp' };
@@ -160,13 +174,16 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (stray) {
     return report.usage(row.name, `Unknown flag --${stray}. Run \`punchlist ${row.name} --help\` for its flags.`);
   }
+  // an entry with its own `base` input (the editor snapshot) takes `--base` as that input, not as a revision
+  const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
+  const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
   const args: Parsed = {
     words: rest,
-    flags: new Map([...parsed.value.flags].filter(([name]) => !GLOBAL_FLAGS.includes(name))),
+    flags: new Map([...parsed.value.flags].filter(([name]) => !global.includes(name))),
     booleans: new Set([...parsed.value.booleans].filter((name) => name !== 'help')),
   };
   const { value } = parsed;
-  const base = readBase(flag(value, 'base'));
+  const base = readBase(ownsBase ? undefined : flag(value, 'base'));
   if (!base.ok) return report.usage(row.name, base.error.message);
   const command = { row, args, preset, deal: flag(value, 'deal'), base: base.value };
   return { kind: asked ? 'help' : 'run', command };

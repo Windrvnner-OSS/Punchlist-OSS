@@ -144,3 +144,40 @@ test('an explicit false is kept, and a flag also given by words is refused', () 
   const twice = { words: ['a'], flags: new Map([['text', ['b']]]), booleans: new Set<string>() };
   expect(buildInput(schema, twice, { positionals: ['text'] })).toMatchObject({ ok: false });
 });
+
+test('a preset that names an array property takes the typed words as its values (enable items)', () => {
+  const parsed = parseArgv(['i_1', 'i_2'], { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error('parse');
+  const result = chooseRequest(
+    [{ name: 'SetItemsOff', inputSchema: schemaOf('SetItemsOff') }], parsed.value, {}, { on: 'true' }, 'd_1',
+  );
+  expect(result).toEqual({ ok: true, value: { name: 'SetItemsOff', input: { dealId: 'd_1', on: ['i_1', 'i_2'] } } });
+});
+
+test('typed ids and an explicit --set are refused together, never one silently dropped', () => {
+  const parsed = parseArgv(['q_1', '--status', 'open', '--set', '[{"questionId":"q_2","status":"closed"}]'], {
+    booleans: names, short: {},
+  });
+  if (!parsed.ok) throw new Error('parse');
+  const entries = [{ name: 'SetQuestionsStatus', inputSchema: schemaOf('SetQuestionsStatus') }];
+  expect(chooseRequest(entries, parsed.value, {}, {}, 'd_1')).toMatchObject({
+    ok: false, error: { message: expect.stringContaining('--set') },
+  });
+});
+
+test('an object flag whose schema is an anyOf is sent as an object, and integer lists as numbers', () => {
+  const reading = '{"source":{"kind":"paste","text":"One"},"reads":[]}';
+  const review = build(schemaOf('ReviewChecklistImport'), ['--reading', reading, '--layer', 'broad']);
+  expect(review).toMatchObject({ ok: true, value: { reading: JSON.parse(reading) } });
+  const preview = build(schemaOf('PreviewChecklistImport'), ['--bring-in', '2', '--bring-in', '[3, 4]']);
+  expect(preview).toMatchObject({ ok: true, value: { bringIn: [2, 3, 4] } });
+  expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', 'x'])).toMatchObject({ ok: false });
+});
+
+test('undo imports takes the checklist handles as words', () => {
+  const parsed = parseArgv(['h_1', 'h_2'], { booleans: names, short: {} });
+  if (!parsed.ok) throw new Error('parse');
+  const entries = [{ name: 'UndoChecklistImport', inputSchema: schemaOf('UndoChecklistImport') }];
+  const result = chooseRequest(entries, parsed.value, { UndoChecklistImport: ['opIds'] }, {});
+  expect(result).toEqual({ ok: true, value: { name: 'UndoChecklistImport', input: { opIds: ['h_1', 'h_2'] } } });
+});

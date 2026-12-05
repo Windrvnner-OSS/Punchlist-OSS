@@ -30,6 +30,13 @@ function splitAssigned(token: string): [string, string | undefined] {
   return [token.slice(0, at), token.slice(at + 1)];
 }
 
+/** A boolean flag's value: `=true`/`=false`, or a following `true`/`false` word (`--ask-same false`, #1739). */
+function booleanValue(argv: string[], at: number, name: string, assigned: string | undefined) {
+  const spoken = assigned === undefined && ['true', 'false'].includes(argv[at + 1]);
+  if (spoken) return { name, value: argv[at + 1], next: at + 2 };
+  return { name, value: assigned ?? 'true', next: at + 1 };
+}
+
 type Flag = { name: string; value?: string };
 
 /** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
@@ -42,7 +49,7 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
     if (assigned !== undefined && !['true', 'false'].includes(assigned)) {
       return fail(invalid(`--${name} is on or off: use --${name}, --${name}=true or --${name}=false`));
     }
-    return ok({ name, value: assigned ?? 'true', next: at + 1 });
+    return ok(booleanValue(argv, at, name, assigned));
   }
   const value = assigned ?? argv[at + 1];
   // a value that starts like a flag is the next flag: type --name=value to give such text as the value

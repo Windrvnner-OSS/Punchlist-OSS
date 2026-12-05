@@ -7,7 +7,7 @@ const rows: TypedRow[] = [
   { name: 'add questions', aliases: ['add question'], entries: ['CreateQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
   { name: 'deals', aliases: ['deal'], entries: ['ListDeals', 'GetDeal'] },
-  { name: 'enable items', aliases: [], entries: ['SetItemsOff'], flags: { 'enable items': '--off false' } },
+  { name: 'enable items', aliases: [], entries: ['SetItemsOff'], flags: { 'enable items': '--on' } },
   { name: 'status', aliases: [], entries: ['Status'] },
 ];
 const index = indexRows(rows);
@@ -30,7 +30,7 @@ test('a verb and a noun resolve to the two-word row, with the rest after it', ()
 });
 
 test('a spelling that presets a flag gives that flag', () => {
-  expect(resolved('enable', 'items').preset).toEqual({ off: 'false' });
+  expect(resolved('enable', 'items').preset).toEqual({ on: 'true' });
   expect(resolved('questions').preset).toEqual({});
 });
 

@@ -7,8 +7,15 @@ export interface InputSpec {
   flags?: Readonly<Record<string, string>>;
 }
 
-interface Property { type?: string }
+interface Property { type?: string; anyOf?: Property[]; items?: Property }
 interface ObjectSchema { properties?: Record<string, Property>; anyOf?: ObjectSchema[] }
+
+/** A property's type: its own, or the one every `anyOf` choice shares (the host validates which choice fits). */
+function typeOfProperty({ type, anyOf }: Property): string | undefined {
+  if (type) return type;
+  const types = new Set((anyOf ?? []).map(typeOfProperty));
+  return types.size === 1 ? [...types][0] : undefined;
+}
 
 /** The properties a schema takes, including those of each `anyOf` choice (the host validates which choice fits). */
 function propertiesOf(schema: object): Record<string, Property> {
@@ -38,8 +45,8 @@ export function allowedFlagNames(schemas: readonly object[]): Set<string> {
 export function booleanFlagNames(schemas: readonly object[]): Set<string> {
   const names = new Set<string>();
   for (const schema of schemas) {
-    for (const [property, { type }] of Object.entries(propertiesOf(schema))) {
-      if (type === 'boolean') names.add(kebab(property));
+    for (const [property, schemaOfProperty] of Object.entries(propertiesOf(schema))) {
+      if (typeOfProperty(schemaOfProperty) === 'boolean') names.add(kebab(property));
     }
   }
   return names;
@@ -56,24 +63,43 @@ function jsonValues(value: string): unknown[] {
   }
 }
 
-function coerce(property: string, type: string | undefined, values: string[]): Result<unknown> {
-  if (type === 'array') return ok(values.flatMap(jsonValues));
+/** A number typed as text, refused when it is not one (or not whole for an integer). */
+function toNumber(label: string, type: string, value: unknown): Result<number> {
+  const number = typeof value === 'number' ? value : Number(value);
+  const whole = type === 'number' || Number.isInteger(number);
+  return String(value).trim() !== '' && Number.isFinite(number) && whole
+    ? ok(number)
+    : fail(invalid(`--${label} needs a number, not "${String(value)}"`));
+}
+
+function coerceArray(property: string, items: Property | undefined, values: string[]): Result<unknown> {
+  const listed = values.flatMap(jsonValues);
+  const type = items && typeOfProperty(items);
+  if (type !== 'integer' && type !== 'number') return ok(listed);
+  const numbers: number[] = [];
+  for (const value of listed) {
+    const number = toNumber(kebab(property), type, value);
+    if (!number.ok) return number;
+    numbers.push(number.value);
+  }
+  return ok(numbers);
+}
+
+function coerce(property: string, schema: Property, values: string[]): Result<unknown> {
+  const type = typeOfProperty(schema);
+  if (type === 'array') return coerceArray(property, schema.items, values);
   if (type === 'object') return ok(jsonValues(values[values.length - 1])[0]);
   const value = values[values.length - 1];
   if (type === 'boolean') return ok(value !== 'false');
   if (type !== 'integer' && type !== 'number') return ok(value);
-  const number = Number(value);
-  const whole = type === 'number' || Number.isInteger(number);
-  return value.trim() !== '' && Number.isFinite(number) && whole
-    ? ok(number)
-    : fail(invalid(`--${kebab(property)} needs a number, not "${value}"`));
+  return toNumber(kebab(property), type, value);
 }
 
 /** Words fill the positional properties in order; an array property takes whatever lies between the scalars. */
 function fillPositionals(
   words: string[], names: readonly string[], properties: Record<string, Property>,
 ): Result<Record<string, unknown>> {
-  const arrayAt = names.findIndex((name) => properties[name]?.type === 'array');
+  const arrayAt = names.findIndex((name) => typeOfProperty(properties[name] ?? {}) === 'array');
   const before = arrayAt < 0 ? names.length : arrayAt;
   const after = arrayAt < 0 ? 0 : names.length - arrayAt - 1;
   const used = arrayAt < 0 ? before : before + after;
@@ -99,7 +125,7 @@ function setFlag(
     const valid = own.map((name) => `--${kebab(name)}`);
     return fail(invalid(`Unknown flag --${flag}. Flags here: ${valid.join(', ') || 'none'}`));
   }
-  const coerced = coerce(property, properties[property].type, values);
+  const coerced = coerce(property, properties[property], values);
   if (!coerced.ok) return coerced;
   value[property] = coerced.value;
   return ok(undefined);
@@ -133,12 +159,29 @@ function bulkStatusSpec(
   name: string, parsed: Parsed, flags: Readonly<Record<string, string>>,
 ): Result<{ parsed: Parsed; flags: Readonly<Record<string, string>> }> {
   if (name !== 'SetQuestionsStatus' || parsed.words.length === 0) return ok({ parsed, flags });
+  if (parsed.flags.has('set')) return fail(invalid('--set is already given by the typed ids: use one or the other'));
   const status = parsed.flags.get('status')?.at(-1) ?? flags.status;
   if (status === undefined) return fail(invalid('Say the status: --status open, answered or closed'));
   const set = parsed.words.map((questionId) => JSON.stringify({ questionId, status }));
   const rest = new Map([...parsed.flags].filter(([flag]) => flag !== 'status'));
   const { status: _preset, ...others } = flags;
   return ok({ parsed: { ...parsed, words: [], flags: rest.set('set', set) }, flags: others });
+}
+
+/**
+ * Decision (#1739): a spelling that presets an array property (`enable items` is `--on`) takes the typed words as that
+ * property's values, so `enable items <id> <id>` turns those items on.
+ */
+function arrayPresetSpec(
+  schema: object, parsed: Parsed, flags: Readonly<Record<string, string>>,
+): { parsed: Parsed; flags: Readonly<Record<string, string>> } {
+  const properties = propertiesOf(schema);
+  const names = Object.keys(flags).filter((flag) => typeOfProperty(properties[flag] ?? {}) === 'array');
+  if (names.length === 0) return { parsed, flags };
+  const rest = Object.fromEntries(Object.entries(flags).filter(([flag]) => !names.includes(flag)));
+  const flagged = new Map(parsed.flags);
+  for (const name of names) flagged.set(name, [...(flagged.get(name) ?? []), ...parsed.words]);
+  return { parsed: { ...parsed, words: [], flags: flagged }, flags: rest };
 }
 
 export interface EntryChoice { name: string; inputSchema: object }
@@ -154,7 +197,8 @@ export function chooseRequest(
 ): Result<{ name: string; input: Record<string, unknown> }> {
   let refusal: Result<never> = fail(invalid('Nothing to run'));
   for (const { name, inputSchema } of entries) {
-    const spec = bulkStatusSpec(name, parsed, flags);
+    const preset = arrayPresetSpec(inputSchema, parsed, flags);
+    const spec = bulkStatusSpec(name, preset.parsed, preset.flags);
     const built = spec.ok
       ? buildInput(inputSchema, spec.value.parsed, { positionals: positionals[name], flags: spec.value.flags }, deal)
       : spec;

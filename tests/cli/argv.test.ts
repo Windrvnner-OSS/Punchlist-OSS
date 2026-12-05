@@ -58,3 +58,10 @@ test('a boolean flag can be switched off with =false and anything else is refuse
     ok: false, error: { message: expect.stringContaining('--preview') },
   });
 });
+
+test('a boolean flag followed by true or false takes it as its value (--ask-same false)', () => {
+  const parsed = parse('import', '--preview', 'false', '--all-deals', 'true', 'x');
+  expect(parsed.flags.get('preview')).toEqual(['false']);
+  expect(parsed.booleans.has('all-deals')).toBe(true);
+  expect(parsed.words).toEqual(['import', 'x']);
+});

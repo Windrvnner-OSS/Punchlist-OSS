@@ -23,6 +23,7 @@ const descriptions = [
   entry('DeleteDeal', { dealId: text }, ['dealId']),
   entry('SignIn', { key: text }, ['key']),
   entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
+  entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -43,6 +44,7 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  { name: 'edit', aliases: [], entries: ['EditThing'] },
   { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
 ];
 const positionals = { GetDeal: ['deal'], DeleteDeal: ['dealId'], DeleteQuestion: ['questionId'] };
@@ -325,4 +327,25 @@ test('a flag that is on or off for one command and a list for another is read by
   expect(wrote('Enable')[0].input).toMatchObject({ on: ['item_1'] });
   expect(await go('join', '--deal', '1', '--on=false')).toBe(0);
   expect(wrote('Join')[0].input).toMatchObject({ on: false });
+});
+
+test('--approve with --deal or --base is refused, never half applied', async () => {
+  const { go, confirms } = setup();
+  expect(await go('--approve', 'R1', '--deal', 'd_a')).toBe(2);
+  expect(await go('--approve', 'R1', '--base', '999')).toBe(2);
+  expect(confirms).toHaveLength(0);
+});
+
+test('a valued flag typed before the command is not mistaken for a boolean of another command', async () => {
+  const { go, calls } = setup();
+  expect(await go('--on', 'i_1', 'enable', '--deal', '1')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'Enable', input: { dealId: 'd_a', on: ['i_1'] } });
+});
+
+test('an entry with its own base input takes --base as that input, not as a revision', async () => {
+  const { go, calls } = setup();
+  const snapshot = '{"title":"Old"}';
+  expect(await go('edit', '--deal', '1', '--finding-id', 'f_1', '--base', snapshot)).toBe(0);
+  const input = { dealId: 'd_a', findingId: 'f_1', base: { title: 'Old' } };
+  expect(calls.at(-1)).toEqual({ name: 'EditThing', input });
 });
