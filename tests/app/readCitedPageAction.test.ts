@@ -46,12 +46,12 @@ describe('the read cited page action', () => {
     expect(result).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'B27' } });
   });
 
-  it('refuses an ambiguous demo worksheet address without refusing an ordinary worksheet preview', async () => {
+  it('uses the cell before a note even when the note mentions another address', async () => {
     const { store, dealId } = await dealWithCitation();
     const doc = 'Capex.xlsx';
     const docId = mockDocId(dealId, doc);
     const read = (loc: string) => ReadCitedPage.run(store, { dealId, doc, docId, loc });
-    expect(await read('A!B1 · C!A1')).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+    expect(await read('A!B1 · C!A1')).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'B1' } });
     expect(await read("'A!B1 · C'!A1")).toMatchObject({ ok: true, value: { kind: 'sheet', cell: 'A1' } });
     for (const loc of ['', 'Capex']) {
       const result = await read(loc);

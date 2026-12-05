@@ -257,6 +257,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   .doc and .rtf text. These formats are confirm-only. A match confirms the quote and a miss leaves it untouched.
   The control-file switch `quotes.wordText` can use the shown page instead. Spreadsheet quotes match against the
   cell (#1743).
+- Only the place before a citation note supplies its sheet, cell, or page. A middle dot inside an Excel-quoted
+  tab name is part of that name, not a note separator (#1889).
 - PDF and PowerPoint citations require a quote and an existing page. Their quotes are never matched because both
   use PDF text extraction.
 - A blackline reading requires a quote. A missing quote is marked unconfirmed, and a present quote is exempt

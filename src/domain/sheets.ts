@@ -3,6 +3,7 @@
  * (.xlsx, .xlsm, .xls, .xlsb, .ods) into one CSV per sheet, values as the file shows them; a .csv is read as it is.
  * Everything here is pure: which sheet and heading row an import uses, and the workbook an export is written as.
  */
+import { firstCitationPlace } from './cite';
 import { CsvCells } from './csvCells';
 import { findHeaderRow, suggestMapping } from './importExport';
 import type { SheetPreview } from '../ports';
@@ -108,42 +109,24 @@ export function findSheet<T>(all: readonly T[], name: string, nameOf: (item: T) 
 
 const unquoteSheet = (name: string) => name.replace(/^'(.*)'$/, (_, sheet: string) => sheet.replaceAll("''", "'"));
 
-const CITATION_NOTE = ' · ';
 const UNQUOTED_CELL = /^(?:(.+)!|\s*)\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
-const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)(?: · .*)?\s*$/;
+const QUOTED_CELL = /^('(?:[^']|'')*')!\$?([A-Za-z]{1,3})\$?(\d+)\s*$/;
 
 type SheetCellPlace = { sheet?: string; row: number; column: number; cell: string };
 
-/** A quoted qualifier is conclusive. Two address ends in an unquoted cite would guess where its note begins. */
-function cellMatch(loc: string): RegExpExecArray | 'ambiguous' | null {
-  if (loc.startsWith("'")) return QUOTED_CELL.exec(loc);
-  let match = UNQUOTED_CELL.exec(loc);
-  for (let at = loc.indexOf(CITATION_NOTE); at !== -1; at = loc.indexOf(CITATION_NOTE, at + CITATION_NOTE.length)) {
-    const beforeNote = UNQUOTED_CELL.exec(loc.slice(0, at));
-    if (!beforeNote) continue;
-    if (match?.[1] && beforeNote[1]) return 'ambiguous';
-    // A bare address before the note separator cannot override a qualified cell.
-    if (!match || beforeNote[1]) match = beforeNote;
-  }
-  return match;
+/** The written worksheet (if present) and the coordinates for the cell before any citation note. */
+export function citedCellPlace(loc: string): SheetCellPlace | null {
+  return cellAtPlace(firstCitationPlace(loc));
 }
 
-/** Distinguish an ambiguous address from a place that specifies only a worksheet or the default. */
-export function parseCitedCell(loc: string): SheetCellPlace | 'ambiguous' | null {
-  const match = cellMatch(loc);
-  if (match === 'ambiguous') return match;
+function cellAtPlace(place: string): SheetCellPlace | null {
+  const match = (place.startsWith("'") ? QUOTED_CELL : UNQUOTED_CELL).exec(place);
   if (!match) return null;
   const [, sheet, letters, number] = match;
   const columnName = letters.toUpperCase();
   const column = [...columnName].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
   return { sheet: sheet === undefined ? undefined : unquoteSheet(sheet), row: +number - 1, column,
     cell: columnName + number };
-}
-
-/** The written worksheet (if present) and the coordinates for one unambiguous cited cell. */
-export function citedCellPlace(loc: string): SheetCellPlace | null {
-  const place = parseCitedCell(loc);
-  return place === 'ambiguous' ? null : place;
 }
 
 /** Cell evidence must name a worksheet, even though a preview can open an unqualified address. */
@@ -164,9 +147,9 @@ type SheetPart = { cols: string[]; rows: { r: number; cells: string[] }[]; cell?
 
 /** Show the cited row with eight on either side, or the top of the sheet. */
 export function sheetPart(all: Sheet[], loc: string): SheetPart | null {
-  const at = parseCitedCell(loc);
-  if (at === 'ambiguous') return null;
-  const asked = at ? at.sheet : loc === '' ? undefined : unquoteSheet(loc);
+  const place = firstCitationPlace(loc);
+  const at = cellAtPlace(place);
+  const asked = at ? at.sheet : place === '' ? undefined : unquoteSheet(place);
   const sheet = asked === undefined ? all[0] : findSheet(all, asked, (item) => item.name);
   if (!sheet) return null;
   const { grid } = sheet;

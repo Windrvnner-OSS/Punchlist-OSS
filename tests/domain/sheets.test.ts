@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { cellsAsShown } from '../../src/domain/sheets';
+import { cellsAsShown, sheetPart } from '../../src/domain/sheets';
 
 describe('cellsAsShown', () => {
   const plain = [{ name: 'Log', grid: [['1234.5', '2026-11-02', '2026-11-02 09:30:00', '0.15', '']] }];
@@ -13,5 +13,17 @@ describe('cellsAsShown', () => {
   it('keeps the plain cell where the shown reading has no cell to match it', () => {
     expect(cellsAsShown(plain, [{ name: 'Other', grid: [] }])).toEqual(plain);
     expect(cellsAsShown(plain, [{ name: 'Log', grid: [['9']] }])[0].grid[0].slice(0, 2)).toEqual(['9', '2026-11-02']);
+  });
+});
+
+describe('sheetPart', () => {
+  const sheets = [
+    { name: 'Summary', grid: [['Overview']] },
+    { name: 'Capex', grid: [['Concrete']] },
+  ];
+
+  it('opens the named tab before a note and still refuses an unknown tab', () => {
+    expect(sheetPart(sheets, 'Capex · rows 3-9')?.rows[0].cells).toEqual(['Concrete']);
+    expect(sheetPart(sheets, 'Unknown · rows 3-9')).toBeNull();
   });
 });

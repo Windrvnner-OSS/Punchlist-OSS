@@ -60,9 +60,14 @@ it('both public sheet reads preserve a cited worksheet containing literal middle
   expect(resultValue(await ReadSheet.run(store, { ...ref, loc: loc + ' · cost line' }))).toMatchObject({
     sheet, cited: { row: 1, column: 2, text: 'Entry B1' },
   });
-  const ambiguous = { ...ref, loc: 'A!B1 · C!A1' };
-  expect(await ReadSheet.run(store, ambiguous)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
-  expect(await ReadCitedPage.run(store, ambiguous)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  const withNote = { ...ref, loc: loc + ' · Summary!A1' };
+  expect(resultValue(await ReadSheet.run(store, withNote))).toMatchObject({
+    sheet, cited: { row: 1, column: 2, text: 'Entry B1' },
+  });
+  expect(resultValue(await ReadCitedPage.run(store, withNote))).toMatchObject({ kind: 'sheet', cell: 'B1' });
+  expect(await ReadCitedPage.run(store, { ...ref, loc: 'Unknown · rows 3-9' })).toMatchObject({
+    ok: false, error: { kind: 'invalid', message: 'The requested sheet does not exist.' },
+  });
   expect(resultValue(await ReadSheet.run(store, { ...ref, sheet }))).toMatchObject({ sheet });
   expect(await ReadSheet.run(store, { ...ref, sheet: 'Unknown' })).toMatchObject({
     ok: false, error: { kind: 'invalid', message: 'The requested sheet does not exist.' },

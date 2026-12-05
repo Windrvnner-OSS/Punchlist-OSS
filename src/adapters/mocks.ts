@@ -5,13 +5,13 @@ import { workstreamLabel } from '../domain/order';
  * fresh copy of its data, and never shares references with the caller. The
  * production backend replaces these with adapters for the same ports.
  */
-import { primaryPageOf } from '../domain/cite';
-import { parseCitedCell } from '../domain/sheets';
+import { pageOf } from '../domain/cite';
+import { citedCellPlace } from '../domain/sheets';
 import { candidates, ruleFrom, rewrite, topsOf, under, key as pathKey, type Rule, deeper } from '../domain/relink';
 import { ulid } from 'ulid';
 import type { AiService, DocumentService, FileSystem, Session, Clock, Ids, Repository, ChecklistRow, Research, ResearchStep, CheckState, IssuePoint } from '../ports';
 import { CHECK_REASON, type Deal, type Finding, type Folder, type RecordKind } from '../domain/model';
-import { ok, fail, invalid, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
+import { ok, fail, resultValue, settled, signedOut, unavailable, type Result } from '../domain/result';
 import { fold, indexWords } from '../backend/words';
 import { ATTACHED_ROOM } from '../backend/roomPath';
 import { key } from '../domain/checklist';
@@ -187,8 +187,7 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
       if (!cachedIds(opts).includes(id) && (opts.latency?.[1] ?? 400) > 0) await wait(900);
       if (opts.failures?.has('pageMissing')) { await mockLatency(opts)(); return fail({ kind: 'notFound', message: `${doc} could not be found in the deal’s folders` }); }
       const spreadsheet = /\.xlsx?$/i.test(doc);
-      const place = spreadsheet ? parseCitedCell(loc) : null;
-      if (place === 'ambiguous') return fail(invalid('The spreadsheet citation is ambiguous.'));
+      const place = spreadsheet ? citedCellPlace(loc) : null;
       return gate(opts, 'page', () => {
         loadIntoStore(opts, [id]);
         if (spreadsheet) {
@@ -199,7 +198,7 @@ export function mockDocuments(opts: MockOptions = {}): DocumentService {
           return { kind: 'sheet' as const, name: doc, cols, rows, cell };
         }
         const real = opts.pdf?.(doc) ?? null;
-        const n = primaryPageOf(loc) ?? 1;
+        const n = pageOf(loc) ?? 1;
         // the demo's documents run to a few hundred pages (deal documents do), and always as far as the page cited
         const pages = real?.pages ?? Math.max(n, 180 + (id.charCodeAt(id.length - 1) % 5) * 40);
         return { kind: 'pdf' as const, url: real?.url ?? null, page: real?.pages ? ((n - 1) % real.pages) + 1 : n, pages };

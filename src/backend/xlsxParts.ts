@@ -42,7 +42,6 @@ export function rels(zip: ZipPackage, part: string): Map<string, { type: string;
   return out;
 }
 
-/** whether two sheet names are one sheet: Excel does not tell names apart by their capitals */
 const WORKBOOK = 'xl/workbook.xml';
 
 /** Read element records in document order, including any nested records of a different name. */
