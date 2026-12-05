@@ -58,9 +58,9 @@ import {
 } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
-import { matchesUsage, usageLog } from './usageLog';
-import type { UsageFilter, UsageLine, UsageRun, UsageWriteFailure } from '../ports/usage';
-import { addToTally, addUse } from './usageCount';
+import type { UsageRun } from '../ports/usage';
+import { addUse } from './usageCount';
+import { usageRecorder } from './usageRecorder';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
@@ -772,37 +772,8 @@ export function nodeAi(o: AiOptions) {
   };
 
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
-  type Tally = Map<string, UsageLine>;
-  const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
-  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string, use?: TokenUse) => {
-    addToTally(total, kind, input, reply, use);
-    const run = runs.getStore();
-    if (run) return addToTally(run, kind, input, reply, use);
-    // Decision (#1739): a call that no entry wraps as a run is logged as a run of its own kind, never left out.
-    const alone: Tally = new Map();
-    addToTally(alone, kind, input, reply, use);
-    saveUsage(kind, undefined, alone);
-  };
-  const readUsage = o.local ? usageLog(o.local).read : async () => [];
-  const unsavedUsage: UsageWriteFailure[] = [];
-  function saveUsage(run: string, dealId: string | undefined, tally: Tally): void {
-    if (!tally.size || !o.usage) return;
-    const calls = [...tally.values()].map((line) => ({ ...line }));
-    const entry: UsageRun = { run, ...(dealId ? { dealId } : {}), at: clock(), calls };
-    try {
-      o.usage(entry);
-    } catch {
-      // Keep paid calls visible without failing the work or counting a possibly written line twice.
-      unsavedUsage.push({ error: 'Could not save usage log entry', entry });
-    }
-  }
-
-  /** Run something as one run for the usage log. */
-  async function logged<T>(run: string, dealId: string | undefined, go: () => Promise<T>): Promise<T> {
-    const tally: Tally = new Map();
-    try { return await runs.run(tally, go); }
-    finally { saveUsage(run, dealId, tally); }
-  }
+  const costs = usageRecorder({ local: o.local, usage: o.usage, clock });
+  const { count, logged } = costs;
   /** a call: what it is for (`kind`, for the usage log), and with `split`, a caller that asks about less when a reply is cut off rather than for a shorter reply */
   // `unusable`: a reply its caller cannot use however it reads, asked again as an empty one is (#1105)
   type Ask = Parameters<ModelService['complete']>[0] & { kind: string; split?: boolean; unusable?: Unusable };
@@ -1323,7 +1294,7 @@ export function nodeAi(o: AiOptions) {
     for (const id of add) asked.add(key(id));
     const miss = (id: string, was?: DocRecord) => missedDescription(dealId, id, was);
     const q = waiting.get(dealId) ?? { ids: [], run: null }; waiting.set(dealId, q); q.ids.push(...add);
-    q.run ??= runs.exit(() => logged('describe', dealId, async () => {
+    q.run ??= costs.outsideRun(() => logged('describe', dealId, async () => {
       await null;                                                                // so that `q.run` is set before anything below can clear it
       try { while (q.ids.length) {
         const group = q.ids.splice(0, control.limits.describeAtOnce);
@@ -5509,12 +5480,10 @@ export function nodeAi(o: AiOptions) {
       }
       return Promise.allSettled(said).then(() => undefined);
     },
+    /** the runs logged on this PC, and any that could not be written there */
+    usageLog: costs.read,
     /** every call made since the app started, by what it was for and which model took it */
-    async usageLog(filter?: UsageFilter) {
-      const entries = await readUsage(filter);
-      return [...entries, ...unsavedUsage.filter(({ entry }) => matchesUsage(entry, filter))];
-    },
-    usage: (): UsageLine[] => [...total.values()].map((l) => ({ ...l })),
+    usage: costs.totals,
     /** resolves when the documents of a deal that were waiting to be described have been */
     described, describeSoon,
   };
