@@ -5,14 +5,49 @@ import { handshake, readFrames, WIRE_VERSION, writeFrame } from '../../src/host/
 const client = { kind: 'hello', version: WIRE_VERSION, installId: 'install', epoch: null } as const;
 const host = { ...client, epoch: 'epoch' };
 
-test('handshake validates install identity and returns the host epoch', async () => {
+test('the first-frame allowance leaves a coalesced catalog request intact', async () => {
   const [peer, remote] = duplexPair();
   try {
-    const frames = readFrames(peer);
-    const next = { kind: 'event', topic: 'ready', payload: null } as const;
-    remote.write(`${JSON.stringify(host)}\n${JSON.stringify(next)}\n`);
-    await expect(handshake(peer, frames, client)).resolves.toEqual(host);
+    const hello = JSON.stringify(client);
+    const frames = readFrames(peer, Buffer.byteLength(hello));
+    const next = { kind: 'request', id: 'catalog request', method: 'catalog.describe', payload: null } as const;
+    remote.write(`${hello}\n${JSON.stringify(next)}\n`);
+    await expect(handshake(peer, frames, host)).resolves.toEqual(client);
     expect((await frames.next()).value).toEqual(next);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
+
+const hello = Buffer.from(JSON.stringify({ ...host, epoch: 'é' }));
+
+test('a hello can reach the byte allowance before its newline arrives', async () => {
+  const [peer, remote] = duplexPair();
+  try {
+    const next = readFrames(peer, hello.length).next();
+    remote.write(hello.subarray(0, hello.length - 1));
+    await new Promise((done) => setImmediate(done));
+    remote.write(hello.subarray(hello.length - 1));
+    await new Promise((done) => setImmediate(done));
+    remote.end('\n');
+    await expect(next).resolves.toEqual({ value: { ...host, epoch: 'é' }, done: false });
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
+
+test.each(['', '\n'])('rejects aggregate hello bytes over the allowance before decoding (%j)', async (end) => {
+  const [peer, remote] = duplexPair();
+  try {
+    const next = readFrames(peer, hello.length - 1).next().catch((error: unknown) => error);
+    remote.write(hello.subarray(0, hello.length - 1));
+    await new Promise((done) => setImmediate(done));
+    remote.write(Buffer.concat([hello.subarray(hello.length - 1), Buffer.from(end)]));
+    await new Promise((done) => setImmediate(done));
+    const result = await Promise.race([next, Promise.resolve('still reading')]);
+    expect(result).toMatchObject({ message: 'Socket hello exceeds the byte allowance' });
   } finally {
     peer.destroy();
     remote.destroy();

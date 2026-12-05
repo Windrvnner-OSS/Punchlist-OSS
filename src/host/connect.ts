@@ -15,7 +15,8 @@ import type { Install } from './install';
 import { connectLocal } from './localSocket';
 import { installIdentity, ownershipEndpoint } from './ownership';
 import {
-  handshake, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame, type Hello, type WireFrame,
+  handshake, MAX_HELLO_BYTES, readFrames, validateHello, wirePayload, WIRE_VERSION, writeFrame,
+  type Hello, type WireFrame,
 } from './socketFrames';
 
 type Client = 'desktop' | 'outside';
@@ -150,7 +151,7 @@ async function probe(endpoint: string, local: Hello, client: Client): Promise<Re
     return unavailable('The host endpoint could not be accessed.');
   }
 
-  const frames = readFrames(peer);
+  const frames = readFrames(peer, MAX_HELLO_BYTES);
   try {
     const remote = await handshake(peer, frames, local);
     // #1739: An existing public endpoint cannot grant desktop authority.

@@ -3,6 +3,7 @@ import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
 export const WIRE_VERSION = 3;
+export const MAX_HELLO_BYTES = 4 * 1024;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
 
@@ -86,19 +87,27 @@ function decode(parts: Buffer[]): WireFrame {
   return frame as WireFrame;
 }
 
-/** Each JSON envelope ends at LF. JSON escapes any LF in its strings. */
-export async function* readFrames(peer: Duplex): AsyncGenerator<WireFrame> {
+/** Each JSON envelope ends at LF. Only the public hello has a frame allowance (#1884). */
+export async function* readFrames(peer: Duplex, firstFrameBytes?: number): AsyncGenerator<WireFrame> {
   let parts: Buffer[] = [];
+  let remaining = firstFrameBytes;
   for await (const chunk of peer) {
     const bytes: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     let start = 0;
-    for (let end = bytes.indexOf(10); end !== -1; end = bytes.indexOf(10, start)) {
+    while (start < bytes.length) {
+      const lf = bytes.indexOf(10, start);
+      const end = lf === -1 ? bytes.length : lf;
+      if (remaining !== undefined) {
+        remaining -= end - start;
+        if (remaining < 0) throw new Error('Socket hello exceeds the byte allowance');
+      }
       parts.push(bytes.subarray(start, end));
+      if (lf === -1) break;
+      remaining = undefined;
       yield decode(parts);
       parts = [];
       start = end + 1;
     }
-    if (start < bytes.length) parts.push(bytes.subarray(start));
   }
   if (parts.length) throw new Error('Incomplete socket frame');
 }

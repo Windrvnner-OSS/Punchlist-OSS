@@ -16,7 +16,7 @@ import { createPrivateViewPeer } from './privateView';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
 import {
-  handshake, isCatalogMethod, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
+  handshake, isCatalogMethod, MAX_HELLO_BYTES, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
   type Hello, type WireFrame,
 } from './socketFrames';
 
@@ -63,7 +63,7 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
   }
 
   try {
-    const frames = readFrames(socket);
+    const frames = readFrames(socket, MAX_HELLO_BYTES);
     await handshake(socket, frames, local);
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;
