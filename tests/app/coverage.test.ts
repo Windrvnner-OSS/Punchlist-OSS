@@ -11,10 +11,10 @@ import type { CoverageRow } from './coverage/types';
 
 // The number of rows each area has; a row cannot be dropped or added without changing its count.
 const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
-  conversations: { rows: conversations, count: 37 },
-  dealRecords: { rows: dealRecords, count: 143 },
+  conversations: { rows: conversations, count: 38 },
+  dealRecords: { rows: dealRecords, count: 145 },
   display: { rows: display, count: 79 },
-  files: { rows: files, count: 54 },
+  files: { rows: files, count: 57 },
   shell: { rows: shell, count: 82 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
@@ -64,7 +64,8 @@ test('a display row keeps only window state, with the reason, and has no command
 const readTestSource = (file: string) => existsSync(file) ? readFileSync(file, 'utf8') : undefined;
 
 test('each linked test dispatches the row’s hosted catalog entry', () => {
-  for (const row of all) expect(coverageEvidenceProblem(row, readTestSource), row.id).toBeUndefined();
+  const problems = all.flatMap((row) => coverageEvidenceProblem(row, readTestSource) ?? []);
+  expect(problems).toEqual([]);
 });
 
 const membership = shell.find(({ id }) => id === 'shell#A2')!;

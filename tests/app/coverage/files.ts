@@ -226,4 +226,29 @@ export const files: CoverageRow[] = [
     what: 'The dialog shell, drop-zone hover, busy marks and the pending-save display.',
     reason: 'Hover, busy marks and dialog chrome are window-only state.',
   },
+  {
+    id: 'files#50', command: 'add lists', step: 'public',
+    what: 'Bring a list into the firm checklist or replace the matching list.',
+    evidence: {
+      file: 'tests/app/checklistNameRule.test.ts', name: 'writes a capitalization-only re-import to the same list',
+      entry: 'BringInList',
+    },
+  },
+  {
+    id: 'files#51', command: 'add docs', step: 'public',
+    what: 'Attach a selected file to the deal without adding it to the conversation composer.',
+    evidence: {
+      file: 'tests/host/catalogFiles.test.ts', name: 'attachment uses the selected PDF without modifying the composer',
+      entry: 'AttachSelectedFile',
+    },
+  },
+  {
+    id: 'files#52', command: 'scan docs', step: 'public',
+    what: 'Look for new documents and update the recorded counts for the indexed folders.',
+    evidence: {
+      file: 'tests/app/lookForNewDocumentsAction.test.ts',
+      name: 'follows the run it starts, records its counts and gives finished',
+      entry: 'LookForNewDocuments',
+    },
+  },
 ];

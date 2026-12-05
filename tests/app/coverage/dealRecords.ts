@@ -264,4 +264,21 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#56', what: 'Close one settled question', command: 'close settled', step: 'public',
   },
   ...dealRecords2,
+  {
+    id: 'dealRecords#115', command: 'check answers', step: 'public',
+    what: 'Check whether a proposed response addresses a question.',
+    evidence: {
+      file: 'tests/app/dealActions.test.ts', name: 'says whether an answer addresses a question: yes, partly, no',
+      entry: 'CheckAnswer',
+    },
+  },
+  {
+    id: 'dealRecords#116', command: 'group items', step: 'public',
+    what: 'Set the section and subsection of a deal checklist item.',
+    evidence: {
+      file: 'tests/app/windowRecordCatalog.test.ts',
+      name: 'regroups a checklist item through the desktop hosted session',
+      entry: 'RegroupDealItems',
+    },
+  },
 ];
