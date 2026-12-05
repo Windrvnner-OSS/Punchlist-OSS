@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  alternateDocumentPlaces, byDocument, pageOf, canAddToSources, citedPassages, currentDraft, fewDocuments, inSources,
-  menuSections, newerThan, popDocuments, readingMenu, shownDrafts, sourceChips,
+  byDocument, pageOf, canAddToSources, citedPassages, fewDocuments, inSources,
+  menuSections, popDocuments, readingMenu, sourceChips,
 } from '../../src/app/citations';
 import { sheetCitation, type DocRef } from '../../src/app/conversations';
 import type { Source } from '../../src/domain/model';
@@ -127,33 +127,6 @@ describe('the reading-mode document list', () => {
   });
 });
 
-describe('alternate places for the same document', () => {
-  const at = (folder: string, name = 'TA report.pdf') => ({ folder, name });
-  const original = at('vdr/Technical');
-
-  it('has no alternate place when only the original is available', () => {
-    expect(alternateDocumentPlaces([])).toBeNull();
-    expect(alternateDocumentPlaces([original])).toBeNull();
-  });
-
-  it('names one alternate in the same folder by filename', () => {
-    const copy = at('vdr/Technical', 'TA report (1).pdf');
-    expect(alternateDocumentPlaces([original, copy])).toEqual({
-      count: 1, names: ['TA report (1).pdf'], singleName: 'TA report (1).pdf',
-      paths: [['vdr', 'Technical', 'TA report (1).pdf']],
-    });
-  });
-
-  it('deduplicates alternate folder names while retaining the full paths in copy order', () => {
-    const copies = [at('vdr/Archive'), at('vdr/Superseded'), at('vdr/Archive', 'Copy.pdf')];
-    expect(alternateDocumentPlaces([original, ...copies])).toEqual({
-      count: 2, names: ['Archive', 'Superseded'], singleName: null,
-      paths: [['vdr', 'Archive', 'TA report.pdf'], ['vdr', 'Superseded', 'TA report.pdf'],
-        ['vdr', 'Archive', 'Copy.pdf']],
-    });
-  });
-});
-
 describe('spreadsheet citation coordinates', () => {
   it('reads a multi-letter column and the numeric row', () => {
     expect(sheetCitation('AA007')).toEqual({ column: 'AA', row: 7 });
@@ -161,37 +134,6 @@ describe('spreadsheet citation coordinates', () => {
 
   it.each([undefined, '', 'AA', 'aa7', 'Ops!AA7', '$AA$7'])('has no coordinate for cell %s', (cell) => {
     expect(sheetCitation(cell)).toBeNull();
-  });
-});
-
-describe('a document’s drafts', () => {
-  const draft = (docId: string, folder: string, date: string | null) =>
-    ({ doc: 'Credit agreement.pdf', docId, folder, date });
-  const drafts = [draft('d3', 'vdr/2026-04-15', '2026-04-15'), draft('d2', 'vdr/2026-03-02', '2026-03-02'),
-    draft('d1', 'vdr/Archive', null)];
-  it('finds the first matching draft when draft IDs repeat', () => {
-    const repeats = [...drafts, draft('d2', 'vdr/Archive', null)];
-    expect(currentDraft(repeats, 'd2')).toBe(drafts[1]);
-  });
-
-  it('has no current draft when the document is missing', () => {
-    expect(currentDraft(drafts, 'missing')).toBeUndefined();
-  });
-
-  it('uses a person’s chosen draft without treating array order as a choice', () => {
-    expect(newerThan(drafts, 'd2')).toBeNull();
-    const chosen = { ...drafts[2], current: true };
-    expect(newerThan([drafts[0], drafts[1], chosen], 'd2')).toBe(chosen);
-    expect(newerThan([drafts[0], drafts[1], { ...chosen, gone: true }], 'd2')).toBeNull();
-  });
-
-  it('shows drafts only for a document with more than one', () => {
-    expect(shownDrafts(undefined)).toEqual([]);
-    expect(shownDrafts(drafts.slice(0, 1))).toEqual([]);
-    expect(shownDrafts(drafts)).toBe(drafts);
-    expect(newerThan(drafts, 'd1')).toBeNull();
-    expect(newerThan(drafts, 'd3')).toBeNull();
-    expect(newerThan(drafts, 'not a draft')).toBeNull();
   });
 });
 

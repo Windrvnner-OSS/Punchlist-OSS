@@ -6,10 +6,11 @@ import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { convKey, loadPage, type Scope } from '../../src/app/conversations';
+import { convKey, type Scope } from '../../src/app/conversations';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { submitUnresolved } from '../../src/app/addUnresolved';
+import { readPage } from '../../src/app/actions/readCitedPage';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { fail, ok } from '../../src/domain/result';
 import { largeDeal, make } from './dealKit';
@@ -84,12 +85,12 @@ describe('a cited page', () => {
     const key = `${dealId}|${ref.docId}|${ref.loc}`;
     const docs = made.store.services.docs;
     const page = rejecting(docs, 'page');
-    await loadPage(made.store, dealId, ref);
+    await readPage(made.store, dealId, ref);
     expect(made.store.get().pages[key]).toMatchObject({ kind: 'failed' });
     page.restore();
     const view = { kind: 'pdf' as const, url: null, page: 12 };
     const again = vi.spyOn(docs, 'page').mockResolvedValue(ok(view));
-    await loadPage(made.store, dealId, ref);
+    await readPage(made.store, dealId, ref);
     expect(again).toHaveBeenCalledTimes(1);
     expect(made.store.get().pages[key]).toEqual(view);
   });
@@ -119,20 +120,6 @@ describe('a deal’s gaps', () => {
     expect(gaps.calls.count).toBe(1);
     expect(made.store.get().gaps[dealId]).toBeUndefined();
     expect(progress).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe('a document’s drafts and places', () => {
-  it.each(['drafts', 'places'] as const)('are asked for again after the %s read rejects', async (which) => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const docs = made.store.services.docs;
-    const load = (which === 'drafts' ? made.store.loadDrafts : made.store.loadPlaces).bind(made.store);
-    const read = rejecting(docs, which);
-    await load(dealId, 'doc-1');
-    expect(read.calls.count).toBe(1);
-    await load(dealId, 'doc-1');
-    expect(read.calls.count).toBe(2);
   });
 });
 

@@ -31,14 +31,16 @@ const rowOf = (page, text) => page.evaluate((t) => { const r = [...document.quer
   await page.click('#ck-rows .ckrow:has-text("Lock-up ratio matches the term sheet")'); await page.waitForSelector('#ck-ask');
   await page.evaluate(([dealId, findingId]) => store.dispatch(store.commandNamed('SetFindingStatus'), { dealId, findingId, status: 'closed', note: 'Sponsor confirmed 1.30x' }), [id, f]);
   await page.waitForFunction(() => !document.getElementById('ck-ask'), null, { timeout: 5000 }).catch(() => {}); const pane = await page.evaluate(() => ({ kind: document.querySelector('#ck-detail .dmeta .n').textContent, lbl: [...document.querySelectorAll('#ck-detail .lbl')].map((l) => l.textContent).join('|') }));
-  await page.click('#ck-close'); await page.waitForFunction(() => /closed by/.test(document.querySelector('#ck-rows').textContent), null, { timeout: 5000 }).catch(() => {});
+  await page.click('#ck-close');
+  await page.waitForFunction(() => / · closed/.test(document.querySelector('#ck-rows').textContent), null,
+    { timeout: 5000 }).catch(() => {});
   const row = await rowOf(page, 'Lock-up ratio matches the term sheet'); const fl = await filters(page);
   await page.goto(URL + '#overview-' + id); await page.waitForSelector('#ov-checklist .plab');
   await page.waitForFunction(() => /^4 to resolve/.test(document.querySelector('#ov-checklist .plab').textContent), null, { timeout: 5000 }).catch(() => {});
   const ov = await page.evaluate(() => { const box = document.getElementById('ov-checklist').getBoundingClientRect(); return { labs: [...document.querySelectorAll('#ov-checklist .plab')].map((e) => e.textContent).join('|'), open: document.querySelector('#ov-findings .plab').textContent, fits: [...document.querySelectorAll('#ov-checklist .plab')].every((a) => a.getBoundingClientRect().right <= box.right + 1 && a.getBoundingClientRect().left >= box.left - 1) }; });
   say('an item whose finding is closed is resolved by a person, everywhere', pane.kind === 'Resolved by a person'
     && pane.lbl === 'Finding · Closed' && fl === 'All 24|Flagged 2|Gaps 2|Resolved by a Person 1|Satisfied 19'
-    && row.group === 'Resolved by a Person' && row.oc === `Raised “${LOCKUP}” · closed by jdoe` && row.checkMark && row.green
+    && row.group === 'Resolved by a Person' && row.oc === `Raised “${LOCKUP}” · closed` && row.checkMark && row.green
     && ov.labs === '4 to resolve · 2 flagged · 2 gaps|20 settled · 19 satisfied · 1 by a person' && ov.open === '2 open' && ov.fits && !page.errors.length, JSON.stringify({ pane, fl, row, ov, errors: page.errors }));
   await ctx.close();
 }

@@ -25,6 +25,7 @@ type Overrides = {
   docs?: Partial<DocumentService>;
   fs?: Partial<FileSystem>;
   document?: SpreadsheetCodec['document'];
+  read?: SpreadsheetCodec['read'];
 };
 
 /**
@@ -44,7 +45,11 @@ export function make(overrides: Overrides = {}) {
     ai: { ...mockAi(opts, repo), ...overrides.ai } as any,
     docs: { ...mockDocuments(opts), ...overrides.docs },
     fs,
-    sheets: { ...csvCodec, ...(overrides.document ? { document: overrides.document } : {}) },
+    sheets: {
+      ...csvCodec,
+      ...(overrides.document ? { document: overrides.document } : {}),
+      ...(overrides.read ? { read: overrides.read } : {}),
+    },
     session: mockSession(opts),
     local: new MemoryLocal(),
     clock,

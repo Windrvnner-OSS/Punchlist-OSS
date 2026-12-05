@@ -23,3 +23,4 @@ vendor/libreoffice/*
 vendor/meaning-models/*
 !vendor/meaning-models/README.md
 !vendor/meaning-models/SHA256SUMS
+dist-cli/

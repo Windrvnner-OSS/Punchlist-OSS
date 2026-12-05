@@ -11,10 +11,9 @@
  */
 import { samePerson } from '../domain/names';
 import { heldExpects } from './heldExpects';
-import { DocumentRead, withoutDocumentReads } from './documentReads';
 import { AuditHistory } from './auditHistory';
 import {
-  applyTarget, familyLinkDealsTouched, itemDealsTouched, settledTarget, targetTransaction,
+  applyTarget, itemDealsTouched, settledTarget, targetTransaction,
 } from './applyTarget';
 import { activityKeys, type HostActivity } from './hostActivity';
 import { preferredModel } from './preferredModel';
@@ -320,7 +319,6 @@ export class Store {
       read: (kind, id) => this.services.repo.get(kind, id),
       take: (kind, value, state) => this.take(kind, value, state),
       forgetVersions: (key) => this.versionsRead.delete(key),
-      forgetDrafts: (dealId) => this.forgetDrafts(dealId),
       touchCached: () => this.touchCached(),
       refreshGaps: (dealId) => this.refreshGaps(dealId),
       isCurrent: (read, before) => this.peerReadStillCurrent(read, before),
@@ -1276,9 +1274,7 @@ export class Store {
       shownQuestion: (question) => this.shownQuestion(question),
     });
     const itemDeals = itemDealsTouched(this.state, plan);
-    const linkDeals = familyLinkDealsTouched(this.state, plan);
     this.set(next);
-    for (const dealId of linkDeals) this.forgetDrafts(dealId);
     for (const dealId of itemDeals) {
       if (!dealId) continue;
       this.track(this.refreshProgress(dealId));
@@ -1438,9 +1434,8 @@ export class Store {
   });
 
   /** History for one record, loaded on demand; `refresh` reads it again, as another PC may have added to it. */
-  loadAudit(recordId: string, rev?: number, refresh = false) {
-    return rev === undefined ? this.auditHistory.load(recordId, refresh)
-      : this.auditHistory.load(recordId, true, { rev, current: () => this.state.questions[recordId]?.rev === rev });
+  loadAudit(recordId: string, refresh = false) {
+    return this.auditHistory.load(recordId, refresh);
   }
 
   /** Undo the operation named, as its own operation. */
@@ -2083,22 +2078,6 @@ export class Store {
     const next: Record<string, true> = {}; for (const id of r.value) next[id] = true;
     const cur = this.state.cached; const same = Object.keys(cur).length === r.value.length && r.value.every((id) => cur[id]);
     if (!same) this.set({ ...this.state, cached: next });
-  }
-  private readonly draftReads = new DocumentRead(
-    (...args) => this.services.docs.drafts(...args), () => this.state.drafts,
-    (drafts) => this.set({ ...this.state, drafts }),
-  );
-  private readonly placeReads = new DocumentRead(
-    (...args) => this.services.docs.places(...args), () => this.state.places,
-    (places) => this.set({ ...this.state, places }),
-  );
-  loadDrafts(dealId: string, docId: string) { return this.draftReads.load(dealId, docId); }
-  loadPlaces(dealId: string, docId: string) { return this.placeReads.load(dealId, docId); }
-  forgetDrafts(dealId: string) {
-    this.draftReads.invalidate(dealId);
-    this.placeReads.invalidate(dealId);
-    const remaining = withoutDocumentReads(this.state, dealId);
-    if (remaining) this.set({ ...this.state, ...remaining });
   }
   private syncSeq = 0;
   /** Ask the backend what the other PCs are doing. A backend that shares nothing has no answer, and nothing is shown. */

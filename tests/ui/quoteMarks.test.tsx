@@ -1,13 +1,11 @@
 // @vitest-environment jsdom
-import { afterEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import { render } from 'preact';
 import './keptTextSession';
 import type { Store } from '../../src/app/store';
 import { realTime } from '../../src/app/storeTime';
 import { StoreContext } from '../../src/ui/hooks';
 import { Cited } from '../../src/ui/findings';
-import { hideTip } from '../../src/ui/tip';
-import type { Scope } from '../../src/app/conversations';
 
 const store = { ...realTime, get: () => ({ cached: {} }), subscribe: () => () => {} } as unknown as Store;
 const source = (quoteUnconfirmed?: true) => ({
@@ -51,7 +49,3 @@ it('marks the document when its second citation has an unconfirmed quote', () =>
   expect(host.querySelectorAll('.pop .qmark')).toHaveLength(1);
 });
 
-const findingId = 'f_00000000000000000000000000';
-const dealId = 'd1';
-const at = '2026-01-01T00:00:00.000Z';
-const finding = { id: findingId, title: 'The margin', sources: [] };

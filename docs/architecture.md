@@ -124,7 +124,8 @@ updates to the next animation frame (#359).
   record and list the matches, and page results by `control.limits.searchPage` (`pageOfList`, `src/domain/page.ts`).
   `ListQuestions` and `ListFindings` take the filters the screens had (`status`, `workstream`, `text`, `from`,
   `reviewed`; `src/app/questionRows.ts`, `src/app/findingRows.ts`, over `qaListed` and `findingListed`), list in the
-  screen's order and return each row's marks and the status counts. `ChecklistStanding` takes the checklist's filter and
+  screen's order and return each row's marks (a question's marks include what the Q&A log's change replaced, the
+  app's value kept aside) and the status counts. `ChecklistStanding` takes the checklist's filter and
   returns each item's standing; `ListOfferedItems` lists the firm items a deal lacks. `History`, `Conflicts`, `Deleted`,
   `DealStatus`, `AppStatus`, `ListAvailableDeals` and `SearchAllDeals` read what the screens showed from the store and
   the audit log: a record's history, records in two versions, deleted records, a deal's progress and work in flight,
@@ -306,7 +307,7 @@ The window shows indexing and missing-folder status but has no deal-creation or 
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
 one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
-at the moment it expires). A newer preview for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
+at the moment it expires). A newer Q&A import confirmation for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
 a desktop peer's detach. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
 An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
@@ -320,7 +321,7 @@ files. `Chat` checks the references before saving the turn and keeps them in his
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
 put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
 and the first page for approval, binding the matching and numbering records. A new confirmation for the same deal
-replaces the peer's earlier one. A caller sends accepted suggestions with the apply request and approves once
+replaces the earlier one of the same peer (of every outside connection, which share receipts). A caller sends accepted suggestions with the apply request and approves once
 (#1772, #1773).
 `PreviewUndoLastImport` and `PreviewCloseSettledQuestions` page the affected questions and explain what happens to
 each. Their hosted writes require approval of the selected changes (#1774).
@@ -721,6 +722,14 @@ code keeps only ids it offered. Each proposal is saved with the question's text 
 (`src/app/keepProposal.ts`). The worker saves proposals directly, with the same freshness checks as the
 catalog's suggestion actions. Chat results return the conversation, answer and question ids for checking or
 dismissing suggestions. Checking keeps the verdict for that wording and dismissing puts it away (#1120).
+
+## The command line
+
+`src/cli/` is a client of the host like any other. `run` (`main.ts`) parses the words and flags (`argv.ts`), resolves
+the typed name to a row of the typed-name table (`resolve.ts`), picks the entry the table names for the words and
+flags typed (`entryFor`), and builds its input (`input.ts`). A deal number from `deals` is the deal's place in an
+append-only record of the deals seen on this install (`current.ts`), so a number never names another deal; a deleted
+deal's number is refused until `deals` is run. Every request carries the deal explicitly. Results print through `output.ts` as text or the JSON envelope. The runner holds no business rule.
 
 ## UI rules
 

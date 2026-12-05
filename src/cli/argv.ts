@@ -1,0 +1,97 @@
+import { fail, invalid, ok, type Result } from '../domain/result';
+
+export interface ArgvOptions {
+  /** Long names of the flags that take no value. */
+  booleans: ReadonlySet<string>;
+  /** Short flag letters mapped to their long names. */
+  short: Readonly<Record<string, string>>;
+  /** A boolean flag given `=text` is read as a valued flag, to find the command before its flags are typed. */
+  lenient?: boolean;
+}
+
+export interface Parsed {
+  /** Command words and positional values, in the order typed. */
+  words: string[];
+  /** Each valued flag by long name, with every value in the order typed. */
+  flags: Map<string, string[]>;
+  /** The boolean flags that were present. */
+  booleans: Set<string>;
+}
+
+function longName(token: string, options: ArgvOptions): string {
+  if (token.startsWith('--')) return token.slice(2);
+  return options.short[token.slice(1)] ?? token.slice(1);
+}
+
+/** Split `--name=value` into its name and value; a token with no `=` has no value. */
+function splitAssigned(token: string): [string, string | undefined] {
+  const at = token.indexOf('=');
+  if (!token.startsWith('--') || at < 0) return [token, undefined];
+  return [token.slice(0, at), token.slice(at + 1)];
+}
+
+/** A boolean flag's value: `=true`/`=false`, or a following `true`/`false` word (`--ask-same false`, #1739). */
+function booleanValue(argv: string[], at: number, name: string, assigned: string | undefined) {
+  const spoken = assigned === undefined && ['true', 'false'].includes(argv[at + 1]);
+  if (spoken) return { name, value: argv[at + 1], next: at + 2 };
+  return { name, value: assigned ?? 'true', next: at + 1 };
+}
+
+type Flag = { name: string; value?: string };
+
+/** Read the flag at `argv[at]`: its long name and value (from `=` or the next word), and where reading goes on. */
+function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag & { next: number }> {
+  const [typed, assigned] = splitAssigned(argv[at]);
+  const name = longName(typed, options);
+  const readable = assigned === undefined || ['true', 'false'].includes(assigned);
+  const isFlagOnly = options.booleans.has(name) && (readable || !options.lenient);
+  if (isFlagOnly) {
+    if (assigned !== undefined && !['true', 'false'].includes(assigned)) {
+      return fail(invalid(`--${name} is on or off: use --${name}, --${name}=true or --${name}=false`));
+    }
+    return ok(booleanValue(argv, at, name, assigned));
+  }
+  const value = assigned ?? argv[at + 1];
+  // a value that starts like a flag is the next flag: type --name=value to give such text as the value
+  if (value === undefined || (assigned === undefined && value.startsWith('-') && value !== '-')) {
+    return fail(invalid(`--${name} needs a value`));
+  }
+  return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });
+}
+
+/** Keep a flag: a boolean is present, or explicitly false; any other flag collects its values in order. */
+function record(parsed: Parsed, name: string, value: string, isBoolean: boolean): void {
+  if (!isBoolean) {
+    parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value]);
+  } else if (value === 'false') {
+    parsed.booleans.delete(name);
+    parsed.flags.set(name, ['false']);
+  } else {
+    parsed.flags.delete(name);
+    parsed.booleans.add(name);
+  }
+}
+
+/** Words before flags is the usual order, but a flag may appear anywhere; `--` ends flags (#1739). */
+export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> {
+  const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set() };
+  let at = 0;
+  while (at < argv.length) {
+    const token = argv[at];
+    if (token === '--') {
+      parsed.words.push(...argv.slice(at + 1));
+      break;
+    }
+    if (!token.startsWith('-') || token === '-') {
+      parsed.words.push(token);
+      at += 1;
+      continue;
+    }
+    const read = readFlag(argv, at, options);
+    if (!read.ok) return read;
+    const { name, value, next } = read.value;
+    record(parsed, name, value as string, options.booleans.has(name));
+    at = next;
+  }
+  return ok(parsed);
+}
