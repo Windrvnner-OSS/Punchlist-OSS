@@ -48,9 +48,13 @@ test('import questions -f reads the staged file on the host and imports it after
     argv, home, pageSize: 25, rows: TYPED_NAMES, descriptions: describeCatalog('outside'), positionals: POSITIONALS,
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
-  const previewCode = await go('import', 'questions', '--deal', dealId, '-f', file, '--preview');
+  const previewCode = await go('import', 'questions', '--deal', dealId, '-f', file, '--preview', '--format', 'json');
   expect([previewCode, err.join('')]).toEqual([0, '']);
   expect(files.size).toBe(1);
+  const previewId = JSON.parse(out.join('')).data.previewId;
+  out.length = 0;
+  // the preview's own identity is what the apply is bound to: it must be accepted for the same file
+  expect(await go('import', 'questions', '--deal', dealId, '-f', file, '--preview-id', previewId)).toBe(3);
   out.length = 0;
   expect(await go('import', 'questions', '--deal', dealId, '-f', file)).toBe(3);     // waits for approval
   const receipt = /"receipt": "([^"]+)"/.exec(out.join(''))?.[1] ?? '';

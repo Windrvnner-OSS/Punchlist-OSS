@@ -9,7 +9,8 @@ import {
 import { roomPath } from '../../src/backend/roomPath';
 import { describe, it, expect } from 'vitest';
 
-import { nodeAi, type AiDocs, type Checklist, type UsageEntry } from '../../src/backend/ai';
+import { nodeAi, type AiDocs, type Checklist } from '../../src/backend/ai';
+import type { UsageRun as UsageEntry } from '../../src/ports/usage';
 import { StandInService, type ConverseInput } from '../../src/backend/service';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import { memRepo, refuse, quota } from '../adapters/memRepo';

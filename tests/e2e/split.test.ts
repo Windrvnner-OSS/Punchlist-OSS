@@ -5,7 +5,8 @@ import { describe, it, expect, afterAll } from 'vitest';
 import { control, SERVICE } from '../../src/control';
 import fs from 'node:fs';
 import {
-  pair, aiOf, stallFreeClock, roots, checks, turns, looked, verifies, logOf, roundsOf, allEnded, until, FAST, type Pair,
+  pair, aiOf, stallFreeClock, linesWritten as linesOf, roots, checks, turns, looked, verifies, logOf, roundsOf,
+  allEnded, until, FAST, type Pair,
 } from './splitKit';
 import { SetFindingStatus, DeleteFinding } from '../../src/app/commands/findings';
 import { expectFirstPassLog, expectOpenRound } from './splitRoundLog';
@@ -446,14 +447,23 @@ describe('two PCs share a deal\'s checks', () => {
     try {
       p.net.pause('both');
       const a = aiOf(p.A).firstPass(p.dealId), b = aiOf(p.B).firstPass(p.dealId);
-      await until('both to have written a round', () => logOf(p.sync.A, p.dealId).some((l) => l.plan) && logOf(p.sync.B, p.dealId).some((l) => l.plan));
+      // a busy machine slows both PCs, so each wait below restarts its window while either log still grows
+      const linesWritten = () => linesOf(p);
+      await until(
+        'both to have written a round',
+        () => logOf(p.sync.A, p.dealId).some((l) => l.plan) && logOf(p.sync.B, p.dealId).some((l) => l.plan),
+        20000,
+        linesWritten,
+      );
       // each has written down item 3 before they hear of each other: what a batch has not yet written when its round is
       // merged away is dropped, so resuming once the calls had only started could lose the office's finding (#131)
       const wroteItem3 = (dir: string) => logOf(dir, p.dealId).some((l) => l.item === 'c3' && l.result);
-      await until('both to have checked item 3', () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B));
+      const bothWroteItem3 = () => wroteItem3(p.sync.A) && wroteItem3(p.sync.B);
+      await until('both to have checked item 3', bothWroteItem3, 20000, linesWritten);
       // the held calls are answered only once the PCs have heard of each other and merged, or a round would end first
       p.net.resume();
-      await until('the two rounds to merge', () => logOf(p.sync.A, p.dealId).some((l) => l.merged));
+      const merged = () => logOf(p.sync.A, p.dealId).some((l) => l.merged);
+      await until('the two rounds to merge', merged, 20000, linesWritten);
       resumed = true;
       release();
       await Promise.all([a, b]);
@@ -636,7 +646,13 @@ describe('two PCs share a deal\'s checks', () => {
       val(await aiOf(p.A).firstPass(p.dealId)); await allEnded(p);
       p.net.pause('both');
       const a = p.A.backend.ai.checkAll!({ dealId: p.dealId }), b = p.B.backend.ai.checkAll!({ dealId: p.dealId });
-      await until('both to have written a check round', () => logOf(p.sync.A, p.dealId).some((l) => l.plan?.kind === 'quick') && logOf(p.sync.B, p.dealId).some((l) => l.plan?.kind === 'quick'));
+      const wroteQuickRound = (dir: string) => logOf(dir, p.dealId).some((l) => l.plan?.kind === 'quick');
+      await until(
+        'both to have written a check round',
+        () => wroteQuickRound(p.sync.A) && wroteQuickRound(p.sync.B),
+        20000,
+        () => linesOf(p),
+      );
       p.net.resume(); const [ra, rb] = (await Promise.all([a, b])).map((r) => val(r)); await allEnded(p);
       expect(ra).toEqual(rb); expect([...roundsOf(p.sync.A, p.dealId).values()].filter((r) => r.def.kind === 'quick').map((r) => r.end?.kind).sort()).toEqual(['done', 'merged']);
     } finally { await p.close(); }

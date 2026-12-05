@@ -74,7 +74,9 @@ const reviewedContent = ImportQuestionsInput
 
 // #1739: Bind apply to the prepared rows and choices, independent of the page the caller read and of the path.
 function previewIdOf(input: Pick<Input, 'dealId' | 'rows' | 'skippedRows' | 'answerResponded' | 'accepted'>) {
-  const { dealId, ...content } = input;
+  const { dealId, rows: sent, skippedRows: kept, answerResponded: answer, accepted: chosen } = input;
+  // only the reviewed content is bound: a path or the preview's own identity riding on the input is not part of it
+  const content = { rows: sent, skippedRows: kept, answerResponded: answer, accepted: chosen };
   const parsed = reviewedContent.safeParse(content);
   const { rows, skippedRows = [], answerResponded = false, accepted = [] } = parsed.success ? parsed.data : content;
   return sha256Hex(JSON.stringify([dealId, rows, skippedRows, answerResponded, accepted]));
