@@ -387,12 +387,18 @@ export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): strin
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
   return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
 }
+/**
+ * The stored workstream texts once each (#1739): a list of 2,000 rows has a dozen of them, and the name matching that
+ * labels and groups them is costly, so it runs per distinct text and not per row.
+ */
+const distinctWorkstreams = (rows: Pick<Question, 'workstream'>[]) =>
+  [...new Set(rows.map((row) => row.workstream))].map((workstream) => ({ workstream }));
 /** the workstream a question is filtered under: its own, or "No workstream" */
 export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
   workstreamLabel(r.workstream);
 /** The Q&A workstream filter's choices: the workstreams A to Z, then "No workstream" once, last. */
 export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
-  groupedWorkstreams([...WORKSTREAMS, ...rows.map(qaWorkstream), NO_WORKSTREAM]);
+  groupedWorkstreams([...WORKSTREAMS, ...distinctWorkstreams(rows).map(qaWorkstream), NO_WORKSTREAM]);
 /** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
 export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
 /** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
@@ -433,7 +439,7 @@ export { NO_WORKSTREAM };
 export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabel(f.workstream);
 /** The headings offered by the Findings and export filters. */
 export const findingWorkstreams = (findings: Pick<Finding, 'workstream'>[]) =>
-  groupedWorkstreams(findings.map(workstreamHead));
+  groupedWorkstreams(distinctWorkstreams(findings).map(workstreamHead));
 
 /**
  * A deal's findings in the order the Findings list shows them: grouped by workstream, and in each group those

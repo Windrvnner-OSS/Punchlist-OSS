@@ -33,7 +33,8 @@ export const byWorkstream = (a: string, b: string): number =>
  * the names being listed.
  */
 export function workstreamGrouper(names: Iterable<string>): (name: string) => string {
-  const canon = nameCanon(Array.from(names, workstreamLabel));
+  // each distinct text once (#1739): a deal's questions repeat a dozen workstreams and name matching is costly
+  const canon = nameCanon(Array.from(new Set(names), workstreamLabel));
   return (name) => {
     const group = canon(workstreamLabel(name));
     return WORKSTREAMS.find((configured) => namesMatch(configured, group)) ?? group;
@@ -42,7 +43,7 @@ export function workstreamGrouper(names: Iterable<string>): (name: string) => st
 
 /** One label per matching group, for headings and filters. */
 export function groupedWorkstreams(names: Iterable<string>) {
-  const labels = [...names];
+  const labels = [...new Set(names)];
   const label = workstreamGrouper(labels);
   return [...new Set(labels.map(label))].sort(byWorkstream);
 }
