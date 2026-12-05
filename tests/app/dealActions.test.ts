@@ -233,14 +233,15 @@ describe('the answer check action', () => {
     const dealId = await largeDeal(made);
     const session = createCatalogSession(made.store, { kind: 'outside' });
     onTestFinished(() => session.dispose());
-    const cases = [
-      ['The facility agreement sets the lock-up ratio at 1.25x.', 'yes'],
-      ['The facility agreement set it.', 'partly'],
-      ['Weather is mild.', 'no'],
-    ];
-    for (const [answer, verdict] of cases) {
-      const result = await session.dispatch({ name: 'CheckAnswer', input: { dealId, question, answer } });
-      expect(result).toMatchObject(ok({ kind: 'action', data: { verdict } }));
+    const request = {
+      name: 'CheckAnswer',
+      input: { dealId, question, answer: 'The facility agreement sets the lock-up ratio at 1.25x.' },
+    };
+    const outcome = (verdict: string) => ok({ kind: 'action', data: { verdict } });
+    expect(await session.dispatch(request)).toMatchObject(outcome('yes'));
+    for (const [answer, verdict] of [['The facility agreement set it.', 'partly'], ['Weather is mild.', 'no']]) {
+      const result = await session.dispatch({ ...request, input: { ...request.input, answer } });
+      expect(result).toMatchObject(outcome(verdict));
     }
   });
 

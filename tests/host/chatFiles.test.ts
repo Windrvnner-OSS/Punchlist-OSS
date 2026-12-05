@@ -63,8 +63,10 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
       expect(readFileSync(path.join(root, 'shared', 'attachments', dealId, 'office', docId + '.pdf')))
         .toEqual(readFileSync(source));
     }
-    expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'unknown' }))
-      .toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    expect(await peer(runtime, {
+      method: 'catalog.dispatch',
+      payload: { name: 'AttachChatFile', input: { dealId }, fileGrant: 'unknown' },
+    })).toMatchObject({ ok: false, error: { kind: 'notFound', message: 'Unknown or spent file grant' } });
     expect(await session.dispatch({ name: 'Chat', input: { dealId, message: 'Compare the agreements.', attachments } }))
       .toMatchObject({ ok: true, value: { data: { state: 'done' } } });
     expect(await session.dispatch({ name: 'Chats', input: { deal: dealId, chat: '1' } }))

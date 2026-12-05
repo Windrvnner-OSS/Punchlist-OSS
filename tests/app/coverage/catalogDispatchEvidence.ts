@@ -8,9 +8,17 @@ const isLiteral = (node: ts.Expression | undefined, value: string) =>
 
 function property(node: ts.Expression | undefined, name: string): ts.Expression | undefined {
   if (!node || !ts.isObjectLiteralExpression(node)) return;
-  const field = node.properties.find((field): field is ts.PropertyAssignment =>
-    ts.isPropertyAssignment(field) && ts.isIdentifier(field.name) && field.name.text === name);
-  const value = field?.initializer;
+  const keys = new Set<string>();
+  let value: ts.Expression | undefined;
+  // Only explicit own fields can establish the request, without a spread or computed name overriding them.
+  for (const field of node.properties) {
+    if (!ts.isPropertyAssignment(field) && !ts.isShorthandPropertyAssignment(field)) return;
+    if (!ts.isIdentifier(field.name) && !ts.isStringLiteral(field.name)) return;
+    const key = field.name.text;
+    if (keys.has(key)) return;
+    keys.add(key);
+    if (key === name && ts.isPropertyAssignment(field)) value = field.initializer;
+  }
   return value && ts.isAsExpression(value) ? value.expression : value;
 }
 
@@ -68,11 +76,6 @@ function assertsDispatch(block: ts.Block, entry: string, bindings: Bindings): bo
       if (nested && assertsDispatch(nested, entry, bindings)) return true;
     }
     if (ts.isTryStatement(statement) && assertsDispatch(statement.tryBlock, entry, bindings)) return true;
-    if (ts.isForOfStatement(statement) && ts.isBlock(statement.statement)) {
-      const items = bindings.constValue(statement.expression);
-      if (items && ts.isArrayLiteralExpression(items) && items.elements.length > 0
-        && assertsDispatch(statement.statement, entry, bindings)) return true;
-    }
   }
   return false;
 }

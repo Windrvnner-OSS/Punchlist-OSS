@@ -83,6 +83,11 @@ test('accepts a typed alias and a catalog dispatch in its named test', () => {
   expect(coverageEvidenceProblem(alias, () => namedTest(session + assertedDispatch))).toBeUndefined();
 });
 
+test('allows a spread inside the operation input value', () => {
+  const source = namedTest(session + assertedDispatch.replace('input: { dealId', 'input: { ...base, dealId'));
+  expect(coverageEvidenceProblem(membership, () => source)).toBeUndefined();
+});
+
 test('rejects another typed command even when the same behavior test still exists', () => {
   const problem = coverageEvidenceProblem({ ...membership, command: 'deals' }, readTestSource);
   expect(problem).toEqual(expect.stringContaining('shell#A2'));
@@ -103,6 +108,30 @@ test.each([
   `)],
   ['a fake object with a dispatch method', namedTest(`
     const session = { dispatch: () => true }; ${assertedDispatch}
+  `)],
+  ['a request spread that overrides the entry', namedTest(`
+    ${session}
+    expect(await session.dispatch({
+      name: 'SetDealMember', input: { dealId }, ...{ name: 'ListDeals' },
+    })).toMatchObject({ ok: true });
+  `)],
+  ['a computed field that overrides the entry', namedTest(`
+    ${session}
+    expect(await session.dispatch({
+      name: 'SetDealMember', input: { dealId }, ['name']: 'ListDeals',
+    })).toMatchObject({ ok: true });
+  `)],
+  ['a duplicate field that overrides the entry', namedTest(`
+    ${session}
+    expect(await session.dispatch({
+      name: 'SetDealMember', input: { dealId }, 'name': 'ListDeals',
+    })).toMatchObject({ ok: true });
+  `)],
+  ['a dispatch in an empty spread loop', namedTest(`
+    ${session} for (const item of [...[]]) { ${assertedDispatch} }
+  `)],
+  ['a dispatch after an unconditional continue', namedTest(`
+    ${session} for (const item of [1]) { continue; ${assertedDispatch} }
   `)],
   ['an unasserted dispatch followed by an unrelated assertion', namedTest(`
     ${session} ${dispatch}; expect(true).toBe(true);
