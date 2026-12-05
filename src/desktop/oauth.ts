@@ -119,21 +119,25 @@ export async function authorize(
     await listen(server, o.preferredPort, io.signal);
     origin = `http://${o.redirectHost ?? HOST}:${(server.address() as AddressInfo).port}`;
     const redirectUri = path === '/' ? origin : `${origin}${path}`;
-    const url = new URL(o.authorize);
-    const challenge = createHash('sha256').update(verifier).digest('base64url');
-    const parameters = {
-      client_id: o.clientId, redirect_uri: redirectUri, scope: o.scope, response_type: 'code',
-      state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),
-      ...o.extraAuthorize,
-    };
-    for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
-    void io.openBrowser(url.href).catch(failed);
+    void io.openBrowser(authorizationUrl(o, redirectUri, verifier, state)).catch(failed);
     return { ...await result, redirectUri };
   } finally {
     io.signal.removeEventListener('abort', cancel);
     server.close();
     if (io.signal.aborted) server.closeAllConnections();
   }
+}
+
+function authorizationUrl(o: OAuthOptions, redirectUri: string, verifier: string, state: string): string {
+  const url = new URL(o.authorize);
+  const challenge = createHash('sha256').update(verifier).digest('base64url');
+  const parameters = {
+    client_id: o.clientId, redirect_uri: redirectUri, scope: o.scope, response_type: 'code',
+    state, code_challenge: challenge, code_challenge_method: 'S256', ...(o.prompt ? { prompt: o.prompt } : {}),
+    ...o.extraAuthorize,
+  };
+  for (const [key, value] of Object.entries(parameters)) url.searchParams.set(key, value);
+  return url.href;
 }
 
 /** an address as a URL, or undefined for text that is not one; a browser may show it without its `http://` start */
