@@ -28,8 +28,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Pages and navigation
 
 - The sidebar lists deals only, grouped by Deal status (Live, Monitoring, Pitch, and Closed; the Pitch group is headed "Pitches"). Groups fold and stay folded, and a group appears once it has a deal.
-- Search is the `SearchAllDeals` and `SearchDeal` commands. Hits come grouped as Deals, Findings, Checklist Items,
-  Questions, and Documents, a page of 50 at a time, and a document hit says whether the document is loaded (#2).
+- Search is the `SearchAllDeals` and `SearchDeal` commands. They use the typed phrase rule below (#1889).
+  Hits come grouped as Deals, Findings, Checklist Items, Questions, and Documents, a page of 50 at a time,
+  and a document hit says whether the document is loaded (#2).
 - When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
 - A deal's pages are Overview, Findings, Checklist, and Q&A; **Settings** → **Deals Open On** picks which page opens first (Overview by default). No new tabs are added.
 - The deal header holds Deal status and one ⋯ menu with **Check Again** (showing "Last checked [date]"),
@@ -296,9 +297,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
-- Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, and
-  the question finder) match the start of words. Each typed word must start a word of the text, in any order.
-  For example, "contrac" finds "contract" and "cat" does not find "location".
+- Typed searches and list filters match a contiguous phrase from a word start within one field. They ignore capitals
+  and accents and count spaces and punctuation within the phrase. "Contrac" finds "contract", "cat" does not
+  find "location", and "lock up" does not find "lock-up". The question finder's number lookup stays separate (#1889).
 - Saved conversations are listed newest activity first by `chats`. The window has no Past Conversations menu
   (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
