@@ -24,7 +24,8 @@ export function retryDroppedRequest(error: unknown, method: string, inference = 
   if (requestAborted(error)) return false;
   if (method === 'GET' || method === 'DELETE') return true;
   // Fetch also wraps redirects and invalid encodings, so check the socket error, not the wrapper.
-  if (inference && failureChainMatches(error, ({ code }) => code === 'ECONNRESET' || code === 'UND_ERR_SOCKET')) {
+  if (inference && failureChainMatches(error, ({ code }) =>
+    code === 'ECONNRESET' || code === 'EPIPE' || code === 'UND_ERR_SOCKET')) {
     return true;
   }
   const failure = error as RequestFailure | null | undefined;

@@ -17,6 +17,7 @@ const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof
 const text = (s: string) => new TextEncoder().encode(s);
 const TOOLS = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: { query: { type: 'string' } } } }, { name: 'answer', description: 'Answer.', parameters: { type: 'object' } }];
 const APIS = ['responses', 'chat'] as const;
+const CONNECTION_DROPS = [...DROP_PHASES, 'on a broken pipe'] as const;
 
 describe('the OpenAI-compatible connector', () => {
   it('a one-off call sends the tier\'s model, the system prompt, the documents by file id and the question last, on either API, and keeps nothing', async () => {
@@ -251,7 +252,7 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   for (const [api, path] of [['responses', '/v1/responses'], ['chat', '/v1/chat/completions']] as const) {
-    it.each(DROP_PHASES)(`retries a ${api} POST when the response drops %s`, async (phase) => {
+    it.each(CONNECTION_DROPS)(`retries a ${api} POST when the connection drops %s`, async (phase) => {
       const standIn = fakeServer();
       const drop = dropFirstReply(standIn, 'POST', phase);
       const s = svc(standIn, { api, fetch: drop.fetch, maxRetries: 2 });
@@ -298,10 +299,10 @@ describe('the OpenAI-compatible connector', () => {
     expect(signals).toEqual([false]);
   });
 
-  it('does not resubmit a turn linked to a stored response when its successful body drops', async () => {
+  it.each(CONNECTION_DROPS)('does not resubmit a turn linked to a stored response when it drops %s', async (phase) => {
     const api = fakeServer();
     const first = await svc(api).converse!({ model: 'fast', prompt: 'first' });
-    const drop = dropFirstReply(api, 'POST', 'in the body');
+    const drop = dropFirstReply(api, 'POST', phase);
     const s = svc(api, { fetch: drop.fetch, maxRetries: 2 });
     const next = s.converse!({ model: 'fast', prompt: 'second', conversation: first.conversation });
     await expect(next).rejects.toMatchObject({ code: 'unreachable' });
@@ -340,7 +341,7 @@ describe('the OpenAI-compatible connector', () => {
     expect(attempts).toBe(2);
   });
 
-  it.each(DROP_PHASES)('does not resend a file upload when the response drops %s (#454)', async (phase) => {
+  it.each(CONNECTION_DROPS)('does not resend a file upload when the connection drops %s (#454)', async (phase) => {
     const api = fakeServer();
     const drop = dropFirstReply(api, 'POST', phase);
     const s = svc(api, { fetch: drop.fetch, maxRetries: 2 });
@@ -415,7 +416,7 @@ function networkFailure(code: string) {
   return new TypeError('fetch failed', { cause: { code } });
 }
 
-function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phase: (typeof DROP_PHASES)[number]) {
+function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phase: (typeof CONNECTION_DROPS)[number]) {
   const paths: string[] = [];
   const fetch: typeof globalThis.fetch = async (url, init) => {
     const request = new Request(url, init);
@@ -423,6 +424,7 @@ function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phas
     if (request.method !== method) return reply;
     paths.push(new URL(request.url).pathname);
     if (paths.length > 1) return reply;
+    if (phase === 'on a broken pipe') throw networkFailure('EPIPE');
     return dropReply(phase, reply);
   };
   return { fetch, paths };
