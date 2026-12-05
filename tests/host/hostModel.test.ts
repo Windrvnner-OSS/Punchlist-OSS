@@ -15,7 +15,7 @@ test('the shipped program uses the configured model service, never the stand-in'
   expect(typeof service.complete).toBe('function');
 });
 
-test('the key check takes any key outside the shipped program and the configured service\'s check inside it', async () => {
+test('the key check takes any key outside the shipped program, and the service check inside it', async () => {
   const holder = tokenHolder({ waitMs: 0 });
   holder.set('any-key');
   await expect(hostKeyProbe(holder, false).checkSignIn?.()).resolves.toBeUndefined();

@@ -28,7 +28,7 @@ export function standInProbe(token: SignInToken) {
   return { async checkSignIn() { await token.get(); } };
 }
 
-/** The key check the host runs on a pasted key: the configured service's in the shipped program, else the stand-in's. */
+/** The key check the host runs on a pasted key: the configured service's in the shipped program, else the stand-in's */
 export function hostKeyProbe(token: SignInToken, real = realBuild()) {
   return real ? modelService({ token }).service : standInProbe(token);
 }
