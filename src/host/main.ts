@@ -17,9 +17,11 @@ import { hostServices, type FolderRuntime } from './runtime';
 import { createPrivateViewPeer } from './privateView';
 import { resolveInstall } from './install';
 import { installIdentity, startOwned } from './ownership';
+import { answerPublicHello, type PublicProofHost } from './publicHello';
+import { publishPublicHostKey } from './publicHostKey';
 import {
-  handshake, isCatalogMethod, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
-  type Hello, type WireFrame,
+  isCatalogMethod, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, requestMethods, validateHello, WIRE_VERSION,
+  writeFrame, type Hello, type WireFrame,
 } from './socketFrames';
 
 const privateRequest = z.strictObject({
@@ -39,7 +41,9 @@ function reportFolderSwitch(result: Result<void>) {
   if (!result.ok) process.stderr.write(`${result.error.message}\n`);
 }
 
-async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup: ReturnType<typeof hostSetup>) {
+async function publicPeer(
+  socket: Duplex, local: PublicProofHost, host: RunningHost, setup: ReturnType<typeof hostSetup>,
+) {
   const peer = new AbortController();
   const detach = () => peer.abort();
   socket.once('close', detach);
@@ -65,8 +69,8 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost, setup
   }
 
   try {
-    const frames = readFrames(socket);
-    await handshake(socket, frames, local);
+    const frames = readFrames(socket, MAX_HELLO_BYTES, MAX_FRAME_BYTES);
+    await answerPublicHello(socket, frames, local);
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;
       // #1739: Continue reading so disconnect can retire the peer while an admitted request is waiting.
@@ -209,9 +213,9 @@ async function main() {
   const install = resolveInstall({
     appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
   });
-  const local: Hello = {
+  const local = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
-  };
+  } satisfies Hello;
   const asked: { renew?: () => void } = {};
   const holder = tokenHolder({ waitMs: 0, needed: () => asked.renew?.() });
   // #1739: with the ChatGPT account service the host signs in with the account, kept in memory only.
@@ -254,11 +258,14 @@ async function main() {
   }
   try {
     const setup = hostSetup({ place: host.place, signin });
-    if (control.desktop.outsideAccess) accept = (peer) => {
-      peers.add(peer);
-      peer.once('close', () => peers.delete(peer));
-      void publicPeer(peer, local, host, setup);
-    };
+    if (control.desktop.outsideAccess) {
+      const proof = { ...local, key: await publishPublicHostKey(install, local.installId) };
+      accept = (peer) => {
+        peers.add(peer);
+        peer.once('close', () => peers.delete(peer));
+        void publicPeer(peer, proof, host, setup);
+      };
+    }
     privatePeer(local, host, shutdown);
     if (process.connected) process.send(local, () => undefined);
   } catch (error) {
