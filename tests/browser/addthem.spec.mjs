@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // The firm's list against a deal's items on the Checklist (linking design, section 5): the icon on items no longer in the
 // firm's list, and "Add them" for the firm's items the deal does not hold, on a deal holding a general list of 2,000
 // items. Runs on the mock services. With SHOTS=<folder>, it also saves the page in both themes at both sizes.
@@ -27,9 +28,10 @@ const bring = (page, items) => page.evaluate((items) => store.dispatch(store.com
 async function start(size = [1280, 736], scheme = 'dark') {
   const ctx = await browser.newContext({ viewport: { width: size[0], height: size[1] }, colorScheme: scheme }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await bring(page, generalList());
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create');
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.waitForFunction((d) => Object.values(store.get().items).filter((i) => i.dealId === d).length === 2000, id, { timeout: 30000 });

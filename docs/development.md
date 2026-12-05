@@ -280,6 +280,26 @@ If a conversion or edit fails with `nothing was reported`, LibreOffice did not w
 file. A LibreOffice pre-release build can exit successfully without running the macro. LibreOffice 26.2.7.3
 with Carlito passes the file-name and formatting checks (#176).
 
+### Deal-folder command coverage
+
+Folder migration coverage follows the audit rows below. The typed names are planned CLI names, not available commands.
+The tests in `tests/app/hostedFolderScan.test.ts` exercise hosted dispatch directly.
+
+| Audit row | Typed operation | Catalog entry |
+| --- | --- | --- |
+| files#6 and files#7 | `add deals`, with or without `--folder` | `CreateDeal` |
+| files#8 | `add folders --preview` or `add deals --preview` | `ScanDealFolder` |
+| files#11 | `edit deals` | `EditDeal` |
+| files#12 | `remove folders` | `RemoveFolder` |
+| files#13 (RestoreDealFolder) | `restore folders` | `RestoreFolder` |
+| files#14 | `add folders` | `AddFolders` |
+| files#15 (missing rows) | `folders --missing` | `MissingFolders` |
+| files#15 (find local copies) | `locate folders` | `LocateDealFolder` |
+| files#15 (use selected copies) | Apply the selected placements | `UseLocatedFolders` |
+
+Rows files#3 and files#9 were window-only form controls and are removed. The stored folders and indexing counts
+from files#10 remain available through `GetDeal` and `IndexingProgress`.
+
 ### Checklist import coverage
 
 Checklist imports use the public catalog with the mock backend. The command tests cover these paths.
@@ -288,11 +308,14 @@ Checklist imports use the public catalog with the mock backend. The command test
 | --- | --- |
 | Read a file or paste, map worksheet columns, and review omissions, repeats, and wording | `import items --preview` |
 | Apply selected removals and rewordings from a held preview | `import items --preview-handle <handle>` |
-| Revert the list and unchanged deal operations | `undo imports <handles>` |
+| Revert the list and unchanged deal operations | `undo imports --checklist <handles>` |
 
 The browser tests cover the firm checklist shelf in Settings and the deal screens that use its lists.
 
 ### Test hooks
+
+Browser suites that need a deal seed it with the shared `createDeal` fixture, which scans the supplied paths with
+the stand-in document service and runs the Store command.
 
 The browser build runs on stand-in services (`src/adapters/mocks.ts`), with these test hooks on `window`:
 

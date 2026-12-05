@@ -55,14 +55,11 @@ it('runs slash commands only when picked, and asks the model everything typed (#
   const launch = composerScope(scope, true);
   const key = convKey(launch.scope);
   const names = (text: string, where: Scope = launch.scope) => slashCommands(where, text)?.map((c) => c.command);
-  expect(names('/')).toEqual(['/add-unresolved', '/log-question', '/new-deal']);
-  expect(names('/DEAL')).toEqual(['/new-deal']);
-  expect(names('/', { kind: 'all' })).toEqual(['/new-deal']);
+  expect(names('/')).toEqual(['/add-unresolved', '/log-question']);
+  expect(names('/DEAL')).toEqual([]);
+  expect(names('/', { kind: 'all' })).toEqual([]);
   expect(names('/new\nmore')).toBeUndefined();
   expect(names('New deal')).toBeUndefined();
-  setComposerText(key, '/new');
-  runSlashCommand(store, launch.scope, 'newDeal');
-  expect(store.get().ui.newDeal).toMatchObject({ name: '', folders: [] });
   expect(composerText(key)).toBe('');
   runSlashCommand(store, launch.scope, 'unresolved');
   expect(store.get().ui.dialog).toEqual({ kind: 'addUnresolved', dealId });

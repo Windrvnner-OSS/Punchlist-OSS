@@ -1,7 +1,7 @@
 import type { Deal } from '../domain/model';
 import { namesMatch } from '../domain/names';
 import type { RoomMatch } from '../ports';
-import type { DealKinds, State } from './state';
+import type { State } from './state';
 import { cleanName, withProject } from './commands/deals';
 
 /**
@@ -13,8 +13,6 @@ import { cleanName, withProject } from './commands/deals';
  * when it is that deal's data room, the data room check finds it. The likeliest deal comes back, with what was found,
  * for the person to choose; nothing is ever refused.
  */
-/** what was found on a deal, kept on the New deal form by the deal's id while the form asks */
-export interface TwinFound { dealId: string; room?: RoomMatch; named: boolean }
 export interface Twin { deal: Deal; room?: RoomMatch; named: boolean }
 
 export function likelyTwin(
@@ -33,15 +31,4 @@ export function likelyTwin(
   if (!found.length) return null;
   const { score: _score, ...twin } = found[0];
   return twin;
-}
-
-
-const KINDS = ['product', 'sector', 'technology'] as const;
-
-function kindMatches(first?: string, second?: string) {
-  return !!first?.trim() && !!second?.trim() && namesMatch(first, second);
-}
-
-export function matchingDealKinds(kinds: DealKinds, deal: DealKinds) {
-  return KINDS.filter((kind) => kindMatches(kinds[kind], deal[kind]));
 }

@@ -84,10 +84,15 @@ export const TYPED_NAMES: readonly TypedName[] = [
     aliases: ['leave deals'],
     flags: { 'join deals': '--on true', 'leave deals': '--on false' },
   }),
-  row('add folders', ['AddFolders'], planned),
+  // The preview takes an optional deal, so it also scans the folders of a deal about to be created.
+  row('add folders', ['ScanDealFolder', 'AddFolders'], { by: previewThen('ScanDealFolder', 'AddFolders') }),
+  row('folders', ['MissingFolders']),
   row('remove folders', ['RemoveFolder']),
-  row('restore folders', ['RestoreFolder'], planned),
-  row('locate folders', ['LocateDealFolder'], planned),
+  row('restore folders', ['RestoreFolder']),
+  // `--use` applies the placements a lookup found; without it the name looks for a missing folder's local copy.
+  row('locate folders', ['LocateDealFolder', 'UseLocatedFolders'], {
+    by: [{ entry: 'UseLocatedFolders', when: { flag: 'use' } }, { entry: 'LocateDealFolder' }],
+  }),
   row('questions', ['ListQuestions', 'GetQuestion'], { by: [get('GetQuestion'), { entry: 'ListQuestions' }] }),
   row('add questions', ['CreateQuestion']),
   row('edit questions', ['EditQuestionField']),

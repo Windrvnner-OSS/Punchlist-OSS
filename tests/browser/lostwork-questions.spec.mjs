@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
 import { dealOnFindings, open as openPage, URL } from './lostworkSetup.mjs';
