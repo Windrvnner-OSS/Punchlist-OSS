@@ -115,7 +115,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     }
     const raw = await reply.text().catch(() => { throw unreachable(`${SERVICE} stopped answering.`); });
     if (reply.ok) return JSON.parse(raw) as T;
-    if (refused(reply, raw)) {
+    if (refused(o.route, reply, raw)) {
       o.key.refused(credential.token);
       retries = 0;
       continue;
@@ -134,10 +134,41 @@ async function waitForService(reply: Response | undefined, retries: number, retr
   await sleep(delay && +delay >= 0 ? Math.min(+delay * 1000, 60_000) : doubled(retryMs, retries));
 }
 
-function refused(reply: Response, body: string): boolean {
-  if (reply.status === 401 || reply.status === 403) return true;
-  if (reply.status !== 400) return false;
-  // AWS and Google can report invalid or expired credentials as a 400.
-  const code = reply.headers.get('x-amzn-errortype') ?? body;
-  return /ExpiredToken|UnrecognizedClient|API_KEY_INVALID/.test(code);
+type CloudError = {
+  __type?: unknown;
+  error?: { status?: unknown; details?: { reason?: unknown }[] };
+};
+
+const BEDROCK_AUTH_ERRORS = new Set([
+  'ExpiredTokenException', 'UnrecognizedClientException', 'InvalidClientTokenId', 'InvalidSignatureException',
+  'IncompleteSignature', 'IncompleteSignatureException',
+  'MissingAuthenticationToken', 'MissingAuthenticationTokenException',
+]);
+
+function errorEnvelope(body: string): CloudError | undefined {
+  try {
+    return JSON.parse(body) as CloudError | undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function bedrockAuthFailure(reply: Response, envelope: CloudError | undefined) {
+  const reported = reply.headers.get('x-amzn-errortype') ?? envelope?.__type;
+  const code = typeof reported === 'string' ? reported.split(':')[0].split('#').at(-1) : undefined;
+  // #1739: An explicit IAM permission denial is not a rejected credential, even on a 401.
+  if (code === 'NotAuthorized' || code === 'AccessDeniedException') return false;
+  return reply.status === 401 || (code !== undefined && BEDROCK_AUTH_ERRORS.has(code));
+}
+
+function vertexAuthFailure(reply: Response, error: CloudError['error']) {
+  if (error?.status === 'PERMISSION_DENIED') return false;
+  if (reply.status === 401 || error?.status === 'UNAUTHENTICATED') return true;
+  return Array.isArray(error?.details) && error.details.some((detail) => detail?.reason === 'API_KEY_INVALID');
+}
+
+function refused(route: Route, reply: Response, body: string): boolean {
+  if (reply.status !== 400 && reply.status !== 401 && reply.status !== 403) return false;
+  const envelope = errorEnvelope(body);
+  return route.provider === 'bedrock' ? bedrockAuthFailure(reply, envelope) : vertexAuthFailure(reply, envelope?.error);
 }
