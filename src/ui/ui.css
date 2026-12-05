@@ -26,27 +26,13 @@ a.flagrow{text-decoration:none;color:inherit}
 
 /* menu items sit above the glass sheen (as the search palette's content already does), so the first item keeps its ink color in light */
 .colmenu.glass>*{position:relative;z-index:1}
-.palres .empty{padding:22px 14px;font-size:13.5px}
-.palres button{align-items:baseline}
 /* two lines: the hit, then where it is, smaller and quieter, so neither is cut to make room for the other.
    Where it is gives way at its end, with an ellipsis (whole on hover) */
-.sdrop .palres button:has(>.where){flex-direction:column;align-items:stretch;gap:3px;padding:6px 14px}
-.palres .where{white-space:nowrap;min-width:0;max-width:none;width:100%;margin-left:0;overflow:hidden;text-overflow:ellipsis}
 /* Inside a deal, the counterparty or day comes first, then the name and the reference.
    A page or question number stays whole. A sheet cell that cannot fit wraps outside the visible line. */
-.palres .where.parts{display:flex}
-.palres .where.parts:has(>.wat.long){flex-wrap:wrap;max-height:1lh}
-.palres .where.parts>span{white-space:pre;min-width:0;overflow:hidden;text-overflow:ellipsis}   /* pre keeps the separator's spaces; line breaks are folded before they get here */
-.palres .where.parts>.wtwin{flex:0 1 auto}   /* the deal's name has no width of its own, so this is cut only where it and the place are wider than the line: a page or question number is never cut short */
-.palres .where.parts>.wdeal{flex:1 1 0;max-width:max-content}   /* no width of its own when the line is laid out, so it never pushes the place off it */
-.palres .where.parts .ww{display:inline-block}   /* cut by whole words (search.tsx, Words) */
 /* #494: one word that exceeds the whole label can ellipsize inside its own box. */
-.palres .where.parts .wtwin>.ww:only-child{max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom}
 /* #495: let the deal label's ellipsis shorten its long first word within the word. */
-.palres .where.parts .wlong{display:inline}
 /* #490: the RTL name clips on its own, while the separator and reference keep their places. */
-.palres .wdeal:has(.wrtl){display:flex}
-.palres .wrtl{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* #492: the distinguishing words retain their width while shared words give way. */
 .twin-label{display:flex;max-width:100%;white-space:pre}
 .twin-label>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -55,7 +41,6 @@ a.flagrow{text-decoration:none;color:inherit}
 /* #791: leave room for a full ellipsis when the suffix cannot fit. */
 .twin-label>span:last-child:not(:empty){min-width:1em}
 .twin-label:has(>span:last-child:not(:empty))>.twin-focus{max-width:calc(100% - 1em)}
-.palres .where.parts>.wat{flex:none;margin-left:auto;padding-left:16px;font-variant-numeric:tabular-nums}
 
 /* cached mark: a document loaded in the user's store right now */
 .cmark{display:inline-block;flex:none;width:6px;height:6px;margin-left:7px;border-radius:50%;background:var(--accent);vertical-align:1.5px;position:relative}
@@ -91,7 +76,6 @@ a.flagrow{text-decoration:none;color:inherit}
 /* the full name on hover */
 .tip{white-space:pre-line;position:fixed;z-index:95;max-width:min(560px,calc(100vw - 24px));padding:7px 10px 0;border-bottom:7px solid transparent;border-radius:8px;background:var(--toast);color:var(--toast-ink);font-size:12.5px;line-height:1.4;box-shadow:var(--shadow-pop);pointer-events:none;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden;animation:lift var(--fast) var(--ease) both}
 .docmenu .grp{display:flex;align-items:center;min-width:0}
-.palres button .ttl{display:flex;align-items:center;flex:1 1 auto;min-width:0}
 .ref .pop i.psrc{display:flex;flex-direction:row;align-items:center;overflow:visible;color:var(--ink)}
 /* a source row: the document in ink, its places in the faintest ink; the places give way first when the row is long */
 .ref .pop i.psrc>.docnm{flex:none;max-width:72%}
@@ -219,41 +203,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .scrim .dlg{max-height:calc(100vh - 32px - var(--notices-h,0px));overflow-y:auto}
 /* while notices show, the dialog is centered in the room below them */
 .scrim{padding-top:var(--notices-h,0px);transition:padding-top var(--base) var(--ease)}
-.deldlg .delscroll{max-height:min(56vh,460px);overflow-y:auto;margin:6px -8px 0;padding:0 8px 22px;-webkit-mask-image:linear-gradient(var(--mask) calc(100% - 24px),transparent);mask-image:linear-gradient(var(--mask) calc(100% - 24px),transparent)}
-/* group labels as the app's other group labels, each with its count beside it */
-.deldlg .lbl{margin:16px 0 2px;font-size:13px;color:var(--ink-2);font-weight:600}
-.deldlg .lbl .n{font-weight:400;color:var(--ink-3);margin-left:6px}
-.delrow{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
-.delrow:last-child{border-bottom:0}
-.delrow .dcode{font-weight:400;color:var(--ink-2);font-variant-numeric:tabular-nums}
-.delrow .dtext{flex:1 1 auto;min-width:0;display:grid;grid-template-columns:5ch minmax(0,1fr);column-gap:8px;row-gap:2px}.delrow .dtext>*{grid-column:2}.delrow .dtext>.dcode{grid-column:1;grid-row:1;font-size:13.5px;line-height:inherit}
-.delrow .dtext b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.delrow .dtext b{font-weight:500;font-size:13.5px;overflow:hidden}
-.delrow .dtext .dmeta{font-size:12px;color:var(--ink-3)}.delrow .dmeta .dpc{color:var(--ink);font-weight:600}
-.delrow .btn{flex:none;margin-top:-2px}
-.delrow .dmeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-
-/* ---- search: a field in the rail, results drop from it ---- */
-.rsearch{margin:6px 12px 8px;height:34px;border:1px solid var(--line);background:var(--card);border-radius:var(--r-ctl);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--ink-2);font-size:13px;position:relative;z-index:1;cursor:text}
-.rsearch svg{flex:none}
-.rsearch input{flex:1 1 auto;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--ink);font:inherit;padding:0}
-.rsearch input::placeholder{color:var(--ink-3)}
-.rsearch kbd{flex:none;font:11px var(--body);color:var(--ink-3);border:1px solid var(--line);border-radius:4px;padding:0 5px}
-.rsearch.on{border-color:var(--accent)}
-.rsearch.float{position:fixed;left:84px;top:14px;width:320px;margin:0;z-index:71;background:var(--menu-solid);box-shadow:var(--shadow-pop)}
-.sdrop{position:fixed;z-index:70;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:var(--menu-solid);border:1px solid var(--glass-edge);box-shadow:var(--shadow-pop);animation:toastin var(--base) var(--ease)}
-.sdrop .palres{max-height:none;overflow:auto;padding:4px 6px 6px}
-/* a group's head: its label in title style, how many match, and "Show N More" at the right */
-.sdrop .phead{display:flex;align-items:baseline;gap:6px;padding:10px 14px 4px}
-.sdrop .plbl{margin:0;font-size:13px;font-weight:600;color:var(--ink-2)}
-.sdrop .pcount{font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums}
-.sdrop .palres .phead button.pmore{width:auto;margin:0 -6px 0 auto;padding:2px 6px;border-radius:8px;font-size:13px;font-weight:500;color:var(--accent)}
-.sdrop .palres button .ttl b{font-weight:600}
-.sdrop .pgrp+.pgrp{border-top:1px solid var(--line);margin-top:4px}
-.sdrop .palres button{padding:8px 14px}
-.sdrop .palres button .ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
-.sdrop .palres button .ttl:has(.docnm){display:flex}
-
 /* a choice of one looks like a choice of one */
 .colmenu input[type=radio],.pklist input[type=radio]{border-radius:50%}
 .colmenu input[type=radio]:checked,.pklist input[type=radio]:checked{background:transparent;border-color:var(--accent)}
@@ -371,7 +320,6 @@ body.qopen .rtools{opacity:0;pointer-events:none}
 body:not(.qopen) .qsearch{pointer-events:none}
 @media (forced-colors:active){
   .avatar{forced-color-adjust:none;background:Canvas;color:CanvasText;border:1px solid CanvasText}
-  .palres button[aria-selected="true"],.palres button.on{outline:2px solid Highlight;outline-offset:-2px}
   .docbody .page,.docbody .sheet{border:1px solid CanvasText}
   .skip{border:1px solid CanvasText}
 }
@@ -490,7 +438,6 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
 .colmenu .mchoice{flex:none;display:flex;flex-direction:column}.colmenu .mchoice.long{flex:0 1 auto;min-height:0}
 .colmenu .mchoice .scroll{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow-y:auto}
 /* the Findings ⋯ menu: plain words, under its button at the row's right */
-.fhead .fmore .colmenu{top:calc(100% + 6px);text-transform:none;letter-spacing:0;font-weight:400;white-space:normal}
 /* when everything was last checked, and the way to check it again */
 .brieflet .lbl.flagsl .btn.sm{height:26px;text-transform:none;letter-spacing:0;font-weight:500}
 .brieflet .offer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 14px;font-size:14px;color:var(--ink)}
@@ -1010,10 +957,7 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 .qpanel #q-draft .short{display:none}
 @media (max-width:1180px){.qpanel .qlbl:has(.sub.by) #q-draft .long{display:none}.qpanel .qlbl:has(.sub.by) #q-draft .short{display:inline}}
 
-.delrow .dtext .dresp{font-size:12.5px;line-height:1.45;color:var(--ink-2);white-space:pre-wrap;overflow-wrap:anywhere}.delrow .dtext .dresp.none{color:var(--ink-3)}
 @media (max-width:1100px){.cfl-v{padding:10px 12px;row-gap:8px}.qpanel.conflict{padding-bottom:12px}.cfl .cfl-f .lbl{margin-bottom:2px}}
-.delrow.twin .dtext b{display:block;-webkit-line-clamp:none;overflow:visible}
-.delrow.nocode .dtext{grid-template-columns:minmax(0,1fr)}.delrow.nocode .dtext>*{grid-column:1}   /* a finding has no number: its title starts at the edge */
 .rsv-nav{display:flex;gap:8px}.rsv-nav .btn.sm.ico{width:28px;height:28px;padding:0;display:inline-grid;place-items:center}
 .stp-pos{margin:0 2px 0 0;font-size:12.5px;color:var(--ink-2);font-variant-numeric:tabular-nums;white-space:nowrap}
 .rsv-k{font-size:13px;font-weight:600;color:var(--ink);margin:0 0 4px}
@@ -1146,11 +1090,11 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
    layer of its own, so the scrim is not the dialog's backdrop root. */
 :root[data-theme="dark"]{--pop-fill:var(--glass-2)}
 :root[data-theme="light"]{--pop-fill:color-mix(in srgb,var(--menu-solid) 36%,transparent)}
-.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,
+.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,
 .ref .pop,.dlg{
   background-color:var(--pop-fill);background-image:linear-gradient(170deg,var(--glass-sheen),transparent 38%);border:1px solid var(--glass-edge);
   -webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%)}
-.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,
+.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,
 .ref .pop{box-shadow:inset 0 1px 0 var(--spec),inset 0 -1px 0 var(--inset-edge),var(--shadow-pop)}
 .dlg{box-shadow:inset 0 1px 0 var(--spec),inset 0 -1px 0 var(--inset-edge),var(--shadow-dlg)}
 .colmenu.glass::after{content:none}   /* the sheen is in the popup's own background */
@@ -1175,7 +1119,7 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 /* in light, the grays under ink fall below 4.5:1 on this glass: a footer line and a review's old wording go one step darker */
 :root[data-theme="light"] .dlg .xfoot,:root[data-theme="light"] .dlg .xfoot .err{color:var(--ink)}
 @media (forced-colors:active){
-  .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.rsearch.float,.ref .pop,.dlg{
+  .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.ref .pop,.dlg{
     background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
   .imdlg .shead,.imdlg .xfoot,.dlg>.acts,.lnkdlg .lgrp{
     background:Canvas;

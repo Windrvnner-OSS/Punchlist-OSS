@@ -38,15 +38,6 @@ for (const scheme of ['dark', 'light']) {
   await page.focus('#ov-findings .nm'); await page.keyboard.press('Enter'); await page.waitForSelector('#ov-findings', { state: 'detached' }); await page.waitForTimeout(150);
   const afterNav = await active(page); await page.keyboard.press('Tab'); const nextStop = await page.evaluate(() => !!document.activeElement.closest('#view'));
   say(`${scheme}:a-new-page-takes-the-focus`, afterNav === '#view' && nextStop, JSON.stringify({ afterNav, nextStop }));
-  // ---- search: a second Ctrl K takes the cursor out of search and back to where it was ------------------------------------
-  const wasAt = await page.evaluate(() => { window.__was = document.activeElement; return document.activeElement !== document.body; });
-  await page.keyboard.press('Control+k');
-  await page.waitForSelector('#pal-in:focus', { timeout: 15000 }).catch(() => {});
-  const kIn = await active(page);
-  await page.keyboard.press('Control+k');
-  await page.waitForTimeout(80);
-  const kBack = await page.evaluate(() => document.activeElement === window.__was);
-  say(`${scheme}:a-second-ctrl-k-gives-the-focus-back`, wasAt && kIn === '#pal-in' && kBack, JSON.stringify({ wasAt, kIn, kBack, now: await active(page) }));
 
   // ---- menus: focus goes in, arrows move, Escape and Tab leave, choosing gives the focus back --------------------------
   // a menu opened the moment its page appears stays open: nothing run after the first paint closes it again
@@ -88,20 +79,6 @@ for (const scheme of ['dark', 'light']) {
   const reading = await page.evaluate(() => { const rb = document.activeElement; const pop = document.getElementById(rb?.getAttribute('aria-describedby') ?? ''); return { onCitation: !!rb?.classList.contains('rb'), popup: !!pop && getComputedStyle(pop).display !== 'none' }; });
   await page.keyboard.press('Escape'); await page.waitForTimeout(150); const oneEsc = { doc: !!(await page.$('.docpanel')), onCitation: await page.evaluate(() => !!document.activeElement?.classList.contains('rb')) };
   say(`${scheme}:one-escape-closes-a-document-opened-from-its-phrase`, reading.onCitation && !reading.popup && !oneEsc.doc && oneEsc.onCitation, JSON.stringify({ reading, oneEsc }));
-  // ---- search beside the folded rail: Tab and Shift Tab go on from where the rail's own field would be (the stop before it here is Skip) ----
-  const tabbed = [];
-  for (const key of ['Tab', 'Shift+Tab']) {
-    await page.focus('#f-status');
-    await page.keyboard.press('Control+k');
-    await page.waitForSelector('#pal-in:focus');
-    await page.keyboard.type('lock');
-    await page.waitForSelector('#pal-drop');
-    await page.keyboard.press(key);
-    await page.waitForSelector('#pal-in', { state: 'detached' });
-    await page.waitForTimeout(80);
-    tabbed.push(await active(page));
-  }
-  say(`${scheme}:tab-out-of-search-beside-the-folded-rail-goes-on-from-its-place`, tabbed.join() === '#rt-search,#skip', JSON.stringify(tabbed));
 
   // ---- the queue strip opens for the keyboard as it does for the pointer -----------------------------------------------
   await page.evaluate(() => document.activeElement?.blur?.()); await page.focus('#rt-settings'); await page.keyboard.press('Tab');
@@ -174,17 +151,6 @@ for (const scheme of ['dark', 'light']) {
     c1 === 'INPUT' && c2 === 'INPUT:askedBy' && c3 === 'INPUT:response' && colsNow === colsWas && cTab,
     JSON.stringify({ c1, c2, c3, colsWas, colsNow, cTab }));
 
-  // ---- the Deleted dialog: each Restore leaves the focus on the next Restore, so Enter keeps putting things back --------
-  await page.evaluate(async (d) => { const qs = Object.values(store.get().questions).filter((q) => q.dealId === d).sort((a, b) => a.n - b.n); for (const q of qs.slice(2)) await store.dispatch(store.commandNamed('DeleteQuestion'), { dealId: d, questionId: q.id }); }, id);
-  await page.click('#qa-cols'); await page.click('#qa-deleted'); await page.waitForSelector('.deldlg .delrow');
-  const delOpen = await active(page); await page.keyboard.press('Tab'); const delTab = await page.evaluate(() => document.activeElement === document.querySelector('.deldlg [data-restore]'));
-  say(`${scheme}:deleted-opens-on-its-list-and-tab-goes-to-the-first-restore`, delOpen === 'DIV.delscroll' && delTab, JSON.stringify({ delOpen, delTab }));
-  await page.focus('.deldlg [data-restore]');
-  await page.keyboard.press('Enter'); await page.waitForFunction(() => document.querySelectorAll('.deldlg .delrow').length === 1);
-  const r1 = await page.waitForFunction(() => document.activeElement?.hasAttribute('data-restore'), null, { timeout: 2000 }).then(() => true, () => false); await page.keyboard.press('Enter');   // the focus moves a frame after the row goes: waited for, not a fixed pause, which a busy machine outruns
-  if (!(await page.waitForSelector('.deldlg', { state: 'detached', timeout: 3000 }).then(() => true, () => false))) { await page.click('.deldlg [data-restore]'); await page.waitForSelector('.deldlg', { state: 'detached' }); }   // the Enter went nowhere: put the last one back by hand, for the checks after this
-  const r2 = await page.evaluate((d) => Object.values(store.get().questions).filter((q) => q.dealId === d).length, id);
-  say(`${scheme}:restore-leaves-the-focus-on-the-next-restore`, r1 && r2 === 4, JSON.stringify({ r1, r2 }));
   await toastsGone(page);
 
   // ---- Ctrl Z is the toast's Undo -------------------------------------------------------------------------------------

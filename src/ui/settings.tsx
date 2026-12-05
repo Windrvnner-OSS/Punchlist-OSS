@@ -11,7 +11,6 @@ import { plural } from './counts';
 
 /** the app's keys: the key, its short name shown beside it in Settings, and what it does (the tooltip) */
 const KEYS: [string, string, string][] = [
-  ['Ctrl K', 'Search All Deals', 'Search deals, findings, checklist items, questions and documents'],
   ['Enter', 'Send a Message', 'Send a message · Shift Enter for a new line'],
   ['Ctrl Z', 'Undo the Last Action', 'Undo the last action while its message is showing'],
   ['↑ ↓', 'Move Up or Down a List',

@@ -5,7 +5,7 @@ import {
   type ChecklistHeading,
 } from '../app/checklistView';
 import { titleStyle } from './titleStyle';
-import { Fragment, type ComponentChildren, type RefObject } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { createPortal } from 'preact/compat';
 import { itemStanding, versionsWord, pageHash } from '../app/state';
 import type { ItemKind, ItemStanding, State } from '../app/state';
@@ -16,7 +16,7 @@ import type { ChecklistRow } from '../ports';
 import type { UiState } from '../app/state';
 import { PageTop, Stalled, NoRoom } from './deal';
 import { findingHref } from './findings';
-import { focusSearchResult, navigate } from './nav';
+import { navigate } from './nav';
 import { ReadOnlyContext } from './editField';
 import { MoreMenu, MenuItem, ChoiceCheck } from './moreMenu';
 import { logLinkedQuestion } from '../app/windowLinkedQuestion';
@@ -108,7 +108,7 @@ function CkHead({ filters, on, offOpen, seg, acts, more }: { filters: [UiState['
     </span>}{more}</span>}</div>;
 }
 
-// #496: reselecting a Search hit can reveal the open item without changing the selection.
+// An item opened from a link can be far down the list: bring its row into sight.
 export function revealChecklistRow(list: HTMLElement | null, itemId: string) {
   const row = list?.querySelector<HTMLElement>(`[data-item="${CSS.escape(itemId)}"]`);
   if (!list || !row || document.activeElement === row) return;
@@ -117,23 +117,6 @@ export function revealChecklistRow(list: HTMLElement | null, itemId: string) {
   if (bounds.top < Math.max(0, viewport.top) || bounds.bottom > Math.min(innerHeight, viewport.bottom)) {
     row.scrollIntoView({ block: 'center' });
   }
-}
-
-// #498: give keyboard Search focus to the selected row once the Checklist has rendered it.
-function useItemSearchFocus(
-  listRef: RefObject<HTMLDivElement | null>, selectedId: string | undefined, listedNow: boolean,
-  searchFocus: string | null,
-) {
-  const store = useStore();
-  useLayoutEffect(() => {
-    if (!selectedId || searchFocus !== selectedId) return;
-    const list = listRef.current;
-    const row = list?.querySelector<HTMLElement>(`[data-item="${CSS.escape(selectedId)}"]`);
-    if (row) focusSearchResult(store, selectedId, () => {
-      revealChecklistRow(list, selectedId);
-      row.focus({ preventScroll: true });
-    });
-  }, [selectedId, searchFocus, listedNow]);
 }
 
 /** A checklist that could not be read: the failed read's own text, and Retry (#1645). */
@@ -189,7 +172,6 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
   // one stop for Tab in the list: the open item, else the first; the arrow keys, Home and End move through the items
   const at = sel?.id ?? shown[0]?.row.id;
   const focusRow = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-item="${id}"]`)?.focus();
-  useItemSearchFocus(listRef, sel?.id, listedNow, s.ui.searchFocus);
   const close = () => { const id = sel?.id; store.ui({ selectedChecklist: null }); if (id) requestAnimationFrame(() => focusRow(id)); };
   const onKey = (e: KeyboardEvent) => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key) || !shown.length) return;

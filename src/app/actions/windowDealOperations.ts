@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { fail, notFound, ok, type Result } from '../../domain/result';
 import type { ActionOutcome } from '../dispatchCatalog';
-import { loadAllForSearch } from '../search';
 import type { Store } from '../store';
 import { indexDealInput } from './indexDeal';
 import { resumeIndexing } from '../indexing';
@@ -19,7 +18,6 @@ export const windowDealOperation = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('RefreshChecklist'), input: checklistDealInput }),
   z.strictObject({ name: z.literal('CheckEverything'), input: checkEverythingInput.strict() }),
   z.strictObject({ name: z.literal('IndexDeal'), input: indexDealInput.strict() }),
-  z.strictObject({ name: z.literal('LoadDealsForSearch'), input: z.strictObject({}) }),
 ]);
 
 export type WindowDealOperation = z.input<typeof windowDealOperation>;
@@ -54,9 +52,6 @@ export async function dispatchWindowDealOperation(
       if (result && !result.ok) return result;
       break;
     }
-    case 'LoadDealsForSearch':
-      await loadAllForSearch(store);
-      break;
   }
   return ok({ kind: 'action', data: null });
 }

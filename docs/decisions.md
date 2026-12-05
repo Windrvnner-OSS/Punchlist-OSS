@@ -11,7 +11,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app is glass, not flat, and every mock-up starts from glass. There is no generic AI look and there are no thin full-height lines on a left edge.
 - The app uses one typeface, the computer's own interface font (Segoe UI on Windows), and sets headings apart by weight. It never uses Inter, Geist, or a display serif; the check is in design.md, under Type.
 - Popups (dialogs, menus, popovers, search results, and the connection card) are glass, a little denser than the panes, over a backdrop. Behind a dialog the page is dimmed and blurred; behind a menu it is left as it is. The recipe is in design.md, under Popup glass.
-- A click on the backdrop closes a menu but never a dialog. Search results and hover popups don't dim the page; the
+- A click on the backdrop closes a menu but never a dialog. Hover popups don't dim the page; the
   connection bar and tooltips stay solid; notices use popup glass.
 - The app has dark and light themes. Every color is derived from three base colors in the control file (`colors.neutral`, `colors.accent`, and `colors.red`) and written nowhere else; icons use the text color. There is no amber, no green, and no separate AI blue, and the build stops when text would fall below WCAG AA contrast.
 - Both themes are black and white: the accent is a gray of the neutral, light in dark and graphite in light. `colors.accent` colors only the highlight and mark on a document page (#873).
@@ -28,13 +28,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Pages and navigation
 
 - The sidebar lists deals only, grouped by Deal status (Live, Monitoring, Pitch, and Closed; the Pitch group is headed "Pitches"). Groups fold and stay folded, and a group appears once it has a deal.
-- Search is one field in the sidebar (Ctrl K). Its results are grouped as Deals, Findings, Checklist Items, Questions, and Documents, and an item opens on its deal's Checklist (#2).
-- A Search question keeps the current deal's Q&A filters. From Home or a different deal it opens with All (#497).
-- Choosing an open Checklist item in Search reveals its row again (#496).
-- Keyboard selection in Search moves focus to the opened question or Checklist row (#498).
-  When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
-- Search shows “No matches.” once it finishes reading My Deals and finds no results (#491).
-- Search keeps the highlighted result when more records arrive, while that result is still listed (#501).
+- Search is the `SearchAllDeals` and `SearchDeal` commands. Hits come grouped as Deals, Findings, Checklist Items,
+  Questions, and Documents, a page of 50 at a time, and a document hit says whether the document is loaded (#2).
+- When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
 - A deal's pages are Overview, Findings, Checklist, and Q&A; **Settings** → **Deals Open On** picks which page opens first (Overview by default). No new tabs are added.
 - The deal header holds Deal status and one ⋯ menu with **Check Again** (showing "Last checked [date]"),
   **Rename**, and, set apart, **Delete Deal…**.
@@ -44,7 +40,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Overview shows Findings, Checklist, and Q&A side by side. Each has a heading with "N in all" and one bar in up to three parts (open in red, in progress in the accent color, and done in gray), each part named on a leader line. Below them are Gaps in the Documents and Documents. There is no AI summary and there are no big numbers.
 - Each heading and figure on Overview opens its page filtered to what it counts. The open part of the Checklist bar is "to resolve" (flagged items, gaps, and "finding deleted"); "not settled" is shown separately. Words that don't fit move to the part's hover text.
 - Documents on Overview shows each folder's "N of M read" and up to two deals, shown as "Also in Project X", that hold most of this deal's documents.
-- The Findings page has **New Finding** as its one button and a ⋯ menu with **Import…** and **Deleted…**.
+- The Findings page has **New Finding** as its one button; Deleted is read with the `Deleted` command.
   Its filter menu holds Workstream and Reviewed. The list does not mark who raised a finding. It is grouped by
   workstream (A to Z, with "No workstream" last), with open findings marked "May be out of date" first in each group.
 - Finding and question pages use the slim rail (the sidebar folded to icons) and the queue strip.
