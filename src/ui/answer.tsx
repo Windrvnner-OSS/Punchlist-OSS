@@ -125,7 +125,8 @@ export function Answer({ scope, message: answer, asked, onOpen, suggest = [] }: 
         onOpen={openFromAnswer} />}
       <AnswerText answer={answer} plain={plain} whole={whole} deal={deal} onOpen={openFromAnswer} />
       <AnswerActs scope={scope} hasDeal={!!deal} clean={clean} openCard={openCard} askUse={use.askUse} />
-      {answer.offer && <OfferButton offer={answer.offer} openCard={(button) => openCard(button, 'offer')} />}
+      {answer.offer && answer.offer.kind !== 'newDeal' && <OfferButton offer={answer.offer}
+        openCard={(button) => openCard(button, 'offer')} />}
       {card === 'use' && deal && <UsePicker id={answer.id} deal={deal}
         onPick={(questionId) => use.askUse(questionId, true)} onClose={closeCard} />}
       {suggest.map(({ question, verdict }) => <SuggestedQuestion key={question.id} question={question}
@@ -161,8 +162,7 @@ function AnswerText({ answer, plain, whole, deal, onOpen }: {
 }
 
 /** What the button for an offered action says. */
-function offerLabel(state: State, offer: AnswerOffer) {
-  if (offer.kind === 'newDeal') return 'New Deal…';
+function offerLabel(state: State, offer: Exclude<AnswerOffer, { kind: 'newDeal' }>) {
   if (offer.kind === 'question') return 'Log Question…';
   if (offer.kind === 'unresolved') return 'Add All Unresolved to Q&A…';
   const deal = state.deals[offer.dealId];
@@ -174,7 +174,10 @@ function offerLabel(state: State, offer: AnswerOffer) {
  * The action the model offered with its answer (#1054): nothing runs until it is pressed. **Log Question…** opens the
  * question's card, the others run at once.
  */
-function OfferButton({ offer, openCard }: { offer: AnswerOffer; openCard: (opener: HTMLElement) => void }) {
+function OfferButton({ offer, openCard }: {
+  offer: Exclude<AnswerOffer, { kind: 'newDeal' }>;
+  openCard: (opener: HTMLElement) => void;
+}) {
   const store = useStore();
   const state = useAppState();
   const press = (button: HTMLElement) => {

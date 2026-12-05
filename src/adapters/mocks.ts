@@ -291,9 +291,6 @@ const researching = new Map<string, { steps: ResearchStep[]; t0: number; stopped
 function standInOffer(message: string): { text?: string; sources?: []; offer?: unknown } {
   const said = message.trim().toLowerCase();
   const offering = (text: string, offer: unknown) => ({ text, sources: [] as [], offer });
-  if (said === 'set up a new deal') {
-    return offering('You can start the new deal here.', { action: 'new deal' });
-  }
   if (said === 'take me to the q&a') {
     return offering('Here is this deal’s Q&A log.', { action: 'open page', page: 'qa' });
   }

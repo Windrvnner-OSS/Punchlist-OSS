@@ -1,5 +1,5 @@
 /**
- * An action the model offers under its answer (#1054): opening the New Deal form, a deal's page, or the Add All
+ * An action the model offers under its answer (#1054): opening a deal's page, or the Add All
  * Unresolved preview, or logging a question it drafted. The model only proposes; code checks the proposal against the
  * deals and the conversation, and nothing runs until a person presses the button.
  */
@@ -7,7 +7,6 @@ import type { Scope } from './conversations';
 import { DEAL_PAGES, pageHash, type Landing, type State, myDeals } from './state';
 import { dealsNamed } from './dealUi';
 import type { Store } from './store';
-import { openNewDeal } from './dealFolders';
 import { openAddUnresolved } from './addUnresolved';
 import type { AnswerOffer } from '../ports';
 
@@ -42,7 +41,6 @@ function pageOffer(state: State, scope: Scope, raw: RawOffer): AnswerOffer | und
 export function checkedOffer(state: State, scope: Scope, raw: unknown): AnswerOffer | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const offer = raw as RawOffer;
-  if (offer.action === 'new deal') return { kind: 'newDeal' };
   if (offer.action === 'open page') return pageOffer(state, scope, offer);
   if (scope.kind !== 'deal' || !state.deals[scope.dealId]) return undefined;
   if (offer.action === 'add unresolved') return { kind: 'unresolved', dealId: scope.dealId };
@@ -51,17 +49,13 @@ export function checkedOffer(state: State, scope: Scope, raw: unknown): AnswerOf
 }
 
 /** An offer that runs when pressed; **Log Question** opens its card on screen instead. */
-export type RunOffer = Exclude<AnswerOffer, { kind: 'question' }>;
+export type RunOffer = Exclude<AnswerOffer, { kind: 'question' | 'newDeal' }>;
 
 /** A person pressed the offer's button. Checked again now, as the deal may have gone since the answer came. */
 export function runOffer(store: Store, offer: RunOffer, navigate: (hash: string) => void) {
   const readOnly = store.readOnly();
   if (readOnly) {
     store.toast(readOnly, 'warn');
-    return;
-  }
-  if (offer.kind === 'newDeal') {
-    openNewDeal(store);
     return;
   }
   if (!store.get().deals[offer.dealId]) {

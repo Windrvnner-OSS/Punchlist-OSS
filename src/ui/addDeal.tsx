@@ -7,11 +7,9 @@ import type { Store } from '../app/store';
 import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { dealTwin, dealLabel } from '../app/state';
 import { dealRows } from '../app/dealView';
-import { openNewDeal } from '../app/dealFolders';
 
 /**
- * Add deal: every deal in the shared folder, to add to your own list, and New deal beside
- * the search. It is the only way to join a deal. Deals to add come first; the ones already yours come last.
+ * Add deal: every deal in the shared folder, to add to your own list. It is the only way to join a deal. Deals to add come first; the ones already yours come last.
  */
 export function AddDealDialog() {
   const store = useStore(); const s = useAppState();
@@ -21,7 +19,6 @@ export function AddDealDialog() {
   const rows = dealRows(s, 'add', q);
   const addToMine = (dealId: string) =>
     windowCatalog(store).dispatch({ name: 'SetDealMember', input: { dealId, on: true } });
-  const newDeal = () => openNewDeal(store, { addDeal: false });
   // what tells two deals apart, cut by the row when it is long, so the tooltip carries it whole (#1436)
   const who = (d: (typeof rows)[number]['deal']) => dealTwin(s, d) || d.counterparty;
   return (
@@ -29,8 +26,11 @@ export function AddDealDialog() {
       <div class="shead"><h2>Add Deal</h2><button type="button" class="x" aria-label="Close" title="Close (Esc)"
         onClick={close}><Icon name="close" size={15} /></button></div>
       <div class="addbar">
-        <label class="addfind"><Icon name="search" size={14} /><input id="add-find" value={q} placeholder="Find a deal" aria-label="Find a deal" onInput={(e) => setQ((e.target as HTMLInputElement).value)} /></label>
-        <button type="button" class="btn pri" id="add-new" onClick={newDeal}>New Deal</button>
+        <label class="addfind">
+          <Icon name="search" size={14} />
+          <input id="add-find" value={q} placeholder="Find a deal" aria-label="Find a deal"
+            onInput={(event) => setQ(event.currentTarget.value)} />
+        </label>
       </div>
       <div class="addlist" role="list" aria-label="Deals">
         {rows.map(({ deal: d, mine }) => (

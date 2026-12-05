@@ -1,6 +1,6 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { dealRows, dismissInterrupted, interruptedView, railDealGroups } from '../app/dealView';
+import { dealRows, dismissInterrupted, hasTeamDeals, interruptedView, railDealGroups } from '../app/dealView';
 import { showReopenedQaImport } from '../app/qaImport';
 import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { commandLabel, commandPlace } from '../app/commandLabels';
@@ -19,7 +19,7 @@ import { ChecklistPage } from './checklist';
 import { ConversationPage, Composer } from './conversation';
 import { QueueStrip } from './queueStrip';
 import { scopeOfRoute, scopeValid } from '../app/conversations';
-import { AskFirst, NewDealDialog, DeleteDealDialog } from './dialogs';
+import { AskFirst, DeleteDealDialog } from './dialogs';
 import { AddDealDialog, DealMore, RemoveDealDialog } from './addDeal';
 import { ExportQaDialog, ExportFindingsDialog } from './transfer';
 import { ImportDialog } from './qaImport';
@@ -30,7 +30,6 @@ import { DeletedDialog } from './deleted';
 import { ResolveDialog } from './resolve';
 import { SettingsDialog } from './settings';
 import { FirmChecklistDialog } from './firmChecklist';
-import { LocateDialog } from './relink';
 import { PlaceKeptDialog } from './placeKept';
 import { RailTools } from './railTools';
 import { TwinLabel } from './dealLabel';
@@ -43,7 +42,6 @@ import { isReading, dealUiOnRouteChange, routeFromHash, dealHash, dealTwinLabels
 import { num } from './counts';
 import { bindTipTime } from './tip';
 import { useShellKeys } from './shellKeys';
-import { openNewDeal } from '../app/dealFolders';
 import { BootFailed } from './bootFailed';
 
 const CatalogContext = createContext<WindowCatalog | null>(null);
@@ -119,12 +117,10 @@ function ShellDialogs({ state: s }: { state: State }) {
     <>
       {s.ui.addDeal && <AddDealDialog />}
       {s.ui.removeDeal && <RemoveDealDialog dealId={s.ui.removeDeal} />}
-      {s.ui.newDeal && <NewDealDialog />}
       {s.ui.deleteDeal && s.deals[s.ui.deleteDeal.dealId] && <DeleteDealDialog />}
       {s.ui.dialog && s.deals[s.ui.dialog.dealId] && <DealDialog dialog={s.ui.dialog} />}
       {s.ui.settings && <SettingsDialog />}
       {s.ui.firmChecklist && <FirmChecklistDialog />}
-      {s.ui.locate && <LocateDialog />}
     </>
   );
 }
@@ -317,16 +313,9 @@ function Home() {
   if (!deals.length) return (
     <div class="home firstrun"><div class="center">
       <h1 class="ttl">Start with a deal</h1>
-      {/* no line of explanation on screen: it is the button's tooltip instead */}
-      {/* with deals in the shared folder already, the way in is Add deal, which also offers New deal */}
-      {Object.keys(s.deals).length ? <button type="button" class="btn pri fr-new" id="fr-new"
-        title={ro ?? 'Add a deal the team already has, or start a new one'} disabled={!!ro}
-        onClick={() => store.ui({ addDeal: true })}><Icon name="plus" size={15} /> Add Deal</button>
-        : <button type="button" class="btn pri fr-new" id="fr-new"
-          title={ro ??
-          'Name the deal and point it at the data-room folders. Indexing and the first pass start on their own.'}
-          disabled={!!ro} onClick={() => openNewDeal(store)}><Icon
-          name="plus" size={15} /> New Deal</button>}
+      {hasTeamDeals(s) && <button type="button" class="btn pri fr-new" id="fr-new"
+        title={ro ?? 'Add a deal the team already has'} disabled={!!ro}
+        onClick={() => store.ui({ addDeal: true })}><Icon name="plus" size={15} /> Add Deal</button>}
     </div></div>
   );
   return (

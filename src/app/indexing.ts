@@ -165,8 +165,6 @@ export function folderProgress(
   });
   return {
     rows, total, folderCount: folders.length, alsoIn,
-    showLocate: Boolean(summary),
-    showFolders: awayCount === 0,
     stopped: indexingStopped(state, deal),
   };
 }
