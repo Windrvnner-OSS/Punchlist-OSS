@@ -272,7 +272,13 @@ function instrumentConnector(source: string) {
   ` + source;
 }
 
-export function instrumentHostLifecycle(outside = true) {
+const SIGNED_OUT_HOLDER = 'const holder = tokenHolder({ waitMs: 0 });';
+
+/**
+ * Fixture hosts start signed in, because nobody signed in leaves a host read-only (decisions: Intelligence sign-in);
+ * the sign-in tests start them signed out.
+ */
+export function instrumentHostLifecycle(outside = true, signedIn = true) {
   return {
     name: 'host-lifecycle-fixture',
     enforce: 'pre',
@@ -290,15 +296,19 @@ export function instrumentHostLifecycle(outside = true) {
         return `import { countAttachment } from '../../tests/desktop/hostLifecycleProcess.mjs';\n` + instrumented;
       }
       if (!id.endsWith('/src/host/main.ts')) return;
-      return fixtureImports + instrumentShutdown(instrumentRequests(normalizeFixtureSource(source)));
+      const fixtureSource = normalizeFixtureSource(source);
+      const held = signedIn
+        ? replace(fixtureSource, SIGNED_OUT_HOLDER, `${SIGNED_OUT_HOLDER} holder.set('fixture-key');`)
+        : fixtureSource;
+      return fixtureImports + instrumentShutdown(instrumentRequests(held));
     },
   } satisfies Plugin;
 }
 
-export async function buildFixture(outside = true) {
+export async function buildFixture(outside = true, signedIn = true) {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-lifecycle-'));
-  const plugins = [instrumentHostLifecycle(outside)];
+  const plugins = [instrumentHostLifecycle(outside, signedIn)];
   await buildHost(output, plugins);
   await build({
     configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,

@@ -73,6 +73,8 @@ export interface TokenHolder extends SignInToken {
   clear(): void;
   /** whether a token is held that has not expired */
   signedIn(): boolean;
+  /** counts each sign-in or sign-out, so a replaced key can be told from the one before */
+  revision(): number;
   /** the sign-in gave up (single sign-on refused every token) with nothing else coming: waiting calls fail as unreachable, and so do new ones until `set` or `tryAgain` */
   giveUp(): void;
   /** a person asked to sign in again: calls wait once more */
@@ -93,6 +95,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
   const now = o.now ?? Date.now;
   let held: Credential = { kind: 'apiKey', ...o.details, token: o.token?.trim() || '' };
   let waiting: { go: () => void; no: () => void }[] = [];
+  let revision = 0;
   let stopped = false;                                           // single sign-on gave up and no key was given: nothing will come by itself
   let asked = false;                                             // `needed` is called once per sign-out, not once per call
   const usable = () => {
@@ -120,6 +123,7 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
     },
     refused(t) { if (t === held.token) drop(); },
     set(token, details) {
+      revision++;
       held = { kind: 'apiKey', ...details, token: token.trim() };
       if (!held.token) return;
       asked = false;
@@ -128,10 +132,15 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
       waiting = [];
       for (const waiter of ready) waiter.go();
     },
-    clear() { held = { token: '', kind: 'apiKey' }; asked = false; },
+    clear() {
+      revision++;
+      held = { token: '', kind: 'apiKey' };
+      asked = false;
+    },
     giveUp() { stopped = true; const w = waiting; waiting = []; for (const x of w) x.no(); },
     tryAgain() { stopped = false; asked = false; },
     signedIn: usable,
+    revision: () => revision,
     waiting: () => waiting.length > 0,
   };
 }

@@ -561,6 +561,8 @@ export interface SignInStatus {
   apiKey: boolean;
   firstSetup?: boolean;
   problem?: string;
+  /** Changes whenever a sign-in or key replaces the one in use; the app loads the session again when it does. */
+  revision?: number;
 }
 
 /**

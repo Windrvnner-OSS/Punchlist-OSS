@@ -7,7 +7,7 @@ import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
 import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
-import { hostKeyProbe, hostService } from './hostModel';
+import { hostKeyProbe, hostModelOptions } from './hostModel';
 import { hostSetup } from './hostSetup';
 import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
@@ -224,7 +224,7 @@ async function main() {
       install,
       backendOptions: (sharedPath, person) => ({
         sharedPath, localPath, workPath, person, label: 'Test host', user: () => 'Test user',
-        service: hostService(holder, convert),
+        ...hostModelOptions(holder, convert),
         convert,
       }),
       storeServices: hostServices,
