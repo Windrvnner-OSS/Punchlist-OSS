@@ -32,7 +32,7 @@ afterAll(() => {
   cleanFixture(disabled);
 });
 
-test('both transports share a hosted catalog and keep confirmation receipts private', async () => {
+test('both transports share a hosted catalog, and outside peers share confirmation receipts', async () => {
   const options = fixture();
   const input = await seed(options);
   const host = await processHost(options);
@@ -50,10 +50,8 @@ test('both transports share a hosted catalog and keep confirmation receipts priv
     const preview = resultValue(await outside.catalog.dispatch(request));
     expect(preview).toMatchObject({ kind: 'confirmation' });
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
-    expect(await other.catalog.confirm(preview.receipt, { kind: 'approve' })).toMatchObject({
-      ok: false, error: { kind: 'notFound' },
-    });
-    const deleted = resultValue(await outside.catalog.confirm(preview.receipt, { kind: 'approve' }));
+    // outside peers on one PC share receipts, so a later run of the command-line program can approve an earlier one
+    const deleted = resultValue(await other.catalog.confirm(preview.receipt, { kind: 'approve' }));
     if (deleted.kind !== 'command') throw new Error('Expected command');
     host.ipc.send('command', {
       kind: 'catalog.dispatch', value: { name: 'Undo', input: { opId: deleted.opId } }, id: 'undo',
