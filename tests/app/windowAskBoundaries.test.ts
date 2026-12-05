@@ -47,24 +47,3 @@ test.each([...boundaries, 'deleted origin'] as const)('a deferred linked Ask ref
     await store.quiesce();
   }
 });
-
-test('an answer-card finding refusal keeps the title and workstream without a global toast', async () => {
-  const { answerCardDraft, saveAnswerFinding } = await import('../../src/app/answerDrafts');
-  const { store } = make();
-  try {
-    const dealId = await deal(store);
-    const sent = { text: 'Submitted title', ws: 'Legal' };
-    const newer = { text: 'Reopened title', ws: 'Finance' };
-    const draft = answerCardDraft(new Map(), 'answer', sent);
-    draft.remember(newer);
-    const toasts = store.get().ui.toasts;
-    expect(await saveAnswerFinding(store, {
-      dealId, text: 'x'.repeat(TEXT_MAX + 1), sources: [], draft, sent, cancelled: () => false,
-    })).toMatchObject({ kind: 'refused' });
-    expect(draft.latest()).toEqual(newer);
-    expect(store.get().findings).toEqual({});
-    expect(store.get().ui.toasts).toEqual(toasts);
-  } finally {
-    await store.quiesce();
-  }
-});

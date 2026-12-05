@@ -1,11 +1,12 @@
+import { ask } from './conversationFixtures';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 // @vitest-environment node
 // A service that rejects (throws) leaves no in-progress mark set: each site ends in its existing failed state, and
 // the same action works on the next call (#1632).
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations';
-import { attachFiles, chipsSendable } from '../../src/app/attachments';
+import { convKey, loadPage, type Scope } from '../../src/app/conversations';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { submitUnresolved } from '../../src/app/addUnresolved';
@@ -49,8 +50,8 @@ describe('a chat reply', () => {
     const reply = made.store.get().threads[convKey(scope)].at(-1)!;
     expect(reply).toMatchObject({ role: 'ai', state: 'failed' });
     answer.restore();
-    await windowCatalog(made.store).dispatch({
-      name: 'RetryConversation', input: { scope, messageId: reply.id },
+    await createCatalogSession(made.store, { kind: 'desktop' }).dispatch({
+      name: 'Chat', input: { dealId, retry: true },
     });
     expect(made.store.get().threads[convKey(scope)].at(-1)).toMatchObject({ id: reply.id, state: 'done' });
   });
@@ -91,24 +92,6 @@ describe('a cited page', () => {
     await loadPage(made.store, dealId, ref);
     expect(again).toHaveBeenCalledTimes(1);
     expect(made.store.get().pages[key]).toEqual(view);
-  });
-});
-
-describe('an attachment chip', () => {
-  it('comes off with a Retry notice, and does not block a send', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const conv = convKey({ kind: 'deal', dealId });
-    const attach = rejecting(made.store.services.docs, 'attach');
-    const file = new File(['Consent applies on a change of control.'], 'Consent.pdf');
-    await attachFiles(made.store, { dealId, conv }, [file]);
-    await vi.waitFor(() => expect(made.store.get().ui.toasts.some((t) => t.action?.label === 'Retry')).toBe(true));
-    expect(made.store.get().ui.attachments).toEqual([]);
-    expect(await chipsSendable(made.store, conv)).toBe(true);
-    attach.restore();
-    await attachFiles(made.store, { dealId, conv }, [file]);
-    await vi.waitFor(() => expect(made.store.get().ui.attachments[0]?.state).toBe('done'));
-    expect(unhandled).toEqual([]);
   });
 });
 

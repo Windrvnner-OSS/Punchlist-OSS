@@ -1,3 +1,5 @@
+import { ask, attachFiles } from './conversationFixtures';
+import { control } from '../../src/control';
 // @vitest-environment node
 // Files attached in a deal's ask boxes and not yet sent, when another PC deletes the deal and this PC keeps it as a
 // copy (#117): they follow their conversations to the copy, as typed text does, and go with the next message there.
@@ -6,8 +8,8 @@ import { okd, syncAll, twoPcs, type PC } from './pcs';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { EditQuestionField } from '../../src/app/commands/questions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { attachFiles, filesSendable, followCopies, MAX_ATTACHED } from '../../src/app/attachments';
-import { ask, convKey, type Scope } from '../../src/app/conversations';
+import { filesSendable, followCopies } from '../../src/app/attachments';
+import { convKey, type Scope } from '../../src/app/conversations';
 import { Store } from '../../src/app/store';
 import { dealQuestions } from '../../src/app/state';
 import { MemoryLocal } from '../../src/adapters/local';
@@ -194,9 +196,9 @@ describe('files attached and not yet sent on a deal another PC deletes (#117)', 
     const { carried, sent } = watch(B);
     const onDeal: Scope = { kind: 'deal', dealId };
     const onFinding: Scope = { kind: 'finding', dealId, findingId: fid };
-    await attachFiles(B.store, { dealId, conv: convKey(onDeal) }, pdfs('Lender consent', MAX_ATTACHED));
+    await attachFiles(B.store, { dealId, conv: convKey(onDeal) }, pdfs('Lender consent', control.limits.docsPerCall));
     await attachFiles(B.store, { dealId, findingId: fid, conv: convKey(onFinding) }, pdfs('Side letter', 3));
-    await waitForAttachments(B.store, MAX_ATTACHED + 3);
+    await waitForAttachments(B.store, control.limits.docsPerCall + 3);
     await deleteUnseen(A, B, dealId, qid);
     const copyId = await recoveredCopyId(B.store);
     await expect.poll(() => carried).toEqual([[dealId, copyId]]);
@@ -205,7 +207,7 @@ describe('files attached and not yet sent on a deal another PC deletes (#117)', 
     const onCopy: Scope = { kind: 'deal', dealId: copyId };
     const onCopiedFinding: Scope = { kind: 'finding', dealId: copyId, findingId: copiedFinding.id };
     const attachments = B.store.get().ui.attachments;
-    expect(attachments.filter((a) => a.conv === convKey(onCopy))).toHaveLength(MAX_ATTACHED);
+    expect(attachments.filter((a) => a.conv === convKey(onCopy))).toHaveLength(control.limits.docsPerCall);
     const sideLetters = attachments.filter((a) => a.conv === convKey(onCopiedFinding));
     expect(sideLetters.map((a) => [a.name, a.findingId, a.state])).toEqual(
       [1, 2, 3].map((n) => [`Side letter ${n}.pdf`, copiedFinding.id, 'done']));
@@ -213,7 +215,7 @@ describe('files attached and not yet sent on a deal another PC deletes (#117)', 
     // the next message on the copy takes its files with it, and the finding's stay with the finding
     await ask(B.store, onCopy, 'Do the lender consents cover the change of control?');
     expect(sent.at(-1)?.dealId).toBe(copyId);
-    expect(sent.at(-1)?.attachments).toHaveLength(MAX_ATTACHED);
+    expect(sent.at(-1)?.attachments).toHaveLength(control.limits.docsPerCall);
     expect(B.store.get().ui.attachments.map((a) => a.name)).toEqual([1, 2, 3].map((n) => `Side letter ${n}.pdf`));
     stop();
   });
@@ -316,111 +318,4 @@ describe('a carry that finds nothing synced yet (#744)', () => {
       await B.repo.close();
     }
   });
-});
-
-it('admits only scoped attachments, respects the existing limit, and keeps the retry intent', async () => {
-  const attach = vi.fn<DocumentService['attach']>()
-    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'First refusal' }))
-    .mockImplementation(async (_dealId, { name }) => ok({ doc: name, docId: name }));
-  const { store } = make({ docs: { attach } });
-  const dealId = await deal(store);
-  const scope = { kind: 'deal', dealId } as const;
-  const session = createCatalogSession(store, { kind: 'desktop', window: true });
-  const files = pdfs('Facility', MAX_ATTACHED + 1);
-  expect(await session.dispatch({
-    name: 'AttachConversationFiles', input: { scope, files, dealId: 'another-deal' },
-  })).toMatchObject({ ok: false, error: { kind: 'invalid' } });
-  expect(await session.dispatch({
-    name: 'AttachConversationFiles', input: { scope: { kind: 'deal', dealId: 'constructor' }, files },
-  })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  expect(attach).not.toHaveBeenCalled();
-  const request = { name: 'AttachConversationFiles', input: { scope, files } } as const;
-  expect(await session.dispatch(request)).toMatchObject({ ok: true });
-  expect(attach.mock.calls.map(([target, file]) => [target, file.name]))
-    .toEqual(files.slice(0, MAX_ATTACHED).map(({ name }) => [dealId, name]));
-  expect(store.get().ui.toasts.some(({ text }) => text.startsWith('1 not attached'))).toBe(true);
-  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
-  expect(notice?.action?.intentId).toBeDefined();
-  const retry = (intentId: string | undefined) => session.dispatch({ name: 'RunNotice', input: { intentId } });
-  attach.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Second refusal' }));
-  // A refused retry offers its own Retry notice, so the run itself reports success.
-  expect(await retry(notice?.action?.intentId)).toMatchObject({ ok: true });
-  const again = store.get().ui.toasts.filter(({ action }) => action?.label === 'Retry').at(-1);
-  expect(again?.action?.intentId).not.toBe(notice?.action?.intentId);
-  expect(await retry(again?.action?.intentId)).toMatchObject({ ok: true });
-  expect(store.get().ui.attachments.map(({ name }) => name).sort())
-    .toEqual(files.slice(0, MAX_ATTACHED).map(({ name }) => name).sort());
-});
-
-it.each(['sign-out', 'replacement'] as const)('does not publish a late upload after %s', async (change) => {
-  const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
-  const attach = vi.fn<DocumentService['attach']>().mockReturnValue(finish.promise);
-  const { store } = make({ docs: { attach } });
-  const dealId = await deal(store);
-  const scope = { kind: 'deal', dealId } as const;
-  const adding = windowCatalog(store).dispatch({
-    name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) },
-  });
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
-  if (change === 'replacement') retireWindowCatalog(store);
-  else vi.spyOn(store, 'readOnly').mockReturnValue('Sign in');
-  finish.resolve(ok({ doc: 'Facility 1.pdf', docId: 'facility' }));
-  await adding;
-  expect(store.get().ui.attachments).toEqual([]);
-  expect(store.get().ui.toasts.some(({ action }) => action?.label === 'Retry')).toBe(false);
-  expect(store.get().ui.toasts.some(({ text }) => text === 'This attachment is unavailable')).toBe(false);
-});
-
-it('does not publish a late retried upload after its window is replaced', async () => {
-  const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
-  const attach = vi.fn<DocumentService['attach']>()
-    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'First refusal' }))
-    .mockReturnValueOnce(finish.promise);
-  const { store } = make({ docs: { attach } });
-  const dealId = await deal(store);
-  const scope = { kind: 'deal', dealId } as const;
-  await windowCatalog(store).dispatch({
-    name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) },
-  });
-  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
-  const retrying = windowCatalog(store).dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledTimes(2));
-  retireWindowCatalog(store);
-  finish.resolve(ok({ doc: 'Facility 1.pdf', docId: 'facility' }));
-  await retrying;
-  expect(store.get().ui.attachments).toEqual([]);
-});
-
-it('keeps the Retry notice when the composer is full', async () => {
-  const attach = vi.fn<DocumentService['attach']>()
-    .mockResolvedValueOnce(fail({ kind: 'failed', message: 'First refusal' }))
-    .mockImplementation(async (_dealId, { name }) => ok({ doc: name, docId: name }));
-  const { store } = make({ docs: { attach } });
-  const dealId = await deal(store);
-  const scope = { kind: 'deal', dealId } as const;
-  const session = windowCatalog(store);
-  await session.dispatch({ name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) } });
-  const notice = store.get().ui.toasts.find(({ action }) => action?.label === 'Retry');
-  await session.dispatch({ name: 'AttachConversationFiles', input: { scope, files: pdfs('Other', MAX_ATTACHED) } });
-  const retried = await session.dispatch({ name: 'RunNotice', input: { intentId: notice?.action?.intentId } });
-  expect(retried).toMatchObject({ ok: false });
-  expect(store.get().ui.toasts.some(({ action }) => action?.intentId === notice?.action?.intentId)).toBe(true);
-});
-
-it('does not publish a late upload after its conversation scope is deleted', async () => {
-  const finish = gate<Awaited<ReturnType<DocumentService['attach']>>>();
-  const attach = vi.fn<DocumentService['attach']>().mockReturnValue(finish.promise);
-  const { store } = make({ docs: { attach } });
-  const dealId = await deal(store);
-  const scope = { kind: 'deal', dealId } as const;
-  const adding = windowCatalog(store).dispatch({
-    name: 'AttachConversationFiles', input: { scope, files: pdfs('Facility', 1) },
-  });
-  await vi.waitFor(() => expect(attach).toHaveBeenCalledOnce());
-  const { deals, ...state } = store.get();
-  expect(deals[dealId]).toBeDefined();
-  store['set']({ ...state, deals: {} });
-  finish.resolve(ok({ doc: 'Facility 1.pdf', docId: 'facility' }));
-  await adding;
-  expect(store.get().ui.attachments).toEqual([]);
 });

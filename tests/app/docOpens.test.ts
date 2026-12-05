@@ -25,7 +25,6 @@ describe('Store.ui counts document opens', () => {
     const { store } = recoveryApp();
     store.ui({ doc: 1 });
     store.ui({ doc: null, docAside: null });
-    store.ui({ side: null });
     expect(store.get().ui.docOpens).toBe(1);
   });
 });

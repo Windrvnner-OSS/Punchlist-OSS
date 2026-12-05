@@ -388,8 +388,13 @@ export interface DocumentService {
    * room again, by its recorded location or else by content hash. `notFound` means no such file exists.
    */
   page(dealId: string, doc: DocumentRef, loc: string): Promise<Result<PageView>>;
-  /** index one file into the deal; returns its id and the name it is indexed under */
-  attach(dealId: string, file: { name: string; bytes: Uint8Array }): Promise<Result<{ doc: string; docId: string }>>;
+  /**
+   * Index one file into the deal and return its name and id. Chat validates the incoming format before saving or reusing it.
+   * Other callers can keep attached sheets whose indexing read needs to be retried.
+   */
+  attach(
+    dealId: string, file: { name: string; bytes: Uint8Array }, options?: { requireReadable?: true },
+  ): Promise<Result<{ doc: string; docId: string }>>;
   /**
    * A deal deleted on another PC has been kept here as a copy: the files attached on the deal become the copy's too
    * (#117). Left out, a copy has no attached files of its own. The result says how many lines were written and how

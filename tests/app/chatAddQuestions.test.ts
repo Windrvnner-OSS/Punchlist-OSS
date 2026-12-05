@@ -1,12 +1,13 @@
 // @vitest-environment node
 // Pasted questions added in a deal's conversation: the answer carries the texts the model took, and the app adds them
 // once, after a good answer. A failed answer, a conversation that is gone, or any other kind of conversation adds none.
+import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ask, convKey, type Scope } from '../../src/app/conversations';
+import { convKey, type Scope } from '../../src/app/conversations';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { fail, ok } from '../../src/domain/result';
@@ -73,4 +74,16 @@ it('sends a request the desktop window can pass across its process boundary', as
   const { store, dealId, asked } = await start(async () => said('Ok.'));
   await ask(store, { kind: 'deal', dealId }, 'What is open?');
   expect(() => structuredClone(asked.mock.calls[0][0])).not.toThrow();
+});
+
+it('adds nothing when the signed-in person changes while the answer is being saved', async () => {
+  const { store, dealId } = await start(async () => said('Added 250 questions.', pasted));
+  const save = store.setThread.bind(store);
+  vi.spyOn(store, 'setThread').mockImplementation(async (...args) => {
+    const saved = await save(...args);
+    Object.assign(store, { state: { ...store.get(), user: { name: 'Someone Else', initials: 'SE' } } });
+    return saved;
+  });
+  await ask(store, { kind: 'deal', dealId }, pasted.join('\n'));
+  expect(dealQuestions(store.get(), dealId)).toHaveLength(0);
 });

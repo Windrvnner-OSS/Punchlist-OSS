@@ -11,6 +11,8 @@ interface EntryPolicy {
   loadRecords?: true | 'checklistEdit';
   writeAction?: true;
   hosted?: true;
+  // Chat commands are available on the host, not the legacy in-process catalogs (#1739).
+  hostedOnly?: true;
   windowFallback?: true;
   /** The public entry that runs this in-process command, so a retry of its operation stays public (#1739). */
   wrappedBy?: string;
@@ -47,6 +49,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
+  ...policyEntries({
+    disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
+  }, ['Chat', 'AttachChatFile']),
   ...policyEntries({ disposition: 'both', hosted: true, windowFallback: true }, ['Undo', 'DiscardOperation']),
 
   ...policyEntries({ disposition: 'both', hosted: true, writeAction: true, windowFallback: true }, ['Retry']),
@@ -86,7 +91,6 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RegroupDealItems',
   ]),
   // #1739: A conversation command is off for the MCP server.
-  ...policyEntries({ disposition: 'both', reference: 'dealId', mcp: false }, ['Ask']),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved', 'AddFolders', 'RestoreFolder',
@@ -103,6 +107,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
     'Conflicts', 'Deleted', 'DealStatus',
   ]),
+  ...policyEntries({ disposition: 'both', reference: 'deal', hostedOnly: true, mcp: false }, ['Chats']),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
@@ -122,6 +127,7 @@ if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog pol
 
 export function admittedPolicy(name: string, client: ClientKind): EntryPolicy | undefined {
   const entry = policy.get(name);
+  if (entry?.hostedOnly) return undefined;
   if (entry?.disposition === 'both' || (entry?.disposition === 'desktop' && client === 'desktop')) return entry;
 }
 

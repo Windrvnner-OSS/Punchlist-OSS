@@ -1,9 +1,8 @@
 // @vitest-environment node
-import { windowCatalog } from '../../src/app/windowCatalog';
 import { expect, it, vi } from 'vitest';
 import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { CreateQuestion, EditQuestionField, SetQuestionStatus } from '../../src/app/commands/questions';
-import { askVerdict, convKey } from '../../src/app/conversations';
+import { convKey } from '../../src/app/conversations';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import type { Message } from '../../src/app/state';
 import { Store } from '../../src/app/store';
@@ -14,6 +13,12 @@ import { val } from '../backend/reviewKit';
 import { deferred } from '../fixtures/deferred';
 import { deal, make } from './importKit';
 import { runNoticeAction } from './runNoticeAction';
+
+function checkSuggestion(store: Store, conversation: string, questionId: string, answerId: string) {
+  return createCatalogSession(store, { kind: 'desktop' }).dispatch({
+    name: 'CheckSuggestion', input: { conversation, questionId, answerId },
+  });
+}
 
 const text = 'Which version of the agreement was signed?';
 const answer: Message = {
@@ -46,10 +51,8 @@ it('rejects extra fields in a saved suggestion check', () => {
 
 it('keeps the result with the question text and restores it without asking the model again', async () => {
   const { store, addresses, dealId, conversation, questionId } = await setup();
-  const check = askVerdict(store, windowCatalog(store), conversation, questionId, answer.id);
-  const key = `${answer.id}|${questionId}`;
-  expect(store.get().ui.verdicts[key]).toBe('asking');
-  await check;
+  const check = checkSuggestion(store, conversation, questionId, answer.id);
+  val(await check);
   const reopened = new Store(store.services);
   await reopened.boot();
   await reopened.loadDeal(dealId, { gaps: false });
@@ -57,7 +60,6 @@ it('keeps the result with the question text and restores it without asking the m
   const cards = suggestedCards(reopened.get(), conversation).cards.get(answer.id);
   expect(cards).toMatchObject([{ question: { id: questionId }, verdict }]);
   expect(reopened.get().suggested[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
-  expect(reopened.get().ui.verdicts[key]).toBeUndefined();
   expect(addresses).toHaveBeenCalledExactlyOnceWith({ dealId, question: text, answer: answer.text });
   expect(reopened.get().questions[questionId]).toMatchObject({ status: 'open', response: '' });
 });
@@ -105,13 +107,10 @@ it.each(['before the call', 'during the call'])('refuses to save a hosted check 
 it('keeps a failed model check transient so the person can retry it', async () => {
   const { store, addresses, conversation, questionId } = await setup();
   addresses.mockResolvedValueOnce(fail({ kind: 'failed', message: 'Model offline' }));
-  await askVerdict(store, windowCatalog(store), conversation, questionId, answer.id);
-  const key = `${answer.id}|${questionId}`;
-  expect(store.get().ui.verdicts[key]).toBe('failed');
+  await checkSuggestion(store, conversation, questionId, answer.id);
   const port = localConversations(store.services.local);
   expect(val(await port.loadSuggested())[conversation]).toEqual([proposal(questionId)]);
-  await askVerdict(store, windowCatalog(store), conversation, questionId, answer.id);
-  expect(store.get().ui.verdicts[key]).toBeUndefined();
+  await checkSuggestion(store, conversation, questionId, answer.id);
   expect(val(await port.loadSuggested())[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
 });
 
@@ -121,7 +120,7 @@ it('retries the exact verdict when local storage refuses it, without checking ag
   const write = local.write.bind(local);
   const refusal = vi.spyOn(local, 'write').mockImplementation((key, value) => key === 'threadsSuggested'
     ? fail({ kind: 'storageFull', message: 'Disk full' }) : write(key, value));
-  await askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+  await checkSuggestion(store, conversation, questionId, answerId);
   const port = localConversations(local);
   expect(val(await port.loadSuggested())[conversation]).toEqual([proposal(questionId)]);
   val(await store.loadConversations());
@@ -136,13 +135,13 @@ it('retries the exact verdict when local storage refuses it, without checking ag
 
 it('offers only a save retry when rechecking returns the same verdict and the save fails', async () => {
   const { store, addresses, conversation, answerId, questionId } = await setup();
-  await askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+  await checkSuggestion(store, conversation, questionId, answerId);
   const local = store.services.local;
   const write = local.write.bind(local);
   const refusal = vi.spyOn(local, 'write').mockImplementation((key, value) => key === 'threadsSuggested'
     ? fail({ kind: 'storageFull', message: 'Disk full' }) : write(key, value));
   try {
-    await askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+    await checkSuggestion(store, conversation, questionId, answerId);
     const card = suggestedCards(store.get(), conversation).cards.get(answerId)?.[0];
     expect(card?.verdict).toEqual(verdict);
     expect(store.get().ui.toasts).toContainEqual(expect.objectContaining({
@@ -163,7 +162,7 @@ it('shows Retry when the model fails after a peer reload recreates the same kept
     called.resolve();
     return reply.promise;
   });
-  const check = askVerdict(store, windowCatalog(store), conversation, questionId, answerId);
+  const check = checkSuggestion(store, conversation, questionId, answerId);
   await called.promise;
   const before = store.get().suggested[conversation][0].verdict;
   val(await store.loadConversations());
@@ -171,8 +170,7 @@ it('shows Retry when the model fails after a peer reload recreates the same kept
   expect(reloaded).toEqual(before);
   expect(reloaded).not.toBe(before);
   reply.resolve(fail({ kind: 'failed', message: 'Model offline' }));
-  await check;
-  expect(store.get().ui.verdicts[`${answerId}|${questionId}`]).toBe('failed');
+  expect(await check).toMatchObject({ ok: false, error: { message: 'Model offline' } });
   const saved = val(await localConversations(store.services.local).loadSuggested());
   expect(saved[conversation]).toEqual([{ ...proposal(questionId), verdict }]);
 });
@@ -185,7 +183,7 @@ it.each(['edit', 'close', 'replace'] as const)('drops the result if the inputs c
     called.resolve();
     return reply.promise;
   });
-  const check = askVerdict(store, windowCatalog(store), conversation, questionId, answer.id);
+  const check = checkSuggestion(store, conversation, questionId, answer.id);
   await called.promise;
   if (change === 'edit') {
     val(await store.dispatch(EditQuestionField, { dealId, questionId, field: 'text', value: 'When was it signed?' }));
@@ -197,7 +195,6 @@ it.each(['edit', 'close', 'replace'] as const)('drops the result if the inputs c
   }
   reply.resolve(ok(verdict));
   await check;
-  expect(store.get().ui.verdicts[`${answer.id}|${questionId}`]).toBeUndefined();
   const saved = val(await localConversations(store.services.local).loadSuggested());
   expect(saved[conversation]).toEqual([proposal(questionId)]);
 });

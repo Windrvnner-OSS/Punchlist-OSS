@@ -4,6 +4,9 @@ This is the design for the rebuilt deal screen: a conversation on the left and a
 Tasks, Diligence, Q&A, and the items a person opens. None of it is built yet. Its decisions are in
 [decisions.md](decisions.md), under "Deal screen". Where this page and the decisions differ, the decisions win.
 
+The shots below show design mock-ups, not the current window. In the app, saved chats are available through
+`ask` and `chats`. The window has no composer, transcript, or Past Conversations menu (#1739).
+
 The mock-up is [deal-screen/mock.html](deal-screen/mock.html). Its styles are in the six `deal-screen/mock-*.css`
 files and its script in the seven `deal-screen/mock-*.js` files, which mock.html loads in order: shared parts, the
 sidebar, the conversation, the pane, Q&A, the open points (#888, step 3), and the screens themselves. Its icons are in

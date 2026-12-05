@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Action } from '../../src/app/action';
 import { ACTIONS } from '../../src/app/actions/all';
+import { AttachChatFile } from '../../src/app/actions/attachChatFile';
 import { AttachSelectedFile } from '../../src/app/actions/attachSelectedFile';
 import { CheckSuggestion } from '../../src/app/actions/checkSuggestion';
 import { DismissSuggestion } from '../../src/app/actions/dismissSuggestion';
@@ -12,7 +13,8 @@ import { ReadSuggestions } from '../../src/app/actions/readSuggestions';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
-import { Ask } from '../../src/app/actions/ask';
+import { Chats } from '../../src/app/actions/chats';
+import { Chat } from '../../src/app/actions/chat';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
@@ -276,7 +278,8 @@ const rows = (): Row[] => {
     noDeal(DealBrief, gone),
     noDeal(OpenGaps, gone),
     noDeal(ChecklistStanding, gone),
-    noDeal(Ask, { ...gone, message: 'Who signs?' }),
+    noDeal(Chat, { ...gone, message: 'Who signs?' }),
+    noDeal(Chats, { deal: gone.dealId }),
     noDeal(CheckAnswer, { ...gone, question: 'Who signs?', answer: 'The CEO' }),
     noDeal(DraftAll, gone),
     ...documentRows(),
@@ -286,6 +289,10 @@ const rows = (): Row[] => {
     {
       action: AttachSelectedFile, refusal: 'no staged file', expected: { kind: 'invalid' },
       run: async () => refusal(await AttachSelectedFile.run(make().store, { dealId: 'deal' })),
+    },
+    {
+      action: AttachChatFile, refusal: 'no staged file', expected: { kind: 'invalid' },
+      run: async () => refusal(await AttachChatFile.run(make().store, { dealId: 'deal' })),
     },
     noDeal(PreviewQaImport, { ...gone, rows: [QA_ROW] }),
     noDeal(ApplyQaImport, { ...gone, rows: [QA_ROW] }),

@@ -1,10 +1,10 @@
 // @vitest-environment node
+import { addToSources } from './conversationFixtures';
 import { expect, test, vi } from 'vitest';
-import { addToSources } from '../../src/app/attachments';
 import { AttachDocumentToFinding, CreateFinding, EditFinding } from '../../src/app/commands/findings';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
 import { convKey } from '../../src/app/conversationScope';
-import { applyShownAnswer } from '../../src/app/shownAnswer';
+import { applyShownAnswer } from './shownAnswerFixture';
 import type { Message } from '../../src/app/state';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';
 import { resultValue } from '../../src/domain/result';

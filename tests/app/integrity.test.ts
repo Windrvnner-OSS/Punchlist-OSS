@@ -1,4 +1,5 @@
 // Regressions for data-integrity defects.
+import { ask } from './conversationFixtures';
 import { describe, it, expect, vi } from 'vitest';
 const kept = vi.hoisted(() => ({ undoKept: 200, auditEntries: 200 }));
 vi.mock('../../src/control', async (original) => {
@@ -19,7 +20,6 @@ import { decodeText } from '../../src/domain/textEncoding';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../../src/adapters/mocks';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, EditQuestionField, DeleteQuestion } from '../../src/app/commands/questions';
-import { ask } from '../../src/app/conversations';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import { findingsSheet } from '../../src/domain/importExport';
 

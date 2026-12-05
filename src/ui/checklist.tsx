@@ -7,7 +7,7 @@ import {
 import { titleStyle } from './titleStyle';
 import { Fragment, type ComponentChildren, type RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
-import { askAbout, itemStanding, versionsWord, pageHash } from '../app/state';
+import { itemStanding, versionsWord, pageHash } from '../app/state';
 import type { ItemKind, ItemStanding, State } from '../app/state';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { useAppState, useStore, fmtDate, useToSidebarBottom, useDismiss } from './hooks';
@@ -205,7 +205,7 @@ export function ChecklistPage({ dealId }: { dealId: string }) {
   };
   return (
     <div class="home top wide">
-      <PageTop deal={d} route="checklist" placeholder={askAbout(d.name)} />
+      <PageTop deal={d} route="checklist" />
       <Stalled deal={d} />
       <section class={`brieflet ckpage ${rises ? 'rise' : ''}`}>
         {!inherited && Array.isArray(rows) && <AddThemLine dealId={d.id} />}

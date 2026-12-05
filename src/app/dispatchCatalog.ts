@@ -1,6 +1,6 @@
+import { chatSignIn } from './actions/chat';
 import { samePerson } from '../domain/names';
 import { dispatchPreferences } from './windowPreferences';
-import { keepSuggestionProposal } from './windowSuggestions';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
 import { z } from 'zod';
 import { fail, invalid, notFound, ok, type Failure, type Result } from '../domain/result';
@@ -29,9 +29,6 @@ import { EditDeal, RestoreFolder } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
-import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
-import { dispatchConversationFiles } from './windowConversationAttachments';
-import { dispatchWindowConversation } from './windowConversationIntents';
 import { dispatchLateWindowCheckpoint, dispatchReplacementCheckpoint } from './lateWindowCheckpoint';
 import { dispatchDraftCheckpoint } from './windowDraftCheckpoints';
 import { dispatchWindowDiligence } from './windowDiligenceIntents';
@@ -55,7 +52,6 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'reloadWindow' }
   | { kind: 'questionEditor'; actor: string }
-  | ComposerSent
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
   | import('./windowCloseSettled').WindowCloseRefusal
   | ConfirmationPreview;
@@ -141,7 +137,10 @@ function catalogAdmission(
 ) {
   if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
     const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
-    return store.commandAdmission(entry.name, { quiet });
+    const refused = store.commandAdmission(entry.name, { quiet });
+    if (entry.name === 'Chat' && refused && !refused.ok && 'reason' in refused.error
+      && refused.error.reason === 'signedOut') return fail(chatSignIn(refused.error.message));
+    return refused;
   }
 }
 
@@ -244,19 +243,11 @@ export function createCatalogSession(
     signal?.removeEventListener('abort', dispose);
   }
   signal?.addEventListener('abort', dispose, { once: true });
-  // #1739: The owning Store drains an admitted answer even after its window closes.
-  function drainedProposal(request: CatalogRequest) {
-    if (isWindow && mode === 'hosted' && request.name === 'KeepSuggestionProposal') {
-      const envelope = windowActionEnvelope.safeParse(request);
-      if (!envelope.success) return actionParseFailure(envelope.error);
-      return keepSuggestionProposal('window', store, request.input);
-    }
-  }
   // #1739: A request may carry its connection's signal, for a session shared by several outside connections.
   async function dispatch(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
-    const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
+    const exit = localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
     if (refused) return refused;
@@ -351,10 +342,7 @@ async function dispatchWindowAction(
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
   }
-  if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
-  if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
-  const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
-    ?? dispatchWindowConversation(store, request, live);
+  const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live);
   if (windowOutcome) return windowOutcome;
   if (!hostedPolicy(request.name)?.windowFallback) {
     return fail(notFound('Catalog entry not found', request.name));

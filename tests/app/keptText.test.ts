@@ -107,10 +107,10 @@ describe('drafts kept across a restart', () => {
     const read = vi.spyOn(local, 'read');
     const write = vi.spyOn(local, 'write');
     const drafts = await fresh();
-    expect(() => drafts.keptDrafts('composer', drafts.isText)).toThrow('Initialize kept text');
+    expect(() => drafts.keptDrafts('test-text', drafts.isText)).toThrow('Initialize kept text');
 
     drafts.initializeKeptText(local);
-    drafts.keptDrafts('composer', drafts.isText);
+    drafts.keptDrafts('test-text', drafts.isText);
     drafts.keptDrafts('finding-ask', drafts.isText);
 
     expect(read).toHaveBeenCalledExactlyOnceWith(KEPT_TEXT_KEY);
@@ -143,7 +143,7 @@ describe('drafts kept across a restart', () => {
 
   it('keeps text in memory when storage is full and writes it the next time the port is available', async () => {
     const drafts = await load();
-    const map = drafts.keptDrafts('composer', drafts.isText);
+    const map = drafts.keptDrafts('test-text', drafts.isText);
     const write = vi.spyOn(local, 'write')
       .mockReturnValueOnce(fail({ kind: 'storageFull', message: 'Storage is full' }));
     const text = 'Confirm whether the consent applies to the whole term loan facility.';
@@ -156,20 +156,6 @@ describe('drafts kept across a restart', () => {
 
     drafts.saveKeptDrafts();
     const restarted = await load();
-    expect(restarted.keptDrafts('composer', restarted.isText).get('project-aster')).toBe(text);
+    expect(restarted.keptDrafts('test-text', restarted.isText).get('project-aster')).toBe(text);
   });
-});
-
-it('drops the retired refused-commands map at start and keeps the log-question maps (#1054)', async () => {
-  local.write(KEPT_TEXT_KEY, {
-    'refused-commands': [['deal:d_1', ['Log a question: Is the permit list final?']]],
-    'refused-questions': [['deal:d_1', ['Is the permit list final?']]],
-  });
-  const k = await load();
-  const refused = await import('../../src/app/refusedCommands');
-  refused.initializeRefusedCommands();
-  k.saveKeptDrafts();
-  const saved = local.read(KEPT_TEXT_KEY) as Record<string, unknown>;
-  expect(saved['refused-commands']).toBeUndefined();
-  expect(saved['refused-questions']).toEqual([['deal:d_1', ['Is the permit list final?']]]);
 });

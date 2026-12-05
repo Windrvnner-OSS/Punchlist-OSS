@@ -1,23 +1,18 @@
-// The parts of a conversation's page: the trail at its top, what it is about, its exchanges, and what it says when
+// The parts of a record page: the trail, the record, and what it says when
 // what it was about is gone.
-import type { SuggestionCard } from '../app/suggestedQuestion';
 import type { ComponentChildren } from 'preact';
 import { useAppState, useStore, fmtDate } from './hooks';
 import type { Store } from '../app/store';
-import { Icon } from './icons';
 import { Ref } from './ref';
 import { withoutAbsentMarkers } from '../domain/cite';
-import { canAddToSources, fewDocuments } from '../app/citations';
+import { fewDocuments } from '../app/citations';
 import { ConflictView } from './conflict';
-import { DocName } from './docName';
-import { ResearchView, SourceChips } from './research';
+import { SourceChips } from './research';
 import { closeDocument } from './nav';
-import { Answer } from './answer';
 import type { Scope } from '../app/conversations';
 import { windowCatalog } from '../app/windowCatalog';
-import { docKey, type Deal, type Question, type Source, type Tombstone } from '../domain/model';
-import { addToSources } from '../app/attachments';
-import { dealHash, type Message, pageHash } from '../app/state';
+import { type Deal, type Question, type Source, type Tombstone } from '../domain/model';
+import { dealHash, pageHash } from '../app/state';
 import { KeptAsk } from './findingAsk';
 import { editDrafts } from '../app/findingDrafts';
 
@@ -149,68 +144,5 @@ function Response({ question, onOpen }: { question: Question; onOpen: (src: Sour
           onOpen={first ? () => onOpen(first) : undefined} />
       </p>
     </>
-  );
-}
-
-/** One exchange: what was asked, with any files sent with it, and the answer, or where it has got to. */
-export function Exchange({ scope, mine, reply, waiting, onOpen, suggest }: {
-  scope: Scope; mine: Message; reply: Message | undefined; waiting: string | undefined;
-  onOpen: (src: Source, ask?: string) => void; suggest: readonly SuggestionCard[] | undefined;
-}) {
-  const store = useStore();
-  let answer: ComponentChildren;
-  if (!reply || reply.state === 'pending') answer = <Pending scope={scope} reply={reply} waiting={waiting} />;
-  else if (reply.state === 'failed') {
-    answer = (
-      <div class="ai failed" role="alert"><span>Couldn’t get an answer</span>
-        <button type="button" class="tundo" onClick={() => void windowCatalog(store).dispatch({
-          name: 'RetryConversation', input: { scope, messageId: reply.id },
-        })}>Retry</button>
-      </div>
-    );
-  } else answer = <Answer scope={scope} message={reply} asked={mine.text} onOpen={onOpen} suggest={suggest} />;
-  return (
-    <div><div class="me">{mine.text}</div>
-      {mine.attached?.length ? <SentFiles scope={scope} files={mine.attached} /> : null}
-      {answer}
-    </div>
-  );
-}
-
-/** The files sent with a question; under a finding, one that is not among its sources can be added to them. */
-function SentFiles({ scope, files }: { scope: Scope; files: NonNullable<Message['attached']> }) {
-  const store = useStore();
-  const state = useAppState();
-  const finding = scope.kind === 'finding' ? state.findings[scope.findingId] : null;
-  return (
-    <div class="matt">{files.map((file) => (
-      <span class="chip att" key={docKey(file)}><Icon name="doc" size={12} /><DocName name={file.doc} />
-        {canAddToSources(finding, file) && <button type="button" class="addsrc" data-addsrc
-          onClick={() => void addToSources(store, finding.dealId, finding.id, file)}>Add to Sources</button>}
-      </span>
-    ))}</div>
-  );
-}
-
-/** An answer under way: the research as it goes, where the backend shows it, else three dots. */
-function Pending({ scope, reply, waiting }: {
-  scope: Scope; reply: Message | undefined; waiting: string | undefined;
-}) {
-  const store = useStore();
-  const state = useAppState();
-  if (reply && state.can.research) {
-    const stop = state.can.stop ? { onStop: () => void windowCatalog(store).dispatch({
-      name: 'StopConversation', input: { scope, messageId: reply.id },
-    }) } : {};
-    return (
-      <div class="ai pending rsching" role="status" aria-label={waiting ?? 'Researching'}>
-        <ResearchView working since={reply.at} research={state.ui.researching[reply.id]} waiting={waiting} {...stop} />
-      </div>
-    );
-  }
-  return (
-    <div class="ai pending" role="status" aria-label={waiting ?? 'Thinking'}>
-      <span class="dots"><i /><i /><i /></span>{waiting && <span class="waitsi">{waiting}</span>}
-    </div>
   );
 }

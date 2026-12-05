@@ -305,8 +305,11 @@ a desktop peer's detach. The Store reserves targets and rechecks the approved re
 writes in its queue. Repository preconditions check read and write revisions at commit.
 An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
 The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
-`PreviewQaImport`, `AttachSelectedFile`, and `ReadChecklistImport` and `PreviewChecklistImport` with a `path`, consume the grant after input validation, even if the action then fails.
-The host does not read paths from these requests. Native window file selection stays in process (#1739).
+`PreviewQaImport`, `AttachSelectedFile`, `AttachChatFile`, and `ReadChecklistImport` and `PreviewChecklistImport`
+with a `path`, consume the grant after input validation, even if the action then fails. The host does not read paths from these requests. Native window file selection stays in process
+(#1739). For `ask -f`, the caller stages each file and calls `AttachChatFile` once per file, then passes all returned
+`{ doc, docId }` pairs to one `Chat` request. Chat files live in the deal or, for Home, in the signed-in person's own
+files. `Chat` checks the references before saving the turn and keeps them in history and for retry.
 
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or unread dates and values. Hosted file previews
 put the prepared input on each outcome row. Each page of a file preview stages the file again. Hosted `ApplyQaImport` takes only reviewed rows and returns counts
@@ -334,8 +337,8 @@ to the linked workbook and layout captured by its update. Each attempt reads the
 after a successful save uses the cells from that save as its baseline, leaving unapplied workbook edits pending.
 If the link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
 Conversation intake waits for the submitting account’s restored history and acknowledges the question after it is
-kept on this PC. If history is unavailable, the composer keeps the question for another
-attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
+kept on this PC. If history is unavailable, `ask` refuses the submission. A question left without an answer by a
+host exit can be retried with `ask --retry` after its conversation is restored.
 
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
@@ -526,10 +529,10 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
   holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
   any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
-  Its steps are shown live and kept with the answer. The answer may carry an `offer` (open page, add
-  unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
-  the answer, and runs only when the person presses its button. The composer's slash commands are in
-  `src/app/slashCommands.ts`.
+  Its steps are available live through `chats` and kept with the answer. The answer may carry an `offer` (open page,
+  add unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
+  the answer, and returns with the reply. The window has no chat composer or transcript. The host exposes
+  `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
   page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
@@ -690,17 +693,21 @@ matches its wording. `ReadSuggestions` returns the kept entries through the cata
 facts in local storage alongside its conversation messages. Recovery reads conversation history before making a copy
 of a deleted deal, and the copied conversations keep the suggestion facts under the recovered question IDs.
 A suggestion retry saves the same fact to the conversation log.
-`KeepSuggestionProposal` is available only through the window catalog.
+
+The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question before the answer
+worker runs and waits by default. Answers for one chat run in order. The saved reply names the model tier, a failed one too so a retry asks the same model, and a
+read of a running reply uses the host's live research steps. `Chats` pages saved chats with `limits.searchPage`
+and reads the full transcript by key or per-scope number. A finding or question has one unnumbered chat. The
+private `Ask` action only calls the model for the worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open
 questions take more than one call, they are asked in parts (`inParts`) and every question any part names is kept. A
 reply naming an id it was not shown, or no id and not "none", is a failed reply and is asked again (`namesOnlyShown`);
 code keeps only ids it offered. Each proposal is saved with the question's text as asked
-(`src/app/suggestedQuestion.ts`). The card under the answer shows proposals for questions that are still open with
-exactly that text (`stillAsks`), whose response is absent from the conversation, and whose suggestion is still active.
-Each card offers **Check**, **Use as Response**, and **Not this one**. **Check** saves the model's verdict for that
-wording, and **Not this one** saves the dismissal (#1120).
+(`src/app/keepProposal.ts`). The worker saves proposals directly, with the same freshness checks as the
+catalog's suggestion actions. Chat results return the conversation, answer and question ids for checking or
+dismissing suggestions. Checking keeps the verdict for that wording and dismissing puts it away (#1120).
 
 ## UI rules
 

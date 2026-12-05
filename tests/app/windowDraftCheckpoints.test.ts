@@ -21,8 +21,6 @@ it('admits standalone draft snapshots only in the owning window', async () => {
   const cases: [DraftCheckpoint, string, string, unknown][] = [
     [{ kind: 'rename', dealId, draft: rename }, 'deal-name', dealId, rename],
     [{ kind: 'finding', findingId: 'f_finding', draft: finding }, 'finding-edit', 'f_finding', finding],
-    [{ kind: 'composer', scope: { kind: 'deal', dealId }, text: 'Draft question' },
-      'composer', `deal:${dealId}`, 'Draft question'],
   ];
   const cli = createCatalogSession(store, { kind: 'desktop' });
   expect(cli.describe().some((entry) => entry.name === 'CheckpointDraft')).toBe(false);

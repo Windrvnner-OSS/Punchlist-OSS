@@ -89,7 +89,7 @@ export async function openQuestionResponse(page, dealId, picked) {
   return questionId;
 }
 
-async function typeBeforeClose(field, text) {
+export async function typeBeforeClose(field, text) {
   await field.evaluate((input, value) => {
     input.focus();
     // Composition pauses autosave. Only the mounted editor's exit captures this value.

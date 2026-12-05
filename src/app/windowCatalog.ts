@@ -1,12 +1,8 @@
 import type { PreferenceRequest } from './windowPreferences';
-import type { ProposalRequest } from './windowSuggestions';
 import type { LifecycleRequest } from './windowLifecycle';
 import { sameConfirmationTarget, type ConfirmationAnswer, type ConfirmationPreview } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
 import { fail, ok, type Failure } from '../domain/result';
-import type { WindowConversationRequest } from './windowConversationIntents';
-import type { ComposerSubmission } from './windowComposerSend';
-import type { ConversationFiles } from './windowConversationAttachments';
 import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
 import type { WindowDiligenceRequest } from './windowDiligenceIntents';
 import type { DraftCheckpoint, WindowDraftRequest } from './windowDraftCheckpoints';
@@ -28,7 +24,6 @@ export type WindowRequest =
   | WindowStartupRequest
   | LifecycleRequest
   | PreferenceRequest
-  | ProposalRequest
   | {
     name: 'CheckSuggestion' | 'DismissSuggestion';
     input: { conversation: string; answerId: string; questionId: string };
@@ -36,12 +31,9 @@ export type WindowRequest =
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
-  | WindowConversationRequest
   | WindowDiligenceRequest
   | WindowUnresolvedRequest
-  | WindowDraftRequest
-  | { name: 'SubmitConversation'; input: ComposerSubmission }
-  | { name: 'AttachConversationFiles'; input: ConversationFiles };
+  | WindowDraftRequest;
 
 export type WindowCatalog = {
   dispatch(request: WindowRequest): ReturnType<Session['dispatch']>;

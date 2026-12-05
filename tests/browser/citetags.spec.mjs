@@ -367,13 +367,6 @@ async function openCitation(page, ref, activation = 'click') {
   await page.setViewportSize({ width: 1280, height: 736 });
   const fromFinding = await openCitation(page, finding.first(), 'Enter');
   await page.click('#doc-close');
-  const ask = async () => {
-    await page.fill('#pask', 'What changed in the lock-up ratio in the latest draft?');
-    await page.press('#pask', 'Enter');
-    return page.locator('.msgs .ai .ref .rb[role="button"]').first();
-  };
-  const fromChat = await openCitation(page, await ask(), 'Space');
-
   await page.goto(`${URL}#qa-${dealId}`);
   await page.click('#qa-add');
   const question = page.locator('.det:not([inert]) textarea.qtext');
@@ -397,8 +390,7 @@ async function openCitation(page, ref, activation = 'click') {
   const checklistCursor = await cursor(source);
   await source.click();
   await page.waitForSelector('#from-item');
-  const fromChecklist = await openCitation(page, await ask(), 'popover');
-  const interactive = [fromFinding, fromChat, fromQa, fromChecklist];
+  const interactive = [fromFinding, fromQa];
   say('only-interactive-citations-get-the-pointer-cursor', findingCursors.length >= 4
     && findingCursors.every((value) => value === 'pointer') && checklistCursor === 'pointer'
     && interactive.every(({ pointer, focused }) => pointer === 'pointer' && focused)

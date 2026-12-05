@@ -1,7 +1,7 @@
 // @vitest-environment node
+import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { checkedOffer } from '../../src/app/answerOffer';
-import { ask } from '../../src/app/conversations';
 import { allHits, loadAllForSearch } from '../../src/app/search';
 import { dealUiOnRouteChange, initialState, myDeals } from '../../src/app/state';
 import { canChooseModel, pickNames } from '../../src/app/dealUi';

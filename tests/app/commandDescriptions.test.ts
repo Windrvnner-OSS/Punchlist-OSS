@@ -93,10 +93,10 @@ describe('the catalog', () => {
     expect(ALL.some((entry) => entry.kind === 'action')).toBe(true);
   });
 
-  it('lists every action exported from src/app/actions', () => {
+  it('lists every public action exported from src/app/actions', () => {
     const modules = import.meta.glob('../../src/app/actions/**/*.ts', { eager: true });
     const exported = Object.entries(modules)
-      .filter(([file]) => !file.endsWith('/all.ts'))
+      .filter(([file]) => !file.endsWith('/all.ts') && !file.endsWith('/ask.ts'))
       .flatMap(([, found]) => Object.values(found as object).filter((value) => value?.kind === 'action'));
     expect(exported.length).toBeGreaterThan(0);
     expect(ACTIONS).toEqual(expect.arrayContaining(exported));
@@ -135,9 +135,6 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
   ['EditDeal', ask('overview.tsx', '<AskFirst', 'Swap a checklist list')],
   ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
   ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
-  ['UseAsResponse', ask('answer.tsx', '<ReplacePrompt', 'Replace the response')],
-  ['UseAsResponse', ask('answer.tsx', 'role="alertdialog"', 'its prompt')],
-  ['UseAsResponse', ask('sidePane.tsx', 'role="alertdialog"', 'its prompt')],
   ['AcceptDraft', ask('qa.tsx', '· Confirm', 'Replace Your Text')],
   ['DraftAll', ask('draftAllButton.tsx', '· confirm', 'Draft all, in its long and short labels', 2)],
 ];
@@ -179,6 +176,7 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
 
 const HOSTED_CONFIRMATIONS = [
   'AddFolders', 'ApplyQaImport', 'CloseSettledQuestions', 'CreateDeal', 'RemoveFolder', 'UndoLastImport',
+  'UseAsResponse',
 ];
 
 describe('entries that ask first', () => {

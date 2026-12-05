@@ -22,21 +22,12 @@ export const answerText = (message: Message) =>
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
 export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));
 
-/** The exchanges in thread order, including a final question whose answer has yet to appear. */
-export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {
-  const pairs: [Message, Message | undefined][] = [];
-  for (let i = 0; i < thread.length; i += 2) {
-    pairs.push([thread[i], thread[i + 1]]);
-  }
-  return pairs;
-}
-
 /** The id given to the stand-in answer of a question whose answer never arrived (see `paired`). */
 export const unanswered = (questionId: string) => `${questionId}~unanswered`;
 const isStandIn = (m: Message) => m.id.endsWith('~unanswered');
 
 /**
- * The messages as question-and-answer pairs, in order: every question is followed by exactly one answer. Screens pair
+ * The messages as question-and-answer pairs, in order: every question is followed by exactly one answer. Retry pairs
  * messages by position, so this must hold even when the list was put together from several PCs:
  *  - a question with no answer (asked on a PC that closed before the answer came) gets a failed stand-in answer, which
  *    the person can retry. Its id comes from the question's, so every PC makes the same one and it is kept only once;
@@ -59,6 +50,19 @@ export function paired(list: Message[]): Message[] {
   return out;
 }
 
+/** #1739: A reply retains its question even when timestamps tie across turns. */
+function linkedReplies(messages: Message[]): Message[] {
+  const replies = new Map<string, Message[]>();
+  const ordered: Message[] = [];
+  for (const message of messages) {
+    if (message.role === 'ai' && message.replyTo) {
+      const group = replies.get(message.replyTo);
+      if (group) group.push(message);
+      else replies.set(message.replyTo, [message]);
+    } else ordered.push(message);
+  }
+  return ordered.flatMap((message) => [message, ...(replies.get(message.id) ?? [])]);
+}
 
 /**
  * One conversation as kept (`kept`) and as this window holds it (`here`), merged by message id. A kept message stands
@@ -74,7 +78,12 @@ export function merged(kept: Message[], here: Message[]): { list: Message[]; unk
     if (!k || (k.state !== 'done' && (m.state === 'pending' || m.state === 'done'))) { out.set(m.id, m); if (m.state !== 'pending') unkept = true; }
   }
   const order = (m: Message) => here.findIndex((x) => x.id === m.id);
-  const list = paired([...out.values()].sort((a, b) => (a.at !== b.at ? (a.at < b.at ? -1 : 1) : a.role !== b.role ? (a.role === 'me' ? -1 : 1) : order(a) - order(b))));
+  const sorted = [...out.values()].sort((left, right) => {
+    if (left.at !== right.at) return left.at < right.at ? -1 : 1;
+    if (left.role !== right.role) return left.role === 'me' ? -1 : 1;
+    return order(left) - order(right);
+  });
+  const list = paired(linkedReplies(sorted));
   return { list, unkept: unkept || list.some((m) => !out.has(m.id)) };
 }
 
@@ -118,6 +127,8 @@ const Kept = z.object({
   attached: z.array(z.object({ doc: z.string(), docId: z.string().min(1) })).optional(),
   research: Research.optional(),
   thread: Thread.optional(),
+  model: z.string().optional(),
+  replyTo: z.string().optional(),
   offer: Offer.optional(),
 });
 const SUGGESTIONS_KEY = 'threadsSuggested';

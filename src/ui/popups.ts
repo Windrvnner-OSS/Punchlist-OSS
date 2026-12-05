@@ -39,7 +39,7 @@ function lift(el: HTMLElement) {
   // where it sits, from the outer edge of that box (its top left, as the page shows it, before the box's own scroll)
   const x = el.offsetLeft + (from?.clientLeft ?? 0), y = el.offsetTop + (from?.clientTop ?? 0);
   const at: Lifted = { el, from, x, y, up: false, by: null, dx: 0, dy: 0 };
-  // a menu that opens upward (the composer's menus, the reading bar's) keeps its bottom edge as it grows or shrinks: told
+  // a menu that opens upward (the reading bar's menu) keeps its bottom edge as it grows or shrinks: told
   // by its own CSS, as one placed by its bottom edge moves its top when it grows by a pixel
   if (anchoredBelow(el, h)) { at.up = true; at.y = y + h; }
   const menu = el.matches(MENUS);

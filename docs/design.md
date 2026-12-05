@@ -16,7 +16,7 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
   - Where you are and what is chosen: the open tab, the current page in the slim rail, checked boxes, radios, chosen options and filters (a picked choice card is marked in gray instead; see Choice cards), and the check mark on an answer used as its response
   - Links and sources (citations, source numbers, link buttons, and links and buttons under the pointer)
   - Focus, selected text, a name being edited, and a drop target
-  - Progress (read progress, the open part of the Q&A bar, and a research step under way)
+  - Progress (read progress and the open part of the Q&A bar)
   - AI drafts (the Draft status word, a draft's actions, and the AI dot in a deal's news)
   - News on a finding (its update dot and its reviewed check mark) and a document held on this PC
   - A few small marks (deal and context chips, the mode badge, numbered cards, and the avatar)
@@ -30,25 +30,14 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 - **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Search (Ctrl K) as a field, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
 - **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview,
   Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the
-  trail, the header row, the ask box, and the content. There, the ask box runs the full width, stays one line until
-  it is used, and grows in place (option A). A deal page opens with the trail, the breadcrumb path at the top (Home
+  trail, the header row, and the content. A deal page opens with the trail, the breadcrumb path at the top (Home
   › deal › page · facts), with the counterparty alone at the top right. Then comes one header row: the deal name in
   the heading weight (see Type); the tabs (Overview, Findings, Checklist, and Q&A, each with its count in
   `--ink-3`); and, at the right, Deal status and one ⋯ menu. The ⋯ menu holds Check Again with its last-checked
   date, Rename, and, set apart, Delete Deal… A 1px `--line` rule runs under the header row, and the open tab has a
   2px `--accent` underline. On Q&A, scrolling down the list tucks the header row away and the list takes its height;
-  scrolling up, or reaching the top, brings it back. The trail, ask box, controls, and column heads stay, and the
+  scrolling up, or reaching the top, brings it back. The trail, controls, and column heads stay, and the
   trail's page name is then `--ink`, 500, standing in for the tabs (design C).
-- **Ask box:** The ask box sits under the header on every deal page. Until it is used, it is one line with a 999px radius
-  (03). On Q&A, an open question's panel takes its place. Once open, it is the same composer as Home's (04) and a
-  conversation's (06), with a 22px radius, 14px padding all around, 15px text on one line until more is typed, and 32px
-  buttons and send.
-- **Slash commands:** "/" at the start of an empty composer opens a glass panel as wide as the box, 8px from it: under
-  a Home or deal page's ask box, over a conversation's composer. Each row shows its `/command` in 14px monospace over a
-  one-line 13px `--ink-2` description; the row the arrows reached (`.hi`) has the `--card-hover` fill, the first at
-  open. The focus stays in the box: arrows move, Enter picks, Escape closes. **Log Question** puts a `.chip.att` chip
-  at the head of the box, with × to take it off. An action the AI offers is one `.btn sm` button 10px under the
-  answer's actions.
 - **Side pane:** The open item on Checklist sits in a glass pane beside the list, with its top on the list's top line and its bottom on the sidebar's bottom line (08). The open question on Q&A takes a glass panel across the top (09).
 - **Reading mode:** A demo PDF without a preview shows “Page preview unavailable.” in
   `--paper-ink` below the title. The paper still shows its page number, and the reading controls stay in place (#443).
@@ -63,8 +52,8 @@ Punchlist uses one type family, the computer's own interface font, as native app
 | Use | Weight | Size |
 |---|---|---|
 | Deal name (header) | 600, letter-spacing −0.4px | 24px |
-| A conversation's question, page headings (`h1`) | 600, letter-spacing −0.4px | 26px |
-| Home question, empty state | 600, letter-spacing −0.5px | 28px |
+| Page headings (`h1`) | 600, letter-spacing −0.4px | 26px |
+| Home and empty-state headings | 600, letter-spacing −0.5px | 28px |
 | Dialog titles | 600, letter-spacing −0.3px | 19px |
 | Section headings (`h2`), deal names in lists | 600, letter-spacing −0.2px | 18px |
 | An open finding's, item's or question's title | 600, letter-spacing −0.15px | 17px / 1.35 |
@@ -77,7 +66,7 @@ Punchlist uses one type family, the computer's own interface font, as native app
 | Column heads | 600, `--ink-2`, Apple title style | 11px |
 | Trail, meta lines | 400, `--ink-2` | 12–13px |
 
-The table gives the default sizes. [Controls](#controls) specifies 12.5px for composer buttons and native selects.
+The table gives the default sizes. [Controls](#controls) specifies 12.5px for native selects.
 Overview progress counts and source popover rows also use 12.5px as specified in their sections.
 
 Numbers that line up use tabular figures (`.num`). All text is en-US.
@@ -111,7 +100,9 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
 
 ## Glass, radii, and shadows
 
-- **Glass** (`.glass`): A `--glass` fill, a 1px `--glass-edge`, `backdrop-filter: blur(28px) saturate(150%)`, a 1px top highlight (`--spec`), a sheen from the top-left, and `--shadow`. It is used for the sidebar, the ask box, the Q&A panel, and the Checklist pane.
+- **Glass** (`.glass`): A `--glass` fill, a 1px `--glass-edge`, `backdrop-filter: blur(28px) saturate(150%)`, a 1px top
+  highlight (`--spec`), a sheen from the top-left, and `--shadow`. It is used for the sidebar, the Q&A panel, and the
+  Checklist pane.
 - **Popup glass:** Every panel that opens over the page, other than the tooltip, is glass too: dialogs, menus, popovers (a source's details on hover or focus), search results, and the connection card. None of them is a solid panel (outside Windows High Contrast). The page shows through each one, blurred, so it reads as glass and not as a gray card. Notices are popup glass too (see Notices); the app's tooltip stays solid `--toast` at 8px (see Tooltips). The recipe is as follows:
   - **Fill:** In dark, `--glass-2` alone; in light, `--menu-solid` at 36%.
   - **Blur:** `backdrop-filter: blur(12px) saturate(150%)`: the page behind reads through as soft shapes, so the panel is plainly glass, while a bright control behind it softens to a glow and never sharpens behind a label.
@@ -126,7 +117,7 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
 
   | Level | Recipe | Where |
   |---|---|---|
-  | Pane glass | `.glass` above | Sidebar, closed ask box, Q&A panel, Checklist pane |
+  | Pane glass | `.glass` above | Sidebar, Q&A panel, Checklist pane |
   | Popup | The popup glass recipe above (decisions.md: popups are glass, never solid). Menus 12px, search results and the connection card 14px, dialogs 22px; a source's popover has no approved radius yet (#571), so ask before choosing one. | Dialogs, menus, search results, the connection card, a source's popover |
   | Raised row | `--glass-2` fill, `inset 0 1px 0 var(--spec)` and a 1px `--glass-edge` ring (a box-shadow on `.rail a.on`, a border on `.f.on`), no blur, radius 9px (`.rail a.on`) or 14px (`.f.on`) | Home or the open deal in the sidebar, the open finding row |
   | Control | `--card` fill under a 1px `--line` edge, no blur, no highlight; `--card-hover` under the pointer. Switched on (a filter that is on): the edge turns `--ink-3` (`.btn.on`) or `--accent` | Buttons, editable values, fields, selects, the segmented control's track, a dialog's ×, the sidebar's Search |
@@ -149,18 +140,13 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   `--line` edge), the count in 12.5px tabular `--ink-3` (“3 of 17”, “Searching…”, “No matches”), 30px previous
   and next buttons, and close. The matches are a `--paper-hl` wash on the page; the current one is `--paper-mark`
   at 55%.
-- **Reading mode:** The conversation pane and follow-up composer use pane glass at `--r-pane`. The sticky trail keeps
-  its solid backing over the scrolling thread. Conversation content stops above the composer and keeps its place
-  from the end when the composer resizes. The pane's glass shows behind and below the composer. Its shadow extends
-  into the surrounding gaps. In dark, the placeholder and research details use stronger text tokens over glass
-  and the document page's glow (#437, #438, #442).
+- **Reading mode:** The record pane uses pane glass at `--r-pane`. The sticky trail keeps its solid backing.
 - **Radii:** Panes and dialogs are 22px (`--r-pane`); cards, search results, and the connection card 14px
   (`--r-card`); menus 12px; fields, selects, and list rows 9px (`--r-ctl`); and menu items and tooltips 8px.
-  Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, the closed ask
-  box, and notices are full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy
-  them: the sidebar's `+` (8px), a sidebar deal's more button (7px), and `.colmenu .fb` (7px) (#622). Other built
-  shapes with their own radii (the account row 10px, the search box 18px, Past conversations 16px, a sent message
-  16px, and research chips 8px) are not patterns for controls.
+  Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, and notices are
+  full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy them: the sidebar's
+  `+` (8px), a sidebar deal's more button (7px), and `.colmenu .fb` (7px) (#622). Other built shapes with their own
+  radii (the account row 10px, the search box 18px, and source chips 8px) are not patterns for controls.
 - **Shadows:** `--shadow` is for panes; `--shadow-pop` for menus, popovers, search results, the connection card, notices, and tooltips; and `--shadow-dlg` for dialogs. In dark, a document page carries a faint glow (`--shadow-sheet`).
 - **Motion:** `--fast` is 160ms, `--base` 260ms, and `--slow` 420ms, all on `cubic-bezier(.2,.7,.2,1)`. Dialogs fade and lift 10px; buttons press to 97%. The system's reduced-motion setting turns all of it off.
 
@@ -173,8 +159,6 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 | Button `.btn` | 32px | 13px | 999px | 13px / 500, `--ink` | 7px gap to the words |
 | Small button `.btn.sm` (page headers, panes, Q&A panel) | 28px | 10px | 999px | 12px / 500 | 14px where it has one (Folders) |
 | Small button in a section-label row (Findings' New finding and ⋯; Folders is 28px) | 26px | 10px | 999px | 12px / 500 | 14px, 6px gap |
-| Composer button (`.scopebtn`: Attach, Standard, Past conversations) | 32px; 30px in a closed deal-page ask box | 11px | 999px | 12.5px / 400, `--ink-2` | 13px, 6px gap |
-| Send | 36×36 in a closed ask box; 32×32 in an open composer | none set; icon centered by grid | 999px | | 16px, `--accent-ink` on `--accent` |
 | Main action `.btn.pri` | as its size above | as above | 999px | `--accent-ink` | |
 | Icon button `.btn.sm.ico` | 28×28 | 0 | 999px | | 15px, `--ink`, delete `--ink-3` (close in a pane 14px, More 16px) |
 | Dialog × (`.sdlg .x`) | 30×30 | | 999px | | 15px |
@@ -192,7 +176,11 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 - **Overview progress** (leader lines, side by side): Progress on Overview is three columns 32px apart (22px at 1180px and narrower), lined up with the Structure, Sector, and Technology columns above. Each column has the name, 14px/500 `--ink`, with a 12px `chevr` in `--ink-3`, and "N in all", 12.5px `--ink-3`. Under them is one 14px bar whose parts are 2px apart, with 4px corners and at least 8px wide: open parts `--high`, in-progress parts `--accent`, and done parts `--bar-ix`. Each part's words, 13px, sit on a 2px leader line in the part's color, below the bar to the right where they fit, and otherwise to the left, centered, or above. Open counts are `--high` 500, done counts `--ink-2`, and what they are made of `--ink-3` after a "·". The deal's facts read "Structure: value", with the label 13px/600 `--ink-2`.
 - **Buttons** (`.btn`): Buttons are capsules with a 1px `--line` edge on a `--card` fill; the sizes are in the table.
 - **Hierarchy:** There is one main action per place, filled with the accent (`.btn.pri`: `--accent` fill, `--accent-ink` text, no edge), such as "Draft All Open", "Create and Start Indexing", "Continue", and the send arrow. Everything else is the plain capsule.
-- **Turned off**: Any button, the main one included, becomes a flat gray capsule (`--off-soft`) with `--ink-2` words, no accent and no edge, so its words stay readable (at least 4.5:1) and it plainly can't be pressed. An icon button instead keeps a fainter ring (`--off-edge`) and a dimmed icon (`--off-icon`), with no fill, so it never reads as chosen. These buttons are not faded with opacity; other controls that are off (link buttons, Attach, menu items, selects, the reading arrows) still fade to 45%.
+- **Turned off**: Any button, the main one included, becomes a flat gray capsule (`--off-soft`) with `--ink-2` words, no
+  accent and no edge, so its words stay readable (at least 4.5:1) and it plainly can't be pressed. An icon button
+  instead keeps a fainter ring (`--off-edge`) and a dimmed icon (`--off-icon`), with no fill, so it never reads as
+  chosen. These buttons are not faded with opacity; other controls that are off (link buttons, menu items, selects, the
+  reading arrows) still fade to 45%.
 - **Icon buttons:** Icon buttons are square with no padding, with the icon centered by grid (`place-items:center`); small ones are 28×28. The icon set is line icons on a 24px grid, with a 1.75 stroke and round caps (`src/ui/icons.ts`), drawn at 11 to 16px by place (sizes in the table), in the control's text color unless the table says otherwise. A chevron is drawn: the `chev`, `chevr` or `chevup` icon, or a select's own arrow (`--select-arrow`); never a typed character such as ⌃, ⌄ or ▾. Every icon button has a name on hover (`title`) and for screen readers (`aria-label`).
 - **Segmented control** (`.seg`): A segmented control is a capsule of options; the chosen one is filled with `--ink` and has `--surface` text (Open/Answered/Closed on Q&A, and Appearance in Settings).
 - **Choice cards** in the two-PC versions panel show a 14px radio dot and a name above the text. The picked
@@ -345,7 +333,6 @@ Every control, row, pane, and popup a mock-up or change adds or alters passes on
 | Pane glass, side pane, pane header | 08 Checklist |
 | Dialog ×, form fields, footer actions | 11 Settings, 12 Delete deal |
 | Menus, checkboxes | 10 Q&A More menu |
-| Composer, Attach | 04 Home |
 
 Check by script and by eye; a screen that passes the script and looks off to the eye still fails.
 
@@ -355,11 +342,11 @@ All at 1280×736, in [docs/design/](design/), `-dark.jpg` and `-light.jpg`, take
 
 | # | Screen | Shows |
 |---|---|---|
-| 01 | First run | First-run layout |
-| 03 | Overview | Header row, tabs, ask box, figures, section labels |
-| 04 | Home | The question and the composer at the window's vertical center, example questions fading in its box; the same composer as a deal page's open box, Attach included |
+| 01 | First run | Empty state: the heading and its main action alone |
+| 03 | Overview | Header row, tabs, figures, section labels |
+| 04 | Home | Home, with deal navigation in the sidebar |
 | 05 | Findings | List rows with stripes, header actions |
-| 06 | Finding | Slim rail, the finding and its item, conversation, suggested open question, composer |
+| 06 | Finding | Slim rail, the finding and its item |
 | 07 | Reading mode | Page as paper, reading bar |
 | 08 | Checklist | Side pane in the sidebar's glass, segmented filter |
 | 09 | Q&A, question open | Glass panel across the top, main action filled |

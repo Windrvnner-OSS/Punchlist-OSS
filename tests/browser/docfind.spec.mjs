@@ -136,15 +136,6 @@ const waitCount = (page, text) => page.waitForFunction(
   await ctx.close();
 }
 {
-  const { ctx, page } = await openSource(browser, { bytes: THREE, quote: 'Cash sweep' });
-  await page.fill('#pask', 'a question');
-  await page.focus('#pask');
-  await page.keyboard.press('Control+f');
-  await page.waitForTimeout(300);
-  say('Ctrl F from the composer does not open find', await page.locator('.docfind').count() === 0);
-  await ctx.close();
-}
-{
   const { ctx, page } = await openSource(browser, { bytes: MANY, quote: 'Page 1 sweep' });
   await openDocumentFind(page);
   await page.keyboard.type('sweep');
