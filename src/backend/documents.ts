@@ -17,6 +17,7 @@
  *                 folder-rules.json                           what folders located here taught: this start of a path is that one on this PC
  */
 import { docIdFor } from '../domain/documentId';
+import { fullDataRoomPathMessage, isFullDataRoomPath } from '../domain/dataRoomPath';
 import { pageOf } from '../domain/cite';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -25,7 +26,7 @@ import { createHash } from 'node:crypto';
 import { control } from '../control';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { failedAs, failedWith, ok, fail, type Result } from '../domain/result';
+import { failedAs, failedWith, ok, fail, rejected, type Result } from '../domain/result';
 import type {
   DocumentService, DocumentRef, PageView, IndexTiming, FolderPlace, DocListing, DraftFamily,
 } from '../ports';
@@ -370,6 +371,13 @@ async function pdfFor(name: string, differs: boolean, make: () => Promise<string
     if (differs) return fail({ kind: 'notFound', message: here });
     return failedAs('notFound', `${name} could not be converted to PDF on this PC, so it can’t be shown here`, error);
   }
+}
+
+function checkFolderPaths(paths: readonly string[]): Result<void> {
+  const platform = process.platform === 'win32' ? 'win32' : 'posix';
+  return paths.every((path) => isFullDataRoomPath(path, platform))
+    ? ok(undefined)
+    : fail(rejected(fullDataRoomPathMessage));
 }
 
 export function nodeDocuments(o: DocumentsOptions) {
@@ -1693,9 +1701,14 @@ export function nodeDocuments(o: DocumentsOptions) {
   });
 
   const service: DocumentService = {
+    checkFolderPaths,
     scanFolder: safe(async (p) => {
+      const checked = checkFolderPaths([p]);
+      if (!checked.ok) return checked;
       if (!isDir(p)) return fail({ kind: 'notFound', message: `${p} could not be opened` });
-      listed.delete(p); const files = await listing(p); return ok({ files: files.length, size: size(files.reduce((a, f) => a + f.size, 0)) });
+      listed.delete(p);
+      const files = await listing(p);
+      return ok({ files: files.length, size: size(files.reduce((total, file) => total + file.size, 0)) });
     }),
     index: safe(async (dealId, folders) => {
       // That this PC was asked to index these folders is remembered before anything is checked: if the start is refused now
@@ -1852,6 +1865,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       return ok({ placed, missing: missing.length, tops: topsOf([...missing, ...empty]), ...(empty.length ? { empty } : {}) });
     }),
     locateTop: safe(async (dealIds, top, picked) => {
+      const checked = checkFolderPaths([picked]);
+      if (!checked.ok) return checked;
       if (!isDir(picked)) return fail({ kind: 'notFound', message: `${picked} could not be opened` });
       const find = async (at: string) => {
         const taught = ruleFrom(top, at); const out: FolderPlace[] = [];
@@ -1868,6 +1883,8 @@ export function nodeDocuments(o: DocumentsOptions) {
       return ok([]);
     }),
     placeFolders: safe(async (list) => {
+      const checked = checkFolderPaths(list.map(({ local }) => local));
+      if (!checked.ok) return checked;
       let saved = 0;
       for (const p of list) {
         if (!(await o.folders(p.dealId)).includes(p.folder) || !same(p.dealId, p.folder, p.local, true)) continue;   // gone from the deal, or no longer there, since it was found

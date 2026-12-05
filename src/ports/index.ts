@@ -360,6 +360,8 @@ export interface IndexTiming { files: number; brought: number; known: number; by
 export type DocumentFileView = { path: string; pages: number; page: number };
 
 export interface DocumentService {
+  /** Refuse paths that are not fully qualified on this PC, before any folder is read or placed. */
+  checkFolderPaths?(paths: readonly string[]): Result<void>;
   scanFolder(path: string): Promise<Result<{ files: number; size: string }>>;
   /** start indexing; progress is read back through poll() */
   index(dealId: string, folders: Folder[]): Promise<Result<void>>;
