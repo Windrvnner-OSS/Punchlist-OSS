@@ -30,7 +30,7 @@ function modelReply(provider: Provider) {
 function standIn(provider: Provider) {
   const route = ROUTES[provider];
   const seen: { path: string; headers: Headers; body: string }[] = [];
-  let reject = false;
+  let rejection: Response | undefined;
   const address = `https://models.example.test${route.root}`;
   const models = { address, api: 'chat' as const, fast: 'small', standard: 'medium', thorough: 'large' };
   const config: Control = {
@@ -41,18 +41,16 @@ function standIn(provider: Provider) {
     expect(String(url)).toMatch(/^https:\/\/models\.example\.test/);
     const path = new URL(String(url)).pathname;
     seen.push({ path, headers: new Headers(init?.headers), body: String(init?.body ?? '') });
-    if (reject) {
-      reject = false;
-      if (provider === 'bedrock') {
-        return Response.json({}, { status: 400, headers: { 'x-amzn-errortype': 'ExpiredTokenException' } });
-      }
-      return Response.json({}, { status: 401 });
+    if (rejection) {
+      const response = rejection;
+      rejection = undefined;
+      return response;
     }
     if (path === route.root + route.probe) return Response.json({ input_tokens: 1 });
     expect(path).toBe(route.root + route.call);
     return Response.json(modelReply(provider));
   };
-  return { config, fetch, seen, rejectNext: () => { reject = true; } };
+  return { config, fetch, seen, rejectNext: (reply: Response) => { rejection = reply; } };
 }
 
 function expectHeaders(provider: Provider, headers: Headers, sso: boolean, token: string) {
@@ -97,7 +95,9 @@ describe.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('%s sign-in', 
     const token = tokenHolder({ token: accessToken, details: { kind: 'sso' }, needed, waitMs: 3000 });
     const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
     const files = provider === 'gateway' ? [] : [await service.upload({ name: 'Original.pdf', bytes: PDF })];
-    fake.rejectNext();
+    fake.rejectNext(provider === 'bedrock'
+      ? Response.json({}, { status: 400, headers: { 'x-amzn-errortype': 'ExpiredTokenException' } })
+      : Response.json({}, { status: 401 }));
     const pending = service.complete({ model: 'fast', prompt: 'Keep this prompt', files });
     await vi.waitFor(() => expect(needed).toHaveBeenCalledTimes(1));
     expect(token.waiting()).toBe(true);
@@ -124,6 +124,50 @@ describe.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('%s sign-in', 
     token.set('replacement-key');
     await expect(result).resolves.toBe('Accepted');
   });
+});
+
+it.each(['bedrock', 'vertex'] as const)('%s keeps a credential after a permission refusal', async (provider) => {
+  const fake = standIn(provider);
+  const needed = vi.fn();
+  const token = tokenHolder({ token: 'unchanged', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  const input = { model: 'fast', prompt: 'q' };
+  fake.rejectNext(Response.json({ message: 'Cannot use model API_KEY_INVALID' }, { status: 403 }));
+  await expect(service.complete(input)).rejects.toMatchObject({ status: 403 });
+  expect(token.signedIn()).toBe(true);
+  await expect(service.complete(input)).resolves.toBe('Accepted');
+  expect(fake.seen).toHaveLength(2);
+  for (const { headers } of fake.seen) expectHeaders(provider, headers, false, 'unchanged');
+  expect(needed).not.toHaveBeenCalled();
+});
+
+it.each([
+  { provider: 'bedrock', status: 403, headers: new Headers({ 'x-amzn-errortype': 'ExpiredTokenException' }), body: {} },
+  { provider: 'bedrock', status: 400, headers: undefined, body: { __type: 'UnrecognizedClientException' } },
+  { provider: 'vertex', status: 400, headers: undefined, body: { error: { details: [{ reason: 'API_KEY_INVALID' }] } } },
+] as const)('$provider signs in again for an explicit credential error ($status)', async (fixture) => {
+  const fake = standIn(fixture.provider);
+  const needed = vi.fn();
+  const token = tokenHolder({ token: 'old', waitMs: 1000, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  fake.rejectNext(Response.json(fixture.body, { status: fixture.status, headers: fixture.headers }));
+  const pending = service.complete({ model: 'fast', prompt: 'q' });
+  await vi.waitFor(() => expect(needed).toHaveBeenCalledOnce());
+  expect(token.signedIn()).toBe(false);
+  token.set('new');
+  await expect(pending).resolves.toBe('Accepted');
+  expect(fake.seen).toHaveLength(2);
+  expectHeaders(fixture.provider, fake.seen[0].headers, false, 'old');
+  expectHeaders(fixture.provider, fake.seen[1].headers, false, 'new');
+});
+
+it('does not mistake an ordinary 400 mentioning a credential code for a sign-out', async () => {
+  const fake = standIn('vertex');
+  const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  fake.rejectNext(Response.json({ error: { message: 'Cannot use model API_KEY_INVALID' } }, { status: 400 }));
+  await expect(service.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ status: 400 });
+  expect(token.signedIn()).toBe(true);
 });
 
 it.each([

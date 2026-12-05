@@ -42,9 +42,10 @@ The three original connectors follow these references. The other routes cite the
 The control file turns on API key sign-in with `signIn.apiKey` and single sign-on with `signIn.sso`. Catalog
 sign-in status reports the enabled methods. Direct Anthropic and OpenAI require the API key
 option. North, custom model gateways, Azure OpenAI, Bedrock and Vertex support either or both. Each PC keeps its
-credential encrypted on that PC, outside the shared folder. A refused or expired credential pauses model calls until the
-person signs in again. The gateway, Azure, Bedrock and Vertex use the PC's browser for sign-in and repeat the sign-in flow
-when the credential expires or is refused. The ChatGPT account uses the PC's browser too and renews its sign-in from a
+credential encrypted on that PC, outside the shared folder. A 401 or confirmed credential expiry pauses model calls until
+the person signs in again. A permission refusal (403) fails only that call. The gateway, Azure, Bedrock and Vertex use
+the PC's browser for sign-in and repeat the flow when the credential expires or is refused. The ChatGPT account uses
+the PC's browser too and renews its sign-in from a
 saved refresh token before it opens the browser again. North uses its own sign-in window.
 
 For OAuth with a custom model gateway, Azure OpenAI, or Google Vertex AI, register a public desktop client for
@@ -69,8 +70,8 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
 
 - **Account:** An OpenAI organization and project, with a standard API key created on the organization's API keys page ([API overview](https://developers.openai.com/api/reference/overview)). Rate limits apply per organization and project, not per user ([Rate limits](https://developers.openai.com/api/docs/guides/rate-limits)).
 - **Sign-in:** Paste an API key in **Settings**. The app sends it as `Authorization: Bearer <key>`
-  ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401 or 403,
-  the app waits for the person to sign in again.
+  ([API overview](https://developers.openai.com/api/reference/overview)). If the service refuses it with 401,
+  the app waits for the person to sign in again. A 403 fails the call without signing out.
 - **Endpoints:** The API root comes from `models.address` (`https://api.openai.com/v1` for OpenAI).
   - `POST /responses` by default, or `POST /chat/completions` when `models.api` is `'chat'`
   - `GET /responses/{id}` to recover the tool calls of a stored chat response when resuming a conversation

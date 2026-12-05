@@ -8,7 +8,7 @@ import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
-import { busyWait, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
+import { busyWait, credentialRefused, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -116,7 +116,7 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
       continue;
     }
     if (reply.ok) return JSON.parse(raw) as T;
-    if (refused(reply, raw)) {
+    if (refused(o.route.provider, reply, raw)) {
       o.key.refused(credential.token);
       retries = 0;
       continue;
@@ -135,10 +135,25 @@ async function waitForService(reply: Response | undefined, retries: number, retr
   await sleep(busyWait(retries, retryMs, retryAfterMs(delay)));
 }
 
-function refused(reply: Response, body: string): boolean {
-  if (reply.status === 401 || reply.status === 403) return true;
+function refused(provider: Route['provider'], reply: Response, body: string): boolean {
+  if (credentialRefused(reply.status)) return true;
+  const header = provider === 'bedrock' ? reply.headers.get('x-amzn-errortype')?.split(':', 1)[0] : undefined;
+  if (reply.status === 403) return /^ExpiredToken(?:Exception)?$/.test(header ?? '');
   if (reply.status !== 400) return false;
-  // AWS and Google can report invalid or expired credentials as a 400.
-  const code = reply.headers.get('x-amzn-errortype') ?? body;
-  return /ExpiredToken|UnrecognizedClient|API_KEY_INVALID/.test(code);
+  // A coded credential error is different from a mention of the code in an error message (#1886).
+  if (provider === 'bedrock') {
+    const type = parseCredentialError(body)?.__type;
+    const code = header ?? (typeof type === 'string' ? type.split('#').pop() : undefined);
+    return /^(?:ExpiredToken|UnrecognizedClient)(?:Exception)?$/.test(code ?? '');
+  }
+  const details = parseCredentialError(body)?.error?.details;
+  return Array.isArray(details) && details.some((detail) => detail?.reason === 'API_KEY_INVALID');
+}
+
+function parseCredentialError(body: string): { __type?: unknown; error?: { details?: { reason?: string }[] } } | null {
+  try {
+    return JSON.parse(body);
+  } catch {
+    return null;
+  }
 }
