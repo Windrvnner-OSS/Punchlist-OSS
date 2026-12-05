@@ -58,6 +58,7 @@ export function createFolderRuntime(
   let closing: Promise<void> | undefined;
   const stopUnattended = startUnattended(store);
   let stopTrim: (() => void) | undefined;
+  let stopSignInWatch: (() => void) | undefined;
 
   // #1739: Register admitted work before it can invoke a service or enter a Store queue.
   const accept = <T>(run: () => Promise<T>) => work.track(Promise.resolve().then(run));
@@ -67,6 +68,8 @@ export function createFolderRuntime(
     const { stage, error } = store.get().boot;
     if (stage !== 'ready') return fail({ kind: 'failed', message: error ?? 'The Store could not start.' });
     stopTrim = startTrim({ trim: () => accept(() => backend.trim()) });
+    // Decision (#1739): as in the window, a sign-in after an unsigned start loads the models and the person's name
+    stopSignInWatch = store.watchSignIn();
     return ok(undefined);
   }
 
@@ -76,6 +79,7 @@ export function createFolderRuntime(
     store.retainHeartbeat();
     try {
       await readiness?.catch(() => undefined);
+      stopSignInWatch?.();
       stopTrim?.();
       stopUnattended();
       const quiescing = store.quiesce();

@@ -33,7 +33,9 @@ const previewIdentity = { previewId: z.string().optional().describe('The identit
 const ApplyRows = ImportInput.extend({ path: ImportPath.optional(), ...previewIdentity });
 /** A typed path: the app reads its rows itself, as the preview does, so a caller never re-sends them. */
 const ApplyPath = ImportInput.omit({ rows: true }).extend({ ...QaPath, ...previewIdentity }).strict();
-export const HostedQaApplyInput = ImportInput.extend(previewIdentity).strict();
+const HostedQaApplyRows = ImportInput.extend(previewIdentity).strict();
+/** An outside caller applies a staged file instead of re-sending the rows: the host reads them itself. */
+export const HostedQaApplyInput = z.union([HostedQaApplyRows, ApplyPath.omit({ path: true })]);
 export const HostedQaPreviewInput = z.union([
   PathInput.omit({ path: true }), ImportInput.extend(previewPaging).strict(),
 ]);
@@ -209,10 +211,12 @@ function observeImport(
 }
 
 export async function prepareHostedQaImport(
-  store: Store, input: z.infer<typeof HostedQaApplyInput>, submissionId?: string,
+  store: Store, request: z.infer<typeof HostedQaApplyInput>, submissionId?: string,
 ) {
-  const reviewed = reviewedRows(input);
-  if (!reviewed.ok) return reviewed;
+  const given = await withRows(store, request as ApplyRequest);
+  if (!given.ok) return given;
+  // a staged file's name is no path: the rows it gave are the import, as a caller that sent rows would send them
+  const { path: _staged, ...input } = given.value.input;
   const ready = await importable(store, input);
   if (!ready.ok) return ready;
   const { dealId } = input;

@@ -47,8 +47,9 @@ app.whenReady().then(async () => {
     await s.service.signIn();                                    // Single sign-on on the page: the window opens and takes the cookie
     // the window keeps its own title once the page loads, rather than the page's ("North" on the stand-in)
     const w = BrowserWindow.getAllWindows()[0];
-    // wait for the page to give its title, however slow the PC is, instead of a load event that may come first or late
-    if (w) await until(() => w.isDestroyed() || w.webContents.getTitle() !== '', 60_000);
+    // wait for the page's own title, however slow the PC is: until it loads, the title is the address (the Windows job
+    // read "127.0.0.1:63609"), so an empty-title test ends the wait too early
+    if (w) await until(() => w.isDestroyed() || w.webContents.getTitle() === 'North', 60_000);
     check('title-stays-service-sign-in', !!w && !w.isDestroyed() && w.webContents.getTitle() === 'North' && w.getTitle() === `${SERVICE} sign-in`, w && !w.isDestroyed() ? JSON.stringify([w.getTitle(), w.webContents.getTitle()]) : 'no window');
     check('token-taken-from-cookie', await until(() => s.holder.signedIn()));
     check('waiting-call-carried-on', (await who).name === 'jdoe', JSON.stringify(await who));
@@ -67,7 +68,10 @@ app.whenReady().then(async () => {
     check('paste-refused-not-taken', !no.ok && no.error.kind === 'invalid' && /didn’t accept that key/.test(no.error.message) && !s.holder.signedIn(), JSON.stringify(no));
     north.tokens.add('pasted-token');
     check('paste-accepted', (await s.service.paste('pasted-token')).ok && s.holder.signedIn());
-    check('status-offers-both', JSON.stringify((await s.service.status()) as unknown) === JSON.stringify({ ok: true, value: { signedIn: true, sso: true, apiKey: true, firstSetup: false } }));
+    const offered = await s.service.status();
+    const { revision, ...flags } = offered.ok ? offered.value : { revision: undefined };
+    const wanted = { signedIn: true, sso: true, apiKey: true, firstSetup: false };
+    check('status-offers-both', typeof revision === 'number' && JSON.stringify(flags) === JSON.stringify(wanted));
     // with no answer from the service the key is not taken either, and the one in use stays
     const away = aiSignIn({ provider: 'north', address: 'http://127.0.0.1:9', ssoSite: 'http://127.0.0.1:9', sso: false, apiKey: true, dir: path.join(dir, 'away'), parent: () => null, probe: (t) => northService({ address: 'http://127.0.0.1:9', token: t, models: { fast: 'f', standard: 's', thorough: 't' } }) });
     const unreach = await away.service.paste('any-key');

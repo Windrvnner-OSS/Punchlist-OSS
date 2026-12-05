@@ -1,5 +1,5 @@
 import { StandInService, type ModelService } from '../backend/service';
-import type { SignInToken } from '../backend/signInToken';
+import type { SignInToken, TokenHolder } from '../backend/signInToken';
 import type { Converter } from '../backend/convert';
 import { modelService } from '../desktop/model';
 
@@ -39,4 +39,19 @@ export function hostKeyProbe(token: SignInToken, real = realBuild()) {
  */
 export function hostService(holder: SignInToken, convert?: Converter, real = realBuild()): ModelService {
   return real ? modelService({ token: holder, convert }).service : hostModel(holder);
+}
+
+/**
+ * What the host's backend takes from the model side, as the desktop passes it: the service and who is signed in. With
+ * nobody signed in the app opens read-only with no models instead of asking the service for them with no key, and
+ * loads them again once someone signs in. The host never shows a sign-in prompt itself, so waiting for a key is
+ * always "signed out" here. `service` is a seam for tests.
+ */
+export function hostModelOptions(holder: TokenHolder, convert?: Converter, service = hostService(holder, convert)) {
+  return {
+    service,
+    signedInNow: () => holder.signedIn(),
+    signingIn: () => false,
+    signedOut: () => holder.waiting(),
+  };
 }
