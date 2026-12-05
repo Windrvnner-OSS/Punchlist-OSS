@@ -193,8 +193,8 @@ export interface State {
   /** `down`: the backend out of reach (the bar at the top). `model`: the model service's last answer was that it could not be reached (the connection card's Intelligence row). */
   net: { down: boolean; model?: boolean };
   /** Intelligence sign-in, in the desktop app: `out` while nobody is signed in, when the app is read-only (decisions:
-   *  "Intelligence sign-in"); which ways of signing in are offered. Absent where there is no sign-in (the browser demo). */
-  signin?: { out: boolean; sso: boolean; apiKey: boolean };
+   *  "Intelligence sign-in"); `stale` while a new sign-in's session has not loaded, also read-only; which ways of signing in are offered. Absent where there is no sign-in (the browser demo). */
+  signin?: { out: boolean; sso: boolean; apiKey: boolean; stale?: boolean };
   user: { name: string; initials: string } | null;
   models: { id: string; name: string }[];
   model: string;

@@ -4,6 +4,7 @@ import { StandInService } from '../../src/backend/service';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { ok, resultValue } from '../../src/domain/result';
 import { hostModelOptions } from '../../src/host/hostModel';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { startHost } from '../../src/host/lifecycle';
 import { hostServices } from '../../src/host/runtime';
@@ -45,4 +46,35 @@ test('a host with a saved folder and nobody signed in starts, and a sign-in brin
   expect(store.get().models).toEqual([]);
   resultValue(await signin.paste('a-key'));
   expect(await waitFor(() => store.get().models.length > 0)).toBe(true);
+});
+
+test('a write is refused before sign-in and while the session reloads, and goes through once it has loaded', async () => {
+  const options = fixture();
+  await seed(options);
+  const holder = tokenHolder({ waitMs: 0 });
+  const signin = hostSignIn({ holder, validate: async () => ok(undefined) });
+  const service = northStandIn(holder);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const models = service.models.bind(service);
+  service.models = async () => { await held; return models(); };
+  const host = resultValue(await startHost({
+    install: options.install,
+    backendOptions: (sharedPath, person) => ({
+      ...options.backendOptions(sharedPath), person, ...hostModelOptions(holder, undefined, service),
+    }),
+    storeServices: hostServices,
+    signin,
+  }));
+  cleanups.push(() => host.close());
+  const store = (host.active() as NonNullable<ReturnType<typeof host.active>>).store;
+  const create = () => store.dispatch(CreateDeal, { name: 'Proseware', folders: [] }, { quiet: true });
+  expect((await create()).ok).toBe(false);
+  resultValue(await signin.paste('a-key'));
+  expect(await waitFor(() => store.get().signin?.out === false)).toBe(true);
+  expect(store.get().models).toEqual([]);
+  expect((await create()).ok).toBe(false);                      // signed in, but the session has not loaded yet
+  release();
+  expect(await waitFor(() => store.get().models.length > 0 && store.readOnly() === null)).toBe(true);
+  expect((await create()).ok).toBe(true);
 });
