@@ -5,6 +5,7 @@ import path from 'node:path';
 import { expect, test } from 'vitest';
 import { nodeFolder } from '../../src/backend/nodeFolder';
 import { numberDeals, type LedgerFolder } from '../../src/cli/dealLedger';
+import { processTimeout } from '../desktop/hostLifecycleHarness';
 
 const row = (id: string) => ({ id, name: id, number: 0 });
 const folderIn = () => nodeFolder(mkdtempSync(path.join(tmpdir(), 'cli-ledger-')));
@@ -32,7 +33,7 @@ test('a run that loses the race to another run re-reads and keeps both runs deal
   const slow = interrupted(folder, () => numberDeals(folder, [row('a'), row('b')]));
   expect(numbers(numberDeals(slow, [row('a'), row('c')]))).toEqual({ a: 1, c: 3 });
   expect(numbers(numberDeals(folder, [row('a'), row('b'), row('c')]))).toEqual({ a: 1, b: 2, c: 3 });
-});
+}, processTimeout);
 
 test('two runs that list the same new deals in different orders print the same number for each', () => {
   const folder = folderIn();
@@ -41,7 +42,7 @@ test('two runs that list the same new deals in different orders print the same n
   const first = numbers(numberDeals(slow, [row('a'), row('b')]));
   expect(numbers(rival as ReturnType<typeof numberDeals>)).toEqual({ a: 2, b: 1 });
   expect(first).toEqual({ a: 2, b: 1 });
-});
+}, processTimeout);
 
 test('a published change never replaces an earlier one', () => {
   const folder = folderIn();
@@ -49,7 +50,7 @@ test('a published change never replaces an earlier one', () => {
   expect(() => folder.publishExclusive('x', 'second')).toThrow(/EEXIST/);
   expect(folder.read('x')).toBe('first');
   expect(folder.list().filter((name) => name.endsWith('.tmp'))).toEqual([]);
-});
+}, processTimeout);
 
 test('a ledger file that is not a list of ids is reported, not renumbered over', () => {
   const folder = folderIn();
@@ -57,7 +58,7 @@ test('a ledger file that is not a list of ids is reported, not renumbered over',
   expect(numberDeals(folder, [row('a')])).toMatchObject({
     ok: false, error: { message: expect.stringContaining('ledger-00000001.json') },
   });
-});
+}, processTimeout);
 
 test('a ledger that cannot be read is an error that does not say it is damaged or tell anyone to remove it', () => {
   const folder = folderIn();
@@ -66,4 +67,4 @@ test('a ledger that cannot be read is an error that does not say it is damaged o
   const result = numberDeals(unreadable, [row('a')]);
   expect(result).toMatchObject({ ok: false, error: { message: expect.stringContaining('EIO') } });
   expect(JSON.stringify(result)).not.toMatch(/damaged|remove/);
-});
+}, processTimeout);
