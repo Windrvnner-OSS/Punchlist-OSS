@@ -430,9 +430,15 @@ async function guardHostedRequest(
   return confirmations.publish('approve', affected, run, impact, undefined, replace);
 }
 
+/** Status and starting OAuth do not install a credential (#1739). */
+function isCredentialSubmission(input: unknown) {
+  return typeof input === 'object' && input !== null && ('key' in input || 'callback' in input);
+}
+
 async function executeHostedRequest(store: Store, { entry, policy, input, submissionId, base }: ParsedRequest) {
   if (entry.kind === 'action' && 'runParsed' in entry) {
     const result = await entry.runParsed(store, input, 'hosted');
+    if (result.ok && entry.name === 'SignIn' && isCredentialSubmission(input)) await store.refreshSignIn();
     return result.ok ? ok({ kind: 'action' as const, data: result.value }) : result;
   }
   if (entry.kind !== 'command') return fail(notFound('Catalog entry not found'));

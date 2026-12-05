@@ -294,3 +294,17 @@ test('a link that is not a web address is not passed on', async () => {
     expect(inspect(reply, { depth: 9 })).not.toContain('javascript');
   });
 });
+
+test('hosted login clears the signed-out state before returning to the next command', async () => {
+  const holder = tokenHolder({ waitMs: 0 });
+  await withSignIn(headlessSignIn(holder), async (session, { store }) => {
+    const stop = store.watchSignIn(60_000);
+    try {
+      await vi.waitFor(() => expect(store.readOnly()).not.toBeNull());
+      expect(await session.dispatch(request({ key }))).toEqual(action(signedIn));
+      expect(store.readOnly()).toBeNull();
+    } finally {
+      stop();
+    }
+  });
+});

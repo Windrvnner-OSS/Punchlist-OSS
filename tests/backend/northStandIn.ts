@@ -3,6 +3,20 @@
  * (src/backend/north.ts) the way North's published API reference says it does. Real North is never
  * reached from here.
  *
+ * https://private.docs.cohere.com/llms.txt
+ * https://private.docs.cohere.com/north/reference/files/llms.txt
+ * https://private.docs.cohere.com/docs/get-started/north-user-guide
+ * https://private.docs.cohere.com/docs/get-started/tools/my-files/home
+ *
+ * The separate conversation and local-library file routes are not emulated:
+ * https://private.docs.cohere.com/north/reference/v-2/conversations/files/llms.txt
+ * https://private.docs.cohere.com/north/reference/local-libraries/files/llms.txt
+ *
+ * https://private.docs.cohere.com/reference/files/create
+ * https://private.docs.cohere.com/reference/files/list
+ * https://private.docs.cohere.com/reference/chat
+ * https://private.docs.cohere.com/reference/errors
+ *
  * What it follows from the reference (its page names in brackets):
  * - every path under /api, with `Authorization: Bearer <token>` (About the North API); a missing, unknown or expired
  *   token is a 401 `authentication_error`;
@@ -34,7 +48,16 @@ export interface StandInFile {
 }
 export interface ChatBody { model?: string; messages?: { role: string; content: unknown; tool_call_id?: string }[]; file_ids?: string[]; conversation?: { id: string }; stream?: unknown; agent?: unknown; tools?: unknown }
 /** the next call to `path` (a prefix, like "/v1/chat") fails: an HTTP error in North's shape, or a dropped connection */
-export interface Fault { path: string; status?: number; type?: string; code?: string; retryAfter?: number; drop?: boolean; message?: string }
+export interface Fault {
+  path: string;
+  status?: number;
+  type?: string;
+  code?: string;
+  retryAfter?: number;
+  drop?: boolean;
+  dropBody?: boolean;
+  message?: string;
+}
 
 const TYPES: Record<number, string> = { 400: 'invalid_request_error', 401: 'authentication_error', 403: 'permission_error', 404: 'not_found_error', 422: 'invalid_request_error', 429: 'rate_limit_error', 500: 'internal_error', 503: 'overloaded_error' };
 
@@ -53,6 +76,8 @@ interface StandInOptions {
   };
   tokens?: string[];
   processAfter?: number;
+  /** Optional for testing a full My Files store, without assuming every deployment uses the same quota. */
+  myFilesBytes?: number;
   pageSize?: number;
   models?: ModelNames;
   failFile?: RegExp;
@@ -71,7 +96,7 @@ interface StandIn {
   tokens: Set<string>;
   files: Map<string, StandInFile>;
   chats: ChatBody[];
-  seen: { method: string; path: string; auth?: string }[];
+  seen: { method: string; path: string; auth?: string; query: string; at: number; body?: string }[];
   conversations: Set<string>;
   faults: Fault[];
   models: Record<string, unknown>[];
@@ -164,12 +189,17 @@ function homePage({ o }: StandIn, { res }: Call) {
 }
 
 /** the next fault whose path matches, if any; a drop destroys the connection */
-function fireFault({ faults }: StandIn, { req, p, reply }: Call) {
+function fireFault({ faults }: StandIn, { req, res, p, reply }: Call) {
   const at = faults.findIndex((f) => p.startsWith(f.path));
   if (at < 0) return false;
   const f = faults.splice(at, 1)[0];
   if (f.drop) {
     req.socket.destroy();
+    return true;
+  }
+  if (f.dropBody) {
+    res.writeHead(200, { 'content-type': 'application/json', 'content-length': '100' });
+    res.write('{', () => req.socket.destroy());
     return true;
   }
   const message = f.message ?? 'A fault the test asked for.';
@@ -229,6 +259,10 @@ async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   if (!(f instanceof File)) return reply.error(422, 'VALIDATION_ERROR', 'Request validation failed.');
   if (/[^\u0000-ɏ]/.test(f.name)) {
     return reply.error(400, 'INVALID_FILENAME', 'File names must use the Latin alphabet.');
+  }
+  const max = s.o.myFilesBytes;
+  if (max !== undefined && [...s.files.values()].reduce((total, item) => total + item.bytes.length, f.size) > max) {
+    return reply.error(400, 'STORE_LIMIT', 'The My Files storage limit would be exceeded.');
   }
   const file: StandInFile = {
     id: `file_${++s.counts.files}`,
@@ -368,7 +402,10 @@ async function handle(s: StandIn, req: http.IncomingMessage, res: http.ServerRes
   const p = url.pathname.replace(/^\/api/, '');
   const reply = makeReply(res, id);
   const call: Call = { req, res, url, p, body: await readBody(req), reply };
-  s.seen.push({ method: req.method ?? '', path: p, auth: req.headers.authorization });
+  s.seen.push({
+    method: req.method ?? '', path: p, auth: req.headers.authorization, query: url.search, at: Date.now(),
+    ...(p === '/v1/chat' ? { body: call.body.toString() } : {}),
+  });
   if (req.method === 'GET' && url.pathname === '/') return homePage(s, call);
   if (!url.pathname.startsWith('/api/')) return reply.error(404, 'NOT_FOUND', 'Not found.');
   if (fireFault(s, call) || !authorized(s, call)) return;

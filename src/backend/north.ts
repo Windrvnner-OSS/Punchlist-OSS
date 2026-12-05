@@ -86,6 +86,30 @@ const processWait = (o: NorthOptions) => o.processMs ?? control.timings.processW
 const stillProcessing = (name: string, ms: number) =>
   new Error(`${SERVICE} was still processing ${name} after ${Math.round(ms / 1000)} seconds`);
 
+interface UploadedFile {
+  id: string;
+  status: string;
+  status_details?: string | null;
+}
+
+/** File metadata is polled separately from upload. Keep the original ID for failure cleanup (#1739).
+ * https://private.docs.cohere.com/reference/files/retrieve
+ */
+async function waitForProcessing(
+  file: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>,
+) {
+  const until = Date.now() + wait;
+  let status = file;
+  while (status.status !== 'processed') {
+    if (status.status === 'error') {
+      const detail = status.status_details ? `: ${status.status_details}` : '';
+      throw new Error(`${SERVICE} could not read ${name}${detail}`);
+    }
+    if (Date.now() >= until) throw stillProcessing(name, wait);
+    status = await poll();
+  }
+}
+
 export function northService(o: NorthOptions): ModelService & { chat(input: Parameters<ModelService['complete']>[0] & Partial<ConverseInput>): Promise<Conversed>; agentTools(): Promise<string[]> } {
   const base = `${o.address.replace(/\/+$/, '')}/api`;
   const fetch = o.fetch ?? globalThis.fetch;
@@ -106,16 +130,20 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
     let busy = 0, dropped = 0;
     for (;;) {
       const token = await o.token.get();
+      const init = requestInit(o, token, method, json, body);
       let r: Response;
-      try { r = await fetch(base + path, requestInit(o, token, method, json, body)); }
-      catch (e) {
-        if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
+      try {
+        r = await fetch(base + path, init);
+        if (r.ok) return (await r.json()) as T;
+      } catch (e) {
+        if (e instanceof SyntaxError) throw e;
+        if (!init.signal?.aborted && retryDroppedRequest(e, method)
+          && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
           await sleep(doubled(1000, dropped - 1));
           continue;
         }
         throw unreachable((e as Error).message);
       }
-      if (r.ok) { try { return (await r.json()) as T; } catch (e) { if (e instanceof SyntaxError) throw e; throw unreachable((e as Error).message); } }   // a reply that stalls past the timeout, or drops
       const e = await failure(r);
       if (e.status === 401) { o.token.refused(token); continue; }        // signed out or expired: wait for a sign-in, then again
       if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
@@ -186,15 +214,17 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
         ? await workbookUpload(file, o.convert)
         : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
       form.append('file', blob, latinName(name));
-      let f = await call<{ id: string; status: string; status_details?: string | null }>('POST', '/v1/files', form, false);
-      const until = Date.now() + processWait(o);
-      while (f.status !== 'processed') {
-        if (f.status === 'error') { await this.remove(f.id).catch(() => undefined); throw new Error(`${SERVICE} could not read ${file.name}${f.status_details ? `: ${f.status_details}` : ''}`); }
-        if (Date.now() > until) throw stillProcessing(file.name, processWait(o));
-        await sleep(o.pollMs ?? 1000);
-        f = await call('GET', `/v1/files/${encodeURIComponent(f.id)}`);
+      const uploaded = await call<UploadedFile>('POST', '/v1/files', form, false);
+      try {
+        await waitForProcessing(uploaded, file.name, processWait(o), async () => {
+          await sleep(o.pollMs ?? 1000);
+          return call('GET', `/v1/files/${encodeURIComponent(uploaded.id)}`);
+        });
+      } catch (error) {
+        await this.remove(uploaded.id).catch(() => undefined);
+        throw error;
       }
-      return f.id;
+      return uploaded.id;
     },
     async remove(fileId) {
       try { await call('DELETE', `/v1/files/${encodeURIComponent(fileId)}`); } catch (e) { if (!(e instanceof NorthError && e.status === 404)) throw e; }

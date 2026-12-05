@@ -2139,22 +2139,30 @@ export class Store {
     const look = async () => {
       if (busy) return; busy = true;
       try {
-        const r = await readSignInRevision(signin);
-        if (!r.ok) return;
-        const next = { ...this.state.signin, out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
-        const was = this.state.signin;
-        if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
-          this.set({ ...this.state, signin: next });
-        }
-        if (!next.out) this.reloadAfterSignIn(r.value.revision);
+        await this.refreshSignIn(false);
       } catch { /* looked at again on the next round */ } finally { busy = false; }
     };
     this.lifetime.run(look);
     return this.repeat(every, look);
   }
+  /** Apply the checked sign-in before reporting a hosted login complete (#1739). */
+  async refreshSignIn(waitForSession = true) {
+    const result = await readSignInRevision(this.services.signin);
+    if (!result.ok) return;
+    const { signedIn, sso, apiKey, revision } = result.value;
+    const out = !signedIn;
+    const was = this.state.signin;
+    if (!was || was.out !== out || was.sso !== sso || was.apiKey !== apiKey) {
+      this.set({ ...this.state, signin: { ...was, out, sso, apiKey } });
+    }
+    if (!out) {
+      this.reloadAfterSignIn(revision);
+      while (waitForSession && this.reloadingSession) await this.reloadingSession;
+    }
+  }
   /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
   private loadedRevision: number | undefined;
-  private reloadingSession = false;
+  private reloadingSession: Promise<void> | undefined;
   /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
   private latestRevision: number | undefined;
   /**
@@ -2173,10 +2181,9 @@ export class Store {
     }
     const changed = revision !== undefined && revision !== this.loadedRevision;
     if (!changed && (this.state.models.length || !this.state.user)) return;
-    this.reloadingSession = true;
     if (changed) this.setSessionStale(true);
     // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
-    void this.track(this.reloadSession())
+    this.reloadingSession = this.track(this.reloadSession())
       .then((loaded) => { if (loaded) this.loadedRevision = revision; })
       .catch(() => undefined)
       .finally(() => this.reloadFinished(revision));
@@ -2186,7 +2193,7 @@ export class Store {
    * session has loaded.
    */
   private reloadFinished(revision: number | undefined) {
-    this.reloadingSession = false;
+    this.reloadingSession = undefined;
     if (this.latestRevision !== revision) {
       this.reloadAfterSignIn(this.latestRevision);
       return;
