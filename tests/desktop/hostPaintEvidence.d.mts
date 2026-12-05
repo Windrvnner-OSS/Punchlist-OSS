@@ -13,6 +13,7 @@ export type PaintDiagnosticContext = {
   references: { value: Glyph; data: string; pixels?: number[] }[];
   referenceFrames: PaintFrame[];
   stalls: PaintStall[];
+  frameStalls?: PaintStall[];
 };
 
 export function describeMissingEvidence(input: PaintDiagnosticContext & {
