@@ -567,8 +567,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: The ChatGPT account service signs in with single sign-on only, through the official sign-in for
   open-source apps. In the desktop app its host id, client id and refresh token are kept encrypted on this PC apart from
   the access token; the standalone host keeps them in memory only. A refresh runs before the browser opens again (#1739).
-- Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they persist,
-  the desktop and host keep the refresh token and start another cycle after the first retry wait (#1892).
+- Account refresh retries network and server failures with `limits.aiRetries` and `timings.aiRetryWait`. If they
+  persist, the desktop and host keep the refresh token and start another cycle after the first retry wait (#1892).
 - Decision: The standalone program signs in with the account through `SignIn`: `sso` starts it and the status carries
   the link to approve, and `callback` finishes it with the address the browser ended on, read from hidden input (#1739).
 - Decision: The ChatGPT account service sends each call stateless (`store: false`, `stream: true`), resends the whole

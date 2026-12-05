@@ -14,7 +14,7 @@ function setup() {
   const s = standIn();
   const seen: { url?: URL } = {};
   const { store, writes } = memoryStore(SAVED);
-  const run = (signal = new AbortController().signal, fetcher = s.fetch) =>
+  const run = (signal = AbortSignal.timeout(5000), fetcher = s.fetch) =>
     chatgptSignIn({ store, fetch: fetcher, issuer: ISSUER, port: 0 }, { signal, openBrowser: browserThat(seen) });
   return { s, seen, store, writes, run };
 }
