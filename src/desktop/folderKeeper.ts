@@ -42,6 +42,16 @@ function readSettings(file: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
+/** Why the settings file cannot be read as settings, or null when it is absent or fine (#1739). */
+export function settingsProblem(localPath: string): string | null {
+  try {
+    readSettings(path.join(localPath, 'settings.json'));
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 /** Keep the shared folder a person connected in this PC's settings.json, leaving its other settings as they are. */
 export function saveSharedFolder(localPath: string, folder: string) {
   const file = path.join(localPath, 'settings.json');

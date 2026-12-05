@@ -23,11 +23,17 @@ const outsideAccessOn = {
   },
 };
 
-/** @param {string} outDir */
-export async function buildCli(outDir = 'dist-cli') {
+/**
+ * Decision (#1739): the shipped program's host talks to the configured model service. Only its build sets this;
+ * tests pass `realModel: false` and every other build keeps the stand-in (src/host/hostModel.ts).
+ * @param {string} outDir
+ * @param {{ realModel?: boolean }} options
+ */
+export async function buildCli(outDir = 'dist-cli', { realModel = true } = {}) {
   const common = { configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins: [outsideAccessOn] };
   const entry = (ssr, file, emptyOutDir) => build({
     ...common,
+    define: { __REAL_MODEL__: String(realModel) },
     build: {
       outDir, emptyOutDir, target: 'node22', minify: false, sourcemap: true, ssr,
       rollupOptions: { external, output: { format: 'es', entryFileNames: file } },

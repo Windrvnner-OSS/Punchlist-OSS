@@ -166,6 +166,11 @@ The control file, `src/control.ts`, holds every value a deployment may change: t
 
 `desktop.outsideAccess` defaults to `false`. Rebuild the test host and connector for a change to take effect (#1739).
 
+An outside client may start the host before any Punchlist folder is saved. The host then has no runtime and serves only
+`SignIn` and `TeamFolder` (`src/host/hostSetup.ts`); every other entry answers that the folder must be set first, and
+setting the folder starts the runtime for the same connection. A saved folder that cannot be opened still stops the
+start, and the desktop client never starts a host without one (#1739).
+
 ## Ports and adapters
 
 A port is an interface through which the app reaches something outside it, and an adapter is an implementation of a port. The ports in `src/ports/index.ts` are `Repository`, `AiService`, `DocumentService`, `FileSystem`, `SpreadsheetCodec`, `Session`, `LocalStore`, `Clock`, and `Ids`, plus the optional `ConversationStore`, `SharedPlace`, `AiSignIn`, and `QaLogFiles`. Together they form one `Services` object. Fallible operations generally return a `Result`, either `ok` or a typed failure such as `conflict`,
@@ -235,7 +240,8 @@ The desktop and Node test starter share `src/host/install.ts` to resolve the PC'
 current folders and LibreOffice. Electron supplies its app-data path and the packaged resources path.
 
 The separate Node test host reserves the install's local endpoint before composing one backend and one Store
-for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery.
+for the saved folder (#1739). It boots the Store before sending the private hello, including journal recovery. A host
+started in setup mode has no saved folder, so it has no Store yet and sends its hello without one.
 The Store uses the install's `window/window-alive.json` heartbeat so journal recovery can distinguish pending
 work in a live process from interrupted work. The host and browser shell register indexing, folder discovery,
 and periodic document refresh before boot. When the journal is ready, the Store loads deals with pending or
