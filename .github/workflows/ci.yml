@@ -201,7 +201,8 @@ jobs:
       - run: node scripts/host-build.mjs
       - run: npm exec -- vite build
       - run: node scripts/desktop-build.mjs
-      - run: node tests/desktop/meaningPackaged.spec.mjs
+      - name: Smoke-test the packaged meaning model when staged
+        run: node tests/desktop/meaningPackaged.spec.mjs
       - run: node tests/desktop/hostPaint.spec.mjs
       - run: node tests/desktop/smoke.spec.mjs
       - if: ${{ !cancelled() }}
@@ -242,7 +243,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download MEANING-MODELS-TAG --pattern meaning-models.zip --dir out
+          gh release download Meaning-Models-1 --pattern meaning-models.zip --dir out
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Expand-Archive -Path out/meaning-models.zip -DestinationPath vendor/meaning-models
       - run: npm run installer

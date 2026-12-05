@@ -2,8 +2,6 @@
 
 The Windows x64 installer ships both q8 CPU models. Download `meaning-models.zip` from the pinned
 [GitHub release][release-asset].
-`MEANING-MODELS-TAG` is a placeholder until the release is published. Use the published fixed tag in the URL and
-in the manually dispatched installer job.
 
 Extract the archive into this directory so `medium/` and `small/` are directly under `vendor/meaning-models/`.
 Each has `config.json`, `tokenizer.json`, `tokenizer_config.json`, `onnx/model_quantized.onnx`, and `LICENSE`.
@@ -24,4 +22,4 @@ and the installer's first page names both licenses. Only this README and the che
 [small-export]: https://huggingface.co/Snowflake/snowflake-arctic-embed-s/tree/d3c1d2d433dd0fdc8e9ca01331a5f225639e798f
 
 [medium-export]: https://huggingface.co/Xenova/e5-base-v2/tree/21f8d0e36fdfe76e6a023802dfb293fc6d750ad1
-[release-asset]: https://github.com/Windrvnner-OSS/Punchlist-OSS/releases/download/MEANING-MODELS-TAG/meaning-models.zip
+[release-asset]: https://github.com/Windrvnner-OSS/Punchlist-OSS/releases/download/Meaning-Models-1/meaning-models.zip

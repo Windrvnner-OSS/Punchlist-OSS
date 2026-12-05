@@ -81,23 +81,17 @@ async function compareVectors(size: MeaningModel, score: number) {
   const expected = await oracle(size);
   const { dimensions } = specs[size];
   const file = await openMeaningFile(vectorPath(size), dimensions);
-  try {
-    const { vectors, spans } = await file.load();
-    const span = spans.get('credit');
-    assert.ok(span);
-    assert.equal(span.count, passages.length);
-    for (let row = 0; row < passages.length; row++) {
-      const start = span.start + row * dimensions;
-      const vector = vectors.subarray(start, start + dimensions);
-      near(Math.hypot(...vector), 1);
-      vector.forEach((value, column) => { near(value, expected[row][column]); });
-    }
-    const queryVector = expected[passages.length];
-    const cosine = (vector: number[]) => vector.reduce((sum, value, column) => sum + value * queryVector[column], 0);
-    near(score, Math.max(...expected.slice(0, passages.length).map(cosine)));
-  } finally {
-    await file.close();
+  const [{ vectors }] = file.rows(new Set(['credit']));
+  assert.equal(vectors.length, passages.length * dimensions);
+  for (let row = 0; row < passages.length; row++) {
+    const start = row * dimensions;
+    const vector = vectors.subarray(start, start + dimensions);
+    near(Math.hypot(...vector), 1);
+    vector.forEach((value, column) => { near(value, expected[row][column]); });
   }
+  const queryVector = expected[passages.length];
+  const cosine = (vector: number[]) => vector.reduce((sum, value, column) => sum + value * queryVector[column], 0);
+  near(score, Math.max(...expected.slice(0, passages.length).map(cosine)));
 }
 
 async function verifyModel(size: MeaningModel, previous?: MeaningModel) {

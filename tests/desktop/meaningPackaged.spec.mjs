@@ -59,7 +59,13 @@ if (executable) {
     stdio: 'inherit',
     timeout: 600_000,
   });
-  await launch(resolve('out/installer/win-unpacked/Punchlist.exe'), 'small');
+  const packaged = resolve('out/installer/win-unpacked/Punchlist.exe');
+  console.log('Running offline meaning-model smoke in the packaged Windows worker.');
+  try {
+    await launch(packaged, 'small');
+  } catch (cause) {
+    throw new Error('Staged meaning-model smoke failed.', { cause });
+  }
 } else {
   console.log('Packaged-model smoke skipped because the weights were not staged.');
 }

@@ -68,6 +68,8 @@ it('verifies staged models before building the installer and ships only the stag
 it('excludes Sharp and its platform packages from the text-only installer', () => {
   const { build } = JSON.parse(readFileSync('package.json', 'utf8'));
   expect(build.files).toEqual(expect.arrayContaining(['!**/node_modules/sharp/**', '!**/node_modules/@img/**']));
+  expect(build.files).toContain('!**/node_modules/onnxruntime-web/**');
+  expect(build.files).toContain('!**/node_modules/@huggingface/transformers/**');
 });
 
 it('skips packaged inference only when neither bundle has been staged', async () => {
@@ -88,7 +90,7 @@ it('wires the smoke and pinned stage into their Windows CI jobs', () => {
   const [, windows, installer] = workflow.split(/\n  (?:desktop-windows|installer):\n/);
   expect(windows).toContain('node tests/desktop/meaningPackaged.spec.mjs');
   const release = installer.match(/gh release download ([\w.-]+) --pattern meaning-models\.zip/);
-  expect(release?.[1]).toBeTruthy();
+  expect(release?.[1]).toMatch(/^Meaning-Models-\d+$/);
   const readme = readFileSync('vendor/meaning-models/README.md', 'utf8');
   expect(readme).toContain(`/releases/download/${release?.[1]}/meaning-models.zip`);
   expect(installer).toMatch(/Expand-Archive[\s\S]*npm run installer[\s\S]*upload-artifact/);
