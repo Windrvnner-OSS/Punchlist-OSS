@@ -20,6 +20,7 @@ import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { DraftAll, StopDraftAll } from '../../src/app/actions/draftAll';
 import { ExportFindings } from '../../src/app/actions/exportFindings';
+import { ExportItems } from '../../src/app/actions/exportItems';
 import { ExportQuestions } from '../../src/app/actions/exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from '../../src/app/actions/familyLinks';
 import { ListFamilies } from '../../src/app/actions/readFamilies';
@@ -323,6 +324,14 @@ const rows = (): Row[] => {
     }),
     noDeal(ExportFindings, { ...gone, to: '/findings.csv' }),
     noDeal(ExportQuestions, { ...gone, to: '/questions.csv' }),
+    {
+      action: ExportItems, refusal: 'a checklist list that is not there', expected: MISSING,
+      run: async () => {
+        const made = make();
+        await made.store.boot();
+        return refusal(await ExportItems.run(made.store, { layer: 'sector', name: 'No such list', to: '/items.csv' }));
+      },
+    },
     noDeal(RetryQaLog, gone),
     noDeal(MarkQuestionsSeen, { dealId: `d_${'0'.repeat(26)}`, questions: [`q_${'0'.repeat(26)}`] }),
     noDeal(KeepImportedLog, logForGoneDeal),

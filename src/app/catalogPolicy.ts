@@ -123,7 +123,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CheckSuggestion', 'DismissSuggestion',
   ]),
   ...policyEntries({ disposition: 'both' }, [
-    'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
+    'ExportItems', 'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
   ]),
   // #1739: A pasted key and a folder switch stay off the MCP server; the default model is a harmless read and set.
   ...policyEntries({ disposition: 'both', windowFallback: true, mcp: false }, ['SignIn', 'TeamFolder']),

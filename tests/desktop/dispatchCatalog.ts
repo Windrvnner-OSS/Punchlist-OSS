@@ -49,7 +49,7 @@ const sharedNames = [
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'RetryUnresolved', 'ApplyUnresolved',
   'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
-  'ExportQuestions', 'ExportFindings', 'SignIn', 'TeamFolder', 'Model',
+  'ExportQuestions', 'ExportFindings', 'ExportItems', 'SignIn', 'TeamFolder', 'Model',
   'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
   'UndoChecklistImport',

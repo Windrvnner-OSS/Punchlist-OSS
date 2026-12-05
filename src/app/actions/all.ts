@@ -18,6 +18,7 @@ import { IndexingProgress } from './indexingProgress';
 import { LookForNewDocuments } from './lookForNewDocuments';
 import { ApplyIssuesList, PreviewIssuesList } from './issuesList';
 import { ExportFindings } from './exportFindings';
+import { ExportItems } from './exportItems';
 import { ExportQuestions } from './exportQuestions';
 import { LinkDocuments, SetCurrentDraft, UnlinkDocuments } from './familyLinks';
 import { KeepImportedLog } from './keepImportedLog';
@@ -68,6 +69,6 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, RetryUnresolved, ApplyUnresolved,
-  ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen,
+  ExportItems, ExportQuestions, ExportFindings, KeepImportedLog, RetryQaLog, MarkQuestionsSeen,
   QaLogStatus, PlaceKeptEdit, SetQaLogFolder, SignIn, TeamFolder, Model,
 ];

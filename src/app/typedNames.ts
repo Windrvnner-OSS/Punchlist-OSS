@@ -219,6 +219,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   }),
   row('conflicts', ['Conflicts']),
   row('deleted', ['Deleted']),
+  row('export items', ['ExportItems']),
   row('export questions', ['ExportQuestions']),
   row('export findings', ['ExportFindings']),
   row('memo', ['MakeDealMemo']),
