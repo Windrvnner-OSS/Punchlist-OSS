@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Resolve: questions in two versions with the Q&A log, at a deal's scale (2,140 questions, 112 in two
 // versions, 207 changed in the log). A row opens it; 1 and 2 pick; the main button names the choice, steps on, and has
 // Undo; Merge Both Versions is a third choice card and drafts one answer; a Status that differs goes with the version
@@ -113,8 +114,10 @@ async function keepTypedMergeResolvedElsewhere(page, dealId, tag) {
 for (const [w, h] of [[1280, 736], [1024, 640]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new');
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-create'); await page.waitForSelector('.dtabs');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+  await createDeal(page, 'Proseware');
+  await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   // through the app's own commands, as an import and an update leave them: every 19th question answered and in two
   // versions (every fifth of those with an Open status in the log), 207 others changed in the log

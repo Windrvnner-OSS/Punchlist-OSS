@@ -60,14 +60,13 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A10',
     what: 'Create a deal together with its data room folders and start indexing.',
     command: 'add deals',
-    step: 2,
-    gap: 'a folders input that creates the deal and its folders in one call',
+    step: 'public',
   },
   {
     id: 'shell#A10b',
     what: 'Warn when a new deal points at a data room that an existing deal already uses.',
     command: 'add folders',
-    step: 2,
+    step: 'public',
   },
   {
     id: 'shell#A11',
@@ -79,7 +78,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A11b',
     what: 'Restore a removed data room folder.',
     command: 'restore folders',
-    step: 2,
+    step: 'public',
   },
   {
     id: 'shell#A11c',

@@ -260,13 +260,6 @@
   },
   {
     "file": "src/ui/dialogs.tsx",
-    "kind": "list",
-    "line": "xs.find((b) => b.getAttribute('aria-label') === `Remove ${path}`)?.focus();",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/dialogs.tsx",
     "kind": "loop",
     "line": "const ro = new ResizeObserver(under); const watch = () => { if (d) for (const c of d.children) ro.observe(c); };   // parts shown later too",
     "count": 1,
@@ -1214,13 +1207,6 @@
     "file": "src/ui/titleStyle.ts",
     "kind": "pattern",
     "line": "if (!/^[a-z]/.test(word) || (!edge && MINOR.has(word))) return word;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/twin.tsx",
-    "kind": "date",
-    "line": "const day = (iso: string) => { const d = new Date(iso); return isNaN(+d) ? '' : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); };",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   }

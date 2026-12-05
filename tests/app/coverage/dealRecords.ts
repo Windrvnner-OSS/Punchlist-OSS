@@ -113,7 +113,7 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#22', what: 'See how far indexing got and why it is waiting', command: 'status', step: 'public',
   },
   {
-    id: 'dealRecords#23', what: 'Add folders to a deal with no data room', command: 'add folders', step: 2,
+    id: 'dealRecords#23', what: 'Add folders to a deal with no data room', command: 'add folders', step: 'public',
   },
   {
     id: 'dealRecords#24', what: 'Loading the deal when its page opens', step: 'display',
@@ -165,7 +165,7 @@ export const dealRecords: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#34', what: 'Locate missing folders and use the found ones', command: 'locate folders', step: 2,
+    id: 'dealRecords#34', what: 'Locate missing folders and use the found ones', command: 'locate folders', step: 'public',
   },
   {
     id: 'dealRecords#35', what: 'Folders button that opens the Folders dialog', step: 'display',
@@ -178,10 +178,10 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#36b', what: 'Remove a folder after asking', command: 'remove folders', step: 'public',
   },
   {
-    id: 'dealRecords#36c', what: 'Restore a removed folder', command: 'restore folders', step: 2,
+    id: 'dealRecords#36c', what: 'Restore a removed folder', command: 'restore folders', step: 'public',
   },
   {
-    id: 'dealRecords#36d', what: 'Add folders and index them', command: 'add folders', step: 2,
+    id: 'dealRecords#36d', what: 'Add folders and index them', command: 'add folders', step: 'public',
   },
   {
     id: 'dealRecords#37', what: 'Is this the same deal: Join, Create Anyway or Back', command: 'join deals',

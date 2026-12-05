@@ -40,6 +40,8 @@ import { ReadSheet } from './readSheet';
 import { ReadSuggestions } from './readSuggestions';
 import { RequestQuestionDraft } from './requestQuestionDraft';
 import { SearchDeal } from './searchDeal';
+import { LocateDealFolder, MissingFolders, UseLocatedFolders } from './locateFolders';
+import { ScanDealFolder } from './scanDealFolder';
 import { ApplyUnresolved, PreviewUnresolved } from './unresolved';
 import { UpdateQaLog } from './updateQaLog';
 
@@ -51,7 +53,8 @@ export const ACTIONS = [CheckEverything, MakeDealMemo, DealBrief, OpenGaps, Chec
   LinkDocuments, UnlinkDocuments, SetCurrentDraft, ListFamilies,
   ReadDocumentFile, ReadSheet, AttachSelectedFile,
   ReadCitedPage, ReadSuggestions, History, Conflicts, Deleted, DealStatus, AppStatus, IndexingProgress, IndexDeal,
-  LookForNewDocuments, SearchDeal, SearchAllDeals,
+  LookForNewDocuments, SearchDeal, SearchAllDeals, ScanDealFolder, MissingFolders, LocateDealFolder,
+  UseLocatedFolders,
   PreviewQaImport, ApplyQaImport, PreviewCloseSettledQuestions, PreviewUndoLastImport,
   PreviewIssuesList, ApplyIssuesList, PreviewChecklistImport, ApplyChecklistImport,
   ReadChecklistImport, ReviewChecklistImport, UndoChecklistImport, PreviewUnresolved, ApplyUnresolved,

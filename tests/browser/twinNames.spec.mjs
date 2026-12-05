@@ -21,7 +21,7 @@ async function open(width = 1280, height = 736, scheme = 'dark') {
   page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
-  await page.waitForSelector('#fr-new');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const ids = await page.evaluate(async ([long, longParty, spacedName]) => {
     const make = [
       ['Kestrel', 'Adatum Renewable'], ['Kestrel', 'Wingtip'], [long, longParty], [long, 'Oak'], ['Coho', ''],
