@@ -183,7 +183,7 @@ export const files: CoverageRow[] = [
     what: 'The log path is shown on hover over the Log folder button.',
   },
   {
-    id: 'files#38', command: 'export questions', step: 2,
+    id: 'files#38', command: 'export questions', step: 'public',
     what: 'Export the Q&A log to Excel by status, submitted by and workstream, with a note for cut cells.',
   },
   {
@@ -192,11 +192,11 @@ export const files: CoverageRow[] = [
     gap: 'the counts that follow the filters, returned with the list',
   },
   {
-    id: 'files#40', command: 'export findings', step: 2,
+    id: 'files#40', command: 'export findings', step: 'public',
     what: 'Export findings to Excel by status and workstream, with a Reviewed only choice.',
   },
   {
-    id: 'files#41', command: 'memo', step: 2,
+    id: 'files#41', command: 'memo', step: 'public',
     what: 'Make the deal memo, showing "Making the deal memo" progress and a Retry notice.',
   },
   {
