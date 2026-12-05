@@ -422,10 +422,24 @@ describe('request retries', () => {
   });
 });
 
-it('reads Claude Messages usage including cached input', async () => {
-  const s = svc(fakeApi([{ usage: {
-    input_tokens: 11, output_tokens: 13, cache_read_input_tokens: 17, cache_creation_input_tokens: 19,
-  } }]));
-  await expect(s.converse!({ model: 'standard', prompt: 'q' })).resolves.toMatchObject({ tokens: 60 });
-  expect(s.use).toMatchObject({ input: 47, output: 13 });
+it.each(['complete', 'converse'] as const)('reports Claude usage for %s, including a cut-off', async (method) => {
+  const usage = { cache_read_input_tokens: 3, cache_creation_input_tokens: 4 };
+  const s = svc(fakeApi([{ usage }, { usage: null }, { usage, stop: 'max_tokens' }]));
+  const seen: unknown[] = [];
+  const ask = () => s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  await ask();
+  expect(seen).toHaveLength(1);
+  await ask();
+  expect(seen).toHaveLength(1);
+  await expect(ask()).rejects.toMatchObject({ code: 'cutoff' });
+  const expected = { input: 17, output: 2, cacheRead: 3, cacheWrite: 4 };
+  expect(seen).toEqual([expected, expected]);
+});
+
+const methods = ['complete', 'converse'] as const;
+it.each(methods)('does not report a Claude usage block without its output count (%s)', async (method) => {
+  const s = svc(fakeApi([{ usage: { output_tokens: undefined } }]));
+  const seen: unknown[] = [];
+  await s[method]!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([]);
 });

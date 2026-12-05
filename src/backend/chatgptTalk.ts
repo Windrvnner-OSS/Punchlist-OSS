@@ -6,19 +6,19 @@
  * call tools in the reply text instead (src/backend/ai.ts).
  */
 import { SERVICE } from '../control';
-import type { ConverseInput, Conversed } from './service';
+import type { ConverseInput, Conversed, ReportUse, TokenUse } from './service';
 
 type Item = Record<string, unknown>;
-type Answer = { text: string; tokens?: number };
+type Answer = { text: string; tokens?: number; usage?: TokenUse };
 
 export function planConversations(deps: {
-  ask: (payload: Record<string, unknown>) => Promise<Answer>;
+  ask: (payload: Record<string, unknown>, reportFailed?: ReportUse) => Promise<Answer>;
   parts: (files: string[] | undefined, prompt: string) => unknown[];
   model: (tier: string) => string;
 }) {
   const talks = new Map<string, { items: Item[]; instructions?: string }>();
   let count = 0;
-  return async function converse(input: ConverseInput): Promise<Conversed> {
+  return async function converse(input: ConverseInput, report?: ReportUse): Promise<Conversed> {
     if (input.tools) {
       const message = `${SERVICE} does not take tool calls on this service`;
       throw Object.assign(new Error(message), { status: 400, param: 'tools' });
@@ -32,7 +32,8 @@ export function planConversations(deps: {
     const instructions = input.system ?? kept?.instructions;
     const reply = await deps.ask({
       model: deps.model(input.model), ...(instructions ? { instructions } : {}), input: said,
-    });
+    }, report);
+    if (reply.usage) report?.(reply.usage);
     // kept only once the turn is whole
     const items = [...said, { role: 'assistant', content: [{ type: 'output_text', text: reply.text }] }];
     talks.set(id, { items, ...(instructions ? { instructions } : {}) });

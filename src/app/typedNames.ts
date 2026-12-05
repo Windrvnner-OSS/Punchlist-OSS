@@ -217,6 +217,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
       { entry: 'DealStatus', when: { flag: 'deal' } }, { entry: 'AppStatus' },
     ],
   }),
+  row('usage', ['Usage']),
   row('conflicts', ['Conflicts']),
   row('deleted', ['Deleted']),
   row('export questions', ['ExportQuestions']),

@@ -13,6 +13,7 @@ import type { SheetReadOptions } from '../domain/sheets';
 import type { QaLogFiles } from './qaLogs';
 import type { LocalStore } from './local';
 import type { FileSystem } from './files';
+import type { UsageEntry, UsageFilter } from './usage';
 import type { ModelThread } from './modelThread';
 import type { Seen, Transaction, Version } from './transactions';
 export type { AnswerOffer, ConversationStore, KeptMessage } from './conversations';
@@ -83,6 +84,7 @@ export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIn
 export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
 export interface AiService {
+  usageLog(filter?: UsageFilter): Promise<UsageEntry[]>;
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
   rankDocuments?(dealId: string, query: string): Promise<Result<RankedDocuments>>;
 
