@@ -1,0 +1,41 @@
+// @vitest-environment node
+import { describe, expect, it } from 'vitest';
+import { deal, itemsIn, OK, setup, val } from './reviewKit';
+import { arrivals, base, items } from './arrivalEvidenceKit';
+
+const ASK = (call: Parameters<typeof itemsIn>[0]) => ({ items: itemsIn(call).map((item) => ({ id: item.tag, ...OK(call) })) });
+
+async function firstPassOf(report: boolean) {
+  const result = setup(ASK, { d1: [base, ...arrivals.slice(0, 3)] }, {
+    shared: undefined, installId: 'pc', checklist: () => ({ broad: items, product: [], sector: [] }),
+  });
+  if (report) result.svc.usageOf = () => ({ input: 100, output: 7, cacheRead: 40, cacheWrite: 10 });
+  await deal(result.repo);
+  val(await result.ai.firstPass('d1'));
+  await result.ai.settled();   // the reports sweep that follows a first pass has ended and logged its run
+  return result;
+}
+
+describe('token usage', () => {
+  it('adds the counts a service reports to the line of the call kind and model that made them', async () => {
+    const { ai, svc, usage } = await firstPassOf(true);
+    const lines = ai.usage();
+    const calls = lines.reduce((sum, l) => sum + l.calls, 0);
+    expect(calls).toBe(svc.calls.length);
+    expect(lines.reduce((sum, l) => sum + l.inputTokens, 0)).toBe(100 * calls);
+    expect(lines.reduce((sum, l) => sum + l.outputTokens, 0)).toBe(7 * calls);
+    expect(lines.reduce((sum, l) => sum + l.cacheReadTokens, 0)).toBe(40 * calls);
+    expect(lines.reduce((sum, l) => sum + l.cacheWriteTokens, 0)).toBe(10 * calls);
+    expect(lines.reduce((sum, l) => sum + l.unreported, 0)).toBe(0);
+    // each run's entry carries the same counts as the total
+    const entered = usage.flatMap((e) => e.calls).reduce((sum, l) => sum + l.inputTokens, 0);
+    expect(entered).toBe(100 * calls);
+  });
+
+  it('counts a call whose service reported nothing as unreported, with no tokens', async () => {
+    const { ai, svc } = await firstPassOf(false);
+    const lines = ai.usage();
+    expect(lines.reduce((sum, l) => sum + l.unreported, 0)).toBe(svc.calls.length);
+    expect(lines.reduce((sum, l) => sum + l.inputTokens + l.outputTokens, 0)).toBe(0);
+  });
+});

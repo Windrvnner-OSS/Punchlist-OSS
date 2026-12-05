@@ -53,10 +53,10 @@ import type {
   AiService, Repository, CheckSummary, CheckState, DealProgress, ChecklistRow, PhraseItem, RankedDocuments,
 } from '../ports';
 import { WORKSTREAMS, CHECK_REASON, type Provenance, type Question, type Source } from '../domain/model';
-import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService } from './service';
+import { replyOfCall, withJoinedShared, type ConverseInput, type Conversed, type ModelService, type TokenUse } from './service';
 import type { ToolMode } from './agent';
 import { withSignInCap } from './signInToken';
-import { addToTally } from './usageCount';
+import { addToTally, addUse } from './usageCount';
 import type { StoreKeeper } from './storeKeeper';
 import type { LinkRead } from './familyLinks';
 import { familyBlock, visibleFamily } from './familyClues';
@@ -190,8 +190,15 @@ export interface AiDocs {
   deckComments?(dealId: string, docId: string): Promise<Result<DeckComment[]>>;
   notes?(dealId: string, docId: string): Promise<Result<SpeakerNote[]>>;
 }
-/** What one kind of call cost in a run: how many calls, how many documents they were given, and the characters sent and received (the documents' own text is not counted: the model service reads those itself). */
-export interface UsageLine { kind: string; model: string; calls: number; docs: number; sent: number; received: number }
+/**
+ * What one kind of call cost in a run: how many calls, how many documents they were given, and the characters sent and
+ * received (the documents' own text is not counted: the model service reads those itself). The token fields are the
+ * counts the service returned, summed; `unreported` is how many calls it returned none for.
+ */
+export interface UsageLine {
+  kind: string; model: string; calls: number; docs: number; sent: number; received: number;
+  inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; unreported: number;
+}
 /**
  * One run's calls. `run` is what was run: firstPass, checkAll, responses, describe, reports (third-party reports read
  * for their issues), answer, draft, reassess, dealBrief, memo, layout, issuesList.
@@ -777,9 +784,9 @@ export function nodeAi(o: AiOptions) {
   // ── what it costs ───────────────────────────────────────────────────────────────────────────────────────────────────
   type Tally = Map<string, UsageLine>;
   const total: Tally = new Map(); const runs = new AsyncLocalStorage<Tally>();
-  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string) => {
+  const count = (kind: string, input: Parameters<ModelService['complete']>[0], reply: string, use?: TokenUse) => {
     for (const tally of [total, runs.getStore()]) {
-      if (tally) addToTally(tally, kind, input, reply);
+      if (tally) addToTally(tally, kind, input, reply, use);
     }
   };
   /** Run something as one run for the usage log. */
@@ -851,11 +858,12 @@ export function nodeAi(o: AiOptions) {
       const asked = withDataRule(tries.prompted(input));
       const sent = withJoinedShared(asked, o.service.cachesPrefix === true);
       let reply = '';
+      let use: TokenUse | undefined;
       try {
-        reply = await o.service.complete(sent);
+        reply = await o.service.complete(sent, (u) => { use = addUse(use, u); });
         return reply;
       } finally {
-        count(kind, sent, String(reply ?? ''));
+        count(kind, sent, String(reply ?? ''), use);
       }
     }, async (r) => {
       const text = String(r ?? '');
@@ -1186,12 +1194,13 @@ export function nodeAi(o: AiOptions) {
       spend(b);
       const asked = withDataRule(tries.prompted(input));
       let reply = '';
+      let use: TokenUse | undefined;
       try {
-        const r = await o.service.converse!(asked);
+        const r = await o.service.converse!(asked, (u) => { use = addUse(use, u); });
         reply = conversedText(r);
         return r;
       } finally {
-        count(kind, asked, String(reply ?? ''));
+        count(kind, asked, String(reply ?? ''), use);
       }
     };
     if (input.results?.length || input.conversation) return once();
