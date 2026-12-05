@@ -163,8 +163,8 @@ show as out of sync and shared checks can pause on that PC. Full NAS and SMB sup
 1. **Add a deal.** The desktop window can join existing deals through **+** but does not create deals.
    The hosted command catalog creates deals with `CreateDeal` and adds data-room paths with `AddFolders`.
    Use `ScanDealFolder` to preview paths before saving. To recover a missing path, use `LocateDealFolder` to find
-   a local copy and `UseLocatedFolders` to apply it. The planned CLI names are `add deals`, `add folders`,
-   and `locate folders`.
+   a local copy and `UseLocatedFolders` to apply it. The CLI commands are `add deals`, `add folders`, and
+   `locate folders`. Relative data-room folder paths are resolved from the directory where you run the command.
 2. **Wait for indexing to finish.** The Overview shows each folder's progress. When indexing finishes, Punchlist runs its first check and fills in the findings and the checklist.
 3. **Work through the deal.** Review the findings, close the checklist's gaps, and import the Q&amp;A log.
 4. **Bring in the team.** Ask each team member to click **+** above the deal list, then click **Add** next to the deal.
