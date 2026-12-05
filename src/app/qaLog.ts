@@ -140,6 +140,8 @@ export function startLog(store: Store, dealId: string, folder: string) {
 async function createQaLog(store: Store, dealId: string, folder: string) {
   const files = store.services.qaLogs;
   if (!files?.create) return fail(rejected('Q&A logs are created from the desktop app'));
+  const loaded = await loadedDeal(store, dealId);
+  if (!loaded.ok) return loaded;
   const deal = store.get().deals[dealId];
   if (logOf(store, dealId)) return fail(rejected('This deal already has a Q&A log'));
   const name = newLogName(store, deal);
