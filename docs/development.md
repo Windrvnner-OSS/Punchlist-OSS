@@ -385,7 +385,7 @@ src/backend/   the real backend on Node.js, put together in compose.ts
 src/ui/        Preact components
 src/shell/     wiring for the browser demo and the desktop window, and the bridge between the window and the backend
 src/desktop/   the Electron main process and preload script
-src/cli/       the `punchlist` program: words and flags in, one catalog request to the host out, result printed
+src/cli/       the `punchlist` program: reads words and flags, sends catalog requests to the host, and prints results
 tests/         unit, backend, end-to-end, and browser tests
 scripts/       test runners, screenshots, packaging, and the secrets and attribution checks
 public/vendor/ License for the PDF.js preview and worker bundled from pdfjs-dist

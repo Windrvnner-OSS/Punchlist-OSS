@@ -474,7 +474,7 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   return runEntry(context);
 }
 
-/** The program: words and flags in, one catalog request out, the result printed with its exit code (#1739). */
+/** Runs the command from words and flags, prints its result, and returns an exit code (#1739). */
 export async function run(deps: Deps): Promise<number> {
   const report = reporter(deps.io, wantsJson(deps.argv) ? 'json' : 'text');
   const understood = understand(deps, report);
