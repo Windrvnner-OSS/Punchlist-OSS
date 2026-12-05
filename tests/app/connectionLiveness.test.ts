@@ -1,7 +1,9 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
-import { resultValue } from '../../src/domain/result';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
+import type { FolderRuntime } from '../../src/host/runtime';
+import { resultValue, type Result } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../desktop/dispatchCatalogFixture';
 import { processTimeout, seed } from '../desktop/hostLifecycleHarness';
 
@@ -108,5 +110,28 @@ test('a deal delete begun on one connection is finished by another after the fir
     if (named.kind !== 'confirmation') throw new Error('Expected a final confirmation');
     expect(await shared.confirm(named.receipt, { kind: 'approve' })).toMatchObject({ ok: true });
     expect(store.get().deals[input.dealId]).toBeUndefined();
+  }, async (options) => { input = await seed(options); });
+}, processTimeout);
+
+test('the host peer ties each outside request to its own connection and shares receipts across them', async () => {
+  let input!: Awaited<ReturnType<typeof seed>>;
+  await withCatalogHost(async (host) => {
+    const { store } = host.active()!;
+    // the peer reads only the store and the retirement signal of a runtime
+    const runtime = { store, retired: new AbortController().signal } as unknown as FolderRuntime;
+    const { dealId, questionId } = input;
+    const payload = { name: 'DeleteQuestion', input: { dealId, questionId } };
+    const request = { method: 'catalog.dispatch', payload } as const;
+    const closing = new AbortController();
+    const closed = createCatalogPeer('outside', closing.signal);
+    const open = createCatalogPeer('outside', new AbortController().signal);
+    const preview = resultValue(await closed(runtime, request) as Result<{ kind?: string; receipt?: string }>);
+    if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
+    closing.abort();
+    expect(await closed(runtime, request)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    const answer = { receipt: preview.receipt, answer: { kind: 'approve' } };
+    const approve = { method: 'catalog.confirm', payload: answer } as const;
+    expect(await open(runtime, approve)).toMatchObject({ ok: true });
+    expect(store.get().questions[questionId]).toBeUndefined();
   }, async (options) => { input = await seed(options); });
 }, processTimeout);
