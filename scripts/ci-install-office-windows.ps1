@@ -4,8 +4,12 @@ $PSNativeCommandUseErrorActionPreference = $false
 $program = Join-Path $env:ProgramFiles 'LibreOffice' 'program'
 $soffice = Join-Path $program 'soffice.exe'
 
+# The package feed answers 503 for minutes at a time, so wait longer after each failed attempt.
+$attempts = 5
+$retrySeconds = if ($env:PUNCHLIST_INSTALL_RETRY_SECONDS) { [int]$env:PUNCHLIST_INSTALL_RETRY_SECONDS } else { 20 }
+
 # Chocolatey can report success after a package feed error without installing anything (#1027).
-for ($attempt = 1; $attempt -le 3; $attempt++) {
+for ($attempt = 1; $attempt -le $attempts; $attempt++) {
     choco install libreoffice-fresh --no-progress -y
     $installExitCode = $LASTEXITCODE
     if ($installExitCode -eq 0 -and (Test-Path -LiteralPath $soffice -PathType Leaf)) {
@@ -13,8 +17,9 @@ for ($attempt = 1; $attempt -le 3; $attempt++) {
         return
     }
     Write-Host "Chocolatey LibreOffice install attempt $attempt did not complete setup (exit code $installExitCode)."
+    if ($attempt -lt $attempts) { Start-Sleep -Seconds ($retrySeconds * $attempt) }
 }
 if ($installExitCode -ne 0) {
-    throw "LibreOffice setup failed: choco install libreoffice-fresh exited $installExitCode after three attempts."
+    throw "LibreOffice setup failed: choco install libreoffice-fresh exited $installExitCode after $attempts attempts."
 }
-throw "LibreOffice setup failed: no executable at $soffice after three attempts."
+throw "LibreOffice setup failed: no executable at $soffice after $attempts attempts."
