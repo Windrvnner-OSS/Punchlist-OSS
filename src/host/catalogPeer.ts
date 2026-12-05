@@ -2,6 +2,8 @@ import { z } from 'zod';
 import { ConfirmationAnswer } from '../app/actionConfirmation';
 import type { ClientKind } from '../app/catalog';
 import { createCatalogSession } from '../app/dispatchCatalog';
+import type { TakeIntake } from '../app/intakeFile';
+import { control } from '../control';
 import { fail, invalid, notFound, ok } from '../domain/result';
 import { createFileGrants } from './fileGrants';
 import type { FolderRuntime } from './runtime';
@@ -36,13 +38,29 @@ function stageFile(grants: ReturnType<typeof createFileGrants>, payload: unknown
 
 type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
 
-function sessionReply(active: ReturnType<typeof createCatalogSession>, method: Request['method'], payload: unknown) {
+type Session = ReturnType<typeof createCatalogSession>;
+
+// #1739: The outside peers of one folder runtime share a session, so a confirmation receipt a command-line run was
+// given can be approved by the next run, until it expires or the runtime retires.
+const outsideSessions = new WeakMap<FolderRuntime, Session>();
+
+function outsideSession(runtime: FolderRuntime): Session {
+  let active = outsideSessions.get(runtime);
+  if (!active) {
+    const lifetimeMs = control.limits.receiptMinutes * 60_000;
+    active = createCatalogSession(runtime.store, { kind: 'outside' }, runtime.retired, 'hosted', { lifetimeMs });
+    outsideSessions.set(runtime, active);
+  }
+  return active;
+}
+
+function sessionReply(active: Session, method: Request['method'], payload: unknown, take?: TakeIntake) {
   if (method === 'catalog.describe') {
     return payload === null ? ok(active.describe()) : fail(invalid('Catalog discovery takes no input'));
   }
   if (method === 'catalog.dispatch') {
     const parsed = dispatchPayload.safeParse(payload);
-    return parsed.success ? active.dispatch(parsed.data) : fail(invalid('Invalid catalog request'));
+    return parsed.success ? active.dispatch(parsed.data, take) : fail(invalid('Invalid catalog request'));
   }
   const parsed = confirmPayload.safeParse(payload);
   return parsed.success
@@ -50,7 +68,8 @@ function sessionReply(active: ReturnType<typeof createCatalogSession>, method: R
     : fail(invalid('Invalid confirmation request'));
 }
 
-// #1739: Transport identity supplies the client kind. A session is scoped to that connection and one folder runtime.
+// #1739: The desktop peer's session is scoped to that connection and one folder runtime; outside peers share one.
+// A file grant belongs to the connection that staged it, so each dispatch carries its own connection's intake.
 export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
   const grants = createFileGrants();
   peer.addEventListener('abort', grants.clear, { once: true });
@@ -72,16 +91,13 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
     return staged;
   }
 
-  const sessions = new WeakMap<FolderRuntime, ReturnType<typeof createCatalogSession>>();
+  const sessions = new WeakMap<FolderRuntime, Session>();
 
   function session(runtime: FolderRuntime) {
+    if (kind === 'outside') return outsideSession(runtime);
     let active = sessions.get(runtime);
     if (!active) {
-      const signal = AbortSignal.any([peer, runtime.retired]);
-      const take = (grant: string) => stagedRuntime === runtime.retired
-        ? grants.take(grant)
-        : fail(notFound('Unknown or spent file grant'));
-      active = createCatalogSession(runtime.store, { kind }, signal, 'hosted', kind === 'outside' ? take : undefined);
+      active = createCatalogSession(runtime.store, { kind }, AbortSignal.any([peer, runtime.retired]));
       sessions.set(runtime, active);
     }
     return active;
@@ -90,7 +106,11 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
   async function reply(runtime: FolderRuntime, { method, payload, bytes }: Request) {
     if (method === 'catalog.stageFile') return stage(runtime, payload, bytes);
     if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
-    return sessionReply(session(runtime), method, payload);
+    const unknownGrant = () => fail(notFound('Unknown or spent file grant'));
+    const take: TakeIntake | undefined = kind === 'outside'
+      ? (grant) => stagedRuntime === runtime.retired ? grants.take(grant) : unknownGrant()
+      : undefined;
+    return sessionReply(session(runtime), method, payload, take);
   }
 
   return reply;

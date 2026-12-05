@@ -266,8 +266,11 @@ Reference lookup uses deal headers. A command that needs deal records loads them
 before planning. Deal edits that can change checklist items use that preparation. A rename compares the new name with
 the exact name in the header. Read actions load through their existing workflows. Commands return their Store
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
-A preview keeps parsed input, observed records and proposed writes private to one peer and runtime. An answer consumes
-the receipt. Detach or retirement invalidates it. The Store reserves targets and rechecks the approved records and
+A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
+outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
+one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
+at the moment it expires). A newer preview for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
+a desktop peer's detach. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
 An outside caller reads a typed path locally and sends its display name and bytes in 32 MiB `catalog.stageFile` chunks.
 The last chunk issues a one-use grant. Disconnect or runtime retirement drops partial staging and the pending grant.
