@@ -36,8 +36,10 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
     },
   };
 
-  return async function reply({ method, payload, bytes }: Request): Promise<Result<unknown>> {
+  async function reply({ method, payload, bytes }: Request): Promise<Result<unknown>> {
     if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
     return sessionReply(session, method, payload);
-  };
+  }
+  // While a folder is being chosen here, other requests stay on this route, so none sees a half-made choice.
+  return Object.assign(reply, { busy: () => choosing });
 }
