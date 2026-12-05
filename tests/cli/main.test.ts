@@ -32,6 +32,8 @@ const descriptions = [
   entry('DealStat', { dealId: text }, ['dealId']),
   entry('AppStat', {}),
   entry('AskThing', { dealId: text, allDeals: { type: 'boolean' }, chat: text, message: text }),
+  entry('LogRetry', {}),
+  entry('ElsewhereRetry', { retry: text }),
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -52,6 +54,10 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  {
+    name: 'log', aliases: [], entries: ['AskThing', 'LogRetry'],
+    by: [{ entry: 'LogRetry', when: { flag: 'retry' } }, { entry: 'AskThing' }],
+  },
   {
     name: 'stat', aliases: [], entries: ['DealStat', 'AppStat'],
     by: [{ entry: 'DealStat', when: { flag: 'deal' } }, { entry: 'AppStat' }],
@@ -461,4 +467,10 @@ test('an all-deals question does not pick up the opened deal', async () => {
   expect(await go('open', '1')).toBe(0);
   expect(await go('ask', '--all-deals', '--message', 'What changed?')).toBe(0);
   expect(calls.at(-1)).toEqual({ name: 'AskThing', input: { allDeals: true, message: 'What changed?' } });
+});
+
+test('a selector flag is judged against its own command only, not every command in the catalog', async () => {
+  const { go, calls } = setup();
+  expect(await go('log', '--retry')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'LogRetry', input: {} });
 });

@@ -74,9 +74,16 @@ const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name
 
 /** Flags that only choose which entry runs (`--preview`): in the table's picks, not a property of any entry. */
 function selectorFlags(deps: Deps, rows: readonly TypedRow[]): Set<string> {
-  const picked = rows.flatMap((row) => (row.by ?? []).flatMap((pick) => (pick.when?.flag ? [pick.when.flag] : [])));
-  const allowed = allowedFlagNames(deps.descriptions.map((entry) => entry.inputSchema));
-  return new Set(picked.filter((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name)));
+  const names = new Set<string>();
+  for (const row of rows) {
+    // a flag is a selector only if none of its own row's entries takes it as an input
+    const own = allowedFlagNames(row.entries.map((entry) => schemaOf(deps, entry)));
+    for (const pick of row.by ?? []) {
+      const flag = pick.when?.flag;
+      if (flag && !own.has(flag) && !GLOBAL_FLAGS.includes(flag)) names.add(flag);
+    }
+  }
+  return names;
 }
 
 function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefined {
