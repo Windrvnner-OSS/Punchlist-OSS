@@ -15,7 +15,9 @@ import { control } from '../control';
 import { readLogCells, holds } from '../domain/logWrite';
 import type { ImportField } from '../domain/importExport';
 // the one A to Z order every list a person picks from uses
-import { byWorkstream, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel } from '../domain/order';
+import {
+  byWorkstream, distinctWorkstreams, groupedWorkstreams, NO_WORKSTREAM, workstreamGrouper, workstreamLabel,
+} from '../domain/order';
 import { wordStartMatcher } from '../domain/words';
 import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
@@ -363,12 +365,6 @@ export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): strin
   const last = s.deals[q.dealId]?.qaLogs[0]?.last; const f = last?.changed?.[q.id];
   return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
 }
-/**
- * The stored workstream texts once each (#1739): a list of 2,000 rows has a dozen of them, and the name matching that
- * labels and groups them is costly, so it runs per distinct text and not per row.
- */
-const distinctWorkstreams = (rows: Pick<Question, 'workstream'>[]) =>
-  [...new Set(rows.map((row) => row.workstream))].map((workstream) => ({ workstream }));
 /** the workstream a question is filtered under: its own, or "No workstream" */
 export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
   workstreamLabel(r.workstream);

@@ -50,3 +50,10 @@ export function groupedWorkstreams(names: Iterable<string>) {
 
 export const selectedWorkstream = (choices: string[], chosen: string): string =>
   choices.find((choice) => namesMatch(choice, chosen)) ?? chosen;
+
+/**
+ * The stored workstream texts once each (#1739): a list of 2,000 rows has a dozen of them, and the name matching that
+ * labels and groups them is costly, so it runs per distinct text and not per row.
+ */
+export const distinctWorkstreams = (rows: { workstream: string }[]) =>
+  [...new Set(rows.map((row) => row.workstream))].map((workstream) => ({ workstream }));

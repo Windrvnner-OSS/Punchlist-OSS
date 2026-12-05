@@ -10,6 +10,7 @@
  * Undo is itself an ordinary operation.
  */
 import { samePerson } from '../domain/names';
+import { heldExpects } from './heldExpects';
 import { DocumentRead, withoutDocumentReads } from './documentReads';
 import { AuditHistory } from './auditHistory';
 import {
@@ -1498,7 +1499,7 @@ export class Store {
     command: Command<I, In>, input: I, plan: Plan, opId: string, opts: ExecuteOptions,
     at: string, previousRev: number | null, targets: string[],
   ): Promise<Result<{ opId: string; unchanged: true }>> {
-    const expects = plan.expects ?? this.heldExpects(targets);
+    const expects = plan.expects ?? heldExpects(this.state, targets);
     if (expects.length || plan.expectsMembers) {
       const checked = await settleResult(() => this.services.repo.transaction({
         writes: [], expects, expectsMembers: plan.expectsMembers,
@@ -1571,20 +1572,6 @@ export class Store {
   private reconcileDiscarded(operation: Operation) {
     this.reconcileOperation(operation.id, operation);
     return fail(rejected('This action has already finished'));
-  }
-
-  /**
-   * #1739: A plan with nothing to write was made against this window's copy of its target records. Expecting the
-   * revisions held makes the repository refuse it when another PC's newer copy is already stored.
-   */
-  private heldExpects(targets: string[]): NonNullable<Plan['expects']> {
-    const s = this.state;
-    const tables = {
-      deal: s.deals, question: s.questions, finding: s.findings, item: s.items,
-      familyLink: s.familyLinks, firmList: s.firmList, member: s.members,
-    } as const;
-    return targets.flatMap((id) => (Object.entries(tables) as [RecordKind, Record<string, { rev: number }>][])
-      .flatMap(([kind, table]) => (table[id] ? [{ kind, id, rev: table[id].rev }] : [])));
   }
 
   /** the rev of any record this window holds, by id */
