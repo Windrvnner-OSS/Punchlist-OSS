@@ -147,17 +147,17 @@ test('a damaged state file does not block commands that need no deal', async () 
   const { go, home, confirms } = setup({ stdin: 'sk-1\n' });
   writeFileSync(path.join(home, 'cli.json'), '{nope');
   expect(await go('login')).toBe(0);
-  expect(await go('delete', 'questions', '1', '--deal', '1', '--approve', 'R1')).toBe(0);
+  expect(await go('--approve', 'R1')).toBe(0);
   expect(confirms).toHaveLength(1);
 });
 
 test('--approve confirms the receipt it names, and says what to do when the receipt is gone', async () => {
   const { go, confirms, wrote } = setup();
-  expect(await go('delete', 'questions', '1', '--approve', 'R1')).toBe(0);
+  expect(await go('--approve', 'R1')).toBe(0);
   expect(confirms).toEqual([{ receipt: 'R1', answer: { kind: 'approve' } }]);
   expect(wrote('DeleteQuestion')).toHaveLength(0);
   const stale = setup({ confirm: () => fail(notFound('Confirmation is no longer available')) });
-  expect(await stale.go('delete', 'questions', '1', '--approve', 'R1')).toBe(1);
+  expect(await stale.go('--approve', 'R1')).toBe(1);
   expect(stale.err.join('')).toContain('without --approve');
 });
 
@@ -268,4 +268,17 @@ test('a flag with no command is a usage error, not the help page', async () => {
   const { go, err } = setup();
   expect(await go('--bogus=x')).toBe(2);
   expect(err.join('')).toContain('Unknown flag --bogus');
+});
+
+test('--approve with a command is refused, since the receipt alone names the action', async () => {
+  const { go, confirms } = setup();
+  expect(await go('deals', '--approve', 'R1')).toBe(2);
+  expect(confirms).toEqual([]);
+});
+
+test('--base is sent with the write, and must be a whole number', async () => {
+  const { go, wrote } = setup();
+  expect(await go('delete', 'questions', 'q1', '--deal', '1', '--base', '4')).toBe(0);
+  expect(wrote('DeleteQuestion')[0].base).toBe(4);
+  expect(await go('delete', 'questions', 'q1', '--deal', '1', '--base', 'x')).toBe(2);
 });

@@ -80,10 +80,10 @@ test('a receipt printed by one run is approved by the next, a separate process',
   const { data } = JSON.parse(described.stdout);
   expect(data).toMatchObject({ kind: 'confirmation', affected: [{ id: questionId }] });
 
-  const approved = await punchlist(options.home, 'delete', 'questions', '--approve', data.receipt, '--format', 'json');
+  const approved = await punchlist(options.home, '--approve', data.receipt, '--format', 'json');
   expect(approved.code).toBe(0);
   expect(JSON.parse(approved.stdout).data).toMatchObject({ undo: { command: 'undo' } });
-  const again = await punchlist(options.home, 'delete', 'questions', '--approve', data.receipt);
+  const again = await punchlist(options.home, '--approve', data.receipt);
   expect(again.code).toBe(1);
   expect(again.stderr).toContain('without --approve');
 }, processTimeout);

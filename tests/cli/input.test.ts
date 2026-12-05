@@ -110,3 +110,16 @@ test('the allowed flags are the properties of the entries, kebab-cased, without 
     new Set(['status', 'workstream', 'from', 'page', 'preview', 'ids', 'query']),
   );
 });
+
+test('a schema with anyOf choices takes the flags of every choice, and JSON text is taken as JSON', () => {
+  const schema = {
+    type: 'object',
+    anyOf: [{ properties: { path: { type: 'string' } } }, { properties: { folders: { type: 'array' } } }],
+    properties: { deal: { type: 'string' } },
+  };
+  const flags = new Map([['path', ['/tmp/a.xlsx']], ['folders', ['[]']]]);
+  const parsed = { words: [], flags, booleans: new Set<string>() };
+  expect(buildInput(schema, parsed, {}, 'd_1')).toEqual({
+    ok: true, value: { deal: 'd_1', path: '/tmp/a.xlsx', folders: [] },
+  });
+});

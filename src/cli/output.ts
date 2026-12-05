@@ -41,7 +41,7 @@ function dataOf(outcome: ActionOutcome, undoable: boolean): unknown {
     return data;
   }
   if (outcome.kind === 'confirmation') {
-    const fix = `Review what is affected, then re-run the same command with --approve ${outcome.receipt}`;
+    const fix = `Review what is affected, then run: punchlist --approve ${outcome.receipt}`;
     return { ...outcome, fix };
   }
   return outcome;

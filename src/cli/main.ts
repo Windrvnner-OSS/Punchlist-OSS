@@ -2,7 +2,7 @@ import type { Readable, Writable } from 'node:stream';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import type { Page } from '../domain/page';
-import { fail, ok, rejected, type Result } from '../domain/result';
+import { fail, invalid, ok, rejected, type Result } from '../domain/result';
 import { parseArgv, type Parsed } from './argv';
 import { confirmHere } from './confirm';
 import {
@@ -33,7 +33,7 @@ export interface Deps {
 }
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'session' };
-const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'help'];
+const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'help'];
 const DEAL_SLOTS = ['deal', 'dealId'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
 const TERMINAL_ONLY = ['DeleteDeal'];
@@ -43,7 +43,7 @@ interface Command {
   args: Parsed;
   preset: Record<string, string>;
   deal?: string;
-  approve?: string;
+  base?: number;
 }
 
 interface Context extends Command {
@@ -65,7 +65,16 @@ function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefi
   return typed.find((name) => !allowed.has(name) && !GLOBAL_FLAGS.includes(name));
 }
 
-type Understood = { kind: 'topHelp' } | { kind: 'help' | 'run'; command: Command };
+type Understood =
+  | { kind: 'topHelp' }
+  | { kind: 'approve'; receipt: string }
+  | { kind: 'help' | 'run'; command: Command };
+
+/** `--base` is the revision a read returned, so a write is refused if the record changed since (#1739). */
+function readBase(text: string | undefined): Result<number | undefined> {
+  if (text === undefined) return ok(undefined);
+  return /^\d+$/.test(text) ? ok(Number(text)) : fail(invalid(`--base needs the rev a read returned, not "${text}"`));
+}
 
 /** A flag typed with no command is a mistake unless it is one every command takes. */
 function strayWithoutCommand(parsed: Parsed): string | undefined {
@@ -85,8 +94,14 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const words = parsed.value.words[0] === 'help' ? parsed.value.words.slice(1) : parsed.value.words;
   const asked = parsed.value.words[0] === 'help' || parsed.value.booleans.has('help');
   if (words.length === 0 && !asked && strayWithoutCommand(parsed.value)) {
-    return report.usage('', `Unknown flag --${strayWithoutCommand(parsed.value)}. Run \`punchlist --help\` for the commands.`);
+    const unknown = strayWithoutCommand(parsed.value);
+    return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
   }
+  if (parsed.value.flags.has('approve') && words.length > 0) {
+    return report.usage(words[0], '--approve takes only the receipt: run `punchlist --approve <receipt>`');
+  }
+  const receipt = flag(parsed.value, 'approve');
+  if (words.length === 0 && receipt !== undefined) return { kind: 'approve', receipt };
   if (words.length === 0) return { kind: 'topHelp' };
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error.message);
@@ -101,7 +116,9 @@ function understand(deps: Deps, report: Reporter): Understood | number {
     booleans: new Set([...parsed.value.booleans].filter((name) => name !== 'help')),
   };
   const { value } = parsed;
-  const command = { row, args, preset, deal: flag(value, 'deal'), approve: flag(value, 'approve') };
+  const base = readBase(flag(value, 'base'));
+  if (!base.ok) return report.usage(row.name, base.error.message);
+  const command = { row, args, preset, deal: flag(value, 'deal'), base: base.value };
   return { kind: asked ? 'help' : 'run', command };
 }
 
@@ -148,11 +165,12 @@ async function openDeal(context: Context): Promise<number> {
 
 const staleFix = 'Run the command again without --approve to get a new receipt.';
 
-async function approve(context: Context, receipt: string): Promise<number> {
-  const { client, report, row } = context;
-  const result = await client.confirm(receipt, { kind: 'approve' });
+async function approve(deps: Deps, receipt: string, report: Reporter): Promise<number> {
+  const connected = await deps.connect();
+  if (!connected.ok) return report.show('approve', null, connected);
+  const result = await connected.value.confirm(receipt, { kind: 'approve' });
   const gone = !result.ok && result.error.kind === 'notFound';
-  return report.show(row.name, null, result, gone ? { fix: staleFix } : undefined);
+  return report.show('approve', null, result, gone ? { fix: staleFix } : undefined);
 }
 
 /** The deal a command runs on: `--deal`, else the one `open` chose; a number is a place in `deals` (#1739). */
@@ -211,7 +229,8 @@ async function runEntry(context: Context): Promise<number> {
     const message = 'Deleting a deal needs you at a terminal: run this command there and type the deal\'s name.';
     return report.show(row.name, shown, fail(rejected(message)));
   }
-  const sent = await finish(context, await client.dispatch({ name, input }));
+  const request: CatalogRequest = context.base === undefined ? { name, input } : { name, input, base: context.base };
+  const sent = await finish(context, await client.dispatch(request));
   const outcome = name === 'ListDeals' ? numbered(sent, deals.value) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
 }
@@ -220,7 +239,6 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const connected = await deps.connect();
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
-  if (command.approve) return approve(context, command.approve);
   if (command.row.name === 'login') return login(context);
   if (command.row.name === 'open') return openDeal(context);
   return runEntry(context);
@@ -240,5 +258,6 @@ export async function run(deps: Deps): Promise<number> {
     deps.io.stdout.write(`${commandHelp(row, deps.descriptions, deps.positionals, deps.pageSize)}\n`);
     return EXIT.done;
   }
+  if (understood.kind === 'approve') return approve(deps, understood.receipt, report);
   return execute(deps, understood.command, report);
 }

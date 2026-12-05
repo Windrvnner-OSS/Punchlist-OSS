@@ -21,6 +21,7 @@ const GLOBALS = [
   ['--deal <number or exact name>', 'Use this deal for one command; `open` sets the deal for later commands'],
   ['--format <text|json>', 'Print readable text (default) or JSON as {ok, command, deal, data}'],
   ['--approve <receipt>', 'Approve a big action the last run described, using the receipt it printed'],
+  ['--base <rev>', 'Refuse an edit if the record changed since a read returned this rev'],
   ['--help', 'Show this help'],
 ];
 

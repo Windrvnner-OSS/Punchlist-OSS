@@ -8,7 +8,13 @@ export interface InputSpec {
 }
 
 interface Property { type?: string }
-interface ObjectSchema { properties?: Record<string, Property> }
+interface ObjectSchema { properties?: Record<string, Property>; anyOf?: ObjectSchema[] }
+
+/** The properties a schema takes, including those of each `anyOf` choice (the host validates which choice fits). */
+function propertiesOf(schema: object): Record<string, Property> {
+  const { properties, anyOf } = schema as ObjectSchema;
+  return Object.assign({}, ...(anyOf ?? []).map(propertiesOf), properties);
+}
 
 const DEAL_SLOTS = ['deal', 'dealId'];
 /** Read from a hidden prompt or a pipe, never typed as a flag where it would sit in the shell history (#1739). */
@@ -21,7 +27,7 @@ const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${l
 export function allowedFlagNames(schemas: readonly object[]): Set<string> {
   const names = new Set<string>();
   for (const schema of schemas) {
-    for (const property of Object.keys((schema as ObjectSchema).properties ?? {})) {
+    for (const property of Object.keys(propertiesOf(schema))) {
       if (!notFlag(property)) names.add(kebab(property));
     }
   }
@@ -32,15 +38,26 @@ export function allowedFlagNames(schemas: readonly object[]): Set<string> {
 export function booleanFlagNames(schemas: readonly object[]): Set<string> {
   const names = new Set<string>();
   for (const schema of schemas) {
-    for (const [property, { type }] of Object.entries((schema as ObjectSchema).properties ?? {})) {
+    for (const [property, { type }] of Object.entries(propertiesOf(schema))) {
       if (type === 'boolean') names.add(kebab(property));
     }
   }
   return names;
 }
 
+/** A value written as JSON (`[]`, `{"id":"q1"}`) is that JSON; a JSON array supplies several values at once. */
+function jsonValues(value: string): unknown[] {
+  if (!/^\s*[[{]/.test(value)) return [value];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [parsed];
+  } catch {
+    return [value];
+  }
+}
+
 function coerce(property: string, type: string | undefined, values: string[]): Result<unknown> {
-  if (type === 'array') return ok(values);
+  if (type === 'array') return ok(values.flatMap(jsonValues));
   const value = values[values.length - 1];
   if (type === 'boolean') return ok(value !== 'false');
   if (type !== 'integer' && type !== 'number') return ok(value);
@@ -89,7 +106,7 @@ function setFlag(
 export function buildInput(
   schema: object, parsed: Parsed, spec: InputSpec = {}, deal?: string,
 ): Result<Record<string, unknown>> {
-  const properties = (schema as ObjectSchema).properties ?? {};
+  const properties = propertiesOf(schema);
   const positional = fillPositionals(parsed.words, spec.positionals ?? [], properties);
   if (!positional.ok) return positional;
   const value: Record<string, unknown> = { ...positional.value };
