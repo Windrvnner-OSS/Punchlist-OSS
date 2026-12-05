@@ -38,7 +38,7 @@ export const dealRecords: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#6b', what: 'Stop a running Draft All batch', command: 'stop drafting', step: 5,
+    id: 'dealRecords#6b', what: 'Stop a running Draft All batch', command: 'stop drafting', step: 'public',
   },
   {
     id: 'dealRecords#7a', what: 'Read a record\'s history lines and who closed it', command: 'history', step: 'public',
@@ -258,7 +258,7 @@ export const dealRecords: CoverageRow[] = [
     id: 'dealRecords#55b', what: 'See Drafting N of M progress', command: 'status', step: 'public',
   },
   {
-    id: 'dealRecords#55c', what: 'Stop a running Draft All', command: 'stop drafting', step: 5,
+    id: 'dealRecords#55c', what: 'Stop a running Draft All', command: 'stop drafting', step: 'public',
   },
   {
     id: 'dealRecords#56', what: 'Close one settled question', command: 'close settled', step: 'public',

@@ -29,7 +29,7 @@ const confirming = [
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'KeepQaLog', 'RequestDraft', 'AddUnresolved',
+  'KeepQaLog', 'RequestDraft', 'AddUnresolved', 'StopDraftAll',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',

@@ -96,7 +96,7 @@ test('window Draft All, Stop and retained Apply preserve unrelated portfolio rec
 test('diligence intents are private to the window session', async () => {
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
-    const names = ['ConfirmDraftAll', 'StopDraftAll', 'KeepUnresolvedChoices'];
+    const names = ['ConfirmDraftAll', 'KeepUnresolvedChoices'];
     const outside = createCatalogSession(store, { kind: 'outside' });
     const desktop = createCatalogSession(store, { kind: 'desktop' });
     for (const name of names) {

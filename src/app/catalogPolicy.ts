@@ -49,6 +49,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
+  ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', windowFallback: true }, ['StopDraftAll']),
   ...policyEntries({
     disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
   }, ['Chat', 'AttachChatFile']),

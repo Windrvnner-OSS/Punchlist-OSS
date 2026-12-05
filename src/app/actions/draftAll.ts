@@ -9,7 +9,7 @@ import { dealMissing, defineAction } from '../action';
 import { RequestDraft, canRequestDraft } from '../commands/drafts';
 import { dealQuestions } from '../state';
 import { isDraftStale } from '../../domain/transitions';
-import { fail, ok, rejected, type Result } from '../../domain/result';
+import { fail, notFound, ok, rejected, type Result } from '../../domain/result';
 import type { Question } from '../../domain/model';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -215,5 +215,16 @@ export const DraftAll = defineAction({
       if (!loaded.ok) return loaded;
     }
     return runDraftAll(store, input.dealId, undefined, mode !== 'hosted');
+  },
+});
+
+export const StopDraftAll = defineAction({
+  name: 'StopDraftAll',
+  description: 'Stop the running Draft All batch for a deal; questions it had not reached are left as they were',
+  confirms: false,
+  input: z.object({ dealId: z.string().min(1).describe('The deal whose Draft All batch is stopped') }),
+  async run(store, input) {
+    // #1739: The stop claims synchronously, including while the batch is paused for sign-in.
+    return stopDraftAll(store, input.dealId) ? ok(null) : fail(notFound('No running draft batch', input.dealId));
   },
 });

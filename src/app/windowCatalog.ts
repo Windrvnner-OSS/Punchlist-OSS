@@ -32,6 +32,7 @@ export type WindowRequest =
   | { name: 'Retry' | 'Undo' | 'DiscardOperation'; input: { opId: string } }
   | { name: 'RunNotice'; input: { intentId: string | undefined } }
   | { name: 'DismissNotice'; input: { noticeId: number } }
+  | { name: 'StopDraftAll'; input: { dealId: string } }
   | WindowDiligenceRequest
   | WindowUnresolvedRequest
   | WindowDraftRequest;

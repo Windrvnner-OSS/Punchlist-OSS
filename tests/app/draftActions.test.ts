@@ -2,7 +2,7 @@
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
-import { DraftAll } from '../../src/app/actions/draftAll';
+import { DraftAll, StopDraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { draftAll, stopDraftAll, typingIn } from '../../src/app/drafting';
 import { DiscardDraft, RequestDraft } from '../../src/app/commands/drafts';
@@ -375,6 +375,27 @@ describe('the window running draft all', () => {
     }
     await draftAll(store, dealId);
     expect(toastTexts(store).at(-1)).toBe('Nothing left to draft');
+  });
+});
+
+describe('stop drafting', () => {
+  it('is a public action: it ends a running batch, and refuses when none runs', async () => {
+    const release = deferred<void>();
+    const asked: string[] = [];
+    const store = make(async (input) => {
+      asked.push(input.questionId);
+      await release.promise;
+      return standIn(input);
+    });
+    const dealId = await largeDeal(store, 9);
+    expect(await StopDraftAll.run(store, { dealId })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+    const run = DraftAll.run(store, { dealId });
+    await vi.waitFor(() => expect(asked).toHaveLength(4));
+    expect(await StopDraftAll.run(store, { dealId })).toMatchObject({ ok: true });
+    release.resolve();
+    const result = await run;
+    expect(result.ok && result.value.filter((entry) => entry.outcome === 'skipped')).toHaveLength(5);
+    expect(asked).toHaveLength(4);
   });
 });
 
