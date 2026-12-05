@@ -27,7 +27,8 @@ import { ResolveConflict } from '../../src/app/commands/conflicts';
 import { dealQuestions, dealFindings } from '../../src/app/state';
 import type { Repository } from '../../src/ports';
 
-// the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default: it flushes each write to disk
+// the real-folder test below took 6.9 s on a loaded CI runner against vitest's 5 s default:
+// it flushes each write to disk
 const REAL_FOLDER_DEADLINE_MS = 20_000;
 
 /** A folder in memory. Each PC has its own copy of the shared folder; `carry` is the sync client. */
