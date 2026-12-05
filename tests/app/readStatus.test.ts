@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { AppStatus, DealStatus } from '../../src/app/actions/readStatus';
 import { questionCounts, findingCounts } from '../../src/app/dealCounts';
 import { dealFindings, dealQuestions } from '../../src/app/state';
+import { ok } from '../../src/domain/result';
 import { failDealLoads, largeDeal, make, refusal } from './dealKit';
 
 async function busyDeal() {
@@ -69,20 +70,23 @@ describe('DealStatus', () => {
     expect((await read(made, dealId)).readOnly).toContain('Sign in to');
   });
 
-  it('projects the last check and refuses, rather than counting zero, when the deal will not load', async () => {
-    const { made, dealId } = await busyDeal();
-    made.store.get().checks[dealId] = {
-      at: '2026-11-02T10:00:00.000Z', offerDeep: { size: 10, overturned: 2 }, busy: 'quick',
-      left: { items: 3, findings: 1, at: '2026-11-02T10:00:00.000Z' }, failedAt: null,
-    };
-    const status = await read(made, dealId);
+  it('reads the last check from the backend, as the Overview polls it', async () => {
     const at = '2026-11-02T10:00:00.000Z';
-    expect(status.check).toMatchObject({ at, busy: 'quick', left: { items: 3, findings: 1 } });
-    const refused = make();
-    const other = await largeDeal(refused);
-    refused.store.get().dealLoad[other] = 'idle' as never;
-    failDealLoads(refused);
-    const result = await DealStatus.run(refused.store, DealStatus.input.parse({ deal: other }));
+    const checked = async () => ok({
+      at, offerDeep: { size: 10, overturned: 2 }, left: { items: 3, findings: 1, at, changed: false },
+    });
+    const made = make({ ai: { checked } });
+    const dealId = await largeDeal(made);
+    const status = await read(made, dealId);
+    expect(status.check).toMatchObject({ at, left: { items: 3, findings: 1 }, offerDeep: { overturned: 2 } });
+  });
+
+  it('refuses, rather than counting zero, when the deal will not load', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    made.store.get().dealLoad[dealId] = 'idle' as never;
+    failDealLoads(made);
+    const result = await DealStatus.run(made.store, DealStatus.input.parse({ deal: dealId }));
     expect(refusal(result)?.kind).toBe('unreachable');
   });
 });

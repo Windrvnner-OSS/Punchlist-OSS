@@ -93,7 +93,8 @@ export const DealStatus = defineAction({
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    await Promise.all([store.refreshProgress(deal.value.id), store.refreshChecklist(deal.value.id)]);
+    const { id } = deal.value;
+    await Promise.all([store.refreshChecked(id), store.refreshProgress(id), store.refreshChecklist(id)]);
     return ok(dealStatus(store, deal.value));
   },
 });
