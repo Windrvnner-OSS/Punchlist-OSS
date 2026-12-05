@@ -368,6 +368,48 @@ describe('the issues list sorter names findings by their ids (#1162)', () => {
   });
 });
 
+describe('confirming issues-list matches when findings were shown by title', () => {
+  const list = plain(2);
+  const findings = [
+    ...FINDINGS.slice(0, 2),
+    { id: 'f2', title: 'Other finding', text: 'The borrower retains the proceeds. '.repeat(200) },
+  ];
+  const withPairs = async (confirm: (c: Call) => unknown, retries?: number) => {
+    const sort = (call: Call) => ({
+      points: pointsAsked(call).map((p) => ({ p, workstream: 'Legal', same: 'f' + (p - 1) })),
+    });
+    const s = issueSetup(stand(list, { sort, confirm }), retries);
+    s.svc.inputLimit = () => 2000;
+    const r = await s.ai.issuesList!({ dealId: 'd1', doc, findings, workstreams: ['Legal'] });
+    return { r, s, confirms: s.calls.filter(isConfirm) };
+  };
+
+  it.each([
+    { retries: 0, tries: 1, reply: { same: 1 } },
+    { retries: 2, tries: 3, reply: 'Here are the matches, in prose.' },
+  ])(
+    'uses $tries attempts for an unusable confirmation reply when retries are set to $retries',
+    async ({ retries, tries, reply }) => {
+      const { r, s, confirms } = await withPairs(() => reply, retries);
+      expect(r).toEqual({ ok: false, error: { kind: 'failed', message: UNREAD_REPLY } });
+      expect(confirms).toHaveLength(tries);
+      expect(s.fixCalls).toEqual([]);
+    },
+  );
+
+  it('keeps a positive pair from a cutoff and asks only about unconfirmed pairs', async () => {
+    let tries = 0;
+    const { r, s, confirms } = await withPairs(() => (++tries === 1 ? '{"same":[0,99,1,2' : { same: [] }));
+    const points = val(r).points;
+    expect(points.map((p) => p.same)).toEqual([{ finding: 'f0' }, undefined]);
+    expect(confirms).toHaveLength(2);
+    expect(confirms[0].prompt).toContain('Pair 2\nA: ' + list[1].text);
+    expect(confirms[1].prompt).toContain('Pair 1\nA: ' + list[1].text);
+    expect(confirms[1].prompt).not.toContain(list[0].text);
+    expect(s.fixCalls).toEqual([]);
+  });
+});
+
 it('finds a configured workstream through the name collator after cleaning the reply', async () => {
   const reply = stand([{ n: '1', text: 'Review the commercial risks.' }], {
     sort: () => ({ points: [{ p: 1, title: 'Review the commercial risks', workstream: '  ひかり  Capital  ' }] }),

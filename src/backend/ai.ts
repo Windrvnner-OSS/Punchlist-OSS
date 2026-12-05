@@ -1113,6 +1113,31 @@ export function nodeAi(o: AiOptions) {
     }
   }
 
+  async function askIssuePairs(part: PairPart[], model: string): Promise<PartReply<boolean>> {
+    // A pair is not a saved record, so the pairs are numbered per prompt (#1162).
+    const prompt = issuesListPairsPrompt(part);
+    const input: Ask = { kind: 'issuesList', split: true, model, system: JSON_ONLY, prompt };
+    let reply: unknown[];
+    let cut = false;
+    try {
+      reply = await askIssueArray(input, 'same');
+    } catch (error) {
+      if (!isCutOff(error)) throw error;
+      reply = cutIssueArray(error, 'same');
+      cut = true;
+    }
+    const yes = new Set(reply.map(int));
+    const got = new Map<number, boolean>();
+    const pending: number[] = [];
+    // An unmentioned pair is a negative only in a complete reply.
+    for (let k = 0; k < part.length; k++) {
+      if (yes.has(k + 1)) got.set(k, true);
+      else if (cut) pending.push(k);
+      else got.set(k, false);
+    }
+    return cut ? { got, cut: pending } : { got };
+  }
+
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
    * point with the words the list gives it and the number or reference the list gives it (#1026). The reply is
@@ -3206,12 +3231,7 @@ export function nodeAi(o: AiOptions) {
     async issuesList(i) {
       // Two steps. The list is read from its file in one call, each point in the list's own words. Then the points
       // are sorted into workstreams and compared with the deal's findings and each other, with no file: the whole
-      // list in one call, as the checklist's duplicate check is asked, in parts only for a list longer than
-      // `limits.issuesBatch`. A reply that cannot be read is asked for again for half as many points. Nothing is half
-      // done: a point that cannot be read or sorted fails the whole, to be asked again.
-      // a call that fails (a timeout, a server error) is asked again twice by every call's own retry (retry.ts), which
-      // also covers that case, so it is not asked again here too; only a reply that cannot be read is (`unread`), twice
-      const tried = async <T>(ask: () => Promise<T>): Promise<T> => { for (let k = 0; ; k++) { try { return await ask(); } catch (e) { if ((e as { code?: string })?.code !== 'unread' || k >= 2) throw e; } } };
+      // list in one call when it fits, otherwise in parts. A point that cannot be read or sorted fails the import.
       const file = await issuesListFile(i);
       if (!file.ok) return file;
       const fast = (await models()).fast;
@@ -3321,18 +3341,8 @@ export function nodeAi(o: AiOptions) {
       const byId = new Map(i.findings.map((f) => [f.id, f]));
       const pairs = [...loose].sort((a, b) => a - b).map((k) => { const same = sorted.get(k)!.same!; return { k, a: points[k].text, b: 'finding' in same ? `the finding ${full(byId.get(same.finding)!)}` : `the earlier point ${points[same.point].text}` }; });
       if (pairs.length) {
-        const done = await inParts(pairs, pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast)), async (part) => {
-          const reply = await tried(async () => {
-            // a pair is not a saved record, so the pairs are numbered per prompt (#1162)
-            const prompt = issuesListPairsPrompt(part);
-            const r = await askJson<{ same?: unknown }>({
-              kind: 'issuesList', split: true, model: fast, system: JSON_ONLY, prompt,
-            }, ['same']);
-            if (!r || !Array.isArray(r.same)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-            return r;
-          });
-          const yes = new Set((reply.same as unknown[]).map(int)); return { got: new Map(part.map((_, n) => [n, yes.has(n + 1)])) };
-        });
+        const size = pairSize(pairs, tokensEach, outLimit(fast), inLimit(fast));
+        const done = await inParts(pairs, size, (part) => askIssuePairs(part, fast));
         if (done.stopped && !isCutOff(done.stopped)) return failure(done.stopped, UNREAD_REPLY);
         pairs.forEach((p, n) => { if (done.got.get(n) !== true) delete sorted.get(p.k)!.same; });
       }
