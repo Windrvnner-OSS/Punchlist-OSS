@@ -382,7 +382,9 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const connected = await deps.connect();
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
-  if (command.row.name === 'login' && command.args.words.length > 0) {
+  const { args } = command;
+  const given = [command.deal, command.base, command.file].some((value) => value !== undefined);
+  if (command.row.name === 'login' && (args.words.length + args.flags.size + args.booleans.size > 0 || given)) {
     return report.usage('login', 'login takes no arguments: the key is asked for at a prompt');
   }
   if (command.row.name === 'login') return login(context);

@@ -74,3 +74,16 @@ test('a pick chosen by a flag shows that flag in its usage and no words that cho
   expect(text).toContain('punchlist docs --preview [--page <number>]');
   expect(text).not.toMatch(/--preview \[question\]/);
 });
+
+test('a boolean selector keeps its words in the usage, and one usage line is never printed twice', () => {
+  const row: TypedRow = {
+    name: 'docs', aliases: [], entries: ['GetQuestion'],
+    by: [
+      { entry: 'GetQuestion', when: { flag: 'checklist' } },
+      { entry: 'GetQuestion', when: { ids: 'some' } },
+    ],
+  };
+  const text = help(row);
+  expect(text).toContain('punchlist docs --checklist [question]');
+  expect(text.match(/punchlist docs \[question\]/g)).toHaveLength(1);
+});

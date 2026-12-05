@@ -72,16 +72,18 @@ function usageLines(
 ): string[] {
   // a name with picks has one usage per entry it can run; any other name shares its words and flags across entries
   const picks = row.by ? uniquePicks(row.by) : [{ entry: '' } as TablePick];
-  return picks.map((pick) => {
+  return [...new Set(picks.map((pick) => {
     const group = pick.entry ? entries.filter((entry) => entry.name === pick.entry) : entries;
     const selector = pick.when?.flag;
-    // a pick chosen by a flag is typed with that flag, not with the words that choose another entry
-    const words = selector ? [] : [...new Set(group.flatMap((entry) => positionals[entry.name] ?? []))];
+    const all = [...new Set(group.flatMap((entry) => positionals[entry.name] ?? []))];
+    // a pick chosen by a property flag (`--query`) is typed with that flag, not with the words of another entry
+    const byProperty = selector !== undefined && flagsOf(group, []).has(selector);
+    const words = byProperty ? [] : all;
     const own = flagsOf(group, words);
     const chosen = selector && !own.has(selector) ? [`--${selector}`] : [];
     return ['punchlist', row.name, ...chosen, ...words.map((word) => `[${word}]`),
       ...[...own].map(([name, property]) => `[${flagLabel(name, property)}]`)].join(' ');
-  });
+  }))];
 }
 
 /** The flags the entries take, leaving out the properties the usage already shows as words. */

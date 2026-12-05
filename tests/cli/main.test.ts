@@ -412,6 +412,7 @@ test('--file and --path naming different files are refused, and a false selector
 test('login and open take no stray arguments, and --deal is refused where no deal applies', async () => {
   const { go, calls } = setup({ stdin: 'sk-1\n' });
   expect(await go('login', 'extra')).toBe(2);
+  expect(await go('login', '--deal', '1')).toBe(2);
   expect(await go('open', '1', '--deal', '2')).toBe(2);
   expect(await go('undo', 'op_1', '--deal', '1')).toBe(2);
   expect(calls.filter((call) => call.name === 'SignIn' || call.name === 'Undo')).toHaveLength(0);
