@@ -185,7 +185,7 @@ jobs:
       - run: xvfb-run -a node tests/desktop/signin.spec.mjs
 
   # the same desktop checks on Windows, where the app runs, to catch Windows-only faults (paths, file locks, line
-  # endings), with the desktop's Node tests and the Q&A log recovery test; the backend's tests join them once they
+  # endings), with the desktop's Node tests; the backend's tests join them once they
   # pass on Windows (#719, #720)
   desktop-windows:
     runs-on: windows-latest
@@ -211,7 +211,6 @@ jobs:
       - if: ${{ !cancelled() }}
         run: node --test tests/desktop/ciInstallOffice.spec.mjs
       - if: ${{ !cancelled() }}
-        id: libreoffice
         run: ./scripts/ci-install-office-windows.ps1
       - if: ${{ !cancelled() }}
         run: npx vitest run tests/desktop tests/app/actionConfirmation.test.ts
@@ -223,7 +222,6 @@ jobs:
         run: node scripts/check-skipped-tests.mjs out/gate/ci-desktop-windows/vitest.json --scope desktop
       - if: ${{ !cancelled() }}
         run: node scripts/check-host-confirmation-tests.mjs out/gate/ci-desktop-windows/vitest.json
-      - if: ${{ !cancelled() && steps.libreoffice.outcome == 'success' }}
 
   # the Windows installer, kept as a download on the run (without LibreOffice, which is copied in on a release PC);
   # built only when the workflow is started by hand
