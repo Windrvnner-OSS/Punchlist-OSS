@@ -285,8 +285,9 @@ export function createCatalogSession(
     const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);
+    const run = () => runHostedRequest(store, parsed.value, owned.registry, context);
     try {
-      return await dispatchPublicRequest(store, parsed, request.name, owned.registry, context, checklists);
+      return await checklists.route(store, parsed.value, request.name, owned.registry.live, run);
     } finally {
       owned.release();
     }
@@ -297,15 +298,6 @@ export function createCatalogSession(
     dispatch, dispose, hasReceipt: confirmations.hasReceipt,
     confirm: async (receipt: string, answer: unknown) => refusal() ?? confirmations.confirm(receipt, answer),
   };
-}
-
-async function dispatchPublicRequest(
-  store: Store, parsed: ReturnType<typeof parseHostedRequest>, name: string, confirmations: ConfirmationRegistry,
-  context: CallContext, held: ReturnType<typeof checklistPreviewRegistry>,
-): Promise<Result<ActionOutcome>> {
-  if (!parsed.ok) return checklistImportFix(name, parsed);
-  const running = held.dispatch(store, parsed.value) ?? runHostedRequest(store, parsed.value, confirmations, context);
-  return checklistImportFix(name, await running);
 }
 
 function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {

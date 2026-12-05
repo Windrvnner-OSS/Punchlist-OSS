@@ -47,6 +47,23 @@ it('refuses a held apply whose peer closes while the list write is queued', asyn
   expect(app.store.get().firmList[generalId].items).toEqual([{ text: 'An intervening list' }]);
 });
 
+it('refuses a held apply whose connection closes while the list write is queued on a shared session', async () => {
+  const app = await checklistHost();
+  const { preview } = actionData<Preview>(await app.preview());
+  const blocked = holdRecoveryWrite(app, (transaction) => operationWrite(transaction, 'BringInList', 'pending'));
+  const intervening = app.changeList();
+  await blocked.entered;
+  const connection = new AbortController();
+  const request = { name: 'ApplyChecklistImport', input: { previewHandle: preview } };
+  const apply = app.peer.dispatch(request, undefined, connection.signal);
+  connection.abort();
+  blocked.release();
+  const { opId } = resultValue(await intervening);
+  expect(await apply).toMatchObject({ ok: false, error: { code: 'notFound' } });
+  expect(Object.keys(app.store.get().ops)).toEqual([opId]);
+  expect(app.store.get().firmList[generalId].items).toEqual([{ text: 'An intervening list' }]);
+});
+
 it.each([{ remove: [-1] }, { remove: [3] }, { useReword: [3] }, { useReword: [0] }])(
   'refuses a choice not offered in the preview and names the range for %o', async (choices) => {
     const app = await checklistHost();

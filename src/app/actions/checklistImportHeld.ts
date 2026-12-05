@@ -3,6 +3,7 @@ import { control } from '../../control';
 import { fail, notFound, ok, rejected, type Failure, type Result } from '../../domain/result';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS } from '../commands/checklist';
 import type { Store } from '../store';
+import type { ActionOutcome } from '../dispatchCatalog';
 import { applyChecklist, PreviewChecklistImport } from './checklistImport';
 import { NOT_IN_PREVIEW, pagedPreview } from './importParts';
 import { pageField } from './reads';
@@ -113,27 +114,27 @@ export function checklistPreviewRegistry(live: () => boolean) {
   const applying = new Set<string>();
   const missing = () => fail(notFound('Checklist preview is no longer available on this connection'));
 
-  async function previewChecklistImport(store: Store, input: PreviewRequest) {
+  async function previewChecklistImport(store: Store, input: PreviewRequest, alive: () => boolean) {
     if ('previewHandle' in input) {
-      const held = live() ? retained.get(input.previewHandle) : undefined;
+      const held = alive() ? retained.get(input.previewHandle) : undefined;
       return held ? ok(present(input.previewHandle, held, input.page)) : missing();
     }
     const reviewed = await PreviewChecklistImport.runParsed(store, input);
     if (!reviewed.ok) return reviewed;
-    if (!live()) return missing();
+    if (!alive()) return missing();
     const handle = globalThis.crypto.randomUUID();
     retained.set(handle, reviewed.value);
     return ok(present(handle, reviewed.value, input.page));
   }
 
   // #1739: Reserve the handle while applying, and keep the reviewed data if the apply is refused.
-  async function applyPreview(store: Store, request: ApplyRequest) {
+  async function applyPreview(store: Store, request: ApplyRequest, alive: () => boolean) {
     const { previewHandle } = request;
-    const held = live() ? retained.get(previewHandle) : undefined;
+    const held = alive() ? retained.get(previewHandle) : undefined;
     if (!held || applying.has(previewHandle)) return missing();
     applying.add(previewHandle);
     try {
-      const applied = await applyHeldChecklist(store, request, held, live);
+      const applied = await applyHeldChecklist(store, request, held, alive);
       if (applied.ok) retained.delete(previewHandle);
       return applied;
     } finally {
@@ -141,11 +142,24 @@ export function checklistPreviewRegistry(live: () => boolean) {
     }
   }
 
-  // not async: a request that is not a checklist import must start in the same tick, as every other request does
-  function dispatch(store: Store, { entry, input }: { entry: { name: string }; input: unknown }) {
-    if (entry.name === 'ApplyChecklistImport') return applyPreview(store, input as ApplyRequest);
-    if (entry.name === 'PreviewChecklistImport') return previewChecklistImport(store, input as PreviewRequest);
+  // not async: a request that is not a checklist import must start in the same tick, as every other request does.
+  // `requestLive` is the requesting connection's own liveness: the session may be shared by several connections.
+  function dispatch(
+    store: Store, { entry, input }: { entry: { name: string }; input: unknown }, requestLive: () => boolean,
+  ) {
+    const alive = () => live() && requestLive();
+    if (entry.name === 'ApplyChecklistImport') return applyPreview(store, input as ApplyRequest, alive);
+    if (entry.name === 'PreviewChecklistImport') return previewChecklistImport(store, input as PreviewRequest, alive);
   }
 
-  return { dispatch, dispose: () => retained.clear() };
+  /** A checklist import runs against the held previews; every other request runs as it would. */
+  async function route(
+    store: Store, parsed: { entry: { name: string }; input: unknown }, name: string, requestLive: () => boolean,
+    run: () => Promise<Result<ActionOutcome>>,
+  ): Promise<Result<ActionOutcome>> {
+    const running = dispatch(store, parsed, requestLive) ?? run();
+    return checklistImportFix(name, await running);
+  }
+
+  return { route, dispose: () => retained.clear() };
 }
