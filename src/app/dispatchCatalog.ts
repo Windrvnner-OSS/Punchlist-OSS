@@ -38,9 +38,16 @@ import type { WindowUnresolvedOutcome } from './windowUnresolvedChoices';
 import { folderAdmission, staleWindow } from './folderReplacement';
 import { dispatchWindowRecord, windowRecordRequest } from './windowRecordRequests';
 import { dispatchWindowStartup, windowStartupRequest } from './windowStartup';
+import { attachIntake, hostedIntakeRequired, stageFirst, type TakeIntake } from './intakeFile';
 import type { Store } from './store';
 
-export type CatalogRequest = { name: string; input: unknown; submissionId?: string; base?: unknown };
+export type CatalogRequest = {
+  name: string;
+  input: unknown;
+  submissionId?: string;
+  base?: unknown;
+  fileGrant?: string;
+};
 export type ActionOutcome =
   | { kind: 'command'; opId: string; unchanged?: boolean; navigate?: string }
   | { kind: 'action'; data: unknown }
@@ -205,6 +212,21 @@ async function dispatchNotice(
   return store.runNotice(input.data.intentId, (opId) => dispatch({ name: 'Retry', input: { opId } }), live);
 }
 
+function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: TakeIntake) {
+  const needsFile = hostedIntakeRequired(request);
+  if (needsFile && (!request.fileGrant || !takeIntake)) return stageFirst();
+  const parsed = parseHostedRequest(store, request);
+  if (!parsed.ok || !request.fileGrant) return parsed;
+  if (!needsFile) return fail(invalid('This request does not take a file grant'));
+  if (!takeIntake) return stageFirst();
+  const file = takeIntake(request.fileGrant);
+  if (!file.ok) return file;
+  const input = parsed.value.input as object;
+  if (request.name === 'PreviewQaImport') Object.assign(input, { path: file.value.name });
+  attachIntake(input, file.value);
+  return parsed;
+}
+
 /** #1739: Desktop peers keep a catalog session each; the outside peers of a folder runtime share one. */
 export function createCatalogSession(
   store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
@@ -244,7 +266,7 @@ export function createCatalogSession(
       return keepSuggestionProposal('window', store, request.input);
     }
   }
-  async function dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>> {
+  async function dispatch(request: CatalogRequest, takeIntake?: TakeIntake): Promise<Result<ActionOutcome>> {
     const exit = drainedProposal(request) ?? localExit(request) ?? lateCheckpoint(request);
     if (exit) return exit;
     const refused = refusal();
@@ -254,7 +276,7 @@ export function createCatalogSession(
     if (isWindow) {
       return dispatchWindowAction(store, request, dispatch, confirmations, live, context, cleanup);
     }
-    const parsed = parseHostedRequest(store, request);
+    const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return parsed;
     return runHostedRequest(store, parsed.value, confirmations, context);
   }
