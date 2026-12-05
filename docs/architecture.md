@@ -98,11 +98,12 @@ updates to the next animation frame (#359).
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` uses the reviewed
   worksheet and cells to associate the file with its deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
-  chosen columns. Apply takes the data from the corresponding
-  preview or review.
-  An apply returns what it wrote with the id of its operation for **Undo**, or, for
-  `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
-  window's own `undoBringIn`. Q&A import matches rows by number, wording and sender, then by wording and sender.
+  chosen columns. A hosted checklist apply uses a one-use handle to the review held by that connection and refuses
+  to apply after the reviewed list changes. An apply returns what it wrote with the id of its operation for **Undo**.
+  A checklist apply returns the handles for the list and deal operations and names any deals it could not update.
+  `UndoChecklistImport` takes back the list first, then any deal operations that have not changed. It reports the
+  records it reverted and names any deals it left alone. Q&A import matches rows by number, wording and sender, then
+  by wording and sender.
   New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.

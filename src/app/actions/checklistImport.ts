@@ -5,10 +5,12 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { ListReviewRevisions } from '../commands/checklist';
-import { bringInReviewed, checklistSelection, undoBringIn } from '../checklistImport';
+import { bringInReviewed, checklistSelection } from '../checklistImport';
+import { undoChecklistImport } from '../checklistImportUndo';
 import { checklistDestination, checklistDestinationRefusal } from '../checklistReview';
 import type { ChecklistReviewReading } from '../checklistReadingData';
 import type { Store } from '../store';
+import { settled } from '../settled';
 import { FirmLayerList, ListItem } from '../../domain/checklist';
 import { fail, ok, rejected } from '../../domain/result';
 import { isPosition, NOT_IN_PREVIEW } from './importParts';
@@ -93,31 +95,29 @@ export const PreviewChecklistImport = defineAction({
   },
 });
 
-/**
- * Applied again, the list's revision has moved since the preview, so the repeat is refused; a fresh preview of the
- * same list applied writes nothing.
- */
+/** A hosted apply uses the retained review, and admission is checked when its list write leaves the queue. */
+export function applyChecklist(store: Store, input: z.infer<typeof ApplyInput>, live?: () => boolean) {
+  if (!inPreview(input)) return Promise.resolve(fail(rejected(NOT_IN_PREVIEW)));
+  const review = { items: input.items, rewords: input.rewords ?? [] };
+  const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));
+  const target = { layer: input.layer, name: input.name ?? '' };
+  return settled(() => bringInReviewed(store, target, items, input.file, input.revisions, live));
+}
+
 export const ApplyChecklistImport = defineAction({
   name: 'ApplyChecklistImport',
-  description: 'Bring in the items of a previewed checklist, to the firm\'s list and each deal that uses it',
+  description: 'Bring in a previewed checklist. Example: import items --preview-handle <preview>',
   confirms: false,
   input: ApplyInput,
-  async run(store, input) {
-    if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
-    const review = { items: input.items, rewords: input.rewords ?? [] };
-    const { items } = checklistSelection(review, new Set(input.remove), new Set(input.useReword));
-    const target = { layer: input.layer, name: input.name ?? '' };
-    return bringInReviewed(store, target, items, input.file, input.revisions);
-  },
+  run: (store, input) => applyChecklist(store, input),
 });
 
-/** The window's Undo all of a bring-in: the list first, then each deal's operations; what changed since is named. */
 export const UndoChecklistImport = defineAction({
   name: 'UndoChecklistImport',
-  description: 'Take back a checklist import: the list and each deal\'s items, as the apply returned their operations',
+  description: 'Take back a checklist import and report what was reverted. Example: undo imports <handles>',
   confirms: false,
   input: z.object({
-    opIds: z.array(z.string()).describe('The ids of the operations the checklist import apply returned'),
+    opIds: z.array(z.string()).describe('The undo handles returned by the checklist import apply'),
   }),
-  run: (store, input) => undoBringIn(store, input.opIds),
+  run: (store, input) => undoChecklistImport(store, input.opIds),
 });

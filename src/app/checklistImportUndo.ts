@@ -1,0 +1,97 @@
+import { itemId, itemsFor } from '../domain/checklist';
+import type { Deal, Operation } from '../domain/model';
+import { fail, ok, rejected, settled, type Result } from '../domain/result';
+import { SetItemsOff, usableFirm } from './commands/checklist';
+import { Undo } from './commands/undo';
+import type { Store } from './store';
+
+const undoListRefusal = 'The list has changed since, so nothing was undone';
+const noChecklist = 'Changed since, so not undone: the firm’s checklist';
+
+function revertedRecords(store: Store, opId: string) {
+  return Object.keys(store.get().ops[opId]?.results ?? {}).map((key) => key.slice(key.indexOf('/') + 1));
+}
+
+async function undoList(store: Store, operation: Operation) {
+  const [id] = operation.targets;
+  const rev = operation.results?.[`firmList/${id}`]?.rev;
+  if (rev === undefined) return fail(rejected(undoListRefusal));
+  // Check the shared revision before creating the journal entry for the inverse.
+  const checked = await settled(() => store.services.repo.transaction({
+    writes: [], expects: [{ kind: 'firmList', id, rev }],
+  }));
+  if (!checked.ok && checked.error.kind !== 'conflict') return checked;
+  const got = await settled(() => store.services.repo.get('firmList', id));
+  if (!got.ok) return got;
+  // Identical concurrent imports appear as one version. Reverting it would also undo the other import.
+  const other = got.value?.alike?.find((version) => !version.here);
+  if (other) return fail(rejected(`${other.by} imported this list too, from ${other.from}, so nothing was undone`));
+  if (!checked.ok || !got.value || got.value.conflict?.length) {
+    return fail(rejected(undoListRefusal));
+  }
+  const result = await store.dispatch(Undo, { opId: operation.id }, { quiet: true });
+  return result.ok ? ok(revertedRecords(store, result.value.opId)) : fail(rejected(undoListRefusal));
+}
+
+function itemsStillHeld(store: Store, deal: Deal, inverse: Operation['inverse']) {
+  if (inverse?.command !== 'SetItemsOff') return [];
+  const parsed = SetItemsOff.input.safeParse(inverse.input);
+  if (!parsed.success) return [];
+  const held = new Set(itemsFor(usableFirm(store.get()), deal).map((wanted) => itemId(deal.id, wanted.text)));
+  return parsed.data.off.filter((id) => held.has(id));
+}
+
+async function undoDeal(store: Store, operation: Operation) {
+  const deal = operation.dealId ? store.get().deals[operation.dealId] : undefined;
+  if (!deal) return { records: [], left: operation.dealId ?? 'the firm’s checklist' };
+  await store.loadDeal(deal.id, { gaps: false, recordsOnly: true });
+  if (store.get().dealLoad[deal.id] !== 'loaded') return { records: [], left: deal.name };
+  const keep = itemsStillHeld(store, deal, operation.inverse);
+  const result = await store.dispatch(Undo, { opId: operation.id }, { quiet: true });
+  if (!result.ok) return { records: [], left: deal.name };
+  const records = revertedRecords(store, result.value.opId);
+  if (!keep.length) return { records };
+  const restored = await store.dispatch(SetItemsOff, { dealId: deal.id, on: keep }, { quiet: true });
+  if (!restored.ok) return { records, left: deal.name };
+  const kept = new Set(keep);
+  return { records: records.filter((id) => !kept.has(id)) };
+}
+
+function importOperations(store: Store, handles: string[]) {
+  const lists: Operation[] = [];
+  const deals: Operation[] = [];
+  for (const handle of new Set(handles)) {
+    const operation = store.get().ops[handle];
+    if (!operation) return fail(rejected(noChecklist));
+    if (operation.command === 'BringInList') lists.push(operation);
+    else if (operation.command === 'AddDealItems' || operation.command === 'RegroupDealItems') deals.push(operation);
+    else return fail(rejected('Use only handles returned by the checklist import'));
+  }
+  if (lists.length > 1) return fail(rejected('Use the handles from one checklist import at a time'));
+  return ok({ list: lists[0], deals });
+}
+
+/** #1739: Revert the list first, then take back deal operations in reverse order where they are still current. */
+export async function undoChecklistImport(store: Store, handles: string[]) {
+  const operations = importOperations(store, handles);
+  if (!operations.ok) return operations;
+  const { list, deals } = operations.value;
+  const reverted = list ? await undoList(store, list) : ok<string[]>([]);
+  if (!reverted.ok) return reverted;
+  const records = new Set(reverted.value);
+  const left = new Set<string>();
+  for (const deal of deals.reverse()) {
+    const result = await undoDeal(store, deal);
+    for (const id of result.records) records.add(id);
+    if (result.left) left.add(result.left);
+  }
+  return ok({ reverted: { label: 'Checklist import', records: [...records], count: records.size }, left: [...left] });
+}
+
+/** The window's Undo All notice reports a partial undo as a warning. */
+export async function undoBringIn(store: Store, opIds: string[]): Promise<Result<void>> {
+  const result = await undoChecklistImport(store, opIds);
+  if (!result.ok) return result;
+  const { left } = result.value;
+  return left.length ? fail(rejected(`Changed since, so not undone: ${left.join(', ')}`)) : ok(undefined);
+}
