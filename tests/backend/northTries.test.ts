@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
 const setting = vi.hoisted(() => ({ busyTries: 3, dropTries: 2, processWait: 5 * 60_000 }));
 vi.mock('../../src/control', async (original) => {
@@ -18,10 +19,11 @@ vi.mock('../../src/control', async (original) => {
 });
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
-const service = (fetch: typeof globalThis.fetch) => northService({
-  address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
-  sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1,
-});
+const service = (fetch: typeof globalThis.fetch, more: Partial<Parameters<typeof northService>[0]> = {}) =>
+  northService({
+    address: 'https://north.example', token: tokenHolder({ token: 'good-token' }), models: MODELS, fetch,
+    sleep: () => new Promise<void>((resolve) => setTimeout(resolve, 1)), pollMs: 1, ...more,
+  });
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json' },
 });
@@ -43,6 +45,53 @@ describe('a call North cannot take or loses', () => {
     await expect(service(dropped).checkSignIn!()).rejects.toMatchObject({ code: 'unreachable' });
     expect(asked).toBe(again + 1);
     setting.dropTries = 2;
+  });
+});
+
+const question = { model: 'fast', prompt: 'q' };
+const answer = () => json({
+  conversation_id: 'conv_1', finish_reason: 'COMPLETE', messages: [{ role: 'assistant', content: 'second answer' }],
+});
+
+describe('North inference transport', () => {
+  it.each(DROP_PHASES)('retries a new inference request whose reply drops %s', async (phase) => {
+    let attempts = 0;
+    const north = service(async () => ++attempts === 1 ? dropReply(phase, answer()) : answer());
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(attempts).toBe(2);
+  });
+
+  it('reports a dropped inference reply as unreachable after the drop budget is exhausted', async () => {
+    let attempts = 0;
+    const north = service(async () => {
+      attempts++;
+      return dropReply('in the body', answer());
+    }, { dropTries: 1 });
+    await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(2);
+  });
+
+  it('leaves a submitted conversation turn alone when its successful response drops', async () => {
+    const messages: string[] = [];
+    const north = service(async (url, init) => {
+      const request = new Request(url, init);
+      expect(new URL(request.url).pathname).toBe('/api/v1/chat');
+      const turn = await request.json() as { conversation?: { id: string }; messages: { content: string }[] };
+      if (messages.length > 0) expect(turn.conversation?.id).toBe('conv_1');
+      messages.push(...turn.messages.map((message) => message.content));
+      return messages.length === 2 ? dropReply('in the body', answer()) : answer();
+    });
+    const first = await north.converse!({ ...question, prompt: 'first' });
+    const next = north.converse!({ ...question, prompt: 'second', conversation: first.conversation });
+    await expect(next).rejects.toMatchObject({ code: 'unreachable' });
+    expect(messages).toEqual(['first', 'second']);
+  });
+
+  it('still retries a received 408', async () => {
+    let attempts = 0;
+    const north = service(async () => ++attempts === 1 ? json({ message: 'try again' }, 408) : answer());
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(attempts).toBe(2);
   });
 });
 

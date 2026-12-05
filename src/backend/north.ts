@@ -18,9 +18,9 @@
  *   guide), so other letters are spelled without accents or replaced; the document id at the front stays.
  * - remove: DELETE /v1/files/{id}; one already gone is not an error. list: GET /v1/files, every page.
  *
- * Failures (the reference's errors page): no connection (a connection that could not be made, or a read that dropped,
- * after two more tries a second and then two apart), or a request that takes longer than `timeoutMs`, is `code:
- * 'unreachable'`, which the backend retries later. A 429 or 503 is retried here after the wait North asks for
+ * Connection drops on reads, deletes and new inference requests are retried. File creation and turns continuing
+ * a kept conversation only retry a connection that never opened. An exhausted drop budget or a request that
+ * takes longer than `timeoutMs` is `code: 'unreachable'`. A 408, 429 or 503 is retried after the wait North asks for
  * (Retry-After, or details.retry_after_seconds), with backoff, then counts as unreachable. Any other error fails that
  * one call with North's own message and error code.
  */
@@ -28,7 +28,7 @@ import { toolCall, type ConverseInput, type Conversed, type ModelService } from 
 import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { retryDroppedRequest } from './requestRetry';
+import { requestAborted, retryDroppedRequest } from './requestRetry';
 import { doubled } from './retry';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
@@ -76,7 +76,9 @@ async function workbookUpload(file: { name: string; bytes: Uint8Array }, convert
 }
 
 /** the options of one call to North: its time limit (`timings.modelCall`), the token, and a JSON body's type */
-function requestInit(o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit): RequestInit {
+function requestInit(
+  o: NorthOptions, token: string, method: string, json: boolean, body?: BodyInit,
+): RequestInit & { signal: AbortSignal } {
   const type: Record<string, string> = json && body ? { 'Content-Type': 'application/json' } : {};
   const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
   return { method, signal, headers: { Authorization: `Bearer ${token}`, ...type }, body };
@@ -101,22 +103,31 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
   const sized = new Map<string, { output: number; input: number }>();
   const limits = (m: string) => sized.get(pick(m)) ?? limitsOf();
 
-  /** one call to North, signed in, retried after a refused token and while North is busy; resolves to the parsed body */
-  async function call<T>(method: string, path: string, body?: BodyInit, json = true): Promise<T> {
+  /** A refused token waits for sign-in. Busy replies and connection drops use their existing budgets. */
+  async function call<T>(
+    method: string, path: string, body?: BodyInit, { json = true, continuation = false } = {},
+  ): Promise<T> {
+    const inference = path === '/v1/chat' && !continuation;
     let busy = 0, dropped = 0;
     for (;;) {
       const token = await o.token.get();
-      let r: Response;
-      try { r = await fetch(base + path, requestInit(o, token, method, json, body)); }
-      catch (e) {
-        if (retryDroppedRequest(e, method) && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
+      const init = requestInit(o, token, method, json, body);
+      let reply: Response | undefined;
+      try {
+        reply = await fetch(base + path, init);
+        if (reply.ok) return (await reply.json()) as T;
+      } catch (error) {
+        if (reply && error instanceof SyntaxError) throw error;
+        // Do not replay file creation or a kept conversation turn once North has seen it.
+        const mayReplay = !reply || method !== 'POST' || inference;
+        if (mayReplay && !init.signal.aborted && retryDroppedRequest(error, method, inference)
+          && ++dropped <= (o.dropTries ?? control.limits.dropTries)) {
           await sleep(doubled(1000, dropped - 1));
           continue;
         }
-        throw unreachable((e as Error).message);
+        throw unreachable((error as Error).message);
       }
-      if (r.ok) { try { return (await r.json()) as T; } catch (e) { if (e instanceof SyntaxError) throw e; throw unreachable((e as Error).message); } }   // a reply that stalls past the timeout, or drops
-      const e = await failure(r);
+      const e = await failure(reply, init.signal);
       if (e.status === 401) { o.token.refused(token); continue; }        // signed out or expired: wait for a sign-in, then again
       if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
         await sleep(Math.min(e.retryAfterMs ?? 1000 * 2 ** busy, 60_000));
@@ -168,7 +179,7 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
       const r = await call<{ conversation_id: string; finish_reason?: string; messages?: { role?: string; content?: unknown; tool_calls?: { tool_call_id?: string | null; id?: string | null; function?: { name?: string | null; arguments?: string | null } }[] | null }[]; error?: { message?: string; error_code?: string } | null; usage?: { tokens?: { input_tokens?: number | null; output_tokens?: number | null } | null } | null }>('POST', '/v1/chat', JSON.stringify({
         stream: false, model: pick(input.model), max_tokens: limits(input.model).output, messages, ...(input.files?.length ? { file_ids: input.files } : {}), ...(input.conversation ? { conversation: { id: input.conversation } } : {}),
         ...(tools ? { tools, tool_choice: 'REQUIRED' } : {}),
-      }));
+      }), { continuation: !!input.conversation });
       const said = (r.messages ?? []).filter((m) => (m.role ?? 'assistant') === 'assistant');
       const text = said.map((m) => textOf(m.content)).join('');
       const calls = said.flatMap((m) => m.tool_calls ?? []).map((c, i) => toolCall(
@@ -186,7 +197,9 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
         ? await workbookUpload(file, o.convert)
         : { name: file.name, blob: new Blob([file.bytes as Uint8Array<ArrayBuffer>]) };
       form.append('file', blob, latinName(name));
-      let f = await call<{ id: string; status: string; status_details?: string | null }>('POST', '/v1/files', form, false);
+      let f = await call<{ id: string; status: string; status_details?: string | null }>(
+        'POST', '/v1/files', form, { json: false },
+      );
       const until = Date.now() + processWait(o);
       while (f.status !== 'processed') {
         if (f.status === 'error') { await this.remove(f.id).catch(() => undefined); throw new Error(`${SERVICE} could not read ${file.name}${f.status_details ? `: ${f.status_details}` : ''}`); }
@@ -228,11 +241,16 @@ function textOf(content: unknown): string {
 }
 
 /** a failed response as a NorthError, read from North's error shape where it is one */
-async function failure(r: Response): Promise<NorthError> {
+async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   let b: { error_code?: string; message?: string; is_retryable?: boolean; details?: { retry_after_seconds?: number } } = {};
-  try { b = await r.json(); } catch { /* not North's shape: the status says enough */ }
+  try {
+    b = await r.json();
+  } catch (error) {
+    if (signal.aborted || requestAborted(error)) throw unreachable((error as Error).message);
+    // When the body is missing or not North's shape, the status says enough.
+  }
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = Number(r.headers.get('retry-after') ?? b.details?.retry_after_seconds);
-  const retryable = b.is_retryable ?? (r.status === 429 || r.status === 503);
+  const retryable = b.is_retryable ?? (r.status === 408 || r.status === 429 || r.status === 503);
   return new NorthError(`${SERVICE} said ${r.status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`, r.status, code, retryable, Number.isFinite(after) ? after * 1000 : undefined);
 }
