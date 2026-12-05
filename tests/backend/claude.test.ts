@@ -11,6 +11,7 @@ import { commentWorkbook } from './fixtures/commentWorkbook';
 import { zipOf } from './fixtures/zipOf';
 import { fakeApi } from './claudeStandIn';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
+import { retryDroppedRequest } from '../../src/backend/requestRetry';
 
 const svc = (api: ReturnType<typeof fakeApi>, more: Partial<Parameters<typeof claudeService>[0]> = {}) => claudeService({ key: 'test', fetch: api.fetch, maxRetries: 0, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
@@ -271,6 +272,26 @@ describe('request retries', () => {
     });
     await expect(service[operation]!(question)).rejects.toMatchObject({ code: 'unreachable' });
     expect(posts).toBe(1);
+  });
+
+  it('does not retry a GET that throws TimeoutError before its deadline signal fires', async () => {
+    let gets = 0;
+    let aborted: boolean | undefined;
+    const service = svc(fakeApi(), {
+      maxRetries: 2,
+      fetch: async (_url, init) => {
+        gets++;
+        aborted = init?.signal?.aborted;
+        throw new DOMException('Timed out', 'TimeoutError');
+      },
+    });
+    await expect(service.list()).rejects.toMatchObject({ code: 'unreachable' });
+    expect(gets).toBe(1);
+    expect(aborted).toBe(false);
+  });
+
+  it('excludes a GET TimeoutError in the shared dropped-request guard', () => {
+    expect(retryDroppedRequest(new DOMException('Timed out', 'TimeoutError'), 'GET')).toBe(false);
   });
 
   it('retries connections that failed before sending the request', async () => {
