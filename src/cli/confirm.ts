@@ -1,0 +1,41 @@
+import { createInterface } from 'node:readline';
+import type { Readable, Writable } from 'node:stream';
+import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
+import type { ActionOutcome } from '../app/dispatchCatalog';
+import { ok, type Result } from '../domain/result';
+import type { CatalogClient } from './main';
+
+/** Answer a big action's stages at a terminal, on the connection that described it, so its receipt is still live. */
+export async function confirmHere(
+  client: CatalogClient, first: ConfirmationPreview, stdin: Readable, stdout: Writable,
+): Promise<Result<ActionOutcome>> {
+  const reader = createInterface({ input: stdin, terminal: false });
+  const lines = reader[Symbol.asyncIterator]();
+  const ask = async (question: string) => {
+    stdout.write(question);
+    return (await lines.next()).value as string | undefined;
+  };
+  const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {
+    for (const record of preview.affected) stdout.write(`  ${record.kind}: ${record.label}\n`);
+    if (preview.impact !== undefined) stdout.write(`  Impact: ${JSON.stringify(preview.impact)}\n`);
+    if (preview.stage === 'typeDealName') {
+      const name = await ask('Type the deal\'s exact name to delete it: ');
+      return name === undefined ? undefined : { kind: 'typeName', name };
+    }
+    return /^y(es)?$/i.test((await ask('Approve? [y/N] ')) ?? '') ? { kind: 'approve' } : undefined;
+  };
+  try {
+    let preview = first;
+    for (;;) {
+      const answer = await answerTo(preview);
+      // anything but a typed name or a yes cancels, including a terminal that closed
+      const result = await client.confirm(preview.receipt, answer ?? { kind: 'cancel' });
+      if (!answer) return ok({ kind: 'canceled' });
+      if (!result.ok || result.value.kind !== 'confirmation') return result;
+      preview = result.value;
+    }
+  } finally {
+    // an open terminal keeps the program running after the last answer
+    reader.close();
+  }
+}

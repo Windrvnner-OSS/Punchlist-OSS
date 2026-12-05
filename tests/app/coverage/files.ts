@@ -120,9 +120,8 @@ export const files: CoverageRow[] = [
     reason: 'A draft of unfinished input stays in the window.',
   },
   {
-    id: 'files#26', command: 'import questions', step: 3,
+    id: 'files#26', command: 'import questions', step: 'public',
     what: 'Pick or drop a spreadsheet and see the file name, row count, sheet list and "layout proposed by AI".',
-    gap: 'the preview returns no list of sheets and no flag that the layout was proposed by the model',
   },
   {
     id: 'files#27', command: 'import questions', step: 'public',

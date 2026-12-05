@@ -8,6 +8,7 @@ export const testInclude = [
   'tests/e2e/**/*.test.ts',
   'tests/scripts/**/*.test.ts',
   'tests/desktop/**/*.test.ts',
+  'tests/cli/**/*.test.ts',
   'tests/host/**/*.test.ts',
 ];
 

@@ -104,6 +104,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
     by: [
       { entry: 'MarkQuestionsSeen', when: { flag: 'seen' } },
       { entry: 'SetQuestionsStatus', when: { ids: 'many' } },
+      { entry: 'SetQuestionsStatus', when: { flag: 'set' } },
       { entry: 'SetQuestionStatus' },
     ],
     aliases: ['close questions', 'reopen questions'],
@@ -153,7 +154,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('group items', ['RegroupDealItems']),
   row('disable items', ['SetItemsOff'], {
     aliases: ['enable items'],
-    flags: { 'disable items': '--off true', 'enable items': '--off false' },
+    flags: { 'disable items': '--off', 'enable items': '--on' },
   }),
   row('add lists', ['BringInList']),
   row('docs', ['ListDocuments', 'RankDocuments', 'GetDocument'], {
@@ -189,6 +190,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
     by: [
       { entry: 'PreviewUndoLastImport', when: { flag: 'preview' } },
       { entry: 'UndoChecklistImport', when: { flag: 'checklist' } },
+      { entry: 'UndoChecklistImport', when: { ids: 'some' } },
       { entry: 'UndoLastImport' },
     ],
   }),

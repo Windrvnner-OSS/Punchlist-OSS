@@ -213,7 +213,7 @@ jobs:
       - if: ${{ !cancelled() }}
         run: ./scripts/ci-install-office-windows.ps1
       - if: ${{ !cancelled() }}
-        run: npx vitest run tests/desktop tests/app/actionConfirmation.test.ts
+        run: npx vitest run tests/desktop tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
         env:
           PUNCHLIST_GATE_DIR: out/gate/ci-desktop-windows
           PUNCHLIST_SOCKET_ALT_USER: '1'
