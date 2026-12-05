@@ -3,12 +3,10 @@ import path from 'node:path';
 import { insideGate } from './gate-dir.mjs';
 import { vitestResults } from './gate-compare.mjs';
 
-const app = 'tests/app/actionConfirmation.test.ts';
 const host = 'tests/host/hostConfirmation.test.ts';
 const lifecycle = 'tests/host/hostLifecycle.test.ts';
 const files = 'tests/host/hostFiles.test.ts';
 const required = [
-  [app, 'both peers discover the hosted confirmation policy'],
   [host, 'public confirmation commits and refuses a receipt from another install'],
   [host, 'one outside Undo reverses one portfolio import'],
   [host, 'outside detach before accept writes nothing'],

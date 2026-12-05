@@ -3,8 +3,9 @@
 //   node scripts/check-skipped-tests.mjs [<vitest.json>] [--scope never|platform]
 //   node scripts/check-skipped-tests.mjs --files
 // The report is the one a run writes to PUNCHLIST_GATE_DIR (default: that folder's vitest.json). A skipped test is
-// listed with its file, name, platform and reason. Use the default scope for a shard and --scope platform for
-// the full suite. An entry with `root: true` counts only when run as root.
+// listed with its file, name, platform and reason. Use the default scope for a shard. Use --scope platform to
+// check for stale entries for the current platform in the files covered by the report.
+// An entry with `root: true` counts only when run as root.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -56,10 +57,10 @@ export function vitestRunFiles(args = []) {
   return JSON.parse(listed.toString('utf8')).map(({ file }) => fromRoot(file));
 }
 
-const scopes = {
-  never: () => false,
-  platform: (entry) => entry.platform === process.platform,
-};
+function platformScope(report) {
+  const files = new Set(vitestResults(report).map(({ file }) => file));
+  return (entry) => entry.platform === process.platform && files.has(entry.file);
+}
 
 function readReport(reportPath) {
   try {
@@ -84,7 +85,7 @@ function trackedTestFiles() {
 function reportProblems(args) {
   const flag = args.indexOf('--scope');
   const scopeName = flag === -1 ? 'never' : args[flag + 1];
-  if (!(scopeName in scopes)) throw new Error('--scope is never or platform');
+  if (scopeName !== 'never' && scopeName !== 'platform') throw new Error('--scope is never or platform');
   const named = args.find((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--scope');
   const gateReport = insideGate(process.env.PUNCHLIST_GATE_DIR);
   const reportPath = named ?? (gateReport && path.join(gateReport, 'vitest.json'));
@@ -95,7 +96,8 @@ function reportProblems(args) {
   const matches = skippedMatches(report, process.platform);
   // The check runs in the same job as Vitest, so this process is root exactly when the tests ran as root.
   const root = process.getuid?.() === 0;
-  return skippedProblems(matches, allowance, { decisions, verified, scope: scopes[scopeName], root });
+  const scope = scopeName === 'platform' ? platformScope(report) : () => false;
+  return skippedProblems(matches, allowance, { decisions, verified, scope, root });
 }
 
 function main() {

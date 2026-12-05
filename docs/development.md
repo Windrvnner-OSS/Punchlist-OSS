@@ -68,9 +68,11 @@ For ChatGPT account setup, `login --sso` starts an attempt and prints the link, 
 `login --callback` reads the completed browser address through hidden input or stdin if loopback did not reach the
 host. The account is kept for the life of the host.
 
-The workflow checks on GitHub cover static checks, the test shards and the built CLI on Linux, plus the Windows CLI
-and host. `check` and `pr-body-attribution` gate merges. A local `check:all` is optional. Re-run a failing Vitest file
-on its own before treating a timing failure under load as real.
+The workflow checks on GitHub cover static checks, the test shards and the full CLI suite on Linux. Windows runs
+`npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts` for the host proofs,
+named pipes, and native path handling. Its skip check uses `--scope platform` to look for stale Windows allowances
+only in the files that run covered. `check` and `pr-body-attribution` gate merges. A local `check:all` is optional.
+Re-run a failing Vitest file on its own before treating a timing failure under load as real.
 
 Vitest keeps its default test and hook deadlines. The real-folder test in `tests/backend/logRepository.test.ts`
 sets its own deadline because it flushes writes to disk. Run one `check:all` at a time on a shared runner. If CPU

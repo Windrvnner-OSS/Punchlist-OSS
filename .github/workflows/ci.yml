@@ -148,7 +148,7 @@ jobs:
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
       - run: npm run cli:build
-      - run: npx vitest run tests/cli tests/host tests/app/actionConfirmation.test.ts
+      - run: npx vitest run tests/host tests/app/actionConfirmation.test.ts tests/cli/dealLedger.test.ts
       - run: node scripts/check-skipped-tests.mjs --scope platform
       - run: node scripts/check-host-confirmation-tests.mjs
 

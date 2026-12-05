@@ -176,4 +176,20 @@ describe('the command', () => {
     expect(skipped.stderr).toContain('not listed');
     expect(run(write(JSON.stringify(report(['passed'])))).status).toBe(0);
   });
+
+  it('checks for stale platform allowances only in files covered by the run', () => {
+    const cwd = path.join(gateRoot, 'platform');
+    mkdirSync(path.join(cwd, 'scripts'), { recursive: true });
+    mkdirSync(path.join(cwd, 'docs'), { recursive: true });
+    writeFileSync(path.join(cwd, 'scripts/verified-decisions.json'), '[]');
+    writeFileSync(path.join(cwd, 'docs/decisions.md'), '');
+    const allowance = [listed({ platform: process.platform })];
+    writeFileSync(path.join(cwd, 'scripts/skipped-tests-allowance.json'), JSON.stringify(allowance));
+    const check = (reported: string) => spawnSync(process.execPath, [
+      script, write(JSON.stringify(report(['passed'], `/checkout/${reported}`))), '--scope', 'platform',
+    ], { cwd, encoding: 'utf8' });
+    const other = check('tests/app/b.test.ts');
+    expect(other.status, other.stderr).toBe(0);
+    expect(check(file).status).toBe(1);
+  });
 });
