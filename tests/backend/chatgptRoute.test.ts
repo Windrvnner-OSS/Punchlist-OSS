@@ -3,6 +3,7 @@
 // documents inline, and each way a call can end (#1739). No network and no account.
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { planConversations } from '../../src/backend/chatgptTalk';
 import { openAiService } from '../../src/backend/openai';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { planServer, type Plan } from './chatgptStandIn';
@@ -204,4 +205,28 @@ describe('how a call to the ChatGPT account route ends', () => {
     key.set('fresh-token', { kind: 'sso' });
     await expect(call).resolves.toBe('ok');
   });
+});
+
+it('reports ChatGPT conversation usage including a cut-off', async () => {
+  const { s } = service([{ text: 'ok' }, { itemsOnly: 'ok' }, { incomplete: 'max_output_tokens', withUsage: true }]);
+  const seen: unknown[] = [];
+  const ask = () => s.converse!({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  await ask();
+  expect(seen).toHaveLength(1);
+  await ask();
+  expect(seen).toHaveLength(1);
+  await expect(ask()).rejects.toMatchObject({ code: 'cutoff' });
+  expect(seen).toEqual([{ input: 5, output: 3 }, { input: 5, output: 3 }]);
+});
+
+it('reports the usage carried by a successful conversation answer', async () => {
+  const usage = { input: 5, output: 3, cacheRead: 2 };
+  const converse = planConversations({
+    ask: async () => ({ text: 'ok', tokens: 8, usage }),
+    parts: (_files, prompt) => [prompt],
+    model: (model) => model,
+  });
+  const seen: unknown[] = [];
+  await converse({ model: 'fast', prompt: 'q' }, (use) => seen.push(use));
+  expect(seen).toEqual([usage]);
 });
