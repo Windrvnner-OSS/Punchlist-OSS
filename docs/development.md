@@ -465,6 +465,13 @@ published once with a link, so runs at the same moment never share a number); `l
 Run `npx vitest run tests/cli tests/desktop/cli.test.ts`; the second file builds the program and runs it as separate
 processes against a started test host.
 
+The end-to-end proof is `npx vitest run tests/desktop/cliProof`. Each file builds the program with a scripted stand-in
+model (`tests/cli/proof/standIn.ts`, put in at build time by `buildCli(dir, { standIn })`) and runs every command as
+a separate process in a fresh install folder: sign-in, a deal over a data room, a checklist, checks, findings, a
+2,376-question Q&A log, drafting, conversations, exports, the memo, document families, and two PCs whose shared folders
+meet in 120 conflicts. `cliProofGuard.test.ts` fails when a public typed name has no scenario and no stated reason.
+The proof needs LibreOffice for the workbooks; nothing in it calls a real model or service.
+
 ### Local socket transport probe (#1739)
 
 Run `node scripts/socket-test-build.mjs` and

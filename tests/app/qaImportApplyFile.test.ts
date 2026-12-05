@@ -63,3 +63,17 @@ it('refuses a staged apply whose file differs from the preview it names', async 
   expect(dealQuestions(app.store.get(), dealId)).toEqual([]);
   peer.dispose();
 });
+
+it('adopting a log takes the staged file, as an import does, so it works from the command line', async () => {
+  const grant = { fileGrant: 'staged' };
+  expect(hostedIntakeRequired({ name: 'KeepImportedLog', input: { dealId: 'd', path: 'C:\\Deal\\log.csv' }, ...grant })).toBe(true);
+  const made = make();
+  const dealId = await emptyDeal(made);
+  const peer = createCatalogSession(made.store, { kind: 'outside' });
+  const bytes = csvOf(['1,"Confirm the signed copy.",Counsel,']);
+  const request = { name: 'KeepImportedLog', input: { dealId, path: 'C:\\Deal\\Counsel questions.csv' }, ...grant };
+  const adopted = await peer.dispatch(request, () => ok(staged(bytes)));
+  // the typed path is kept and the file is read from the grant; this store has no log folder to keep it in
+  expect(adopted).toMatchObject({ ok: false, error: { message: 'This file cannot be kept as the deal’s Q&A log' } });
+  peer.dispose();
+});
