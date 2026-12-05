@@ -24,6 +24,7 @@ const descriptions = [
   entry('SignIn', { key: text }, ['key']),
   entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
   entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
+  entry('AttachSelectedFile', { dealId: text }, ['dealId']),
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -44,6 +45,7 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  { name: 'add docs', aliases: [], entries: ['AttachSelectedFile'] },
   { name: 'edit', aliases: [], entries: ['EditThing'] },
   { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
 ];
@@ -67,6 +69,7 @@ interface Options {
 
 function setup(options: Options = {}) {
   const calls: CatalogRequest[] = [];
+  const staged: { name: string; size: number }[] = [];
   const confirms: { receipt: string; answer: ConfirmationAnswer }[] = [];
   const stdin = Object.assign(new PassThrough(), { isTTY: options.tty ?? false, setRawMode: () => stdin });
   if (options.stdin !== undefined) stdin.end(options.stdin);
@@ -82,6 +85,10 @@ function setup(options: Options = {}) {
       if (request.name === 'ListDeals') return dealPage((request.input as { page: number }).page);
       return emptyPage;
     },
+    async stageFile({ name, bytes }) {
+      staged.push({ name, size: bytes.length });
+      return ok({ fileGrant: 'grant_1' });
+    },
     async confirm(receipt, answer) {
       confirms.push({ receipt, answer });
       return options.confirm?.(receipt, answer) ?? ok({ kind: 'command', opId: 'op_1' });
@@ -93,7 +100,7 @@ function setup(options: Options = {}) {
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
   const wrote = (name: string) => calls.filter((call) => call.name === name);
-  return { go, calls, confirms, out, err, home, wrote };
+  return { go, calls, confirms, out, err, home, wrote, staged };
 }
 
 test('a list runs against the deal named by number and prints the envelope with its label', async () => {
@@ -348,4 +355,25 @@ test('an entry with its own base input takes --base as that input, not as a revi
   expect(await go('edit', '--deal', '1', '--finding-id', 'f_1', '--base', snapshot)).toBe(0);
   const input = { dealId: 'd_a', findingId: 'f_1', base: { title: 'Old' } };
   expect(calls.at(-1)).toEqual({ name: 'EditThing', input });
+});
+
+test('--file stages the file with the host and sends its grant with the request', async () => {
+  const { go, calls, staged, home } = setup();
+  const file = path.join(home, 'plan.pdf');
+  writeFileSync(file, 'pdf bytes');
+  expect(await go('add', 'docs', '--deal', '1', '--file', file)).toBe(0);
+  expect(staged).toEqual([{ name: 'plan.pdf', size: 9 }]);
+  expect(calls.at(-1)).toEqual({ name: 'AttachSelectedFile', input: { dealId: 'd_a' }, fileGrant: 'grant_1' });
+});
+
+test('a file command asks for --file when none is given, and a command with no file refuses it', async () => {
+  const { go, err, wrote, staged, home } = setup();
+  expect(await go('add', 'docs', '--deal', '1')).toBe(2);
+  expect(err.join('')).toContain('--file');
+  expect(wrote('AttachSelectedFile')).toHaveLength(0);
+  const file = path.join(home, 'x.txt');
+  writeFileSync(file, 'x');
+  expect(await go('questions', '--deal', '1', '--file', file)).toBe(2);
+  expect(staged).toHaveLength(0);
+  expect(await go('add', 'docs', '--deal', '1', '--file', file + '.missing')).toBe(1);
 });

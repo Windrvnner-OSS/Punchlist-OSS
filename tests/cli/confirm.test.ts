@@ -15,6 +15,7 @@ const preview = (stage: ConfirmationPreview['stage'], receipt: string): Confirma
 function dealDelete(answers: { receipt: string; answer: ConfirmationAnswer }[]): CatalogClient {
   return {
     dispatch: async () => fail(invalid('not used')),
+    stageFile: async () => fail(invalid('not used')),
     async confirm(receipt, answer) {
       answers.push({ receipt, answer });
       if (answer.kind === 'typeName') {

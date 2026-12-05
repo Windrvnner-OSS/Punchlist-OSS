@@ -18,7 +18,7 @@ function typeOfProperty({ type, anyOf }: Property): string | undefined {
 }
 
 /** The properties a schema takes, including those of each `anyOf` choice (the host validates which choice fits). */
-function propertiesOf(schema: object): Record<string, Property> {
+export function propertiesOf(schema: object): Record<string, Property> {
   const { properties, anyOf } = schema as ObjectSchema;
   return Object.assign({}, ...(anyOf ?? []).map(propertiesOf), properties);
 }

@@ -1,6 +1,7 @@
 import type { Readable, Writable } from 'node:stream';
 import type { ConfirmationAnswer, ConfirmationPreview } from '../app/actionConfirmation';
 import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
+import type { HostConnection } from '../host/connect';
 import type { Page } from '../domain/page';
 import { entryFor, type Use } from '../app/typedNames';
 import { fail, invalid, ok, rejected, type Result } from '../domain/result';
@@ -10,7 +11,9 @@ import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, healState, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
-import { allowedFlagNames, booleanFlagNames, chooseRequest } from './input';
+import { allowedFlagNames, booleanFlagNames, chooseRequest, propertiesOf } from './input';
+import { stageFileAtPath } from '../host/stageFile';
+import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
 import { readSecret } from './prompt';
 import { reporter, wantsJson, type Reporter } from './report';
@@ -18,6 +21,8 @@ import { indexRows, resolveWords, type TypedRow } from './resolve';
 
 export interface CatalogClient {
   dispatch(request: CatalogRequest): Promise<Result<ActionOutcome>>;
+  /** Send file bytes to the host for one request: the grant goes back with it as `fileGrant`. */
+  stageFile: HostConnection['catalog']['stageFile'];
   confirm(receipt: string, answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
 }
 
@@ -34,7 +39,7 @@ export interface Deps {
 }
 
 const SHORT = { c: 'continue', f: 'file', h: 'help', m: 'model', s: 'session' };
-const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'help'];
+const GLOBAL_FLAGS = ['deal', 'format', 'approve', 'base', 'file', 'help'];
 const DEAL_SLOTS = ['deal', 'dealId'];
 /** Deleting a deal needs a person at a terminal, and has no Undo (decisions #1739). */
 const TERMINAL_ONLY = ['DeleteDeal'];
@@ -45,6 +50,8 @@ interface Command {
   preset: Record<string, string>;
   deal?: string;
   base?: number;
+  /** `--file`: the path of a file the command reads. */
+  file?: string;
 }
 
 interface Context extends Command {
@@ -185,7 +192,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   const { value } = parsed;
   const base = readBase(ownsBase ? undefined : flag(value, 'base'));
   if (!base.ok) return report.usage(row.name, base.error.message);
-  const command = { row, args, preset, deal: flag(value, 'deal'), base: base.value };
+  const command = { row, args, preset, deal: flag(value, 'deal'), base: base.value, file: flag(value, 'file') };
   return { kind: asked ? 'help' : 'run', command };
 }
 
@@ -314,9 +321,30 @@ async function sendRequest(
     return report.show(row.name, shown, fail(rejected(message)));
   }
   const request: CatalogRequest = context.base === undefined ? { name, input } : { name, input, base: context.base };
-  const sent = await finish(context, await client.dispatch(request));
+  const withFile = await attachFile(context, request);
+  if (typeof withFile === 'number') return withFile;
+  const sent = await finish(context, await client.dispatch(withFile));
   const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
+}
+
+/**
+ * Decision (#1739): a file a command reads is typed as `--file <path>` (or its own `--path`) and read by this
+ * program; the host takes the bytes through a one-use grant, so the path never has to exist where the host runs.
+ */
+async function attachFile(context: Context, request: CatalogRequest): Promise<CatalogRequest | number> {
+  const { report, row, client, file: typedFile } = context;
+  const input = request.input as Record<string, unknown>;
+  const file = typedFile ?? (typeof input.path === 'string' ? input.path : undefined);
+  const takesPath = 'path' in (propertiesOf(schemaOf(context.deps, request.name)));
+  const candidate = takesPath && file !== undefined ? { ...input, path: file } : input;
+  if (!hostedIntakeRequired({ name: request.name, input: candidate })) {
+    return typedFile === undefined ? request : report.usage(row.name, `${row.name} reads no file: drop --file`);
+  }
+  if (file === undefined) return report.usage(row.name, `${row.name} reads a file: pass --file <path>`);
+  const staged = await stageFileAtPath({ catalog: client }, file);
+  if (!staged.ok) return report.show(row.name, null, staged);
+  return { ...request, input: candidate, fileGrant: staged.value.fileGrant };
 }
 
 /** Flags that only choose the entry are not input for it. */
