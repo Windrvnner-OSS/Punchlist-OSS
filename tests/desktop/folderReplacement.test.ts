@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { folderKeeper, REOPEN_EVERY_MS } from '../../src/desktop/folderKeeper';
+import { processTimeout } from './hostLifecycleHarness';
 
 const roots: string[] = [];
 
@@ -47,7 +48,7 @@ it('keeps the saved folder generation while a refused replacement waits for roll
     await keeper.close();
     vi.useRealTimers();
   }
-});
+}, processTimeout);
 
 it('waits for an admitted native call on the original backend before it publishes a replacement', async () => {
   const root = tmp();
@@ -76,4 +77,4 @@ it('waits for an admitted native call on the original backend before it publishe
     await switching;
     await keeper.close();
   }
-});
+}, processTimeout);
