@@ -2,7 +2,8 @@
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { Worker } from 'node:worker_threads';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { MessagePort, Worker } from 'node:worker_threads';
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest';
 import { rolldown } from 'rolldown';
 import { desktopMeaning, startMeaningWorker, type MeaningWorkerOptions } from '../../src/desktop/meaningWorkerClient';
@@ -20,12 +21,14 @@ import { deferred } from '../fixtures/deferred';
 let root: string;
 let fixture: string;
 const searches: MeaningSearch[] = [];
+const WORKER_TIMEOUT = 'The meaning search worker did not respond in time.';
 beforeAll(async () => {
   root = await mkdtemp(path.join(os.tmpdir(), 'meaning-worker-'));
   fixture = path.join(root, 'worker.mjs');
   await buildWorker('tests/backend/meaningWorkerFixture.ts', fixture);
 });
 afterEach(async () => {
+  vi.useRealTimers();
   await Promise.all(searches.splice(0).map((search) => search.close()));
 });
 afterAll(async () => {
@@ -41,12 +44,12 @@ async function buildWorker(input: string, file: string): Promise<void> {
   }
 }
 
-function start(name: string, retries = 0) {
+function start(name: string, retries = 0, inactivityMs?: number) {
   const gate = new Int32Array(new SharedArrayBuffer(8));
   const spawn = vi.fn((options: MeaningWorkerOptions) =>
     new Worker(fixture, { workerData: { ...options, gate: gate.buffer } }));
   const search = startMeaningWorker({
-    localPath: path.join(root, name), modelPath: root, model: 'small', retries,
+    localPath: path.join(root, name), modelPath: root, model: 'small', retries, inactivityMs,
   }, spawn);
   searches.push(search);
   return { search, gate, spawn };
@@ -54,6 +57,20 @@ function start(name: string, retries = 0) {
 
 async function* batches(...texts: string[]) {
   for (const text of texts) yield [text];
+}
+
+async function waitForEncode(gate: Int32Array): Promise<void> {
+  // The fixture runs on a real thread, even when the client's deadline clock is faked.
+  for (let attempt = 0; attempt < 200; attempt++) {
+    if (Atomics.load(gate, 0) === 1) return;
+    await sleep(5);
+  }
+  throw new Error('The worker did not enter the fixture encode.');
+}
+
+function releaseEncode(gate: Int32Array): void {
+  Atomics.store(gate, 1, 1);
+  Atomics.notify(gate, 1);
 }
 
 test('acknowledges encoded batches and serves a waiting rank between batches', async () => {
@@ -68,13 +85,12 @@ test('acknowledges encoded batches and serves a waiting rank between batches', a
     yield ['final page'];
   }
   const pending = search.put('deal', 'pending', input());
-  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  await waitForEncode(gate);
   expect(yielded).not.toHaveBeenCalled();
   const rank = search.rank('deal', 'credit', ['prior', 'pending']);
   // A main-thread task runs while the worker is blocked inside inference.
   await new Promise<void>((resolve) => setImmediate(resolve));
-  Atomics.store(gate, 1, 1);
-  Atomics.notify(gate, 1);
+  releaseEncode(gate);
   try {
     expect(await rank).toMatchObject({ result: { ok: true, value: new Map([['prior', 1]]) } });
   } finally {
@@ -116,6 +132,97 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   expect(spawn).toHaveBeenCalledTimes(2);
   await expect(Promise.all([rank, needs])).resolves.toEqual([{ result: { ok: true, value: new Map() }, status }, true]);
   expect(spawn).toHaveBeenCalledTimes(3);
+});
+
+test('a silent worker times out overlapping requests and leaves the next call free to restart', async () => {
+  const { search, gate, spawn } = start('deadline', 0, 300);
+  const docs = ['first', 'second', 'second'];
+  const rank = search.rank('deal', 'hold', docs);
+  await waitForEncode(gate);
+  const needs = search.needs('deal', 'first');
+  const [ranked, needed] = await Promise.allSettled([rank, needs]);
+  expect(ranked).toEqual({ status: 'fulfilled', value: {
+    result: { ok: false, error: { kind: 'failed', message: WORKER_TIMEOUT } },
+    status: { serving: null, indexed: 0, total: 2, unembedded: 2 },
+  } });
+  expect(needed).toMatchObject({ status: 'rejected', reason: { message: WORKER_TIMEOUT } });
+  expect(spawn).toHaveBeenCalledTimes(1);
+  await expect(search.needs('deal', 'first')).resolves.toBe(true);
+  expect(spawn).toHaveBeenCalledTimes(2);
+}, 1_500);
+
+test('pull acknowledgments keep a long stream and its queued cover alive', async () => {
+  vi.useFakeTimers();
+  const { search, gate } = start('progress', 0, 100);
+  const reads = Array.from({ length: 3 }, () => ({ pull: deferred<void>(), send: deferred<void>() }));
+  async function* input() {
+    for (const { pull, send } of reads) {
+      pull.resolve(undefined);
+      await send.promise;
+      yield ['hold'];
+    }
+  }
+  const put = search.put('deal', 'document', input());
+  const cover = search.cover('deal', { docIds: ['document'], completeListing: true });
+  const finished = Promise.allSettled([put, cover]);
+  try {
+    for (const { pull, send } of reads) {
+      await pull.promise;
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(125);
+      Atomics.store(gate, 0, 0);
+      Atomics.store(gate, 1, 0);
+      send.resolve(undefined);
+      await waitForEncode(gate);
+      expect(vi.getTimerCount()).toBe(1);
+      await vi.advanceTimersByTimeAsync(75);
+      releaseEncode(gate);
+    }
+    expect((await finished).map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
+    await expect(search.needs('deal', 'document')).resolves.toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    for (const { send } of reads) send.resolve(undefined);
+    releaseEncode(gate);
+  }
+});
+
+test('a rank still times out while a producer is waiting for its next batch', async () => {
+  vi.useFakeTimers();
+  const { search, gate, spawn } = start('host-wait', 0, 100);
+  const reading = deferred<void>();
+  const nextBatch = deferred<void>();
+  const send = vi.spyOn(MessagePort.prototype, 'postMessage');
+  const close = vi.spyOn(MessagePort.prototype, 'close');
+  async function* input() {
+    yield ['partial evidence'];
+    reading.resolve(undefined);
+    await nextBatch.promise;
+    yield ['last batch'];
+  }
+  const put = search.put('deal', 'document', input());
+  const interrupted = Promise.allSettled([put]);
+  try {
+    await reading.promise;
+    const posted = send.mock.calls.findIndex(([message]) => Array.isArray(message) && message[0] === 'partial evidence');
+    const hostPort = send.mock.contexts[posted];
+    expect(hostPort).toBeInstanceOf(MessagePort);
+    await vi.advanceTimersByTimeAsync(125);
+    const rank = search.rank('deal', 'hold', ['document']);
+    await waitForEncode(gate);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await rank).toMatchObject({ result: { ok: false, error: { kind: 'failed' } } });
+    expect(await interrupted).toMatchObject([{ status: 'rejected', reason: { message: WORKER_TIMEOUT } }]);
+    expect(close.mock.contexts.includes(hostPort)).toBe(true);
+    expect(close.mock.calls.length).toBe(2);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    await expect(search.needs('deal', 'document')).resolves.toBe(true);
+  } finally {
+    nextBatch.resolve(undefined);
+    send.mockRestore();
+    close.mockRestore();
+  }
 });
 
 test('a protocol error with the worker-stop message is not replayed', async () => {
