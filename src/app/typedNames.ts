@@ -226,7 +226,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
     ],
   }),
   row('place edits', ['PlaceKeptEdit']),
-  row('login', ['SignIn'], planned),
-  row('team', ['TeamFolder'], planned),
-  row('model', ['Model'], planned),
+  row('login', ['SignIn']),
+  row('team', ['TeamFolder']),
+  row('model', ['Model']),
 ];

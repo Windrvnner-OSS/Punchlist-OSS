@@ -282,11 +282,6 @@ describe('the control file', () => {
     for (const bad of ['Team/Punchlist', 'a:b', '..']) expect(checkControl(edited((c) => { c.desktop.sharedFolder = bad; })), bad).toHaveLength(1);
   });
 
-  it('takes the team folder\'s share link as an https:// address, or empty', () => {
-    for (const good of ['', 'https://example-my.sharepoint.com/:f:/g/personal/a_b/EaBc?e=x1']) expect(checkControl(edited((c) => { c.desktop.teamFolderLink = good; })), good).toEqual([]);
-    for (const bad of ['http://example.com/f', 'example.com/f']) expect(checkControl(edited((c) => { c.desktop.teamFolderLink = bad; })), bad).toHaveLength(1);
-  });
-
   /** North's model names, which have no default */
   const named = (c: Record<string, Record<string, unknown>>) => {
     Object.assign(c.models, { northFast: 'f', northStandard: 's', northThorough: 't' });

@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { EditDeal } from '../../src/app/commands/deals';
-import { bindFolderRuntime, replaceWindowFolder } from '../../src/app/folderReplacement';
+import { bindFolderRuntime } from '../../src/app/folderReplacement';
 import { fail, ok } from '../../src/domain/result';
 import { deferred } from '../desktop/hostLifecycleHarness';
 import { emptyDeal, make } from './dealKit';
@@ -28,12 +29,21 @@ it('drains a command between its pending journal receipt and record write before
 
   const writing = store.dispatch(EditDeal, { dealId, counterparty: 'Still on the original folder' });
   await journal.promise;
-  const switching = replaceWindowFolder(store, async () => {
+  const folder = '/other/Punchlist';
+  const status = { path: folder, found: [], suggested: null };
+  const use = vi.fn(async () => {
     active = false;
-    return ok(undefined);
+    return ok(status);
   });
+  const get = vi.fn(async () => fail({ kind: 'unreachable', message: 'Window replaced' }));
+  store.services.place = { get, use };
+  const window = createCatalogSession(store, { kind: 'desktop', window: true });
+  const switching = window.dispatch({ name: 'TeamFolder', input: { folder } });
+  expect(use).not.toHaveBeenCalled();
   release.resolve();
   expect(await writing).toMatchObject({ ok: true });
-  expect(await switching).toMatchObject({ ok: true });
+  expect(await switching).toEqual(ok({ kind: 'action', data: status }));
+  expect(get).not.toHaveBeenCalled();
+  window.dispose();
   expect(store.get().deals[dealId].counterparty).toBe('Still on the original folder');
 });

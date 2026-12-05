@@ -19,9 +19,10 @@
  */
 import { type BrowserWindow, safeStorage } from 'electron';
 import { ok, fail } from '../domain/result';
-import { tokenHolder, jwtExpiry, type Credential, type SignInToken } from '../backend/signInToken';
+import { tokenHolder, jwtExpiry, type Credential } from '../backend/signInToken';
 import type { AiSignIn } from '../ports';
-import { SERVICE, type ModelProvider } from '../control';
+import type { ModelProvider } from '../control';
+import { pastedKey, validateKey, type KeyProbe } from '../backend/keyCheck';
 import type { BrowserSignIn } from './oauth';
 import { ssoTries, tokenFile } from './token';
 import { browserSignInPrompt, northSignInPrompt } from './signInWindows';
@@ -43,28 +44,7 @@ export interface SignInOptions {
   fallback?: string;
   parent: () => BrowserWindow | null;
   /** the model service on a token of its own, to check a pasted key before it is taken (ModelService.checkSignIn) */
-  probe?: (token: SignInToken) => { checkSignIn?(): Promise<void> };
-}
-
-/**
- * Whether the service takes this key: one call on a token holder of its own, so the key in use is never touched. A
- * refused key ends the call at once (the probe's `get` throws after `refused`) instead of waiting for a sign-in.
- */
-export async function checkKey(key: string, probe: SignInOptions['probe'], waitMs = 20_000): Promise<'ok' | 'refused' | 'unreachable' | 'unchecked'> {
-  if (!probe) return 'ok';
-  let refused = false;
-  const token: SignInToken = { async get() { if (refused) throw Object.assign(new Error('refused'), { refusedKey: true }); return key; }, refused() { refused = true; } };
-  const svc = probe(token);
-  if (!svc.checkSignIn) return 'ok';
-  // a check that takes longer than this is as good as no answer: the person is told, with Retry, rather than kept waiting
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(Object.assign(new Error('no answer'), { code: 'unreachable' })), waitMs); });
-  try { await Promise.race([svc.checkSignIn(), late]); return 'ok'; }
-  catch (e) {
-    if (refused || (e as { refusedKey?: boolean }).refusedKey) return 'refused';
-    // any other answer (a server error, a page that is not the service's) did not confirm the key: it is not taken
-    return (e as { code?: string }).code === 'unreachable' ? 'unreachable' : 'unchecked';
-  } finally { clearTimeout(timer); }
+  probe?: KeyProbe;
 }
 
 export function aiSignIn(o: SignInOptions) {
@@ -122,7 +102,7 @@ export function aiSignIn(o: SignInOptions) {
       return ok(undefined);
     },
     async paste(token: string) {
-      const key = await pastedKey(token, o);
+      const key = await pastedKey(token, { apiKey: o.apiKey, validate: (key) => validateKey(key, o.probe) });
       if (!key.ok) return key;
       browser.cancel();
       north.close();
@@ -151,19 +131,6 @@ function atExpiry(credential: Credential, expire: () => void) {
   if (at === null) return undefined;
   // setTimeout accepts at most about 24 days. A later model call also checks the actual credential deadline.
   return setTimeout(expire, Math.min(Math.max(at - Date.now(), 0) + 100, 2 ** 31 - 1));
-}
-
-async function pastedKey(token: string, o: SignInOptions) {
-  if (!o.apiKey) return fail({ kind: 'failed' as const, message: 'Signing in with an API key is turned off.' });
-  const key = typeof token === 'string' ? token.trim() : '';
-  if (!key || /[^\x21-\x7e]/.test(key)) return fail({ kind: 'invalid' as const, message: 'That is not an API key.' });
-  const said = await checkKey(key, o.probe);
-  if (said === 'refused') return fail({ kind: 'invalid' as const, message: `${SERVICE} didn’t accept that key.` });
-  if (said === 'unreachable') return fail({ kind: 'unreachable' as const, message: `${SERVICE} can’t be reached.` });
-  if (said === 'unchecked') {
-    return fail({ kind: 'unreachable' as const, message: `${SERVICE} couldn’t check that key.` });
-  }
-  return ok(key);
 }
 
 function keptSignIn(o: SignInOptions) {

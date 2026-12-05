@@ -1,16 +1,12 @@
 import { APP_VERSION } from '../app/appVersion';
-import { windowCatalog, windowSetupForms } from '../app/windowCatalog';
+import { windowCatalog } from '../app/windowCatalog';
 import { useAppState, useStore } from './hooks';
 import { Icon } from './icons';
 import { Modal } from './dialogs';
 import { Fragment } from 'preact';
-import { useMemo } from 'preact/hooks';
-import { canChooseModel } from '../app/dealUi';
 import { DEAL_PAGES } from '../app/state';
-import { SharedFolderRow } from './connect';
 import { firmOf } from '../domain/checklist';
 import { checklistTotals } from '../app/checklistImport';
-import { SignInRow } from './signin';
 import { plural } from './counts';
 
 /** the app's keys: the key, its short name shown beside it in Settings, and what it does (the tooltip) */
@@ -37,10 +33,8 @@ function checklistLine({ lists, general, others, items }: ReturnType<typeof chec
 }
 
 export function SettingsDialog() {
-  const store = useStore(); const s = useAppState();
-  const hasSignIn = s.can.signin;
-  const hasSharedFolder = s.can.place;
-  const { signIn, sharedFolder } = useMemo(() => windowSetupForms(store), [store, hasSignIn, hasSharedFolder]);
+  const store = useStore();
+  const s = useAppState();
   const close = () => store.ui({ settings: false });
   const u = s.user;
   const checklist = checklistLine(checklistTotals(firmOf(s.firmList).lists));
@@ -48,8 +42,6 @@ export function SettingsDialog() {
     <Modal onClose={close} label="Settings" blur className="sdlg setdlg">
       <div class="shead"><h2 id="s-title">Settings</h2>{VERSION && <span class="sver" id="s-version">Version {VERSION}</span>}<button type="button" class="x" id="s-close" aria-label="Close" title="Close (Esc)" onClick={close}><Icon name="close" size={15} /></button></div>
       <div class="srow"><div class="k">Account</div><div class="who"><span class="avatar" id="s-ini">{u?.initials ?? ''}</span><b id="s-name">{u?.name ?? ''}</b></div></div>
-      {signIn && <SignInRow form={signIn} />}
-      {sharedFolder && <SharedFolderRow form={sharedFolder} />}
       <div class="srow"><div class="k">Appearance</div><div class="seg" id="s-theme" role="group"
         aria-label="Appearance">{([['system', 'Match Windows'], ['light', 'Light'], ['dark', 'Dark']] as const)
         .map(([k, l]) => <button type="button" key={k} data-theme-pick={k}
@@ -65,11 +57,6 @@ export function SettingsDialog() {
       <div class="srow"><div class="k">Checklist</div><div class="imfile" id="s-checklist">{checklist} <button
         type="button" class="linkb" id="s-checklist-open"
         onClick={() => store.ui({ settings: false, firmChecklist: true })}>Open</button></div></div>
-      {canChooseModel(s) && <div class="srow" id="s-modelrow"><div class="k">Default Model</div><div class="seg"
-        id="s-model" role="group" aria-label="Default model">{s.models.map((m) => <button type="button" key={m.id}
-        class={s.model === m.id ? 'on' : ''} aria-pressed={s.model === m.id}
-        onClick={() => void windowCatalog(store).dispatch({ name: 'PatchPreferences', input: { model: m.id } })}
-      >{m.name}</button>)}</div></div>}
       {/* each key cap with its short name, in two columns; the full description is the tooltip and is read out */}
       <div class="srow keys"><div class="k">Keyboard</div><dl class="keylist">{KEYS.map(([k, short, what]) => (
         <Fragment key={k}>

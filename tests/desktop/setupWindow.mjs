@@ -1,37 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { checkBeforeFolder } from './operationControlWindow.mjs';
+import { useFolder } from './operationControlWindow.mjs';
 
-// The first start offers the OneDrive folder and constructs the Store after the choice is saved.
-export async function checkFirstFolder({ app, page, home, shared, shots, shown, say }) {
-  await page.waitForSelector('#connect #cf-use');
-  await shown(app);
-  const offered = await page.textContent('#cf-path');
-  for (const [w, h] of [[1280, 736], [1024, 640]]) for (const theme of ['dark', 'light']) {
-    await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [w, h]);
-    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    await page.waitForTimeout(600);
-    await page.screenshot({ path: path.join(shots, `desktop-connect-${theme}-${w}x${h}.png`) });
-  }
-  say('first-start-asks-for-folder', offered === shared && !fs.existsSync(shared), String(offered));
-  await checkBeforeFolder(page, say);
-  await app.context().addInitScript(() => {
-    let store;
-    window.storeAssignments = 0;
-    Object.defineProperty(window, 'store', {
-      configurable: true,
-      get: () => store,
-      set: (value) => {
-        window.storeAssignments++;
-        store = value;
-      },
-    });
-  });
-  await page.click('#cf-use');
-  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready', null, { timeout: 20000 });
-  say('ready-creates-one-store', await page.evaluate(() => window.storeAssignments === 1));
-  const saved = JSON.parse(fs.readFileSync(path.join(home, 'local', 'settings.json'), 'utf8')).sharedFolder;
-  say('folder-connected', saved === shared && fs.existsSync(shared), saved);
+export async function checkFirstFolder({ app, page, home, shared, say }) {
+  await page.waitForSelector('#boot-error');
+  const before = await page.evaluate(async () => ({
+    folder: await window.punchlist.call('place', 'get', []),
+    repo: Boolean((await window.punchlist.describe()).repo),
+  }));
+  say('first-start-has-no-folder', before.folder.value?.suggested === shared && !before.repo && !fs.existsSync(shared));
+  const chosen = await useFolder(page, shared);
+  const settings = JSON.parse(fs.readFileSync(path.join(home, 'local', 'settings.json'), 'utf8'));
+  say('folder-connected', chosen.ok && settings.sharedFolder === shared && fs.existsSync(shared));
   await app.close();
 }
 
@@ -56,10 +36,8 @@ export async function checkDescribeFailure({ app, page }, say) {
   await page.evaluate(() => { window.firstStore = window.store; });
   await page.click('#boot-retry');
   await page.waitForFunction(() => document.querySelector('#boot-retry')?.disabled === false);
-  const mounted = await page.evaluate(() => window.store === window.firstStore
-    && !window.store.get().can.signin && !window.store.get().can.place
-    && !document.querySelector('#signin, #connect'));
+  const mounted = await page.evaluate(() => window.store === window.firstStore);
   const loads = await app.evaluate(() => globalThis.sessionLoads);
-  say('failed-describe-mounts-one-store-and-retries-session-without-setup', mounted && loads === 2, String(loads));
+  say('failed-describe-mounts-one-store-and-retries-session', mounted && loads === 2, String(loads));
   await app.close();
 }

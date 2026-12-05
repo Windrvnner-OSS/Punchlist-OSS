@@ -23,7 +23,6 @@ import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './action
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, publicRetry, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
-import { dispatchSetup } from './installCatalog';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
 import { EditDeal, RestoreFolder } from './commands/deals';
@@ -347,8 +346,6 @@ async function dispatchWindowAction(
   if (!envelope.success) return actionParseFailure(envelope.error);
   const lifecycle = dispatchLifecycle('window', store, request);
   if (lifecycle) return lifecycle;
-  const setup = dispatchSetup('window', { services: store.services, store, dispatch }, request);
-  if (setup) return setup;
   const preferences = dispatchPreferences(store, request);
   if (preferences) return preferences;
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
@@ -359,10 +356,7 @@ async function dispatchWindowAction(
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
     ?? dispatchWindowConversation(store, request, live);
   if (windowOutcome) return windowOutcome;
-  const sharedActions = [
-    'Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion', 'MarkQuestionsSeen',
-  ];
-  if (!sharedActions.includes(request.name)) {
+  if (!hostedPolicy(request.name)?.windowFallback) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);

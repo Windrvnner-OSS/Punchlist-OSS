@@ -17,14 +17,12 @@ const aiOffered = {
   reword: true,
   sameMeaning: true,
 };
-const demoOffered = { ...aiOffered, qaLogs: false, signin: false, place: false };
-const optionalPorts = ['qaLogs', 'signin', 'place'] as const;
+const demoOffered = { ...aiOffered, qaLogs: false };
+const optionalPorts = ['qaLogs'] as const;
 
 const notUsed = async () => fail({ kind: 'failed', message: 'Unexpected call while reading capability state' });
 const ports = {
   qaLogs: { stamp: notUsed, read: notUsed, save: notUsed, create: notUsed },
-  signin: { status: notUsed, signIn: notUsed, paste: notUsed },
-  place: { get: notUsed, pick: notUsed, use: notUsed },
 } satisfies Pick<Services, typeof optionalPorts[number]>;
 
 it('publishes the mock model capabilities in Store state and leaves absent ports off', () => {

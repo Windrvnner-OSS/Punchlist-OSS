@@ -1,4 +1,33 @@
-import { controlCheckpoints, refuseCheckpoints } from './folderReplacement.mjs';
+async function controlCheckpoints(app) {
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'punchlist:persist';
+    const handler = ipcMain.listeners(channel)[0];
+    globalThis.checkpointRefusals = [];
+    globalThis.checkpointAttempts = [];
+    globalThis.restoreCheckpointTest = () => {
+      ipcMain.removeAllListeners(channel);
+      ipcMain.on(channel, handler);
+    };
+    ipcMain.removeAllListeners(channel);
+    ipcMain.on(channel, (event, service, method, args, token) => {
+      const checkpoint = service === 'local' && args[0] === 'kept-drafts' ? 'field'
+        : service === 'keptImports' ? 'import' : null;
+      if (checkpoint) globalThis.checkpointAttempts.push(checkpoint);
+      if (globalThis.checkpointRefusals.includes(checkpoint)) {
+        event.returnValue = { ok: false, error: { kind: 'failed', message: 'Test refusal' } };
+      } else {
+        handler(event, service, method, args, token);
+      }
+    });
+  });
+}
+
+async function refuseCheckpoints(app, refusals) {
+  await app.evaluate((_electron, kinds) => {
+    globalThis.checkpointRefusals = kinds;
+    globalThis.checkpointAttempts = [];
+  }, refusals);
+}
 
 async function requestClose(app) {
   return app.evaluate(({ BrowserWindow }) => new Promise((resolve) => {
@@ -108,7 +137,7 @@ async function checkVeto(app, page, fixture, refused, choice, say) {
 export async function checkWindowClose(started, { dealId }, say) {
   const { app, page } = await started();
   const draft = '  Draft from the mounted editor.\nExact second line.  ';
-  await controlCheckpoints(app, false);
+  await controlCheckpoints(app);
   const editorQuestion = await prepareCloseFixture(page, dealId);
   try {
     await checkVeto(app, page, { draft, dealId, editorQuestion }, ['field'], '', say);

@@ -78,7 +78,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A record changed on two PCs, or deleted on one and changed on another, shows design B: the person picks a version, then confirms, and until then the record takes no edits. One record in two versions never blocks the others.
 - A finding put back from Deleted on two PCs from the same deletion, then changed or deleted on one, stays as that PC has it, with nothing to choose (#401).
 - A question's draft never conflicts with a person's change on another PC; both are kept. Two crossing drafts, or a delete alongside a draft, still require a choice.
-- Settings (720px wide) has Account, Appearance, Deals Open On, Checklist, Default Model, and Keyboard, plus, in the desktop app, the Punchlist folder and Intelligence sign-in, with the app's version in the header. There is no Firm field, because the firm's name comes from the control file, and there are no job titles.
+- Decision: Settings (720px wide) has Account, Appearance, Deals Open On, Checklist, and Keyboard, with the version in
+  the header. The firm name comes from the control file. There are no job titles (#1739).
 - Each thing has one name: "counterparty"; "finding" (not "issue"); "Deal status"; "Changed elsewhere", with **Keep
   Mine** and **Take Theirs**; "Q&A" for the page and "Q&A log" for the spreadsheet; "Remove" to take something off a
   list and "Delete" for a record; and "Data room" and "Folders". The app says **Retry Now** where it already retries
@@ -476,8 +477,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
   coordination layer, such as a database backend, and nothing built now may block them (#834).
 - Records are stored as change files in the team's shared folder, and each PC writes only its own. OneDrive
-  provides automatic discovery and sync. The folder picker also accepts folders outside OneDrive (#111).
-- A PC connects through the team folder's share link in the control file (`desktop.teamFolderLink`). On screen, the folder is called the "Punchlist folder", and its name defaults to Punchlist (`desktop.sharedFolder`).
+  provides folder discovery and sync (#111).
+- The `TeamFolder` action reports and changes the shared folder on this PC. Its name defaults to Punchlist
+  (`desktop.sharedFolder`) (#1739).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - An import in progress is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
@@ -559,9 +561,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   disabled until the model can read the original PDF during import (#118). If a service refuses a PDF as too large,
   the planned fallback is to send sections of up to 200 pages with a 10-page overlap (#119).
 - The model service sits behind one connector interface, chosen by `models.service`.
-- Intelligence sign-in is by API key or single sign-on, each turned on or off in the control file. Sign-in comes first; with nobody signed in, the app is read-only and keeps everything typed.
-- North, custom model gateways, Azure OpenAI, Amazon Bedrock and Google Vertex AI offer single sign-on.
-- A cloud service's saved sign-in holds while its service, address and sign-in fields stay the same; changing a model ID keeps everyone signed in (#1018).
+- Decision: `SignIn` accepts an API key, starts single sign-on where the desktop supports it, or reports status. The
+  control file switches each sign-in method on or off. A refused or unreachable key check keeps the current key (#1739).
+- Decision: The desktop keeps credentials encrypted on this PC. When signed out, it keeps typed work and is read-only
+  when the Store reports sign-out. A headless host keeps its key in memory and fails model calls without waiting (#1739).
+- Decision: A cloud service's saved sign-in holds while its service, address, and sign-in fields stay the same.
+  Changing a model ID does not sign it out (#1018).
 - Live tests run through the Claude connector on Haiku 5.5 by default (with model routing only to test the full document pipeline), and only when asked for (`npm run e2e:live`, or `npm run ai:check` for one service).
 
 ## Testing and packaging
@@ -642,7 +647,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A raw write that has a public wrapper (`RequestDraft` behind `RequestQuestionDraft`, `AddUnresolved` behind
   `ApplyUnresolved`) stays in-process, and an outside caller can still retry its operation (#1739).
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
-- Command-line sign-in accepts a pasted API key (#1739).
+- Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
+  stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - The window and command line share one backend per PC install (#1739).
 - The host view candidate passes when its p95 update-to-first-changed-frame time is at most the current window's p95
