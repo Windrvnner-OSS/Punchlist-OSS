@@ -85,7 +85,8 @@ Punchlist has a native dark mode. By default it matches the Windows light or dar
 
 - **Deal memo.** The `MakeDealMemo` catalog action writes a Word or PDF memo of the findings, checklist, and Q&amp;A
   to a destination path. The memo reports facts and makes no recommendation.
-- **Search.** Press Ctrl K to search deals, findings, checklist items, questions, and documents.
+- **Search.** The `SearchAllDeals` and `SearchDeal` commands search deals, findings, checklist items, questions,
+  and documents.
 - **Drafts.** Earlier drafts of an agreement stay listed under the latest one. Name two files in Chat to ask what
   changed between them. Tracked changes are read directly from the Word file.
 - **Restore.** Bring back deleted findings and questions, and see who deleted them and when.

@@ -120,6 +120,7 @@ describe('Deleted', () => {
     const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId }));
     const rows = result.ok ? result.value.items : [];
     expect(rows.find((row) => row.id === 'f2')).toMatchObject({ detail: 'The reset date is unknown.' });
+    expect(result.ok && result.value.counts).toEqual({ finding: 2, question: 1 });
     expect(rows.find((row) => row.id === 'q1')).toMatchObject({
       text: 'What is the rate?', number: '7', detail: 'Two percent.', superseded: true,
     });
@@ -134,5 +135,6 @@ describe('Deleted', () => {
     const dealId = await largeDeal(made);
     const result = await Deleted.run(made.store, Deleted.input.parse({ deal: dealId }));
     expect(result.ok && [result.value.total, result.value.lists.length]).toEqual([0, 0]);
+    expect(result.ok && result.value.counts).toEqual({ finding: 0, question: 0 });
   });
 });

@@ -1,6 +1,5 @@
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
-import { loadAllForSearch } from '../../src/app/search';
 import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
@@ -94,7 +93,7 @@ test.each(['window', 'outside'] as const)(
   }, processTimeout,
 );
 
-test('a window cold search and full open share the portfolio record reads', async () => {
+test('a cold SearchAllDeals and full open share the portfolio record reads', async () => {
   let input!: Awaited<ReturnType<typeof seedCatalogPortfolio>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
@@ -115,14 +114,16 @@ test('a window cold search and full open share the portfolio record reads', asyn
       return list(kind, owner);
     });
     const session = createCatalogSession(store, { kind: 'desktop', window: true });
+    const searcher = createCatalogSession(store, { kind: 'outside' });
     try {
       expect(store.get().dealLoad[dealId]).toBeUndefined();
-      const search = loadAllForSearch(store);
+      const search = searcher.dispatch({ name: 'SearchAllDeals', input: { query: '' } });
       await Promise.race([search, entered.promise]);
       expect(responses).not.toHaveBeenCalled();
       const open = session.dispatch({ name: 'LoadDeal', input: { dealId, view: 'full' } });
       release.resolve();
-      expect(await Promise.all([search, open])).toMatchObject([undefined, { ok: true }]);
+      const settled = await Promise.all([search, open]);
+      expect(settled).toMatchObject([{ ok: true }, { ok: true }]);
       expect(reads).toBe(1);
       expect(responses).toHaveBeenCalledExactlyOnceWith(dealId);
       const { questions, conflicts } = store.get();
@@ -134,6 +135,7 @@ test('a window cold search and full open share the portfolio record reads', asyn
       loading.mockRestore();
       responses.mockRestore();
       session.dispose();
+      searcher.dispose();
     }
   }, async (options) => { input = await seedCatalogPortfolio(options); });
 }, processTimeout);

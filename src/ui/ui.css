@@ -203,16 +203,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .scrim .dlg{max-height:calc(100vh - 32px - var(--notices-h,0px));overflow-y:auto}
 /* while notices show, the dialog is centered in the room below them */
 .scrim{padding-top:var(--notices-h,0px);transition:padding-top var(--base) var(--ease)}
-/* group labels as the app's other group labels, each with its count beside it */
-
-/* ---- search: a field in the rail, results drop from it ---- */
-.sdrop{position:fixed;z-index:70;display:flex;flex-direction:column;border-radius:14px;overflow:hidden;background:var(--menu-solid);border:1px solid var(--glass-edge);box-shadow:var(--shadow-pop);animation:toastin var(--base) var(--ease)}
-/* a group's head: its label in title style, how many match, and "Show N More" at the right */
-.sdrop .phead{display:flex;align-items:baseline;gap:6px;padding:10px 14px 4px}
-.sdrop .plbl{margin:0;font-size:13px;font-weight:600;color:var(--ink-2)}
-.sdrop .pcount{font-size:13px;color:var(--ink-3);font-variant-numeric:tabular-nums}
-.sdrop .pgrp+.pgrp{border-top:1px solid var(--line);margin-top:4px}
-
 /* a choice of one looks like a choice of one */
 .colmenu input[type=radio],.pklist input[type=radio]{border-radius:50%}
 .colmenu input[type=radio]:checked,.pklist input[type=radio]:checked{background:transparent;border-color:var(--accent)}
@@ -448,7 +438,6 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
 .colmenu .mchoice{flex:none;display:flex;flex-direction:column}.colmenu .mchoice.long{flex:0 1 auto;min-height:0}
 .colmenu .mchoice .scroll{display:flex;flex-direction:column;flex:0 1 auto;min-height:0;overflow-y:auto}
 /* the Findings ⋯ menu: plain words, under its button at the row's right */
-.fhead .fmore .colmenu{top:calc(100% + 6px);text-transform:none;letter-spacing:0;font-weight:400;white-space:normal}
 /* when everything was last checked, and the way to check it again */
 .brieflet .lbl.flagsl .btn.sm{height:26px;text-transform:none;letter-spacing:0;font-weight:500}
 .brieflet .offer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 14px;font-size:14px;color:var(--ink)}
@@ -1101,11 +1090,11 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
    layer of its own, so the scrim is not the dialog's backdrop root. */
 :root[data-theme="dark"]{--pop-fill:var(--glass-2)}
 :root[data-theme="light"]{--pop-fill:color-mix(in srgb,var(--menu-solid) 36%,transparent)}
-.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,
+.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,
 .ref .pop,.dlg{
   background-color:var(--pop-fill);background-image:linear-gradient(170deg,var(--glass-sheen),transparent 38%);border:1px solid var(--glass-edge);
   -webkit-backdrop-filter:blur(12px) saturate(150%);backdrop-filter:blur(12px) saturate(150%)}
-.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,
+.colmenu,.notices .toast,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,
 .ref .pop{box-shadow:inset 0 1px 0 var(--spec),inset 0 -1px 0 var(--inset-edge),var(--shadow-pop)}
 .dlg{box-shadow:inset 0 1px 0 var(--spec),inset 0 -1px 0 var(--inset-edge),var(--shadow-dlg)}
 .colmenu.glass::after{content:none}   /* the sheen is in the popup's own background */
@@ -1130,7 +1119,7 @@ select.field.unset{color:var(--ink-3)}select.field.unset option{color:var(--opti
 /* in light, the grays under ink fall below 4.5:1 on this glass: a footer line and a review's old wording go one step darker */
 :root[data-theme="light"] .dlg .xfoot,:root[data-theme="light"] .dlg .xfoot .err{color:var(--ink)}
 @media (forced-colors:active){
-  .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.sdrop,.ref .pop,.dlg{
+  .colmenu,.fhead .fmenu,.railmenu,.docmenu,.pastpop,.conncard,.ref .pop,.dlg{
     background:Canvas;-webkit-backdrop-filter:none;backdrop-filter:none}
   .imdlg .shead,.imdlg .xfoot,.dlg>.acts,.lnkdlg .lgrp{
     background:Canvas;

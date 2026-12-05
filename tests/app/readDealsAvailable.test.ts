@@ -5,6 +5,7 @@ import { SearchAllDeals } from '../../src/app/actions/searchAllDeals';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { memberId } from '../../src/domain/model';
+import { allHits } from '../../src/app/search';
 import { make } from './dealKit';
 
 async function dealsOf(made: ReturnType<typeof make>, names: string[]) {
@@ -98,5 +99,23 @@ describe('SearchAllDeals', () => {
     const mixed = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'alpha' }));
     expect(mixed.ok && mixed.value.hits[0]).toMatchObject({ kind: 'deal', dealId: deals[0].id });
     expect(mixed.ok && mixed.value.hits.slice(1).every((hit) => hit.kind === 'finding')).toBe(true);
+    // the count of each kind is the whole result's, whatever page it is asked for
+    const second = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'alpha', page: 2 }));
+    const counts = { deal: 1, finding: 60, item: 0, question: 0, document: 0 };
+    expect(mixed.ok && mixed.value.counts).toEqual(counts);
+    expect(second.ok && second.value.counts).toEqual(counts);
+  });
+
+  it('gives a deal hit the full label the window showed on hover, as well as its short one', async () => {
+    const made = make();
+    await made.store.boot();
+    for (const counterparty of ['Northwind LP', 'Tailwind']) {
+      await made.store.dispatch(CreateDeal, { name: 'Proseware', folders: [], counterparty });
+    }
+    const hits = allHits(made.store.get(), 'proseware').filter((hit) => hit.kind === 'deal');
+    const tips = hits.map((hit) => hit.tip!).sort();
+    expect(tips.map((tip) => tip.split(' · ')[0])).toEqual(['Northwind LP', 'Tailwind']);
+    const result = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'proseware' }));
+    expect(result.ok && result.value.hits.map((hit) => hit.tip).sort()).toEqual(tips);
   });
 });

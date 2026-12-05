@@ -13,6 +13,8 @@ export interface FoundHit {
   key: string;
   title: string;
   where: string;
+  /** A deal hit's full label, the one the window showed on hover. */
+  tip?: string;
   at?: string;
   doc?: { doc: string; docId: string };
   /** For a document hit: whether the document is loaded in the store right now (the search's "cached" mark). */
@@ -21,6 +23,7 @@ export interface FoundHit {
 
 interface Found {
   total: number;
+  counts: Record<HitKind, number>;
   page: number;
   pageSize: number;
   hits: FoundHit[];
@@ -32,10 +35,18 @@ export const foundHit = (hit: Hit, state: Pick<State, 'cached'>): FoundHit => ({
   key: hit.key,
   title: hit.title,
   where: hit.where,
+  ...(hit.tip && { tip: hit.tip }),
   ...((hit.loc ?? hit.place?.at) && { at: hit.loc ?? hit.place?.at }),
   ...(hit.doc && { doc: hit.doc }),
   ...(hit.doc?.docId && { cached: Boolean(state.cached[hit.doc.docId]) }),
 });
+
+/** How many hits of each kind the whole result holds, whatever page is asked for (the window's per-type counts). */
+export function hitCounts(hits: Hit[]): Record<HitKind, number> {
+  const counts: Record<HitKind, number> = { deal: 0, finding: 0, item: 0, question: 0, document: 0 };
+  for (const hit of hits) counts[hit.kind]++;
+  return counts;
+}
 
 /** A deal with items of its own is searched without the service's checklist rows (as `gather` lists them). */
 const hasOwnItems = (state: State, dealId: string) => Object.values(state.items).some((item) => item.dealId === dealId);
@@ -74,6 +85,6 @@ export const SearchDeal = defineAction({
     const hits = fold(input.query) ? allHits(store.get(), input.query, input.dealId) : [];
     const first = (page - 1) * GROUP_PAGE;
     const shown = hits.slice(first, first + GROUP_PAGE).map((hit) => foundHit(hit, store.get()));
-    return ok({ total: hits.length, page, pageSize: GROUP_PAGE, hits: shown });
+    return ok({ total: hits.length, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown });
   },
 });

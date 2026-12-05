@@ -5,9 +5,9 @@ import { defineAction } from '../action';
 import { myDeals } from '../dealUi';
 import { allHits, GROUP_PAGE, loadAllForSearch, type Hit, type HitKind } from '../search';
 import type { Store } from '../store';
-import { foundHit, unreadFailure } from './searchDeal';
+import { foundHit, hitCounts, unreadFailure } from './searchDeal';
 
-/** The window's search lists deals first, then findings, checklist items, questions and documents (`searchGroups`). */
+/** Search lists deals first, then findings, checklist items, questions and documents. */
 const KIND_ORDER: HitKind[] = ['deal', 'finding', 'item', 'question', 'document'];
 
 /** Hits grouped by kind in the window's order, each kind keeping its own best-first order; none when it has no hits. */
@@ -38,6 +38,6 @@ export const SearchAllDeals = defineAction({
       deal: store.get().deals[hit.dealId]?.name ?? '',
       ...foundHit(hit, store.get()),
     }));
-    return ok({ total: hits.length, page, pageSize: GROUP_PAGE, hits: shown });
+    return ok({ total: hits.length, counts: hitCounts(hits), page, pageSize: GROUP_PAGE, hits: shown });
   },
 });

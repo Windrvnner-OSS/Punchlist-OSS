@@ -18,9 +18,9 @@
 
 /** Menus: glass, over a clear backdrop that takes the pointer (ui.css); the page behind is neither dimmed nor blurred. */
 const MENUS = '.colmenu, .docmenu, .pastpop';
-/** Glass with no backdrop: shown on hover or focus, or (search) while typing. A source's details (ref.tsx) place
+/** Glass with no backdrop: shown on hover or focus. A source's details (ref.tsx) place
  *  themselves, and go to the top layer with `onTop` as they show. */
-const BARE = '.conncard, .sdrop';
+const BARE = '.conncard';
 const ALL = `${MENUS}, ${BARE}`;
 
 /** where a lifted popup sits: from the button it hangs from when it has one (dx, dy from that button's left and its top, or

@@ -89,6 +89,8 @@ export const Deleted = defineAction({
     const state = store.get();
     const rows = deletedRows(visibleDeletedNotes(state, deal.value.id)).map(deletedRowView);
     const lists = deletedIssuesLists(state, deal.value.id).map(deletedListView);
-    return ok({ ...paged(rows, input.page), lists });
+    const counts = { finding: 0, question: 0 };
+    for (const row of rows) counts[row.kind === 'finding' ? 'finding' : 'question']++;
+    return ok({ ...paged(rows, input.page), counts, lists });
   },
 });

@@ -106,12 +106,6 @@ function removalWords(made: number, joined: number): string {
   return deleted + marks;
 }
 
-export function issuesListRemovalWords(impact: unknown): string {
-  if (typeof impact !== 'object' || !impact || !('removed' in impact) || !('joined' in impact)) return '';
-  const { removed, joined } = impact;
-  return typeof removed === 'number' && typeof joined === 'number' ? removalWords(removed, joined) : '';
-}
-
 /** Whether the confirmation's deal is the open one and the list it names is still there. */
 export function removalTargetPresent(
   lists: readonly { doc: string }[], dealId: string, input: { dealId: string; doc: string },
