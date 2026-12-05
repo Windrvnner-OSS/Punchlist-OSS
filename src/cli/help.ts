@@ -2,7 +2,7 @@ import type { CatalogDescription } from '../app/catalog';
 
 /** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
 export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
-import { allowedFlagNames, propertiesOf } from './input';
+import { allowedFlagNames, kebab, propertiesOf } from './input';
 import { EXIT } from './output';
 import type { TypedName } from '../app/typedNames';
 import type { TypedRow } from './resolve';
@@ -12,7 +12,6 @@ type TablePick = NonNullable<TypedName['by']>[number];
 interface Property { type?: string; description?: string; anyOf?: Property[] }
 type Positionals = Readonly<Record<string, readonly string[]>>;
 
-const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 /** Commands the program runs itself, with no catalog entry of their own. */
 const LOCAL: readonly (readonly [name: string, usage: string, text: string])[] = [

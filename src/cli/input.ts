@@ -28,7 +28,7 @@ const DEAL_SLOTS = ['deal', 'dealId'];
 const SECRETS = ['key'];
 const notFlag = (property: string) => DEAL_SLOTS.includes(property) || SECRETS.includes(property);
 
-const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+export const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 /** The flags the given entries' inputs take: their properties, kebab-cased, without the deal slot or a secret. */
 export function allowedFlagNames(schemas: readonly object[]): Set<string> {

@@ -12,7 +12,7 @@ import {
   allDeals, openedDeal, resolveDealArg, saveOpenedDeal, stableNumbers, healState, type DealRow, type NumberedDeal,
 } from './current';
 import { commandHelp, topHelp, type EntryDescription } from './help';
-import { allowedFlagNames, booleanFlagNames, chooseRequest, propertiesOf } from './input';
+import { allowedFlagNames, booleanFlagNames, chooseRequest, kebab, propertiesOf } from './input';
 import { stageFileAtPath } from '../host/stageFile';
 import { hostedIntakeRequired } from '../app/intakeFile';
 import { EXIT, type DealLabel } from './output';
@@ -107,10 +107,17 @@ function readBase(text: string | undefined): Result<number | undefined> {
   return /^\d+$/.test(text) ? ok(Number(text)) : fail(invalid(`--base needs the rev a read returned, not "${text}"`));
 }
 
+/** Identifiers typed as flags (`--question 12`) count like the words that would fill them, so they pick a get (#1739). */
+function flaggedIds(row: TypedRow, args: Parsed, positionals: Deps['positionals']): number {
+  const names = new Set(row.entries.flatMap((entry) => (positionals[entry] ?? []).map(kebab)));
+  return [...args.flags.keys()].filter((name) => names.has(name)).length;
+}
+
 /** The entries a call may run: the table's pick for what was typed, or all of a row that has no picks (#1739). */
-function pickedEntries(row: TypedRow, args: Parsed, deal?: string): readonly string[] | string {
+function pickedEntries(context: Context): readonly string[] | string {
+  const { row, args, deal } = context;
   if (!row.by) return row.entries;
-  const count = args.words.length;
+  const count = args.words.length + flaggedIds(row, args, context.deps.positionals);
   // `--deal` is a global flag, yet it is also what picks a deal's status over the app's
   const flags = [...args.flags.keys(), ...args.booleans, ...(deal === undefined ? [] : ['deal'])];
   const use: Use = { ids: count === 0 ? 'none' : count === 1 ? 'one' : 'many', flags };
@@ -324,7 +331,7 @@ function numbered(outcome: Result<ActionOutcome>, deals: readonly NumberedDeal[]
 
 async function runEntry(context: Context): Promise<number> {
   const { deps, client, report, row, args } = context;
-  const picked = pickedEntries(row, args, context.deal);
+  const picked = pickedEntries(context);
   if (typeof picked === 'string') return report.usage(row.name, picked);
   const entries = picked.map((name) => ({ name, inputSchema: schemaOf(deps, name) }));
   const wordOf = (name: string) => deps.positionals[name]?.find((property) => DEAL_SLOTS.includes(property));

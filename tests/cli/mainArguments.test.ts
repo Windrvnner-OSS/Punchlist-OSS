@@ -163,3 +163,12 @@ test('ask --file keeps attachments already named, and a one-file command refuses
   ]);
   expect(await go('add', 'docs', '--deal', '1', '-f', first, '-f', second)).toBe(2);
 });
+
+test('an identifier typed as a flag picks the same entry as the word that would fill it', async () => {
+  const word = setup({});
+  const flagged = setup({});
+  expect(await word.go('questions', 'by', 'q_1', '--deal', '1')).toBe(0);
+  expect(await flagged.go('questions', 'by', '--question-id', 'q_1', '--deal', '1')).toBe(0);
+  expect(flagged.calls.at(-1)?.name).toBe('DeleteQuestion');
+  expect(flagged.calls.at(-1)).toEqual(word.calls.at(-1));
+});
