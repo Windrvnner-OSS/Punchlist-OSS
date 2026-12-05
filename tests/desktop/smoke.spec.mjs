@@ -240,29 +240,6 @@ let dealId;
     JSON.stringify(edits) === JSON.stringify(expectedEdits), JSON.stringify({ value, edits }));
 }
 
-// A normal close flushes the last input without waiting for the draft timer.
-{
-  await page.evaluate(() => { location.hash = ''; });
-  await page.waitForSelector('#hask');
-  const draft = 'Please confirm the lender threshold for releasing security.';
-  await page.fill('#hask', draft);
-  await app.close();
-  ({ app, page } = await started());
-  say('latest-typing-after-close', await page.inputValue('#hask') === draft);
-}
-
-// A composer draft survives an abrupt exit of the main process (#825).
-{
-  await page.evaluate(() => { location.hash = ''; });
-  const draft = 'Does the agreement require notice before a change of control?';
-  await page.fill('#hask', draft);
-  await waitForKeptDraft(home, 'composer', draft);
-  await forceDesktopExit(app);
-
-  ({ app, page } = await started());
-  say('kept-draft-after-forced-exit', await page.inputValue('#hask') === draft);
-}
-
 // A response that could not be saved to its record survives the same forced exit (#825).
 {
   const questionId = await openQuestionResponse(page, dealId);

@@ -1,6 +1,8 @@
+import { addToSources, ask, attachFiles } from './conversationFixtures';
+import { control } from '../../src/control';
 import { retryConversation } from '../../src/app/conversationControls';
 import { windowCatalog } from '../../src/app/windowCatalog';
-import { applyShownAnswer, shownAnswer } from '../../src/app/shownAnswer';
+import { applyShownAnswer, shownAnswer } from './shownAnswerFixture';
 import { runNoticeAction } from './runNoticeAction';
 import { describe, it, expect, onTestFinished, vi } from 'vitest';
 import { disk } from '../adapters/memRepo';
@@ -9,10 +11,7 @@ import { mockAi, mockFirstPass, mockAttachedId } from '../../src/adapters/mocks'
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
-import {
-  ask, convKey, conversationDocs, docIndex, answerText, askVerdict, type Scope,
-} from '../../src/app/conversations';
-import { MAX_ATTACHED, attachFiles, addToSources } from '../../src/app/attachments';
+import { convKey, conversationDocs, docIndex, answerText, type Scope } from '../../src/app/conversations';
 import { checkedOffer, runOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings, type Message } from '../../src/app/state';
@@ -287,27 +286,6 @@ describe('conversations', () => {
     const shownIds = [...shown.values()].flat().map(({ question }) => question.id);
     expect(new Set(shownIds)).toEqual(new Set(questions.map(({ id }) => id)));
   });
-  it('keeps the verdict on a suggested question without changing the question', async () => {
-    let asked: { question: string; answer: string } | null = null;
-    const { store, repo } = make({ ai: { addresses: async (i) => { asked = i; await sleep(5); return ok({ verdict: 'partly' as const, why: 'It gives the figure, not its source.' }); } } }); const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20); await store.loadDeal(dealId);
-    val(await store.dispatch(CreateQuestion, { dealId, text: OPERATING }));
-    const q = Object.values(store.get().questions)[0];
-    const scope: Scope = { kind: 'deal', dealId };
-    const conversation = convKey(scope);
-    await ask(store, scope, 'Which of these would hold up financial close?');
-    const answer = store.get().threads[conversation][1];
-    const checking = askVerdict(store, windowCatalog(store), conversation, q.id, answer.id);
-    const key = `${answer.id}|${q.id}`;
-    expect(store.get().ui.verdicts[key]).toBe('asking');
-    await checking;
-    expect(store.get().ui.verdicts[key]).toBeUndefined();
-    expect(suggestedCards(store.get(), conversation).kept[answer.id]?.[0].verdict).toEqual({
-      verdict: 'partly', why: 'It gives the figure, not its source.',
-    });
-    expect(asked).toEqual({ dealId, question: q.text, answer: answerText(answer) });
-    expect(store.get().questions[q.id]).toMatchObject({ response: '', status: 'open' });
-  });
   it('the stand-in model says yes, partly or no by how much of the question the answer speaks to', async () => {
     const ai = mockAi({ latency: [0, 0] }); const question = 'Which lock-up ratio was agreed in the credit agreement?';
     expect((await ai.addresses!({ dealId: 'd', question, answer: 'The credit agreement sets the lock-up ratio at 1.25x, as agreed.' }) as any).value.verdict).toBe('yes');
@@ -401,7 +379,8 @@ describe('attachments', () => {
     const unsendable = async (_dealId: string, ids: string[]) => ok(ids.filter((id) => gone.includes(id)));
     const { store } = make({ ai: { answer }, docs: { unsendable } });
     const a = await deal(store, 'Datum'); const scope: Scope = { kind: 'deal', dealId: a };
-    const files = Array.from({ length: MAX_ATTACHED }, (_x, i) => new File([`${i}`], `Consent ${i + 1}.pdf`));
+    const files = Array.from({ length: control.limits.docsPerCall }, (_, index) =>
+      new File([String(index)], `Consent ${index + 1}.pdf`));
     await attachFiles(store, { dealId: a, conv: convKey(scope) }, files); await sleep(30);
     await ask(store, scope, 'Do the consents cover the change of control?');
     const failed = store.get().threads[convKey(scope)].at(-1)!; expect(failed.state).toBe('failed');
@@ -412,14 +391,15 @@ describe('attachments', () => {
     gone = [];
     const retry = () => retryConversation(store, convKey(scope), failed.id);
     await Promise.all([retry(), retry()]);
-    expect(seen.map((x) => x.length)).toEqual([MAX_ATTACHED, MAX_ATTACHED]);
+    expect(seen.map((x) => x.length)).toEqual([control.limits.docsPerCall, control.limits.docsPerCall]);
     expect(store.get().threads[convKey(scope)].at(-1)!.state).toBe('done');
   });
   it('no more files are attached to one message than one call takes; the rest are not attached, and the person is told', async () => {
     const { store } = make(); const a = await deal(store, 'Datum'); const conv = convKey({ kind: 'deal', dealId: a });
     const files = (n: number, from = 0) => Array.from({ length: n }, (_x, i) => new File(['x'], `f${from + i}.pdf`));
     await attachFiles(store, { dealId: a, conv }, files(6)); await attachFiles(store, { dealId: a, conv }, files(4, 6)); await sleep(30);
-    expect(store.get().ui.attachments.filter((x) => x.conv === conv).length).toBe(MAX_ATTACHED); expect(MAX_ATTACHED).toBe(8);
+    const attached = store.get().ui.attachments.filter((attachment) => attachment.conv === conv);
+    expect(attached).toHaveLength(control.limits.docsPerCall);
     expect(store.get().ui.toasts.at(-1)!.text).toBe('2 not attached: 8 files is the most for one message');
   });
 });

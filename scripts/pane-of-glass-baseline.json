@@ -364,20 +364,6 @@
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {
-    "file": "src/ui/focus.ts",
-    "kind": "loop",
-    "line": "while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/focus.ts",
-    "kind": "pattern",
-    "line": "while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
     "file": "src/ui/headingRowField.tsx",
     "kind": "limit",
     "line": "<input class=\"field\" id={id} type=\"number\" aria-label=\"Heading row\" min={1} step={1} value={text}",
@@ -1019,20 +1005,6 @@
     "kind": "pattern",
     "line": "const fullPlaces = (e: MouseEvent) => { const el = e.currentTarget as HTMLElement; if (el.scrollWidth > el.clientWidth + 1) showTip(el, el.textContent?.replace(/^ · /, '') ?? ''); };",
     "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
-    "kind": "limit",
-    "line": "const meta = `· ${steps.length} step${steps.length === 1 ? '' : 's'}${research?.read ? ` · ${research.read.docs.toLocaleString('en-US')} of ${research.read.of.toLocaleString('en-US')} document${research.read.of === 1 ? '' : 's'} searched` : ''} · ${took(ms)}`;",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/research.tsx",
-    "kind": "pattern",
-    "line": "const now = (text: string) => text.replace(/^Searched /, 'Searching ').replace(/^Reviewed /, 'Reviewing ').replace(/^Listed /, 'Listing ');",
-    "count": 3,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {

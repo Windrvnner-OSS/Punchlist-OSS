@@ -160,9 +160,7 @@ export interface UiState extends HostActivity {
   };
   /** a finding or question open in the side pane beside the conversation; never at the same time as a document. A
    * question is opened from a suggestion under an answer, the message `answer` in this conversation */
-  side: null | { kind: 'finding'; id: FindingId } | { kind: 'question'; id: QuestionId; answer: string };
   /** In-progress or failed checks for this session, keyed by `answer message id|question id`. */
-  verdicts: Partial<Record<string, 'asking' | 'failed'>>;
   queueSearch: string;
   attachments: Attachment[];
   settings: boolean;
@@ -315,8 +313,6 @@ export const initialState = (can = capabilities()): State => ({
     doc: null,
     docAside: null,
     docOpens: 0,
-    side: null,
-    verdicts: {},
     ...initialHostActivity(),
     queueSearch: '',
     attachments: [],

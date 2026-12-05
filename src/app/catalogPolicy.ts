@@ -11,6 +11,7 @@ interface EntryPolicy {
   loadRecords?: true | 'checklistEdit';
   writeAction?: true;
   hosted?: true;
+  // Chat commands are available on the host, not the legacy in-process catalogs (#1739).
   hostedOnly?: true;
 }
 

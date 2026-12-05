@@ -36,7 +36,7 @@ function failedReply(store: Store, key: string, messageId: string) {
 }
 
 export async function retryConversation(
-  store: Store, key: string, messageId: string, live = () => !store.quiescing, model?: string, wait = true,
+  store: Store, key: string, messageId: string, live = () => !store.quiescing, wait = true,
 ): Promise<Result<void>> {
   const scope = scopeOfKey(key);
   if (!scope) return unavailable();
@@ -58,22 +58,26 @@ export async function retryConversation(
     const current = failedReply(store, key, messageId);
     if (ownsScope() && current?.reply === failed.reply && current.question === failed.question) return current;
   };
-  const attachments = failed.question.attached ?? [];
-  const filesDeal = filesDealOf(store.get(), scope);
-  if (filesDeal && attachments.length) {
-    const { filesSendable } = await import('./attachments');
-    const sendable = await filesSendable(store, filesDeal, attachments, () => !!currentReply());
-    if (!sendable) return fail(rejected('An attachment cannot be sent'));
-  }
+  const validate = retryFileCheck(store, scope, failed.question.attached ?? []);
+  if (validate && !(await validate(() => !!currentReply()))) return fail(rejected('An attachment cannot be sent'));
   // #1739: The failed reply is claimed only after the last await, on the same Store and account.
   const current = currentReply();
   if (!current) return unavailable();
-  return resumeReply(store, key, scope, current, ownsScope, model, wait);
+  return resumeReply(store, key, scope, current, ownsScope, wait);
+}
+
+function retryFileCheck(store: Store, scope: Scope, files: { doc: string; docId: string }[]) {
+  const filesDeal = filesDealOf(store.get(), scope);
+  if (!filesDeal || !files.length) return;
+  return async (current: () => boolean) => {
+    const { filesSendable } = await import('./attachments');
+    return filesSendable(store, filesDeal, files, current);
+  };
 }
 
 async function resumeReply(
   store: Store, key: string, scope: Scope, current: NonNullable<ReturnType<typeof failedReply>>,
-  ownsScope: () => boolean, model: string | undefined, wait: boolean,
+  ownsScope: () => boolean, wait: boolean,
 ): Promise<Result<void>> {
   const { list, question, reply } = current;
   const pending = { ...reply, state: 'pending' as const };
@@ -89,7 +93,7 @@ async function resumeReply(
     return false;
   };
   if (!stillOwnsReply()) return retryUnavailable(store);
-  const done = answer(store, scope, pending.id, question.text, question.attached ?? [], model, stillOwnsReply);
+  const done = answer(store, scope, pending.id, question.text, question.attached ?? [], undefined, stillOwnsReply);
   if (!wait) return ok(undefined);
   const result = await done;
   return store.readOnly() ? retryUnavailable(store) : result;

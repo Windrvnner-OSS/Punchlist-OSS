@@ -12,10 +12,15 @@ import { loadedDeal } from './loadedDeal';
 import { dealField, pageField, paged, resolveDeal } from './reads';
 
 export function chatMessage(state: State, message: Message) {
-  const { id, role, text, at, model, attached, sources, offer } = message;
+  const { id, role, at } = message;
+  return { id, role, at, ...chatReply(state, message) };
+}
+
+export function chatReply(state: State, message: Message) {
+  const { id, text, model, attached, sources, offer } = message;
   const research = message.state === 'pending' ? state.activity.researching[id] : message.research;
   return {
-    id, role, text, at, state: message.state === 'pending' ? 'answering' as const : message.state,
+    text, state: message.state === 'pending' ? 'answering' as const : message.state,
     ...(model ? { model } : {}),
     ...(attached ? { attached } : {}),
     ...(sources ? { sources } : {}),
@@ -54,7 +59,8 @@ type Transcript = Extract<Awaited<ReturnType<typeof readChat>>, { ok: true }>["v
 
 export const Chats = defineAction({
   name: 'Chats',
-  description: 'List saved chats or read a chat with its replies, research and suggestions',
+  description: 'List saved chats or read a chat with its replies, research and suggestions. ' +
+    'Numbers follow creation order and may change when chats arrive from another PC. The key is permanent.',
   confirms: false,
   input: z.strictObject({
     deal: dealField.optional(),

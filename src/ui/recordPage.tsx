@@ -10,7 +10,7 @@ import { DocPanel } from './docPanel';
 import { windowCatalog } from '../app/windowCatalog';
 import { NotHere, QuestionOpening, Trail } from './recordPageParts';
 
-/** What reading mode shows in this conversation: the documents it steps through, the open one and the deal it is in. */
+/** The documents reading mode steps through, the open one, and its deal. */
 function readingState(state: State, scope: Scope, deal: Deal | null | undefined) {
   const docs = conversationDocs(state, scope);
   const { doc, docAside } = state.ui;
@@ -25,9 +25,8 @@ function readingState(state: State, scope: Scope, deal: Deal | null | undefined)
 }
 
 /**
- * Opening a document from the conversation. A source that is part of what is under review opens in the list; one
- * cited only by a follow-up answer opens on its own. `opener`: what had the focus when the document was opened by
- * keyboard; closing the document goes back to it. Opened with the mouse, nothing is moved.
+ * Open a record source in the document list when listed, or on its own. Closing a source opened by keyboard
+ * returns focus to its opener.
  */
 function useDocOpener(store: Store, scope: Scope) {
   const opener = useRef<HTMLElement | null>(null);
@@ -41,14 +40,14 @@ function useDocOpener(store: Store, scope: Scope) {
     }
     const listed = findDoc(conversationDocs(store.get(), scope), src);
     if (listed >= 0) {
-      store.ui({ doc: listed, docAside: null, side: null });
+      store.ui({ doc: listed, docAside: null });
       return;
     }
     const from = 'From the record';
     const aside = {
       doc: src.doc, docId: src.docId, dealId: src.dealId, loc: src.loc || '', from, quote: src.quote,
     };
-    store.ui({ doc: null, side: null, docAside: aside });
+    store.ui({ doc: null, docAside: aside });
   };
   return { opener, openDoc };
 }
@@ -120,13 +119,10 @@ function checklistOrigin(state: State) {
   return aside?.back && aside.item !== undefined ? aside : null;
 }
 
-/** A conversation asked from a deal's pages or from Home, rather than about one finding or question. */
+/** A document opened outside a finding or question. */
 const isDocumentPage = (scope: Scope) => scope.kind === 'deal' || scope.kind === 'all';
 
-/**
- * The top of the conversation: the heading screen readers find on a deal's or Home's conversations, the Checklist
- * item a document was opened for (until something is asked), and the finding or question it is about.
- */
+/** The heading and the record or checklist item the source was opened for. */
 function Opening({ scope, deal, question, checklistItem, onOpen }: {
   scope: Scope; deal: Deal | null | undefined; question: Question | null | undefined; checklistItem?: string;
   onOpen: (src: Source) => void;

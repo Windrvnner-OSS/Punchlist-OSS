@@ -1,8 +1,9 @@
+import { ask } from './conversationFixtures';
 import { retryConversation, stopConversation } from '../../src/app/conversationControls';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockFirstPass } from '../../src/adapters/mocks';
-import { ask, convKey, type Scope } from '../../src/app/conversations';
+import { convKey, type Scope } from '../../src/app/conversations';
 import { initializeKeptText } from '../../src/app/keptText';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { retireWindowCatalog, windowCatalog } from '../../src/app/windowCatalog';

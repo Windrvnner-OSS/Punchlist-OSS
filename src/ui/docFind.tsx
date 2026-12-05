@@ -129,7 +129,7 @@ export function FindPill({ find }: { find: ReturnType<typeof useFind> }) {
 /** Escape closes the find pill, wherever the cursor is; true when it was open and has been told to close. */
 export function closeFindOnEscape(e: KeyboardEvent, typing: boolean, target: HTMLElement): boolean {
   const open = !!document.querySelector('.docfind');
-  if (e.key !== 'Escape' || !open || (typing && target.id !== 'doc-find' && target.id !== 'pask')) return false;
+  if (e.key !== 'Escape' || !open || (typing && target.id !== 'doc-find')) return false;
   document.dispatchEvent(new CustomEvent('doc-find-close'));
   return true;
 }

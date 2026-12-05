@@ -104,7 +104,6 @@ function ShellPage({ state, catalog }: { state: State; catalog: WindowCatalog })
   if (scope && (scope.kind === 'finding' || scope.kind === 'question' || isReading(state.ui))) {
     return <RecordPage scope={scope} />;
   }
-  if (route.name === 'chat' && !route.dealId) return <Home />;
   const deal = 'dealId' in route && route.dealId ? state.deals[route.dealId] : null;
   if (!deal) return <NotFound />;
   // A deal key keeps in-progress edits with their own page.
@@ -151,7 +150,7 @@ function useShellRoute(store: Store) {
       const route = routeFromHash(location.hash);
       const was = store.get().ui.route;
       const navigation = dealUiOnRouteChange(was, route, takeNavPatch());
-      store.ui({ route, doc: null, docAside: null, side: null, queueSearch: '', dialog: null,
+      store.ui({ route, doc: null, docAside: null, queueSearch: '', dialog: null,
         searchFocus: null, ...navigation });
       // Return focus to the opener, or to the page when the opener is gone.
       const backTo = takeFocusAfter();
@@ -217,9 +216,8 @@ function SignInBar() {
 }
 
 function BootShell() {
-  return <div class="home"><div class="center"><h1 class="ttl">Deals</h1></div></div>;
+  return <div class="home"><div class="center"><h1 class="ttl">What would you like to know?</h1></div></div>;
 }
-
 
 function NotFound() {
   return (
@@ -329,7 +327,7 @@ function Home() {
   );
   return (
     <div class="home"><div class="center">
-      <h1 class="ttl">Deals</h1>
+      <h1 class="ttl">What would you like to know?</h1>
     </div></div>
   );
 }

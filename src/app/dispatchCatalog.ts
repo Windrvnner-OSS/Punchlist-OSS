@@ -1,3 +1,4 @@
+import { chatSignIn } from './actions/chat';
 import { samePerson } from '../domain/names';
 import { dispatchPreferences } from './windowPreferences';
 import { dispatchLifecycle, dispatchLocalExit } from './windowLifecycle';
@@ -128,7 +129,10 @@ function catalogAdmission(
 ) {
   if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
     const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
-    return store.commandAdmission(entry.name, { quiet });
+    const refused = store.commandAdmission(entry.name, { quiet });
+    if (entry.name === 'Chat' && refused && !refused.ok && 'reason' in refused.error
+      && refused.error.reason === 'signedOut') return fail(chatSignIn(refused.error.message));
+    return refused;
   }
 }
 

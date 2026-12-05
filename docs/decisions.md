@@ -279,11 +279,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 ## Conversations
 
 - Decision: `ask` always saves a chat and replaces the standalone one-shot ask. Deal and Home chats start anew
-  unless continued, and their numbers follow creation order within that scope (#1739).
+  unless continued. Numbers follow creation order within that scope and may shift when older chats sync.
+  The key is permanent (#1739).
 - Decision: `ask --stop` keeps the partial answer and `ask --retry` reuses the failed reply's question.
   `ask` waits for the reply unless told not to (#1739).
-- Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, the question finder) match the start of words: every typed word must start a word of the text, in any order, so "contrac" finds "contract" and "cat" does not find "location".
-- There is no Conversations tab.
+- Typed searches over a list (chats, Find a deal, the list pickers, the Q&A filter, the queue strip's search, and
+  the question finder) match the start of words. Each typed word must start a word of the text, in any order.
+  For example, "contrac" finds "contract" and "cat" does not find "location".
+- Saved conversations are listed newest activity first by `chats`. The window has no Past Conversations menu
+  (#1739).
 - One run of the chat agent in a chat, or of the check agent on a batch of items, takes up to `limits.chatTurns`
   (default 25) turns, and one search run in a chat up to `limits.searchCalls` (default 15) calls. Both are settings in the control
   file (`src/control.ts`). The turn cap and the stop after the same call fails twice are the only stops on a check's calls; its cost per
@@ -291,14 +295,15 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   `limits.chatTurns` is at least 2, so that a run can use a tool and then answer (#1498).
 - The tool loop stops after the same tool call fails twice (#1663).
 - Conversations are kept per person in the shared folder and follow the person between PCs. In the app, each person sees only their own; the files are readable by anyone with access to the folder, and no encryption is planned.
-- Answers cite sources sentence by sentence with a dotted underline, without numbered markers (#636). While a finding is being edited, each citation shows as a tag of at most 30 characters, the tag's display width, after its sentence (#636). An answer can become a finding, a question, or a response.
+- Chat replies include their source locations and quotes. While a finding is edited, each citation appears after
+  its sentence as a tag at most 30 characters wide (#636, #1739).
 - Cited phrases show the pointer cursor when they open a source. Hover-only citations keep the default cursor (#440).
 - Source chips keep the cited location and tags whole. The name shortens to fit and appears in full on hover (#441).
 - Chat is an agent with search, read, folder, and brief tools, and in a deal's own conversation an add-questions tool. Its answer may offer one action, which the app checks against the deals and the conversation before it shows the button, and checks that its deal still exists when it is pressed. A deal the answer names must be in the person's own list, by its exact name, which no other deal there has (#1054). The brief tool catches up on a deal with the deal brief, the AI paragraphs on its open findings, asked for two and all kept as written (#1017, #1222). A folder read always covers the whole folder; reading more than `limits.folderDocs` documents asks first, and **Stop** answers from what was found. Decided, not built yet: opening a folder shows only its direct contents (see the check loop under AI and models).
   Folder results count unavailable files once across batches and fit retry paths alongside compact citations.
   Excerpts use remaining room and keep the selected locations. The same folder and query retry unread files (#480, #1430).
 - Questions a person pastes into a deal's conversation are added to its Q&A log by a tool call the AI makes, with no button and no dialog. The AI only proposes the texts; code takes a text only if it is exactly in a message the person wrote in that conversation, once for each time they wrote it, and adds what it took when the answer is done, as one import (matched like the Q&A log import) with one **Undo**. The tool's result tells the AI what was taken, which entries were refused, how many already match a question in the log, and what of the paste is not yet in any question; a paste larger than one run carries on when the person says to continue. A question added this way has no sender and takes the next free number. Adding needs no indexed documents; in a deal with none, the AI is told so and says so only if the question needs documents.
-- While chat works, it shows "Researching" with the full trace; once it has answered, it shows "Researched · N steps · N of M documents searched · time", never "read" (option D). An answer with no steps shows no research label (#1498).
+- `chats` shows live research steps while a chat answers and saved research with the finished reply (#1498, #1739).
 - Tool calls run inline by default; the hybrid and native modes are set by `models.toolCalls`.
 - From the first chat turn, the model uses the conversation to decide whether to search and what terms to use (#1498).
 - Chat pages document rankings by `limits.docsPerCall` (#1823).
@@ -310,12 +315,12 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A document's keyword rank comes from its pages, with no length penalty held against a long document: a clause on one page of a long agreement ranks as the same page in a short document. The number of a document's best pages that its rank adds up is a variable in the control file (`limits.pagesCounted`). Findings and Q&A search keep BM25's usual length penalty (#1102, #1680).
 - A folder's name is compared with the typed name by the search index's word split, so letters of any
   alphabet are kept (#1154).
-- Documents open in reading mode beside the conversation, with page keys and zoom.
+- Record citations open in reading mode, with page keys and zoom.
 - Switching PDFs opens the cited page at the top and keeps the zoom (#447).
 - In the browser demo, a PDF without a preview shows its title, page number, and a preview status (#443).
 - Decided but not built: plain-symbol math, a named finding opening in a side pane, and answer actions as icons.
-- A card under an answer suggests each open question the model proposes it addresses; every part's named question is
-  kept and shown, each usable on its own, and only a person uses one (#1120).
+- Each open question the model proposes an answer addresses is kept as a suggestion and returned by `chats`.
+  Only a person decides to use one (#1120, #1739).
 - Suggested questions, those put away, and the model's check of an answer are kept in the conversation log with the
   answer and follow the person between PCs (#1120).
 
@@ -467,8 +472,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The check line names who is working.
 - A check waiting on the model service says so after 2 minutes and resumes by itself; a check waiting on a sign-in says that instead.
 - Attachments are kept in the shared folder under their document's id. A file attached on Home is kept with the person's conversations.
-- A deal's recovered copy keeps the deal's attached files, and files attached and not yet sent follow their conversation to the copy (#117).
-- A message goes with all of its attached files or not at all: a file this PC can no longer send is named, its chip is marked, and nothing is sent (#671).
+- A deal's recovered copy keeps the deal's attached files (#117).
+- A retried message goes with all of its attached files or not at all. The desktop notice names a file this PC
+  cannot send (#671).
 - A place, a folder name inside a folder, or an id that a shared record gives a document is used only if the file it
   makes stays inside its folder: the attachments folder, the deal folder as this PC has it (the deal's folder, or
   where it was located here, which is the root and is not checked further), a folder being compared, or the work
@@ -654,8 +660,6 @@ menu (Deal memo); and Check again's place and **Check the N Left Out** (Findings
   last worked on; a deal's dot and update line clear once it is opened. Archiving is kept on the person's own record
   of the deal (#888).
 - Deleting a conversation, once allowed, leaves its tasks running, and its confirm says how many are running (#888).
-- A conversation that receives a task's result moves to the top of Past Conversations, with a dot until it is
-  opened (#888).
 - Task steps, task notices, and status text are written in a neutral voice, with no first person (#888).
 
 ## Deal facts

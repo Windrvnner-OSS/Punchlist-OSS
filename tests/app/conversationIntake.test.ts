@@ -1,24 +1,16 @@
 // @vitest-environment node
-import { afterEach, expect, it, vi } from 'vitest';
+import { ask } from './conversationFixtures';
+import { expect, it, vi } from 'vitest';
 import { gate } from '../fixtures/gate';
-import { MemoryLocal } from '../../src/adapters/local';
-import {
-  ask, convKey, submitConversation,
-} from '../../src/app/conversations';
-import { initializeKeptText, renameKept, saveKeptDrafts } from '../../src/app/keptText';
+import { convKey, submitConversation } from '../../src/app/conversations';
 import type { Message } from '../../src/app/state';
 import { fail, ok } from '../../src/domain/result';
-import { KEPT_TEXT_KEY, type ConversationStore } from '../../src/ports';
+import { type ConversationStore } from '../../src/ports';
 import { answer, id, instructions, sources, start } from './conversationSendingKit';
 
-const composerStorage = new MemoryLocal();
 const restoredScope = { kind: 'all', conv: 'crestored' } as const;
-const restoredText = 'Where is the credit agreement?';
-composerStorage.write(KEPT_TEXT_KEY, { composer: [[convKey(restoredScope), restoredText]] });
-initializeKeptText(composerStorage);
-afterEach(saveKeptDrafts);
 
-it('refuses composer-free chat if sign-in is lost while validating its attachments', async () => {
+it('refuses a chat submission if sign-in is lost while validating its attachments', async () => {
   let enter!: () => void;
   const checking = new Promise<void>((resolve) => { enter = resolve; });
   let release!: () => void;

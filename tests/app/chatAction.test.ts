@@ -197,3 +197,34 @@ test('does not return a completed reply before its save finishes', async () => {
     await store.quiesce();
   }
 });
+
+test.each([{ message: 'Read the lease.' }, { retry: true }])('names available models for an unknown model (%j)',
+  async (input) => {
+    const answer = vi.fn().mockResolvedValue(ok({ text: 'Unexpected answer.', sources: [] }));
+    const { store } = make({ ai: { answer } });
+    await store.boot();
+    const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+    expect(await dispatch({ name: 'Chat', input: { allDeals: true, model: 'unknown', ...input } }))
+      .toMatchObject({ ok: false, error: { message: expect.stringMatching(/unknown.*fast.*standard.*thorough/i) } });
+    expect(answer).not.toHaveBeenCalled();
+    expect(store.get().threads).toEqual({});
+  });
+
+test.each(['stop', 'retry'])('rejects a message or known model with --%s', async (flag) => {
+  const { store } = make();
+  await store.boot();
+  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  for (const extra of [{ message: 'Read the lease.' }, { model: 'fast' }]) {
+    expect(await dispatch({ name: 'Chat', input: { allDeals: true, [flag]: true, ...extra } }))
+      .toMatchObject({ ok: false, error: { message: expect.stringMatching(/without.*message.*-m/) } });
+  }
+});
+
+test.each(['stop', 'retry'])('suggests -s when the latest chat has no target for --%s', async (flag) => {
+  const { store } = make();
+  await store.boot();
+  const { dispatch } = createCatalogSession(store, { kind: 'desktop' });
+  await dispatch({ name: 'Chat', input: { allDeals: true, message: 'Read the lease.' } });
+  expect(await dispatch({ name: 'Chat', input: { allDeals: true, [flag]: true } }))
+    .toMatchObject({ ok: false, error: { message: expect.stringContaining('-s') } });
+});

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { openQuestionResponse, responseBox, typeBeforeClose } from './closeWindow.mjs';
 import { interruptedStatus } from './operationControlWindow.mjs';
 
 export async function pickReplacement(app, page, folder) {
@@ -96,20 +97,20 @@ async function checkReplacementCheckpoint(app, page, fixture, say) {
       const mapping = page.locator('[data-immap="askedBy"]');
       await mapping.selectOption(choice, { timeout: 15000 });
       await closeImport(page);
-      await page.evaluate(() => { location.hash = ''; });
       const draft = `  Draft before switching with refused ${refused.join(' and ')}.  `;
-      await page.fill('#hask', draft);
+      await openQuestionResponse(page, dealId);
+      await typeBeforeClose(page.locator(responseBox), draft);
       await pickReplacement(app, page, folder);
       await refuseCheckpoints(app, refused);
       await page.click('#s-shared-use');
       await waitForCheckpointOutcome(app, page);
       const attempts = await app.evaluate(() => globalThis.checkpointAttempts);
-      const state = await page.evaluate(async () => ({
+      const state = await page.evaluate(async (selector) => ({
         folder: await window.punchlist.call('place', 'get', []),
         deals: await window.punchlist.call('repo', 'list', ['deal']),
-        draft: document.querySelector('#hask').value,
+        draft: document.querySelector(selector).value,
         editable: !document.body.inert,
-      }));
+      }), responseBox);
       const saved = JSON.parse(fs.readFileSync(settingsFile, 'utf8')).sharedFolder;
       const unchanged = saved === original && state.folder.value?.path === original
         && state.deals.ok && state.deals.value.length > 0 && state.draft === draft && state.editable;
@@ -147,14 +148,14 @@ async function openOldControls(page, dealId) {
 
 async function checkHeldControls(page, opId, draft, selection, admitted, say) {
   await page.waitForFunction(() => document.body.inert);
-  await page.evaluate(() => document.querySelector('#hask').focus());
+  await page.locator(responseBox).evaluate((field) => field.focus());
   await page.keyboard.insertText('Do not insert during replacement');
-  const attempt = () => page.evaluate(async () => ({
+  const attempt = () => page.evaluate(async (selector) => ({
     active: window.punchlist.active(),
     frozen: document.body.inert,
     dispatch: await store.dispatch(store.commandNamed('CreateDeal'), { name: 'Refuse during handoff', folders: [] }),
-    draft: document.querySelector('#hask').value,
-  }));
+    draft: document.querySelector(selector).value,
+  }), responseBox);
   const preparing = await attempt();
   say('replacement-holds-typing-and-fresh-admission-during-preparation',
     preparing.active && preparing.frozen && preparing.dispatch.error?.kind === 'failed' && preparing.draft === draft,
@@ -236,7 +237,8 @@ async function checkReplacementRetry(app, page, fixture, say) {
   const { folder, original, dealId, choice } = fixture;
   const draft = '  Draft after refusal.\nSecond line.  ';
   await page.click('#s-close');
-  await page.fill('#hask', draft);
+  const questionId = await openQuestionResponse(page, dealId);
+  await typeBeforeClose(page.locator(responseBox), draft);
   await pickReplacement(app, page, folder);
   const opId = await openOldControls(page, dealId);
   const admitted = await queueOriginalEdits(app, page, dealId);
@@ -270,8 +272,8 @@ async function checkReplacementRetry(app, page, fixture, say) {
   say('return-to-original-keeps-admitted-edit-and-interrupted-action',
     durable.deal.value?.envelope.data.counterparty === 'Admitted before switching'
     && durable.interrupted.value?.envelope.data.state === 'interrupted');
-  await page.waitForSelector('#hask');
-  say('replacement-reload-restores-exact-draft', await page.inputValue('#hask') === draft);
+  await openQuestionResponse(page, dealId, questionId);
+  say('replacement-reload-restores-exact-draft', await page.inputValue(responseBox) === draft);
   await openImport(page, dealId);
   const restored = await page.locator('[data-immap="askedBy"]').inputValue({ timeout: 15000 });
   say('replacement-reload-restores-exact-import-choice', restored === choice, JSON.stringify({ restored, choice }));

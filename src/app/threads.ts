@@ -22,21 +22,12 @@ export const answerText = (message: Message) =>
 /** The texts of a conversation's answers as they leave it, which a suggested question's response may already be. */
 export const answeredTexts = (list: readonly Message[]) => new Set(list.map(answerText));
 
-/** The exchanges in thread order, including a final question whose answer has yet to appear. */
-export function displayPairs(thread: readonly Message[]): [Message, Message | undefined][] {
-  const pairs: [Message, Message | undefined][] = [];
-  for (let i = 0; i < thread.length; i += 2) {
-    pairs.push([thread[i], thread[i + 1]]);
-  }
-  return pairs;
-}
-
 /** The id given to the stand-in answer of a question whose answer never arrived (see `paired`). */
 export const unanswered = (questionId: string) => `${questionId}~unanswered`;
 const isStandIn = (m: Message) => m.id.endsWith('~unanswered');
 
 /**
- * The messages as question-and-answer pairs, in order: every question is followed by exactly one answer. Screens pair
+ * The messages as question-and-answer pairs, in order: every question is followed by exactly one answer. Retry pairs
  * messages by position, so this must hold even when the list was put together from several PCs:
  *  - a question with no answer (asked on a PC that closed before the answer came) gets a failed stand-in answer, which
  *    the person can retry. Its id comes from the question's, so every PC makes the same one and it is kept only once;
@@ -58,7 +49,6 @@ export function paired(list: Message[]): Message[] {
   }
   return out;
 }
-
 
 /** #1739: A reply retains its question even when timestamps tie across turns. */
 function linkedReplies(messages: Message[]): Message[] {

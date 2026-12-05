@@ -124,8 +124,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 /* 23vw leaves room for the rest of the bar */
 .docnav .docname b{display:inline-flex;align-items:center;min-width:0}
 .docnav .docname .loc,.docnav .docname .cnt{flex:none;white-space:nowrap}
-.askbox .chip.att{max-width:min(100%,300px)}
-.askbox .chip.att .docnm{flex:0 1 auto}
 /* the document list is centered on the reading bar by margin, not transform: its opening animation owns transform,
    which had left it hanging off the bar's center and off-screen at 1024 wide */
 .docmenu{left:50%;margin-left:-200px;transform:none}
@@ -154,7 +152,7 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .docnav>button:disabled,.pgstack>button:disabled{opacity:.45;cursor:default;pointer-events:none}
 
 
-/* ---- notices: at the top of the page column (right of the sidebar), clear of the composer and the reading bar.
+/* ---- notices: at the top of the page column (right of the sidebar), clear of the reading bar.
    The app sets --colmid and --colw from the page column. Toasts stack as a deck: the newest in front, two older ones
    peeking behind with their words hidden; pointing at the deck or tabbing into it spreads them out. ---- */
 .notices{position:fixed;top:6px;left:var(--colmid,50%);transform:translateX(-50%);z-index:91;display:flex;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:8px;width:max-content;max-width:var(--colw,calc(100vw - 32px));pointer-events:none}
@@ -214,13 +212,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .rail a.dealrow .dn1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* ---- attachments: on the message they were sent with, and the explicit "Add to sources" ---- */
-.msgs .me,.msgs .ai{overflow-wrap:anywhere}
-.msgs .matt{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:6px}
-.msgs .matt .chip.att{display:inline-flex;align-items:center;gap:6px;height:26px;max-width:min(100%,360px);padding:0 9px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:12px;color:var(--ink)}
-.msgs .matt .chip.att svg{flex:none}.msgs .matt .chip.att .docnm{flex:0 1 auto}
-.askbox .chip.att button.addsrc,.msgs .matt .chip.att button.addsrc{flex:none;width:auto;height:20px;padding:0 7px;border:0;border-left:1px solid var(--line);border-radius:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
-.askbox .chip.att button.addsrc:hover,.msgs .matt .chip.att button.addsrc:hover{background:none;text-decoration:underline;text-underline-offset:3px}
-.askbox .chip.att:has(.addsrc){max-width:min(100%,420px)}
 
 /* ---- finding: edit in place ---- */
 .opening .fedit{margin-top:10px}
@@ -361,7 +352,6 @@ body.reading:not(.queued) .rtools{left:50%;transform:translateX(-50%);bottom:15p
 body.qopen .rtools{opacity:0;pointer-events:none}
 
 /* ---- asking before a response is replaced ---- */
-.msgs .card.confirm p{margin:0 0 10px}
 
 /* deal facts typed in place take the width of what is in them */
 .trail .tfacts{margin-left:auto;display:flex;align-items:center;gap:8px;flex:none;padding-left:16px}
@@ -380,12 +370,6 @@ body.qopen .rtools{opacity:0;pointer-events:none}
 .foldlist .fl-n{margin-left:auto}
 
 /* ---- conversation: what you sent sits on the right, as wide as its words; what came back sits on the left ---- */
-.msgs>div{display:flex;flex-direction:column;align-items:flex-start}
-.msgs>div>.me{align-self:flex-end;width:fit-content;max-width:60%}
-.msgs>div>.matt{align-self:flex-end;max-width:60%}
-.msgs>div>.ai,.msgs>div>.card{align-self:stretch}
-.msgs>div>.ai{max-width:80ch}
-body.reading .chatwrap.withdoc .msgs>div>.me,body.reading .chatwrap.withdoc .msgs>div>.matt{max-width:85%}
 
 /* ---- shared work: a record changed in two places, a deal whose changes cannot be read ---- */
 .cf{color:var(--high)}
@@ -557,7 +541,7 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
    and the AI mark (names.aiContent) before it, which is what tells it from a response in both themes */
 .md .li .rs.dr{color:var(--ink-3)}
 .md .li .rs.dr.has{color:var(--ink-2)}   /* a response taken from a draft: marked, in the color any response reads in */
-.md .li .rs.dr .aim,.msgs .suggest .verdict .aim{
+.md .li .rs.dr .aim{
   color:var(--accent);font-size:11px;font-weight:600;letter-spacing:.4px;margin-inline-end:6px}
 /* Option A. A question in two versions: the stripe an open finding has, on its own row only (design.md Marks), and
    its Response cell says only "Two versions" in --high. A cell taken in from the Q&A log and not yet seen: its value in full ink,
@@ -591,51 +575,6 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
 .md .det{mask-image:linear-gradient(to bottom,transparent 0,var(--mask) var(--qa-fade));animation:qafade linear both}
 /* the timeline is set apart from the shorthand above: a minifier folds it into `animation`, which Chromium then rejects whole */
 .md :is(.list,.det){animation-timeline:scroll(self);animation-range:0 28px}
-/* conversation: more air between what was asked and what was answered */
-.msgs{gap:34px;padding-top:24px}
-.msgs>div{gap:18px}
-.msgs .acts{margin-top:10px}
-/* the actions under an answer are icons, left-aligned with the answer's text; each says its name on hover */
-.msgs .acts,body.reading .msgs .acts{gap:2px;justify-content:flex-start;margin-left:-6px}
-.msgs .ib{display:inline-grid;place-items:center;width:30px;height:30px;padding:0;border:0;background:none;cursor:pointer;border-radius:var(--r-ctl);color:var(--ink-2)}
-.msgs .ib:hover{background:var(--card-hover);color:var(--ink)}
-.msgs .ib:focus-visible,.msgs .suggest .sq:focus-visible,.msgs .suggest .ask:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-/* "Use as response to a question…": the deal's open questions to pick from, narrowed by the field above them */
-.msgs .usecard{gap:8px}
-.msgs .usecard .ufind{position:relative;display:block}
-.msgs .usecard .ufind svg{position:absolute;left:11px;top:11px;color:var(--ink-3);pointer-events:none}
-.msgs .usecard .ufind .in{width:100%;box-sizing:border-box;padding-left:32px}
-/* about four questions high; the rest scroll */
-.msgs .usecard .ulist{max-height:212px;overflow:auto;margin:0 -8px;padding:2px 0;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
-.msgs .usecard .uopt{display:grid;grid-template-columns:auto minmax(0,1fr) auto;column-gap:10px;align-items:baseline;padding:7px 8px;border-radius:10px;font-size:13.5px;line-height:1.45;color:var(--ink);cursor:pointer}
-.msgs .usecard .uopt.on{background:color-mix(in srgb,var(--ink) 7%,transparent)}
-.msgs .usecard .uopt b{font-weight:600;font-variant-numeric:tabular-nums;min-width:2.4em}
-.msgs .usecard .ut{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.msgs .usecard .uhas{font-size:12px;color:var(--ink-2);white-space:nowrap}
-.msgs .usecard .unone{margin:4px 8px;font-size:13px;color:var(--ink-2)}
-@media (forced-colors:active){.msgs .usecard .uopt.on{outline:1px solid Highlight}}
-/* the suggested open question under an answer: its number and text, Check, Use as response and "Not this one"
-   */
-.msgs .suggest{display:flex;flex-direction:column;gap:4px;margin-top:10px;padding:9px 8px 8px 14px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--card);font-size:13px;color:var(--ink);min-width:0;animation:enter var(--base) var(--ease) both}
-/* the card spans the chat column, as wide as the chat box; the answer above it keeps its reading width */
-.msgs:has(.suggest){container-type:inline-size}
-.msgs .suggest{width:100cqw;box-sizing:border-box}
-.msgs .suggest.on{border-color:color-mix(in srgb,var(--accent) 45%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 30%,transparent)}
-.msgs .suggest .lead{font-size:12.5px;color:var(--ink-2)}
-/* Check whether the answer does address it: the result in one or two lines under the question */
-.msgs .suggest .ask[aria-disabled="true"]{opacity:.45;cursor:default}
-.msgs .suggest .verdict{margin:2px 0 0;font-size:12.5px;line-height:1.45;color:var(--ink-2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.msgs .suggest .verdict b{font-weight:600;color:var(--ink)}
-.msgs .suggest .verdict .aim{margin-inline-end:2px}   /* a space follows it, so a screen reader hears two words */
-/* Check, Use as response and Not this one together at the bottom right */
-.msgs .suggest .row{display:flex;justify-content:flex-end;align-items:center;gap:8px;margin-top:4px;min-width:0}
-/* the question, two lines at most; it opens in the side pane */
-.msgs .suggest .sq{all:unset;min-width:0;cursor:pointer;text-wrap:pretty;line-height:1.5;border-radius:4px;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.msgs .suggest .sq b{font-weight:600;margin-right:6px}
-.msgs .suggest .sq span{text-decoration:underline dotted var(--ink-3);text-underline-offset:3px}
-.msgs .suggest .btn.sm{flex:none;height:28px}
-.msgs .ib.sm{width:26px;height:26px;flex:none;margin-top:-1px}
 /* the More menu lists six columns: two across, so the menu stays inside a short window */
 .colmenu .mcols{display:grid;grid-template-columns:auto auto;column-gap:4px}
 .colmenu .mcols label{white-space:nowrap}
@@ -665,25 +604,9 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
 .brieflet .offer{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:2px 0 14px;font-size:14px;color:var(--ink)}
 
 /* ---- small layout fixes ---- */
-/* the conversation composer: the attachment, the text and the buttons start on one line; the same space all round; one line of text until more is typed */
-/* Home's box, a deal page's open box and a conversation's composer are one composer: the same sizes everywhere */
-.pcomp,#homeask,.askslot .askbox.open{
-  padding:14px;
-  gap:10px;
-}
-.pcomp textarea,#homeask textarea,.askslot .askbox.open textarea{font-size:15px;padding:0 4px;min-height:24px;max-height:168px;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
-.pcomp .chips,#homeask .chips,.askslot .askbox.open .chips{margin-bottom:2px}
-/* the same space under the buttons as beside them: every control in the bar is one height, so none adds room of its own */
-.pcomp .scopebtn,.pcomp .send,#homeask .scopebtn,#homeask .send,.askslot .askbox.open .scopebtn,.askslot .askbox.open .send{height:32px}.pcomp .send,#homeask .send,.askslot .askbox.open .send{width:32px}
-/* and the same above the words: a line of text carries its own room over the letters, so with no attachment above it the line starts higher */
-.pcomp .chips:empty+textarea,#homeask .chips:empty+textarea,.askslot .askbox.open .chips:empty+textarea{margin-top:-2px}
-/* Dark reading glass needs the stronger secondary text over the page glow and the layered composer (#437). */
-:root[data-theme="dark"] body.reading .reading-pane
-  :is(.rsch-chip em,.rsch-chip .dr,.rsch-pill .rsch-m){color:var(--ink-2)}
-:root[data-theme="dark"] body.reading .reading-pane :is(
-  .rsch-chip:hover :is(em,.dr,.rdg),.rsch-pill:is(.on,:hover) .rsch-m,.rsch-step em,.rsch-psg b
-){color:var(--ink)}
-:root[data-theme="dark"] body.reading .tcomp.narrow textarea::placeholder{color:var(--ink-2)}
+/* Dark reading glass needs stronger secondary text over the page glow (#437). */
+:root[data-theme="dark"] body.reading .reading-pane :is(.rsch-chip em,.rsch-chip .dr){color:var(--ink-2)}
+:root[data-theme="dark"] body.reading .reading-pane .rsch-chip:hover :is(em,.dr,.rdg){color:var(--ink)}
 /* Retry and Resume in a line of text look like the app's other in-line actions */
 /* Retry uses the accent on UI surfaces, and paper ink on a document page. */
 .loadfail .tundo,.ai.failed .tundo{background:none;border:0;padding:0;margin-left:4px;font:inherit;font-weight:500;color:var(--accent);cursor:pointer}
@@ -698,12 +621,10 @@ body.reading{--colw:clamp(320px,calc(100vw - 1000px),560px)}
 /* the queue, opened over a page, is not see-through */
 body.queued.qopen .rail{background:var(--menu-solid);backdrop-filter:none}
 /* reading, the open queue covers most of the conversation column: the column steps back rather than show a cut strip past the queue */
-/* A mask overrides the pane's settle animation. A composer being typed in stays in view. */
-body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer:not(:focus-within){
+/* The mask overrides the pane's settle animation. */
+body.reading.qopen .chatwrap.withdoc .reading-pane{
   mask-image:linear-gradient(transparent,transparent)
 }
-/* a conversation with nothing said yet takes no room under the record */
-.chat .msgs:empty{display:none}
 /* the trail: Home and the page keep their width; the facts give way first (a long counterparty), then the deal's name, with an ellipsis */
 .home.top .trail>.th,.home.top .trail>.tp{flex:none}
 .home.top .trail>.tn{flex:0 1 auto;min-width:8ch}
@@ -811,7 +732,7 @@ body.reading.qopen .chatwrap.withdoc .reading-pane,body.reading.qopen #pcomposer
 body.qopen .g,body.qopen .g.on{height:24px!important}
 
 /* small targets: at least 24px high */
-.msgs .acts button,.md .det .more{min-height:24px}
+.md .det .more{min-height:24px}
 .chip.att>button[aria-label^="Remove"]{min-width:24px;min-height:24px;display:inline-grid;place-items:center}
 /* controls that are off while their record cannot be changed look off */
 .stsel:disabled,.headrow .hsel:disabled{opacity:.45;cursor:default}
@@ -1033,79 +954,6 @@ body.qopen .g span{text-overflow:clip;mask-image:linear-gradient(to right,#000 c
 .qlbl .sub.by>.efwrap:has(.dedit){flex:none;max-width:100%}
 .qlbl .racts{flex:0 1 auto;flex-wrap:wrap;row-gap:6px;min-width:0}
 
-/* ---- Past conversations: a button in every composer and the list it opens over the page ---- */
-.askbox .pastbtn{white-space:nowrap;cursor:pointer;transition:opacity var(--base) var(--ease),visibility 0s linear 0s}
-.askbox .pastbtn:hover,.askbox .pastbtn.on{color:var(--ink);background:var(--card-hover)}
-/* once something is typed the button gives way to the words; it comes back when the composer is empty */
-.askbox.typing:not(.pastopen) .pastbtn{opacity:0;visibility:hidden;pointer-events:none;transition:opacity var(--base) var(--ease),visibility 0s linear var(--base)}
-.pastpop{position:absolute;z-index:30;width:min(620px,100%);box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:16px;background:var(--menu-solid);box-shadow:var(--shadow-dlg),0 0 0 1px var(--line);cursor:default;text-align:left;animation:enter var(--base) var(--ease) both}
-.pastpop.down{top:calc(100% + 9px);right:-1px}
-.pastpop.up{bottom:calc(100% + 9px);left:-1px}
-.pastpop .ptop{display:flex;align-items:center;gap:10px;padding:12px 14px 10px;flex:none}
-.pastpop .psearch{position:relative;flex:1;min-width:0;display:block}
-.pastpop .psearch svg{position:absolute;left:11px;top:8px;color:var(--ink-3);pointer-events:none}
-.pastpop .psearch input{width:100%;box-sizing:border-box;height:30px;padding:0 12px 0 32px;
-  border:1px solid var(--line);border-radius:var(--r-ctl);background:transparent;font:inherit;font-size:13px;
-  color:var(--ink);outline:0}
-.pastpop .psearch input:focus-visible{border-color:color-mix(in srgb,var(--accent) 70%,transparent)}
-.pastpop .psearch input::placeholder{color:var(--ink-3)}
-.pastpop .pseg{display:inline-flex;flex:none;padding:2px;border:1px solid var(--line);border-radius:999px}
-.pastpop .pseg button{height:24px;padding:0 10px;border:0;border-radius:999px;background:none;font:inherit;font-size:12.5px;color:var(--ink-2);white-space:nowrap;cursor:pointer}
-.pastpop .pseg button.on{background:color-mix(in srgb,var(--ink) 11%,transparent);color:var(--ink)}
-.pastpop .plist{flex:1;min-height:0;overflow:auto;padding:0 6px 8px;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--ink) 22%,transparent) transparent}
-.pastpop .pg{font:600 13px/1 var(--body);color:var(--ink-2);padding:12px 12px 6px}
-.pastpop .prow{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:18px;row-gap:2px;align-items:baseline;padding:8px 12px;border-radius:10px;color:var(--ink);text-decoration:none}
-.pastpop .prow+.prow{box-shadow:inset 0 1px 0 var(--line)}
-.pastpop .prow.on{background:color-mix(in srgb,var(--ink) 6%,transparent)}.pastpop .prow.on+.prow{box-shadow:none}
-.pastpop .pt{font-size:14px;line-height:1.4;white-space:nowrap;overflow:hidden;mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
-.pastpop .pm{display:inline-flex;align-items:center;gap:10px;font-size:12.5px;color:var(--ink-2);white-space:nowrap}
-.pastpop .pa{font-size:12px;color:var(--ink-2);padding:1px 8px;border:1px solid var(--line);border-radius:999px;max-width:220px;overflow:hidden;text-overflow:ellipsis}
-.pastpop .pp{grid-column:1/-1;font-size:13px;line-height:1.45;color:var(--ink-2);white-space:nowrap;overflow:hidden;mask-image:linear-gradient(to right,#000 calc(100% - 20px),transparent)}
-.pastpop .pnone{margin:6px 12px 10px;font-size:13px;color:var(--ink-2)}
-@media (forced-colors:active){.pastpop{border:1px solid CanvasText}.pastpop .prow.on{outline:1px solid Highlight}}
-.askbox.pastopen:focus-within{border-color:var(--glass-edge);box-shadow:inset 0 1px 0 var(--spec),inset 0 -1px 0 var(--inset-edge),var(--shadow)}   /* the focus is in the list, not in the box */
-
-/* ---- the side pane: a finding named in an answer opens beside the conversation. The pane takes the
-   right of the page, top and bottom on the rail's; the conversation keeps its left edge and gives up width on the right ---- */
-body{--sidew:clamp(360px,34vw,460px)}
-.chatwrap.withside{position:relative}
-.chatwrap.withside .chat{max-width:none;margin:0 0 0 calc((100% - min(900px,100%)) / 2);width:calc(100% - var(--sidew) - 28px - (100% - min(900px,100%)) / 2)}
-.tcomp.beside{left:var(--cl,20px);width:var(--cw,380px);transform:none}
-.sidepane{position:absolute;top:0;right:0;bottom:0;z-index:6;width:var(--sidew);box-sizing:border-box;padding:16px 22px 18px;border-radius:var(--r-pane);display:flex;flex-direction:column;overflow:hidden;box-shadow:inset 0 1px 0 var(--spec),inset 0 -1px 0 var(--inset-edge);animation:slidein var(--slow) var(--ease) both}
-.sidepane:focus{outline:none}
-.sidepane>*{position:relative;z-index:1}
-.sphead{display:flex;align-items:center;gap:8px;flex:none;margin-bottom:14px}
-.sphead .t{font:600 13px var(--body);color:var(--ink)}
-.sphead .grow{flex:1}
-.sphead .btn.sm{height:28px;margin:0}
-.sphead .btn.sm.ico{width:28px;padding:0;display:inline-grid;place-items:center}
-.spbody{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
-.spbody .opening{margin:0;padding:0;max-width:none}
-/* the finding named in the answer is marked while it is open beside it */
-.chat .ref .rb.on{background:color-mix(in srgb,var(--accent) 13%,transparent);border-radius:3px;box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 13%,transparent)}
-/* beside the pane or in reading mode the composer can be narrow (352px at 1024 wide): Past conversations keeps its icon and gives up its words */
-.tcomp.beside,body.reading .tcomp{container:composer/inline-size}
-@container composer (max-width:440px){.pastbtn .t{display:none}.pastbtn{width:32px;padding:0;justify-content:center}}
-/* a suggested open question in the side pane: the question, its details, its response now and the answer that would replace it */
-.qcheck .qmeta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:13px;color:var(--ink-2);margin-bottom:6px}
-.qcheck .qmeta b{font:600 15px var(--body);color:var(--ink)}
-.qcheck .qmeta .st{height:24px;padding:0 9px;border:1px solid var(--line);border-radius:var(--r-ctl);display:inline-flex;align-items:center;color:var(--ink);background:var(--card)}
-.qcheck .qrec{margin:0 0 12px;font-size:13px;color:var(--ink-2)}
-/* the question at the size of its response and the proposed one beneath it */
-.qcheck .qfull{margin:0 0 18px;font-size:14px;line-height:1.6;color:var(--ink);
-  white-space:pre-wrap;overflow-wrap:anywhere}
-.qcheck .plbl{font:600 13px var(--body);color:var(--ink);margin:0 0 6px}
-.qcheck .qnone{margin:0 0 18px;font-size:14px;color:var(--ink-3)}
-.qcheck .qresp{margin:0 0 18px;font-size:14px;line-height:1.6;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
-/* what would become the response is not the response yet: a dashed edge */
-.qcheck .qprop{margin:0;font-size:14px;line-height:1.6;color:var(--ink);padding:10px 12px;border-radius:var(--r-ctl);background:var(--card);outline:1px dashed var(--ink-3);outline-offset:-1px;white-space:pre-wrap;overflow-wrap:anywhere}
-.qcheck .pacts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
-/* once the answer is the response, said in the pane where Use as response was */
-.qcheck .qused{display:flex;align-items:center;gap:7px;margin:0 0 14px;font-size:13.5px;color:var(--ink);border-radius:4px}
-.qcheck .qused svg{color:var(--accent);flex:none}
-.qcheck .qused:focus{outline:none}.qcheck .qused:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.qcheck .card.confirm p{margin:0 0 10px}
-
 /* The shared folder (desktop): the connect page and its row in Settings (connect.tsx). The page stands alone: no sidebar before there is a folder to read deals from */
 #app.connect{grid-template-columns:minmax(0,1fr)}
 .cf-path{display:flex;align-items:center;gap:9px;margin:0 0 18px;padding:10px 16px;border-radius:var(--r-ctl);background:var(--glass);border:1px solid var(--glass-edge);color:var(--ink);font-size:13.5px;max-width:min(520px,100%)}
@@ -1129,13 +977,8 @@ body{--sidew:clamp(360px,34vw,460px)}
 .field.sm{height:28px;font-size:12.5px}
 .ronm{display:flex;flex-direction:column;line-height:1.2;min-width:0}.ronm small{font-size:12px;color:var(--high);font-weight:500}
 .netdot.out{background:var(--high)}
-/* the ask box while read-only: flat and off, its "Read-only" legible; the send arrow a faint ring, as turned-off icon buttons are; the send keeps its place beside a wrapper that carries the reason on hover */
-.askbox.ro{background:var(--off-soft);border-color:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}.askbox.ro::before,.askbox.ro::after{display:none}
-.askbox.ro textarea{opacity:.45}   /* read-only: the ask box shows it cannot send */
-.askbox .needs:has(> .send){margin-left:auto}
 .ai.pending .waitsi{margin-left:10px;font-size:13px;color:var(--ink-2)}
 .plus:disabled{background:transparent;border-color:var(--off-edge);color:var(--off-icon);cursor:default}
-.askbox .send:disabled{background:none;box-shadow:inset 0 0 0 1px var(--off-edge);color:var(--off-icon);cursor:default;pointer-events:none}
 
 /* ---- the firm's checklist and bringing a list in ---- */
 .fl-intro{font-size:13.5px;line-height:1.5;color:var(--ink-2);margin:2px 0 6px}
@@ -1301,9 +1144,6 @@ div.rv-row{cursor:default}
 .conncard .cr>span{grid-column:2;min-width:0;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* a question or response in Hebrew or Arabic starts at the right of its cell */
 .md .li .q[dir],.md .li .rs[dir]{text-align:start}
-/* the attach button's count of files going with the next message: quiet, in figures that keep their width; at the most, the button reads as off */
-.askbox .scopebtn.attach .acount{color:var(--ink-3);font-variant-numeric:tabular-nums}
-.askbox .scopebtn.attach[aria-disabled="true"]{opacity:.45;cursor:default}
 /* a date shows as "Oct 28" at rest, with the browser's field over it unseen until it has the focus; the app's calendar icon is the only one */
 .efwrap.dtext{position:relative}
 .efwrap.dtext>input.ef.dedit,.efwrap.dtext>.efcap>input.ef.dedit{position:absolute;inset:0;width:100%;min-width:0;max-width:none;padding:0;opacity:0}
@@ -1641,8 +1481,6 @@ textarea.rsv-r.draftbox{field-sizing:content;min-height:calc(5 * 1.6em + 20px);r
 /* in forced colors the highlight is Canvas: the chosen row is outlined as well as checked */
 @media (forced-colors:active){.colmenu .mi.on,.mchoice label.on,.dm-r.on{outline:1px solid Highlight;outline-offset:-1px}}
 /* Home's example questions fade as they change (homeExamples.ts) */
-#hask::placeholder{transition:opacity .4s var(--ease)}
-#hask.phfade::placeholder{opacity:0}
 /* The Checklist's word is for screen readers only. With the list grouped, its first
    heading rises into the filters' line, the open item's pane starts under them, and rows scrolled up fade out before
    they reach them */

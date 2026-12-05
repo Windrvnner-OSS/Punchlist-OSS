@@ -1,3 +1,4 @@
+import { ask } from './conversationFixtures';
 import { describe, it, expect } from 'vitest';
 import { Store } from '../../src/app/store';
 import { memRepo } from '../adapters/memRepo';
@@ -13,7 +14,7 @@ import {
 } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { ask, conversationDocs, docIndex, loadPage, pageKeyFor, convKey } from '../../src/app/conversations';
+import { conversationDocs, docIndex, loadPage, pageKeyFor, convKey } from '../../src/app/conversations';
 import { search } from '../../src/app/search';
 import { dealFindings } from '../../src/app/state';
 import type { AiService, DocumentService } from '../../src/ports';

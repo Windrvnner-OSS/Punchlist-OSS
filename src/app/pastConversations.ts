@@ -2,7 +2,7 @@ import { scopeOfKey, type Scope } from './conversationScope';
 import type { Message, State } from './state';
 import { answerText } from './threads';
 
-/** One past conversation, as the Past conversations list shows it. */
+/** A saved conversation summary for chats. */
 export interface PastConversation {
   key: string;
   scope: Scope;
@@ -30,16 +30,21 @@ export function pastConversations(s: State): PastConversation[] {
     const dealId = scope.kind === 'all' ? undefined : scope.dealId;
     if (dealId && !Object.hasOwn(s.deals, dealId)) continue;
     const last = list[list.length - 1];
-    const ai = [...list].reverse().find((m) => m.role === 'ai');
-    const preview = !ai ? '' : ai.state === 'pending' ? 'Answering…'
-      : ai.state === 'failed' ? 'Couldn’t get an answer' : oneLine(answerText(ai));
+    const reply = [...list].reverse().find((message) => message.role === 'ai');
     out.push({
-      key, scope, dealId, about: conversationAbout(s, scope), title: oneLine(first.text), preview,
+      key, scope, dealId, about: conversationAbout(s, scope), title: oneLine(first.text), preview: replyPreview(reply),
       at: last.at, firstAt: first.at, words: list.map((m) => m.text).join(' ').toLowerCase(),
-      state: ai?.state ?? 'done',
+      state: reply?.state ?? 'done',
     });
   }
   return out.sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+
+function replyPreview(reply: Message | undefined) {
+  if (!reply) return '';
+  if (reply.state === 'pending') return 'Answering…';
+  if (reply.state === 'failed') return 'Couldn’t get an answer';
+  return oneLine(answerText(reply));
 }
 
 function conversationAbout(state: State, scope: Scope): string | undefined {

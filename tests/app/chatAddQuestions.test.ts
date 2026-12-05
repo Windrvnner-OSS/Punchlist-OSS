@@ -1,12 +1,13 @@
 // @vitest-environment node
 // Pasted questions added in a deal's conversation: the answer carries the texts the model took, and the app adds them
 // once, after a good answer. A failed answer, a conversation that is gone, or any other kind of conversation adds none.
+import { ask } from './conversationFixtures';
 import { expect, it, vi } from 'vitest';
 import { MemoryLocal } from '../../src/adapters/local';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { CreateDeal } from '../../src/app/commands/deals';
-import { ask, convKey, type Scope } from '../../src/app/conversations';
+import { convKey, type Scope } from '../../src/app/conversations';
 import { dealQuestions } from '../../src/app/state';
 import { Store } from '../../src/app/store';
 import { fail, ok } from '../../src/domain/result';

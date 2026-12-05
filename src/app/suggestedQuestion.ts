@@ -54,7 +54,6 @@ export function finishedAnswer(state: State, key: string, answerId: string) {
     message.id === answerId && message.role === 'ai' && message.state === 'done');
 }
 
-export const verdictKey = (answerId: string, questionId: string) => `${answerId}|${questionId}`;
 
 /**
  * The one freshness check for a proposal, at the reply and at display: the question is still there, still open, and
@@ -119,7 +118,7 @@ type KeptSuggestion = Omit<SuggestedEntry, 'answer' | 'putAway'> & {
 
 export interface SuggestionCard {
   question: Question;
-  verdict?: SuggestedEntry['verdict'] | State['ui']['verdicts'][string];
+  verdict?: SuggestedEntry['verdict'];
 }
 
 /** One visibility calculation serves the kept history and the cards in display order (#1120). */
@@ -134,7 +133,7 @@ export function suggestedCards(state: State, key: string) {
       return new Map([...visible].map(([answer, entries]) => [
         answer, entries.map((entry): SuggestionCard => ({
           question: state.questions[entry.question],
-          verdict: state.ui.verdicts[verdictKey(answer, entry.question)] ?? entry.verdict,
+          verdict: entry.verdict,
         })),
       ]));
     },
@@ -176,12 +175,4 @@ function proposalsByAnswer(entries: SuggestedEntry[]) {
     forAnswer.sort((left, right) => left.order - right.order);
   }
   return proposals;
-}
-
-/** The question can still be opened in Q&A even if the answer is no longer here. */
-export function suggestedInPane(s: State, thread: readonly Message[], questionId: string, answerId: string) {
-  return {
-    question: s.questions[questionId],
-    answer: thread.find((message) => message.id === answerId && message.state === 'done'),
-  };
 }

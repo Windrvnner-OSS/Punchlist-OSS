@@ -150,7 +150,7 @@ An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, cou
 `line` is the trimmed text of the matching line, and `count` is how many times it matches in that file.
 For a skipped test `line` is the test's full name.
 The vendor-name test reads the string literals, template parts, and JSX text of `src/ui/**/*.ts(x)` and
-`src/app/**/*.ts(x)`. It also checks that the session gives Settings and the composer the generic tier labels,
+`src/app/**/*.ts(x)`. It also checks that the session gives Settings the generic tier labels,
 while retaining provider model IDs for routing.
 Text written outside `src/ui` and `src/app` can still reach a screen, such as control-file startup errors and
 backend error messages. The source scan covers only the two directories above.

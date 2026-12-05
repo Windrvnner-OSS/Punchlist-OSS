@@ -294,8 +294,8 @@ Draft all checks live edits and kept response text before requesting each draft.
 to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
 link changes, the update stops and shows a notice. After a host restart, a fresh Update can pick up the remaining
 workbook edits. Conversation intake waits for the submitting account’s restored history and acknowledges the
-question after it is kept on this PC. If history is unavailable, the composer keeps the question for another
-attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.
+question after it is kept on this PC. If history is unavailable, `ask` refuses the submission. A question left
+without an answer by a host exit can be retried with `ask --retry` after its conversation is restored.
 
 A stale response replacement returns the record ID, intended text, confirmed base, and the current value compared
 by UseAsResponse or AcceptDraft. A planning guard, or the commit-time edit and delete guards, that refuses competing
@@ -482,10 +482,11 @@ The code is in `src/backend/ai.ts`, `agent.ts`, and `lenient.ts`.
   What one folder read hands back, heading and all, is bounded by half of what is left of that room once what the model
   holds is counted, a kept conversation's tokens among it (`AgentRun.room`), never by a fixed size. The model asks for
   any page. `brief` returns each deal's brief on its open findings (`dealBrief`), written once until a finding changes.
-  Its steps are shown live and kept with the answer. The answer may carry an `offer` (new deal, open page, add
+  Its steps are available live through `chats` and kept with the answer. The answer may carry an `offer` (new deal, open
+  page, add
   unresolved, log question), which `src/app/answerOffer.ts` checks against the deals and the conversation, keeps with
-  the answer, and runs only when the person presses its button. The composer's slash commands are in
-  `src/app/slashCommands.ts`.
+  the answer, and returns with the reply. The window has no chat composer or transcript. The host exposes
+  `ask` and `chats` for submitting questions, reading replies and research, and listing saved conversations.
   With meaning enabled, chat interleaves each deal's scored segment and then each deal's unembedded tail. Its
   research step and both model-facing texts report full-query ranked and unranked counts before paging. The
   page reader keeps whole documents, clean-draft context and existing citation assembly. A failed meaning rank
