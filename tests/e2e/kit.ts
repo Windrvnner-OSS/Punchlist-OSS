@@ -65,7 +65,7 @@ export async function pcApp(root: string, name: string, o: {
   });
   const store = new Store({
     repo: backend.repo, ai: backend.ai, docs: backend.docs, session: backend.session,
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) } as any, sheets: csvCodec, local: new MemoryLocal(),
+    fs: { pickFolders: null, pathFor: null } as any, sheets: csvCodec, local: new MemoryLocal(),
     clock: { now: () => new Date().toISOString() }, ids: ulidIds,
   }, COMMANDS, { schedule: onFrame });
   await store.boot();

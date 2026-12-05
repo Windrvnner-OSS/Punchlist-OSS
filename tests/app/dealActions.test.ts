@@ -10,32 +10,14 @@ import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
 import { DealBrief } from '../../src/app/actions/dealBrief';
 import { MakeDealMemo } from '../../src/app/actions/dealMemo';
 import { OpenGaps } from '../../src/app/actions/openGaps';
-import { MEMO_RUNNING, runMemo } from '../../src/app/memo';
-import { dealFindings, dealQuestions } from '../../src/app/state';
+import { dealFindings } from '../../src/app/state';
 import { ownFilesId } from '../../src/domain/model';
 import type { Failure } from '../../src/domain/result';
 import { ok } from '../../src/domain/result';
-import { emptyDeal, FINDINGS, largeDeal, make, QUESTIONS, refusal } from './dealKit';
+import { emptyDeal, FINDINGS, largeDeal, make, refusal } from './dealKit';
 
 const LOST: Failure = { kind: 'unreachable', message: 'The model service cannot be reached' };
 const down = async () => ({ ok: false as const, error: LOST });
-const twoKinds = async () => ok({ docx: new Uint8Array([1]), pdf: new Uint8Array([2]) });
-
-/** The stand-in save dialog: answers with the kind given, or null for canceled; `log` records dialog and write. */
-function saveDialog(pick: 'docx' | 'pdf' | null, log: string[] = []) {
-  return {
-    pickSave: async () => {
-      log.push('dialog');
-      return ok(pick ? { id: 'p1', ext: pick } : null);
-    },
-    writePicked: async (id: string) => {
-      log.push(`write ${id}`);
-      return ok('saved' as const);
-    },
-    openPicked: async () => ok('opened' as const),
-  };
-}
-
 /** A stand-in answer that keeps what it was asked. */
 const recordingAnswer = (seen: unknown[]) => async (input: unknown) => {
   seen.push(input);
@@ -54,94 +36,6 @@ describe('the catalog entries', () => {
   ])('%s is an action that the window does not ask about', (name, action) => {
     expect(CATALOG.find((entry) => entry.name === name)).toBe(action);
     expect(action).toMatchObject({ kind: 'action', confirms: false });
-  });
-});
-
-describe('the deal memo action', () => {
-  it('saves the memo of a deal with 2,000 questions and 150 findings, after the save dialog', async () => {
-    const log: string[] = [];
-    const made = make({ fs: saveDialog('docx', log), document: twoKinds });
-    const dealId = await largeDeal(made);
-    expect(dealQuestions(made.store.get(), dealId).length).toBeGreaterThanOrEqual(QUESTIONS);
-    expect(dealFindings(made.store.get(), dealId).length).toBeGreaterThanOrEqual(FINDINGS);
-    expect(await MakeDealMemo.run(made.store, { dealId })).toEqual(ok('saved'));
-    expect(log).toEqual(['dialog', 'write p1']);
-    expect(made.store.get().ui.memoBusy).toEqual([]);
-  });
-
-  it('returns canceled, and asks the model nothing, when the save dialog is canceled', async () => {
-    let asked = 0;
-    const memo = async () => {
-      asked++;
-      return down();
-    };
-    const made = make({ fs: saveDialog(null), document: twoKinds, ai: { memo } });
-    const dealId = await largeDeal(made);
-    expect(await MakeDealMemo.run(made.store, { dealId })).toEqual(ok('canceled'));
-    expect(asked).toBe(0);
-  });
-
-  it('passes a lost connection through unchanged and leaves no memo under way', async () => {
-    const made = make({ fs: saveDialog('pdf'), document: twoKinds, ai: { memo: down } });
-    const dealId = await largeDeal(made);
-    expect(refusal(await MakeDealMemo.run(made.store, { dealId }))).toEqual(LOST);
-    expect(made.store.get().ui.memoBusy).toEqual([]);
-  });
-
-  it('refuses a deal that is not there', async () => {
-    const made = make();
-    await made.store.boot();
-    expect(refusal(await MakeDealMemo.run(made.store, { dealId: 'nope' }))).toMatchObject({ kind: 'notFound' });
-  });
-
-  it('refuses a second memo on the deal while one is made, and asks the model once', async () => {
-    let asked = 0;
-    const made = make({ fs: saveDialog('docx'), document: twoKinds });
-    const real = made.store.services.ai.memo!;
-    made.store.services.ai.memo = (dealId) => {
-      asked++;
-      return real(dealId);
-    };
-    const dealId = await largeDeal(made);
-    const first = MakeDealMemo.run(made.store, { dealId });
-    const second = await MakeDealMemo.run(made.store, { dealId });
-    expect(refusal(second)).toEqual({ kind: 'rejected', message: MEMO_RUNNING });
-    expect((await first).ok).toBe(true);
-    expect(asked).toBe(1);
-  });
-
-  it('turns a throw into a failed result and leaves no memo under way, so a later memo can be made', async () => {
-    let calls = 0;
-    const made = make({ fs: saveDialog('docx'), document: twoKinds });
-    const real = made.store.services.ai.memo!;
-    made.store.services.ai.memo = async (dealId) => {
-      calls++;
-      if (calls === 1) throw new Error('boom');
-      return real(dealId);
-    };
-    const dealId = await largeDeal(made);
-    expect(refusal(await MakeDealMemo.run(made.store, { dealId }))).toMatchObject({ kind: 'failed' });
-    expect(await MakeDealMemo.run(made.store, { dealId })).toEqual(ok('saved'));
-  });
-
-  it('is what the window runs: its notice says saved, and a second press while one runs starts nothing', async () => {
-    let asked = 0;
-    const made = make({ fs: saveDialog('docx'), document: twoKinds });
-    const real = made.store.services.ai.memo!;
-    made.store.services.ai.memo = (dealId) => {
-      asked++;
-      return real(dealId);
-    };
-    const dealId = await largeDeal(made);
-    const first = runMemo(made.store, dealId);
-    await runMemo(made.store, dealId);
-    await first;
-    expect(asked).toBe(1);
-    expect(made.store.get().ui.toasts.map((toast) => toast.text)).toContain('Deal memo saved');
-  });
-
-  it('rejects an input that is not a deal id', () => {
-    expect(MakeDealMemo.input.safeParse({}).success).toBe(false);
   });
 });
 

@@ -14,7 +14,7 @@ let seq = 0; const ids = { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZZ${Strin
 /** a store on an in-memory repository, with mock services */
 export function make() {
   const opts = { latency: [0, 0] as [number, number] }; const kv = disk(); const repo = memRepo(clock.now, kv);
-  const fs = { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) };
+  const fs = { pickFolders: null, pathFor: null };
   const services = { repo, ai: mockAi(opts, repo), docs: mockDocuments(opts), fs, sheets: csvCodec,
     session: mockSession(opts), local: new MemoryLocal(), clock, ids };
   const store = new Store(services);

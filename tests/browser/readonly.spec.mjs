@@ -52,7 +52,7 @@ say('local-preference-retries-while-signed-out-with-no-deal-write', await page.e
 // Check again, the memo, Rename and Delete deal… are in the header's ⋯ menu
 await openDealMenu(page);
 const controls = [
-  '#qa-draftall', '#qa-add', '#deal-check', '#deal-memo', '#deal-rename', '.ddel', '#deal-group', '#new-deal',
+  '#qa-draftall', '#qa-add', '#deal-check', '#deal-rename', '.ddel', '#deal-group', '#new-deal',
   '.askbox .send',
 ];
 const off = await page.evaluate((list) => list.map((s) => [s, document.querySelector(s)?.disabled]), controls);

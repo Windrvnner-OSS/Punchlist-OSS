@@ -711,7 +711,7 @@ describe('change files on one PC', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      fs: { pickFolders: null, pathFor: null },
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -755,7 +755,7 @@ describe('change files on one PC', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      fs: { pickFolders: null, pathFor: null },
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -1193,7 +1193,7 @@ describe('one file that will not open holds up only what depends on it', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      fs: { pickFolders: null, pathFor: null },
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -1211,7 +1211,7 @@ describe('one file that will not open holds up only what depends on it', () => {
       repo,
       ai: mockAi(opts),
       docs: mockDocuments(opts),
-      fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+      fs: { pickFolders: null, pathFor: null },
       sheets: csvCodec,
       session: mockSession(opts),
       local: new MemoryLocal(),
@@ -1387,9 +1387,9 @@ describe('the app on change files', () => {
     const me = pcs++ % 10; let t = 0, n = 0; const now = () => new Date(Date.UTC(2026, 10, 10, 12, 0, 0, t++) + ahead).toISOString(); const opts = { latency: [0, 0] as [number, number] };
     const open = () => {
       const repo = new LogRepository({ shared, local, label, user: () => user, clock: now, newId: () => label.toLowerCase() });
-      const store = new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) }, sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(),
-        clock: { now }, ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } });
-      return { repo, store };
+      return { repo, store: new Store({ repo, ai: mockAi(opts), docs: mockDocuments(opts), sheets: csvCodec,
+        fs: { pickFolders: null, pathFor: null }, session: mockSession(opts), local: new MemoryLocal(), clock: { now },
+        ids: { next: (p: string) => `${p}_01HZZZZZZZZZZZZZZZ${me}${String(n++).padStart(7, '0')}` } }) };
     };
     return { shared, open, tick: (ms: number) => { t += ms; } };
   }

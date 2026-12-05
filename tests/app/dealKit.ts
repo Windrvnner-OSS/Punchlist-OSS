@@ -37,7 +37,6 @@ export function make(overrides: Overrides = {}) {
   const fs: FileSystem = {
     pickFolders: null,
     pathFor: null,
-    save: async () => ({ ok: true as const, value: 'saved' as const }),
     ...overrides.fs,
   };
   const store = new Store({

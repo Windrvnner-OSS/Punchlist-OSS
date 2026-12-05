@@ -14,7 +14,7 @@ it('retries the column choice the person made after a refused write, not the re-
   const dealId = await emptyDeal(made);
   const host = document.createElement('div');
   document.body.append(host);
-  const menu = <MoreMenu dealId={dealId} hasQuestions />;
+  const menu = <MoreMenu dealId={dealId} />;
   await act(() => render(<StoreContext.Provider value={made.store}>{menu}</StoreContext.Provider>, host));
   await act(() => (host.querySelector('#qa-cols') as HTMLButtonElement).click());
   const refused = { ok: false as const, error: { kind: 'failed' as const, message: 'Disk full' } };

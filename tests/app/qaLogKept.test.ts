@@ -40,7 +40,7 @@ async function setup() {
     repo,
     ai: mockAi(opts, repo),
     docs: mockDocuments(opts),
-    fs: { pickFolders: async () => ok([]), pathFor: null, save: async () => ok('saved' as const) },
+    fs: { pickFolders: async () => ok([]), pathFor: null },
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),

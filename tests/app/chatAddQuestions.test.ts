@@ -25,7 +25,7 @@ async function start(answer: (input: Answer) => Promise<ReturnType<typeof ok> | 
   const asked = vi.fn(answer);
   const store = new Store({
     repo, ai: { ...mockAi(opts, repo), answer: asked as never }, docs: mockDocuments(opts),
-    fs: { pickFolders: null, pathFor: null, save: async () => ok('saved' as const) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec, session: mockSession(opts), local: new MemoryLocal(), clock, ids,
   });
   await store.boot();

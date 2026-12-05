@@ -41,7 +41,7 @@ function make(docs: any) { const opts = { latency: [0, 0] as [number, number] };
     repo,
     ai: mockAi(opts, repo),
     docs,
-    fs: { pickFolders: null, pathFor: null, save: async () => ({ ok: true as const, value: 'saved' as const }) },
+    fs: { pickFolders: null, pathFor: null },
     sheets: csvCodec,
     session: mockSession(opts),
     local: new MemoryLocal(),
