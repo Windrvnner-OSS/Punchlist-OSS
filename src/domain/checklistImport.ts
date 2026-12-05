@@ -23,19 +23,38 @@ export function suggestChecklistColumns(columns: string[]): ChecklistMapping {
   return { item: find(ITEM_HEADINGS), section: find(SECTION_HEADINGS), subsection: find(SUBSECTION_HEADINGS) };
 }
 
+export function checklistColumnItem(row: string[], column: number | null) {
+  const text = column === null ? '' : String(row[column] ?? '');
+  return key(text) ? text : null;
+}
+
+function rowGroup(row: string[], mapping: ChecklistMapping, previous: { section: string; subsection: string }) {
+  const sectionCell = mapping.section === null ? '' : row[mapping.section] ?? '';
+  const subsectionCell = mapping.subsection == null ? '' : row[mapping.subsection] ?? '';
+  const newSection = !!key(sectionCell) && key(sectionCell) !== key(previous.section);
+  const section = newSection ? sectionCell : previous.section;
+  const subsection = key(subsectionCell) ? subsectionCell : newSection ? '' : previous.subsection;
+  return { section, subsection };
+}
+
 /**
  * The rows as items: the item column's wording exactly as the file has it, with the section column's heading when
  * there is one. A row whose item cell is empty is left out and counted. A section column that is filled only on the first row of each
  * section (as such lists are often laid out) gives its heading to the rows under it. A subsection column does the same
  * within its section: a new section starts with no subsection.
  */
-export function prepareChecklist(rows: string[][], m: ChecklistMapping): { items: ListItem[]; skipped: number } {
-  const items: ListItem[] = []; let skipped = 0; let section = ''; let subsection = '';
-  for (const r of rows) {
-    if (m.section !== null) { const s = String(r[m.section] ?? ''); if (key(s) && key(s) !== key(section)) { section = s; subsection = ''; } }
-    if (m.subsection != null) { const s = String(r[m.subsection] ?? ''); if (key(s)) subsection = s; }
-    const text = m.item === null ? '' : String(r[m.item] ?? '');
-    if (!key(text)) { skipped++; continue; }
+export function prepareChecklist(rows: string[][], mapping: ChecklistMapping): { items: ListItem[]; skipped: number } {
+  const items: ListItem[] = [];
+  let skipped = 0;
+  let group = { section: '', subsection: '' };
+  for (const row of rows) {
+    group = rowGroup(row, mapping, group);
+    const { section, subsection } = group;
+    const text = checklistColumnItem(row, mapping.item);
+    if (text === null) {
+      skipped++;
+      continue;
+    }
     items.push({ text, ...(section ? { section } : {}), ...(subsection ? { subsection } : {}) });
   }
   return { items, skipped };

@@ -3,7 +3,6 @@
   "files": {
     "tests/app/attachmentsRecovered.test.ts": 5489,
     "tests/app/checklistItems.test.ts": 10339,
-    "tests/app/checklistReviewSession.test.ts": 16360,
     "tests/app/conversationSending.test.ts": 14836,
     "tests/app/deletedElsewhere.test.ts": 18074,
     "tests/app/deletedTwice.test.ts": 12578,
