@@ -1,9 +1,8 @@
-// Fails when a tracked file (binary files too, as check-secrets scans them) or a commit message of this branch
-// holds AI-tool attribution: a trailer, a header, or a link to an AI chat session (aiAttribution.mjs lists them),
-// or person attribution: a decision credited to a person or an email address (personAttribution.mjs). Prints file
-// names and commit ids only.
-// Files are read as committed in HEAD. Commits are those the branch adds to main, and so is the text they add, even
-// text a later commit removed; on main itself (none added) the messages of the latest 200. Without main it fails.
+// Fails when a tracked file or a commit message of this branch holds AI-tool or person attribution.
+// The match reports name the file or commit and the kind of attribution, not the matched text.
+// Tracked blobs are read as committed in HEAD and decoded as UTF-8. The check does not unpack archives or inspect
+// embedded Office metadata. It also reads the text branch commits add, even text a later commit removed.
+// Without branch commits it reads the messages of the latest 200 commits. Without main it fails.
 import { git, gitBytes } from './allowance.mjs';
 import { aiAttributionIn } from './aiAttribution.mjs';
 import { addedText, branchRange } from './branch-commits.mjs';

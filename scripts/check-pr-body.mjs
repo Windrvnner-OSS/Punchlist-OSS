@@ -3,21 +3,21 @@ import { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { AI_ATTRIBUTION_PATTERNS } from './aiAttribution.mjs';
+import { aiAttributionIn } from './aiAttribution.mjs';
+import { personAttributionFindings } from './personAttribution.mjs';
 
-const COMPILED = AI_ATTRIBUTION_PATTERNS.map(({ name, pattern }) => ({ name, regex: new RegExp(pattern, 'i') }));
-
-/**
- * Every line of a text that carries AI or chat attribution, as a 1-based line number and the kind of attribution.
- * The text itself is never returned, so no log line repeats it. The check only reports: it never edits a description.
- */
+/** The first attribution kind per line, AI first. Never returns the offending text. */
 export function attributionFindings(text) {
-  const findings = [];
-  (text ?? '').split(/\r?\n/).forEach((line, index) => {
-    const kind = COMPILED.find(({ regex }) => regex.test(line))?.name;
-    if (kind) findings.push({ line: index + 1, kind });
+  const source = text ?? '';
+  const findings = new Map();
+  source.split(/\r?\n/).forEach((line, index) => {
+    const kind = aiAttributionIn(line)[0];
+    if (kind) findings.set(index + 1, kind);
   });
-  return findings;
+  for (const { line, kind } of personAttributionFindings(source, 'pull request')) {
+    if (!findings.has(line)) findings.set(line, kind);
+  }
+  return [...findings].sort(([left], [right]) => left - right).map(([line, kind]) => ({ line, kind }));
 }
 
 function messagesFor({ title, body }) {

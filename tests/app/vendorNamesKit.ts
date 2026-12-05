@@ -1,18 +1,15 @@
-// Finds the vendor and service names written in screen code, for tests/app/vendorNames.test.ts and
-// tests/app/vendorModelNames.test.ts (which also covers the model labels exposed by the session).
-// It reads the string literals, template parts and JSX text of src/ui/**/*.ts(x) and src/app/**/*.ts(x) as written.
-// Code that names a provider elsewhere is not flagged. Not scanned: text written outside src/ui and src/app that can
-// still reach a screen, such as the control-file startup errors in src/control.ts and backend error messages.
-// Not read: comments, files that are not TypeScript (html, css, json), names
-// reached through variables or identifiers, a name split across a concatenation, or a name with a digit attached
-// (`gpt4o`, `claude3`).
+// Finds vendor and service names in TypeScript strings, template parts, and JSX text at public source boundaries.
+// It does not read connectors, desktop provider internals, or control-file startup messages. Runtime text from those
+// sources can still reach the app. Comments, identifiers, and names split across expressions are not scanned.
 import { readdirSync } from 'node:fs';
 import { parseSync, Visitor } from 'vite';
+// @ts-expect-error the script is plain JavaScript
+import { allowanceProblems, groupMatches } from '../../scripts/allowance.mjs';
 
-// Model vendors and providers, their model families, and the default service name. Built at run time, so this file
-// holds none of them as text.
+// Model vendors and providers, their model families, and the default service name.
 const NAMES = ['Cla' + 'ude', 'Anthropic', 'ChatGPT', 'GPT', 'OpenAI', 'Copilot', 'Gemini', 'Cohere', 'Mistral',
-  'Llama', 'North', 'Haiku', 'Sonnet', 'Opus', 'Azure', 'Bedrock', 'Vertex', 'Intel' + 'ligence'];
+  'Llama', 'North', 'Haiku', 'Sonnet', 'Opus', 'Azure', 'Bedrock', 'Vertex', 'Intel' + 'ligence',
+  'Codex', 'AWS', 'Amazon', 'Microsoft', 'Google'];
 // in any case, so a name written in capitals or lower case is caught too
 export const VENDOR = new RegExp(`\\b(${NAMES.join('|')})\\b`, 'i');
 const EACH_VENDOR = new RegExp(VENDOR.source, 'gi');
@@ -51,11 +48,26 @@ export function vendorMatchesIn(file: string, source: string): VendorMatch[] {
   return found;
 }
 
-const SCREEN_SOURCE = /^src\/(ui|app)\//;
+const PUBLIC_SOURCE = /^src\/(ui|app|cli|host)\//;
 
-/** The vendor matches of each file among `files` that is under src/ui or src/app; other files are not read. */
-export function screenVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
-  return files.filter((file) => SCREEN_SOURCE.test(file)).flatMap((file) => vendorMatchesIn(file, readSource(file)));
+/** Read only UI, application, CLI, and host source. */
+function screenVendorMatches(files: string[], readSource: (file: string) => string): VendorMatch[] {
+  return files.filter((file) => PUBLIC_SOURCE.test(file)).flatMap((file) => vendorMatchesIn(file, readSource(file)));
+}
+
+interface VendorAllowance extends Omit<VendorMatch, 'number'> {
+  count: number;
+  issue?: number;
+  decision?: string;
+}
+
+export function screenVendorProblems(
+  files: string[],
+  readSource: (file: string) => string,
+  allowance: VendorAllowance[],
+  options: { decisions: string[]; verified: string[] },
+): string[] {
+  return allowanceProblems(groupMatches(screenVendorMatches(files, readSource)), allowance, options);
 }
 
 /** Every TypeScript source under src, with `/` separators. */

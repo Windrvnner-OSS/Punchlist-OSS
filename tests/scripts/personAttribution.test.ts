@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { personAttributionIn } from '../../scripts/personAttribution.mjs';
+import { personAttributionFindings, personAttributionIn } from '../../scripts/personAttribution.mjs';
 
 const supportAddress = ['support', 'github.com'].join('@');
 const signOff = `Signed-off-by: dependabot[bot] <${supportAddress}>`;
@@ -39,5 +39,44 @@ describe('Dependabot sign-off', () => {
     ['Support', 'github.com'],
   ])('flags %s at %s', (localPart, domain) => {
     expect(personAttributionIn(`${localPart}@${domain}`)).toEqual(['an email address']);
+  });
+});
+
+describe('credits to a person', () => {
+  it.each([
+    ['project owner', 'decided'],
+    ['owner', 'wants'],
+    ['app owner', 'decided'],
+    ['product owner', 'wants'],
+    ['current maintainer', 'said'],
+    ['user', 'asks'],
+    ['user', 'wants'],
+    ['user', 'decides'],
+  ])('flags a decision credited to the %s with %s', (role, verb) => {
+    expect(personAttributionIn(`The ${role} ${verb} the stripe should be red.`)).toEqual([
+      'a decision credited to a person',
+    ]);
+  });
+
+  it('starts a wrapped qualified phrase where it begins', () => {
+    const text = `Summary\r\nThe project\r\n${'owner'} decided on the draft.\r\n`;
+    expect(personAttributionFindings(text, 'README.md')).toEqual([
+      { line: 2, kind: 'a decision credited to a person' },
+    ]);
+  });
+
+  it.each([
+    'Once the user confirmed the dialog, the app deletes it.',
+    'If the user approved the merge, retry.',
+    'when the user said no',
+    'The user told the app to stop.',
+    'The assigned user wants notifications.',
+    'The record owner decides whether to share the file.',
+    'The record owner field is required.',
+    'The end user confirms the import before the app writes any records.',
+    'The assigned user field says whether review is pending.',
+    'The owner column tells which account owns the file.',
+  ])('allows normal role prose: %s', (text) => {
+    expect(personAttributionIn(text)).toEqual([]);
   });
 });

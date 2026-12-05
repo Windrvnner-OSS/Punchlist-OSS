@@ -158,11 +158,11 @@ in `scripts/vendor-names-allowance.json` and `scripts/skipped-tests-allowance.js
 An allowance is `{ file, kind, line, count, issue }` or `{ file, kind, line, count, decision }`.
 `line` is the trimmed text of the matching line, and `count` is how many times it matches in that file.
 For a skipped test `line` is the test's full name.
-The vendor-name test reads the string literals, template parts, and JSX text of `src/ui/**/*.ts(x)` and
-`src/app/**/*.ts(x)`. It also checks that the session gives Settings the generic tier labels,
-while retaining provider model IDs for routing.
-Text written outside `src/ui` and `src/app` can still reach a screen, such as control-file startup errors and
-backend error messages. The source scan covers only the two directories above.
+The vendor-name test reads TypeScript string literals, template parts, and JSX text under `src/ui`, `src/app`,
+`src/cli`, and `src/host`. It also checks that the session gives Settings the generic tier labels while retaining
+provider model IDs for routing.
+The source scan does not cover connector code, desktop provider internals, or control-file startup errors.
+Runtime text from outside the scanned directories can still reach a screen or command output.
 Issue #1241 tracks the vendor name shown in a startup error from `src/control.ts`.
 It does not read comments, html, css, or json files, names held only in identifiers, names split by concatenation,
 or names with a digit attached (`gpt4o`, `claude3`).
@@ -227,8 +227,9 @@ constants.
 - `ci.yml` runs the repository checks. The `desktop-windows` job is non-gating for merges. It runs the packaged
   model smoke when the payload is staged. The manually dispatched installer job depends on this job and stages
   the pinned model asset before building, running the both-model check, and uploading the installer.
-- `pr-body-attribution.yml` uses the shared attribution patterns on a pull request's title and description. It only
-  reads: the check fails and names each line to delete, and fails when the GitHub API read fails.
+- `pr-body-attribution.yml` uses the shared AI-tool and person attribution rules on a pull request's title and
+  description. It only reads. The check names the offending location and kind, never the text, and fails when the
+  GitHub API read fails.
 
 A new browser suite needs an entry in `tests/browser/suite-times.json` (a unit test checks the file lists every suite).
 After `npm run check:all`, `npm run browser:times` rewrites the file from that run's suite times, scaled to CI speed,

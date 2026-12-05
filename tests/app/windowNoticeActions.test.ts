@@ -29,7 +29,7 @@ test('a gated background action keeps its intent and metadata after signed-out r
   await store.boot();
   const catalog = windowCatalog(store);
   const work = vi.fn(async () => ok({ kind: 'action' as const, data: null }));
-  const action = createNoticeIntent(store, 'Retry Now', 'intelligence', work);
+  const action = createNoticeIntent(store, 'Retry Now', 'modelService', work);
   const status = vi.spyOn(store, 'readOnly').mockReturnValue('Sign in first');
   store.toast('Background work paused', 'warn', action, false, 'Details', 'Background', ['deal']);
   try {
