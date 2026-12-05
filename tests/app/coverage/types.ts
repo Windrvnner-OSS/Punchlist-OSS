@@ -13,8 +13,8 @@ export type CoverageRow = {
   command?: string;
   /** `public` once the command is public, `display` for window-only state, else the step that opens the command. */
   step: CoverageStep;
-  /** A hosted catalog entry and the behavior test that dispatches it. */
-  evidence?: { file: string; name: string; entry: string };
+  /** A behavior test linked as `file > name`. */
+  test?: string;
   /** What a public command still lacks for this row (a filter, a field, a count), when a later step adds it. */
   gap?: string;
   /** Why a row has no command because a decision replaced what it did. */

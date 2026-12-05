@@ -13,9 +13,7 @@ const shellControls: CoverageRow[] = [
     what: 'Add a deal from the shared folder to my deals.',
     command: 'join deals',
     step: 'public',
-    evidence: {
-      file: 'tests/app/actionConfirmation.test.ts', name: 'membership previews removal', entry: 'SetDealMember',
-    },
+    test: 'tests/app/actionConfirmation.test.ts > membership previews removal',
   },
   {
     id: 'shell#A3',

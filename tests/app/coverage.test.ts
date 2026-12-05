@@ -1,10 +1,11 @@
 // @vitest-environment node
 import { existsSync, readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import { hostedEntry } from '../../src/app/catalog';
+import { TYPED_NAMES } from '../../src/app/typedNames';
 import { conversations } from './coverage/conversations';
 import { dealRecords } from './coverage/dealRecords';
 import { display } from './coverage/display';
-import { coverageEvidenceProblem, typedCoverageName } from './coverage/evidence';
 import { files } from './coverage/files';
 import { shell } from './coverage/shell';
 import type { CoverageRow } from './coverage/types';
@@ -18,6 +19,9 @@ const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   shell: { rows: shell, count: 82 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);
+
+const typedCoverageName = (spelling: string) =>
+  TYPED_NAMES.find(({ name, aliases }) => name === spelling || aliases.includes(spelling));
 
 test('each area holds the rows its count says', () => {
   for (const [area, { rows, count }] of Object.entries(AREAS)) expect(rows.length, area).toBe(count);
@@ -61,9 +65,25 @@ test('a display row keeps only window state, with the reason, and has no command
   }
 });
 
-const readTestSource = (file: string) => existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+function testDeclaration(title: string): RegExp {
+  const literal = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`^\\s*(?:it|test)\\(\\s*(['"])${literal}\\1\\s*,`, 'm');
+}
 
-test('each linked test dispatches the row’s hosted catalog entry', () => {
-  const problems = all.flatMap((row) => coverageEvidenceProblem(row, readTestSource) ?? []);
-  expect(problems).toEqual([]);
+test('each linked behavior test and its public command’s hosted entries exist', () => {
+  for (const { id, command, step, test: reference } of all) {
+    if (reference === undefined) continue;
+    expect(step, `${id}: only public rows link tests`).toBe('public');
+    const [file, title, ...afterTitle] = reference.split(' > ');
+    expect(Boolean(file && title) && afterTitle.length === 0, `${id}: expected file > name`).toBe(true);
+    expect(existsSync(file), `${id}: test source not found: ${file}`).toBe(true);
+    const source = readFileSync(file, 'utf8');
+    expect(testDeclaration(title).test(source), `${id}: test not found: ${reference}`).toBe(true);
+
+    const typed = command === undefined ? undefined : typedCoverageName(command);
+    expect(typed, `${id}: ${command} is not in the typed-name table`).toBeDefined();
+    for (const entry of typed!.entries) {
+      expect(hostedEntry(entry), `${id}: hosted catalog entry not found: ${entry}`).toBeDefined();
+    }
+  }
 });

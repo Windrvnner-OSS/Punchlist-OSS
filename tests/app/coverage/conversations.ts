@@ -227,9 +227,6 @@ export const conversations: CoverageRow[] = [
   {
     id: 'conversations#29', command: 'attach files', step: 'public',
     what: 'Stage each selected file to send together in a conversation.',
-    evidence: {
-      file: 'tests/host/chatFiles.test.ts', name: 'stages each typed file separately and sends both in one hosted chat',
-      entry: 'AttachChatFile',
-    },
+    test: 'tests/host/chatFiles.test.ts > stages each typed file separately and sends both in one hosted chat',
   },
 ];
