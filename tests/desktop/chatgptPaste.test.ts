@@ -37,6 +37,13 @@ describe('a pasted callback address', () => {
     expect(p.s.tokenBodies[0].get('redirect_uri')).toBe(p.seen.url!.searchParams.get('redirect_uri'));
   });
 
+  it('takes an address copied without its http:// start, as a browser may show it', async () => {
+    const p = pending();
+    await p.linked;
+    expect(p.seen.submit!(p.approved().replace('http://', ''))).toBe(true);
+    await expect(p.result).resolves.toMatchObject({ token: 'access-1' });
+  });
+
   it.each([
     ['another state', { state: 'someone-elses' }],
     ['no code', { code: '' }],

@@ -263,7 +263,7 @@ async function login(context: Context): Promise<number> {
   return report.show(row.name, null, fail(scrubbed));
 }
 
-/** `login --sso`: starts the account sign-in; its link is in the result, and the next step is said on stderr (#1739). */
+/** `login --sso`: starts the account sign-in; the link is in the result, the next step is said on stderr (#1739). */
 async function startAccountSignIn(context: Context): Promise<number> {
   const { deps, client, report, row } = context;
   const result = await client.dispatch({ name: row.entries[0], input: { sso: true } });
