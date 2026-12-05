@@ -19,11 +19,11 @@ test('a request from a connection that has closed is refused, and its Undo never
     }));
     if (edited.kind !== 'command') throw new Error('Expected command');
     const closed = AbortSignal.abort();
-    expect(await shared.dispatch({ name: 'Undo', input: { opId: edited.opId } }, closed)).toMatchObject({
+    expect(await shared.dispatch({ name: 'Undo', input: { opId: edited.opId } }, undefined, closed)).toMatchObject({
       ok: false, error: { kind: 'notFound' },
     });
     expect(store.get().questions[questionId].text).toBe('Revised');
-    const preview = await shared.dispatch({ name: 'DeleteQuestion', input: { dealId, questionId } }, closed);
+    const preview = await shared.dispatch({ name: 'DeleteQuestion', input: { dealId, questionId } }, undefined, closed);
     expect(preview).toMatchObject({ ok: false, error: { kind: 'notFound' } });
     expect(await shared.dispatch({ name: 'Undo', input: { opId: edited.opId } })).toMatchObject({ ok: true });
   }, async (options) => { input = await seed(options); });
@@ -62,8 +62,8 @@ test('a second connection\'s import preview replaces the first one\'s receipt in
       priority: '' as const, response: '', respondedBy: '', responded: '', status: '' as const,
     }];
     const request = { name: 'ApplyQaImport', input: { dealId, rows } };
-    const first = resultValue(await shared.dispatch(request, new AbortController().signal));
-    const second = resultValue(await shared.dispatch(request, new AbortController().signal));
+    const first = resultValue(await shared.dispatch(request, undefined, new AbortController().signal));
+    const second = resultValue(await shared.dispatch(request, undefined, new AbortController().signal));
     if (first.kind !== 'confirmation' || second.kind !== 'confirmation') throw new Error('Expected confirmation');
     expect(shared.hasReceipt(first.receipt)).toBe(false);
     expect(shared.hasReceipt(second.receipt)).toBe(true);
@@ -88,7 +88,7 @@ test('a connection that closes while its Undo reads the journal never reaches th
       connection.abort();
       return value;
     });
-    const result = await shared.dispatch({ name: 'Undo', input: { opId: edited.opId } }, connection.signal);
+    const result = await shared.dispatch({ name: 'Undo', input: { opId: edited.opId } }, undefined, connection.signal);
     spy.mockRestore();
     expect(result).toMatchObject({ ok: false, error: { kind: 'notFound' } });
     expect(store.get().questions[questionId].text).toBe('Revised');
@@ -102,7 +102,7 @@ test('a deal delete begun on one connection is finished by another after the fir
     const shared = createCatalogSession(store, { kind: 'outside' });
     const first = new AbortController();
     const request = { name: 'DeleteDeal', input: { dealId: input.dealId } };
-    const begun = resultValue(await shared.dispatch(request, first.signal));
+    const begun = resultValue(await shared.dispatch(request, undefined, first.signal));
     if (begun.kind !== 'confirmation') throw new Error('Expected confirmation');
     first.abort();
     const name = store.get().deals[input.dealId].name;
