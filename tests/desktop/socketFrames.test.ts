@@ -1,7 +1,9 @@
 import { Duplex, duplexPair, PassThrough } from 'node:stream';
 import { afterEach, expect, test, vi } from 'vitest';
 import { answerPublicHello, receivePublicHello } from '../../src/host/publicHello';
-import { readFrames, WIRE_VERSION, writeFrame } from '../../src/host/socketFrames';
+import {
+  FILE_CHUNK_BYTES, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, WIRE_VERSION, writeFrame,
+} from '../../src/host/socketFrames';
 
 const key = Buffer.alloc(32, 0x72);
 const readKey = async () => key;
@@ -67,16 +69,38 @@ test('a successful public hello clears its deadline and leaves the socket useful
   }
 });
 
-test('the first-frame allowance leaves a coalesced catalog request intact', async () => {
+const request = { kind: 'request', id: 'catalog request', method: 'catalog.describe', payload: null } as const;
+const requestLine = JSON.stringify(request);
+
+test('the hello and consecutive coalesced requests can each use their exact byte allowance', async () => {
   const [peer, remote] = duplexPair();
   try {
     const hello = JSON.stringify(client);
-    const frames = readFrames(peer, Buffer.byteLength(hello));
-    const next = { kind: 'request', id: 'catalog request', method: 'catalog.describe', payload: null } as const;
-    remote.write(hello + '\n' + JSON.stringify(next) + '\n');
+    const frames = readFrames(peer, Buffer.byteLength(hello), Buffer.byteLength(requestLine));
+    remote.write(`${hello}\n${requestLine}\n${requestLine}\n`);
     await answerPublicHello(peer, frames, hostProof);
     expect((await readFrames(remote).next()).value).toMatchObject({ kind: 'publicHostHello', epoch: host.epoch });
-    expect((await frames.next()).value).toEqual(next);
+    expect((await frames.next()).value).toEqual(request);
+    expect((await frames.next()).value).toEqual(request);
+  } finally {
+    peer.destroy();
+    remote.destroy();
+  }
+});
+
+test.each(['', '\n'])('rejects aggregate request bytes over the allowance before decoding (%j)', async (end) => {
+  const [peer, remote] = duplexPair();
+  try {
+    const frames = readFrames(peer, MAX_HELLO_BYTES, Buffer.byteLength(requestLine));
+    await writeFrame(remote, client);
+    expect((await frames.next()).value).toEqual(client);
+    const next = frames.next().catch((error: unknown) => error);
+    remote.write(requestLine);
+    await new Promise((done) => setImmediate(done));
+    remote.write(` ${end}`);
+    await new Promise((done) => setImmediate(done));
+    const result = await Promise.race([next, Promise.resolve('still reading')]);
+    expect(result).toMatchObject({ message: 'Socket frame exceeds the byte allowance' });
   } finally {
     peer.destroy();
     remote.destroy();
@@ -203,14 +227,18 @@ test.each([
   expect(await readFrames(peer).next()).toEqual({ value: request, done: false });
 });
 
-test.each([0, 4 * 1024 * 1024])('round trips a staged file with %i bytes', async (size) => {
+test.each([0, FILE_CHUNK_BYTES])('round trips a staged file chunk with %i decoded bytes', async (size) => {
   const [peer, remote] = duplexPair();
   const bytes = Buffer.alloc(size, 0xa7);
   const request = {
-    kind: 'request', method: 'catalog.stageFile', payload: { name: 'Données été.xlsx' }, id: 'stage', bytes,
+    kind: 'request', method: 'catalog.stageFile',
+    payload: { name: 'Données été.xlsx', offset: 0, last: false }, id: 'stage', bytes,
   } as const;
   try {
-    const reading = readFrames(peer).next();
+    const frames = readFrames(peer, MAX_HELLO_BYTES, MAX_FRAME_BYTES);
+    await writeFrame(remote, client);
+    expect((await frames.next()).value).toEqual(client);
+    const reading = frames.next();
     await writeFrame(remote, request);
     const { value } = await reading;
     expect(value).toMatchObject({ kind: 'request', method: request.method, payload: request.payload });

@@ -663,7 +663,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   plus one display frame in both ordinary and focused-editor runs (#1739).
 - Outside access is off by default (#1739).
 - Public socket hellos allow 4 KiB before the line feed and have five seconds by default (minimum one) to finish.
-  Staged chunks allow 32 MiB of decoded bytes, with no new limit on whole files or other catalog content (#1884).
+  Later incoming public frames allow 48 MiB before the line feed, enough for a 32 MiB staged chunk in base64
+  plus its envelope. Whole files have no new limit (#1884).
 - The only actions come from the command line; the frontend is a pane of glass and the command line is the app (#1739).
 - On Linux, an OS-held abstract socket reserves ownership while the host opens or recovers its private
   filesystem socket. Reserving the abstract name can deny startup but does not prove the host's identity (#1739).

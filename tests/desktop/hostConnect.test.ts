@@ -417,6 +417,25 @@ test('public peers cannot describe or call private services even with outside ac
   await desktop.close();
 }, processTimeout);
 
+test('an oversized request closes only its public peer', async () => {
+  observeLaunch();
+  const { install, endpoint, shared, localPath } = await fixture();
+  saveSharedFolder(localPath, shared);
+  const outside = resultValue(await enabled(install, 'outside'));
+  const peer = await connectLocal(endpoint);
+  try {
+    const frames = readFrames(peer);
+    await expect(rawPublicHello(peer, frames, install)).resolves.toMatchObject({ epoch: outside.epoch });
+    const closed = frames.next();
+    peer.write(Buffer.alloc(48 * 1024 * 1024 + 1, 0x20));
+    expect((await closed).done).toBe(true);
+    await expect(outside.catalog.describe()).resolves.toMatchObject({ ok: true });
+  } finally {
+    peer.destroy();
+    await outside.close();
+  }
+}, processTimeout);
+
 test('private allowlist and dropped requests settle at the bridge', async () => {
   observeLaunch();
   const { install, shared, localPath } = await fixture();

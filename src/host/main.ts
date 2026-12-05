@@ -18,7 +18,7 @@ import { installIdentity, startOwned } from './ownership';
 import { answerPublicHello, type PublicProofHost } from './publicHello';
 import { publishPublicHostKey } from './publicHostKey';
 import {
-  isCatalogMethod, MAX_HELLO_BYTES, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
+  isCatalogMethod, MAX_FRAME_BYTES, MAX_HELLO_BYTES, readFrames, requestMethods, validateHello, WIRE_VERSION, writeFrame,
   type Hello, type WireFrame,
 } from './socketFrames';
 
@@ -67,7 +67,7 @@ async function publicPeer(
   }
 
   try {
-    const frames = readFrames(socket, MAX_HELLO_BYTES);
+    const frames = readFrames(socket, MAX_HELLO_BYTES, MAX_FRAME_BYTES);
     await answerPublicHello(socket, frames, local);
     for await (const frame of frames) {
       if (frame.kind !== 'request') break;

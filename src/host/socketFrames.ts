@@ -5,6 +5,8 @@ import { z } from 'zod';
 export const WIRE_VERSION = 4;
 export const MAX_HELLO_BYTES = 4 * 1024;
 export const FILE_CHUNK_BYTES = 32 * 1024 * 1024;
+// #1884: Fits one staged chunk in base64 plus the request envelope.
+export const MAX_FRAME_BYTES = 48 * 1024 * 1024;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const requestMethods = ['describe', 'call', 'on', ...catalogMethods] as const;
 
@@ -98,10 +100,13 @@ function decode(parts: Buffer[]): WireFrame {
   return frame as WireFrame;
 }
 
-/** Each JSON envelope ends at LF. Only the public hello has a frame allowance (#1884). */
-export async function* readFrames(peer: Duplex, firstFrameBytes?: number): AsyncGenerator<WireFrame> {
+/** Frame allowances count bytes before LF (#1884). */
+export async function* readFrames(
+  peer: Duplex, firstFrameBytes?: number, frameBytes?: number,
+): AsyncGenerator<WireFrame> {
   let parts: Buffer[] = [];
-  let remaining = firstFrameBytes;
+  let readingHello = firstFrameBytes !== undefined;
+  let remaining = firstFrameBytes ?? frameBytes;
   for await (const chunk of peer) {
     const bytes: Buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     let start = 0;
@@ -110,11 +115,15 @@ export async function* readFrames(peer: Duplex, firstFrameBytes?: number): Async
       const end = lf === -1 ? bytes.length : lf;
       if (remaining !== undefined) {
         remaining -= end - start;
-        if (remaining < 0) throw new Error('Socket hello exceeds the byte allowance');
+        if (remaining < 0) {
+          const name = readingHello ? 'hello' : 'frame';
+          throw new Error(`Socket ${name} exceeds the byte allowance`);
+        }
       }
       parts.push(bytes.subarray(start, end));
       if (lf === -1) break;
-      remaining = undefined;
+      readingHello = false;
+      remaining = frameBytes;
       yield decode(parts);
       parts = [];
       start = end + 1;
