@@ -66,7 +66,8 @@ export type ListItem = z.infer<typeof ListItem>;
 
 /** One list: the general list (no name), or the list for one structure, sector or technology. */
 export const FirmLayerList = z.object({
-  layer: z.enum(LAYERS).describe('Which layer the list is for: general, structure, sector or technology'),
+  layer: z.enum(LAYERS)
+    .describe('Which layer the list is for: broad (the general list), product (a structure), sector or technology'),
   /** the structure, sector or technology the list is for, as it reads in pick lists; '' for the general list */
   name: z.string().describe('The structure, sector or technology the list is for; blank for the general list'),
   items: z.array(ListItem).describe('The list\'s items'),
