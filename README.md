@@ -38,8 +38,10 @@ a counterparty response bears on an open finding, the finding is marked **May be
 ### Checklist
 
 The master checklist supplies a general list and lists by structure, sector, and technology. To see the lists,
-choose **Open** in the **Checklist** row in **Settings**. Use `import items --preview` to review a pasted list or
-file, then `import items --preview-handle <handle>` to apply the review.
+choose **Open** in the **Checklist** row in **Settings**. Use `export items --layer L [--name N] --to FILE.xlsx`
+to save a checklist template with five rows for new requests after each section. Use `import items --preview` to
+review the filled-in template, another supported file, or a pasted list, then
+`import items --preview-handle <handle>` to apply the review. The template is read without a model.
 
 Deal checklist results include:
 
