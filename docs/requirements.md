@@ -267,23 +267,23 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   their admin settings. Calls count toward the plan's own limits. See the
   [sign-in documentation for open-source apps](https://developers.openai.com/siwc/token-sharing-open-source).
 - **Sign-in:** Single sign-on only: `signIn.sso` on and `signIn.apiKey` off. The app registers itself once per PC, then
-  signs in with authorization code and PKCE (S256) on `http://127.0.0.1:1455/auth/callback`, or another free port. It
+  signs in with authorization code and PKCE (S256), asking for the scopes `openid profile email offline_access
+  resource.invoke chatgpt.tokens.use.direct`, on `http://127.0.0.1:1455/auth/callback`, or another free port. It
   checks the ID token's signature, issuer, audience, expiry and nonce, and requires that the person allowed plan usage.
   The host id, issued client id and refresh token are kept encrypted on that PC, apart from the access token. A refresh
   token the service no longer accepts starts the browser sign-in again with the same client.
-- **Endpoints:** `POST <chatgpt.address>/responses` (default `https://api.openai.com/v1`), sent with `store: false` and
+- **Endpoints:** `POST https://api.openai.com/v1/responses` (the address is fixed in code, not a setting), sent with `store: false` and
   `stream: true`, with the whole conversation and any documents inline in `input`. The service keeps nothing, takes
   no native tool calls (the app calls tools in the reply text), and takes none of the sampling or length fields. A
   reply counts only when its stream ends with the completed event.
 - **Models:** Set `chatgpt.fast`, `chatgpt.standard` and `chatgpt.thorough` to model slugs the account lists in
-  `GET <chatgpt.address>/models`. Punchlist reports a configured slug the account does not offer.
+  `GET https://api.openai.com/v1/models`. Punchlist reports a configured slug the account does not offer.
 - **Limits:** A usage limit pauses calls through the same wait as an unreachable service and keeps the sign-in.
 
 | Setting | Value |
 | --- | --- |
 | `models.service` | `'chatgpt'` |
 | `signIn.sso`, `signIn.apiKey` | `true`, `false` |
-| `chatgpt.address` | The API root; the default is the service's own. |
 | `chatgpt.fast`, `chatgpt.standard`, `chatgpt.thorough` | Required model slugs for the three tiers. |
 
 ### North (Cohere)
