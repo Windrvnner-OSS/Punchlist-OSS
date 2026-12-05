@@ -20,7 +20,8 @@ it('retains observed stalls when other renderer timing marks are absent', () => 
 
 it('records a display-frame gap past 50 ms as a stall even when no renderer task ran long', () => {
   const frame = (ts: number, deltaUs: number) => ({
-    name: 'ExternalBeginFrameSource::OnBeginFrame', pid: 7, ts, args: { begin_frame_args: { interval_delta_us: deltaUs } },
+    name: 'ExternalBeginFrameSource::OnBeginFrame', pid: 7, ts,
+    args: { begin_frame_args: { interval_delta_us: deltaUs } },
   });
   const events = [{ name: 'view:publish:A', pid: 7, ts: 1000 }, frame(2000, 16_667), frame(250_000, 215_000)];
   const trace = parseTrace(events);
