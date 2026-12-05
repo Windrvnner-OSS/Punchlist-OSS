@@ -1,0 +1,42 @@
+// @vitest-environment node
+import { expect, test } from 'vitest';
+import { parseArgv } from '../../src/cli/argv';
+
+const options = { booleans: new Set(['preview', 'all-deals']), short: { m: 'model', f: 'file', c: 'continue' } };
+const parse = (...argv: string[]) => {
+  const result = parseArgv(argv, options);
+  if (!result.ok) throw new Error(result.error.message);
+  return result.value;
+};
+
+test('words come before flags and flag values may be quoted text', () => {
+  const parsed = parse('questions', '--from', 'Lender A', '--status', 'open');
+  expect(parsed.words).toEqual(['questions']);
+  expect(parsed.flags.get('from')).toEqual(['Lender A']);
+  expect(parsed.flags.get('status')).toEqual(['open']);
+});
+
+test('--name=value and short flags map to the long name', () => {
+  const parsed = parse('ask', '--from=Lender A', '-m', 'haiku');
+  expect(parsed.flags.get('from')).toEqual(['Lender A']);
+  expect(parsed.flags.get('model')).toEqual(['haiku']);
+});
+
+test('a repeated flag keeps every value in order', () => {
+  expect(parse('ask', '-f', 'a.pdf', '-f', 'b.pdf').flags.get('file')).toEqual(['a.pdf', 'b.pdf']);
+});
+
+test('a boolean flag takes no value and is recorded as present', () => {
+  const parsed = parse('import', 'questions', '--preview', 'x');
+  expect(parsed.booleans.has('preview')).toBe(true);
+  expect(parsed.words).toEqual(['import', 'questions', 'x']);
+});
+
+test('text after -- is a word even when it looks like a flag', () => {
+  expect(parse('answer', 'questions', '12', '--', '--oops').words).toEqual(['answer', 'questions', '12', '--oops']);
+});
+
+test('a flag with no value is an error naming the flag', () => {
+  const result = parseArgv(['questions', '--from'], options);
+  expect(result).toMatchObject({ ok: false, error: { kind: 'invalid', message: expect.stringContaining('--from') } });
+});
