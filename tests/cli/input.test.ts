@@ -181,3 +181,7 @@ test('undo imports takes the checklist handles as words', () => {
   const result = chooseRequest(entries, parsed.value, { UndoChecklistImport: ['opIds'] }, {});
   expect(result).toEqual({ ok: true, value: { name: 'UndoChecklistImport', input: { opIds: ['h_1', 'h_2'] } } });
 });
+
+test('a list of numbers refuses JSON values that are not numbers', () => {
+  expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', '[null,true]'])).toMatchObject({ ok: false });
+});

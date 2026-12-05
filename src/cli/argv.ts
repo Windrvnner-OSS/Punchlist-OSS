@@ -61,9 +61,15 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
 
 /** Keep a flag: a boolean is present, or explicitly false; any other flag collects its values in order. */
 function record(parsed: Parsed, name: string, value: string, isBoolean: boolean): void {
-  if (!isBoolean) parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value]);
-  else if (value === 'false') parsed.flags.set(name, ['false']);
-  else parsed.booleans.add(name);
+  if (!isBoolean) {
+    parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value]);
+  } else if (value === 'false') {
+    parsed.booleans.delete(name);
+    parsed.flags.set(name, ['false']);
+  } else {
+    parsed.flags.delete(name);
+    parsed.booleans.add(name);
+  }
 }
 
 /** Words before flags is the usual order, but a flag may appear anywhere; `--` ends flags (#1739). */

@@ -65,3 +65,10 @@ test('a boolean flag followed by true or false takes it as its value (--ask-same
   expect(parsed.booleans.has('all-deals')).toBe(true);
   expect(parsed.words).toEqual(['import', 'x']);
 });
+
+test('the last word about a boolean flag wins, whichever way it was given', () => {
+  expect(parse('x', '--preview', '--preview', 'false').flags.get('preview')).toEqual(['false']);
+  const on = parse('x', '--preview=false', '--preview');
+  expect(on.booleans.has('preview')).toBe(true);
+  expect(on.flags.has('preview')).toBe(false);
+});

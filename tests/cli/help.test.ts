@@ -51,3 +51,13 @@ test('no help text is addressed to a model', () => {
   const text = [topHelp(rows, descriptions), help(rows[0]), help(rows[1])].join('\n');
   expect(text).not.toMatch(/\b(you are|assistant|model should|as an ai)\b/i);
 });
+
+test('a name with picks shows one usage line for each entry it can run', () => {
+  const row: TypedRow = {
+    name: 'docs', aliases: [], entries: ['GetQuestion', 'ListDeals'],
+    by: [{ entry: 'GetQuestion', when: { ids: 'one' } }, { entry: 'ListDeals' }],
+  };
+  const text = help(row);
+  expect(text).toContain('Usage: punchlist docs [question]');
+  expect(text).toContain(': punchlist docs [--page <number>]');
+});

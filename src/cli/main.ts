@@ -63,8 +63,7 @@ interface Context extends Command {
 const flag = (parsed: Parsed, name: string) => parsed.flags.get(name)?.at(-1);
 const schemaOf = (deps: Deps, name: string): object =>
   deps.descriptions.find((entry) => entry.name === name)?.inputSchema ?? {};
-const dealSlot = (schema: object) =>
-  DEAL_SLOTS.find((property) => property in ((schema as { properties?: object }).properties ?? {}));
+const dealSlot = (schema: object) => DEAL_SLOTS.find((property) => property in propertiesOf(schema));
 const label = ({ number, name, id }: NumberedDeal): DealLabel => ({ number, name, id });
 
 /** Flags that only choose which entry runs (`--preview`): in the table's picks, not a property of any entry. */
@@ -154,7 +153,7 @@ function withoutCommand(
   if (!asked && unknown) {
     return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
   }
-  const scoped = ['deal', 'base'].find((name) => flag(parsed, name) !== undefined);
+  const scoped = ['deal', 'base', 'file'].find((name) => flag(parsed, name) !== undefined);
   if (receipt !== undefined && !asked && scoped) {
     return report.usage('', `--approve takes only the receipt: --${scoped} does not apply to it`);
   }
@@ -215,21 +214,31 @@ async function login(context: Context): Promise<number> {
   return report.show(row.name, null, fail(scrubbed));
 }
 
+/** The deal a list number names, after a damaged state file is replaced; or the exit code of a refusal. */
+async function dealByNumber(context: Context, word: string): Promise<NumberedDeal | number> {
+  const { client, report, deps, row } = context;
+  const healed = healState(deps.home);
+  if (!healed.ok) return report.show(row.name, null, healed);
+  const deals = await loadDeals(client, deps.home);
+  if (!deals.ok) return report.show(row.name, null, deals);
+  const found = resolveDealArg(word, deals.value);
+  if (!found.ok) return report.show(row.name, null, found);
+  const deal = deals.value.find((candidate) => candidate.id === found.value.id);
+  return deal ?? report.usage(row.name, 'That deal is not in `punchlist deals`.');
+}
+
 /** `open`: a list number, or a name or id the host resolves, then saved as the deal later commands use. */
 async function openDeal(context: Context): Promise<number> {
   const { client, report, args, deps, row } = context;
   const word = args.words[0];
-  if (word === undefined) return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
+  if (word === undefined || args.words.length > 1 || context.base !== undefined || context.file !== undefined) {
+    return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
+  }
   let opened: NumberedDeal | { id: string; name: string } | undefined;
   if (/^\d+$/.test(word)) {
-    const healed = healState(deps.home);
-    if (!healed.ok) return report.show(row.name, null, healed);
-    const deals = await loadDeals(client, deps.home);
-    if (!deals.ok) return report.show(row.name, null, deals);
-    const found = resolveDealArg(word, deals.value);
-    if (!found.ok) return report.show(row.name, null, found);
-    opened = deals.value.find((deal) => deal.id === found.value.id);
-    if (!opened) return report.usage(row.name, 'That deal is not in `punchlist deals`.');
+    const byNumber = await dealByNumber(context, word);
+    if (typeof byNumber === 'number') return byNumber;
+    opened = byNumber;
   } else {
     const found = await client.dispatch({ name: 'GetDeal', input: { deal: word } });
     if (!found.ok) return report.show(row.name, null, found);
@@ -290,6 +299,9 @@ async function runEntry(context: Context): Promise<number> {
   const needsDeals = scoped || dealWord || row.name === 'deals';
   const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
+  if (context.deal !== undefined && !needsDeals) {
+    return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
+  }
   const chosen = chosenDeal(context, deals.value, scoped && !dealWord);
   if (!chosen.ok) return report.show(row.name, null, chosen);
   if (scoped && !dealWord && chosen.value.id === undefined) {
@@ -335,7 +347,11 @@ async function sendRequest(
 async function attachFile(context: Context, request: CatalogRequest): Promise<CatalogRequest | number> {
   const { report, row, client, file: typedFile } = context;
   const input = request.input as Record<string, unknown>;
-  const file = typedFile ?? (typeof input.path === 'string' ? input.path : undefined);
+  const typedPath = typeof input.path === 'string' ? input.path : undefined;
+  if (typedFile !== undefined && typedPath !== undefined && typedFile !== typedPath) {
+    return report.usage(row.name, '--file and --path name different files: give one');
+  }
+  const file = typedFile ?? typedPath;
   const takesPath = 'path' in (propertiesOf(schemaOf(context.deps, request.name)));
   const candidate = takesPath && file !== undefined ? { ...input, path: file } : input;
   if (!hostedIntakeRequired({ name: request.name, input: candidate })) {

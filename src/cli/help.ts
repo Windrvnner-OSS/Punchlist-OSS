@@ -2,11 +2,11 @@ import type { CatalogDescription } from '../app/catalog';
 
 /** What the runner needs of a catalog description: the host's `mcp` mark is not its concern. */
 export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
-import { allowedFlagNames } from './input';
+import { allowedFlagNames, propertiesOf } from './input';
 import { EXIT } from './output';
 import type { TypedRow } from './resolve';
 
-interface Property { type?: string; description?: string }
+interface Property { type?: string; description?: string; anyOf?: Property[] }
 type Positionals = Readonly<Record<string, readonly string[]>>;
 
 const kebab = (property: string) => property.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
@@ -63,27 +63,46 @@ export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryD
   ].join('\n');
 }
 
+/** One usage line per entry a call can run (the table's picks), each with the words and flags of that entry. */
+function usageLines(
+  row: TypedRow, entries: readonly EntryDescription[], positionals: Positionals,
+): string[] {
+  // a name with picks has one usage per entry it can run; any other name shares its words and flags across entries
+  const groups = row.by
+    ? [...new Set(row.by.map((pick) => pick.entry))].map((name) => entries.filter((entry) => entry.name === name))
+    : [entries];
+  return groups.map((group) => {
+    const words = [...new Set(group.flatMap((entry) => positionals[entry.name] ?? []))];
+    const own = new Map<string, Property>();
+    for (const { inputSchema } of group) {
+      const allowed = allowedFlagNames([inputSchema]);
+      for (const [name, property] of Object.entries(propertiesOf(inputSchema))) {
+        if (allowed.has(kebab(name)) && !words.includes(name)) own.set(name, property);
+      }
+    }
+    return ['punchlist', row.name, ...words.map((word) => `[${word}]`),
+      ...[...own].map(([name, property]) => `[${flagLabel(name, property)}]`)].join(' ');
+  });
+}
+
 /** The help for one typed name: usage, each flag as its schema describes it, and what each entry does. */
 export function commandHelp(
   row: TypedRow, descriptions: readonly EntryDescription[], positionals: Positionals, pageSize: number,
 ): string {
   const entries = row.entries.flatMap((name) => descriptions.filter((entry) => entry.name === name));
-  const words = [...new Set(row.entries.flatMap((name) => positionals[name] ?? []))];
   const flags = new Map<string, Property>();
   for (const entry of entries) {
-    const properties = (entry.inputSchema as { properties?: Record<string, Property> }).properties ?? {};
     const allowed = allowedFlagNames([entry.inputSchema]);
-    for (const [name, property] of Object.entries(properties)) {
-      if (allowed.has(kebab(name)) && !words.includes(name)) flags.set(name, property);
+    for (const [name, property] of Object.entries(propertiesOf(entry.inputSchema))) {
+      if (allowed.has(kebab(name))) flags.set(name, property);
     }
   }
   const local = LOCAL.find(([name]) => name === row.name);
-  const usage = local ? `punchlist ${local[1]}` : ['punchlist', row.name, ...words.map((word) => `[${word}]`),
-    ...[...flags].map(([name, property]) => `[${flagLabel(name, property)}]`)].join(' ');
+  const usage = local ? [`punchlist ${local[1]}`] : usageLines(row, entries, positionals);
   const own = [...flags].map(([name, property]) => [flagLabel(name, property), property.description ?? '']);
   const pages = flags.has('page') ? [`Lists show ${pageSize} rows a page; --page <number> reads another page.`] : [];
   return [
-    `Usage: ${usage}`,
+    ...usage.map((line, at) => `${at === 0 ? 'Usage' : '      '}: ${line}`),
     row.aliases.length ? `Also typed as: ${row.aliases.join(', ')}` : '',
     '',
     ...(local ? [local[2]] : entries.map((entry) => entry.description)),

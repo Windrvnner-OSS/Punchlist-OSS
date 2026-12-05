@@ -25,6 +25,7 @@ const descriptions = [
   entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
   entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
   entry('AttachSelectedFile', { dealId: text }, ['dealId']),
+  entry('Undo', { opId: text }, ['opId']),
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -45,11 +46,12 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  { name: 'undo', aliases: [], entries: ['Undo'] },
   { name: 'add docs', aliases: [], entries: ['AttachSelectedFile'] },
   { name: 'edit', aliases: [], entries: ['EditThing'] },
   { name: 'open', aliases: [], entries: ['OpenDeal'], planned: true },
 ];
-const positionals = { GetDeal: ['deal'], DeleteDeal: ['dealId'], DeleteQuestion: ['questionId'] };
+const positionals = { Undo: ['opId'], GetDeal: ['deal'], DeleteDeal: ['dealId'], DeleteQuestion: ['questionId'] };
 const deals = [
   { id: 'd_a', name: 'Project Atlas' }, { id: 'd_b', name: 'Project Atlas Holdings' },
   ...Array.from({ length: 58 }, (_, at) => ({ id: `d_${at}`, name: `Project ${at}` })),
@@ -376,4 +378,16 @@ test('a file command asks for --file when none is given, and a command with no f
   expect(await go('questions', '--deal', '1', '--file', file)).toBe(2);
   expect(staged).toHaveLength(0);
   expect(await go('add', 'docs', '--deal', '1', '--file', file + '.missing')).toBe(1);
+});
+
+test('arguments a command cannot use are refused instead of ignored', async () => {
+  const { go, calls, confirms, home } = setup();
+  const file = path.join(home, 'a.txt');
+  writeFileSync(file, 'a');
+  expect(await go('--approve', 'R1', '--file', file)).toBe(2);
+  expect(await go('open', '1', 'extra')).toBe(2);
+  expect(await go('open', '1', '--base', '3')).toBe(2);
+  expect(await go('undo', 'op_1', '--deal', '1')).toBe(2);
+  expect(confirms).toHaveLength(0);
+  expect(calls.filter((call) => call.name !== 'ListDeals')).toHaveLength(0);
 });

@@ -78,6 +78,9 @@ function coerceArray(property: string, items: Property | undefined, values: stri
   if (type !== 'integer' && type !== 'number') return ok(listed);
   const numbers: number[] = [];
   for (const value of listed) {
+    if (typeof value !== 'string' && typeof value !== 'number') {
+      return fail(invalid(`--${kebab(property)} needs numbers`));
+    }
     const number = toNumber(kebab(property), type, value);
     if (!number.ok) return number;
     numbers.push(number.value);
