@@ -126,24 +126,16 @@ describe.each(['gateway', 'azure', 'bedrock', 'vertex'] as const)('%s sign-in', 
   });
 });
 
-it.each(['bedrock', 'vertex'] as const)('does not replay a dropped inference POST on %s', async (provider) => {
-  const fake = standIn(provider);
-  const token = tokenHolder({ token: 'pasted-key' });
-  const fetch = vi.fn<typeof globalThis.fetch>(async () => {
-    throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } });
-  });
-  const { service } = modelService({ config: fake.config, fetch, token });
-  await expect(service.complete({ model: 'fast', prompt: 'Keep this prompt' })).rejects.toMatchObject({
-    code: 'unreachable',
-  });
-  expect(fetch).toHaveBeenCalledOnce();
-});
-
-it.each(['bedrock', 'vertex'] as const)('retries %s inference after a failed connection', async (provider) => {
+it.each([
+  { provider: 'bedrock', code: 'ECONNREFUSED' },
+  { provider: 'bedrock', code: 'ECONNRESET' },
+  { provider: 'vertex', code: 'ECONNREFUSED' },
+  { provider: 'vertex', code: 'ECONNRESET' },
+] as const)('retries $provider inference after $code', async ({ provider, code }) => {
   const fake = standIn(provider);
   const token = tokenHolder({ token: 'pasted-key' });
   const fetch = vi.fn<typeof globalThis.fetch>(fake.fetch).mockRejectedValueOnce(
-    new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } }),
+    new TypeError('fetch failed', { cause: { code } }),
   );
   const { service } = modelService({ config: fake.config, fetch, token });
   await expect(service.complete({ model: 'fast', prompt: 'Same prompt' })).resolves.toBe('Accepted');

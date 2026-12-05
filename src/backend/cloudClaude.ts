@@ -98,19 +98,24 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
   for (let retries = 0; ; ) {
     const credential = await credentialFrom(o.key);
     const headers = authHeaders(o.route, url, body, credential);
-    const reply = await go(url, {
-      method: 'POST', headers, body, redirect: 'error', signal: AbortSignal.timeout(control.timings.modelCall),
-    }).catch((error: unknown) => {
-      if (retryDroppedRequest(error, 'POST')) return undefined;
-      throw unreachable(`${SERVICE} could not be reached.`);
-    });
-    // A failed connection can be retried before an inference request went out.
+    const signal = AbortSignal.timeout(control.timings.modelCall);
+    let reply: Response | undefined;
+    let raw = '';
+    try {
+      reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
+      if (!busy(reply.status)) raw = await reply.text();
+    } catch (error) {
+      const mayReplay = !reply || (reply.ok && !count);
+      if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
+        throw unreachable(`${SERVICE} ${reply ? 'stopped answering' : 'could not be reached'}.`);
+      }
+      reply = undefined;
+    }
     if (!reply || busy(reply.status)) {
       await waitForService(reply, retries, o.retryMs ?? 1000);
       retries++;
       continue;
     }
-    const raw = await reply.text().catch(() => { throw unreachable(`${SERVICE} stopped answering.`); });
     if (reply.ok) return JSON.parse(raw) as T;
     if (refused(reply, raw)) {
       o.key.refused(credential.token);
