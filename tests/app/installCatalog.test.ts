@@ -1,54 +1,67 @@
 // @vitest-environment node
+import { inspect } from 'node:util';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { SERVICE } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { hostServices } from '../../src/host/runtime';
 import { withCatalogHost } from '../desktop/dispatchCatalogFixture';
 
 afterEach(() => vi.restoreAllMocks());
 
-test('only a trusted window can submit a key and the failure drops credential-bearing details', async () => {
-  const errors = vi.spyOn(console, 'error');
-  const warnings = vi.spyOn(console, 'warn');
-  const key = 'synthetic-credential-sentinel';
-  const request = { name: 'UseApiKey', input: { key } };
+const contexts = [{ kind: 'outside' }, { kind: 'desktop', window: true }] as const;
+
+test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnostics', async (context) => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  const warnings = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const key = 'sk-test-CANARY';
+  const request = { name: 'SignIn', input: { key } };
+  const failures = [
+    { kind: 'invalid', message: `${SERVICE} didn’t accept that key.` },
+    { kind: 'unreachable', message: `${SERVICE} can’t be reached.` },
+    { kind: 'failed', message: `${SERVICE} couldn’t check that key.` },
+  ];
+  // Even an adapter that includes the key in its return value must not expose it through the catalog.
   const paste = vi.fn().mockResolvedValueOnce(fail({ kind: 'invalid', message: key, fields: { key } }))
     .mockResolvedValueOnce(fail({ kind: 'unreachable', message: key }))
-    .mockImplementationOnce(() => { throw new Error(key); })
+    .mockRejectedValueOnce(new Error(key))
     .mockResolvedValueOnce(ok(key));
-  const signin = { paste, status: vi.fn(), signIn: vi.fn().mockResolvedValue(ok(key)) };
+  const status = { signedIn: true, sso: true, apiKey: true };
+  const signin = { paste, status: async () => ok(status), signIn: vi.fn().mockResolvedValue(ok(key)) };
+
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const window = createCatalogSession(store, { kind: 'desktop', window: true });
-    const outside = createCatalogSession(store, { kind: 'outside' });
-    const journal = resultValue(await backend.repo.list('op'));
-    expect(await outside.dispatch({ ...request, ...{ scope: 'window' } })).toMatchObject({ ok: false });
-    expect(outside.describe().map(({ name }) => name)).not.toContain(request.name);
-    expect(paste).not.toHaveBeenCalled();
-    expect(await window.dispatch({ ...request, input: { key, scope: 'install' } })).toMatchObject({
-      ok: false, error: { kind: 'invalid' },
-    });
-    expect(paste).not.toHaveBeenCalled();
-    const malformed = await window.dispatch({ ...request, input: { key, [key]: true } });
-    expect(JSON.stringify(malformed)).not.toContain(key);
+    const session = createCatalogSession(store, context);
+    try {
+      const journal = resultValue(await backend.repo.list('op'));
+      const catalog = session.describe();
+      expect(catalog.map(({ name }) => name)).toContain(request.name);
+      const results = [];
+      for (const input of [{ key, scope: 'install' }, { key, [key]: true }]) {
+        const result = await session.dispatch({ ...request, input });
+        expect(result).toEqual(fail({ kind: 'invalid', message: 'Invalid sign-in input.' }));
+        results.push(result);
+      }
+      expect(paste).not.toHaveBeenCalled();
 
-    const results = [];
-    for (const kind of ['invalid', 'unreachable', 'failed']) {
-      const result = await window.dispatch(request);
-      results.push(result);
-      expect(result).toMatchObject({ ok: false, error: { kind } });
+      for (const failure of failures) {
+        const result = await session.dispatch(request);
+        expect(result).toEqual({ ok: false, error: failure });
+        results.push(result);
+      }
+      const success = ok({ kind: 'action', data: status });
+      const keyResult = await session.dispatch(request);
+      const ssoResult = await session.dispatch({ name: request.name, input: { sso: true } });
+      expect(keyResult).toEqual(success);
+      expect(ssoResult).toEqual(success);
+      expect(paste.mock.calls).toEqual([[key], [key], [key], [key]]);
+      const journalAfter = resultValue(await backend.repo.list('op'));
+      const diagnostics = inspect([errors.mock.calls, warnings.mock.calls], { depth: null });
+      const exposed = [results, keyResult, ssoResult, catalog, diagnostics, store.get().ui.toasts, journalAfter];
+      expect(JSON.stringify(exposed)).not.toContain(key);
+      expect(journalAfter).toEqual(journal);
+    } finally {
+      session.dispose();
     }
-    results.push(await window.dispatch(request));
-    expect(results.at(-1)).toEqual(ok({ kind: 'action', data: undefined }));
-    expect(await window.dispatch({ name: 'StartSso', input: {} })).toEqual(
-      ok({ kind: 'action', data: undefined }),
-    );
-    expect(paste.mock.calls).toEqual([[key], [key], [key], [key]]);
-    const journalAfter = await backend.repo.list('op');
-    const diagnostics = [errors.mock.calls, warnings.mock.calls].map((calls) => calls.flat().map(String));
-    expect(JSON.stringify([results, diagnostics, store.get().ui.toasts, journalAfter])).not.toContain(key);
-    expect(resultValue(journalAfter)).toEqual(journal);
-    window.dispose();
-    outside.dispose();
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
 });

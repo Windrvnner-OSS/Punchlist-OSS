@@ -108,7 +108,8 @@ export function tokenHolder(o: TokenHolderOptions): TokenHolder {
       if (usable()) return held;
       if (held.token) drop();                                         // a JWT whose time has run out is not sent at all
       ask();
-      if (stopped) throw signedOut();
+      // A headless caller with a zero cap has no window to wait on (#1739).
+      if (stopped || waitMs === 0) throw signedOut();
       await new Promise<void>((resolve, reject) => {
         const w = { go: () => { clearTimeout(timer); resolve(); }, no: () => { clearTimeout(timer); reject(signedOut()); } };
         // no cap: the call waits for the sign-in (a timer of Infinity would fire at once, so none is set)

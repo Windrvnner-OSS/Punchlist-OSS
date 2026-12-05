@@ -433,6 +433,11 @@ catalog policy, receipts, operation controls, and both transports. The connector
 and default-off host and connector. Both desktop jobs check their Vitest JSON report for skips and require a
 passing discovery test, inherited receipt approval, the portfolio Undo, and all four detach cases.
 
+Run `npx vitest run tests/host/signInShared.test.ts` to exercise `SignIn`, `TeamFolder`, and `Model` over the local
+socket. The fixture builds an outside-enabled test host and uses inherited IPC for the desktop-side model request.
+It uses a loopback control socket and a stand-in key probe, so it needs loopback listening but no model credentials.
+The test connector stands in for the CLI runner. The runner's hidden key prompt and stdin handling are separate work.
+
 Run `npx vitest run tests/scripts/uiOperationSymbols.test.ts` to verify catalog and shell recognition.
 Run `npm run desktop:test` for the built-window setup, Settings, folder replacement, and close cases.
 `npm run desktop:signin` exercises the provider sign-in window. Both desktop jobs run these checks and

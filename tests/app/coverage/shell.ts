@@ -114,7 +114,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A16',
     what: 'See the list of models and choose the default model.',
     command: 'model',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A17',
@@ -126,19 +126,19 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A18',
     what: 'See the sign-in state and sign in with an API key or single sign-on, or change it.',
     command: 'login',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A19',
     what: 'Sign in on the first-setup page with an API key or single sign-on.',
     command: 'login',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A20',
     what: 'Sign in from the read-only bar shown when not signed in.',
     command: 'login',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A20b',
@@ -150,7 +150,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A21',
     what: 'See and switch the shared Punchlist folder, choosing a folder or using it anyway.',
     command: 'team',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A22',

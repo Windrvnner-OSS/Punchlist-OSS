@@ -4,19 +4,13 @@
  */
 import type { Result } from '../domain/result';
 import { Store } from '../app/store';
-import type { StartupConnection } from '../app/connection';
-import { startInstall } from '../app/installCatalog';
-import { resultValue } from '../domain/result';
 import { systemClock, ulidIds } from '../adapters/mocks';
 import { bridgedKeptImports } from './keptImportsBridge';
 import { connectWindowLocal } from './windowLocal';
 import { csvCodec } from '../adapters/spreadsheet';
 import { bridged, type BridgeApi, type Available } from './bridge';
-import { render } from 'preact';
 import { COMMANDS } from '../app/commands/all';
 import { frameSchedule, run } from './common';
-import { ConnectPage } from '../ui/connect';
-import { SignInPage } from '../ui/signin';
 
 const api = (window as unknown as { punchlist: BridgeApi }).punchlist;
 // Which methods the backend has decides which features show. If the main process does not answer, every call says
@@ -24,10 +18,6 @@ const api = (window as unknown as { punchlist: BridgeApi }).punchlist;
 let available: Available;
 try { available = await api.describe(); } catch { available = { repo: [], ai: [], docs: [], session: ['load'] }; }
 const services = bridged(api, available);
-const page = (el: preact.JSX.Element) => {
-  document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
-  render(<div id="app" class="connect"><section class="stage"><main class="view homeview" id="view" tabIndex={-1}>{el}</main></section></div>, document.getElementById('root')!);
-};
 async function startApp() {
   const local = await connectWindowLocal(api);
   const windowLocal = local.ok ? local.value : { read: () => null, write: () => local };
@@ -46,10 +36,4 @@ async function startApp() {
   });
 }
 
-function showStartup(startup: StartupConnection) {
-  if (startup.stage === 'signin') page(<SignInPage form={startup.form} />);
-  else if (startup.stage === 'connect') page(<ConnectPage form={startup.form} />);
-  else void startApp();
-}
-
-showStartup(resultValue(await startInstall(services, !!available.repo, showStartup)));
+await startApp();
