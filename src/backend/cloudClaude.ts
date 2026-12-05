@@ -132,9 +132,9 @@ async function waitForService(reply: Response | undefined, retries: number, retr
 }
 
 function refused(reply: Response, body: string): boolean {
-  if (reply.status === 401 || reply.status === 403) return true;
-  if (reply.status !== 400) return false;
-  // AWS and Google can report invalid or expired credentials as a 400.
+  if (reply.status === 401) return true;
+  if (reply.status !== 400 && reply.status !== 403) return false;
+  // A permission denial does not invalidate the sign-in. AWS can return an expired token as a 403 (#1739).
   const code = reply.headers.get('x-amzn-errortype') ?? body;
   return /ExpiredToken|UnrecognizedClient|API_KEY_INVALID/.test(code);
 }

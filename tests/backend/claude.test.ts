@@ -421,3 +421,11 @@ describe('request retries', () => {
     expect(attempts).toBe(3);
   });
 });
+
+it('reads Claude Messages usage including cached input', async () => {
+  const s = svc(fakeApi([{ usage: {
+    input_tokens: 11, output_tokens: 13, cache_read_input_tokens: 17, cache_creation_input_tokens: 19,
+  } }]));
+  await expect(s.converse!({ model: 'standard', prompt: 'q' })).resolves.toMatchObject({ tokens: 60 });
+  expect(s.use).toMatchObject({ input: 47, output: 13 });
+});
