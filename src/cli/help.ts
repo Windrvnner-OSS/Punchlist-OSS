@@ -37,7 +37,7 @@ const columns = (pairs: string[][]) => {
 export function topHelp(rows: readonly TypedRow[], descriptions: readonly EntryDescription[]): string {
   const described = new Map(descriptions.map((entry) => [entry.name, entry.description]));
   const lines = rows.filter((row) => !row.planned).map((row) => {
-    const label = row.aliases.length ? `${row.name} (${row.aliases.join(', ')})` : row.name;
+    const label = row.aliases.length ? `${row.name} (${row.aliases[0]})` : row.name;
     return [label, described.get(row.entries[0]) ?? ''];
   });
   return [
@@ -79,8 +79,7 @@ export function commandHelp(
     ...pages,
     '',
     'Flags:',
-    ...columns(own),
-    ...columns(GLOBALS),
+    ...columns([...own, ...GLOBALS]),
     '',
     EXIT_LINE,
   ].filter((line, at, all) => line !== '' || all[at - 1] !== '').join('\n');
