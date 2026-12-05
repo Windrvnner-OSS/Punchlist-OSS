@@ -118,6 +118,31 @@ test('a rank that exhausts its restart budget leaves later calls free to share a
   expect(spawn).toHaveBeenCalledTimes(3);
 });
 
+test('a protocol error with the worker-stop message is not replayed', async () => {
+  const stoppedMessage = 'The meaning search worker stopped.';
+  const worker = new Worker(`
+    const { parentPort, workerData } = require('node:worker_threads');
+    parentPort.on('message', ({ id, request }) => {
+      if (request.docId === 'failed') {
+        parentPort.postMessage({ id, error: workerData });
+        return;
+      }
+      parentPort.postMessage({ id, value: true });
+      if (request.kind === 'close') parentPort.close();
+    });
+  `, { eval: true, workerData: stoppedMessage });
+  const send = vi.spyOn(worker, 'postMessage');
+  const spawn = vi.fn(() => worker);
+  const search = startMeaningWorker({ localPath: root, modelPath: root, model: 'small', retries: 1 }, spawn);
+  searches.push(search);
+
+  await expect(search.needs('deal', 'failed')).rejects.toThrow(stoppedMessage);
+  expect(send).toHaveBeenCalledTimes(1);
+  await expect(search.needs('deal', 'healthy')).resolves.toBe(true);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(spawn).toHaveBeenCalledTimes(1);
+});
+
 test('interrupted puts never replay their streams and leave each document pending', async () => {
   const { search, spawn } = start('put-recovery', 1);
   await expect(search.put('deal', 'first', batches('partial evidence', 'exit'))).rejects.toThrow('worker stopped');
