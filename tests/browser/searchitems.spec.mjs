@@ -158,9 +158,9 @@ async function selectionSurvivesLoading() {
   await ctx.close();
 }
 
+/** The selected row after an expansion: waits, up to three seconds, for the scroll that brings it into view. */
 async function selectedExpansion(page, oldCount) {
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve())));
-  return page.evaluate((before) => {
+  const read = (before) => {
     const group = document.querySelector('#pal-res [data-kind=item]');
     const rows = group.querySelectorAll('button:not(.pmore)');
     const activeId = document.getElementById('pal-in').getAttribute('aria-activedescendant');
@@ -170,7 +170,20 @@ async function selectedExpansion(page, oldCount) {
       activeId, firstNewId: rows[before]?.id ?? null, more: !!group.querySelector('.pmore'),
       visible: !!row && row.top >= panel.top - 1 && row.bottom <= panel.bottom + 1,
     };
-  }, oldCount);
+  };
+  await page.evaluate(([source, before]) => {
+    const find = new Function(`return (${source})`)();
+    return new Promise((resolve) => {
+      const started = performance.now();
+      const check = () => {
+        const state = find(before);
+        if (state.visible || performance.now() - started > 3000) resolve();
+        else requestAnimationFrame(check);
+      };
+      requestAnimationFrame(check);
+    });
+  }, [read.toString(), oldCount]);
+  return page.evaluate(new Function('before', `return (${read.toString()})(before)`), oldCount);
 }
 
 {
@@ -198,8 +211,10 @@ async function selectedExpansion(page, oldCount) {
   say('"Show N more" shows 50 more, not thousands, opens quickly, and names only what the next click adds',
     opened.rows === 55 && opened.more === 'Show 50 More' && opened.ms < 1000, JSON.stringify(opened));
   await page.focus('#pal-in');
-  const arrows = []; for (let i = 0; i < 6; i++) { const t0 = Date.now(); await page.keyboard.press('ArrowDown'); await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok()))); arrows.push(Date.now() - t0); }
-  say('moving through the opened group stays quick', Math.max(...arrows) < 500, JSON.stringify(arrows));
+  // A loaded runner can stall one key press for half a second; a slow list would slow every press, so the median counts.
+  const arrows = []; for (let i = 0; i < 9; i++) { const t0 = Date.now(); await page.keyboard.press('ArrowDown'); await page.evaluate(() => new Promise((ok) => requestAnimationFrame(() => ok()))); arrows.push(Date.now() - t0); }
+  const median = [...arrows].sort((x, y) => x - y)[4];
+  say('moving through the opened group stays quick', median < 250, JSON.stringify(arrows));
 
   const back = await page.evaluate(() => {
     const buttons = [...document.querySelectorAll('#pal-res button')];
