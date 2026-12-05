@@ -124,7 +124,16 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   | Main action | `--accent` fill, `--accent-ink` text and icon, transparent edge | `.btn.pri`, send |
   | Bare | No fill, no edge; `--card-hover` and radius 9px under the pointer | Sidebar rows and menu items (8px); the Q&A panel's details and Responded by with its date |
 
-  A control at rest never has an edge without the `--card` fill under it: a thin outline around text with no `--card` fill under it is not one of the levels and fails the check, whether on the page or inside a pane. An edge here means a border, an `outline`, or a box-shadow ring. The as-built exceptions are the turned-off icon button's `--off-edge` ring (see Controls), the Ctrl K key cap in the sidebar's Search, and fields that sit inside a box or popup that already has its own fill (not a pane), which have a 1px `--line` edge on a transparent fill: the search field at the top of a menu or popup (`.psearch`), the note box's text area (`.fnote textarea`), the find field in Add deal (`.addfind input`). Every fill, edge, and text color resolves to a token from the control file (values in the Color table and `src/control.ts`), or to a `color-mix()` that `src/styles.css` or `src/ui/ui.css` already uses (for example the `-soft` tints, `--off-icon`, `--ink` at 6% on a highlighted menu row) or that this page specifies (the popup glass fill); any other mix or a written-in color fails.
+  A control at rest never has an edge without the `--card` fill under it: a thin outline around text with no
+  `--card` fill under it is not one of the levels and fails the check, whether on the page or inside a pane. An edge
+  here means a border, an `outline`, or a box-shadow ring. The as-built exceptions are the turned-off icon button's
+  `--off-edge` ring (see Controls), the Ctrl K key cap in the sidebar's Search, and fields that sit inside a box or
+  popup that already has its own fill (not a pane), which have a 1px `--line` edge on a transparent fill: the search
+  field at the top of a menu or popup (`.psearch`), the note box's text area (`.fnote textarea`), the find field in
+  Add deal (`.addfind input`). Every fill, edge, and text color resolves to a token from the control file (values in
+  the Color table and `src/control.ts`), or to a `color-mix()` that `src/styles.css` or `src/ui/ui.css` already uses
+  (for example the `-soft` tints, `--off-icon`, `--ink` at 6% on a highlighted menu row) or that this page specifies
+  (the popup glass fill); any other mix or a written-in color fails.
 - **Find in a document** (`.docfind`): A capsule of the same glass as the reading bar, at the top right of the page
   area, 16px from the right and 14px from the top. It holds a 30px field (`.psearch`, 9px radius, 13px text, a 1px
   `--line` edge), the count in 12.5px tabular `--ink-3` (“3 of 17”, “Searching…”, “No matches”), 30px previous
@@ -135,7 +144,13 @@ Soft tints, such as `--accent-soft` and `--high-soft`, mix their color at 10–1
   from the end when the composer resizes. The pane's glass shows behind and below the composer. Its shadow extends
   into the surrounding gaps. In dark, the placeholder and research details use stronger text tokens over glass
   and the document page's glow (#437, #438, #442).
-- **Radii:** Panes and dialogs are 22px (`--r-pane`); cards, search results, and the connection card 14px (`--r-card`); menus 12px; fields, selects, and list rows 9px (`--r-ctl`); and menu items and tooltips 8px. Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, the closed ask box, and notices are full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy them: the sidebar's `+` (8px), a sidebar deal's more button (7px), and `.colmenu .fb` (7px) (#622). Other built shapes with their own radii (the account row 10px, the search box 18px, Past conversations 16px, a sent message 16px, and research chips 8px) are not patterns for controls.
+- **Radii:** Panes and dialogs are 22px (`--r-pane`); cards, search results, and the connection card 14px
+  (`--r-card`); menus 12px; fields, selects, and list rows 9px (`--r-ctl`); and menu items and tooltips 8px.
+  Buttons, icon buttons, editable values, the dialog ×, chips, segmented controls and their options, the closed ask
+  box, and notices are full capsules (999px). These built exceptions are filed as bugs, and new controls do not copy
+  them: the sidebar's `+` (8px), a sidebar deal's more button (7px), and `.colmenu .fb` (7px) (#622). Other built
+  shapes with their own radii (the account row 10px, the search box 18px, Past conversations 16px, a sent message
+  16px, and research chips 8px) are not patterns for controls.
 - **Shadows:** `--shadow` is for panes; `--shadow-pop` for menus, popovers, search results, the connection card, notices, and tooltips; and `--shadow-dlg` for dialogs. In dark, a document page carries a faint glow (`--shadow-sheet`).
 - **Motion:** `--fast` is 160ms, `--base` 260ms, and `--slow` 420ms, all on `cubic-bezier(.2,.7,.2,1)`. Dialogs fade and lift 10px; buttons press to 97%. The system's reduced-motion setting turns all of it off.
 
@@ -191,17 +206,28 @@ Every size below was measured in the built app, in dark and light, at 1280×736 
 
 See reference screenshots 11 and 12.
 
-- **Placement and size:** A dialog is centered over the popup backdrop, in popup glass (both described in Glass, radii, and shadows), with a 22px radius and `--shadow-dlg`. It is 620px wide by default; confirms (`.sdlg`) are 560px; and Settings and import are 720px.
+- **Placement and size:** A dialog is centered over the popup backdrop, in popup glass (both described in Glass,
+  radii, and shadows), with a 22px radius and `--shadow-dlg`. It is 620px wide by default; confirms (`.sdlg`) are
+  560px; and Settings and import are 720px.
 - **Header:** The title (19px, 600) is at the left, and the close button, a round 30×30 ×, is at the top right (`.sdlg .x`), with the version or other short facts just left of it where they belong (Settings).
 - **Close is the × only.** There is no separate Cancel or Close button: the × and Escape close a dialog, and a click on the backdrop does not. Focus stays inside the dialog while it is open and returns to what opened it. An import closes at once like any dialog, since it is kept as it was left (see "An import in progress" under Storage and sharing between PCs in [docs/decisions.md](decisions.md)). Its "start over" link, beside "change" on the File row, asks first in the footer: "Clear this import and start over?", with Keep Going focused and Start Over filled. Keep Going returns the focus to where it was.
-- **Actions:** A dialog shows only its own actions, the main one filled. In a form they sit at the bottom right, with a count or an error at the footer's left; in a dialog taller than the window the body scrolls and the actions stay in reach. A confirm that deletes for good names the safe choice instead of Cancel (Keep the Deal, then Delete for Good).
+- **Actions:** A dialog shows only its own actions, the main one filled. In a form they sit at the bottom right,
+  with a count or an error at the footer's left; in a dialog taller than the window the body scrolls and the actions
+  stay in reach. A confirm that deletes for good names the safe choice instead of Cancel (Keep the Deal, then Delete
+  for Good).
 - **Form rows:** Rows in a form dialog are a label column and a value column, divided by 1px `--line` rules (Settings).
 - **Checklist wording review:** The Wording heading puts the 14px `.xcheck` checkbox 8px before the suggestion count.
   The label has a 24px target. The checkbox is checked when every available suggestion is checked.
 - **Import headings:** The Row field in Q&A and checklist spreadsheet imports shows “Not used” beside an unused entry
   (`.efstate.fail`, `--ink` in light for contrast). A tooltip gives the allowed range or the row in the preview.
-- **Drop areas** (`.dropzone`, the `FileDrop` component, every file drop area in the app): A drop area is a 12px-radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered above the words (for example "Drop a file here, or choose a file…", where "choose a file…" is an accent link that opens the file picker), 8px between them. A file dragged over it turns the edge accent and the fill `--accent-soft`. Where a drop area stands in for an empty list (the master checklist with no lists yet) it is 160px tall, in a dialog at least 360px tall.
-- **Add Deal:** The title and × are on one line. Below them is Find a deal, and below that the deals, each with Add (its tooltip "Add to my deals") or In your deals.
+- **Drop areas** (`.dropzone`, the `FileDrop` component, every file drop area in the app): A drop area is a
+  12px-radius area with a 1px dashed `--dash` edge on `--dash-bg`, the import icon at 20px in `--ink-3` centered
+  above the words (for example "Drop a file here, or choose a file…", where "choose a file…" is an accent link that
+  opens the file picker), 8px between them. A file dragged over it turns the edge accent and the fill
+  `--accent-soft`. Where a drop area stands in for an empty list (the master checklist with no lists yet) it is
+  160px tall, in a dialog at least 360px tall.
+- **Add Deal:** The title and × are on one line. Below them is Find a deal, and below that the deals, each with Add
+  (its tooltip "Add to my deals") or In your deals.
 - **Checklist duplicate review:** The Duplicates line and the footer show the latest retry failure reason.
   After Back, Next waits for a pending review request when the next review needs the model.
 

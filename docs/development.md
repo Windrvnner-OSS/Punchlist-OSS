@@ -278,8 +278,8 @@ with Carlito passes the file-name and formatting checks (#176).
 
 ### Deal-folder command coverage
 
-Folder migration coverage follows the audit rows below. The typed names are the CLI mappings, and the folder workflow tests in
-`tests/app/hostedFolderScan.test.ts` exercise hosted dispatch directly.
+Folder migration coverage follows the audit rows below. The typed names are planned CLI names, not available commands.
+The tests in `tests/app/hostedFolderScan.test.ts` exercise hosted dispatch directly.
 
 | Audit row | Typed operation | Catalog entry |
 | --- | --- | --- |
