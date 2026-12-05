@@ -1,8 +1,9 @@
+import { createDeal } from './createDeal.mjs';
 /**
- * A deal made once through the real new-deal flow and copied into each check's own browser context (#96). Making the
+ * A deal made once through the browser test fixture and copied into each check's own browser context (#96). Making the
  * deal and waiting for its first pass takes most of a check's time, so a suite whose checks all start from the same
  * indexed deal makes it once. Every copy is a context of its own, so no check can reach another's changes. The
- * new-deal, indexing and first-pass steps keep their own tests (regress.spec.mjs).
+ * indexing and first-pass steps keep their own tests (regress.spec.mjs).
  */
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 
@@ -25,20 +26,13 @@ async function fresh(browser, width = 1280, height = 736, colorScheme = 'light',
   await page.goto(URL);
   // with a deal in the saved state the app may open on it, so the ready app is waited for rather than the start page
   if (storageState) await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  else await page.waitForSelector('#fr-new');
+  else await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return { ctx, page };
 }
 
-/** Makes the deal Proseware on the reports folder through the New Deal dialog and waits for its first pass. */
+/** Makes the deal Proseware on the reports folder and waits for its first pass. */
 async function indexedDeal(page) {
-  await page.click('#fr-new');
-  await page.fill('#nd-name', 'Proseware');
-  await page.click('#nd-paste');
-  await page.fill('#nd-path', 'reports');
-  await page.press('#nd-path', 'Enter');
-  await page.waitForSelector('.ndrow');
-  await page.click('#nd-create');
-  await page.waitForSelector('#nd-create', { state: 'detached' });
+  await createDeal(page, 'Proseware', ['reports']);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   return page.evaluate(() => Object.keys(store.get().deals)[0]);
 }

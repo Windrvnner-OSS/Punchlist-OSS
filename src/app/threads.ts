@@ -104,7 +104,6 @@ export function carriedThread(prior: readonly Pick<KeptMessage, 'role' | 'state'
 }
 /** the action offered under an answer (#1054), as it is kept with the answer */
 const Offer = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('newDeal') }),
   z.object({ kind: z.literal('page'), dealId: z.string(), page: z.enum(['overview', 'findings', 'checklist', 'qa']) }),
   z.object({ kind: z.literal('unresolved'), dealId: z.string() }),
   z.object({ kind: z.literal('question'), text: z.string() }),

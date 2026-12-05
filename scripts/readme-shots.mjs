@@ -2,6 +2,7 @@
 // two data room folders, its first pass of findings and checklist, and a Q&A log of 2,000 questions across the
 // workstreams; a few more deals fill the sidebar. Each screen in dark and light at 1440x900, into docs/images/.
 //   npm run build && npm run serve &      then      node scripts/readme-shots.mjs
+import { createDeal } from '../tests/browser/createDeal.mjs';
 import { chromium } from 'playwright'; import fs from 'node:fs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const outDir = 'docs/images'; fs.mkdirSync(outDir, { recursive: true });
@@ -75,7 +76,8 @@ for (const scheme of ['dark', 'light']) {
   const ctx = await browser.newContext({ viewport: { width: +(process.env.W || 1440), height: +(process.env.H || 900) }, colorScheme: scheme }); const page = await ctx.newPage();
   await page.route('**/sample-pdf/*', (route) => route.fulfill({ path: reportPdf, contentType: 'application/pdf' }));
   const snap = async (name) => { await page.mouse.move(2, 450); await page.waitForTimeout(600); await page.screenshot({ path: `${outDir}/${name}-${scheme}.jpg`, type: 'jpeg', quality: 90 }); };
-  await page.goto(URL); await page.waitForSelector('#fr-new');
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   // other deals, so the sidebar looks like a team's
   await page.evaluate(async () => {
     const run = (n, i) => store.dispatch(store.commandNamed(n), i, { quiet: true });
@@ -84,13 +86,8 @@ for (const scheme of ['dark', 'light']) {
     store.ui({ toasts: [] });
   });
   // the deal shown: two data room folders, indexed, with its first pass done
-  await page.goto(URL); await page.waitForSelector('#fr-new, .dealrow');
-  await page.click('button[aria-label="Add deal"]');
-  await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new');
-  await page.fill('#nd-name', 'Proseware'); await page.fill('#nd-cp', 'Contoso Wind Partners').catch(() => {});
-  await page.click('#nd-paste'); for (const [i, p] of ['C:\\Deals\\Proseware\\Data room', 'C:\\Deals\\Proseware\\Advisor reports'].entries()) { await page.fill('#nd-path', p); await page.press('#nd-path', 'Enter'); await page.waitForFunction((n) => document.querySelectorAll('.ndrow').length === n, i + 1); }
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' });
-  const id = await page.evaluate(() => Object.values(store.get().deals).find((d) => d.name === 'Project Proseware').id);
+  const folders = ['C:\\Deals\\Proseware\\Data room', 'C:\\Deals\\Proseware\\Advisor reports'];
+  const id = await createDeal(page, 'Proseware', folders, { counterparty: 'Contoso Wind Partners' });
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length >= 3, id, { timeout: 60000 });
   await page.evaluate(async (dealId) => { await store.dispatch(store.commandNamed('EditDeal'), { dealId, product: 'Project finance', sector: 'Renewables', technology: 'Offshore wind' }, { quiet: true }); }, id);
   // more findings, as a deal part way through diligence has, beside the three from the first pass

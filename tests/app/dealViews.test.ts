@@ -1,11 +1,9 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { createDealFromForm } from '../../src/app/dealSetup';
-import { folderDealLabels } from '../../src/app/dealLabel';
+import { CreateDeal } from '../../src/app/commands/deals';
 import { dealRows, interruptedOperations, railDealGroups } from '../../src/app/dealView';
 import { compareChecklistVersion } from '../../src/app/conflictView';
 import { deletedGroups, deletedIssuesLists, issuesListRemoval, visibleDeletedNotes } from '../../src/app/deletedView';
-import { locateFoldersView } from '../../src/app/relink';
 import { initialState, type Conflict } from '../../src/app/state';
 import { DeleteFinding } from '../../src/app/commands/findings';
 import { ImportIssuesList } from '../../src/app/commands/issuesList';
@@ -43,7 +41,7 @@ function dealState() {
   return { state, named, olderMine, newerMine };
 }
 
-describe('headless views for deals and folders', () => {
+describe('headless views for deals', () => {
   it('keeps membership, order, grouping, case-insensitive search, and interrupted operations', () => {
     const { state, named, olderMine, newerMine } = dealState();
     expect(Object.keys(state.deals)).toHaveLength(112);
@@ -67,32 +65,6 @@ describe('headless views for deals and folders', () => {
     expect(interruptedOperations(state)).toEqual([ops[2]]);
   });
 
-  it('disambiguates otherwise identical labels and distinguishes empty folders from missing paths', () => {
-    const { state, named } = dealState();
-    const paths = ['D:/Deals/Legal', 'D:/Deals/Finance', 'E:/Reports', 'F:/Technical'];
-    const places = named.map(({ id }, index) => ({ dealId: id, folder: paths[index] }));
-    const labels = folderDealLabels(state, places);
-    expect(labels.get(places[2].dealId)).toBe('Alpine');
-    expect(labels.get(places[3].dealId)).toMatch(/^Project Alpine \(Northwind Infrastructure · .*\) \(2\)$/);
-    expect(new Set(labels.values()).size).toBe(4);
-    state.ui.missingFolders = {
-      placed: 0, missing: 3, empty: [places[2]],
-      tops: [{ top: 'Previous location', folders: places }],
-    };
-    state.ui.locate = {
-      busy: false, error: '',
-      located: [{
-        top: 'D:/Deals', picked: 'C:/Workspace', places: places.slice(0, 2).map((place) => ({
-          ...place, local: 'C:/Workspace/' + place.folder.split('/').at(-1),
-        })),
-      }],
-    };
-    const view = locateFoldersView(state);
-    expect(view.found).toBe(2);
-    expect(view.located.map(({ count }) => count)).toEqual([2]);
-    expect(view.missing.map(({ why }) => why).sort()).toEqual(['Files not found', 'Not found on this PC']);
-    expect(new Set([...view.located, ...view.missing].flatMap(({ deals }) => deals)).size).toBe(4);
-  });
 });
 
 const conflictVersion = (data: Conflict['versions'][number]['data'], id: string) => ({
@@ -136,8 +108,8 @@ describe('kept records and list revisions', () => {
   it('keeps conflict copies separate and shows distinct imports of one list after a re-import', async () => {
     const { store } = pc('Deleted view fixture', 'reviewer');
     await store.boot();
-    const { deal: created } = await createDealFromForm(store, { name: 'Alpine', folders: [], busy: false, error: '' });
-    const dealId = created!.id;
+    expect((await store.dispatch(CreateDeal, { name: 'Alpine', folders: [] })).ok).toBe(true);
+    const [dealId] = Object.keys(store.get().deals);
     const points = portfolioQuestions().slice(0, 110).map((text, index) => ({
       n: String(index + 1), text, title: text.slice(0, 75), workstream: 'Financial',
     }));

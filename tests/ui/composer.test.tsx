@@ -67,14 +67,13 @@ describe('slash commands in a deal’s ask box (#1054)', () => {
   it('"/" offers the commands, typing narrows them, and Enter picks one without sending', async () => {
     const m = await mount('Yonder');
     await m.type('/');
-    expect(options(m)).toEqual(['/add-unresolved', '/log-question', '/new-deal']);
+    expect(options(m)).toEqual(['/add-unresolved', '/log-question']);
     expect(m.box().getAttribute('aria-activedescendant')).toMatch(/-slash-0$/);
     await key('ArrowDown')(m);
     expect(m.host.querySelector('[role="option"][aria-selected="true"] .sc')?.textContent).toBe('/log-question');
-    await m.type('/deal');
-    expect(options(m)).toEqual(['/new-deal']);
+    await m.type('/log');
+    expect(options(m)).toEqual(['/log-question']);
     await m.press();
-    expect(m.store.get().ui.newDeal).toMatchObject({ name: '' });
     expect(m.box().value).toBe('');
     expect(m.store.get().threads).toEqual({});
   });
@@ -83,7 +82,7 @@ describe('slash commands in a deal’s ask box (#1054)', () => {
     const m = await mount('Quarry');
     await m.type('/permits');
     expect(options(m)).toEqual([]);
-    await m.type('/new');
+    await m.type('/log');
     let reachedPage = false;
     const pageKeys = (e: KeyboardEvent) => { if (e.key === 'Escape') reachedPage = true; };
     document.addEventListener('keydown', pageKeys);
@@ -91,10 +90,10 @@ describe('slash commands in a deal’s ask box (#1054)', () => {
     document.removeEventListener('keydown', pageKeys);
     expect(reachedPage).toBe(false);   // the reading pane behind the box stays open
     expect(options(m)).toEqual([]);
-    expect(m.box().value).toBe('/new');
+    expect(m.box().value).toBe('/log');
     await m.press();
     await settle();
-    expect(Object.values(m.store.get().threads)[0]?.[0]?.text).toBe('/new');
+    expect(Object.values(m.store.get().threads)[0]?.[0]?.text).toBe('/log');
   });
 
   it('Log Question puts its chip in the box, and the question typed after it is logged', async () => {
