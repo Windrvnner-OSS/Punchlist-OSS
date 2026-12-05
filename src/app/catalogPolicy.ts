@@ -49,7 +49,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
   ...policyEntries({
-    disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true,
+    disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
   }, ['Chat', 'AttachChatFile']),
   ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
 
@@ -90,7 +90,6 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RegroupDealItems',
   ]),
   // #1739: A conversation command is off for the MCP server.
-  ...policyEntries({ disposition: 'both', reference: 'dealId', mcp: false }, ['Ask']),
   ...policyEntries({ disposition: 'both', reference: 'dealId' }, [
     'CreateFinding', 'DealBrief', 'OpenGaps', 'ChecklistStanding', 'CheckAnswer',
     'IndexingProgress', 'SearchDeal', 'PreviewUnresolved',
@@ -103,7 +102,7 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies',
   ]),
-  ...policyEntries({ disposition: 'both', reference: 'deal', hostedOnly: true }, ['Chats']),
+  ...policyEntries({ disposition: 'both', reference: 'deal', hostedOnly: true, mcp: false }, ['Chats']),
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),

@@ -15,19 +15,20 @@ export const display2: CoverageRow[] = [
     what: 'A conversation shows each exchange: my message, attachments, the answer with sources, its state, '
       + 'time, research steps and offer.',
     command: 'chats',
-    step: 4,
+    step: 'public',
   },
   {
     id: 'display#42',
     what: 'The past conversations list shows each conversation per deal or across deals, last used, with search.',
     command: 'chats',
-    step: 4,
+    step: 'public',
   },
   {
     id: 'display#43',
     what: 'An answer in progress shows the live research steps or that it waits for sign-in.',
     command: 'chats',
     step: 4,
+    gap: 'that an answer waits for sign-in',
   },
   {
     id: 'display#44',

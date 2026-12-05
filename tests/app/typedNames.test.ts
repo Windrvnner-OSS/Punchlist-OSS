@@ -51,7 +51,9 @@ test('joining and leaving a deal preset opposite values of the one flag', () => 
 
 test('the MCP flag is on unless a command turns it off', () => {
   expect(mcpEnabled('ListQuestions')).toBe(true);
-  expect(mcpEnabled('Ask')).toBe(false);
+  expect(mcpEnabled('Chat')).toBe(false);
+  expect(mcpEnabled('Chats')).toBe(false);
+  expect(mcpEnabled('AttachChatFile')).toBe(false);
   expect(mcpEnabled('NoSuchCommand')).toBe(false);
 });
 

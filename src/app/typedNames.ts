@@ -186,8 +186,10 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('search', ['SearchDeal']),
   row('gaps', ['OpenGaps']),
   row('brief', ['DealBrief']),
-  row('ask', ['Ask', 'Chat'], planned),
-  row('chats', ['Chats'], planned),
+  row('ask', ['Chat']),
+  // The step `ask -f` takes for each file before the one ask that sends them all.
+  row('attach files', ['AttachChatFile']),
+  row('chats', ['Chats']),
   row('history', ['History'], planned),
   // IndexingProgress is one part of what `status` reports.
   row('status', ['Status', 'IndexingProgress'], planned),
