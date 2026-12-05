@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fail, notFound, ok } from '../../domain/result';
+import { fail, notFound, ok, rejected } from '../../domain/result';
 import { windowsPath } from '../../domain/sheets';
 import { dealMissing, defineAction } from '../action';
 import { startIndexing } from '../indexing';
@@ -61,17 +61,21 @@ export const UseLocatedFolders = defineAction({
     const current = store.get().deals[dealId]?.folders;
     if (!current) return fail(notFound('Deal not found', dealId));
     const folders = new Map(current.map((folder) => [windowsPath(folder.path), folder]));
-    const selected = placements.map(({ folder, local }) => ({ folder: folders.get(windowsPath(folder)), local }));
-    const stale = selected.findIndex(({ folder }) => !folder);
-    if (stale >= 0) {
-      return fail({
-        kind: 'conflict', message: 'Deal folder is no longer on the deal', recordId: placements[stale].folder,
-      });
+    const selected = [];
+    const seen = new Set<string>();
+    for (const { folder, local } of placements) {
+      const key = windowsPath(folder);
+      const recorded = folders.get(key);
+      if (!recorded) {
+        return fail({ kind: 'conflict', message: 'Deal folder is no longer on the deal', recordId: folder });
+      }
+      if (seen.has(key)) return fail(rejected(`Deal folder is listed twice: ${folder}`));
+      seen.add(key);
+      selected.push({ folder: recorded, local });
     }
     const results = [];
     const indexed = [];
     for (const { folder, local } of selected) {
-      if (!folder) continue;
       const place = { dealId, folder: folder.path, local };
       const result = await store.services.docs.placeFolders([place]);
       if (result.ok && result.value) indexed.push(folder);

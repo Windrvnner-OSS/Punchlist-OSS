@@ -21,7 +21,9 @@ export const TypedFolderInput = z.strictObject({
   path: z.string().min(1).describe('The folder\'s path on the PC'),
   label: LabelText.optional(),
 });
-const FolderInput = TypedFolderInput.extend({
+// Internal callers may provide a stored folder. Indexing progress is not command input.
+const FolderInput = z.object({
+  ...TypedFolderInput.shape,
   label: LabelText,
   files: z.number().int().nonnegative().describe('How many files the folder holds'),
   size: z.string().describe('The folder\'s size as shown, such as "1.2 GB"'),

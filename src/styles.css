@@ -728,8 +728,28 @@ body.reading .chatwrap.withdoc .reading-pane{animation:settle var(--slow) var(--
 
 .scrim.blur{backdrop-filter:blur(14px) saturate(120%)}
 .sdlg{width:560px;padding:22px 26px 10px}
-.sdlg .shead{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}.sdlg h2{font:600 19px var(--display);letter-spacing:-.3px;margin:0}
-.sdlg .x{width:30px;height:30px;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);display:grid;place-items:center;cursor:pointer}
+.sdlg .shead{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:6px;
+}
+.sdlg h2{
+  font:600 19px var(--display);
+  letter-spacing:-.3px;
+  margin:0;
+}
+.sdlg .x{
+  width:30px;
+  height:30px;
+  border-radius:999px;
+  border:1px solid var(--line);
+  background:var(--card);
+  color:var(--ink);
+  display:grid;
+  place-items:center;
+  cursor:pointer;
+}
 .sdlg .srow{display:grid;grid-template-columns:150px minmax(0,1fr);gap:16px;align-items:center;padding:16px 0;border-top:1px solid var(--line)}
 .sdlg .srow:first-of-type{border-top:0}.sdlg .srow .k{font-size:13.5px;color:var(--ink)}.sdlg .seg{width:max-content}
 .sdlg .who{display:flex;align-items:center;gap:12px;font-size:13.5px}.sdlg .who .avatar{width:34px;height:34px;font-size:12px}.sdlg .who b{font-weight:500;display:block}.sdlg .who span{color:var(--ink-2)}.sdlg .who .avatar{color:var(--accent-ink)}.sdlg .who .btn{margin-left:auto}

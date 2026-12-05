@@ -21,7 +21,7 @@ const said = (n: number) => `${n.toLocaleString('en-US')} deal folder${n === 1 ?
 /** the notice showing about missing folders, so it is replaced rather than added to */
 const notices = new WeakMap<Store, number>();
 
-/** Ask the backend where the folders are now; keep what is missing for the Overview. Null when it could not be asked. */
+/** Ask where the folders are now and keep what is missing for the Overview. Null if the read failed. */
 export async function lookAgain(store: Store): Promise<FolderSearch | null> {
   const r = await settled(() => store.services.docs.findFolders(dealIds(store)));
   if (!r.ok) return null;

@@ -49,7 +49,7 @@ export function checkedOffer(state: State, scope: Scope, raw: unknown): AnswerOf
 }
 
 /** An offer that runs when pressed; **Log Question** opens its card on screen instead. */
-export type RunOffer = Exclude<AnswerOffer, { kind: 'question' | 'newDeal' }>;
+export type RunOffer = Exclude<AnswerOffer, { kind: 'question' }>;
 
 /** A person pressed the offer's button. Checked again now, as the deal may have gone since the answer came. */
 export function runOffer(store: Store, offer: RunOffer, navigate: (hash: string) => void) {

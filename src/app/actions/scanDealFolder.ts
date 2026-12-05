@@ -6,7 +6,7 @@ import { folderListed, guessLabel } from '../dealFolders';
 import { likelyTwin } from '../dupes';
 import type { Store } from '../store';
 
-export async function scanFolderPaths(store: Store, paths: string[]) {
+async function scanFolderPaths(store: Store, paths: string[]) {
   const folders: { path: string; label: string; files: number; size: string }[] = [];
   for (const path of paths) {
     const scan = await store.services.docs.scanFolder(path);
@@ -16,13 +16,27 @@ export async function scanFolderPaths(store: Store, paths: string[]) {
   return ok(folders);
 }
 
-export async function findRoomTwin(store: Store, paths: string[], dealId?: string) {
+async function findRoomTwin(store: Store, paths: string[], dealId?: string) {
   const state = store.get();
   const otherDeals = Object.keys(state.deals).filter((id) => id !== dealId);
   if (!otherDeals.length || !paths.length || !store.services.docs.sameRoom) return ok(undefined);
   const matches = await store.services.docs.sameRoom(paths, otherDeals);
   if (!matches.ok) return matches;
   return ok(likelyTwin(state, { name: '' }, matches.value)?.room);
+}
+
+export async function prepareTypedFolders(
+  store: Store, folders: { path: string; label?: string }[], dealId?: string,
+) {
+  const paths = folders.map(({ path }) => path);
+  const scanned = await scanFolderPaths(store, paths);
+  if (!scanned.ok) return scanned;
+  const room = await findRoomTwin(store, paths, dealId);
+  if (!room.ok) return room;
+  return ok({
+    folders: scanned.value.map((folder, index) => ({ ...folder, label: folders[index].label ?? folder.label })),
+    room: room.value,
+  });
 }
 
 export const ScanDealFolder = defineAction({
@@ -36,21 +50,18 @@ export const ScanDealFolder = defineAction({
   run: async (store, { dealId, paths }) => {
     const missing = dealId && dealMissing(store, dealId);
     if (missing) return missing;
-    const scanned = await scanFolderPaths(store, paths);
-    if (!scanned.ok) return scanned;
+    const prepared = await prepareTypedFolders(store, paths.map((path) => ({ path })), dealId);
+    if (!prepared.ok) return prepared;
+    const { folders, room } = prepared.value;
     const current = dealId ? store.get().deals[dealId]?.folders ?? [] : [];
-    const rows = [];
-    for (const folder of scanned.value) {
-      const twin = await findRoomTwin(store, [folder.path], dealId);
-      if (!twin.ok) return twin;
+    return ok(folders.map((folder) => {
       const over = overlap(current, folder);
-      rows.push({
+      return {
         ...folder,
         alreadyListed: folderListed(current, folder.path),
         ...(over ? { overlap: over } : {}),
-        ...(twin.value ? { twin: twin.value } : {}),
-      });
-    }
-    return ok(rows);
+        ...(room ? { twin: room } : {}),
+      };
+    }));
   },
 });

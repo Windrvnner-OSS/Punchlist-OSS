@@ -9,7 +9,7 @@ import { dealTwin, dealLabel } from '../app/state';
 import { dealRows } from '../app/dealView';
 
 /**
- * Add deal: every deal in the shared folder, to add to your own list. It is the only way to join a deal. Deals to add come first; the ones already yours come last.
+ * Lists shared deals so you can join them. Deals to add come first, followed by the ones already in your list.
  */
 export function AddDealDialog() {
   const store = useStore(); const s = useAppState();

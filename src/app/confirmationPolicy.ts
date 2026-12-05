@@ -21,7 +21,7 @@ import { SetDealMember } from './commands/members';
 import { DeleteQuestion, responseText, SetResponse, UseAsResponse } from './commands/questions';
 import type { Store } from './store';
 import type { RoomMatch } from '../ports';
-import { findRoomTwin, scanFolderPaths } from './actions/scanDealFolder';
+import { prepareTypedFolders } from './actions/scanDealFolder';
 import { likelyTwin } from './dupes';
 import { typedDeleteNameMatches } from './dealDeleteName';
 import { requireDeleteObservation } from './dealSetup';
@@ -78,18 +78,6 @@ export function prepareCreation(
 
 type TypedFolders = { path: string; label?: string }[];
 type HostedCreation = Omit<z.output<typeof CreateDeal.input>, 'folders' | 'indexHere'> & { folders: TypedFolders };
-
-async function prepareTypedFolders(store: Store, folders: TypedFolders, dealId?: string) {
-  const paths = folders.map(({ path }) => path);
-  const scanned = await scanFolderPaths(store, paths);
-  if (!scanned.ok) return scanned;
-  const room = await findRoomTwin(store, paths, dealId);
-  if (!room.ok) return room;
-  return ok({
-    folders: scanned.value.map((folder, index) => ({ ...folder, label: folders[index].label ?? folder.label })),
-    room: room.value,
-  });
-}
 
 export async function prepareHostedCreation(store: Store, input: HostedCreation, submissionId?: string) {
   if (!input.folders.length) return prepareCreation(store, { ...input, folders: [] }, submissionId);
