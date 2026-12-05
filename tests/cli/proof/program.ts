@@ -1,0 +1,57 @@
+// The built `punchlist` program, run as separate processes in a fresh profile (#1739).
+import { execFile } from 'node:child_process';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import path from 'node:path';
+import { promisify } from 'node:util';
+// @ts-expect-error The builder is a standalone JavaScript script.
+import { buildCli } from '../../../scripts/cli-build.mjs';
+
+export type Run = { code: number; stdout: string; stderr: string };
+
+/** Build the program with the scripted model into a new folder under out/, and return its entry file. */
+export async function buildProofProgram(): Promise<{ dir: string; file: string }> {
+  mkdirSync('out', { recursive: true });
+  const dir = mkdtempSync(path.resolve('out/cli-proof-'));
+  await buildCli(dir, { realModel: false, standIn: path.resolve('tests/cli/proof/standIn.ts') });
+  return { dir, file: path.join(dir, 'punchlist.mjs') };
+}
+
+/** One profile of the program: its own install folder, so nothing touches the person's own. */
+export function profile(file: string, home: string, env: Record<string, string> = {}) {
+  const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve) => {
+    const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env }, maxBuffer: 1 << 28 },
+      (error, stdout, stderr) => resolve({
+        code: error ? ((error as { code?: number }).code ?? 1) : 0, stdout, stderr,
+      }));
+    child.stdin?.end(input);
+  });
+  /** Run a command with --format json and return its parsed envelope. */
+  const json = async (...argv: string[]) => {
+    const result = await run([...argv, '--format', 'json']);
+    return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
+  };
+  return { run, json, home };
+}
+
+/** The program starts its host and leaves it running, so a test stops the hosts started under its folder. */
+export async function stopHostsUnder(folder: string) {
+  const execute = promisify(execFile);
+  if (process.platform === 'win32') {
+    const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
+    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+    await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
+    return;
+  }
+  await execute('pkill', ['-f', folder]).catch(() => undefined);
+}
+
+/** Run `read` until `done` accepts what it returned (the program has no wait of its own for background work). */
+export async function until<T>(what: string, read: () => Promise<T>, done: (value: T) => boolean, seconds = 60) {
+  const end = Date.now() + seconds * 1000;
+  for (;;) {
+    const value = await read();
+    if (done(value)) return value;
+    if (Date.now() > end) throw new Error(`Timed out waiting for ${what}: ${JSON.stringify(value).slice(0, 600)}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
