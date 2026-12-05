@@ -225,6 +225,69 @@ test('a rank still times out while a producer is waiting for its next batch', as
   }
 });
 
+test('an incomplete cover does not wait on the host batch producer', async () => {
+  vi.useFakeTimers();
+  const search = startMeaningWorker({ localPath: root, modelPath: root, model: 'small', retries: 0, inactivityMs: 100 },
+    () => new Worker(`
+      const { parentPort } = require('node:worker_threads');
+      parentPort.on('message', ({ request }) => {
+        if (request.kind === 'put') request.port.postMessage('pull');
+      });
+    `, { eval: true }));
+  searches.push(search);
+  const reading = deferred<void>();
+  const nextBatch = deferred<void>();
+  async function* input() {
+    reading.resolve(undefined);
+    await nextBatch.promise;
+    yield ['evidence'];
+  }
+  const put = search.put('deal', 'document', input());
+  try {
+    await reading.promise;
+    const cover = search.cover('deal', { docIds: ['document'], completeListing: false });
+    const finished = Promise.allSettled([put, cover]);
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await finished).map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+  } finally {
+    nextBatch.resolve(undefined);
+  }
+});
+
+test.each([false, true])('a timed-out rank waits for worker exit before replay (close: %s)', async (close) => {
+  vi.useFakeTimers();
+  const { search, gate, spawn } = start('deadline-exit', 1, 100);
+  const rank = search.rank('deal', 'hold', ['document']);
+  await waitForEncode(gate);
+  const worker: Worker = spawn.mock.results[0].value;
+  const terminate = worker.terminate.bind(worker);
+  const exiting = deferred<void>();
+  const stop = vi.spyOn(worker, 'terminate').mockImplementation(() => exiting.promise.then(terminate));
+  try {
+    await vi.advanceTimersByTimeAsync(100);
+    expect(stop).toHaveBeenCalledTimes(1);
+    // Let the real replacement backoff pass while the first worker still owns the index.
+    await sleep(125);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    if (close) {
+      const closed = search.close();
+      exiting.resolve(undefined);
+      await closed;
+      expect(await rank).toMatchObject({ result: { ok: false, error: { message: 'Meaning search is closed.' } } });
+      expect(spawn).toHaveBeenCalledTimes(1);
+    } else {
+      releaseEncode(gate);
+      exiting.resolve(undefined);
+      expect(await rank).toMatchObject({ result: { ok: true, value: new Map() } });
+      expect(spawn).toHaveBeenCalledTimes(2);
+    }
+  } finally {
+    exiting.resolve(undefined);
+    stop.mockRestore();
+  }
+});
+
 test('a protocol error with the worker-stop message is not replayed', async () => {
   const stoppedMessage = 'The meaning search worker stopped.';
   const worker = new Worker(`
@@ -272,16 +335,24 @@ test('closing during replacement backoff prevents another worker from opening', 
 });
 
 test('close drains a pending encode before disposing the worker', async () => {
-  const { search, gate, spawn } = start('drain');
+  vi.useFakeTimers();
+  const { search, gate, spawn } = start('drain', 0, 100);
   const put = search.put('deal', 'document', batches('hold'));
   const queued = search.put('deal', 'queued', batches('pending evidence'));
-  await vi.waitFor(() => expect(Atomics.load(gate, 0)).toBe(1));
+  const finished = Promise.allSettled([put, queued]);
+  await waitForEncode(gate);
   const terminate = vi.spyOn(spawn.mock.results[0].value, 'terminate');
+  expect(vi.getTimerCount()).toBe(1);
   const closed = search.close();
-  Atomics.store(gate, 1, 1);
-  Atomics.notify(gate, 1);
-  await expect(Promise.all([put, queued])).resolves.toEqual([undefined, undefined]);
+  try {
+    await vi.advanceTimersByTimeAsync(101);
+    expect(vi.getTimerCount()).toBe(1);
+  } finally {
+    releaseEncode(gate);
+  }
+  expect((await finished).map(({ status }) => status)).toEqual(['fulfilled', 'fulfilled']);
   await closed;
+  expect(vi.getTimerCount()).toBe(0);
   expect(terminate).not.toHaveBeenCalled();
   const reopened = start('drain').search;
   expect(await reopened.needs('deal', 'document')).toBe(false);
