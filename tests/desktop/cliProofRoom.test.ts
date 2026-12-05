@@ -1,0 +1,83 @@
+// @vitest-environment node
+// The proof (#1739), the data room side: deals, folders, documents, draft families and search, by commands alone.
+import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs';
+import path from 'node:path';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+import { buildProofProgram, profile, stopHostsUnder, until } from '../cli/proof/program';
+import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { pdf, put } from '../e2e/kit';
+import { processTimeout } from './hostLifecycleHarness';
+
+let program: { dir: string; file: string };
+let root: string;
+let pc: Pc;
+beforeAll(async () => {
+  program = await buildProofProgram();
+  mkdirSync('out', { recursive: true });
+  root = mkdtempSync(path.resolve('out/cli-proof-room-'));
+}, processTimeout * 3);
+afterAll(async () => {
+  await stopHostsUnder(root);
+  rmSync(program.dir, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true });
+});
+
+const docsOf = async () => done(await pc.json('docs', '--deal', '1')).items as { doc: string; docId: string }[];
+test('draft versions are grouped into a family, linked, unlinked and the current one chosen', async () => {
+  pc = profile(program.file, path.join(root, 'pc'));
+  const vdr = writeDataRoom(root);
+  put(vdr, '02 Drafts/Credit Agreement v1.pdf', pdf('credit agreement draft one', 2));
+  put(vdr, '02 Drafts/Credit Agreement v2.pdf', pdf('credit agreement draft two', 2));
+  put(vdr, '02 Drafts/Side letter (draft).pdf', pdf('side letter draft', 1));
+  await startTeam(pc, root, vdr, 6);
+  done(await pc.json('scan', 'docs', '--deal', '1'));
+  const family = done(await pc.json('families', '--deal', '1')).families.find(
+    (row: { name: string }) => row.name === 'credit agreement');
+  expect(family.drafts.map((draft: { path: string }) => path.basename(draft.path)).sort()).toEqual(
+    ['Credit Agreement v1.pdf', 'Credit Agreement v2.pdf']);
+  expect(family.drafts[0].clues.map((clue: { kind: string }) => clue.kind)).toEqual(
+    expect.arrayContaining(['File name', 'Folder', 'created', 'modified']));
+  const byName = Object.fromEntries((await docsOf()).map((d) => [d.doc, d]));
+  const v1 = byName['Credit Agreement v1.pdf'];
+  const v2 = byName['Credit Agreement v2.pdf'];
+  done(await pc.json('set', 'current', '--doc', v1.docId, '--deal', '1'));
+  const current = done(await pc.json('families', '--document', v1.docId, '--deal', '1')).families[0];
+  expect(current.drafts.find((draft: { docId: string }) => draft.docId === v1.docId).current).toBe(true);
+  done(await pc.json('unlink', 'docs', '--docs', JSON.stringify([v1.docId, v2.docId]), '--deal', '1'));
+  const side = byName['Side letter (draft).pdf'];
+  done(await pc.json('link', 'docs', '--docs', JSON.stringify([v1.docId, side.docId]), '--deal', '1'));
+  const linked = done(await pc.json('families', '--document', side.docId, '--deal', '1')).families[0];
+  expect(linked.drafts.map((draft: { docId: string }) => draft.docId).sort()).toEqual([v1.docId, side.docId].sort());
+}, processTimeout * 3);
+
+test('a file is attached, folders are added, removed, restored and located, and the deal is scanned', async () => {
+  const outside = path.join(root, 'outside');
+  put(outside, 'Side.pdf', pdf('side letter', 1));
+  const attached = done(await pc.json('add', 'docs', '-f', path.join(outside, 'Side.pdf'), '--deal', '1'));
+  expect(attached).toMatchObject({ doc: 'Side.pdf', docId: expect.stringMatching(/^doc_/) });
+  const second = path.join(root, 'room2');
+  put(second, 'Legal/Permit.pdf', pdf('permit', 1));
+  const preview = done(await pc.json('add', 'folders', '--preview', '--paths', JSON.stringify([second]), '--deal',
+    '1'));
+  expect(preview).toEqual([expect.objectContaining({ path: second, files: 1, alreadyListed: false })]);
+  done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: second, label: 'Second room' }]),
+    '--deal', '1'));
+  expect(done(await pc.json('index', '--deal', '1'))).toEqual({ started: true });
+  await until('the second room to be indexed', docsOf, (docs) => docs.some((d) => d.doc === 'Permit.pdf'));
+  await until('indexing to settle', () => pc.json('status', '--deal', '1'),
+    (r) => r.body?.data?.indexing?.indexed === r.body?.data?.indexing?.files);
+  done(await pc.json('edit', 'deals', '--folder', JSON.stringify({ path: second, label: 'Permits' }), '--deal', '1'));
+  await approved(pc, 'remove', 'folders', '--path', second, '--deal', '1');
+  done(await pc.json('restore', 'folders', '--path', second, '--deal', '1'));
+  expect(done(await pc.json('folders', '--deal', '1'))).toEqual([]);
+
+  const moved = path.join(root, 'room2-moved');
+  renameSync(second, moved);
+  const missing = await until('the moved folder to be missing', () => pc.json('folders', '--deal', '1'),
+    (r) => r.body?.data?.length > 0);
+  expect(missing.body.data[0]).toMatchObject({ folder: second, reason: 'missing' });
+  const located = done(await pc.json('locate', 'folders', '--folder', second, '--path', moved, '--deal', '1'));
+  expect(located.candidates).toEqual([expect.objectContaining({ folder: second, local: moved })]);
+
+  done(await pc.json('scan', 'docs', '--deal', '1'));
+}, processTimeout * 4);
