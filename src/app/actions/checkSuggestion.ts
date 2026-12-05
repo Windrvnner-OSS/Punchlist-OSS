@@ -1,6 +1,6 @@
 import { samePerson } from '../../domain/names';
 import { z } from 'zod';
-import { fail, notFound, ok, rejected, settled, signedOut } from '../../domain/result';
+import { fail, notFound, ok, rejected, signedOut } from '../../domain/result';
 import { defineAction } from '../action';
 import { scopeOfKey } from '../conversationScope';
 import type { Message } from '../state';
@@ -66,7 +66,7 @@ async function runCheck(store: Store, { conversation, dealId, person, message, q
   let failed = false;
   try {
     setSuggestionCheck(store, conversation, answerId, questionId, 'asking');
-    const checked = await settled(() => CheckAnswer.run(store, { dealId, question: text, answer }));
+    const checked = await CheckAnswer.run(store, { dealId, question: text, answer });
     const current = store.get();
     if (!samePerson(current.user?.name, person)) return fail(signedOut('Sign-in changed'));
     const latest = finishedAnswer(current, conversation, answerId);

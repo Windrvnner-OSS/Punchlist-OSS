@@ -118,7 +118,6 @@ test('saves the question and its pending reply together before answering', async
   await store.quiesce();
 });
 
-
 test("says which sent files can be added to the finding's sources", async () => {
   const { store } = make();
   const dealId = await deal(store);
@@ -146,6 +145,14 @@ test("says which sent files can be added to the finding's sources", async () => 
     await addSources(lease);
     expect(await read(finding)).toMatchObject(withFiles(
       { ...lease, canAddToSources: false }, { ...amendment, canAddToSources: true },
+    ));
+    // a recovered chat of another deal can name this finding's id; the finding is not that deal's, so nothing is offered
+    const otherDealId = await deal(store, 'Other');
+    const foreign = convKey({ kind: 'finding', dealId: otherDealId, findingId });
+    store.setThread(foreign, [sent]);
+    const foreignRead = await session.dispatch({ name: 'Chats', input: { deal: otherDealId, chat: foreign } });
+    expect(foreignRead).toMatchObject(withFiles(
+      { ...lease, canAddToSources: false }, { ...amendment, canAddToSources: false },
     ));
     for (const key of [onDeal, onQuestion]) {
       expect(await read(key)).toMatchObject({ ok: true, value: { data: { messages: [{ attached: [
