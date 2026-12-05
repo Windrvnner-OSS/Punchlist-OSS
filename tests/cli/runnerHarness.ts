@@ -20,6 +20,9 @@ export const descriptions = [
   entry('ListQuestions', { deal: text, page: { type: 'integer' }, from: text }, ['deal']),
   entry('DeleteQuestion', { dealId: text, questionId: text }, ['dealId', 'questionId']),
   entry('DeleteDeal', { dealId: text }, ['dealId']),
+  entry('GetNote', { deal: text, note: text }, ['deal', 'note']),
+  entry('RankNotes', { deal: text, query: text }, ['deal', 'query']),
+  entry('ListNotes', { deal: text }, ['deal']),
   entry('SignIn', { key: text }, ['key']),
   entry('Join', { dealId: text, on: { type: 'boolean' } }, ['dealId']),
   entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
@@ -50,6 +53,14 @@ export const rows: TypedRow[] = [
       { entry: 'ListQuestions' },
     ],
   },
+  {
+    name: 'notes', aliases: [], entries: ['ListNotes', 'RankNotes', 'GetNote'],
+    by: [
+      { entry: 'GetNote', when: { ids: 'one' } },
+      { entry: 'RankNotes', when: { flag: 'query' } },
+      { entry: 'ListNotes' },
+    ],
+  },
   { name: 'delete questions', aliases: ['delete question'], entries: ['DeleteQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
   { name: 'login', aliases: [], entries: ['SignIn'] },
@@ -78,6 +89,8 @@ export const positionals = {
   GetDeal: ['deal'],
   DeleteDeal: ['dealId'],
   DeleteQuestion: ['questionId'],
+  GetNote: ['note'],
+  RankNotes: ['query'],
 };
 export const deals = [
   { id: 'd_a', name: 'Project Atlas' }, { id: 'd_b', name: 'Project Atlas Holdings' },

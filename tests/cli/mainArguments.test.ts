@@ -172,3 +172,12 @@ test('an identifier typed as a flag picks the same entry as the word that would 
   expect(flagged.calls.at(-1)?.name).toBe('DeleteQuestion');
   expect(flagged.calls.at(-1)).toEqual(word.calls.at(-1));
 });
+
+test('a flag the table picks an entry by is not counted as an identifier', async () => {
+  const search = setup({});
+  expect(await search.go('notes', '--deal', '1', '--query', 'covenants')).toBe(0);
+  expect(search.calls.at(-1)?.name).toBe('RankNotes');
+  const get = setup({});
+  expect(await get.go('notes', '--deal', '1', '--note', 'n_1')).toBe(0);
+  expect(get.calls.at(-1)?.name).toBe('GetNote');
+});

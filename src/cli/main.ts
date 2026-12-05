@@ -110,6 +110,8 @@ function readBase(text: string | undefined): Result<number | undefined> {
 /** Identifiers typed as flags (`--question 12`) count as the words that would fill them, picking a get (#1739). */
 function flaggedIds(row: TypedRow, args: Parsed, positionals: Deps['positionals']): number {
   const names = new Set(row.entries.flatMap((entry) => (positionals[entry] ?? []).map(kebab)));
+  // a flag the table itself uses to pick an entry (`--query`) is that pick, not an identifier
+  for (const pick of row.by ?? []) names.delete(pick.when?.flag ?? '');
   return [...args.flags.keys()].filter((name) => names.has(name)).length;
 }
 
