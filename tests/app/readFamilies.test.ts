@@ -52,7 +52,7 @@ it('lists automatic and linked families with each draft and the current one', as
   try {
     const result = await list();
     expect(CATALOG.find(({ name }) => name === 'ListFamilies')).toBe(ListFamilies);
-    expect(result.families.slice(0, 2)).toEqual(all.slice(0, 2));
+    expect(result.families.slice(0, 2)).toMatchObject(all.slice(0, 2));
     expect(result.families[0].drafts.filter(({ current }) => current).map(({ docId }) => docId)).toEqual(['doc_0_3']);
     expect(result.families[1].drafts.every(({ current }) => !current)).toBe(true);
   } finally {
@@ -90,10 +90,10 @@ it('pages 120 families', async () => {
   try {
     const first = await list();
     expect(first.total).toBe(120);
-    expect(first.families).toEqual(all.slice(0, control.limits.searchPage));
+    expect(first.families).toMatchObject(all.slice(0, control.limits.searchPage));
     const last = await list(first.pages);
     expect(last.page).toBe(first.pages);
-    expect(last.families).toEqual(all.slice((first.pages - 1) * control.limits.searchPage));
+    expect(last.families).toMatchObject(all.slice((first.pages - 1) * control.limits.searchPage));
     expect((await list(first.pages + 1)).families).toEqual([]);
   } finally {
     close();

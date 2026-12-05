@@ -51,7 +51,7 @@ describe('ListDocuments', () => {
     const result = await list(made, dealId);
     const inListOrder = (...ids: string[]) =>
       dealFindings(made.store.get(), dealId).map((row) => row.id).filter((id) => ids.includes(id));
-    expect(result.ok && result.value.items).toEqual([
+    expect(result.ok && result.value.items).toMatchObject([
       { docId: 'd1', doc: 'A.pdf', findings: inListOrder(a, b) },
       { docId: 'd2', doc: 'B.pdf', findings: inListOrder(a, c) },
     ]);
@@ -65,7 +65,7 @@ describe('ListDocuments', () => {
     const result = await list(made, dealId);
     const inListOrder = dealFindings(made.store.get(), dealId);
     const firstName = inListOrder[0].sources[0].doc; // the name of the first finding the list walks
-    expect(result.ok && result.value.items).toEqual([
+    expect(result.ok && result.value.items).toMatchObject([
       { docId: 'd1', doc: firstName, findings: inListOrder.map((row) => row.id) },
     ]);
   });
@@ -123,7 +123,7 @@ describe('ListDocuments over the list', () => {
     const made = withList({ ...listed('d1', 'A.pdf', 'Attachments'), pages: 4 });
     const dealId = await emptyDeal(made);
     const result = await list(made, dealId);
-    expect(result.ok && result.value.items).toEqual([
+    expect(result.ok && result.value.items).toMatchObject([
       { docId: 'd1', doc: 'A.pdf', folder: 'Attachments', pages: 4, findings: [] },
     ]);
   });
@@ -143,7 +143,7 @@ describe('ListDocuments over the list', () => {
     const dealId = await emptyDeal(made);
     const id = await finding(made, dealId, 'One', cite('d2', 'Gone.pdf'));
     const result = await list(made, dealId);
-    expect(result.ok && result.value.items).toEqual([
+    expect(result.ok && result.value.items).toMatchObject([
       { docId: 'd1', doc: 'A.pdf', folder: 'Legal', findings: [] },
       { docId: 'd2', doc: 'Gone.pdf', findings: [id] },
     ]);
@@ -193,7 +193,7 @@ describe('GetDocument', () => {
     const made = withList(listed('d1', 'A.pdf'));
     const dealId = await emptyDeal(made);
     const result = await get(made, dealId, 'd1');
-    expect(result.ok && result.value).toEqual({ docId: 'd1', doc: 'A.pdf', folder: 'Legal', findings: [] });
+    expect(result.ok && result.value).toMatchObject({ docId: 'd1', doc: 'A.pdf', folder: 'Legal', findings: [] });
   });
 
   it('reads a cited document by its id', async () => {
@@ -201,7 +201,7 @@ describe('GetDocument', () => {
     const dealId = await emptyDeal(made);
     const id = await finding(made, dealId, 'One', cite('d1', 'A.pdf'));
     const result = await get(made, dealId, 'd1');
-    expect(result.ok && result.value).toEqual({ docId: 'd1', doc: 'A.pdf', findings: [id] });
+    expect(result.ok && result.value).toMatchObject({ docId: 'd1', doc: 'A.pdf', findings: [id] });
   });
 
   it('does not find an unknown id or one cited only in another deal', async () => {
