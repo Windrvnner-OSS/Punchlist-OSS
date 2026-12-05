@@ -2,12 +2,17 @@
 import { z } from 'zod';
 import { defineAction } from '../action';
 import { NOTHING_TO_IMPORT } from '../commands/importQuestions';
-import { ImportIssuesListInput, RevertIssuesList } from '../commands/issuesList';
-import { importIssuesList, readIssuesList, readPastedIssuesList, reviewIssuesList } from '../issuesList';
+import { ImportIssuesListInput, noChangeMessage, RevertIssuesList } from '../commands/issuesList';
+import {
+  importIssuesList, issuePointWaits, numberedIssuesLists, pastedIssuesSource, previewIssuesSource,
+  readIssuesList, readPastedIssuesList, reviewIssuesList, type ReadIssuesList,
+} from '../issuesList';
 import { fail, ok, rejected } from '../../domain/result';
+import { dealFindings } from '../state';
 import type { Store } from '../store';
 import { hasWords, ImportPath, isPosition, NOT_IN_PREVIEW, recordedUndo } from './importParts';
 import { loadedDeal } from './loadedDeal';
+import { pageField, paged } from './reads';
 
 const { points } = ImportIssuesListInput.shape;
 const dealId = z.string().min(1).describe('The id of a deal');
@@ -28,13 +33,13 @@ const DocumentRefInput = z.object({
   docId: z.string().describe('The id the documents service gave the attached file'),
 });
 
-const PreviewInput = z.union([
-  z.object({ dealId, path: ImportPath }),
+const sourceInputs = [
+  z.object({ dealId, path: ImportPath, page: pageField }).strict(),
   z.object({
-    dealId,
+    dealId, page: pageField,
     text: z.string().refine(hasWords, NOTHING_TO_IMPORT).describe('The issues list, pasted as text'),
-  }),
-]);
+  }).strict(),
+] as const;
 
 const ApplyInput = z.object({
   dealId,
@@ -72,42 +77,122 @@ function writtenCounts(store: Store, opId: string, docId: string) {
   return { created: created.length, joined: onRaised + onMade };
 }
 
+const previewOutput = z.object({
+  doc: DocumentRefInput,
+  list: z.number(),
+  total: z.number(), page: z.number(), pages: z.number(), waiting: z.number(),
+  items: z.array(IssuePointInput.extend({
+    destination: z.object({ findingId: z.string().optional(), title: z.string(), point: z.string().optional() }),
+    waiting: z.boolean(),
+  })),
+});
+
+function previewSnapshot(store: Store, dealId: string, list: ReadIssuesList) {
+  const state = store.get();
+  const review = reviewIssuesList(state, dealId, list, new Set());
+  const items = list.points.map((point, at) => {
+    const target = review.goes[at];
+    const destination = target && typeof target !== 'number'
+      ? { findingId: target.id, title: target.title }
+      : newFindingDestination(list, typeof target === 'number' ? target : at);
+    return { ...point, destination, waiting: issuePointWaits(state, destination.findingId) };
+  });
+  const number = numberedIssuesLists(dealFindings(state, dealId), list.doc)
+    .find(({ doc }) => doc === list.doc.docId)!.number;
+  return { doc: list.doc, items, list: number, waiting: items.filter((row) => row.waiting).length };
+}
+
+function newFindingDestination(list: ReadIssuesList, at: number) {
+  const { n, title } = list.points[at];
+  return { point: n, title, findingId: undefined };
+}
+
+type Source = z.output<(typeof sourceInputs)[number]>;
+
+async function readPreview(store: Store, input: Source) {
+  const { dealId } = input;
+  const loaded = await loadedDeal(store, dealId);
+  if (!loaded.ok) return loaded;
+  const source = 'path' in input ? input.path : pastedIssuesSource(input.text);
+  const read = await previewIssuesSource(store, dealId, source);
+  return read.ok ? ok(previewSnapshot(store, dealId, read.value)) : read;
+}
+
+type PreviewRead = { key: string; pending: ReturnType<typeof readPreview> };
+const previews = new WeakMap<Store, Map<string, PreviewRead>>();
+
+// #1739: Later pages use the same model read and destinations. Page 1 starts a fresh review.
+async function readPreviewPage(store: Store, input: Source) {
+  const { dealId, page = 1 } = input;
+  const key = JSON.stringify('path' in input ? ['path', input.path] : ['text', input.text]);
+  const byDeal = previews.get(store) ?? new Map<string, PreviewRead>();
+  previews.set(store, byDeal);
+  const prior = byDeal.get(dealId);
+  if (page > 1 && prior?.key === key) return prior.pending;
+  const pending = readPreview(store, input);
+  byDeal.set(dealId, { key, pending });
+  const read = await pending;
+  if (!read.ok && byDeal.get(dealId)?.pending === pending) byDeal.delete(dealId);
+  return read;
+}
+
 export const PreviewIssuesList = defineAction({
   name: 'PreviewIssuesList',
-  description: 'Preview an issues list from a file or paste and say which points join findings or make new ones',
+  description: 'Preview without attaching the file, for example import issues --preview -f "C:/Deal/Issues.pdf"',
   confirms: false,
-  input: PreviewInput,
+  input: z.union(sourceInputs),
+  output: previewOutput,
   async run(store, input) {
-    const loaded = await loadedDeal(store, input.dealId);
-    if (!loaded.ok) return loaded;
-    // like the window, reading the list attaches it to the deal as a file of its own
-    // without a check that the read is still wanted it is never abandoned, so it always gives a result
-    const read = (await ('path' in input
-      ? readIssuesList(store, input.dealId, input.path)
-      : readPastedIssuesList(store, input.dealId, input.text)))!;
+    const read = await readPreviewPage(store, input);
     if (!read.ok) return read;
-    const { raised, fresh } = reviewIssuesList(store.get(), input.dealId, read.value, new Set());
-    return ok({ ...read.value, raised, fresh });
+    const { items, ...preview } = read.value;
+    return ok({ ...preview, ...paged(items, input.page) });
   },
 });
 
-/** Applied again, every point is already on its finding: it writes nothing and reports no operation. */
+const applyOutput = z.object({
+  opId: z.string().optional(), created: z.number(), joined: z.number(), waiting: z.number(), message: z.string(),
+  undo: z.object({ handle: z.string() }).optional(),
+});
+
+async function applyList(store: Store, dealId: string, list: ReadIssuesList, separate?: number[]) {
+  if (!list.points.length) return fail(rejected(NOTHING_TO_IMPORT));
+  const review = reviewIssuesList(store.get(), dealId, list, new Set(separate));
+  const done = await importIssuesList(store, { dealId, list, points: review.input });
+  if (!done.ok) return done;
+  const waiting = review.goes.filter((target) => target && typeof target !== 'number'
+    && issuePointWaits(store.get(), target.id)).length;
+  if (done.value.unchanged) return ok({
+    opId: undefined, created: 0, joined: 0, waiting, message: noChangeMessage(waiting), undo: undefined,
+  });
+  const { opId } = done.value;
+  return ok({
+    opId, ...writtenCounts(store, opId, list.doc.docId), waiting, undo: { handle: opId },
+    message: waiting ? noChangeMessage(waiting) : 'Issues list imported',
+  });
+}
+
+/** Apply reads a typed file itself, or takes the points and choices from a preview. */
 export const ApplyIssuesList = defineAction({
   name: 'ApplyIssuesList',
-  description: 'Import the points of a previewed issues list into a deal; say how many findings it made and joined',
+  description: 'Import an issues list, for example import issues -f "C:/Deal/Issues.pdf"',
   confirms: false,
-  input: ApplyInput,
+  input: z.union([...sourceInputs, ApplyInput.strict()]),
+  output: applyOutput,
   async run(store, input) {
-    const loaded = await loadedDeal(store, input.dealId);
+    const { dealId } = input;
+    const loaded = await loadedDeal(store, dealId);
     if (!loaded.ok) return loaded;
-    if (!input.points.length) return fail(rejected(NOTHING_TO_IMPORT));
-    if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
-    const list = { doc: input.doc, points: input.points };
-    const review = reviewIssuesList(store.get(), input.dealId, list, new Set(input.separate));
-    const done = await importIssuesList(store, { dealId: input.dealId, list, points: review.input });
-    if (!done.ok) return fail(done.error);
-    // an import that finds everything on its finding writes nothing: no counts and no operation, as the window has it
-    if (done.value.unchanged) return ok({ opId: undefined as string | undefined, created: 0, joined: 0 });
-    return ok({ opId: done.value.opId, ...writtenCounts(store, done.value.opId, input.doc.docId) });
+    const refused = store.commandAdmission('ImportIssuesList');
+    if (refused) return refused;
+    if ('points' in input) {
+      if (!inPreview(input)) return fail(rejected(NOT_IN_PREVIEW));
+      return applyList(store, dealId, input, input.separate);
+    }
+    const read = 'path' in input
+      ? await readIssuesList(store, dealId, input.path)
+      : await readPastedIssuesList(store, dealId, input.text);
+    if (!read.ok) return read;
+    return applyList(store, dealId, read.value);
   },
 });

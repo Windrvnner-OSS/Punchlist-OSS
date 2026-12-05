@@ -102,7 +102,7 @@ export function FileDrop(props: {
   );
 }
 
-/** The box a list is pasted into, under the file row, as the checklist and issues-list imports both take one */
+/** The paste box under the checklist file row. */
 export function PasteRow({ id, value, onInput }: { id: string; value: string; onInput: (text: string) => void }) {
   return (
     <div class="srow top cl-pasterow"><div class="k">Paste</div><div>

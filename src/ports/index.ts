@@ -221,7 +221,13 @@ export interface AiService {
    * `points`). Only what the model is sure of is named. The whole list is compared in one call where it can be, as
    * `sameMeaning` does. Proposals only: nothing is recorded until a person imports. No model is named: the fast model's job.
    */
-  issuesList?(input: { dealId: string; doc: DocumentRef; findings: { id: string; title: string; text: string }[]; workstreams: readonly string[] }): Promise<Result<{ points: IssuePoint[] }>>;
+  issuesList?(input: {
+    dealId: string;
+    doc: DocumentRef;
+    bytes?: Uint8Array;
+    findings: { id: string; title: string; text: string }[];
+    workstreams: readonly string[];
+  }): Promise<Result<{ points: IssuePoint[] }>>;
   /**
    * Optional. Check everything on a deal again, because a person asked: every checklist item and every open finding
    * against the documents as they are now. The quick check uses the cheapest model throughout, has the standard model

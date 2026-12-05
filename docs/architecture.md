@@ -98,8 +98,8 @@ updates to the next animation frame (#359).
   reviewed rows and can check their source path against other deals' logs. `KeepImportedLog` reads a spreadsheet
   by path and links its table to the deal. `ReadChecklistImport` and `ReviewChecklistImport` offer
   a checklist reading and a review that includes selected omissions, or that prepares a worksheet's manually
-  chosen columns. Apply takes the data from the corresponding
-  preview or review.
+  chosen columns. Issues import and its preview can read the same file by path.
+  Checklist apply takes the data from the corresponding preview or review.
   The unattended Q&A log poller compares workbook hashes and waits for app edits to settle before updating.
   It records the bytes each update read or wrote and leaves the previous Changed marks intact on a no-op.
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
@@ -626,9 +626,12 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The window shares the read worker, uses the review action for fresh reviews, and uses the apply action with the
   revisions required for its checked removals. Worksheet readings capture their original columns and rows. For
   manual column mapping, the review action uses the chosen columns to prepare items in code without a model read.
-- **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
-  file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
-  resolve the same matches through `src/app/issuesListJoins.ts`.
+- **An issues list** is read through `src/app/issuesList.ts`. The model reads the whole file, then proposes titles
+  and matches (`issuesList` in `src/backend/ai.ts`). `import issues --preview -f <path>` pages the points and
+  destinations from one preview without writing deal records or attaching the file. Apply attaches the source, uses the same join
+  rules in `src/app/issuesListJoins.ts`, and refuses if its destinations changed while queued. Points on findings
+  in two versions wait. Apply returns an Undo handle for a write. `remove issues <list>` takes the list number from
+  Findings or the preview and confirms the removal before dispatching it.
 - **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
   IndexedDB. `src/app/keptImports.ts` keeps the parts.

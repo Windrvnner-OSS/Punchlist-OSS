@@ -37,3 +37,13 @@ A placement can also use `new` for a new row or `leave` to keep an edit in the a
 
 Previews are read-only. Apply and Undo require confirmation.
 `tests/app/qaImportCatalog.test.ts` exercises the hosted catalog from preview through apply and Undo.
+
+| Typed name | Catalog entry | Input | Output | Exposure |
+|---|---|---|---|---|
+| `import issues --preview -f <path>` | `PreviewIssuesList` | Deal, path and page | List number, paged points and destinations, waiting count | Desktop and MCP |
+| `import issues -f <path>` | `ApplyIssuesList` | Deal and path | Counts, result message and Undo handle for a write | Desktop and MCP |
+| `remove issues <list>` | `RemoveIssuesList` | Deal and list number from Findings or preview | Removal confirmation and Undo operation ID | Desktop and MCP |
+
+Preview is read-only. Apply writes without a separate confirmation. Removal is destructive and requires approval.
+`tests/app/issuesListCatalog.test.ts` covers the hosted scenarios for all three typed invocations, including a
+500-point preview, points waiting on conflicts, a queued destination change, repeat imports and Undo.

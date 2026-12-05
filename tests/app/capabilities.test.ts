@@ -11,7 +11,6 @@ const aiOffered = {
   phrase: true,
   checkAll: true,
   memo: true,
-  issuesList: true,
   addresses: true,
   layout: true,
   research: true,

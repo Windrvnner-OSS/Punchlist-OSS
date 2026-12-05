@@ -14,7 +14,6 @@ import { StoreContext } from '../../src/ui/hooks';
 import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
-import { IssuesListDialog } from '../../src/ui/issuesList';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
@@ -40,8 +39,6 @@ vi.mock('../../src/app/addUnresolved', async (original) =>
   swapped.wrap(await original(), ['prepareUnresolved', 'retryUnresolved', 'submitUnresolved']));
 vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
-vi.mock('../../src/app/issuesList', async (original) =>
-  swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
@@ -200,67 +197,6 @@ function held<T>() {
   });
   return { promise, release, fail };
 }
-
-const paste = async (host: HTMLElement, text: string) => {
-  const box = host.querySelector<HTMLTextAreaElement>('#il-paste')!;
-  box.value = text;
-  await inAct(() => box.dispatchEvent(new Event('input', { bubbles: true })));
-  await click(button(host, '#il-paste-next'));
-};
-
-describe('Issues list', () => {
-  it('enables Import again when the read rejects, and the next read works', async () => {
-    const { store, dealId } = await bigDeal();
-    const attach = store.services.docs.attach;
-    const calls = rejectingPort(store.services.docs, 'attach');
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
-    await paste(host, '1. Change of control\n2. Data room gaps');
-    expect(calls.count).toBe(1);
-    expect(host.querySelector('#il-line')?.textContent).not.toBe('Reading the list');
-    expect(host.textContent).toContain('Couldn’t read the pasted list: attach rejected');
-    store.services.docs.attach = attach;
-    await click(button(host, '#il-paste-next'));
-    await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
-    expect(button(host, '#il-go').disabled).toBe(false);
-  });
-
-  it('keeps the newer read marked when an overtaken read rejects', async () => {
-    const { store, dealId } = await bigDeal();
-    const first = held<never>();
-    const second = held<never>();
-    const reads = [first, second];
-    store.services.docs.attach = () => reads.shift()!.promise;
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
-    await paste(host, '1. Change of control');
-    const input = host.querySelector<HTMLInputElement>('#il-file')!;
-    const file = new File(['issues'], 'Issues list.pdf', { type: 'application/pdf' });
-    Object.defineProperty(input, 'files', { value: [file], configurable: true });
-    await inAct(() => input.dispatchEvent(new Event('change', { bubbles: true })));
-    first.fail(new Error('overtaken read rejected'));
-    await inAct(() => settle());
-    expect(host.querySelector('#il-line')?.textContent).toBe('Reading the list');
-    second.fail(new Error('newer read rejected'));
-    await inAct(() => settle());
-    expect(host.querySelector('#il-line')?.textContent).not.toBe('Reading the list');
-  });
-
-  it('enables Import again when the import rejects, and Import works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const host = await mount(store, <IssuesListDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#il-paste')).not.toBeNull());
-    await paste(host, '1. Change of control\n2. Data room gaps');
-    await vi.waitFor(() => expect(host.querySelector('#il-go')).not.toBeNull());
-    const calls = rejectingPort(store.services.repo, 'transaction');
-    await click(button(host, '#il-go'));
-    expect(calls.count).toBe(1);
-    expect(button(host, '#il-go').disabled).toBe(false);
-    await click(button(host, '#il-go'));
-    expect(calls.count).toBe(2);
-    expect(button(host, '#il-go').disabled).toBe(false);
-  });
-});
 
 describe('Export', () => {
   it('enables Export again when the write rejects, and Export works on the next click', async () => {

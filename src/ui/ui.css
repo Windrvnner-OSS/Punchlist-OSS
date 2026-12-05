@@ -286,38 +286,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .imprev table{table-layout:fixed}.imprev td{max-width:none}.imprev th{overflow:hidden;text-overflow:ellipsis}
 /* import dialogs: a label column only as wide as their longest label ("Existing questions"), so the preview's question and response get the width */
 .imdlg .srow{grid-template-columns:124px minmax(0,1fr)}
-/* Import an issues list: the points already raised scroll under the file row; their label stays in sight */
-.ilf-body{max-height:calc(100vh - 230px);overflow-y:auto;margin:0 -26px;padding:0 26px;scrollbar-width:thin;scrollbar-color:var(--ink-3) transparent}
-.ilf .srow{grid-template-columns:150px minmax(0,1fr)}
-.ilf .srow.top .k{position:sticky;top:8px}
-.ilf .k .cnt{color:var(--ink-3);margin-left:6px;font-variant-numeric:tabular-nums}
-.ilfile{display:flex;gap:10px;align-items:baseline;min-width:0;font-size:13.5px;color:var(--ink)}
-.ilfile .fnw{display:flex;min-width:0}
-.ilfile .fn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
-.ilfile .fnw>span:last-child{white-space:pre;flex:none}
-.ilfile .c{color:var(--ink-2);white-space:nowrap}
-.ilfile .linkb{flex:none}.ilfile .grow{flex:1}
-/* each already-raised point says what it joins, with its "Keep separate" box at the end of the row; the new findings follow,
-   one line each. The numbers sit in one column (--nw, the longest number's width) so every title starts at the same
-   place */
-.ilf .rv-row.ilr{grid-template-columns:var(--nw,4ch) minmax(0,1fr) auto;column-gap:12px;align-items:baseline;font-size:13px;padding:12px 0;border-top:1px solid var(--line);cursor:default}
-.ilf .rv-row.ilr:first-child{border-top:0;padding-top:4px}
-.ilf .rv-row.ilr:last-child,.ilf .iln:last-child{padding-bottom:0}
-.ilr .n,.iln .n{font-size:13px;line-height:1.45;color:var(--ink-3);font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ilr .pt{font-size:13.5px;line-height:1.45;color:var(--ink)}
-.ilr .was{font-size:13px;line-height:1.45;color:var(--ink-2);margin-top:4px}
-.ilr .was i{font-style:normal;font-size:11px;font-weight:600;color:var(--ink-3);margin-right:8px}
-/* checked: the join is struck through, as Import will not make it */
-.ilr .was.off{text-decoration:line-through;text-decoration-color:var(--ink-3)}
-/* the box sits on the point's first line, whatever its own baseline, which moves when it is checked */
-.ilr .keep{display:flex;align-items:center;align-self:start;height:calc(13.5px * 1.45);gap:7px;font-size:12.5px;line-height:1;color:var(--ink-2);white-space:nowrap;cursor:pointer}
-.ilr .keep input{margin:0}
-.ilf .iln{display:grid;grid-template-columns:var(--nw,4ch) minmax(0,1fr) auto;column-gap:12px;align-items:baseline;font-size:13px;padding:9px 0;border-top:1px solid var(--line)}
-.ilf .iln:first-child{border-top:0;padding-top:4px}
-.iln .t{font-size:13.5px;line-height:1.45;color:var(--ink)}
-.iln .ws{font-size:13px;line-height:1.45;color:var(--ink-2);white-space:nowrap}
-/* a long list's rows are laid out only near the view */
-.ilf .ilr,.ilf .iln{content-visibility:auto;contain-intrinsic-size:auto 40px}.ilf .ilr{contain-intrinsic-size:auto 100px}
 /* "#3 on issues list" on a finding's page: the list and the point's words on hover */
 .ilh{cursor:default;outline-offset:2px}
 

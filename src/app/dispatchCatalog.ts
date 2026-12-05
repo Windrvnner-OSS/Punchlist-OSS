@@ -19,6 +19,8 @@ import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './action
 import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
 import { admittedPolicy, hostedPolicy, windowActionEnvelope, type ReferenceSlot } from './catalogPolicy';
 import { dispatchSetup } from './installCatalog';
+import { numberedIssuesLists } from './issuesList';
+import { dealFindings } from './state';
 import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
@@ -405,6 +407,16 @@ async function executeHostedRequest(store: Store, { entry, policy, input, submis
   return result.ok ? ok({ kind: 'command' as const, ...result.value }) : result;
 }
 
+function prepareNumberedListRemoval(
+  store: Store, input: { dealId: string; list: number } | { dealId: string; doc: string }, submissionId?: string,
+) {
+  if ('doc' in input) return prepareListRemoval(store, input, submissionId);
+  const { dealId, list } = input;
+  const selected = numberedIssuesLists(dealFindings(store.get(), dealId)).find(({ number }) => number === list);
+  return selected ? prepareListRemoval(store, { dealId, doc: selected.doc }, submissionId)
+    : fail(notFound('Issues list not found', String(list)));
+}
+
 const guardedWorkflows = new Map<string, (
   store: Store, input: any, submissionId?: string,
 ) => ReturnType<typeof prepareMembership> | Promise<ReturnType<typeof prepareMembership>>>([
@@ -415,7 +427,7 @@ const guardedWorkflows = new Map<string, (
   ['DeleteQuestion', prepareQuestionDelete],
   ['DeleteFinding', prepareFindingDelete],
   ['UseAsResponse', prepareChatResponse],
-  ['RemoveIssuesList', prepareListRemoval],
+  ['RemoveIssuesList', prepareNumberedListRemoval],
   ['ResolveConflict', prepareConflict],
   ['AcceptDraft', prepareDraftAcceptance],
   ['ApplyQaImport', prepareHostedQaImport],

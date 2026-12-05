@@ -20,7 +20,7 @@ const shared = [
   'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'AddUnresolved', 'SetResponse', 'RestoreQuestion',
   'RequestDraft', 'DiscardDraft',
   'CreateFinding', 'SetFindingStatus', 'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
-  'PreviewQaImport', 'ImportIssuesList', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
+  'PreviewQaImport', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions',
@@ -29,6 +29,7 @@ const shared = [
   'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
   'Retry', 'ReadDocumentFile', 'ReadSheet',
+  'PreviewIssuesList', 'ApplyIssuesList',
   'KeepImportedLog', 'MarkQuestionsSeen', 'PlaceKeptEdit', 'QaLogStatus', 'RetryQaLog', 'SetQaLogFolder',
 ];
 

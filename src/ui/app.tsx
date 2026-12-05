@@ -21,7 +21,6 @@ import { scopeOfRoute, scopeValid } from '../app/conversations';
 import { AskFirst, NewDealDialog, DeleteDealDialog } from './dialogs';
 import { AddDealDialog, DealMore, RemoveDealDialog } from './addDeal';
 import { ExportQaDialog, ExportFindingsDialog } from './transfer';
-import { IssuesListDialog } from './issuesList';
 import { CloseSettledDialog } from './closeSettled';
 import { AddUnresolvedDialog } from './addUnresolved';
 import { DeletedDialog } from './deleted';
@@ -130,7 +129,6 @@ function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) 
   switch (dialog.kind) {
     case 'exportQa': return <ExportQaDialog dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
-    case 'importIssues': return <IssuesListDialog dealId={dealId} />;
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
     default: return <ExportFindingsDialog dealId={dealId} />;

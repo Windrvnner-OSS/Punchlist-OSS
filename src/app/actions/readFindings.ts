@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { fail, notFound } from '../../domain/result';
 import { defineAction } from '../action';
+import { numberedIssuesLists } from '../issuesList';
 import { dealFindings } from '../state';
 import { dealField, pageField, paged, readDeal } from './reads';
 
@@ -14,7 +15,7 @@ export const ListFindings = defineAction({
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
     const rows = dealFindings(store.get(), deal.value.id);
-    return { ok: true, value: paged(rows, input.page) };
+    return { ok: true, value: { ...paged(rows, input.page), issuesLists: numberedIssuesLists(rows) } };
   },
 });
 

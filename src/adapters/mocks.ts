@@ -522,7 +522,7 @@ export const mockAi = (opts: MockOptions = {}, repo?: Repository): AiService => 
   issuesList: (i) => gate(opts, 'issuesList', () => {
     // `__issues` on the window (screens and tests): the points as the model would give them, whatever the file
     const given = (globalThis as any).__issues as IssuePoint[] | undefined; if (given) return { points: given };
-    const text = attachedText(i.doc.docId);
+    const text = i.bytes ? new TextDecoder().decode(i.bytes) : attachedText(i.doc.docId);
     const read: { n: string; text: string }[] = [];
     for (const line of text.split(/\r?\n/)) { const m = /^\s*(\d+(?:\.\d+)*)[.)\t]\s*(.+)$/.exec(line); if (m) read.push({ n: m[1], text: m[2].trim() }); else if (line.trim() && read.length) read[read.length - 1].text += ` ${line.trim()}`; }
     if (!read.length) return null;

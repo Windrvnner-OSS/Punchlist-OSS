@@ -133,12 +133,11 @@ const closedText = (at: string) => `Closed ${whenInSentence(at)}`;
  */
 function FindingsMore({ dealId, empty, restorable }: { dealId: string; empty: boolean; restorable: boolean }) {
   const store = useStore();
-  const { can } = useAppState();
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.fhead .fmore');
   // focus the ⋯ button first, so closing the dialog returns there
-  const openDialog = (kind: 'importIssues' | 'exportFindings' | 'deleted') => {
+  const openDialog = (kind: 'exportFindings' | 'deleted') => {
     wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } });
   };
   return (
@@ -146,8 +145,6 @@ function FindingsMore({ dealId, empty, restorable }: { dealId: string; empty: bo
       <button type="button" class={`btn sm ico ${open ? 'on' : ''}`} id="f-more" aria-label="More" title="More"
         aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" role="menu">
-        {can.issuesList && <button type="button" class="mi" role="menuitem" id="f-import"
-          onClick={() => openDialog('importIssues')}>Import…</button>}
         <button type="button" class="mi" role="menuitem" id="f-export" disabled={empty}
           onClick={() => openDialog('exportFindings')}>Export…</button>
         <div class="msep" />

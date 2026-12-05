@@ -7,7 +7,6 @@ export interface Capabilities {
   readonly phrase: boolean;
   readonly checkAll: boolean;
   readonly memo: boolean;
-  readonly issuesList: boolean;
   readonly addresses: boolean;
   readonly layout: boolean;
   readonly research: boolean;
@@ -26,7 +25,6 @@ export function capabilities(services?: OptionalServices): Capabilities {
     phrase: !!services?.ai.phrase,
     checkAll: !!services?.ai.checkAll,
     memo: !!services?.ai.memo,
-    issuesList: !!services?.ai.issuesList,
     addresses: !!services?.ai.addresses,
     layout: !!services?.ai.layout,
     research: !!services?.ai.research,

@@ -20,7 +20,7 @@ const privateNames = [
   'ApplyDraft', 'ApplyReassessment', 'RecoverDrafts', 'RecordIndexingProgress', 'RecordQaLogExport', 'RestoreFolder',
   'RestoreFindingSnapshot', 'RestoreQuestionSnapshot', 'RestoreQuestionSnapshots', 'RestoreQaLogs',
   'RestoreIssuesList', 'RestoreList', 'ReopenConflict', 'RevertIssuesList', 'RevertImport',
-  'UndoChecklistImport', 'TakeFromQaLog', 'ImportQuestions', 'MoveQaLogFolder',
+  'UndoChecklistImport', 'TakeFromQaLog', 'ImportQuestions', 'ImportIssuesList', 'MoveQaLogFolder',
   'WriteFamilyLinks',
 ];
 const confirming = [
@@ -29,7 +29,7 @@ const confirming = [
 ];
 const fileNames = [
   'AddFolders', 'KeepQaLog', 'ExportQuestions', 'ExportFindings',
-  'ReadCitedPage', 'PreviewIssuesList', 'ApplyIssuesList', 'ReadChecklistImport',
+  'ReadCitedPage', 'ReadChecklistImport',
   'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport', 'MakeDealMemo',
 ];
 const sharedNames = [
@@ -39,7 +39,8 @@ const sharedNames = [
   'QaLogStatus', 'PlaceKeptEdit', 'SetQaLogFolder', 'KeepImportedLog', 'MarkQuestionsSeen',
   'RetryQaLog', 'PreviewQaImport', 'ApplyQaImport', 'PreviewUndoLastImport', 'PreviewCloseSettledQuestions',
   'UndoLastImport',
-  'ImportIssuesList', 'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
+  'PreviewIssuesList', 'ApplyIssuesList', 'RemoveIssuesList',
+  'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems',
   'SetItemsOff', 'RegroupDealItems', 'BringInList', 'CheckEverything', 'DealBrief', 'OpenGaps',
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
@@ -50,7 +51,8 @@ const sharedNames = [
 
 const cases = [
   ...privateNames.map((name) => ({ name, clients: [] as string[] })),
-  ...[...confirming, ...fileNames].map((name) => ({ name, clients: ['desktop'] })),
+  ...[...confirming, ...fileNames].filter((name) => name !== 'RemoveIssuesList')
+    .map((name) => ({ name, clients: ['desktop'] })),
   ...sharedNames.map((name) => ({ name, clients: ['desktop', 'outside'] })),
 ];
 
@@ -94,7 +96,7 @@ test('catalog policy selects exactly the commands that prepare deal records', ()
     'DeleteQuestion', 'DeleteFinding', 'RemoveIssuesList', 'UseAsResponse', 'AcceptDraft', 'EditFinding',
     'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus', 'CloseSettledQuestions',
     'AddUnresolved', 'SetResponse', 'RestoreQuestion', 'RequestDraft', 'DiscardDraft', 'SetFindingStatus',
-    'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding', 'ImportIssuesList',
+    'ReviewFinding', 'RestoreFinding', 'Reassess', 'AttachDocumentToFinding',
     'ResolveConflict', 'RestoreVersion', 'RenumberQuestion', 'AddDealItems', 'SetItemsOff', 'RegroupDealItems',
     'UndoLastImport',
   ];

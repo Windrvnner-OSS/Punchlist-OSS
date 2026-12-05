@@ -175,11 +175,6 @@
       "src/app/indexing.ts#retryStoppedIndexing",
       "src/app/indexing.ts#startIndexing",
       "src/app/indexing.ts#watchIndexing",
-      "src/app/issuesList.ts#importIssuesList",
-      "src/app/issuesList.ts#keepIssuesPaste",
-      "src/app/issuesList.ts#readIssuesList",
-      "src/app/issuesList.ts#readPastedIssuesList",
-      "src/app/issuesList.ts#submitIssuesList",
       "src/app/keptImports.ts#ImportKeeper.drop",
       "src/app/keptImports.ts#ImportKeeper.flush",
       "src/app/keptImports.ts#ImportKeeper.keep",
@@ -360,11 +355,6 @@
       "src/ui/firmChecklistSteps.tsx#wordingRow",
       "src/ui/firmChecklistSteps.tsx#wordingSelection",
       "src/ui/headingRowField.tsx#pick",
-      "src/ui/issuesList.tsx#keep",
-      "src/ui/issuesList.tsx#pasted",
-      "src/ui/issuesList.tsx#read",
-      "src/ui/issuesList.tsx#run",
-      "src/ui/issuesList.tsx#startOver",
       "src/ui/qa.tsx#go",
       "src/ui/qaImport.tsx#actions",
       "src/ui/qaImport.tsx#askAi",
@@ -2081,124 +2071,6 @@
           "column": 50,
           "chains": [
             [1, 297, 127, 132, 125, 120, 121, 119, 252]
-          ]
-        }
-      ],
-      "src/ui/issuesList.tsx": [
-        {
-          "source": "const keep = () => { if (list && !holding.current) keepImport(KEY, { list, kept }); };",
-          "column": 54,
-          "chains": [
-            [1, 125, 120, 121, 119, 252]
-          ]
-        },
-        {
-          "source": "useLayoutEffect(keep, [list, kept]);",
-          "column": 19,
-          "chains": [
-            [1, 298, 125, 120, 121, 119, 252]
-          ]
-        },
-        {
-          "source": "const startOver = () => { token.current++; dropImport(KEY); setRestart(false); setSwapping(false); setBusy(''); setError(''); setList(null); setKept(new Set()); };",
-          "column": 46,
-          "chains": [
-            [1, 123, 118, 121, 119, 252]
-          ]
-        },
-        {
-          "source": "type Reader = (current: () => boolean) => ReturnType<typeof readIssuesList>;",
-          "column": 63,
-          "chains": [
-            [1, 115, 104, 216],
-            [1, 115, 104, 219],
-            [1, 115, 104, 243],
-            [1, 115, 222],
-            [1, 115, 229],
-            [1, 115, 240],
-            [1, 115, 242]
-          ]
-        },
-        {
-          "source": "const read = (file: File) => void load(file.name, (current) => readIssuesList(store, dealId, file, current));",
-          "column": 66,
-          "chains": [
-            [1, 115, 104, 216],
-            [1, 115, 104, 219],
-            [1, 115, 104, 243],
-            [1, 115, 222],
-            [1, 115, 229],
-            [1, 115, 240],
-            [1, 115, 242]
-          ]
-        },
-        {
-          "source": "(current) => readPastedIssuesList(store, dealId, text, current));",
-          "column": 18,
-          "chains": [
-            [1, 116, 115, 104, 216],
-            [1, 116, 115, 104, 219],
-            [1, 116, 115, 104, 243],
-            [1, 116, 115, 222],
-            [1, 116, 115, 229],
-            [1, 116, 115, 240],
-            [1, 116, 115, 242]
-          ]
-        },
-        {
-          "source": "if (!list) return <PickStep keyName={KEY} fresh={afresh} error={error} reading={busy === 'reading'} onFile={read}",
-          "column": 111,
-          "chains": [
-            [1, 300, 115, 104, 216],
-            [1, 300, 115, 104, 219],
-            [1, 300, 115, 104, 243],
-            [1, 300, 115, 222],
-            [1, 300, 115, 229],
-            [1, 300, 115, 240],
-            [1, 300, 115, 242]
-          ]
-        },
-        {
-          "source": "onPaste={pasted} onClose={close} />;",
-          "column": 14,
-          "chains": [
-            [1, 299, 116, 115, 104, 216],
-            [1, 299, 116, 115, 104, 219],
-            [1, 299, 116, 115, 104, 243],
-            [1, 299, 116, 115, 222],
-            [1, 299, 116, 115, 229],
-            [1, 299, 116, 115, 240],
-            [1, 299, 116, 115, 242]
-          ]
-        },
-        {
-          "source": "const result = await submitIssuesList(store, KEY, { dealId, list, points: input }, () => nowKept.current)",
-          "column": 26,
-          "chains": [
-            [1, 117, 113, 192],
-            [1, 117, 123, 118, 121, 119, 252]
-          ]
-        },
-        {
-          "source": "keep={() => setRestart(false)} leave={startOver} />",
-          "column": 49,
-          "chains": [
-            [1, 302, 123, 118, 121, 119, 252]
-          ]
-        },
-        {
-          "source": ": <div class=\"xfoot\"><span id=\"il-line\" class={error ? 'err' : ''} role={error ? 'alert' : undefined}>{error || (busy === 'reading' ? 'Reading the list' : busy === 'importing' ? 'Importing' : plural(fresh.length, 'new finding'))}</span><span class=\"grow\" /><button class=\"btn sm pri\" type=\"button\" id=\"il-go\" disabled={!!busy} onClick={() => void run()}>Import</button></div>}",
-          "column": 356,
-          "chains": [
-            [1, 301, 117, 113, 192],
-            [1, 301, 117, 123, 118, 121, 119, 252]
-          ]
-        },
-        {
-          "source": "useLayoutEffect(() => keepIssuesPaste(keyName, paste, fresh), [keyName, fresh, paste]);",
-          "column": 25,
-          "chains": [
-            [1, 114, 125, 120, 121, 119, 252]
           ]
         }
       ],

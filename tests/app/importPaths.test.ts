@@ -168,7 +168,8 @@ it('previews and applies the issues and checklist files with the original file t
     points: [{ n: '1', text: issue, title: 'Consent', workstream: 'Legal' }],
   });
   const listed = value(await PreviewIssuesList.run(store, { dealId, path: issueFile }));
-  expect(value(await ApplyIssuesList.run(store, { dealId, ...listed })).created).toBe(1);
+  expect(listed.items).toHaveLength(1);
+  expect(value(await ApplyIssuesList.run(store, { dealId, path: issueFile })).created).toBe(1);
 
   const item = 'Confirm the signed amended facility agreement.';
   const checklist = inputFile('Facility checklist.txt', item);

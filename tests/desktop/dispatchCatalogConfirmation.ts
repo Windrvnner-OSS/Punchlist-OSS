@@ -7,7 +7,7 @@ import { processTimeout } from './hostLifecycleHarness';
 const deferred = [
   'AddFolders', 'KeepQaLog', 'MoveQaLogFolder', 'ExportQuestions', 'ExportFindings',
   'MakeDealMemo', 'ReadCitedPage', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
-  'ApplyChecklistImport', 'ImportQuestions', 'PreviewIssuesList', 'ApplyIssuesList',
+  'ApplyChecklistImport', 'ImportQuestions', 'ImportIssuesList',
   'UndoChecklistImport', 'RestoreFolder', 'RunNotice', 'DismissNotice',
   'constructor',
 ];

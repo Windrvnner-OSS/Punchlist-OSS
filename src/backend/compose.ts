@@ -150,7 +150,7 @@ export function composeBackend(o: BackendOptions): Backend {
     service: o.service, linksNow, meaning,
     docs: {
       records: docs.records, goneRecords: docs.goneRecords, attachedRoom: docs.attachedRoom,
-      wanted: docs.wanted, away: docs.away, shut: docs.shut,
+      wanted: docs.wanted, wantedPreview: docs.wantedPreview, away: docs.away, shut: docs.shut,
       unread: docs.unread, describe: docs.describe, undescribed: docs.undescribed, wordIndex: index,
       pageText: docs.pageText,
       changes: docs.changes, notes: docs.notes, deckComments: docs.deckComments, indexing: docs.indexing,
