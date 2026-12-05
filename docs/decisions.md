@@ -655,6 +655,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Permanent IDs key command-line reads and writes. Ambiguous deal names are refused with the matches listed (#1739).
 - Decision: Clients of a host share one sign-in session. The command line takes a pasted key through hidden input or
   stdin, never as an argument. Catalog replies, logs, journals, and retained submissions exclude the key (#1739).
+- The shipped command-line host uses the configured model service with the shared sign-in. Other builds use the
+  stand-in (#1884).
 - Command-line deal deletion requires interactive confirmation (#1739).
 - The window and command line share one backend per PC install (#1739).
 - The host view candidate passes when its p95 update-to-first-changed-frame time is at most the current window's p95
