@@ -77,6 +77,16 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(gaps).toEqual([{ title: 'The financial model has been audited' }]);
   const counts = done(await pc.json('status', '--deal', '1')).counts;
   expect(counts.findings).toMatchObject({ total: 1, open: 1 });
+
+  // the calls the check made are in this PC's usage log; the scripted model reports no counts, so each is unreported
+  const usage = done(await pc.json('usage', '--deal', '1'));
+  const runs = usage.entries.map((entry: { run: string }) => entry.run);
+  expect(runs).toEqual(expect.arrayContaining(['checkAll']));
+  const totals = Object.values(usage.byKind) as { calls: number; unreported: number; inputTokens: number }[];
+  const sum = (field: 'calls' | 'unreported' | 'inputTokens') => totals.reduce((all, line) => all + line[field], 0);
+  expect(sum('calls')).toBeGreaterThan(0);
+  expect(sum('unreported')).toBe(sum('calls'));
+  expect(sum('inputTokens')).toBe(0);
 }, processTimeout * 4);
 
 test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, history kept', async () => {
