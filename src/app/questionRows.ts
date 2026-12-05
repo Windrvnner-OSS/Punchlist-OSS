@@ -41,7 +41,7 @@ export function qaStatusCounts(state: State, rows: Question[]): QaStatusCounts {
   return counts;
 }
 
-/** The deal's questions under every part of the filter but its status (`from` is new code: the app's name rule). */
+/** The deal's questions under every part of the filter but its status (`from` follows the app's name rule, #262). */
 function listedApartFromStatus(state: State, dealId: string, filter: QuestionFilter): Question[] {
   const { workstream = '', text = '', from } = filter;
   return dealQuestions(state, dealId).filter((question) => (

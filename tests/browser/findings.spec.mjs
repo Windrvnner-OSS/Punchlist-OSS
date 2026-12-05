@@ -162,16 +162,29 @@ for (const scheme of ['light', 'dark']) { const ctx = await browser.newContext({
   const chk0 = await page.evaluate(() => ({
     item: document.getElementById('deal-check').textContent,
   }));
-  say(`last-checked-says-what-it-means-${scheme}`, /^Check AgainLast checked [A-Z][a-z]{2} \d{1,2}$/.test(chk0.item), JSON.stringify(chk0));
+  say(
+    `last-checked-says-what-it-means-${scheme}`,
+    /^Check AgainLast checked [A-Z][a-z]{2} \d{1,2}$/.test(chk0.item),
+    JSON.stringify(chk0),
+  );
   // check everything: two findings come back marked, with the reason, at the top; nothing else about them changes
   const before = await page.evaluate((i) => Object.values(store.get().findings).filter((f) => f.dealId === i).map((f) => [f.id, f.title, f.body.join('|'), f.status, f.reviewed].join('~')).sort().join('\n'), id);
   await page.evaluate(() => { window.__check = { mark: 2, spot: { size: 5, overturned: 2 } }; });
   await page.keyboard.press('Escape'); await page.evaluate((d) => store.checkEverything(d), id);
-  await page.waitForFunction(() => /Checklist and findings checked/.test(document.getElementById('toast')?.textContent ?? ''));
+  await page.waitForFunction(() => {
+    return /Checklist and findings checked/.test(document.getElementById('toast')?.textContent ?? '');
+  });
   const seen = await page.evaluate(() => ({ toast: document.getElementById('toast')?.textContent ?? '' }));
   await finds(); await page.waitForFunction(() => document.querySelectorAll('.flagrow .upd').length === 2);
   const after = await page.evaluate((i) => ({ same: Object.values(store.get().findings).filter((f) => f.dealId === i).map((f) => [f.id, f.title, f.body.join('|'), f.status, f.reviewed].join('~')).sort().join('\n'), rows: [...document.querySelectorAll('.flagrow')].map((r) => [!!r.querySelector('.upd'), r.querySelector('.fm').textContent]), tab: document.querySelector('.dtabs a.on').textContent }), id); Object.assign(after, seen);
-  say(`check-everything-marks-and-changes-nothing-else-${scheme}`, after.same === before && after.rows.filter((r) => r[0]).length === 2 && after.rows.filter((r) => r[0]).every((r) => / · May be out of date · Found by the check on [A-Z][a-z]{2} \d{1,2}$/.test(r[1])) && /Checklist and findings checked: 2 to update/.test(after.toast) && /3 open/.test(after.tab), JSON.stringify({ after }));
+  const updated = after.rows.filter((r) => r[0]);
+  const updatedText = / · May be out of date · Found by the check on [A-Z][a-z]{2} \d{1,2}$/;
+  say(
+    `check-everything-marks-and-changes-nothing-else-${scheme}`,
+    after.same === before && updated.length === 2 && updated.every((r) => updatedText.test(r[1]))
+      && /Checklist and findings checked: 2 to update/.test(after.toast) && /3 open/.test(after.tab),
+    JSON.stringify({ after }),
+  );
   // now there is something to filter: the status filter joins the row. The list has the full width of the page, so the buttons keep their words
   const marked = await settle();
   say(`findings-head-keeps-its-words-beside-the-filter-${scheme}`, marked.mode === 0 && marked.oneRow && marked.inside

@@ -12,7 +12,7 @@ import type { State } from '../state';
 import type { Store } from '../store';
 import { dealField, readDeal } from './reads';
 
-/** The last check of the deal, and which check is due (`line`: running, failed, left out, spot check, unchecked items). */
+/** The last check of the deal and which check is due (`line`: running, failed, left out, spot check, unchecked). */
 function checkOf(state: State, deal: Deal) {
   const check = state.checks[deal.id];
   if (!check) return null;
@@ -82,8 +82,9 @@ function dealStatus(store: Store, deal: Deal) {
 
 export const DealStatus = defineAction({
   name: 'DealStatus',
-  description: "Read a deal's status: counts, the last check, Draft all, memo and indexing progress, work that "
-    + 'stopped, missing folders, why it is read-only and the Q&A log',
+  description: "Read a deal's status as of now (it first re-reads the last check, the review progress and the "
+    + 'checklist): counts, the last check, Draft all, memo and indexing progress, work that stopped, missing '
+    + 'folders, why it is read-only and the Q&A log',
   confirms: false,
   input: z.object({ deal: dealField }),
   async run(store, input) {

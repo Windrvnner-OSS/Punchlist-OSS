@@ -77,7 +77,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'CheckEverything', 'RequestQuestionDraft', 'IndexDeal', 'LookForNewDocuments', 'ApplyUnresolved',
   ]),
   ...policyEntries({ disposition: 'both', reference: 'deal' }, [
-    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
+    'GetDeal', 'ListQuestions', 'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems',
+    'GetChecklistItem', 'ListOfferedItems',
     'ListDocuments', 'GetDocument', 'RankDocuments', 'ListFamilies', 'History',
     'Conflicts', 'Deleted', 'DealStatus',
   ]),
@@ -85,7 +86,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
   ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion', 'DismissSuggestion']),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals']),
+  ...policyEntries({ disposition: 'both' }, [
+    'BringInList', 'ListDeals', 'ListAvailableDeals', 'ReadSuggestions', 'AppStatus', 'SearchAllDeals',
+  ]),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');

@@ -21,11 +21,20 @@ function withConflictVersions(store: Store, dealId: string, problems: FamilyLink
   });
 }
 
+/** The drafts of a family as the data room knows them: asked of each draft in turn until one is still there. */
+async function knownDrafts(store: Store, dealId: string, family: DraftFamily) {
+  for (const { docId } of family.drafts) {
+    const known = await settled(() => store.services.docs.drafts(dealId, docId));
+    if (!known.ok || known.value.length) return known;
+  }
+  return ok([]);
+}
+
 /** Each draft of the families with its date (read from its folder's name, if any) and its folder in the data room. */
 async function datedFamilies(store: Store, dealId: string, families: DraftFamily[]) {
   const dated = [];
   for (const family of families) {
-    const known = await settled(() => store.services.docs.drafts(dealId, family.drafts[0].docId));
+    const known = await knownDrafts(store, dealId, family);
     if (!known.ok) return known;
     const refs = new Map(known.value.map((draft) => [draft.docId, draft]));
     const drafts = family.drafts.map((draft) => (
