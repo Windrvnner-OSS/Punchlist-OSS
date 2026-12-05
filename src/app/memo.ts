@@ -39,7 +39,7 @@ async function memoSummary(store: Store, dealId: string) {
   return settled(() => store.services.ai.memo!(dealId));
 }
 
-type MemoDestination = { to: string; replace?: boolean };
+type MemoDestination = { to: string };
 type MemoFormat = 'docx' | 'pdf';
 type MemoOutput = { path: string; format: MemoFormat };
 type PendingMemo = { to: string; bytes: Uint8Array };
@@ -76,7 +76,7 @@ async function generateMemo(store: Store, dealId: string, format: MemoFormat): P
 }
 
 async function saveMemo(
-  store: Store, dealId: string, { to, replace = false }: MemoDestination, format: MemoFormat,
+  store: Store, dealId: string, { to }: MemoDestination, format: MemoFormat,
 ): Promise<Result<MemoOutput>> {
   const { fs, sheets, ai } = store.services;
   if (!fs.checkPath || !fs.writePath || !sheets.document || !ai.memo) {
@@ -84,10 +84,9 @@ async function saveMemo(
   }
   const pending = pendingMemos(store);
   const previous = pending.get(dealId);
-  const checked = await settled(() => fs.checkPath!(to, { replace }));
+  const checked = await settled(() => fs.checkPath!(to));
   if (!checked.ok) return checked;
   if (previous?.to !== to) pending.delete(dealId);
-  const { stamp } = checked.value;
   const made = previous?.to === to ? ok(previous.bytes) : await generateMemo(store, dealId, format);
   if (!made.ok) return made;
   if (!store.get().deals[dealId]) {
@@ -95,7 +94,7 @@ async function saveMemo(
     return fail(notFound('Deal not found'));
   }
   pending.set(dealId, { to, bytes: made.value });
-  const written = await settled(() => fs.writePath!(to, made.value, { replace, stamp }));
+  const written = await settled(() => fs.writePath!(to, made.value));
   if (!written.ok) return written;
   pending.delete(dealId);
   return ok({ ...written.value, format });

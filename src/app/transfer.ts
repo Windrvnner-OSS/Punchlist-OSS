@@ -21,7 +21,7 @@ import { lineOf, suggestMatches, type AcceptedMatch, type Suggestion } from '../
 import { importSourceName, openImportFile, type ImportSource } from './importFile';
 import { ok, fail, type Result } from '../domain/result';
 
-type Destination = { to: string; replace?: boolean };
+type Destination = { to: string };
 type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
 
 async function saveSheet(
@@ -34,11 +34,11 @@ async function saveSheet(
   const file = await settled(() => store.services.sheets.write(sheetName, fit.table));
   if (!file.ok) return file;
   const { ext, bytes } = file.value;
-  const { to, replace = false } = destination;
+  const { to } = destination;
   if (!to.toLowerCase().endsWith(`.${ext}`)) {
     return fail({ kind: 'invalid', message: `Give the destination a .${ext} extension` });
   }
-  const written = await settled(() => write(to, bytes, { replace }));
+  const written = await settled(() => write(to, bytes));
   if (!written.ok) return written;
   const cutCells = fit.cutCells.map(({ row, column }) => ({ id: ids[row - 1], column: String(table[0][column]) }));
   return ok({ ...written.value, rows: ids.length, ids, cutCells });

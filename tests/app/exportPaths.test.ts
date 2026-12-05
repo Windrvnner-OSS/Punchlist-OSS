@@ -23,7 +23,7 @@ function savedRows(file: string) {
   return result.value.rows;
 }
 
-it('loads both exports from a cold client and requires explicit replacement', async () => {
+it('loads both exports from a cold client and never replaces a file', async () => {
   const to = path.join(root, 'questions.csv');
   const findingsPath = path.join(root, 'findings.csv');
   const made = make({ fs: { writePath: writeFileAtPath } });
@@ -32,16 +32,17 @@ it('loads both exports from a cold client and requires explicit replacement', as
   fs.writeFileSync(to, 'Existing file');
   expect(await ExportQuestions.run(fresh, { dealId, to })).toMatchObject({ ok: false, error: { kind: 'conflict' } });
   expect(fs.readFileSync(to, 'utf8')).toBe('Existing file');
-  expect(await ExportQuestions.run(fresh, { dealId, to, replace: true }))
-    .toMatchObject({ ok: true, value: { path: to, rows: QUESTIONS } });
-  expect(savedRows(to)).toHaveLength(QUESTIONS);
+  const free = path.join(root, 'questions-new.csv');
+  expect(await ExportQuestions.run(fresh, { dealId, to: free }))
+    .toMatchObject({ ok: true, value: { path: free, rows: QUESTIONS } });
+  expect(savedRows(free)).toHaveLength(QUESTIONS);
   const other = await freshStore(made.store, dealId);
   expect(await ExportFindings.run(other, { dealId, to: findingsPath }))
     .toMatchObject({ ok: true, value: { path: findingsPath } });
   expect(savedRows(findingsPath).length).toBeGreaterThanOrEqual(FINDINGS);
   expect(await ExportFindings.run(other, { dealId, to: path.join(root, 'missing', 'findings.csv') }))
     .toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  expect(fs.readdirSync(root).sort()).toEqual(['findings.csv', 'questions.csv']);
+  expect(fs.readdirSync(root).sort()).toEqual(['findings.csv', 'questions-new.csv', 'questions.csv']);
 });
 
 const memoStore = () => make({

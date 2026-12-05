@@ -346,7 +346,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Decision: `export questions --to` and `export findings --to` use the list order and filters, including
   Changed, Versions, and Reassess. Conflicts follow the list rules and question text matches word starts (#1739).
 - Decision: Hosted and MCP callers can use any absolute path on the host for all three commands. An existing file
-  is replaced only with explicit `replace` (#1739).
+  is never replaced; a destination that exists is refused (#1739).
 - The memo has no text in capitals, headings included.
 - Risks are rated High, Medium, or Low, only in the memo, by the model against the control file's definitions. A finding keeps its rating until the finding changes, so two memos agree. The memo carries no AI mark, only one disclaimer at the end. High prints in red; Medium and Low print in the text color.
 - When ratings are unresolved, the memo asks the model to say so and describe risks from the evidence. The first-page

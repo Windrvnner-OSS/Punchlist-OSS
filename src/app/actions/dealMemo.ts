@@ -9,7 +9,6 @@ export const MakeDealMemo = defineAction({
   input: z.object({
     dealId: z.string().min(1).describe('The deal to make the memo for'),
     to: z.string().min(1).describe('The full destination path ending in .docx or .pdf'),
-    replace: z.boolean().optional().describe('Allow replacing an existing file'),
   }),
   run: (store, { dealId, ...destination }) => makeMemo(store, dealId, destination),
 });
