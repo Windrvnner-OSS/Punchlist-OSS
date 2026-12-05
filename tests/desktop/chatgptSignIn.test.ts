@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { chatgptSignIn } from '../../src/desktop/chatgptSignIn';
+import { verifyIdToken } from '../../src/desktop/idToken';
 import {
   browserThat, ISSUED, ISSUER, memoryStore, SCOPES, standIn, tokenReply, wrongKey,
 } from './chatgptStandIn';
@@ -63,6 +64,12 @@ describe('signing in with a ChatGPT account', () => {
     const { writes, run } = setup(over);
     await expect(run(callback)).rejects.toThrow();
     expect(writes.every((w) => !w.refreshToken)).toBe(true);
+  });
+
+  it('refuses a malformed ID token without echoing any of it', async () => {
+    const claims = Buffer.from(JSON.stringify({ sub: 'sentinel@example.test' })).toString('base64url');
+    await expect(verifyIdToken(`not-json.${claims}.sig`, { issuer: ISSUER, audience: ISSUED, fetch: standIn().fetch }))
+      .rejects.toThrow(/^The account's ID token was refused: [^@]*\.$/);
   });
 
   it('rejects a callback that names a different client than the one saved', async () => {

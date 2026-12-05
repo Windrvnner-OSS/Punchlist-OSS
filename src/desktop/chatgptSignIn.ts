@@ -116,17 +116,24 @@ async function refresh(deps: ChatgptDeps, io: BrowserSignIn, session: ChatgptSes
     grant_type: 'refresh_token', client_id: session.clientId!, refresh_token: session.refreshToken!, resource: RESOURCE,
   });
   if (!reply.ok) {
-    const code = ((await reply.json().catch(() => ({}))) as { error?: unknown }).error;
-    if (reply.status < 500 && typeof code === 'string' && TERMINAL.has(code)) {
+    const code = refusalCode(await reply.json().catch(() => ({})));
+    if (reply.status < 500 && code && TERMINAL.has(code)) {
       deps.store.write({ hostId: session.hostId, clientId: session.clientId });
       return undefined;
     }
     throw new Error('The account sign-in could not be renewed.');
   }
   const tokens = await reply.json() as Tokens;
-  const credential = credentialFrom(tokens);
+  // The old refresh token is spent, so the rotated one is kept before anything else can fail.
   deps.store.write({ ...session, refreshToken: text(tokens.refresh_token) ?? session.refreshToken });
-  return credential;
+  return credentialFrom(tokens);
+}
+
+/** the machine-readable code of a refused token request, as a plain `error` string or an `error.code` */
+function refusalCode(body: unknown): string | undefined {
+  const error = (body as { error?: unknown } | null)?.error;
+  const code = typeof error === 'object' && error ? (error as { code?: unknown }).code : error;
+  return typeof code === 'string' ? code : undefined;
 }
 
 const text = (value: unknown) => (typeof value === 'string' && value ? value : undefined);

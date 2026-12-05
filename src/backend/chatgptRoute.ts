@@ -80,23 +80,38 @@ function errorCode(body: string): string | undefined {
   } catch { return undefined; }
 }
 
-/** the response a finished stream ends with as JSON text, if it has one (failed and incomplete keep their status) */
+/**
+ * The response a finished stream ends with, as JSON text, if it has one. Failed and incomplete endings keep their
+ * status; a failed one keeps only a plain error code, never the service's own text. A completed ending that carries no
+ * output takes the items the stream finished along the way, and with none at all counts as no ending (the call is
+ * made again), so an empty answer is never taken for an answer.
+ */
 function finalResponse(stream: string): string | undefined {
   const endings: Record<string, string> = {
     'response.completed': 'completed', 'response.failed': 'failed', 'response.incomplete': 'incomplete',
   };
+  const finished: unknown[] = [];
   for (const line of stream.split('\n')) {
     if (!line.startsWith('data:')) continue;
     try {
-      const event = JSON.parse(line.slice(5)) as { type?: string; response?: Record<string, unknown> };
+      const event = JSON.parse(line.slice(5)) as { type?: string; item?: unknown; response?: Record<string, unknown> };
+      if (event.type === 'response.output_item.done' && event.item) finished.push(event.item);
       const status = event.type && endings[event.type];
-      // a failed ending is reported without the service's own text
-      if (status && event.response) {
-        return JSON.stringify({ ...event.response, status, ...(status === 'failed' ? { error: null } : {}) });
-      }
+      if (status && event.response) return ending(event.response, status, finished);
     } catch { /* a line cut short is not an ending */ }
   }
   return undefined;
+}
+
+function ending(response: Record<string, unknown>, status: string, finished: unknown[]): string | undefined {
+  if (status === 'failed') {
+    const code = (response.error as { code?: unknown } | null)?.code;
+    const plain = typeof code === 'string' && /^[a-z_]{1,64}$/.test(code) ? code : undefined;
+    return JSON.stringify({ ...response, status, error: plain ? { code: plain } : null });
+  }
+  const output = Array.isArray(response.output) && response.output.length ? response.output : finished;
+  if (status === 'completed' && !output.length) return undefined;
+  return JSON.stringify({ ...response, status, output });
 }
 
 /** the first configured model the signed-in account does not list, if any */

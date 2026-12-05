@@ -103,6 +103,21 @@ describe('how a call to the ChatGPT account route ends', () => {
     expect(posts(failed.server)).toHaveLength(1);
   });
 
+  it('reads the answer from the finished items when the completed event has none, else tries again', async () => {
+    const items = service([{ itemsOnly: 'from the items' }]);
+    expect(await items.s.complete({ model: 'standard', prompt: 'q' })).toBe('from the items');
+    const empty = service([{ emptyCompleted: true }, { text: 'second try' }]);
+    expect(await empty.s.complete({ model: 'standard', prompt: 'q' })).toBe('second try');
+    expect(posts(empty.server)).toHaveLength(2);
+  });
+
+  it('hands a reply that failed for being too long to the app\'s recovery, without quoting the service', async () => {
+    const { s } = service([{ failed: 'sentinel text', code: 'context_length_exceeded' }]);
+    const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);
+    expect(failure).toMatchObject({ code: 'toolong' });
+    expect(String((failure as Error).message)).not.toMatch(/sentinel/);
+  });
+
   it('waits out a usage limit through the app\'s own recovery, keeping the sign-in and naming no vendor', async () => {
     const { server, key, s } = service([{ status: 429, error: { code: 'subscription_sharing_usage_limit_exceeded' } }]);
     const failure = await s.complete({ model: 'standard', prompt: 'q' }).catch((e: Error) => e);

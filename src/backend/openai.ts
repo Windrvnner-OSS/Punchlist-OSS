@@ -194,6 +194,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
   async function respond(payload: Record<string, unknown>): Promise<Responding> {
     const body = o.route === 'chatgpt' ? planRequest(payload) : { ...payload, max_output_tokens: MAX_TOKENS };
     const r = await post<Responded>('/responses', body);
+    if (r.status === 'failed' && r.error?.code === 'context_length_exceeded') {
+      throw tooLong(`${SERVICE} said the request is too long`);
+    }
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
     if (r.status === 'incomplete') throw r.incomplete_details?.reason === 'content_filter' ? declined() : cutOff(parts.map((c) => (c.type === 'output_text' ? c.text ?? '' : '')).join(''));
@@ -321,7 +324,14 @@ type ListedFiles = {
   last_id?: string;
 };
 /** what the Responses API sends back, as much of it as this connector reads */
-type Responded = { id: string; status?: string; incomplete_details?: { reason?: string } | null; error?: { message?: string } | null; output?: { type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string }[]; usage?: { input_tokens?: number; output_tokens?: number } };
+type Responded = {
+  id: string;
+  status?: string;
+  incomplete_details?: { reason?: string } | null;
+  error?: { message?: string; code?: string } | null;
+  output?: { type: string; content?: { type: string; text?: string }[]; call_id?: string; name?: string; arguments?: string }[];
+  usage?: { input_tokens?: number; output_tokens?: number };
+};
 /** a chat completions message, as kept for a conversation and resent */
 type ChatMessage = { role: string; content: unknown; tool_calls?: { id: string; type?: string; function?: { name?: string; arguments?: string } }[]; tool_call_id?: string };
 

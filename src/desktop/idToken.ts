@@ -19,7 +19,11 @@ export interface IdTokenCheck {
 
 export interface IdClaims { sub: string; [claim: string]: unknown }
 
-const part = (text: string) => JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as Record<string, unknown>;
+/** a token part as JSON; a part that is not JSON says nothing of what it held */
+function part(text: string): Record<string, unknown> {
+  try { return JSON.parse(Buffer.from(text, 'base64url').toString('utf8')) as Record<string, unknown>; }
+  catch { throw new Error("The account's ID token was refused: it is not a token."); }
+}
 
 export async function verifyIdToken(token: string, check: IdTokenCheck): Promise<IdClaims> {
   const refused = (why: string) => new Error(`The account's ID token was refused: ${why}.`);
@@ -29,8 +33,7 @@ export async function verifyIdToken(token: string, check: IdTokenCheck): Promise
   const claims = part(parts[1]);
   if (header.alg !== 'RS256') throw refused('it is not signed with RS256');
   const key = await publishedKey(check, header.kid);
-  const signed = createVerify('RSA-SHA256').update(`${parts[0]}.${parts[1]}`)
-    .verify(createPublicKey({ key: key as never, format: 'jwk' }), Buffer.from(parts[2], 'base64url'));
+  const signed = signatureMatches(`${parts[0]}.${parts[1]}`, parts[2], key);
   if (!signed) throw refused('its signature does not match');
   if (claims.iss !== check.issuer) throw refused('another issuer');
   const audience = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
@@ -53,4 +56,11 @@ async function publishedKey(check: IdTokenCheck, kid: unknown): Promise<Jwk> {
   const found = keys?.find((candidate) => candidate.kid === kid);
   if (!found) throw new Error('The ID token was signed with a key the service does not publish.');
   return found;
+}
+
+function signatureMatches(signed: string, signature: string, key: Jwk): boolean {
+  try {
+    return createVerify('RSA-SHA256').update(signed)
+      .verify(createPublicKey({ key: key as never, format: 'jwk' }), Buffer.from(signature, 'base64url'));
+  } catch { return false; }
 }

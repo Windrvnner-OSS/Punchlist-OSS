@@ -9,7 +9,9 @@ export type Plan =
   | { status: number; detail: string }
   | { drop: true }
   | { cut: true; partial?: string }
-  | { failed: string }
+  | { failed: string; code?: string }
+  | { itemsOnly: string }
+  | { emptyCompleted: true }
   | { incomplete: 'max_output_tokens' | 'content_filter'; partial?: string };
 
 const FORBIDDEN = [
@@ -28,7 +30,7 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
     const created = event('response.created', { response: { id: 'resp_1', status: 'in_progress' } });
     if ('cut' in reply) return created + event('response.output_text.delta', { delta: reply.partial ?? 'par' });
     if ('failed' in reply) {
-      const response = { id: 'resp_1', status: 'failed', error: { message: reply.failed } };
+      const response = { id: 'resp_1', status: 'failed', error: { message: reply.failed, code: reply.code } };
       return created + event('response.failed', { response });
     }
     if ('incomplete' in reply) {
@@ -36,6 +38,14 @@ export function planServer(replies: Plan[] = [], models = ['plan-small', 'plan-m
       return created + event('response.incomplete', {
         response: { id: 'resp_1', status: 'incomplete', incomplete_details: { reason: reply.incomplete }, output },
       });
+    }
+    if ('itemsOnly' in reply) {
+      const done = event('response.output_item.done', { item: message(reply.itemsOnly) });
+      const response = { id: 'resp_1', status: 'completed', output: [] };
+      return created + done + event('response.completed', { response });
+    }
+    if ('emptyCompleted' in reply) {
+      return created + event('response.completed', { response: { id: 'resp_1', status: 'completed', output: [] } });
     }
     const response = { id: 'resp_1', status: 'completed', output: [message((reply as { text: string }).text)],
       usage: { input_tokens: 5, output_tokens: 3 } };

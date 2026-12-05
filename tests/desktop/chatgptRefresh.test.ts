@@ -42,6 +42,24 @@ describe('renewing a ChatGPT account sign-in', () => {
   });
 
   it.each([
+    ['a plain error code', { error: 'refresh_token_reused' }],
+    ['an error object with a code', { error: { code: 'refresh_token_reused', message: 'gone' } }],
+  ])('reads a refused refresh token from %s', async (_name, body) => {
+    const { s, seen, writes, run } = setup();
+    s.tokenReplies.push(() => ({ status: 400, body }));
+    s.tokenReplies.push(() => ({ body: tokenReply({ nonce: seen.url!.searchParams.get('nonce')! }) }));
+    await run();
+    expect(writes[0]).toEqual({ hostId: SAVED.hostId, clientId: ISSUED });
+  });
+
+  it('saves a rotated refresh token even when the new access token is unusable', async () => {
+    const { s, writes, run } = setup();
+    s.tokenReplies.push(() => ({ body: { access_token: 'access-9', refresh_token: 'refresh-9', expires_in: 0 } }));
+    await expect(run()).rejects.toThrow();
+    expect(writes.at(-1)).toMatchObject({ refreshToken: 'refresh-9' });
+  });
+
+  it.each([
     'invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired',
     'refresh_token_invalidated', 'refresh_token_reused',
   ])('drops a refresh token refused as %s and signs in again with the same client and host', async (code) => {
