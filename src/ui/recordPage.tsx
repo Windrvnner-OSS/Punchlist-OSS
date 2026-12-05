@@ -4,26 +4,12 @@ import { useAppState, useStore, lastInput } from './hooks';
 import type { Store } from '../app/store';
 import { FindingOpening } from './findings';
 import { dealIdOf, conversationDocs, scopeValid, type Scope } from '../app/conversations';
-import { openRecordSource } from '../app/openSource';
-import { isOwnFiles, type Deal, type Question, type Source } from '../domain/model';
+import { closeStaleReading, openRecordSource, readingState } from '../app/openSource';
+import { type Deal, type Question, type Source } from '../domain/model';
 import { type State, isReading } from '../app/state';
 import { DocPanel } from './docPanel';
 import { windowCatalog } from '../app/windowCatalog';
 import { NotHere, QuestionOpening, Trail } from './recordPageParts';
-
-/** The documents reading mode steps through, the open one, and its deal. */
-function readingState(state: State, scope: Scope, deal: Deal | null | undefined) {
-  const docs = conversationDocs(state, scope);
-  const { doc, docAside } = state.ui;
-  const open = docAside ?? (doc != null && docs[doc] ? docs[doc] : null);
-  // across deals, the citation says which deal its document is in
-  const readDeal = open ? open.dealId ?? deal?.id : undefined;
-  // Reading mode is on only while there is a document to show: an index left over from a list that has since changed,
-  // or a document of a deal that has been deleted, closes it rather than leaving the layout folded around nothing.
-  const indexGone = doc != null && !docAside && !docs[doc];
-  const dealGone = !!open && (!readDeal || (!state.deals[readDeal] && !isOwnFiles(readDeal)));
-  return { docs, open, readDeal, stale: indexGone || dealGone };
-}
 
 /**
  * Open a record source in the document list when listed, or on its own. Closing a source opened by keyboard
@@ -74,7 +60,7 @@ export function RecordPage({ scope }: { scope: Scope }) {
   }, [dealId ?? '']);
   const { docs, open, readDeal, stale } = readingState(state, scope, deal);
   useLayoutEffect(() => {
-    if (stale) store.ui({ doc: null, docAside: null });
+    closeStaleReading(store, stale);
   }, [stale]);
   const { opener, openDoc } = useDocOpener(store, scope);
   useReadingFocus(!!open, opener);

@@ -1,5 +1,6 @@
-import { isOwnFiles, type Source } from '../domain/model';
+import { isOwnFiles, type Deal, type Source } from '../domain/model';
 import { conversationDocs, findDoc, type Scope } from './conversations';
+import type { State } from './state';
 import type { Store } from './store';
 
 /**
@@ -21,4 +22,23 @@ export function openRecordSource(store: Store, scope: Scope, src: Source): boole
   };
   store.ui({ doc: null, docAside });
   return true;
+}
+
+/** The documents reading mode steps through, the open one, and its deal. */
+export function readingState(state: State, scope: Scope, deal: Deal | null | undefined) {
+  const docs = conversationDocs(state, scope);
+  const { doc, docAside } = state.ui;
+  const open = docAside ?? (doc != null && docs[doc] ? docs[doc] : null);
+  // across deals, the citation says which deal its document is in
+  const readDeal = open ? open.dealId ?? deal?.id : undefined;
+  // Reading mode is on only while there is a document to show: an index left over from a list that has since changed,
+  // or a document of a deal that has been deleted, closes it rather than leaving the layout folded around nothing.
+  const indexGone = doc != null && !docAside && !docs[doc];
+  const dealGone = !!open && (!readDeal || (!state.deals[readDeal] && !isOwnFiles(readDeal)));
+  return { docs, open, readDeal, stale: indexGone || dealGone };
+}
+
+/** Close reading mode once its document is gone. */
+export function closeStaleReading(store: Store, stale: boolean): void {
+  if (stale) store.ui({ doc: null, docAside: null });
 }
