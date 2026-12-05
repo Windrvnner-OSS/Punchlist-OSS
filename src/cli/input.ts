@@ -72,18 +72,20 @@ function toNumber(label: string, type: string, value: unknown): Result<number> {
     : fail(invalid(`--${label} needs a number, not "${String(value)}"`));
 }
 
+/** A number list: typed text is each number as text; JSON must hold real numbers (`["1"]` is not one). */
 function coerceArray(property: string, items: Property | undefined, values: string[]): Result<unknown> {
-  const listed = values.flatMap(jsonValues);
   const type = items && typeOfProperty(items);
-  if (type !== 'integer' && type !== 'number') return ok(listed);
+  if (type !== 'integer' && type !== 'number') return ok(values.flatMap(jsonValues));
   const numbers: number[] = [];
-  for (const value of listed) {
-    if (typeof value !== 'string' && typeof value !== 'number') {
-      return fail(invalid(`--${kebab(property)} needs numbers`));
+  for (const text of values) {
+    const read = jsonValues(text);
+    const isJson = read.length !== 1 || read[0] !== text;
+    for (const value of read) {
+      if (isJson && typeof value !== 'number') return fail(invalid(`--${kebab(property)} needs numbers`));
+      const number = toNumber(kebab(property), type, value);
+      if (!number.ok) return number;
+      numbers.push(number.value);
     }
-    const number = toNumber(kebab(property), type, value);
-    if (!number.ok) return number;
-    numbers.push(number.value);
   }
   return ok(numbers);
 }

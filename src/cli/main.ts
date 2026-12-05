@@ -161,10 +161,19 @@ function withoutCommand(
   return { kind: 'topHelp' };
 }
 
+/** A selector flag given as false (`--preview=false`) is not given: it must not pick an entry. */
+function withoutOffSelectors(deps: Deps, parsed: Parsed): Parsed {
+  const selectors = selectorFlags(deps, deps.rows);
+  const off = ([name, values]: [string, string[]]) => selectors.has(name) && values.at(-1) === 'false';
+  const flags = new Map([...parsed.flags].filter((entry) => !off(entry)));
+  return { ...parsed, flags };
+}
+
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
-  const parsed = parseFor(deps);
-  if (!parsed.ok) return report.usage('', parsed.error.message);
+  const read = parseFor(deps);
+  if (!read.ok) return report.usage('', read.error.message);
+  const parsed = { ok: true as const, value: withoutOffSelectors(deps, read.value) };
   const given = flag(parsed.value, 'format');
   if (given !== undefined && given !== 'text' && given !== 'json') {
     return report.usage('', `--format is text or json, not "${given}"`);
@@ -231,7 +240,7 @@ async function dealByNumber(context: Context, word: string): Promise<NumberedDea
 async function openDeal(context: Context): Promise<number> {
   const { client, report, args, deps, row } = context;
   const word = args.words[0];
-  if (word === undefined || args.words.length > 1 || context.base !== undefined || context.file !== undefined) {
+  if (word === undefined || args.words.length > 1 || [context.deal, context.base, context.file].some(Boolean)) {
     return report.usage(row.name, 'Name the deal: `punchlist open <number or name>`.');
   }
   let opened: NumberedDeal | { id: string; name: string } | undefined;
@@ -299,7 +308,7 @@ async function runEntry(context: Context): Promise<number> {
   const needsDeals = scoped || dealWord || row.name === 'deals';
   const deals = needsDeals ? await loadDeals(client, deps.home) : ok<NumberedDeal[]>([]);
   if (!deals.ok) return report.show(row.name, null, deals);
-  if (context.deal !== undefined && !needsDeals) {
+  if (context.deal !== undefined && !scoped && !dealWord) {
     return report.usage(row.name, `${row.name} takes no deal: drop --deal`);
   }
   const chosen = chosenDeal(context, deals.value, scoped && !dealWord);
@@ -373,6 +382,9 @@ async function execute(deps: Deps, command: Command, report: Reporter): Promise<
   const connected = await deps.connect();
   if (!connected.ok) return report.show(command.row.name, null, connected);
   const context: Context = { ...command, deps, report, client: connected.value };
+  if (command.row.name === 'login' && command.args.words.length > 0) {
+    return report.usage('login', 'login takes no arguments: the key is asked for at a prompt');
+  }
   if (command.row.name === 'login') return login(context);
   if (command.row.name === 'open') return openDeal(context);
   return runEntry(context);

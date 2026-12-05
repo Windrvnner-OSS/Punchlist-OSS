@@ -61,3 +61,16 @@ test('a name with picks shows one usage line for each entry it can run', () => {
   expect(text).toContain('Usage: punchlist docs [question]');
   expect(text).toContain(': punchlist docs [--page <number>]');
 });
+
+test('a pick chosen by a flag shows that flag in its usage and no words that choose another entry', () => {
+  const row: TypedRow = {
+    name: 'docs', aliases: [], entries: ['GetQuestion', 'ListDeals'],
+    by: [
+      { entry: 'GetQuestion', when: { ids: 'one' } },
+      { entry: 'ListDeals', when: { flag: 'preview' } },
+    ],
+  };
+  const text = help(row);
+  expect(text).toContain('punchlist docs --preview [--page <number>]');
+  expect(text).not.toMatch(/--preview \[question\]/);
+});

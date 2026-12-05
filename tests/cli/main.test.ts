@@ -26,6 +26,7 @@ const descriptions = [
   entry('EditThing', { dealId: text, findingId: text, base: { type: 'object' } }, ['dealId', 'findingId']),
   entry('AttachSelectedFile', { dealId: text }, ['dealId']),
   entry('Undo', { opId: text }, ['opId']),
+  { name: 'DealInAnyOf', description: 'x', inputSchema: { anyOf: [{ type: 'object', properties: { deal: text } }] } },
   entry('Enable', { dealId: text, on: { type: 'array' } }, ['dealId']),
 ];
 const rows: TypedRow[] = [
@@ -46,6 +47,7 @@ const rows: TypedRow[] = [
   { name: 'login', aliases: [], entries: ['SignIn'] },
   { name: 'join', aliases: [], entries: ['Join'] },
   { name: 'enable', aliases: [], entries: ['Enable'] },
+  { name: 'anyof', aliases: [], entries: ['DealInAnyOf'] },
   { name: 'undo', aliases: [], entries: ['Undo'] },
   { name: 'add docs', aliases: [], entries: ['AttachSelectedFile'] },
   { name: 'edit', aliases: [], entries: ['EditThing'] },
@@ -390,4 +392,27 @@ test('arguments a command cannot use are refused instead of ignored', async () =
   expect(await go('undo', 'op_1', '--deal', '1')).toBe(2);
   expect(confirms).toHaveLength(0);
   expect(calls.filter((call) => call.name !== 'ListDeals')).toHaveLength(0);
+});
+
+test('a deal slot inside an anyOf is filled from the opened deal', async () => {
+  const { go, calls } = setup();
+  expect(await go('anyof', '--deal', '1')).toBe(0);
+  expect(calls.at(-1)).toEqual({ name: 'DealInAnyOf', input: { deal: 'd_a' } });
+});
+
+test('--file and --path naming different files are refused, and a false selector selects nothing', async () => {
+  const { go, staged, home } = setup();
+  const file = path.join(home, 'a.txt');
+  writeFileSync(file, 'a');
+  expect(await go('add', 'docs', '--deal', '1', '--file', file, '--path', 'other.txt')).toBe(2);
+  expect(staged).toHaveLength(0);
+  expect(await go('questions', '--deal', '1', '--preview=false')).toBe(0);
+});
+
+test('login and open take no stray arguments, and --deal is refused where no deal applies', async () => {
+  const { go, calls } = setup({ stdin: 'sk-1\n' });
+  expect(await go('login', 'extra')).toBe(2);
+  expect(await go('open', '1', '--deal', '2')).toBe(2);
+  expect(await go('undo', 'op_1', '--deal', '1')).toBe(2);
+  expect(calls.filter((call) => call.name === 'SignIn' || call.name === 'Undo')).toHaveLength(0);
 });

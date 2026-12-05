@@ -185,3 +185,8 @@ test('undo imports takes the checklist handles as words', () => {
 test('a list of numbers refuses JSON values that are not numbers', () => {
   expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', '[null,true]'])).toMatchObject({ ok: false });
 });
+
+test('JSON strings are not numbers in a number list, though typed text is', () => {
+  expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', '["1"]'])).toMatchObject({ ok: false });
+  expect(build(schemaOf('PreviewChecklistImport'), ['--bring-in', '1'])).toMatchObject({ ok: true });
+});

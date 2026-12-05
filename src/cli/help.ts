@@ -4,7 +4,10 @@ import type { CatalogDescription } from '../app/catalog';
 export type EntryDescription = Pick<CatalogDescription, 'name' | 'description' | 'inputSchema'>;
 import { allowedFlagNames, propertiesOf } from './input';
 import { EXIT } from './output';
+import type { TypedName } from '../app/typedNames';
 import type { TypedRow } from './resolve';
+
+type TablePick = NonNullable<TypedName['by']>[number];
 
 interface Property { type?: string; description?: string; anyOf?: Property[] }
 type Positionals = Readonly<Record<string, readonly string[]>>;
@@ -68,20 +71,38 @@ function usageLines(
   row: TypedRow, entries: readonly EntryDescription[], positionals: Positionals,
 ): string[] {
   // a name with picks has one usage per entry it can run; any other name shares its words and flags across entries
-  const groups = row.by
-    ? [...new Set(row.by.map((pick) => pick.entry))].map((name) => entries.filter((entry) => entry.name === name))
-    : [entries];
-  return groups.map((group) => {
-    const words = [...new Set(group.flatMap((entry) => positionals[entry.name] ?? []))];
-    const own = new Map<string, Property>();
-    for (const { inputSchema } of group) {
-      const allowed = allowedFlagNames([inputSchema]);
-      for (const [name, property] of Object.entries(propertiesOf(inputSchema))) {
-        if (allowed.has(kebab(name)) && !words.includes(name)) own.set(name, property);
-      }
-    }
-    return ['punchlist', row.name, ...words.map((word) => `[${word}]`),
+  const picks = row.by ? uniquePicks(row.by) : [{ entry: '' } as TablePick];
+  return picks.map((pick) => {
+    const group = pick.entry ? entries.filter((entry) => entry.name === pick.entry) : entries;
+    const selector = pick.when?.flag;
+    // a pick chosen by a flag is typed with that flag, not with the words that choose another entry
+    const words = selector ? [] : [...new Set(group.flatMap((entry) => positionals[entry.name] ?? []))];
+    const own = flagsOf(group, words);
+    const chosen = selector && !own.has(selector) ? [`--${selector}`] : [];
+    return ['punchlist', row.name, ...chosen, ...words.map((word) => `[${word}]`),
       ...[...own].map(([name, property]) => `[${flagLabel(name, property)}]`)].join(' ');
+  });
+}
+
+/** The flags the entries take, leaving out the properties the usage already shows as words. */
+function flagsOf(entries: readonly EntryDescription[], words: readonly string[]): Map<string, Property> {
+  const own = new Map<string, Property>();
+  for (const { inputSchema } of entries) {
+    const allowed = allowedFlagNames([inputSchema]);
+    for (const [name, property] of Object.entries(propertiesOf(inputSchema))) {
+      if (allowed.has(kebab(name)) && !words.includes(name)) own.set(name, property);
+    }
+  }
+  return own;
+}
+
+function uniquePicks(picks: readonly TablePick[]): TablePick[] {
+  const seen = new Set<string>();
+  return picks.filter((pick) => {
+    const key = `${pick.entry}:${pick.when?.flag ?? ''}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
 }
 
