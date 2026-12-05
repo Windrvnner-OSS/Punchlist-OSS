@@ -67,6 +67,12 @@ function unknownFlag(deps: Deps, row: TypedRow, parsed: Parsed): string | undefi
 
 type Understood = { kind: 'topHelp' } | { kind: 'help' | 'run'; command: Command };
 
+/** A flag typed with no command is a mistake unless it is one every command takes. */
+function strayWithoutCommand(parsed: Parsed): string | undefined {
+  const names = [...parsed.flags.keys(), ...parsed.booleans].filter((name) => !GLOBAL_FLAGS.includes(name));
+  return names[0];
+}
+
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
   const booleans = new Set([...booleanFlagNames(deps.descriptions.map((entry) => entry.inputSchema)), 'help']);
@@ -78,6 +84,9 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   }
   const words = parsed.value.words[0] === 'help' ? parsed.value.words.slice(1) : parsed.value.words;
   const asked = parsed.value.words[0] === 'help' || parsed.value.booleans.has('help');
+  if (words.length === 0 && !asked && strayWithoutCommand(parsed.value)) {
+    return report.usage('', `Unknown flag --${strayWithoutCommand(parsed.value)}. Run \`punchlist --help\` for the commands.`);
+  }
   if (words.length === 0) return { kind: 'topHelp' };
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error.message);

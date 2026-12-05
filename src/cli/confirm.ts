@@ -17,6 +17,7 @@ export async function confirmHere(
   };
   const answerTo = async (preview: ConfirmationPreview): Promise<ConfirmationAnswer | undefined> => {
     for (const record of preview.affected) stdout.write(`  ${record.kind}: ${record.label}\n`);
+    if (preview.impact !== undefined) stdout.write(`  Impact: ${JSON.stringify(preview.impact)}\n`);
     if (preview.stage === 'typeDealName') {
       const name = await ask('Type the deal\'s exact name to delete it: ');
       return name === undefined ? undefined : { kind: 'typeName', name };

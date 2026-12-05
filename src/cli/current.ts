@@ -41,6 +41,15 @@ export function resolveDealArg(
 
 const damaged = () => fail(invalid(`${STATE_FILE} is damaged; run \`punchlist open <deal>\` to replace it`));
 
+/** Cleanup after a failed save must not hide the failure by throwing itself (a home that is not a folder). */
+function removeQuietly(file: string): void {
+  try {
+    rmSync(file, { force: true });
+  } catch {
+    // the save already failed and is reported
+  }
+}
+
 /**
  * The deal `open` chose, an id alone saved in the install's home so later commands in this program use it. The file
  * is written whole and renamed into place, so a failed save leaves the earlier choice (#1739).
@@ -54,7 +63,7 @@ export function saveOpenedDeal(home: string, id: string): Result<void> {
     renameSync(temporary, file);
     return ok(undefined);
   } catch (error) {
-    rmSync(temporary, { force: true });
+    removeQuietly(temporary);
     return fail(invalid(`${STATE_FILE} could not be saved: ${(error as Error).message}`));
   }
 }

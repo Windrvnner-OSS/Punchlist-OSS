@@ -76,3 +76,9 @@ test('a save that cannot be written is a result, not an exception, and leaves no
   });
   expect(readdirSync(home)).toEqual(['cli.json']);
 });
+
+test('a home that is not a folder is refused, not thrown', () => {
+  const file = path.join(mkdtempSync(path.join(tmpdir(), 'cli-current-')), 'plain');
+  writeFileSync(file, 'x');
+  expect(saveOpenedDeal(file, 'd_1')).toMatchObject({ ok: false });
+});

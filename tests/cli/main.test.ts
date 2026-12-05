@@ -263,3 +263,9 @@ test('a host that cannot be reached is reported with what to do and exit 1', asy
   expect(await run({ ...base, argv: ['deals'] })).toBe(1);
   expect(err.join('')).toContain('LibreOffice are required');
 });
+
+test('a flag with no command is a usage error, not the help page', async () => {
+  const { go, err } = setup();
+  expect(await go('--bogus=x')).toBe(2);
+  expect(err.join('')).toContain('Unknown flag --bogus');
+});

@@ -73,3 +73,12 @@ test('a terminal that closes before an answer cancels instead of hanging', async
   const result = await confirmHere(dealDelete([]), preview('approve', 'R1'), stdin, stdout);
   expect(result).toEqual(ok({ kind: 'canceled' }));
 });
+
+test('the impact the host reports is shown before the answer is asked for', async () => {
+  const { stdin, stdout } = terminal('n\n');
+  const shown: string[] = [];
+  stdout.on('data', (chunk) => shown.push(String(chunk)));
+  const withImpact = { ...preview('approve', 'R1'), impact: { changedSinceImport: 3 } };
+  await confirmHere(dealDelete([]), withImpact, stdin, stdout);
+  expect(shown.join('')).toContain('Impact: {"changedSinceImport":3}');
+});
