@@ -23,7 +23,8 @@ const responseTokens = (reply: Reply, input: number) => {
 const chatTokens = (reply: Reply, input: number) => {
   if (reply.withoutUsage) return undefined;
   if (reply.inputOnlyUsage) return { prompt_tokens: 20 };
-  return { prompt_tokens: reply.knownUsage ? 20 : input, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 4 } };
+  const prompt_tokens = reply.knownUsage ? 20 : input;
+  return { prompt_tokens, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 4 } };
 };
 
 export type Seen = { system: string; said: string; files: string; tools: boolean };

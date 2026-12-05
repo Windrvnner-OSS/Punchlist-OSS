@@ -739,7 +739,7 @@ deal's number is refused until `deals` is run. Every request carries the deal ex
 
 Each completed model run, including one that ends in failure after making calls, appends one line to
 `usage.jsonl` in the PC's local folder. The counts come from the model service, including those for retries and
-split calls. The log is not synced.
+split calls. A call that no entry wraps as a run is logged as a run of its own kind. The log is not synced.
 
 `punchlist usage --format json` returns the full runs and totals by model, call kind and run. Use `--deal` and
 `--since` to filter. Damaged lines are reported separately from the totals. Calls with no token counts are marked
