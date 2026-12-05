@@ -9,13 +9,13 @@ import { tokenHolder } from '../../src/backend/signInToken';
 import { agentReply, answerOn, AGENT_ANSWER, HYBRID_RESULT, SEARCH_RESULT } from './connectorAgentKit';
 import { fakeServer } from './openaiStandIn';
 import { TRANSCRIPT_PREFIX } from '../../src/backend/documentData';
+import { DROP_PHASES, dropReply } from './fixtures/transportFailure';
 
 const MODELS = { fast: 'small-model', standard: 'mid-model', thorough: 'large-model' };
 const svc = (api: ReturnType<typeof fakeServer>, more: Partial<Parameters<typeof openAiService>[0]> = {}) => openAiService({ base: 'https://models.example/v1/', key: 'k1', models: MODELS, fetch: api.fetch, maxRetries: 0, retryMs: 1, ...more });
 const text = (s: string) => new TextEncoder().encode(s);
 const TOOLS = [{ name: 'search', description: 'Search.', parameters: { type: 'object', properties: { query: { type: 'string' } } } }, { name: 'answer', description: 'Answer.', parameters: { type: 'object' } }];
 const APIS = ['responses', 'chat'] as const;
-const DROP_PHASES = ['before headers', 'in the body'] as const;
 
 describe('the OpenAI-compatible connector', () => {
   it('a one-off call sends the tier\'s model, the system prompt, the documents by file id and the question last, on either API, and keeps nothing', async () => {
@@ -250,21 +250,45 @@ describe('the OpenAI-compatible connector', () => {
   });
 
   for (const [api, path] of [['responses', '/v1/responses'], ['chat', '/v1/chat/completions']] as const) {
-    it.each(DROP_PHASES)(`does not resend a ${api} POST when the response drops %s (#454)`, async (phase) => {
+    it.each(DROP_PHASES)(`retries a ${api} POST when the response drops %s`, async (phase) => {
       const standIn = fakeServer();
       const drop = dropFirstReply(standIn, 'POST', phase);
       const s = svc(standIn, { api, fetch: drop.fetch, maxRetries: 2 });
-      await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
-      expect(drop.paths).toEqual([path]);
-      expect(standIn.sent).toHaveLength(1);
+      await expect(s.complete({ model: 'fast', prompt: 'q' })).resolves.toBe('ok');
+      expect(drop.paths).toEqual([path, path]);
+      expect(standIn.sent).toHaveLength(2);
     });
   }
+
+  it('reports a dropped inference request as unreachable when its retry also drops', async () => {
+    const api = fakeServer();
+    let attempts = 0;
+    const fetch: typeof globalThis.fetch = async () => {
+      attempts++;
+      throw networkFailure('ECONNRESET');
+    };
+    const s = svc(api, { fetch, maxRetries: 1 });
+    await expect(s.complete({ model: 'fast', prompt: 'q' })).rejects.toMatchObject({ code: 'unreachable' });
+    expect(attempts).toBe(2);
+  });
+
+  it('does not resubmit a turn linked to a stored response when its successful body drops', async () => {
+    const api = fakeServer();
+    const first = await svc(api).converse!({ model: 'fast', prompt: 'first' });
+    const drop = dropFirstReply(api, 'POST', 'in the body');
+    const s = svc(api, { fetch: drop.fetch, maxRetries: 2 });
+    const next = s.converse!({ model: 'fast', prompt: 'second', conversation: first.conversation });
+    await expect(next).rejects.toMatchObject({ code: 'unreachable' });
+    expect(drop.paths).toEqual(['/v1/responses']);
+    expect(api.sent).toHaveLength(2);
+  });
 
   it.each(DROP_PHASES)('does not resend a file upload when the response drops %s (#454)', async (phase) => {
     const api = fakeServer();
     const drop = dropFirstReply(api, 'POST', phase);
     const s = svc(api, { fetch: drop.fetch, maxRetries: 2 });
-    await expect(s.upload({ name: 'Note.txt', bytes: text('note') })).rejects.toMatchObject({ code: 'unreachable' });
+    const file = { name: 'Note.pdf', bytes: text('%PDF-1.7 note') };
+    await expect(s.upload(file)).rejects.toMatchObject({ code: 'unreachable' });
     expect(drop.paths).toEqual(['/v1/files']);
     expect(api.files.size).toBe(1);
   });
@@ -342,10 +366,7 @@ function dropFirstReply(api: ReturnType<typeof fakeServer>, method: string, phas
     if (request.method !== method) return reply;
     paths.push(new URL(request.url).pathname);
     if (paths.length > 1) return reply;
-    const failure = networkFailure('UND_ERR_SOCKET');
-    if (phase === 'before headers') throw failure;
-    const body = new ReadableStream<Uint8Array>({ start: (controller) => controller.error(failure) });
-    return new Response(body, { status: reply.status, headers: reply.headers });
+    return dropReply(phase, reply);
   };
   return { fetch, paths };
 }

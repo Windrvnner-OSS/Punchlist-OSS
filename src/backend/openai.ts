@@ -68,11 +68,15 @@ type Attempt =
   | { kind: 'retry'; problem: string; retryAfter?: string | null };
 type SkipBody = (status: number) => boolean;
 
-function canRetryConnection(error: unknown, method: string, signal: AbortSignal, reply?: Response): boolean {
-  if (signal.aborted) return false;
-  // Once headers arrive, the server has seen the request (#454).
-  if (reply && (!reply.ok || (method !== 'GET' && method !== 'DELETE'))) return false;
-  return retryDroppedRequest(error, method);
+type RequestOptions = { skipBody?: SkipBody; inference?: boolean };
+
+function canRetryConnection(
+  error: unknown, method: string, signal: AbortSignal, inference = false, reply?: Response,
+): boolean {
+  if (signal.aborted || (reply && !reply.ok)) return false;
+  // Headers confirm that a file creation or remote conversation turn reached the server.
+  if (reply && !inference && method !== 'GET' && method !== 'DELETE') return false;
+  return retryDroppedRequest(error, method, inference);
 }
 
 export function openAiService(o: OpenAiOptions): ModelService {
@@ -83,14 +87,14 @@ export function openAiService(o: OpenAiOptions): ModelService {
   const inline = o.route === 'azure' || o.route === 'chatgpt' ? inlineDocuments(o.convert) : undefined;
   const maxRetries = o.maxRetries ?? control.limits.aiRetries;
   const noFileStore = (status: number) => status === 404 && o.api === 'chat';
-  /** Receipt includes the response body so a dropped read or delete can share the request's retry budget. */
-  async function request(path: string, init: RequestInit = {}, skipBody?: SkipBody): Promise<Reply> {
+  /** Receipt includes the response body so eligible drops share the request's retry budget. */
+  async function request(path: string, init: RequestInit = {}, options: RequestOptions = {}): Promise<Reply> {
     for (let tries = 0; ; tries++) {
       const { token, kind } = await credentialFrom(o.key);
       const headers = new Headers(init.headers);
       if (o.route === 'azure' && kind === 'apiKey') headers.set('api-key', token);
       else headers.set('authorization', `Bearer ${token}`);
-      const attempt = await send(path, { ...init, headers }, skipBody);
+      const attempt = await send(path, { ...init, headers }, options);
       switch (attempt.kind) {
         case 'reply': return attempt.reply;
         case 'signedOut':
@@ -105,7 +109,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   }
 
   /** Send one HTTP attempt and read its body with the same deadline as the headers. */
-  async function send(path: string, init: RequestInit, skipBody?: SkipBody): Promise<Attempt> {
+  async function send(path: string, init: RequestInit, { skipBody, inference }: RequestOptions): Promise<Attempt> {
     const signal = AbortSignal.timeout(o.timeoutMs ?? control.timings.modelCall);
     let response: Response | undefined;
     try {
@@ -114,7 +118,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     } catch (e) {
       const problem = response ? 'stopped answering' : 'could not be reached';
       const message = `${SERVICE} ${problem}: ${(e as Error).message}`;
-      if (!canRetryConnection(e, init.method ?? 'GET', signal, response)) throw away(message);
+      if (!canRetryConnection(e, init.method ?? 'GET', signal, inference, response)) throw away(message);
       return { kind: 'retry', problem: message };
     }
   }
@@ -152,9 +156,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     if (parsed === undefined) throw new Error(`${SERVICE} sent a reply that is not JSON`);
     return parsed as T;
   }
-  const post = <T>(path: string, payload: Record<string, unknown>) => request(path, {
+  const post = <T>(path: string, payload: Record<string, unknown>, inference = true) => request(path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
-  }).then((r) => parseReply<T>(r));
+  }, { inference }).then((r) => parseReply<T>(r));
   const declined = () => new Error(`${SERVICE} declined to answer this`);
   const cutOff = (text?: string) => cutOffError(`${SERVICE}'s reply was cut off at ${MAX_TOKENS} tokens`, text);   // see claude.ts
   // a message's documents and question, as each API writes them
@@ -192,7 +196,8 @@ export function openAiService(o: OpenAiOptions): ModelService {
   /** one call to the Responses API: its id, the reply's text, the tools it called and the tokens the conversation now holds */
   type Responding = { id: string; text: string; calls: ToolCall[]; tokens?: number };
   async function respond(payload: Record<string, unknown>): Promise<Responding> {
-    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS));
+    const inference = !payload.previous_response_id;
+    const r = await post<Responded>('/responses', replyBody(o.route, payload, MAX_TOKENS), inference);
     rejectTooLong(o.route, r);
     if (r.status === 'failed') throw new Error(`${SERVICE} did not finish the reply${r.error?.message ? `: ${r.error.message}` : ''}`);
     const out = r.output ?? []; const parts = out.flatMap((i) => (i.type === 'message' ? i.content ?? [] : []));
@@ -222,7 +227,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
   return {
     // the model list needs the key and runs nothing; a server without one (404) still let the key through
     async checkSignIn() {
-      const r = await request('/models', undefined, () => true);
+      const r = await request('/models', undefined, { skipBody: () => true });
       if (!r.ok && (r.status !== 404 || o.route === 'azure')) {
         throw Object.assign(new Error(`${SERVICE} said ${r.status}`), { status: r.status });
       }
@@ -283,7 +288,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
         return id;
       }
       const form = new FormData(); form.set('purpose', 'user_data'); form.set('file', new Blob([bytes as BlobPart], { type }), name);
-      const res = await request('/files', { method: 'POST', body: form }, noFileStore);
+      const res = await request('/files', { method: 'POST', body: form }, { skipBody: noFileStore });
       if (res.status === 404 && o.api === 'chat') throw new Error(`${SERVICE} has no file store, so only text documents can be read, not ${file.name}`);
       const r = parseReply<{ id?: string }>(res, true);   // Apply the upload error rules to the response.
       if (!r.id) throw new Error(`${SERVICE} kept no id for ${file.name}`);
@@ -292,7 +297,9 @@ export function openAiService(o: OpenAiOptions): ModelService {
     async remove(fileId) {
       if (inline) return inline.remove(fileId);
       if (local.delete(fileId) || fileId.startsWith('local_')) return;
-      const r = await request(`/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }, (status) => status === 404);
+      const r = await request(`/files/${encodeURIComponent(fileId)}`, { method: 'DELETE' }, {
+        skipBody: (status) => status === 404,
+      });
       if (r.status !== 404) parseReply(r);
     },
     async list() {
@@ -300,7 +307,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
       const out = [...local.entries()].map(([id, f]) => ({ id, name: f.name }));
       for (let after = ''; ;) {
         const path = `/files?purpose=user_data&limit=100${after ? `&after=${encodeURIComponent(after)}` : ''}`;
-        const res = await request(path, undefined, noFileStore);
+        const res = await request(path, undefined, { skipBody: noFileStore });
         if (res.status === 404 && o.api === 'chat') return out;                 // a server with no file store: only the text kept here
         const r = parseReply<ListedFiles>(res);
         for (const f of r.data ?? []) { if (f.purpose && f.purpose !== 'user_data') continue; out.push({ id: f.id, name: f.filename }); }
