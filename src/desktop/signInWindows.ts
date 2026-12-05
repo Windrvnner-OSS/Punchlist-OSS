@@ -1,41 +1,62 @@
 import { BrowserWindow, shell } from 'electron';
 import type { Credential } from '../backend/signInToken';
 import { SERVICE } from '../control';
+import { RefreshUnavailable, scheduleRenewal } from './chatgptSignIn';
 import { SIGN_IN_WAIT_MS, type BrowserSignIn } from './oauth';
 import { pickSsoToken, type Cookie } from './token';
 
 export function browserSignInPrompt(
   signIn: ((io: BrowserSignIn) => Promise<Credential>) | undefined,
   accept: (credential: Credential) => boolean,
+  options: { account: boolean; rearm: () => void },
 ) {
   let attempt: AbortController | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
   let failed = false;
-  return {
+  let closed = false;
+
+  const prompt = {
     open() {
-      if (!signIn || attempt) return;
+      if (!signIn || attempt || retry || closed) return;
       failed = false;
       const controller = new AbortController();
       attempt = controller;
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(SIGN_IN_WAIT_MS)]);
+      // Account renewal has its own request deadline before the browser phase.
+      const signal = options.account ? controller.signal
+        : AbortSignal.any([controller.signal, AbortSignal.timeout(SIGN_IN_WAIT_MS)]);
       void signIn({ signal, openBrowser: (url) => shell.openExternal(url) }).then((credential) => {
         if (attempt !== controller) return;
         attempt = undefined;
         failed = !accept(credential);
-      }).catch(() => {
+      }).catch((error: unknown) => {
         if (attempt !== controller) return;
         attempt = undefined;
-        failed = true;
+        if (error instanceof RefreshUnavailable && !signal.aborted) {
+          retry = scheduleRenewal(() => {
+            retry = undefined;
+            prompt.open();
+          });
+          options.rearm();
+        } else failed = true;
       });
     },
     cancel() {
+      clearTimeout(retry);
+      retry = undefined;
       const pending = attempt;
       attempt = undefined;
       failed = false;
       pending?.abort();
     },
-    active: () => !!attempt,
+    close() {
+      closed = true;
+      prompt.cancel();
+    },
+    active: () => !!attempt || !!retry,
+    recovering: () => !!retry,
     failed: () => failed,
   };
+  return prompt;
 }
 
 type NorthWindowOptions = { address: string; ssoSite: string; parent: () => BrowserWindow | null };

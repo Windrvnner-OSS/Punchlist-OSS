@@ -64,12 +64,12 @@ export function aiSignIn(o: SignInOptions) {
     tries.took(credential.token, Date.now(), credential.expiresAt);
     use(credential);
     return true;
-  });
+  }, { account: o.provider === 'chatgpt', rearm: () => holder.tryAgain() });
   const open = () => { if (sso) (o.browserSignIn ? browser : north).open(); };
   const holder = tokenHolder({ token: current?.token, details: current, needed: () => {
     current = undefined;
     if (ever) kept.clear();
-    if (firstSetup()) return;
+    if (firstSetup() || browser.recovering()) return;
     if (tries.signedOut()) open();
     else { north.close(); holder.giveUp(); }
   } });
@@ -122,7 +122,7 @@ export function aiSignIn(o: SignInOptions) {
     },
     prompting: () => browser.active() || north.active(),
     close() {
-      browser.cancel();
+      browser.close();
       clearTimeout(expiry);
       north.destroy();
     },
