@@ -22,9 +22,10 @@ const CHECKLIST_FILE_READS = ['ReadChecklistImport', 'PreviewChecklistImport'];
 
 export function hostedIntakeRequired(request: { name: string; input: unknown }): boolean {
   if (request.name === 'AttachSelectedFile') return true;
+  const checklist = CHECKLIST_FILE_READS.includes(request.name);
+  // the input is read only for the requests that can take a file: a refused request never has its input touched
+  if (!checklist && request.name !== 'PreviewQaImport') return false;
   const { input } = request;
   const object = !!input && typeof input === 'object' && !Array.isArray(input);
-  if (CHECKLIST_FILE_READS.includes(request.name)) return object && Object.hasOwn(input, 'path');
-  if (request.name !== 'PreviewQaImport') return false;
-  return object && !Object.hasOwn(input, 'rows');
+  return checklist ? object && Object.hasOwn(input, 'path') : object && !Object.hasOwn(input, 'rows');
 }
