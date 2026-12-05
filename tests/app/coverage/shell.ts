@@ -3,6 +3,12 @@ import type { CoverageRow } from './types';
 
 const shellControls: CoverageRow[] = [
   {
+    id: 'shell#usage',
+    what: 'Read this PC’s model usage runs and totals by model, call kind and run.',
+    command: 'usage',
+    step: 'public',
+  },
+  {
     id: 'shell#A1',
     what: 'The rail plus button and the first-run buttons that open the new deal dialog.',
     step: 'display',

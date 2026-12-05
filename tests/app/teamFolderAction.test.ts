@@ -92,9 +92,10 @@ test('the next TeamFolder read reports the active folder after an acknowledged s
 
 test('refuses a missing path or a folder without records and tells the caller what to pass', async () => {
   await withCatalogHost(async (host, { folder, home }) => {
-    const empty = path.join(home, 'empty');
-    mkdirSync(empty);
-    for (const candidate of [path.join(home, 'missing'), empty]) {
+    const stray = path.join(home, 'stray');
+    mkdirSync(stray);
+    writeFileSync(path.join(stray, 'notes.txt'), 'not a Punchlist record');
+    for (const candidate of [path.join(home, 'missing'), stray]) {
       expect(await dispatch(host, { folder: candidate })).toMatchObject({
         ok: false, error: { kind: 'invalid', message: expect.stringContaining('Pass the path of a Punchlist folder.') },
       });

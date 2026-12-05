@@ -25,7 +25,7 @@ export const BRIDGED = {
   ai: [
     'answer', 'research', 'stop', 'draft', 'reassess', 'dealBrief', 'memo', 'gaps', 'addresses', 'suggestQuestion',
     'covers', 'layout', 'reword', 'sameMeaning', 'phrase', 'issuesList', 'checkAll', 'checked', 'responses',
-    'progress', 'checklist', 'readList', 'rankDocuments',
+    'progress', 'checklist', 'readList', 'rankDocuments', 'usageLog',
   ],
   docs: [
     'scanFolder', 'index', 'poll', 'freshen', 'page', 'attach', 'carryAttached', 'unsendable', 'cached', 'list',
