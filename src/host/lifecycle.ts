@@ -36,6 +36,25 @@ export interface RunningHost {
   close(): Promise<void>;
 }
 
+type Keeper = ReturnType<typeof folderKeeper<FolderRuntime>>;
+
+/**
+ * Open the saved folder. With `allowNoFolder`, a fresh install with nothing saved starts with no runtime so setup runs
+ * first (#1739); unreadable saved settings and a broken saved folder still stop the start.
+ */
+async function openOrSetup(
+  { keeper, install, allowNoFolder, startupError }:
+  { keeper: Keeper; install: Install; allowNoFolder?: true; startupError: () => unknown },
+): Promise<Result<void>> {
+  const unreadable = allowNoFolder ? settingsProblem(install.places().localPath) : null;
+  if (unreadable) return failedWith('Could not start the test host', unreadable);
+  const opened = await keeper.openReady();
+  const noFolderYet = allowNoFolder && !startupError() && keeper.state().path === null;
+  if (opened || noFolderYet) return ok(undefined);
+  await keeper.drain();
+  return failedWith('Could not start the test host', startupError() ?? keeper.state().missing ?? 'No saved folder');
+}
+
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
   const { install, backendOptions, storeServices, signin, time, allowNoFolder } = options;
   const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
@@ -73,14 +92,8 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
       for (const listener of listeners) listener(runtime);
     },
   });
-  const unreadable = allowNoFolder ? settingsProblem(install.places().localPath) : null;
-  if (unreadable) return failedWith('Could not start the test host', unreadable);
-  const opened = await keeper.openReady();
-  const noFolderYet = allowNoFolder && !startupError && keeper.state().path === null;
-  if (!opened && !noFolderYet) {
-    await keeper.drain();
-    return failedWith('Could not start the test host', startupError ?? keeper.state().missing ?? 'No saved folder');
-  }
+  const started = await openOrSetup({ keeper, install, allowNoFolder, startupError: () => startupError });
+  if (!started.ok) return started;
   async function changeFolder(path: string, existing?: typeof teamFolderProblem): Promise<Result<void>> {
     const result = await keeper.use(path, existing);
     if (!result.ok && !active()) {

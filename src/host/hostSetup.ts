@@ -2,7 +2,7 @@ import { SignIn } from '../app/actions/signIn';
 import { TeamFolder } from '../app/actions/teamFolder';
 import { describeCatalog } from '../app/catalog';
 import type { Store } from '../app/store';
-import type { ActionOutcome } from '../app/dispatchCatalog';
+import type { ActionOutcome, CatalogRequest } from '../app/dispatchCatalog';
 import { fail, invalid, notFound, ok, rejected, unavailable, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace } from '../ports';
 import { sessionReply, type Request } from './catalogPeer';
@@ -23,21 +23,29 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
   const session = {
     describe: () => describeCatalog('outside'),
     confirm: async () => fail(notFound('Confirmation is no longer available')),
-    async dispatch({ name, input }: { name: string; input: unknown }): Promise<Result<ActionOutcome>> {
+    async dispatch({ name, input, base, fileGrant }: CatalogRequest): Promise<Result<ActionOutcome>> {
       if (name !== 'SignIn' && name !== 'TeamFolder') return noFolder();
-      if (choosing && name === 'TeamFolder') return fail(rejected('The Punchlist folder is being set.'));
-      choosing = name === 'TeamFolder';
+      // neither entry reads a record revision or a file, so the catalog's own refusal of either applies here too
+      if (base !== undefined || fileGrant !== undefined) return fail(invalid(`${name} takes no revision or file`));
+      if (name === 'SignIn') return run(name, input);
+      if (choosing) return fail(rejected('The Punchlist folder is being set.'));
+      choosing = true;
       try {
-        const result = await actions[name].run(setupStore, input as never, 'hosted');
-        return result.ok ? ok({ kind: 'action', data: result.value }) : result;
+        return await run(name, input);
       } finally {
-        if (name === 'TeamFolder') choosing = false;
+        choosing = false;
       }
     },
   };
 
+  async function run(name: 'SignIn' | 'TeamFolder', input: unknown): Promise<Result<ActionOutcome>> {
+    const result = await actions[name].run(setupStore, input as never, 'hosted');
+    return result.ok ? ok({ kind: 'action', data: result.value }) : result;
+  }
+
   async function reply({ method, payload, bytes }: Request): Promise<Result<unknown>> {
-    if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
+    // nothing here reads a file, so a staged one is answered like any other entry: set the folder first
+    if (bytes !== undefined) return noFolder();
     return sessionReply(session, method, payload);
   }
   // While a folder is being chosen here, other requests stay on this route, so none sees a half-made choice.

@@ -125,8 +125,32 @@ test('the setup route checks a request like the catalog does', async () => {
   const withSubmission = { name: 'SignIn', input: { status: true }, submissionId: 's-1' };
   expect(await setup({ method: 'catalog.dispatch', payload: withSubmission })).toMatchObject({ ok: true });
   expect(await setup({ method: 'catalog.describe', payload: { extra: true } })).toMatchObject({ ok: false });
-  const withBytes = { method: 'catalog.dispatch', payload: withSubmission, bytes: new Uint8Array(1) } as const;
-  expect(await setup(withBytes)).toMatchObject({ ok: false, error: { kind: 'invalid' } });
+  const withBase = { name: 'SignIn', input: { status: true }, base: 1 };
+  expect(await setup({ method: 'catalog.dispatch', payload: withBase })).toMatchObject({ ok: false });
+  const withGrant = { name: 'SignIn', input: { status: true }, fileGrant: 'grant_1' };
+  expect(await setup({ method: 'catalog.dispatch', payload: withGrant })).toMatchObject({ ok: false });
+});
+
+test('a file staged while no folder is set is answered with how to set the folder', async () => {
+  const { setup } = await setupHost();
+  const payload = { name: 'SignIn', input: { status: true } };
+  const withBytes = { method: 'catalog.dispatch', payload, bytes: new Uint8Array(1) } as const;
+  const reply = await setup(withBytes);
+  expect(reply).toMatchObject({ ok: false, error: { message: expect.stringContaining('punchlist team --folder') } });
+});
+
+test('a sign-in during a folder choice does not release the choice', async () => {
+  const release = deferred<void>();
+  const place = {
+    get: async () => ok({ path: null, found: [], suggested: '' }),
+    use: async () => { await release.promise; return ok(undefined); },
+  };
+  const setup = hostSetup({ place, signin });
+  const first = setup({ method: 'catalog.dispatch', payload: { name: 'TeamFolder', input: { folder: '/tmp/x' } } });
+  await setup({ method: 'catalog.dispatch', payload: { name: 'SignIn', input: { status: true } } });
+  expect(setup.busy()).toBe(true);
+  release.resolve();
+  await first;
 });
 
 test('a second folder choice while one is being made is refused', async () => {

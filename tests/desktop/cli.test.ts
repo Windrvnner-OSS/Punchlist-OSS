@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, test } from 'vitest';
@@ -92,7 +92,10 @@ test('a receipt printed by one run is approved by the next, a separate process',
 function punchlistWithInput(appData: string, input: string, ...argv: string[]) {
   const file = path.join(program as string, 'punchlist.mjs');
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve) => {
-    const child = spawn('node', [file, ...argv], { env: { ...process.env, APPDATA: appData } });
+    // every place the program could look for an install points into the fresh profile, never the person's own
+    const home = path.join(appData, 'Punchlist');
+    const env = { ...process.env, APPDATA: appData, LOCALAPPDATA: appData, PUNCHLIST_HOME: home };
+    const child = spawn('node', [file, ...argv], { env });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (chunk) => { stdout += chunk; });
@@ -105,7 +108,7 @@ function punchlistWithInput(appData: string, input: string, ...argv: string[]) {
 /** The program starts its host and leaves it running, so a test that started one stops it by its profile folder. */
 async function stopHostsStartedIn(profile: string) {
   if (process.platform === 'win32') {
-    const match = `$_.CommandLine -like '*${profile}*'`;
+    const match = `$_.CommandLine -like '*${profile}*' -and $_.ProcessId -ne $PID`;
     const stop = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
     const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${stop}`;
     await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
@@ -139,3 +142,15 @@ test('a fresh profile signs in and sets its team folder through the built progra
     rmSync(appData, { recursive: true, force: true });
   }
 }, processTimeout * 3);
+
+test('the shipped build selects the configured model service and the test build the stand-in', async () => {
+  const shipped = mkdtempSync(path.resolve('out/cli-shipped-'));
+  try {
+    await buildCli(shipped);
+    const host = (dir: string) => readFileSync(path.join(dir, 'host.mjs'), 'utf8');
+    expect(host(shipped)).toContain('var realBuild = () => true;');
+    expect(host(program as string)).toContain('var realBuild = () => false;');
+  } finally {
+    rmSync(shipped, { recursive: true, force: true });
+  }
+}, processTimeout);
