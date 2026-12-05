@@ -144,7 +144,7 @@ export const files: CoverageRow[] = [
     what: 'Import: write the questions from the spreadsheet, after a confirmation.',
   },
   {
-    id: 'files#31', command: 'log', step: 2,
+    id: 'files#31', command: 'log', step: 'public',
     what: 'Make the imported file the deal\'s Q&A log, and show whether the file is already the log.',
   },
   {
@@ -158,24 +158,23 @@ export const files: CoverageRow[] = [
     gap: 'the interrupted import is listed by status so it can be found',
   },
   {
-    id: 'files#33', command: 'log', step: 2,
+    id: 'files#33', command: 'log', step: 'public',
     what: 'Update Q&A Log: bring the log file and the questions in step with each other.',
   },
   {
-    id: 'files#34', command: 'log', step: 2,
+    id: 'files#34', command: 'log', step: 'public',
     what: 'The result shows counts changed, added, answered and updated, and what was filed in the archive.',
   },
   {
-    id: 'files#35', command: 'retry', step: 2,
+    id: 'files#35', command: 'log', step: 'public',
     what: 'Retry a busy log update, and resolve or show the notice it left.',
-    gap: 'the handle that log returns, so retry can run a log update that was busy',
   },
   {
-    id: 'files#36', command: 'place edits', step: 2,
+    id: 'files#36', command: 'place edits', step: 'public',
     what: 'Where does this edit go: see the question, the edit and the candidate rows, place it or leave it out.',
   },
   {
-    id: 'files#37a', command: 'log', step: 2,
+    id: 'files#37a', command: 'log', step: 'public',
     what: 'Change the folder where the Q&A log is kept.',
   },
   {
@@ -200,19 +199,19 @@ export const files: CoverageRow[] = [
     what: 'Make the deal memo, showing "Making the deal memo" progress and a Retry notice.',
   },
   {
-    id: 'files#42', command: 'import issues', step: 2,
+    id: 'files#42', command: 'import issues', step: 'public',
     what: 'Pick, drop or paste an issues list, with a line showing any error reading it.',
   },
   {
-    id: 'files#43', command: 'import issues', step: 2,
+    id: 'files#43', command: 'import issues', step: 'public',
     what: 'Review the issues list: Already Raised points, New Findings with title and workstream, and the counts.',
   },
   {
-    id: 'files#44', command: 'import issues', step: 2,
+    id: 'files#44', command: 'import issues', step: 'public',
     what: 'Keep a point separate with a checkbox on each point.',
   },
   {
-    id: 'files#45', command: 'import issues', step: 2,
+    id: 'files#45', command: 'import issues', step: 'public',
     what: 'Import the issues list from a file and create its findings.',
   },
   {
