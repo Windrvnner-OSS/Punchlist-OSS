@@ -8,7 +8,9 @@ import { documentText } from './documentData';
 import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
-import { busyWait, credentialRefused, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
+import {
+  busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+} from './requestRetry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
 type Route = { provider: 'bedrock'; region: string } | { provider: 'vertex' };
@@ -102,7 +104,12 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     let raw = '';
     try {
       reply = await go(url, { method: 'POST', headers, body, redirect: 'error', signal });
-      if (!busy(reply.status)) raw = await reply.text();
+      // A 401 or 403 needs only the status and any explicit credential-expiry header.
+      if (credentialRefused(reply.status) || permissionDenied(reply.status)) {
+        void reply.body?.cancel().catch(() => undefined);
+      } else if (!busy(reply.status)) {
+        raw = await reply.text();
+      }
     } catch (error) {
       const mayReplay = !reply || (reply.ok && !count);
       if (signal.aborted || !mayReplay || !retryDroppedRequest(error, 'POST', !count)) {
@@ -138,7 +145,7 @@ async function waitForService(reply: Response | undefined, retries: number, retr
 function refused(provider: Route['provider'], reply: Response, body: string): boolean {
   if (credentialRefused(reply.status)) return true;
   const header = provider === 'bedrock' ? bedrockErrorCode(reply.headers.get('x-amzn-errortype')) : undefined;
-  if (reply.status === 403) return /^ExpiredToken(?:Exception)?$/.test(header ?? '');
+  if (permissionDenied(reply.status)) return /^ExpiredToken(?:Exception)?$/.test(header ?? '');
   if (reply.status !== 400) return false;
   // A coded credential error is different from a mention of the code in an error message (#1886).
   const bodyError = parseCredentialError(body);

@@ -4,8 +4,8 @@ export const REQUEST_RETRY_FIRST_MS = 1000;
 export const RETRY_AFTER_MAX_MS = 60_000;
 
 /** Numeric service guidance uses seconds. Zero requests an immediate retry. */
-export function retryAfterMs(seconds: string | number | null | undefined): number | undefined {
-  if (seconds == null || (typeof seconds === 'string' && !seconds.trim())) return undefined;
+export function retryAfterMs(seconds: unknown): number | undefined {
+  if (typeof seconds !== 'number' && (typeof seconds !== 'string' || !seconds.trim())) return undefined;
   const value = Number(seconds);
   return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined;
 }

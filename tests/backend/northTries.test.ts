@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { commentWorkbook } from './fixtures/commentWorkbook';
-import { DROP_PHASES, dropReply, failedBody } from './fixtures/transportFailure';
+import { DROP_PHASES, dropReply, timedOutBody } from './fixtures/transportFailure';
 
 const setting = vi.hoisted(() => ({ busyTries: 3, dropTries: 2, processWait: 5 * 60_000 }));
 vi.mock('../../src/control', async (original) => {
@@ -74,6 +74,9 @@ describe('North inference transport', () => {
     ['zero seconds', '0', {}, [0, 0]],
     ['body guidance', null, { details: { retry_after_seconds: 5 } }, [5000, 5000]],
     ['invalid guidance', '-1', {}, [1000, 2000]],
+    ['array guidance', null, { details: { retry_after_seconds: [] } }, [1000, 2000]],
+    ['false guidance', null, { details: { retry_after_seconds: false } }, [1000, 2000]],
+    ['true guidance', null, { details: { retry_after_seconds: true } }, [1000, 2000]],
     ['long guidance', '120', {}, [60_000, 60_000]],
   ])('waits between busy replies with %s', async (_label, header, body, expected) => {
     const waits: number[] = [];
@@ -115,6 +118,29 @@ describe('North inference transport', () => {
     expect(token.signedIn()).toBe(true);
     await expect(north.complete(question)).resolves.toBe('second answer');
     expect(credentials).toEqual(['Bearer unchanged', 'Bearer unchanged']);
+  });
+
+  it('keeps the North permission refusal when its error body times out', async () => {
+    const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+    let attempts = 0;
+    const refusal = new Response(null, { status: 403, headers: { 'x-north-error-code': 'NO_ACCESS' } });
+    const north = service(async () => ++attempts === 1 ? timedOutBody(refusal) : answer(), { token });
+    const error = await north.complete(question).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({ status: 403, northCode: 'NO_ACCESS', retryable: false });
+    expect(error).not.toHaveProperty('code', 'unreachable');
+    expect(attempts).toBe(1);
+    expect(await token.get()).toBe('unchanged');
+  });
+
+  it('drops a credential refused by 401 even when its error body times out', async () => {
+    const token = tokenHolder({ token: 'old', waitMs: 0, needed: () => token.set('new') });
+    const credentials: (string | null)[] = [];
+    const north = service(async (_url, init) => {
+      credentials.push(new Headers(init?.headers).get('authorization'));
+      return credentials.length === 1 ? timedOutBody(new Response(null, { status: 401 })) : answer();
+    }, { token });
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(credentials).toEqual(['Bearer old', 'Bearer new']);
   });
 
   it.each(DROP_PHASES)('retries a new inference request whose reply drops %s', async (phase) => {
@@ -191,18 +217,17 @@ describe('North inference transport', () => {
     expect(attempts).toBe(2);
   });
 
-  it.each([200, 503])('does not retry a response with status %i whose body reports a timeout', async (status) => {
+  it.each([200, 408, 503])('does not retry a response with status %i whose body reports a timeout', async (status) => {
     let attempts = 0;
     const north = service(async () => {
       if (++attempts > 1) return answer();
-      const timeout = new TypeError('terminated', { cause: { code: 'UND_ERR_BODY_TIMEOUT' } });
-      return failedBody(timeout, new Response(null, { status }));
+      return timedOutBody(new Response(null, { status }));
     });
     await expect(north.complete(question)).rejects.toMatchObject({ code: 'unreachable' });
     expect(attempts).toBe(1);
   });
 
-  it.each([200, 503])('does not retry a response with status %i whose body outlasts the deadline', async (status) => {
+  it.each([200, 408, 503])('does not retry status %i when the body outlasts the deadline', async (status) => {
     let attempts = 0;
     const north = service(async (_url, init) => {
       if (++attempts > 1) return answer();

@@ -131,13 +131,13 @@ The connector uses the OpenAI-compatible API, so it can also reach an organizati
   `Retry-After`. Hitting the spending cap prevents calls until it resets
   ([Rate limits](https://platform.claude.com/docs/en/api/rate-limits)). The Messages API limits requests to 128 MB
   ([API overview](https://platform.claude.com/docs/en/api/overview)).
-  The app sends `limits.outputTokens` as `max_tokens`. A reply with `stop_reason: max_tokens` is treated as cut off,
-  and `stop_reason: refusal` is treated as a decline.
+  The app sends `limits.outputTokens` as `max_tokens`. A reply with `stop_reason` set to `max_tokens` or
+  `model_context_window_exceeded` is treated as cut off. A reply with `stop_reason: refusal` is treated as a decline.
 
   A timeout counts as unreachable after one attempt. The SDK retries a dropped inference, read, or delete,
   including a drop while receiving a successful reply. It retries a file creation after a connection failure only if
-  the request never connected. A rate limit, overload, or server error that persists after the SDK's two retries
-  counts as unreachable, so the check continues later.
+  the request never connected. A rate limit, overload, or server error that persists after the SDK's retry budget
+  (`limits.aiRetries`, default 2) counts as unreachable, so the check continues later.
 - **Control file:** Set the following values.
 
 | Setting | Value |

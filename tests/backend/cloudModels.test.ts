@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { control, type CloudProvider, type Control } from '../../src/control';
 import { tokenHolder } from '../../src/backend/signInToken';
 import { modelService } from '../../src/desktop/model';
+import { timedOutBody } from './fixtures/transportFailure';
 
 /** the ChatGPT account service has its own tests (chatgptRoute.test.ts) */
 type Provider = Exclude<CloudProvider, 'chatgpt'>;
@@ -139,6 +140,34 @@ it.each(['bedrock', 'vertex'] as const)('%s keeps a credential after a permissio
   expect(fake.seen).toHaveLength(2);
   for (const { headers } of fake.seen) expectHeaders(provider, headers, false, 'unchanged');
   expect(needed).not.toHaveBeenCalled();
+});
+
+it.each(['bedrock', 'vertex'] as const)('keeps the %s refusal when its error body times out', async (provider) => {
+  const fake = standIn(provider);
+  const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  fake.rejectNext(timedOutBody(new Response(null, { status: 403 })));
+  const error = await service.complete({ model: 'fast', prompt: 'q' }).catch((failure: unknown) => failure);
+  expect(error).toMatchObject({ status: 403 });
+  expect(error).not.toHaveProperty('code', 'unreachable');
+  expect(fake.seen).toHaveLength(1);
+  expect(await token.get()).toBe('unchanged');
+});
+
+it('drops an explicitly expired Bedrock credential without replaying it when the error body times out', async () => {
+  const fake = standIn('bedrock');
+  const needed = vi.fn();
+  const token = tokenHolder({ token: 'old', waitMs: 0, needed });
+  const { service } = modelService({ config: fake.config, fetch: fake.fetch, token });
+  const input = { model: 'fast', prompt: 'q' };
+  const headers = { 'x-amzn-errortype': 'ExpiredTokenException' };
+  fake.rejectNext(timedOutBody(new Response(null, { status: 403, headers })));
+  await expect(service.complete(input)).rejects.toMatchObject({ signedOut: true });
+  expect(needed).toHaveBeenCalledOnce();
+  expect(fake.seen).toHaveLength(1);
+  token.set('new');
+  await expect(service.complete(input)).resolves.toBe('Accepted');
+  expectHeaders('bedrock', fake.seen[1].headers, false, 'new');
 });
 
 it.each([
