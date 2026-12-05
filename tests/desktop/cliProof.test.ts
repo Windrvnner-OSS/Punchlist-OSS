@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { buildProofProgram, profile, stopHostsUnder } from '../cli/proof/program';
-import { done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
+import { approved, done, startTeam, writeDataRoom, type Pc } from '../cli/proof/team';
 import { processTimeout } from './hostLifecycleHarness';
 
 let program: { dir: string; file: string };
@@ -73,4 +73,32 @@ test('a checklist is read, previewed and brought in, and a check settles it', as
   expect(gaps).toEqual([{ title: 'The financial model has been audited' }]);
   const counts = done(await pc.json('status', '--deal', '1')).counts;
   expect(counts.findings).toMatchObject({ total: 1, open: 1 });
+});
+
+test('a finding is read, reviewed, edited, closed, refreshed, deleted and restored, and its history is kept', async () => {
+  const [finding] = done(await pc.json('findings', '--deal', '1')).items;
+  expect(finding).toMatchObject({ workstream: 'Legal', status: 'open', origin: 'ai' });
+  expect(finding.sources[0]).toMatchObject({ doc: 'Credit Agreement.pdf', loc: 'p. 1' });
+  done(await pc.json('review', 'findings', '--finding-id', finding.id, '--reviewed', '--deal', '1'));
+  done(await pc.json('edit', 'findings', '--finding-id', finding.id, '--title', 'Lock-up differs', '--workstream',
+    'Legal', '--body', JSON.stringify(['The agreement says 1.25x. [1]']), '--deal', '1'));
+  done(await pc.json('close', 'findings', finding.id, '--note', 'Settled with counsel', '--deal', '1'));
+  const closed = done(await pc.json('findings', '--status', 'closed', '--deal', '1'));
+  expect(closed.items[0]).toMatchObject({ title: 'Lock-up differs', status: 'closed', note: 'Settled with counsel' });
+  done(await pc.json('reopen', 'findings', finding.id, '--deal', '1'));
+  const lunch = done(await pc.json('docs', '--deal', '1')).items.find((d: { doc: string }) => d.doc === 'Lunch menu.pdf');
+  done(await pc.json('add', 'sources', '--finding-id', finding.id, '--doc', lunch.doc, '--doc-id', lunch.docId, '--deal', '1'));
+  done(await pc.json('refresh', 'findings', finding.id, '--deal', '1'));
+  const history = done(await pc.json('history', '--kind', 'finding', '--record', finding.id, '--deal', '1'));
+  expect(history.items.map((row: { kind: string }) => row.kind)).toEqual(expect.arrayContaining(['reviewed', 'note']));
+
+  const added = done(await pc.json('add', 'findings', '--title', 'Permit gap', '--workstream', 'Regulatory',
+    '--body', JSON.stringify(['No construction permit is in the data room.']), '--deal', '1'));
+  expect(added.opId).toMatch(/^op_/);
+  const found = done(await pc.json('findings', '--deal', '1')).items.find((row: { title: string }) => row.title === 'Permit gap');
+  await approved(pc, 'delete', 'findings', found.id, '--deal', '1');
+  expect(done(await pc.json('deleted', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
+  done(await pc.json('restore', 'findings', found.id, '--deal', '1'));
+  expect(done(await pc.json('findings', '--deal', '1')).items.map((row: { id: string }) => row.id)).toContain(found.id);
+  expect(done(await pc.json('brief', '--deal', '1'))).toBeTruthy();
 });

@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import { TYPED_NAMES } from '../../../src/app/typedNames';
 // @ts-expect-error The builder is a standalone JavaScript script.
 import { buildCli } from '../../../scripts/cli-build.mjs';
 
@@ -16,13 +17,26 @@ export async function buildProofProgram(): Promise<{ dir: string; file: string }
   return { dir, file: path.join(dir, 'punchlist.mjs') };
 }
 
+/** The typed name a command line runs: the longest leading words that spell a name or an alias in the table. */
+export function typedNameOf(argv: readonly string[]): string | undefined {
+  const spellings = TYPED_NAMES.flatMap((row) => [row.name, ...row.aliases].map((spelling) => [spelling, row.name]));
+  const matches = spellings.filter(([spelling]) => spelling.split(' ').every((word, at) => argv[at] === word));
+  return matches.sort((a, b) => b[0].length - a[0].length)[0]?.[1];
+}
+
 /** One profile of the program: its own install folder, so nothing touches the person's own. */
-export function profile(file: string, home: string, env: Record<string, string> = {}) {
+export function profile(
+  file: string, home: string, env: Record<string, string> = {}, invoked = new Set<string>(),
+) {
   const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve) => {
+    const name = typedNameOf(argv);
     const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env }, maxBuffer: 1 << 28 },
-      (error, stdout, stderr) => resolve({
-        code: error ? ((error as { code?: number }).code ?? 1) : 0, stdout, stderr,
-      }));
+      (error, stdout, stderr) => {
+        const code = error ? ((error as { code?: number }).code ?? 1) : 0;
+        // a command counts as run when it did its work or is waiting for its approval
+        if (name && (code === 0 || code === 3)) invoked.add(name);
+        resolve({ code, stdout, stderr });
+      });
     child.stdin?.end(input);
   });
   /** Run a command with --format json and return its parsed envelope. */
@@ -30,7 +44,7 @@ export function profile(file: string, home: string, env: Record<string, string> 
     const result = await run([...argv, '--format', 'json']);
     return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
   };
-  return { run, json, home };
+  return { run, json, home, invoked };
 }
 
 /** The program starts its host and leaves it running, so a test stops the hosts started under its folder. */

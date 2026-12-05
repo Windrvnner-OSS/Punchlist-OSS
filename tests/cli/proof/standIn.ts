@@ -96,6 +96,33 @@ export function standInScript(c: Call): string {
   if (c.prompt.includes('due diligence checklist for project-finance deals was pasted or imported')) {
     return json(readList(c));
   }
+  if (c.prompt.includes('Rate each of these open findings')) {
+    const ids = [...new Set(c.prompt.match(/\bf_[0-9A-Z]{26}\b/g) ?? [])];
+    return json({ ratings: ids.map((id) => ({ id, rating: 'High' })) });
+  }
+  if (c.prompt.includes('Write up this risk on the deal for a deal memo')) {
+    const first = listedDocs(c)[0]?.id;
+    return json({ paragraphs: ['The credit agreement and the term sheet state different lock-up ratios. [1]'],
+      sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
+  }
+  if (c.prompt.includes('Write the summary of a deal memo')) {
+    const first = listedDocs(c)[0]?.id;
+    return json({ paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [1]', 'One open risk is rated High. [1]'],
+      sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
+  }
+  if (c.prompt.includes('These are unresolved points in the due diligence of a project-finance deal')) {
+    const lines = [...c.prompt.matchAll(/^(\S+): (.+)$/gm)].filter((m) => !m[1].endsWith('.'));
+    return json({ items: lines.map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) });
+  }
+  if (c.prompt.includes('{"question": "<an id above>" | "none"}')) return json({ question: 'none' });
+  if (c.prompt.includes('These are the open findings on a deal:')) {
+    const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
+    return json({ paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] });
+  }
+  // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
+  if (c.system?.includes('looking through a deal\'s Q&A log')) {
+    return json(c.prompt.includes('You searched Q&A') ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' });
+  }
   if (c.system?.includes('You are researching a question about a project-finance deal')) return json(chatTurn(c));
   if (c.system?.includes('You are checking a batch of due-diligence')) return json(agent(c));
   if (itemsOfCheck(c).length) return json(checkItems(c));
@@ -108,6 +135,7 @@ export function standInScript(c: Call): string {
   }
   const log = process.env.PUNCHLIST_PROOF_UNHANDLED;
   if (log) appendFileSync(log, `${JSON.stringify({ system: c.system?.slice(0, 200), prompt: c.prompt.slice(0, 400) })}\n`);
-  return json({ text: 'The lock-up is 1.25x in the agreement. [1]',
-    sources: [quotedPage(refOf(c, 'Credit Agreement') ?? 'doc_?', 1, 'lock-up')] });
+  // any other ask is an answer drawn from the first document it lists
+  const first = listedDocs(c)[0]?.id;
+  return json({ status: 'found', text: 'The lock-up is 1.25x in the agreement. [1]', sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
 }

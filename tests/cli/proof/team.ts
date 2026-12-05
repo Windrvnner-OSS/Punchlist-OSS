@@ -35,3 +35,24 @@ export async function startTeam(pc: Pc, root: string, vdr: string, dealName = 'P
     (r) => r.body?.data?.deal?.stage === 'ready' && r.body.data.indexing?.files === 3);
   return done(ready);
 }
+
+/** Run a big action as a script does: it waits for approval (exit 3 and a receipt), then `--approve` finishes it. */
+export async function approved(pc: Pc, ...argv: string[]) {
+  const waiting = await pc.json(...argv);
+  expect(waiting.code, waiting.stdout + waiting.stderr).toBe(3);
+  const { receipt, affected } = waiting.body.data;
+  const finished = await pc.json('--approve', receipt);
+  return { affected, data: done(finished) };
+}
+
+/** Every page of a paged read: the rows of each page in order, and the page count the first page reported. */
+export async function allPages(pc: Pc, rowsOf: (data: any) => any[], ...argv: string[]) {
+  const rows: any[] = [];
+  let pages = 1;
+  for (let page = 1; page <= pages; page++) {
+    const data = done(await pc.json(...argv, '--page', String(page)));
+    pages = data.pages;
+    rows.push(...rowsOf(data));
+  }
+  return { rows, pages };
+}
