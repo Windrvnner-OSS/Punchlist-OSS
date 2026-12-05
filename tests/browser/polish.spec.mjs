@@ -251,6 +251,7 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     const page = await ctx.newPage();
     await checkRailLoading(page, at);
     const { dealId, findingId, questionId } = await seedVisualPolish(page);
+    await page.goto(URL + `#finding-${dealId}-${findingId}`);
     await checkClosedTicks(page, at);
     const staticText = await checkSelection(page.locator('.opening .qtxt'));
     await page.goto(URL + '#overview-' + dealId);

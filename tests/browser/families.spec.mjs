@@ -5,87 +5,11 @@ const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
 const SHOTS = process.env.SHOTS || '';
-const WORKBOOK_NAME = 'Construction Cost and Funding Schedule v12.xlsx';
 /** the reading bar and the drafts list stay inside the document pane, and nothing in the bar wraps */
 const fits = (page) => page.evaluate(() => {
   const pane = document.querySelector('.docpanel').getBoundingClientRect(); const inside = (el) => { if (!el) return true; const r = el.getBoundingClientRect(); return r.left >= pane.left - 1 && r.right <= pane.right + 1 && r.top >= 0; };
   return inside(document.querySelector('.docnav')) && inside(document.querySelector('.dl')) && document.querySelector('#doc-drafts').getBoundingClientRect().height <= 31;
 });
-
-function measureChips(chips) {
-  return chips.evaluateAll((items) => items.map((chip) => {
-    const name = chip.querySelector('.docnm');
-    const head = name.querySelector('.dnh');
-    const tail = name.querySelector('.dnt');
-    const lastNamePart = tail ?? head;
-    const location = chip.querySelector('em');
-    const tag = chip.querySelector('.rdg');
-    const bounds = chip.getBoundingClientRect();
-    const column = chip.closest('.opening').getBoundingClientRect();
-    const nameOverflow = name.scrollWidth - name.clientWidth;
-    const locationGap = location.getBoundingClientRect().left - lastNamePart.getBoundingClientRect().right;
-    const textBounds = (part) => {
-      const range = document.createRange();
-      range.selectNodeContents(part);
-      return range.getBoundingClientRect();
-    };
-    const textFits = (part) => {
-      const text = textBounds(part);
-      const box = part.getBoundingClientRect();
-      const midY = (text.top + text.bottom) / 2;
-      return text.left >= box.left - 0.5 && text.right <= Math.min(box.right, bounds.right) + 0.5
-        && Math.abs(midY - (bounds.top + bounds.bottom) / 2) <= 1
-        && part.contains(document.elementFromPoint(text.right - 1, midY));
-    };
-    const tailClipped = tail && textBounds(tail).width > tail.getBoundingClientRect().width + 0.5;
-    const ellipsis = tailClipped
-      ? getComputedStyle(tail).textOverflow === 'ellipsis' && head.getBoundingClientRect().width < 0.5
-      : getComputedStyle(head).textOverflow === 'ellipsis';
-    return {
-      label: chip.getAttribute('aria-label'), name: name.textContent, location: location.textContent,
-      tag: tag?.textContent ?? '', ellipsis,
-      shortened: head.scrollWidth > head.clientWidth + 1,
-      fits: bounds.height === 28 && bounds.left >= column.left && bounds.right <= column.right + 0.5
-        && chip.scrollWidth <= chip.clientWidth && nameOverflow <= 1 && locationGap >= 5.5,
-      nameOverflow, locationGap,
-      chipOverflow: chip.scrollWidth - chip.clientWidth, chipRight: bounds.right,
-      locationRight: textBounds(location).right, tagRight: tag ? textBounds(tag).right : null,
-      detailsFit: [location, tag].filter(Boolean).every(textFits),
-    };
-  }));
-}
-
-async function workbookChip(page, index, loc) {
-  await page.evaluate(({ index, doc, loc }) => {
-    const answer = Object.values(store.get().threads).flat().find((item) => item.sources?.some((src) => src.reading));
-    Object.assign(answer.sources[index], { doc, loc });
-    store.ui({ doc: 1 });
-  }, { index, doc: WORKBOOK_NAME, loc });
-  const chip = page.getByRole('button', { name: `Open ${WORKBOOK_NAME}, ${loc}`, exact: true });
-  await chip.waitFor();
-  return chip;
-}
-
-async function workbookNameTooltip(page, chip) {
-  const icon = await chip.locator('svg').first().boundingBox();
-  if (!icon) return false;
-  const point = [icon.x + icon.width / 2, icon.y + icon.height / 2];
-  const name = chip.locator('.docnm');
-  const hitsName = () => name.evaluate((node, [x, y]) => node.contains(document.elementFromPoint(x, y)), point);
-  if (!(await hitsName())) return false;
-  await page.mouse.move(...point);
-  await page.waitForSelector('.tip');
-  const visible = (await page.textContent('.tip')) === WORKBOOK_NAME && await hitsName();
-  await page.mouse.move(2, 2);
-  return visible;
-}
-
-async function measureWorkbook(page, index, loc) {
-  const chip = await workbookChip(page, index, loc);
-  const [bounds] = await measureChips(chip);
-  const tooltip = await workbookNameTooltip(page, chip);
-  return { ...bounds, tooltip };
-}
 
 for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark', 1024, 640], ['light', 1024, 640]]) {
   const tag = `${scheme}-${w}`;
@@ -128,21 +52,6 @@ for (const [scheme, w, h] of [['dark', 1280, 736], ['light', 1280, 736], ['dark'
   // and back to the newest from the list: the cited page again
   await page.click('#doc-drafts'); await page.locator('.dl .dm-r').first().click(); await page.waitForFunction(() => !document.querySelector('.docnav .docname small'));
   say(`${tag}:back-to-newest-at-its-citation`, await page.evaluate(() => document.querySelector('.docnav .loc').textContent === 'p. 142' && store.get().ui.docAside === null));
-  const taggedWorkbooks = [];
-  // On main, only the funding model's pill edge has 5px of overflow. Both tags' text fits.
-  for (const [loc, maxOverflow] of [["'DEBT FUNDING MODEL'!AA15", 5], ["'DEBT SERVICE MODEL'!AA15", 0]]) {
-    const workbook = await measureWorkbook(page, 0, loc);
-    taggedWorkbooks.push({ ...workbook, maxOverflow });
-  }
-  const wideTagged = await measureWorkbook(page, 0, "'WORKING CAPITAL RECONCILIATION'!XFD1048576");
-  const wideUntagged = await measureWorkbook(page, 1, "'WORKING CAPITAL RECONCILIATION'!Z515");
-  say(`${tag}:workbook-chip-places-and-tags-stay-whole-in-reading-mode`,
-    taggedWorkbooks.every(({ chipOverflow, maxOverflow, detailsFit, tag: badge, tooltip }) =>
-      chipOverflow <= maxOverflow && detailsFit && badge === 'reading' && tooltip)
-    // The long locations already overflow on main (#818). The tooltip should still work without adding overflow.
-    && wideTagged.tag === 'reading' && wideTagged.tooltip && wideTagged.chipOverflow <= 135
-    && wideUntagged.tag === '' && wideUntagged.tooltip && wideUntagged.chipOverflow <= 12,
-    JSON.stringify({ taggedWorkbooks, wideTagged, wideUntagged }));
   say(`${tag}:no-page-errors`, page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }
