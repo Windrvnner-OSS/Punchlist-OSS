@@ -115,10 +115,4 @@ describe('documents are told apart by id, not name', () => {
     expect(m.store.get().pages[pageKeyFor('d_x', ref)]).toEqual({ kind: 'missing', message: 'Agreement.pdf could not be found in the deal’s folders' });
     await sleep(200);
   });
-  it("a document's drafts are read once, and again after the deal's indexing finishes, when a newer draft may have come", async () => {
-    let calls = 0; const m = make({ docs: { drafts: async () => { calls++; return ok(calls === 1 ? [] : [{ doc: 'SPA.pdf', docId: 'b', date: '2026-04-15', folder: 'vdr/2026-04-15' }, { doc: 'SPA.pdf', docId: 'a', date: '2026-03-01', folder: 'vdr/2026-03-01' }]); } } });
-    await m.store.loadDrafts('d1', 'a'); await m.store.loadDrafts('d1', 'a'); expect(calls).toBe(1); expect(m.store.get().drafts['d1|a']).toEqual([]);
-    m.store.forgetDrafts('d2'); await m.store.loadDrafts('d1', 'a'); expect(calls).toBe(1);                 // another deal's indexing leaves it be
-    m.store.forgetDrafts('d1'); await m.store.loadDrafts('d1', 'a'); expect(calls).toBe(2); expect(m.store.get().drafts['d1|a']?.length).toBe(2);
-  });
 });

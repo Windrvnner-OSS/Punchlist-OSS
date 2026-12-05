@@ -23,7 +23,6 @@ import { AskFirst } from './dialogs';
 import { useWindowApproval } from './windowApproval';
 import { FindingLinks, askKept } from './findingAsk';
 import { TITLE_MAX } from '../app/commands/findings';
-import { findingHistory, type FindingHistoryEvent } from '../app/findings';
 import type { Deal, Finding, Source } from '../domain/model';
 import { localYmd, CHECK_REASON } from '../domain/model';
 import { restsOnAllSources } from '../domain/cite';
@@ -330,19 +329,6 @@ function NewFindingCard({ deal: d, onDone }: { deal: Deal; onDone: () => void })
   );
 }
 
-const HIST_TEXT: Record<FindingHistoryEvent['kind'], string> = {
-  edited: 'Edited', status: 'Status changed', response: 'Response received', responseWithdrawn: 'Response removed',
-  document: 'Document attached', reassessed: 'Updated', note: 'Note added',
-};
-
-function historyText(event: FindingHistoryEvent): string {
-  if (event.kind === 'status' && (event.to === 'closed' || event.to === 'open')) {
-    return `${event.to === 'closed' ? 'closed' : 'reopened'} by ${event.actor}`;
-  }
-  if (event.kind === 'note') return HIST_TEXT.note;
-  return event.text ?? HIST_TEXT[event.kind];
-}
-
 /** The finding as its page shows it. In the side pane beside a conversation (`pane`) it has no Edit or Delete: those are on its page. */
 export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: string; findingId: string; onOpen: (s: Source) => void; pane?: boolean }) {
   const store = useStore(); const s = useAppState(); useFindingMinuteTick();
@@ -363,7 +349,6 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
   // another finding opened in this page: its own half-done edit or note comes back, this one's stays remembered.
   // A layout effect, so it has run before the person can press anything: run after paint, it closed a menu opened at once
   useLayoutEffect(() => {
-    void windowCatalog(store).dispatch({ name: 'LoadAudit', input: { recordId: findingId } });
     setMenu(false);
     setNoteState(noteDrafts.get(findingId) ?? null);
     setEditing(editDrafts.has(findingId));
@@ -377,7 +362,6 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
     const typing = askKept(f.id) && <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />;
     return <div class="opening"><div class="lbl fmeta"><span>{f.workstream}</span></div>{clash}{typing}</div>;
   }
-  const { last, previous: prev, previousReview: wasReviewed } = findingHistory(s, f.id);
   const busy = s.ui.reassessing.includes(f.id);
   // with no markers in any paragraph, the whole detail rests on all its sources
   const whole = restsOnAllSources(f.body, f.sources.length, f.ownWords);
@@ -402,7 +386,7 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
       <div class="opening">
         <div class="lbl fmeta"><span>{f.workstream}{dot(f)}{raised}
           {f.reviewed ? ` · reviewed by ${f.reviewed.by}, ${fmtDate(localYmd(f.reviewed.at))}` : ''}
-          {last ? ` · ${historyText(last)} · ${whenInSentence(last.at)}` : ''}<OnListMark f={f} /></span>
+          <OnListMark f={f} /></span>
           <span class="fctl">
             {/* each control keeps its place and its width whatever the finding's state, so the hand finds it without looking */}
             <button type="button" class={`btn sm rev ${f.reviewed ? 'on' : ''}`} id="f-review"
@@ -447,8 +431,6 @@ export function FindingOpening({ dealId, findingId, onOpen, pane }: { dealId: st
               {x.loc || 'Open'}</button>)}</span>
           </div>)}</div></details>}
         {f.note && <><div class="lbl" style="margin-top:12px">Note</div><p class="dtxt" style="white-space:pre-wrap">{f.note}</p></>}
-        {prev && <details class="prev"><summary>Previous version · {fmtDate(localYmd(prev.at))}
-          {wasReviewed ? ` · reviewed by ${wasReviewed.by}` : ''}</summary><p class="dtxt">{prev.text}</p></details>}
         </>}
         {/* drawn afresh for each finding, so a question still saving for one never touches the next one's */}
         <FindingLinks key={f.id} dealId={dealId} f={f} pane={pane} />

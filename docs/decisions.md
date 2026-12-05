@@ -189,7 +189,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - The app may update its own AI-written content when documents change, and keeps the earlier text. A person decides
   anything that resolves or closes a record, and anything that changes a person's own edits or reviews.
 - Attaching a document to a finding already marked "May be out of date" for another reason than a response keeps that reason (#327).
-- An update that replaces the finding's words clears Reviewed and keeps the earlier text under "Previous version".
+- An update that replaces the finding's words clears Reviewed and keeps the earlier text as its previous version,
+  which History returns.
 - There is no separate "look again" button: new documents, Check again, or the finding's conversation do that.
 - A finding's stripe is red while the finding is open and gray once it is closed, whoever raised it; it is not colored by severity.
 - A closed finding that new documents call into question gets a dot and **Reopen**. There is no Keep closed and no bulk action.

@@ -301,7 +301,6 @@ async function recordFinishedIndexing(store: Store, deal: Deal, polled: Folder[]
   const result = await store.dispatch(RecordIndexingProgress, { dealId, folders, log, done: true }, { quiet: true });
   if (!result.ok) return false;
   store.setIndexing(dealId, undefined);
-  store.forgetDrafts(dealId);
   if (!store.quiescing) store.track(store.refreshProgress(dealId));
   return true;
 }

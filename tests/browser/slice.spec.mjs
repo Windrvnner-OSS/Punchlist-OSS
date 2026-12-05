@@ -339,13 +339,6 @@ try {
   await page.goto(`${URL}#overview-${dealId}`); await page.waitForSelector('#ov-docs .copies', { timeout: 15000 });
   const ov = await page.evaluate(() => { const r = document.querySelector('#ov-docs [data-folder]'); return { copies: r.querySelector('.copies').textContent, rd: r.querySelector('.rd').textContent, of: store.get().deals[Object.keys(store.get().deals)[0]].folders[0].files }; });
   say('copies-on-overview', ov.copies === '15 copies counted once' && new RegExp(`^[\\d,]+ of ${(ov.of - 15).toLocaleString()} read$`).test(ov.rd), JSON.stringify(ov));
-  const fid = await page.evaluate((d) => Object.values(store.get().findings).find((f) => f.dealId === d).id, dealId);
-  await page.goto(`${URL}#finding-${dealId}-${fid}`);
-  await page.click('.opening .ref .rb'); await page.waitForSelector('.docpanel');
-  await page.evaluate(() => { const name = document.querySelector('#doc-menu .dn b').textContent.trim(); window.__places = { [name]: [{ folder: 'reports', name }, { folder: 'reports/09 Superseded', name }, { folder: 'reports/Archive', name: 'TA report.pdf' }] }; });
-  await page.click('#doc-menu'); await page.waitForSelector('.dm-r .alsoat', { timeout: 10000 });
-  const also = await page.$$eval('.dm-r .alsoat', (els) => els.map((e) => [e.textContent, e.title]));
-  say('copies-in-reading-list', also.length === 1 && also[0][0] === 'Also in 2 more folders: 09 Superseded, Archive' && also[0][1].endsWith('Archive › TA report.pdf'), JSON.stringify(also));
   say('copies-no-page-errors', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close();
 }

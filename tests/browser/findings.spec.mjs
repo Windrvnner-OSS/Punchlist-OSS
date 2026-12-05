@@ -153,12 +153,15 @@ async function checkDeletedEdit(page, dealId, title, remove, reload = false) {
   await page.evaluate(async ([id, fid]) => { await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: id, text: 'Please confirm the step-in period.', linkedFinding: fid }); const q = Object.values(store.get().questions)[0]; await store.dispatch(store.commandNamed('SetResponse'), { dealId: id, questionId: q.id, response: 'It is 20 business days.' }); }, [id, fid]);
   await page.waitForSelector('.flagrow .upd');
   await page.goto(URL + `#finding-${id}-${fid}`); await page.waitForSelector('#f-reassess');
-  // the finding's history loads after the page opens, and the line under the title names its latest event from it
-  await page.waitForFunction(() => /Response received/.test(document.querySelector('.fmeta')?.textContent || ''), null, { timeout: 5000 }).catch(() => {});
   const meta = await page.textContent('.fmeta');
-  await page.click('#f-reassess'); await page.waitForSelector('.opening .ai.pending'); await page.waitForSelector('details.prev', { timeout: 6000 });
-  const after = await page.evaluate(() => ({ body: document.querySelector('.opening .dtxt').textContent, prev: document.querySelector('details.prev').textContent, btn: !!document.getElementById('f-reassess') }));
-  say('raised-reassess', raised && /Raised by jdoe/.test(meta) && /Response received on Q1/.test(meta) && after.body === 'Reassessed.' && /20 days/.test(after.prev) && !after.btn, JSON.stringify({ raised, meta, after }));
+  await page.click('#f-reassess'); await page.waitForSelector('.opening .ai.pending');
+  await page.waitForFunction(() => document.querySelector('.opening .dtxt')?.textContent === 'Reassessed.', null,
+    { timeout: 6000 }).catch(() => {});
+  const after = await page.evaluate(() => ({
+    body: document.querySelector('.opening .dtxt').textContent, btn: !!document.getElementById('f-reassess'),
+  }));
+  say('raised-reassess', raised && /Raised by jdoe/.test(meta) && after.body === 'Reassessed.' && !after.btn,
+    JSON.stringify({ raised, meta, after }));
   say('no-page-errors', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 
@@ -230,13 +233,20 @@ for (const scheme of ['light', 'dark']) {
   await page.waitForTimeout(700);                       // the queue strip has finished folding the sidebar away
   const c0 = await ctl(); const note0 = await page.evaluate(() => ({ text: document.getElementById('f-outdated').textContent, inRow: !!document.querySelector('.fctl #f-reassess'), label: document.getElementById('f-review').textContent.trim(), pressed: document.getElementById('f-review').getAttribute('aria-pressed') }));
   await page.click('#f-review'); await page.waitForFunction(() => document.getElementById('f-review').getAttribute('aria-pressed') === 'true'); const c1 = await ctl(); const label1 = await page.evaluate(() => document.getElementById('f-review').textContent.trim());
-  await page.click('#f-reassess'); await page.waitForFunction(() => !document.getElementById('f-reassess')); await page.waitForSelector('details.prev');
-  const c2 = await ctl(); const rv = await page.evaluate(() => ({ pressed: document.getElementById('f-review').getAttribute('aria-pressed'), toast: [...document.querySelectorAll('.toast')].map((t) => t.textContent).join('|'), prev: document.querySelector('details.prev summary').textContent, meta: document.querySelector('.opening .fmeta > span').textContent }));
+  await page.click('#f-reassess'); await page.waitForFunction(() => !document.getElementById('f-reassess'));
+  const c2 = await ctl();
+  const rv = await page.evaluate(() => ({
+    pressed: document.getElementById('f-review').getAttribute('aria-pressed'),
+    toast: [...document.querySelectorAll('.toast')].map((t) => t.textContent).join('|'),
+    meta: document.querySelector('.opening .fmeta > span').textContent,
+  }));
   say(`finding-controls-keep-their-place-${scheme}`, c0 === c1 && c1 === c2
     && /^May be out of date · Found by the check on [A-Z][a-z]{2} \d{1,2}Update from Documents$/.test(note0.text)
     && !note0.inRow && note0.label === 'Reviewed' && note0.pressed === 'false' && label1 === 'Reviewed',
     JSON.stringify({ c0, c1, c2, note0, label1 }));
-  say(`an-update-that-replaces-the-words-clears-the-review-${scheme}`, rv.pressed === 'false' && /updated · review cleared/.test(rv.toast) && /^Previous version · [A-Z][a-z]{2} \d{1,2} · reviewed by jdoe$/.test(rv.prev) && !/reviewed by/.test(rv.meta), JSON.stringify(rv));
+  say(`an-update-that-replaces-the-words-clears-the-review-${scheme}`,
+    rv.pressed === 'false' && /updated · review cleared/.test(rv.toast) && !/reviewed by/.test(rv.meta),
+    JSON.stringify(rv));
   const cleared = await page.evaluate(() => { const f = Object.values(store.get().findings).find((x) => location.hash.endsWith(x.id)); return [f.updated, f.updatedWhy]; }); say(`reassess-clears-the-mark-${scheme}`, cleared[0] === false && cleared[1] === '', JSON.stringify(cleared));
   await page.goto(URL + '#overview-' + id);
   await page.waitForSelector('#ov-standing');

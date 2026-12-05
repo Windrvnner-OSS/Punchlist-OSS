@@ -40,6 +40,22 @@ describe('History', () => {
     expect(history.ok && history.value.items.filter((entry) => entry.kind === 'status')).toHaveLength(2);
   });
 
+  it('gives a finding who closed it, its last change and its previous version, as its page shows them', async () => {
+    const made = make();
+    const dealId = await largeDeal(made);
+    const finding = dealFindings(made.store.get(), dealId)[4];
+    await made.store.dispatch(SetFindingStatus, { dealId, findingId: finding.id, status: 'closed' });
+    const history = await read(made, dealId, 'finding', finding.id);
+    if (!history.ok) throw new Error('read failed');
+    const closing = history.value.items.find((entry) => entry.kind === 'status');
+    expect(history.value.standing).toEqual({
+      last: closing, closedBy: closing!.actor.split(' · ')[0], previous: undefined, previousReview: null,
+    });
+    const question = dealQuestions(made.store.get(), dealId)[2];
+    const asked = await read(made, dealId, 'question', question.id);
+    expect(asked.ok && asked.value.standing).toBeNull();
+  });
+
   it('reads the history again each time, as another PC may have added to it', async () => {
     const made = make();
     const dealId = await largeDeal(made);

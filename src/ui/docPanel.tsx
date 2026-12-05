@@ -9,14 +9,13 @@ import { Icon } from './icons';
 import { CachedMark } from './cached';
 import { DocName } from './docName';
 import { DocMenu } from './docMenu';
-import { useDrafts, DraftsButton, DraftsMenu } from './drafts';
-import { draftDate, newerThan, readingNavigation } from '../app/citations';
+import { readingNavigation } from '../app/citations';
 import { closeDocument } from './nav';
 import {
-  findCitingPage, findDraftEntry, pageKeyFor, citedPageOf, quoteForPage, sheetCitation, type DocRef,
+  findCitingPage, pageKeyFor, citedPageOf, quoteForPage, sheetCitation, type DocRef,
 } from '../app/conversations';
 import type { PageState } from '../app/state';
-import type { DraftRef, PageView } from '../ports';
+import type { PageView } from '../ports';
 import { docKey } from '../domain/model';
 import { PdfPage, dropPdf, type PageFound } from './pdfPage';
 import { FindPill, useFind } from './docFind';
@@ -242,37 +241,15 @@ function usePageKeys(panel: PanelRef, zoom: number, shown: number | null, turn: 
   return { toFoot, pageKey };
 }
 
-/** The bar's two menus, the list of documents and the drafts of this one; one is open at a time. */
-function useDocMenus(store: Store, docs: DocRef[], current: DocRef) {
+/** The bar's list of documents: open or closed. */
+function useDocMenu(store: Store) {
   const [menu, setMenu] = useState(false);
-  const [draftsOpen, setDraftsOpen] = useState(false);
   useDismiss(menu, () => setMenu(false), '.docnav');
-  useDismiss(draftsOpen, () => setDraftsOpen(false), '.docnav', '#doc-drafts');
-  const closeBoth = () => {
-    setMenu(false);
-    setDraftsOpen(false);
-  };
-  const toggleMenu = () => {
-    setDraftsOpen(false);
-    setMenu(!menu);
-  };
-  const toggleDrafts = (open: boolean) => {
-    setMenu(false);
-    setDraftsOpen(open);
-  };
   const pickDoc = (picked: number) => {
     if (picked >= 0) store.ui({ doc: picked, docAside: null });
     setMenu(false);
   };
-  // a draft the list already cites opens there; another opens on its own, at its first page (drafts are paged
-  // differently), and no page of it is cited
-  const openDraft = (draft: { doc: string; docId: string }) => {
-    const listed = findDraftEntry(docs, draft.docId);
-    setDraftsOpen(false);
-    if (listed >= 0) store.ui({ doc: listed, docAside: null });
-    else if (draft.docId !== current.docId) store.ui({ docAside: draftAside(draft, current) });
-  };
-  return { menu, draftsOpen, closeBoth, toggleMenu, toggleDrafts, pickDoc, openDraft };
+  return { menu, closeMenu: () => setMenu(false), toggleMenu: () => setMenu(!menu), pickDoc };
 }
 
 /**
@@ -286,8 +263,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const store = useStore();
   const state = useAppState();
   const current = aside ?? docs[index ?? 0];
-  const drafts = useDrafts(current.dealId ?? dealId, current.docId);
-  const menus = useDocMenus(store, docs, current);
+  const menus = useDocMenu(store);
   // Zoom stays as it is from one document to the next.
   const [zoom, setZoom] = useState(1);
   const page = state.pages[pageKeyFor(dealId, current)];
@@ -302,7 +278,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   // a different document closes the list; done with the frame that shows it, so a key pressed straight after is not
   // undone
   useLayoutEffect(() => {
-    menus.closeBoth();
+    menus.closeMenu();
     pages.setPageAt(null);
   }, docChanged);
   useEffect(() => () => dropPdf(), []);                // the file PDF.js holds goes when reading mode closes
@@ -333,17 +309,15 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
       <div class="docnav">
         <DocStep id="doc-prev" label="Previous document" tip="Previous document · Left" icon="prev"
           disabled={!canStep} onClick={() => step(-1)} />
-        <DocTitle current={current} newer={newerThan(drafts, current.docId)} place={pages.place} offCite={pages.offCite}
+        <DocTitle current={current} place={pages.place} offCite={pages.offCite}
           citationCount={citationCount} menu={menus.menu} onClick={menus.toggleMenu} />
-        <DraftsButton drafts={drafts} docId={current.docId} open={menus.draftsOpen} setOpen={menus.toggleDrafts} />
         <DocStep id="doc-next" label="Next document" tip="Next document · Right" icon="next"
           disabled={!canStep} onClick={() => step(1)} />
         <button type="button" id="doc-close" aria-label="Close document" onClick={() => closeDocument(store)}>
           <Icon name="close" size={15} />
         </button>
-        {menus.menu && <DocMenu docs={docs} index={index} aside={aside} headed={headed} dealId={dealId}
+        {menus.menu && <DocMenu docs={docs} index={index} aside={aside} headed={headed}
           pick={menus.pickDoc} />}
-        {menus.draftsOpen && <DraftsMenu drafts={drafts} docId={current.docId} pick={menus.openDraft} />}
       </div>
       {find.open && pages.url && <FindPill find={find} />}
       <PageControls shown={pages.shown} total={pages.pageCount} paged={paged}
@@ -354,17 +328,16 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
 
 /**
  * The document's name, which opens the list of documents, with where it is cited (or the page shown) and which
- * citation of the list it is. `newer`: a newer draft of it, when there is one.
+ * citation of the list it is.
  */
-function DocTitle({ current, newer, place, offCite, citationCount, menu, onClick }: {
-  current: DocRef; newer: DraftRef | null; place: string; offCite: boolean; citationCount: string | null;
+function DocTitle({ current, place, offCite, citationCount, menu, onClick }: {
+  current: DocRef; place: string; offCite: boolean; citationCount: string | null;
   menu: boolean; onClick: () => void;
 }) {
   return (
     <button type="button" id="doc-menu" class="docname" aria-haspopup="menu" aria-expanded={menu} onClick={onClick}>
       <span class="dn">
         <b><DocName name={current.doc} playOnShow key={docKey(current)} /><CachedMark doc={current} /></b>
-        {newer && <small title={`The newest is ${draftDate(newer, true)}`}>Earlier draft</small>}
       </span>{' '}
       <span class="loc">{place}</span>
       {offCite ? <span class="cnt off" title={`Cited: ${current.loc}`}>Not cited</span>
@@ -387,15 +360,6 @@ function DocStep({ id, label, tip, icon, disabled, onClick }: {
 /** A page that has arrived: not loading, not failed and not missing. */
 function isView(page: PageState | undefined): page is PageView {
   return !!page && page !== 'loading' && page.kind !== 'failed' && page.kind !== 'missing';
-}
-
-/** Another draft of the open document, opened on its own from the same place in the conversation. */
-function draftAside(draft: { doc: string; docId: string }, current: DocRef): DocRef {
-  return {
-    doc: draft.doc, docId: draft.docId, loc: '', from: current.from,
-    ...(current.ask ? { ask: current.ask } : {}),
-    ...(current.dealId ? { dealId: current.dealId } : {}),
-  };
 }
 
 /** What the panel shows of the document: a placeholder while it loads, why it could not, or the page or sheet. */

@@ -231,10 +231,6 @@ export interface State {
   pages: Record<string, PageState>;
   /** ids of the documents loaded in the user's store right now (read-only, from the backend) */
   cached: Record<string, true>;
-  /** unranked drafts by `${dealId}|${docId}`, empty when there are none; read when the document is first shown */
-  drafts: Record<string, import('../ports').DraftRef[]>;
-  /** every place a document sits, its first place first, by `${dealId}|${docId}`; read once, when it is first shown */
-  places: Record<string, import('../ports').DocPlaceRef[]>;
   /** records with versions nobody has chosen between, by record id */
   conflicts: Record<string, Conflict>;
   /** what the backend reports about other PCs; null when it shares nothing */
@@ -279,8 +275,6 @@ export const initialState = (can = capabilities()): State => ({
   prefs: DEFAULT_PREFS,
   pages: {},
   cached: {},
-  drafts: {},
-  places: {},
   conflicts: {},
   sync: null,
   indexing: {},
