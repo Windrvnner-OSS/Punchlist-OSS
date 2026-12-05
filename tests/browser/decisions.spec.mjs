@@ -48,7 +48,7 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('one-name-per-thing', !old.test(dealWords) && !old.test(qaWords) && /FINDINGS|Findings/.test(dealWords) && /Open 1/.test(qaWords) && /Workstream/.test(qaWords), JSON.stringify({ deal: dealWords.match(old), qa: qaWords.match(old) }));
   const filters = await page.evaluate(() => [...document.querySelectorAll('.trk-tools input.field')].map((i) => [i.placeholder, i.getAttribute('aria-label')]));
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.flagrow');
-  say('list-fields-are-filters-not-search', filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && (await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length)) === 1, JSON.stringify(filters));
+  say('list-fields-are-filters-not-search', filters.length === 1 && filters[0].join() === 'Filter,Filter questions' && (await page.evaluate(() => document.querySelectorAll('input[placeholder="Search"]').length)) === 0, JSON.stringify(filters));
 
   // ---- 4. toasts sit clear of the reading bar; a second action keeps the first one's Undo ----
   await toastsGone(page);

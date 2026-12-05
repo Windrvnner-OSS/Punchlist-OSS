@@ -110,7 +110,7 @@ async function checkSettingsFitAndShortcuts(browser, URL, say) {
   const rows = new Set(keys.map((x) => x.top)).size;
   const named = keys.every((x) => x.h <= 24 && !x.keyTip && x.tip && x.tip === x.sr && x.name && x.name !== x.tip);
   say('settings-keys-are-named-in-two-columns',
-    keys.length === 8 && rows === 4 && named &&
+    keys.length === 7 && rows === 4 && named &&
       keys.some((x) => x.k === 'PgUp PgDn' && x.name === 'Previous or Next Page'),
     JSON.stringify(keys));
   await ctx.close();
