@@ -4,6 +4,7 @@ import { nodeFolder } from '../backend/nodeFolder';
 import { windowLocal } from '../backend/windowLocal';
 import { folderKeeper } from '../desktop/host';
 import { failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import type { AiSignIn } from '../ports';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 
@@ -11,6 +12,7 @@ export interface HostOptions {
   install: Install;
   backendOptions(folder: string, person: string | null): BackendOptions;
   storeServices(backend: Backend): StoreServices;
+  signin?: AiSignIn;
   time?: Time;
 }
 
@@ -26,7 +28,7 @@ export interface RunningHost {
 }
 
 export async function startHost(options: HostOptions): Promise<Result<RunningHost>> {
-  const { install, backendOptions, storeServices, time } = options;
+  const { install, backendOptions, storeServices, signin, time } = options;
   const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
   let startupError: unknown;
   const listeners = new Set<RuntimeListener>();
@@ -35,7 +37,8 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     async startReady(folder, from) {
       const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
       try {
-        return createFolderRuntime(folder, backend, { ...storeServices(backend), local }, time);
+        const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local };
+        return createFolderRuntime(folder, backend, services, time);
       } catch (error) {
         await backend.close().catch(() => undefined);
         startupError = error;

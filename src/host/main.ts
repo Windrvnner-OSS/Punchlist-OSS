@@ -2,10 +2,14 @@ import { randomUUID } from 'node:crypto';
 import type { Duplex } from 'node:stream';
 import { z } from 'zod';
 import { libreOfficeConverter } from '../backend/convert';
-import { StandInService } from '../backend/service';
+import { validateKey } from '../backend/keyCheck';
+import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
+import { modelService } from '../desktop/model';
 import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
+import { hostModel } from './hostModel';
+import { hostSignIn } from './hostSignIn';
 import { startHost, type RunningHost } from './lifecycle';
 import { hostServices, type FolderRuntime } from './runtime';
 import { createPrivateViewPeer } from './privateView';
@@ -189,14 +193,16 @@ async function main() {
   let accept = rejectPeer;
   const { value: host, owner } = await startOwned(install, async () => {
     const { localPath, workPath, libreOfficeProfile } = install.places();
+    const holder = tokenHolder({ waitMs: 0 });
     return resultValue(await startHost({
       install,
       backendOptions: (sharedPath, person) => ({
         sharedPath, localPath, workPath, person, label: 'Test host', user: () => 'Test user',
-        service: new StandInService(() => '', ''),
+        service: hostModel(holder),
         convert: libreOfficeConverter({ soffice, profile: libreOfficeProfile }),
       }),
       storeServices: hostServices,
+      signin: hostSignIn({ holder, validate: (key) => validateKey(key, (token) => modelService({ token }).service) }),
     }));
   }, (peer) => accept(peer));
 
