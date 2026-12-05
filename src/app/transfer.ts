@@ -24,7 +24,7 @@ import { ok, fail, type Result } from '../domain/result';
 type Destination = { to: string };
 type SheetExport = { path: string; rows: number; ids: string[]; cutCells: { id: string; column: string }[] };
 
-async function saveSheet(
+export async function saveSheet(
   store: Store, destination: Destination, sheetName: string, table: (string | number)[][], ids: string[],
 ): Promise<Result<SheetExport>> {
   if (!ids.length) return fail({ kind: 'rejected', message: 'Nothing to export' });

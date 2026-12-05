@@ -72,7 +72,7 @@ export const files: CoverageRow[] = [
   },
   {
     id: 'files#19', command: 'import items',
-    what: 'Read a supplied checklist file and report any read error.',
+    what: 'Read a supplied checklist file, including the exact Excel template, and report any read error.',
   },
   {
     id: 'files#20', command: 'import items',
@@ -185,5 +185,9 @@ export const files: CoverageRow[] = [
   {
     id: 'files#47', command: 'remove issues',
     what: 'Remove an issues list, after a confirmation.',
+  },
+  {
+    id: 'files#50', command: 'export items',
+    what: 'Export a master checklist list to an importable Excel template with room for new items.',
   },
 ];

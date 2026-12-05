@@ -330,8 +330,8 @@ export function findingsSheet(rows: Finding[]): (string | number)[][] {
       reviewedOn(f), sources(f), f.note,
     ])];
 }
-/** Excel holds at most 32,767 characters in a cell. Longer text is cut to fit, visibly, and counted so the person is told. */
-const EXCEL_CELL_MAX = 32767;
+/** Maximum number of characters Excel accepts in one cell. */
+export const EXCEL_CELL_MAX = 32767;
 /**
  * Nothing that goes into a cell of the Q&A log or the findings export may be longer than one Excel cell holds, so an
  * export is always whole and comes back unchanged. One rule, checked by the store before anything is

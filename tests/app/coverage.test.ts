@@ -13,7 +13,7 @@ const AREAS: Record<string, { rows: CoverageRow[]; count: number }> = {
   conversations: { rows: conversations, count: 26 },
   dealRecords: { rows: dealRecords, count: 104 },
   display: { rows: display, count: 68 },
-  files: { rows: files, count: 46 },
+  files: { rows: files, count: 47 },
   shell: { rows: session, count: 45 },
 };
 const all = Object.values(AREAS).flatMap(({ rows }) => rows);

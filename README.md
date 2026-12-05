@@ -34,8 +34,11 @@ for supported platforms, model providers, and offline meaning search setup.
 - `import questions --preview -f <path>` shows how a Q&A spreadsheet would change the log. `questions` lists the
   records, `draft questions` drafts a response, and `export questions` writes a spreadsheet. The team decides which
   drafts to use. The Q&A log supports thousands of questions.
-- `import items --preview` reviews a master checklist file or pasted text. Apply the reviewed result with
-  `import items --preview-handle <handle>`. `import issues` reads an issues list and proposes where each point goes.
+- `export items --layer <layer> [--name <name>] --to <absolute-path.xlsx>` saves a master checklist template with
+  five blank rows after each named section. `import items --preview -f <path> --layer <layer> [--name <name>]`
+  reads the filled-in template without a model. You can also preview other supported files or pasted text.
+  Apply the reviewed result with `import items --preview-handle <handle>`.
+- `import issues` reads an issues list and proposes where each point goes.
 - `ask` searches and reads the data room. `chats` lists saved conversations, and `chats <number>` shows one with its
   replies, sources, and research steps. Continue the latest chat with `-c` or pick one with `-s <number>`.
 - `read files`, `read pages`, and `read sheets` return local source information. `families` lists draft documents

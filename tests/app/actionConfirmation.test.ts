@@ -16,7 +16,7 @@ import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
 import { id, seedCatalogPortfolio, seedHeaders, withCatalogHost } from '../host/dispatchCatalogFixture';
 
 const shared = [
-  'ExportQuestions', 'ExportFindings', 'MakeDealMemo',
+  'ExportQuestions', 'ExportFindings', 'ExportItems', 'MakeDealMemo',
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
   'PreviewCloseSettledQuestions', 'PreviewUndoLastImport', 'SetResponse', 'RestoreQuestion',
   'DiscardDraft',
