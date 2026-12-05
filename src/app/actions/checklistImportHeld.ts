@@ -104,7 +104,7 @@ async function applyHeldChecklist(store: Store, input: ApplyRequest, held: Revie
   const ops = store.get().ops;
   const count = handles.reduce((total, id) => total + Object.keys(ops[id]?.results ?? {}).length, 0);
   return ok({ kind: 'action' as const, data: {
-    ...counts, undo: { command: 'undo imports', handles, target: target.id, count },
+    ...counts, undo: { command: 'undo imports --checklist', handles, target: target.id, count },
   } });
 }
 
