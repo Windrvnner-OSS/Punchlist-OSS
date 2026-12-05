@@ -40,7 +40,7 @@ const ADD_HELP = 'Add the questions the person pasted into this conversation to 
   + 'punctuation and numbering: a text you changed is refused. Send about a hundred at a time until every question of '
   + 'the paste has been sent. The result says what was taken and how much of the paste is not yet in any question. '
   + 'The questions are added when you answer: say how many you took.';
-const OFFER_HELP = 'When the person asks to start a new deal, to open a page of a deal, to add all unresolved items to '
+const OFFER_HELP = 'When the person asks to open a page of a deal, to add all unresolved items to '
   + 'the Q&A log, or to log a question, answer briefly and offer that action: the app shows it as a button under your '
   + 'answer, and nothing happens until the person presses it. For "log question", draft the question in "question". '
   + 'For "open page", name the deal by its exact name, or leave it out for this conversation\'s deal.';
@@ -64,7 +64,7 @@ export const inlineTools = (width: number, adding = false) => [
     `  ${ADD_HELP}`,
   ] : []),
   '{"text": "the answer, with [n] markers", "sources": [{"doc": "its id", "page": 12, "quote": "a few words from that '
-    + 'page"}], "offer": {"action": "new deal" | "open page" | "add unresolved" | "log question", "deal": "…", '
+    + 'page"}], "offer": {"action": "open page" | "add unresolved" | "log question", "deal": "…", '
     + '"page": "overview" | "findings" | "checklist" | "qa", "question": "…"}}',
   `  Your answer, once you have what you need. ${CITE_RULE} "offer" is optional. ${OFFER_HELP}`,
   '"notes" carry what you have learned from one turn to the next: only your notes and the results listed below are '
@@ -99,7 +99,7 @@ const answerOffer = {
   type: 'object',
   description: OFFER_HELP,
   properties: {
-    action: { type: 'string', enum: ['new deal', 'open page', 'add unresolved', 'log question'] },
+    action: { type: 'string', enum: ['open page', 'add unresolved', 'log question'] },
     deal: text('For "open page": the deal\'s exact name.'),
     page: { type: 'string', enum: ['overview', 'findings', 'checklist', 'qa'] },
     question: text('For "log question": the question to log, as drafted for the counterparty.'),

@@ -4,7 +4,7 @@ export async function noticeClock(browser, url) {
   try {
     const page = await context.newPage();
     await page.goto(url);
-    await page.waitForSelector('#fr-new');
+    await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
     const start = Date.now();
     await page.clock.install({ time: start });
     await page.clock.pauseAt(start + 10_000);

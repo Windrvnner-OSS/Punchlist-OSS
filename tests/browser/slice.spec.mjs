@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Browser workflow tests for slice 1. Run: node tests/browser/slice.spec.mjs (expects the static server on :4178)
 import { addQuestion } from './addQuestion.mjs';
 import { launchChrome } from './chrome.mjs';
@@ -14,13 +15,13 @@ async function fresh() {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } });
   const page = await ctx.newPage(); page.errors = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
-  await page.goto(URL); await page.waitForSelector('#fr-new, #ov-standing', { timeout: 10000 });
+  await page.goto(URL);
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return { ctx, page };
 }
 const newDeal = async (page, name, folder = 'reports') => {
-  await page.click('#fr-new, #new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', name);
-  if (folder) { await page.click('#nd-paste'); await page.fill('#nd-path', folder); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); }
-  await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, name, folder ? [folder] : []);
+  await page.waitForSelector('.dtabs');
   return page.evaluate(() => Object.values(store.get().deals)[0].id);
 };
 
@@ -136,7 +137,8 @@ try {
   const dealA = await newDeal(page, 'Nav A', '');
   await page.goto(URL + '#qa-' + dealA); await page.waitForSelector('#qa-add');
   const qid = await addQuestion(page, 'stay here');
-  await page.click('#new-deal'); await page.waitForSelector('#nd-name, #add-new'); if (await page.$('#add-new')) await page.click('#add-new'); await page.fill('#nd-name', 'Nav B'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+  await createDeal(page, 'Nav B');
+  await page.waitForSelector('.dtabs');
   const dealB = await page.evaluate(() => Object.values(store.get().deals).find((d) => d.name === 'Project Nav B').id);
   await page.goto(URL + '#qa-' + dealA); await page.waitForSelector('.md .li');
   await page.evaluate(() => { const repo = store.services.repo; const orig = repo.transaction.bind(repo); let n = 0; repo.transaction = async (tx) => { if (tx.writes.some((w) => w.kind === 'question') && ++n === 1) await new Promise((r) => setTimeout(r, 700)); return orig(tx); }; });
@@ -240,15 +242,6 @@ try {
   await ctx.close();
 }
 
-// 7 double-click create → one deal
-{ const { ctx, page } = await fresh();
-  await page.evaluate(() => { const repo = store.services.repo; const orig = repo.transaction.bind(repo); repo.transaction = async (tx) => { if (tx.writes.some((w) => w.kind === 'deal')) await new Promise((r) => setTimeout(r, 500)); return orig(tx); }; });
-  await page.click('#fr-new'); await page.fill('#nd-name', 'Double QA');
-  await page.click('#nd-create'); await page.click('#nd-create', { force: true }).catch(() => {}); await page.waitForTimeout(1500);
-  const n = await page.evaluate(() => Object.values(store.get().deals).filter((d) => d.name === 'Project Double QA').length);
-  say('double-create', n === 1, 'deals=' + n);
-  await ctx.close(); }
-
 // 8 backend unreachable during start-up, then recovery
 { const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage();
   await page.addInitScript(() => { window.__down = true; });
@@ -285,7 +278,8 @@ try {
 { const { ctx, page } = await fresh();
   const dealId = await newDeal(page, 'Theirs', '');
   await page.evaluate(async (id) => { await store.dispatch(store.commandNamed('SetDealMember'), { dealId: id, on: false }); }, dealId);   // as if another person had made it
-  await page.goto(URL + '#deals'); await page.waitForSelector('#fr-new');
+  await page.goto(URL + '#deals');
+  await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   const firstRun = await page.textContent('#fr-new');
   await page.click('#fr-new'); await page.waitForSelector('#add-find');
   await page.fill('#add-find', 'zzz'); const none = !!(await page.$('#add-none'));

@@ -1,3 +1,4 @@
+import { createDeal } from './createDeal.mjs';
 // Popups over the page (design.md, Glass → Popup glass): menus sit in the top layer over the popup backdrop. A press
 // on the backdrop closes the menu and reaches nothing under it; Escape closes it; a press on the backdrop never closes a
 // dialog; hover popovers and search results have no backdrop.
@@ -36,8 +37,10 @@ const menu = async (name, open, sel, under) => {
   say(`${name}-backdrop-press-closes-and-reaches-nothing`, closed && JSON.stringify(before) === JSON.stringify(after), JSON.stringify({ closed, before, after }));
   await open(); await page.waitForSelector(sel); await page.keyboard.press('Escape'); say(`${name}-escape-closes`, await gone(sel));
 };
-await page.goto(URL); await page.waitForSelector('#fr-new');
-await page.click('#fr-new'); await page.fill('#nd-name', 'Proseware'); await page.click('#nd-paste'); await page.fill('#nd-path', 'reports'); await page.press('#nd-path', 'Enter'); await page.waitForSelector('.ndrow'); await page.click('#nd-create'); await page.waitForSelector('#nd-create', { state: 'detached' }); await page.waitForSelector('.dtabs');
+await page.goto(URL);
+await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
+await createDeal(page, 'Proseware', ['reports']);
+await page.waitForSelector('.dtabs');
 await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
 const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
 // a hover popover: on top, with no backdrop
