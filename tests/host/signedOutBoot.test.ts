@@ -1,0 +1,48 @@
+// @vitest-environment node
+import { afterEach, expect, test } from 'vitest';
+import { StandInService } from '../../src/backend/service';
+import { tokenHolder } from '../../src/backend/signInToken';
+import { ok, resultValue } from '../../src/domain/result';
+import { hostModelOptions } from '../../src/host/hostModel';
+import { hostSignIn } from '../../src/host/hostSignIn';
+import { startHost } from '../../src/host/lifecycle';
+import { hostServices } from '../../src/host/runtime';
+import { fixture, seed } from '../desktop/hostLifecycleHarness';
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => { for (const clean of cleanups.splice(0)) await clean(); });
+
+/** A provider like North's: even listing models needs the signed-in key, so a host with no key cannot ask. */
+function northStandIn(holder: { get(): Promise<string> }) {
+  const service = new StandInService(() => '', 'Test user');
+  const models = service.models.bind(service);
+  service.models = async () => { await holder.get(); return models(); };
+  const whoami = service.whoami.bind(service);
+  service.whoami = async () => { await holder.get(); return whoami(); };
+  return service;
+}
+
+async function waitFor(check: () => boolean, ms = 6000) {
+  for (const start = Date.now(); !check() && Date.now() - start < ms;) await new Promise((r) => setTimeout(r, 25));
+  return check();
+}
+
+test('a host with a saved folder and nobody signed in starts, and a sign-in brings the models', async () => {
+  const options = fixture();
+  await seed(options);
+  const holder = tokenHolder({ waitMs: 0 });
+  const signin = hostSignIn({ holder, validate: async () => ok(undefined) });
+  const host = resultValue(await startHost({
+    install: options.install,
+    backendOptions: (sharedPath, person) => ({
+      ...options.backendOptions(sharedPath), person, ...hostModelOptions(holder, undefined, northStandIn(holder)),
+    }),
+    storeServices: hostServices,
+    signin,
+  }));
+  cleanups.push(() => host.close());
+  const store = (host.active() as NonNullable<ReturnType<typeof host.active>>).store;
+  expect(store.get().models).toEqual([]);
+  resultValue(await signin.paste('a-key'));
+  expect(await waitFor(() => store.get().models.length > 0)).toBe(true);
+});

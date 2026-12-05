@@ -13,7 +13,7 @@ import {
 
 let enabled: string;
 beforeAll(async () => {
-  enabled = await buildFixture();
+  enabled = await buildFixture(true, false);
 }, processTimeout);
 afterAll(() => cleanFixture(enabled));
 
@@ -79,6 +79,9 @@ test('outside transport exposes public settings but refuses local setup and a co
     const description = resultValue(await outside.catalog.describe());
     await expectPublicSignIn(description, outside.catalog.dispatch);
     await expectPublicTeamFolder(description, outside.catalog.dispatch, options.folder);
+    // a signed-out host is read-only, so the window confirmation below needs a sign-in first
+    resultValue(await outside.catalog.dispatch({ name: 'SignIn', input: { key: 'good-key' } }));
+    await host.command('advance', 2000);
     const preview = await fixtureCall(host, 'window confirmation', { dealId, questionId }) as ActionOutcome;
     if (preview.kind !== 'confirmation') throw new Error('Expected a window receipt');
     await expectLocalSetupHidden(description, outside.catalog.dispatch);

@@ -47,7 +47,7 @@ const modelFixture: Plugin = {
 beforeAll(async () => {
   mkdirSync('out', { recursive: true });
   output = mkdtempSync(path.resolve('out/host-sign-in-'));
-  const plugins = [instrumentHostLifecycle(), modelFixture];
+  const plugins = [instrumentHostLifecycle(true, false), modelFixture];
   await buildHost(output, plugins);
   await build({
     configFile: false, envDir: false, logLevel: 'warn', publicDir: false, plugins,
@@ -118,10 +118,15 @@ test('the socket sets the model and switches to another Punchlist folder', async
   const replacement = path.join(options.home, 'replacement');
   mkdirSync(replacement);
   writeFileSync(path.join(replacement, 'changes-fixture-_-0001.jsonl'), '');
-  await withPeers(options, async (socket) => {
+  await withPeers(options, async (socket, host) => {
     const { dispatch } = socket.catalog;
-    expect(await dispatch({ name: 'Model', input: { model: 'thorough' } }))
-      .toMatchObject(action({ default: 'standard', using: 'thorough' }));
+    await dispatch({ name: 'SignIn', input: { key: canary } });
+    // the host looks at the sign-in every 2 seconds, on its own clock, and then the models come in
+    await host.command('advance', 2000);
+    await vi.waitFor(async () => {
+      expect(await dispatch({ name: 'Model', input: { model: 'thorough' } }))
+        .toMatchObject(action({ default: 'standard', using: 'thorough' }));
+    });
     expect(await dispatch({ name: 'TeamFolder', input: { folder: replacement } }))
       .toMatchObject(action({ path: replacement }));
     // The reply is sent before the folder replacement starts accepting requests.
