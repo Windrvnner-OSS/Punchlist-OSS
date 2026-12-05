@@ -144,7 +144,6 @@ export const Deal = Record.extend({
   sector: z.string().default(''),
   /** what is built or operated (the technology); with the structure (`product`) and the sector it says which checklists apply */
   technology: z.string().default(''),
-  side: z.string().default(''),
   milestone: z.string().default(''), // e.g. "FC Dec 12"
   group: DealGroup.default('live'),
   stage: DealStage.default('indexing'),
