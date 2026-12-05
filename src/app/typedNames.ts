@@ -146,6 +146,7 @@ export const TYPED_NAMES: readonly TypedName[] = [
   row('docs', ['ListDocuments', 'RankDocuments', 'GetDocument'], {
     by: [get('GetDocument'), { entry: 'RankDocuments', when: { flag: 'query' } }, { entry: 'ListDocuments' }],
   }),
+  row('add docs', ['AttachSelectedFile']),
   row('link docs', ['LinkDocuments']),
   row('unlink docs', ['UnlinkDocuments']),
   row('set current', ['SetCurrentDraft']),
