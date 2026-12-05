@@ -3,8 +3,9 @@ import { composeBackend, type Backend, type BackendOptions } from '../backend/co
 import { nodeFolder } from '../backend/nodeFolder';
 import { windowLocal } from '../backend/windowLocal';
 import { folderKeeper } from '../desktop/host';
-import { failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
+import { failedWith, ok, resultValue, type Result } from '../domain/result';
 import type { AiSignIn } from '../ports';
+import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 
@@ -22,7 +23,8 @@ export interface RunningHost {
   active(): FolderRuntime | null;
   onRuntime(listener: RuntimeListener): () => void;
   accept<T>(work: (runtime: FolderRuntime) => Promise<Result<T>>, signal?: AbortSignal): Promise<Result<T>>;
-  /** Folder switches through this host are exercised only by the test harness (#1739). */
+  /** Send a reply, then return the outcome of any folder switch the reply acknowledged (#1739). */
+  withReply(send: () => Promise<boolean>): Promise<Result<void>>;
   changeFolder(path: string): Promise<Result<void>>;
   close(): Promise<void>;
 }
@@ -31,13 +33,17 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const { install, backendOptions, storeServices, signin, time } = options;
   const local = windowLocal(nodeFolder(install.windowPath), (message) => process.stderr.write(`${message}\n`));
   let startupError: unknown;
+  let stopping = false;
   const listeners = new Set<RuntimeListener>();
+  const active = (): FolderRuntime | null => stopping ? null : keeper.backend();
+  const requests = hostFolderRequests(active, (folder) => changeFolder(folder, teamFolderProblem));
+  const place = hostPlace(install, () => keeper.state(), requests.use);
   const keeper = folderKeeper<FolderRuntime>({
     localPath: install.places().localPath,
     async startReady(folder, from) {
       const backend = composeBackend(backendOptions(folder, from?.backend.person() ?? null));
       try {
-        const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local };
+        const services = { ...storeServices(backend), ...(signin ? { signin } : {}), local, place };
         return createFolderRuntime(folder, backend, services, time);
       } catch (error) {
         await backend.close().catch(() => undefined);
@@ -61,25 +67,22 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
     await keeper.drain();
     return failedWith('Could not start the test host', startupError ?? keeper.state().missing ?? 'No saved folder');
   }
-  let stopping = false;
-  const active = () => stopping ? null : keeper.backend();
+  async function changeFolder(path: string, existing?: typeof teamFolderProblem): Promise<Result<void>> {
+    const result = await keeper.use(path, existing);
+    if (!result.ok && !active()) {
+      for (const listener of listeners) listener(null, true);
+    }
+    return result;
+  }
+
   return ok<RunningHost>({
     active,
+    accept: requests.accept,
+    withReply: requests.withReply,
+    changeFolder,
     onRuntime(listener) {
       listeners.add(listener);
       return () => { listeners.delete(listener); };
-    },
-    async accept(work, signal) {
-      const runtime = active();
-      if (!runtime || signal?.aborted) return unavailable('The test host cannot accept this request.');
-      return runtime.accept(() => work(runtime));
-    },
-    async changeFolder(path) {
-      const result = await keeper.use(path);
-      if (!result.ok && !active()) {
-        for (const listener of listeners) listener(null, true);
-      }
-      return result;
     },
     close() {
       stopping = true;

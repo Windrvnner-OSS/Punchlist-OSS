@@ -104,6 +104,7 @@ export const REOPEN_EVERY_MS = 30_000;
 
 type ClosableBackend = { close(): Promise<void> };
 type Starter<B, R = B> = (folder: string, from: B | null) => R;
+type FolderCheck = (folder: string) => string | null;
 type KeeperOptions<B> = {
   localPath: string;
   committed?: () => void;
@@ -130,7 +131,7 @@ export function folderKeeper<B extends ClosableBackend>(options: KeeperOptions<B
   return new FolderKeeper(options);
 }
 
-function sameFolder(first: string, second: string): boolean {
+export function sameFolder(first: string, second: string): boolean {
   // Windows ignores the case of a path.
   const folderKey = (folder: string) => process.platform === 'win32'
     ? path.resolve(folder).toLowerCase() : path.resolve(folder);
@@ -286,14 +287,14 @@ class FolderKeeper<B extends ClosableBackend> {
     return false;
   }
 
-  private async changeTo(next: string): Promise<Result<void>> {
+  private async changeTo(next: string, existing?: FolderCheck): Promise<Result<void>> {
     let made: string | undefined;
     try {
-      made = fs.mkdirSync(next, { recursive: true });
+      if (!existing) made = fs.mkdirSync(next, { recursive: true });
     } catch (error) {
       return refusedFolder(plainReason(error));
     }
-    const reason = (this.options.usable ?? unusable)(next);
+    const reason = (existing ?? this.options.usable ?? unusable)(next);
     if (reason) {
       if (made) unmake(next, made);
       return refusedFolder(reason);
@@ -304,13 +305,18 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       return fail({ kind: 'failed', message: STILL_SAVING });
     }
-    return this.finishSwitch(next, before, made, wasFailed);
+    return this.finishSwitch(next, before, made, wasFailed, existing);
   }
 
-  private async finishSwitch(next: string, before: B | null, made: string | undefined, wasFailed: typeof this.failed) {
+  private async finishSwitch(
+    next: string, before: B | null, made: string | undefined, wasFailed: typeof this.failed, existing?: FolderCheck,
+  ) {
     let candidate: B | null = null;
+    // #1739: A host target must still be a team folder after the old runtime has drained.
+    const problem = existing?.(next);
     try {
       if (this.closed) throw new Error('The app is closing');
+      if (problem) throw new Error(problem);
       candidate = await this.prepare(next, before);
       if (this.closed) throw new Error('The app is closing');
       saveSharedFolder(this.options.localPath, next);
@@ -319,7 +325,7 @@ class FolderKeeper<B extends ClosableBackend> {
       if (made) unmake(next, made);
       this.failed = wasFailed;
       if (before && !await this.open(before)) void this.recover(before);
-      return refusedFolder(this.closed ? 'the app is closing' : plainReason(error));
+      return refusedFolder(this.closed ? 'the app is closing' : problem ?? plainReason(error));
     }
     this.folder = next;
     this.options.committed?.();
@@ -327,7 +333,8 @@ class FolderKeeper<B extends ClosableBackend> {
     return ok(undefined);
   }
 
-  use = async (next: string): Promise<Result<void>> => {
+  /** With an existing-folder check, refuse an absent target instead of creating it (#1739). */
+  use = async (next: string, existing?: FolderCheck): Promise<Result<void>> => {
     if (typeof next !== 'string' || !path.isAbsolute(next)) {
       return fail({ kind: 'invalid', message: 'Choose a folder on this PC.' });
     }
@@ -338,7 +345,7 @@ class FolderKeeper<B extends ClosableBackend> {
     if (same && this.current) return ok(undefined);
     // #1739: Let rollback restore the original backend and its document tokens.
     if (this.lingering || (same && this.recovering)) return fail({ kind: 'failed', message: STILL_SAVING });
-    return this.transition(() => this.changeTo(next));
+    return this.transition(() => this.changeTo(next, existing));
   };
 
   state(): { path: string | null; missing?: string } {

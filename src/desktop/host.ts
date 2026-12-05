@@ -125,17 +125,30 @@ export async function syncedFolders(platform = process.platform, run: (file: str
 
 /** a file of the app's records, as logRepository names them */
 const RECORDS = /^changes-.+\.jsonl$/;
+
+export function hasTeamRecords(entries: fs.Dirent[]): boolean {
+  return entries.some((entry) => entry.isFile() && RECORDS.test(entry.name));
+}
+
 /**
  * The Punchlist folders on this PC that already hold the team's records: the one in each OneDrive folder (where a
  * shortcut added with "Add shortcut to My files" shows up) and in each synced library, or a synced folder that is itself
  * the Punchlist folder. Each is listed once, in that order.
  */
-export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = process.env, list = (dir: string): Promise<string[]> => fs.promises.readdir(dir)): Promise<string[]> {
-  const out: string[] = []; const seen = new Set<string>();
+export async function teamFolders(synced: string[], env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  const out: string[] = [];
+  const seen = new Set<string>();
   for (const root of [...oneDrives(env), ...synced]) {
-    for (const dir of [...(path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase() ? [root] : []), path.join(root, SHARED_FOLDER)]) {
-      const key = path.resolve(dir).toLowerCase(); if (seen.has(key)) continue; seen.add(key);
-      try { if ((await list(dir)).some((n) => RECORDS.test(n))) out.push(dir); } catch { /* not there */ }
+    const child = path.join(root, SHARED_FOLDER);
+    const candidates = path.basename(root).toLowerCase() === SHARED_FOLDER.toLowerCase() ? [root, child] : [child];
+    for (const dir of candidates) {
+      const key = path.resolve(dir).toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        if (hasTeamRecords(entries)) out.push(dir);
+      } catch { /* not there */ }
     }
   }
   return out;

@@ -6,7 +6,7 @@ import { validateKey } from '../backend/keyCheck';
 import { tokenHolder } from '../backend/signInToken';
 import { assertControl, control } from '../control';
 import { modelService } from '../desktop/model';
-import { errorText, failedWith, ok, resultValue, unavailable } from '../domain/result';
+import { errorText, failedWith, ok, resultValue, unavailable, type Result } from '../domain/result';
 import { catalogJson, createCatalogPeer } from './catalogPeer';
 import { hostModel } from './hostModel';
 import { hostSignIn } from './hostSignIn';
@@ -33,6 +33,10 @@ const unsupportedService = 'This transport does not offer the requested service.
 
 const requestFailed = (error: unknown) => failedWith('The test host request failed', error);
 
+function reportFolderSwitch(result: Result<void>) {
+  if (!result.ok) process.stderr.write(`${result.error.message}\n`);
+}
+
 async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
   const peer = new AbortController();
   const detach = () => peer.abort();
@@ -41,15 +45,17 @@ async function publicPeer(socket: Duplex, local: Hello, host: RunningHost) {
   socket.on('error', detach);
   const catalog = createCatalogPeer('outside', peer.signal);
 
-  async function receive(frame: Extract<WireFrame, { kind: 'request' }>) {
-    const { id, method, payload, bytes } = frame;
-    const result = isCatalogMethod(method)
-      ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
-        .catch(requestFailed)
-      : ok(unavailable(unsupportedService));
-    if (!peer.signal.aborted) {
+  function receive(frame: Extract<WireFrame, { kind: 'request' }>) {
+    return host.withReply(async () => {
+      const { id, method, payload, bytes } = frame;
+      const result = isCatalogMethod(method)
+        ? await host.accept(async (runtime) => ok(await catalog(runtime, { method, payload, bytes })), peer.signal)
+          .catch(requestFailed)
+        : ok(unavailable(unsupportedService));
+      if (peer.signal.aborted) return false;
       await writeFrame(socket, { kind: 'response', id, payload: catalogJson(result.ok ? result.value : result) });
-    }
+      return result.ok && result.value.ok;
+    }).then(reportFolderSwitch);
   }
 
   try {
@@ -106,6 +112,19 @@ function bindIpcView(host: RunningHost, signal: AbortSignal, disconnect: () => v
   return view;
 }
 
+async function sendPrivateReply(result: Result<unknown>, id: string, catalog: boolean, signal: AbortSignal) {
+  if (signal.aborted || !process.connected || !process.send) return false;
+  const value = result.ok ? result.value : result;
+  const payload = catalog ? catalogJson(value) : value;
+  await new Promise<void>((resolve, reject) => {
+    process.send!({ kind: 'response', id, payload }, (error) => {
+      if (error) reject(error);
+      else resolve();
+    });
+  });
+  return result.ok && !!value && typeof value === 'object' && 'ok' in value && value.ok === true;
+}
+
 function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<void>) {
   const peer = new AbortController();
   const detach = () => {
@@ -150,15 +169,11 @@ function privatePeer(local: Hello, host: RunningHost, shutdown: () => Promise<vo
       view.request(id, payload);
       return;
     }
-    const reply = host.accept(async (runtime) => ok(await respond(runtime, request.data)), peer.signal)
-      .catch(requestFailed);
-    void reply.then((result) => {
-      const value = result.ok ? result.value : result;
-      const payload = isCatalogMethod(request.data.method) ? catalogJson(value) : value;
-      if (!peer.signal.aborted && process.connected) process.send?.({ kind: 'response', id, payload }, (error) => {
-        if (error) disconnect();
-      });
-    }).catch(disconnect);
+    void host.withReply(async () => {
+      const reply = host.accept(async (runtime) => ok(await respond(runtime, request.data)), peer.signal)
+        .catch(requestFailed);
+      return sendPrivateReply(await reply, id, isCatalogMethod(method), peer.signal);
+    }).then(reportFolderSwitch).catch(disconnect);
   };
   const view = bindIpcView(host, peer.signal, disconnect);
   process.on('message', receive);
@@ -183,7 +198,10 @@ async function main() {
   assertControl();
   if (!process.send) throw new Error('The test host requires inherited bootstrap IPC.');
   const [home, soffice] = process.argv.slice(2);
-  const install = resolveInstall({ appData: home, env: { PUNCHLIST_HOME: home } });
+  const { OneDrive, OneDriveCommercial, OneDriveConsumer } = process.env;
+  const install = resolveInstall({
+    appData: home, env: { PUNCHLIST_HOME: home, OneDrive, OneDriveCommercial, OneDriveConsumer },
+  });
   const local: Hello = {
     kind: 'hello', version: WIRE_VERSION, installId: await installIdentity(install), epoch: randomUUID(),
   };
