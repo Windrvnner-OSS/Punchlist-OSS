@@ -52,6 +52,13 @@ function readFlag(argv: string[], at: number, options: ArgvOptions): Result<Flag
   return ok({ name, value, next: assigned === undefined ? at + 2 : at + 1 });
 }
 
+/** Keep a flag: a boolean is present, or explicitly false; any other flag collects its values in order. */
+function record(parsed: Parsed, name: string, value: string, isBoolean: boolean): void {
+  if (!isBoolean) parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value]);
+  else if (value === 'false') parsed.flags.set(name, ['false']);
+  else parsed.booleans.add(name);
+}
+
 /** Words before flags is the usual order, but a flag may appear anywhere; `--` ends flags (#1739). */
 export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> {
   const parsed: Parsed = { words: [], flags: new Map(), booleans: new Set() };
@@ -70,12 +77,7 @@ export function parseArgv(argv: string[], options: ArgvOptions): Result<Parsed> 
     const read = readFlag(argv, at, options);
     if (!read.ok) return read;
     const { name, value, next } = read.value;
-    if (options.booleans.has(name)) {
-      if (value === 'false') parsed.flags.set(name, ['false']);
-      else parsed.booleans.add(name);
-    } else {
-      parsed.flags.set(name, [...(parsed.flags.get(name) ?? []), value as string]);
-    }
+    record(parsed, name, value as string, options.booleans.has(name));
     at = next;
   }
   return ok(parsed);

@@ -124,6 +124,23 @@ function parseFor(deps: Deps): Result<Parsed> {
   return parseArgv(deps.argv, { booleans: own, short: SHORT });
 }
 
+/** What typing no command, or a receipt with a command, means; undefined when a command was typed (#1739). */
+function withoutCommand(
+  parsed: Parsed, words: string[], asked: boolean, report: Reporter,
+): Understood | number | undefined {
+  const receipt = flag(parsed, 'approve');
+  if (words.length > 0) {
+    return receipt === undefined ? undefined
+      : report.usage(words[0], '--approve takes only the receipt: run `punchlist --approve <receipt>`');
+  }
+  const unknown = strayWithoutCommand(parsed);
+  if (!asked && unknown) {
+    return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
+  }
+  if (receipt !== undefined && !asked) return { kind: 'approve', receipt };
+  return { kind: 'topHelp' };
+}
+
 /** Understand the typed words and flags before anything is sent: a mistake is a usage error, never ignored. */
 function understand(deps: Deps, report: Reporter): Understood | number {
   const parsed = parseFor(deps);
@@ -134,16 +151,8 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   }
   const words = parsed.value.words[0] === 'help' ? parsed.value.words.slice(1) : parsed.value.words;
   const asked = parsed.value.words[0] === 'help' || parsed.value.booleans.has('help');
-  if (words.length === 0 && !asked && strayWithoutCommand(parsed.value)) {
-    const unknown = strayWithoutCommand(parsed.value);
-    return report.usage('', `Unknown flag --${unknown}. Run \`punchlist --help\` for the commands.`);
-  }
-  if (parsed.value.flags.has('approve') && words.length > 0) {
-    return report.usage(words[0], '--approve takes only the receipt: run `punchlist --approve <receipt>`');
-  }
-  const receipt = flag(parsed.value, 'approve');
-  if (words.length === 0 && receipt !== undefined && !asked) return { kind: 'approve', receipt };
-  if (words.length === 0) return { kind: 'topHelp' };
+  const bare = withoutCommand(parsed.value, words, asked, report);
+  if (bare !== undefined) return bare;
   const resolved = resolveWords(indexRows(deps.rows), words);
   if (!resolved.ok) return report.usage(words[0], resolved.error.message);
   const { row, rest, preset } = resolved.value;
@@ -262,8 +271,7 @@ async function runEntry(context: Context): Promise<number> {
   if (scoped && !dealWord && chosen.value.id === undefined) {
     return report.usage(row.name, 'No deal chosen: pass --deal <number or name> or run `punchlist open <deal>`.');
   }
-  const selectors = selectorFlags(deps, [row]);
-  const typed: Parsed = { ...args, booleans: new Set([...args.booleans].filter((name) => !selectors.has(name))) };
+  const typed = withoutSelectors(deps, row, args);
   const built = chooseRequest(entries, typed, deps.positionals, context.preset, chosen.value.id);
   if (!built.ok) return report.usage(row.name, built.error.message);
   const { name, input } = built.value;
@@ -275,14 +283,29 @@ async function runEntry(context: Context): Promise<number> {
     input[word] = resolved.value.id;
     shown = resolved.value.label;
   }
+  return sendRequest(context, { name, input }, shown, deals.value);
+}
+
+/** The last step: refuse a terminal-only action with no terminal, send, and print with deal numbers (#1739). */
+async function sendRequest(
+  context: Context, { name, input }: { name: string; input: Record<string, unknown> },
+  shown: DealLabel | null, deals: readonly NumberedDeal[],
+): Promise<number> {
+  const { client, report, row } = context;
   if (TERMINAL_ONLY.includes(name) && !interactive(context)) {
     const message = 'Deleting a deal needs you at a terminal: run this command there and type the deal\'s name.';
     return report.show(row.name, shown, fail(rejected(message)));
   }
   const request: CatalogRequest = context.base === undefined ? { name, input } : { name, input, base: context.base };
   const sent = await finish(context, await client.dispatch(request));
-  const outcome = name === 'ListDeals' ? numbered(sent, deals.value) : sent;
+  const outcome = name === 'ListDeals' ? numbered(sent, deals) : sent;
   return report.show(row.name, shown, outcome, { undoable: !TERMINAL_ONLY.includes(name) });
+}
+
+/** Flags that only choose the entry are not input for it. */
+function withoutSelectors(deps: Deps, row: TypedRow, args: Parsed): Parsed {
+  const selectors = selectorFlags(deps, [row]);
+  return { ...args, booleans: new Set([...args.booleans].filter((name) => !selectors.has(name))) };
 }
 
 async function execute(deps: Deps, command: Command, report: Reporter): Promise<number> {
