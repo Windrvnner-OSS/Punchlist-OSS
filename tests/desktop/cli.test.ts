@@ -12,7 +12,7 @@ import {
 
 const execute = promisify(execFile);
 let host: string;
-let program: string;
+let program: string | undefined;
 
 beforeAll(async () => {
   host = await buildFixture();
@@ -23,11 +23,11 @@ beforeAll(async () => {
 
 afterAll(() => {
   cleanFixture(host);
-  rmSync(program, { recursive: true, force: true });
+  if (program) rmSync(program, { recursive: true, force: true });
 });
 
 function punchlist(home: string, ...argv: string[]) {
-  const file = path.join(program, 'punchlist.mjs');
+  const file = path.join(program as string, 'punchlist.mjs');
   return execute('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home } })
     .then(({ stdout, stderr }) => ({ code: 0, stdout, stderr }))
     .catch((error: { code: number; stdout: string; stderr: string }) => error);
@@ -64,6 +64,26 @@ test('a deal-scoped command with no deal chosen says how to choose one', async (
   await seed(options);
   await processHost(options, undefined, {}, undefined, host);
   const result = await punchlist(options.home, 'questions');
-  expect(result.code).toBe(1);
+  expect(result.code).toBe(2);
   expect(result.stderr).toContain('punchlist open <deal>');
+}, processTimeout);
+
+test('a receipt printed by one run is approved by the next, a separate process', async () => {
+  const options = fixture();
+  const { questionId } = await seed(options);
+  await processHost(options, undefined, {}, undefined, host);
+
+  const described = await punchlist(
+    options.home, 'delete', 'questions', questionId, '--deal', '1', '--format', 'json',
+  );
+  expect(described.code).toBe(3);
+  const { data } = JSON.parse(described.stdout);
+  expect(data).toMatchObject({ kind: 'confirmation', affected: [{ id: questionId }] });
+
+  const approved = await punchlist(options.home, 'delete', 'questions', '--approve', data.receipt, '--format', 'json');
+  expect(approved.code).toBe(0);
+  expect(JSON.parse(approved.stdout).data).toMatchObject({ undo: { command: 'undo' } });
+  const again = await punchlist(options.home, 'delete', 'questions', '--approve', data.receipt);
+  expect(again.code).toBe(1);
+  expect(again.stderr).toContain('without --approve');
 }, processTimeout);
