@@ -114,7 +114,11 @@ export function standInScript(c: Call): string {
     const lines = [...c.prompt.matchAll(/^(\S+): (.+)$/gm)].filter((m) => !m[1].endsWith('.'));
     return json({ items: lines.map((m) => ({ id: m[1], text: `Please send the document that settles: ${m[2]}` })) });
   }
-  if (c.prompt.includes('{"question": "<an id above>" | "none"}')) return json({ question: 'none' });
+  // an answer is taken to address the first open question it is offered, and to answer it in part
+  if (c.prompt.includes('{"question": "<an id above>" | "none"}')) {
+    return json({ question: /^(q_\w+):/m.exec(c.prompt)?.[1] ?? 'none' });
+  }
+  if (c.prompt.includes('{"verdict": "yes" | "partly" | "no"')) return json({ verdict: 'partly', why: 'It gives the ratio only.' });
   if (c.prompt.includes('These are the open findings on a deal:')) {
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
     return json({ paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] });
