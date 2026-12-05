@@ -304,6 +304,26 @@ test('delete preview captures the first observation', async () => {
   }, (options) => seedHeaders(options, ['Project Only'], 1));
 }, processTimeout);
 
+test('draft replacement asks before overwriting a saved response', async () => {
+  await withSeededQuestion(async (store, { dealId, questionId }) => {
+    const repo = store.services.repo;
+    const saved = resultValue(await repo.get('question', questionId))!;
+    const row = Question.parse(saved.envelope.data);
+    const response = 'Original response from the team';
+    const draft = { status: 'found', text: 'Draft from the documents', forWording: wordingHash(row.text) };
+    resultValue(await repo.transaction({
+      writes: [{ kind: 'question', id: questionId, expectedRev: saved.rev, data: { ...row, response, draft } }],
+    }));
+    const peer = dispatch.createCatalogSession(store, { kind: 'desktop' });
+    const preview = resultValue(await peer.dispatch({ name: 'AcceptDraft', input: { dealId, questionId } }));
+    expect(preview).toMatchObject({ kind: 'confirmation', stage: 'approve', impact: { response } });
+    if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
+    expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject({ response, draft });
+    expect(resultValue(await peer.confirm(preview.receipt, { kind: 'cancel' }))).toEqual({ kind: 'canceled' });
+    expect(resultValue(await repo.get('question', questionId))?.envelope.data).toMatchObject({ response, draft });
+  });
+}, processTimeout);
+
 test('draft replacement preserves editor text', async () => {
   await withSeededQuestion(async (store, { dealId, questionId }) => {
     const repo = store.services.repo;
