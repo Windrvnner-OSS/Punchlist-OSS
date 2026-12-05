@@ -29,7 +29,8 @@ import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import {
-  busyWait, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS, retryAfterMs, retryDroppedRequest,
+  busyWait, credentialRefused, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS, retryAfterMs,
+  retryDroppedRequest,
 } from './requestRetry';
 import { doubled } from './retry';
 import type { Converter } from './convert';
@@ -130,7 +131,10 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
         throw unreachable((error as Error).message);
       }
       const e = await failure(reply, init.signal);
-      if (e.status === 401) { o.token.refused(token); continue; }        // signed out or expired: wait for a sign-in, then again
+      if (credentialRefused(e.status)) {
+        o.token.refused(token);
+        continue;
+      }
       if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
         await sleep(Math.min(busyWait(busy - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
         continue;
@@ -254,7 +258,7 @@ async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   const { status } = r;
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const retryable = status === 408 || status === 429 || status >= 500 || b.is_retryable === true;
+  const retryable = status !== 403 && (status === 408 || status === 429 || status >= 500 || b.is_retryable === true);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`;
   return new NorthError(message, status, code, retryable, after);
 }

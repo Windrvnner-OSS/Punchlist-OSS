@@ -95,6 +95,19 @@ describe('North inference transport', () => {
     expect(attempts).toBe(1);
   });
 
+  it('does not retry or sign out on a permission refusal with a retry hint', async () => {
+    const token = tokenHolder({ token: 'unchanged', waitMs: 0 });
+    const credentials: (string | null)[] = [];
+    const north = service(async (_url, init) => {
+      credentials.push(new Headers(init?.headers).get('authorization'));
+      return credentials.length === 1 ? json({ is_retryable: true }, 403) : answer();
+    }, { token });
+    await expect(north.complete(question)).rejects.toMatchObject({ status: 403 });
+    expect(token.signedIn()).toBe(true);
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(credentials).toEqual(['Bearer unchanged', 'Bearer unchanged']);
+  });
+
   it.each(DROP_PHASES)('retries a new inference request whose reply drops %s', async (phase) => {
     let attempts = 0;
     const north = service(async () => ++attempts === 1 ? dropReply(phase, answer()) : answer());

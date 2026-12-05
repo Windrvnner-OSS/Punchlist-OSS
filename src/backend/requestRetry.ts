@@ -14,6 +14,9 @@ export function busyWait(retry: number, firstMs: number, afterMs?: number): numb
   return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
 }
 
+/** Permission denials fail the request, but don't invalidate its credential. */
+export const credentialRefused = (status: number): boolean => status === 401;
+
 type RequestFailure = { name?: unknown; code?: unknown; cause?: unknown };
 
 /** Fetch and the SDK can each wrap the underlying transport error. */

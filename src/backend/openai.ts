@@ -29,7 +29,7 @@ import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
-import { busyWait, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
+import { busyWait, credentialRefused, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest } from './requestRetry';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
 
@@ -128,7 +128,7 @@ export function openAiService(o: OpenAiOptions): ModelService {
     const planned = o.route === 'chatgpt' ? await planAttempt(response, streamed, signal) : undefined;
     if (planned) return planned;
     const { status, ok } = response;
-    if ((status === 401 || status === 403) && typeof o.key !== 'string') {
+    if (credentialRefused(status) && typeof o.key !== 'string') {
       void response.body?.cancel().catch(() => undefined);
       return { kind: 'signedOut' };
     }

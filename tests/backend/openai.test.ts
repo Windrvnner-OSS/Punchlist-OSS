@@ -192,6 +192,19 @@ describe('the OpenAI-compatible connector', () => {
     expect(await going).toBe('ok'); expect(api.keys.at(-1)).toBe('Bearer new');
   });
 
+  it('a permission refusal fails only that call and keeps the same credential', async () => {
+    const api = fakeServer({ replies: [{ status: 403 }, { text: 'permitted' }] });
+    let signIns = 0;
+    const holder = tokenHolder({ token: 'unchanged', waitMs: 0, needed: () => { signIns++; } });
+    const s = svc(api, { key: holder });
+    const input = { model: 'fast', prompt: 'q' };
+    await expect(s.complete(input)).rejects.toMatchObject({ status: 403 });
+    expect(holder.signedIn()).toBe(true);
+    await expect(s.complete(input)).resolves.toBe('permitted');
+    expect(api.keys).toEqual(['Bearer unchanged', 'Bearer unchanged']);
+    expect(signIns).toBe(0);
+  });
+
   it('a spreadsheet needs the converter to go in as text; anything that is neither a PDF nor text is refused', async () => {
     const api = fakeServer(); const s = svc(api);
     await expect(s.upload({ name: 'Model.xlsx', bytes: zipOf({}) })).rejects.toThrow(/no converter/);
