@@ -44,6 +44,7 @@ const sharedNames = [
   'GetChecklistItem', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments', 'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
   'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet',
+  'SignIn', 'TeamFolder', 'Model',
 ];
 
 const cases = [

@@ -206,7 +206,7 @@ function ReadOnlyBar() {
   const [hidden, setHidden] = useState(false);   // until it shows again: the account row still says Read-only
   if (hidden) return null;
   return (
-    <Notice class="robar" id="signin-bar" role="alert" glyph="warn"
+    <Notice class="robar" id="read-only-bar" role="alert" glyph="warn"
       onClose={() => setHidden(true)}>
       <NoticeWords text={`Read-only · Not signed in to ${SERVICE}`} />
     </Notice>

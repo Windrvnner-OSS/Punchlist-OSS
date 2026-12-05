@@ -336,10 +336,7 @@ async function dispatchWindowAction(
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
     ?? dispatchWindowConversation(store, request, live);
   if (windowOutcome) return windowOutcome;
-  const windowEntries = [
-    'Retry', 'Undo', 'DiscardOperation', 'CheckSuggestion', 'DismissSuggestion', 'SignIn', 'TeamFolder', 'Model',
-  ];
-  if (!windowEntries.includes(request.name)) {
+  if (!hostedPolicy(request.name)?.windowFallback) {
     return fail(notFound('Catalog entry not found', request.name));
   }
   const parsed = parseHostedRequest(store, request);

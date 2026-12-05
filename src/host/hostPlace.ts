@@ -1,8 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { readdirSync } from 'node:fs';
 import path from 'node:path';
-import { sameFolder } from '../desktop/folderKeeper';
-import { hasTeamRecords, plainReason, unusable } from '../desktop/host';
+import { hasTeamRecords, plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { fail, invalid, ok, rejected, unavailable, type Result } from '../domain/result';
 import type { SharedPlace, SharedFolderStatus } from '../ports';
 import type { Install } from './install';
@@ -89,6 +88,9 @@ export function hostFolderRequests(active: () => FolderRuntime | null, change: C
     }
   }
   // #1739: Only the requesting reply can report the reserved selection before the runtime changes.
-  const pendingFolder = () => replies.getStore()?.folder;
+  function pendingFolder() {
+    const reply = replies.getStore();
+    if (reply && reply === reserved) return reply.folder;
+  }
   return { accept, use, withReply, pendingFolder };
 }

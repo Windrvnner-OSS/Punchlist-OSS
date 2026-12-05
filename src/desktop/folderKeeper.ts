@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { plainReason, sameFolder, unusable } from '../backend/teamFolderFiles';
 import { temporaryFileName } from '../backend/temporaryFile.mjs';
 import { fail, ok, type Result } from '../domain/result';
 import { FOLDER_CHANGE_WAIT_MS, STILL_SAVING } from '../app/folderReplacement';
@@ -60,43 +60,6 @@ export function saveSharedFolder(localPath: string, folder: string) {
   }
 }
 
-/** Check that the folder can be listed and written before changing the active folder. */
-export function unusable(folder: string): string | null {
-  const probe = path.join(folder, `.punchlist-${randomUUID()}.tmp`);
-  try {
-    fs.readdirSync(folder);
-    fs.writeFileSync(probe, '');
-    return null;
-  } catch (error) {
-    return plainReason(error);
-  } finally {
-    try {
-      fs.rmSync(probe, { force: true });
-    } catch { /* An empty probe that cannot be removed is ignored. */ }
-  }
-}
-
-/** why a change of folder ended without one: the backend before it had not finished writing */
-/** what the system's codes mean, in the words the screen uses: no error codes or system calls on screen (design.md) */
-const REASONS: Record<string, string> = {
-  EACCES: 'you don’t have permission to it',
-  EPERM: 'you don’t have permission to it',
-  EROFS: 'it is read-only',
-  EEXIST: 'a file has that name',
-  ENOTDIR: 'a file has that name',
-  ENOENT: 'it isn’t there',
-  EBUSY: 'it is in use',
-  ENOSPC: 'the disk is full',
-  ENAMETOOLONG: 'its path is too long',
-  EIO: 'the drive can’t be read',
-  ETIMEDOUT: 'it took too long to answer',
-};
-/** Explain why the shared folder cannot be opened. */
-export function plainReason(e: unknown): string {
-  const code = (e as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && REASONS[code] ? REASONS[code] : 'the records in it can’t be read';
-}
-
 /** A switch is refused if the old backend is still saving at this deadline. */
 export const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
 /** Wait this long before reopening a folder that failed to start. */
@@ -128,13 +91,6 @@ type KeeperOptions<B> = {
  */
 export function folderKeeper<B extends ClosableBackend>(options: KeeperOptions<B>) {
   return new FolderKeeper(options);
-}
-
-export function sameFolder(first: string, second: string): boolean {
-  // Windows ignores the case of a path.
-  const folderKey = (folder: string) => process.platform === 'win32'
-    ? path.resolve(folder).toLowerCase() : path.resolve(folder);
-  return folderKey(first) === folderKey(second);
 }
 
 const refusedFolder = (reason: string) =>

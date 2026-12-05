@@ -121,7 +121,7 @@ test('an API key cannot be used when the control file turns it off', async () =>
   }
 });
 
-test('the window uses public settings entries and refuses retired setup requests', async () => {
+test('the window uses public settings entries without widening its catalog scope', async () => {
   await withSignIn(headlessSignIn(), async (_session, { store }) => {
     const window = createCatalogSession(store, { kind: 'desktop', window: true });
     try {
@@ -129,7 +129,7 @@ test('the window uses public settings entries and refuses retired setup requests
       expect(await window.dispatch({ name: 'TeamFolder', input: {} })).toMatchObject({ ok: true });
       expect(await window.dispatch({ name: 'Model', input: {} })).toMatchObject({ ok: true });
       for (const name of ['StartInstall', 'SignInStatus', 'StartSso', 'UseApiKey', 'SharedFolderStatus',
-        'PickSharedFolder', 'UseSharedFolder', 'SignInFromNotice']) {
+        'PickSharedFolder', 'UseSharedFolder', 'SignInFromNotice', 'ListDeals']) {
         expect(await window.dispatch({ name, input: {} })).toMatchObject({ ok: false, error: { kind: 'notFound' } });
       }
     } finally {

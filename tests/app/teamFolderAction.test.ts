@@ -13,17 +13,21 @@ import { gate } from '../fixtures/gate';
 const status = (path: string) => ({ path, found: [], suggested: null });
 const action = (path: string) => ok({ kind: 'action', data: status(path) });
 
+function dispatchTeamFolder(host: RunningHost, input: { folder?: string }) {
+  return host.accept(async ({ store, retired }) => {
+    const session = createCatalogSession(store, { kind: 'outside' }, retired);
+    try {
+      return await session.dispatch({ name: 'TeamFolder', input });
+    } finally {
+      session.dispose();
+    }
+  });
+}
+
 async function dispatch(host: RunningHost, input: { folder?: string } = {}, beforeReply?: () => void) {
   const reply = gate<Result<ActionOutcome>>();
   const switched = await host.withReply(async () => {
-    const result = await host.accept(async ({ store, retired }) => {
-      const session = createCatalogSession(store, { kind: 'outside' }, retired);
-      try {
-        return await session.dispatch({ name: 'TeamFolder', input });
-      } finally {
-        session.dispose();
-      }
-    });
+    const result = await dispatchTeamFolder(host, input);
     reply.resolve(result);
     beforeReply?.();
     return result.ok;
@@ -62,6 +66,27 @@ test('returns the selected folder and switches only this PC after replying', asy
     expect(await dispatch(host)).toEqual(action(next));
     expect(install.places().sharedPath).toBe(next);
     expect(otherPc.install.places().sharedPath).toBe(folder);
+  });
+});
+
+test('the next TeamFolder read reports the active folder after an acknowledged switch fails', async () => {
+  await withCatalogHost(async (host, { home, folder, backendOptions }) => {
+    const candidate = replacement(home);
+    backendOptions.mockImplementationOnce(() => {
+      throw new Error('Could not start the replacement');
+    });
+    const settled = gate<void>();
+    let nextRead!: Promise<Result<ActionOutcome>>;
+    const switched = await host.withReply(async () => {
+      expect(await dispatchTeamFolder(host, { folder: candidate })).toEqual(action(candidate));
+      // A follow-up can inherit the reply's async context even after the switch has settled.
+      nextRead = settled.promise.then(() => dispatchTeamFolder(host, {}));
+      return true;
+    });
+    settled.resolve();
+    expect(switched).toMatchObject({ ok: false, error: { kind: 'failed' } });
+    expect(host.active()?.folder).toBe(folder);
+    expect(await nextRead).toEqual(action(folder));
   });
 });
 

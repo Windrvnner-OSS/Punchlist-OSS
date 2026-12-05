@@ -28,7 +28,7 @@ const shared = [
   'ReadSuggestions',
   'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   'IndexingProgress', 'IndexDeal', 'LookForNewDocuments', 'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'Undo',
-  'Retry', 'ReadDocumentFile', 'ReadSheet',
+  'Retry', 'ReadDocumentFile', 'ReadSheet', 'SignIn', 'TeamFolder', 'Model',
 ];
 
 const confirmed = [

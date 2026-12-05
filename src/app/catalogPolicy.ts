@@ -11,6 +11,7 @@ interface EntryPolicy {
   loadRecords?: true | 'checklistEdit';
   writeAction?: true;
   hosted?: true;
+  windowFallback?: true;
 }
 
 function policyEntries(entry: EntryPolicy, names: string[]): [string, EntryPolicy][] {
@@ -34,9 +35,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
-  ...policyEntries({ disposition: 'both', hosted: true }, ['Undo', 'DiscardOperation']),
+  ...policyEntries({ disposition: 'both', hosted: true, windowFallback: true }, ['Undo', 'DiscardOperation']),
 
-  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true }, ['Retry']),
+  ...policyEntries({ disposition: 'both', hosted: true, writeAction: true, windowFallback: true }, ['Retry']),
 
   // #1739: File workflows remain on the in-process path until selected-file intake is available.
   ...policyEntries({ disposition: 'desktop' }, [
@@ -83,9 +84,12 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
   ...policyEntries({ disposition: 'both', reference: 'deal', writeAction: true }, [
     'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',
   ]),
-  ...policyEntries({ disposition: 'both', writeAction: true }, ['CheckSuggestion', 'DismissSuggestion']),
-  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions', 'SignIn', 'Model']),
-  ['TeamFolder', { disposition: 'both' }],
+  // #1739: These hosted actions can also run in a window without a dedicated route.
+  ...policyEntries({ disposition: 'both', writeAction: true, windowFallback: true }, [
+    'CheckSuggestion', 'DismissSuggestion',
+  ]),
+  ...policyEntries({ disposition: 'both' }, ['BringInList', 'ListDeals', 'ReadSuggestions']),
+  ...policyEntries({ disposition: 'both', windowFallback: true }, ['SignIn', 'TeamFolder', 'Model']),
 ];
 const policy = new Map(catalogPolicy);
 if (policy.size !== catalogPolicy.length) throw new Error('Duplicate catalog policy registration');

@@ -11,14 +11,14 @@ import path from 'node:path';
 import { BRIDGED, type Available, type ServiceName } from '../shell/bridge';
 import { control } from '../control';
 import type { Backend } from '../backend/compose';
+import { hasTeamRecords } from '../backend/teamFolderFiles';
 import type { windowStorage } from '../backend/windowStorage';
 import type { KeptImports } from '../ports';
 import { ok, fail } from '../domain/result';
 
 import { savedFolder } from './folderKeeper';
 export {
-  CHANGE_WAIT_MS, CLOSE_WAIT_MS, REOPEN_EVERY_MS, closeWithin, folderKeeper, plainReason,
-  saveSharedFolder, unusable,
+  CHANGE_WAIT_MS, CLOSE_WAIT_MS, REOPEN_EVERY_MS, closeWithin, folderKeeper, saveSharedFolder,
 } from './folderKeeper';
 
 /** the folder inside the person's OneDrive that holds the team's shared records (the control file's desktop.sharedFolder) */
@@ -116,13 +116,6 @@ export async function syncedFolders(platform = process.platform, run: (file: str
   if (platform !== 'win32') return [];
   try { return [...(await run('reg', ['query', 'HKCU\\Software\\SyncEngines\\Providers\\OneDrive', '/s', '/v', 'MountPoint'])).matchAll(/MountPoint\s+REG_SZ\s+(.+?)\s*$/gim)].map((m) => m[1]); }
   catch { return []; }
-}
-
-/** a file of the app's records, as logRepository names them */
-const RECORDS = /^changes-.+\.jsonl$/;
-
-export function hasTeamRecords(entries: fs.Dirent[]): boolean {
-  return entries.some((entry) => entry.isFile() && RECORDS.test(entry.name));
 }
 
 /**

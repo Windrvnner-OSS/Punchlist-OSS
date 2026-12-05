@@ -6,7 +6,8 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { StandInService } from '../../src/backend/service';
-import { folderKeeper, saveSharedFolder, unusable, plainReason, REOPEN_EVERY_MS } from '../../src/desktop/host';
+import { plainReason, unusable } from '../../src/backend/teamFolderFiles';
+import { folderKeeper, saveSharedFolder, REOPEN_EVERY_MS } from '../../src/desktop/host';
 import { processTimeout } from './hostLifecycleHarness';
 
 const dirs: string[] = []; const keepers: { backend(): Backend | null }[] = [];
