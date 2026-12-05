@@ -1,8 +1,5 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { ulidIds } from '../../src/adapters/mocks';
 import { composeBackend } from '../../src/backend/compose';
@@ -420,30 +417,22 @@ test('one outside Undo reverses one desktop portfolio import', async () => {
   }
 }, processTimeout);
 
-test('a spreadsheet path dropped into the host imports through one approval', async () => {
+test('the inherited peer cannot preview or apply a spreadsheet by path', async () => {
   const options = fixture();
-  const seeded = await seedUndoPortfolio(options);
+  const { dealId } = await seed(options);
   const host = await processHost(options);
-  const rows = pastedRows();
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-drop-'));
-  const file = path.join(folder, 'Counsel log.csv');
-  const lines = rows.map(({ n, text }) => `${n},"${text.replaceAll('"', '""')}",Counsel`);
-  fs.writeFileSync(file, ['No.,Question,Submitted by', ...lines].join('\r\n'));
   try {
-    const pending = resultValue(await callerRequest(host, 'catalog.dispatch', {
-      name: 'ApplyQaImport', input: { dealId: seeded.target, path: file },
-    }) as Result<ActionOutcome>);
-    if (pending.kind !== 'confirmation') throw new Error('Expected the dropped file to ask for approval');
-    expect(await readPortfolioQuestions(options, seeded.target)).toEqual([]);
-    const applied = resultValue(await callerRequest(host, 'catalog.confirm', {
-      receipt: pending.receipt, answer: { kind: 'approve' },
-    }) as Result<ActionOutcome>);
-    expect(applied).toMatchObject({ kind: 'action', data: { created: rows.length } });
-    const stored = await readPortfolioQuestions(options, seeded.target);
-    expect(stored.sort((first, second) => first.n - second.n).map(({ n, text }) => ({ n, text })))
-      .toEqual(rows.map(({ n, text }) => ({ n, text })));
+    const input = { dealId, path: '/some/other/folder/Counsel log.csv' };
+    expect(await callerRequest(host, 'catalog.dispatch', { name: 'PreviewQaImport', input })).toMatchObject({
+      ok: false, error: { message: 'stage the file first: pass the file with fileGrant' },
+    });
+    expect(await callerRequest(host, 'catalog.dispatch', { name: 'ApplyQaImport', input })).toMatchObject({
+      ok: false, error: { kind: 'invalid' },
+    });
+    expect(await callerRequest(host, 'catalog.stageFile', { name: 'Counsel log.csv' })).toMatchObject({
+      ok: false, error: { kind: 'notFound' },
+    });
   } finally {
-    fs.rmSync(folder, { recursive: true, force: true });
     await host.close();
   }
 }, processTimeout);

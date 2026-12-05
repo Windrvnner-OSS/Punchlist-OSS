@@ -10,7 +10,8 @@ import { ReadChecklistImport } from '../../src/app/actions/checklistRead';
 import { ReviewChecklistImport } from '../../src/app/actions/checklistReview';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
 import { readFileAtPath } from '../../src/backend/importFile';
-import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { createCatalogPeer } from '../../src/host/catalogPeer';
+import type { FolderRuntime } from '../../src/host/runtime';
 import { dealQuestions } from '../../src/app/state';
 import { fail, ok, type Result } from '../../src/domain/result';
 import { tableFrom } from '../../src/domain/sheets';
@@ -52,6 +53,24 @@ it('previews and applies every question from a real CSV path without rereading i
   expect(dealQuestions(store.get(), dealId).map((question) => question.text)).toEqual(questions);
 });
 
+function hostedImports(store: ReturnType<typeof make>['store']) {
+  const controller = new AbortController();
+  const peer = createCatalogPeer('outside', controller.signal);
+  const runtime = { store, retired: controller.signal } as FolderRuntime;
+  return {
+    async preview(input: { dealId: string; path: string; page?: number; list?: string }) {
+      const { path: file, ...selection } = input;
+      const staged = await peer(runtime, {
+        method: 'catalog.stageFile', payload: { name: path.basename(file) }, bytes: fs.readFileSync(file),
+      }) as Result<{ fileGrant: string }>;
+      return await peer(runtime, {
+        method: 'catalog.dispatch', payload: { name: 'PreviewQaImport', input: selection, ...value(staged) },
+      }) as Result<{ kind: 'action'; data: unknown }>;
+    },
+    dispose: () => controller.abort(),
+  };
+}
+
 it('pages path outcomes and their prepared inputs without returning the entire file to a hosted caller', async () => {
   const made = importApp();
   const { store } = made;
@@ -59,8 +78,8 @@ it('pages path outcomes and their prepared inputs without returning the entire f
   const rows = dealQuestions(store.get(), dealId).slice(0, 1000).map(({ n, text }) =>
     `${n},"${text}",Counsel,Delivered.`);
   const file = inputFile('Lender log.csv', 'No.,Question,Submitted by,Response\n' + rows.join('\n'));
-  const peer = createCatalogSession(store, { kind: 'outside' });
-  const result = value(await peer.dispatch({ name: 'PreviewQaImport', input: { dealId, path: file, page: 40 } }));
+  const peer = hostedImports(store);
+  const result = value(await peer.preview({ dealId, path: file, page: 40 }));
   if (result.kind !== 'action') throw new Error('Expected a page of outcomes');
   expect(result.data).toMatchObject({
     page: 40, pages: 40, total: 1000, updated: 1000, items: expect.arrayContaining([
@@ -72,31 +91,6 @@ it('pages path outcomes and their prepared inputs without returning the entire f
   expect(result.data).toHaveProperty('items.length', 25);
   expect(result.data).not.toHaveProperty('preparedRows');
   expect(result.data).not.toHaveProperty('source.rows');
-  peer.dispose();
-});
-
-it('refuses a hosted approval if another deal has claimed the reviewed path', async () => {
-  const made = importApp();
-  const { store } = made;
-  store.services.qaLogs = files().f;
-  const dealId = await largeDeal(made);
-  await emptyDeal(made, 'Second borrower');
-  const other = Object.keys(store.get().deals).find((id) => id !== dealId)!;
-  const questions = dealQuestions(store.get(), dealId).slice(0, 1000);
-  const csv = questions.map(({ n, text }) => `${n},"${text}",Counsel,Delivered.`).join('\n');
-  const path = inputFile('Claimed during review.csv', 'No.,Question,Submitted by,Response\n' + csv);
-  const preview = value(await PreviewQaImport.run(store, { dealId, path }));
-  if (!preview.preparedRows || !preview.source) throw new Error('Expected original reviewed input');
-  const peer = createCatalogSession(store, { kind: 'outside' });
-  const request = { name: 'ApplyQaImport', input: { dealId, path, rows: preview.preparedRows } };
-  const pending = value(await peer.dispatch(request));
-  if (pending.kind !== 'confirmation') throw new Error('Expected import approval');
-  value(await KeepImportedLog.run(store, { dealId: other, ...preview.source }));
-  expect(store.get().deals[other].qaLogs).toHaveLength(1);
-
-  expect(await peer.confirm(pending.receipt, { kind: 'approve' }))
-    .toMatchObject({ ok: false, error: { kind: 'conflict' } });
-  expect(dealQuestions(store.get(), dealId).slice(0, 1000)).toEqual(questions);
   peer.dispose();
 });
 
@@ -239,7 +233,7 @@ it('carries skipped rows from a Q&A path through apply and omits an unchanged CL
   expect(value(await ApplyQaImport.run(store, input)).opId).toBeUndefined();
 });
 
-it('shows the rows, dates and values the file could not give in the approval of a dropped path', async () => {
+it('shows the rows, dates and values the staged file could not give in its preview', async () => {
   const made = importApp();
   const { store } = made;
   const dealId = await emptyDeal(made);
@@ -250,18 +244,13 @@ it('shows the rows, dates and values the file could not give in the approval of 
     '3,Provide C.,Counsel,31/31/2026,',
     '4,Provide D.,Counsel,,Urgent',
   ].join('\n'));
-  const peer = createCatalogSession(store, { kind: 'outside' });
-  const preview = value(await peer.dispatch({ name: 'PreviewQaImport', input: { dealId, path: file } }));
+  const peer = hostedImports(store);
+  const preview = value(await peer.preview({ dealId, path: file }));
   if (preview.kind !== 'action') throw new Error('Expected a preview');
   const unread = { skipped: 1, badDates: 1, unknownValues: 1 };
   expect(preview.data).toMatchObject(unread);
-  const pending = value(await peer.dispatch({ name: 'ApplyQaImport', input: { dealId, path: file } }));
-  if (pending.kind !== 'confirmation') throw new Error('Expected the dropped file to ask for approval');
-  expect(pending.impact).toMatchObject(unread);
-  expect(pending.impact).toHaveProperty('items.0.input.text', 'Provide A.');
-  const named = value(await peer.dispatch({
-    name: 'PreviewQaImport', input: { dealId, path: file, list: 'unread' },
-  }));
+  expect(preview.data).toHaveProperty('items.0.input.text', 'Provide A.');
+  const named = value(await peer.preview({ dealId, path: file, list: 'unread' }));
   if (named.kind !== 'action') throw new Error('Expected the unread values');
   expect(named.data).toMatchObject({ list: 'unread', items: [
     'Row 3 (no question) No.: 2; Submitted by: Counsel', 'Row 4 Received: 31/31/2026', 'Row 5 Priority: Urgent',

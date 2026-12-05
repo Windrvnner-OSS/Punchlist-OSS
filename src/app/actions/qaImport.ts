@@ -27,6 +27,10 @@ const previewList = z.enum(['rows', 'changes', 'suggestions', 'unread']).optiona
 const previewPaging = { list: previewList, page: pageField };
 const PathInput = ImportInput.omit({ rows: true }).extend({ ...QaPath, ...previewPaging }).strict();
 const PreviewInput = z.union([PathInput, ImportInput.extend(previewPaging).strict()]);
+export const HostedQaApplyInput = ImportInput.strict();
+export const HostedQaPreviewInput = z.union([
+  PathInput.omit({ path: true }), ImportInput.extend(previewPaging).strict(),
+]);
 const ApplyRows = ImportInput.extend({ path: ImportPath.optional() });
 /** A dropped file: the app reads its rows itself, as the preview does, so a caller never re-sends them. */
 const ApplyPath = ImportInput.omit({ rows: true }).extend(QaPath).strict();
@@ -47,8 +51,8 @@ async function importable(store: Store, input: Input) {
 }
 
 /** The rows an apply imports: the ones sent, or the ones read from the dropped file, with what the read reports. */
-async function withRows(store: Store, input: ApplyRequest): Promise<Result<{ input: Input; read?: PathRead }>> {
-  if ('rows' in input) return ok({ input });
+async function withRows(store: Store, input: ApplyRequest): Promise<Result<Input>> {
+  if ('rows' in input) return ok(input);
   const loaded = await loadedDeal(store, input.dealId);
   if (!loaded.ok) return loaded;
   const read = await readQaPath(store, input.dealId, input);
@@ -56,7 +60,7 @@ async function withRows(store: Store, input: ApplyRequest): Promise<Result<{ inp
   const { dealId, answerResponded, accepted, path } = input;
   const { preparedRows: rows, skippedRows } = read.value;
   const kept = skippedRows.length ? { skippedRows } : {};
-  return ok({ input: { dealId, answerResponded, accepted, path, rows, ...kept }, read: read.value });
+  return ok({ dealId, answerResponded, accepted, path, rows, ...kept });
 }
 
 /** What the import would do to the deal, from its records after they are loaded. */
@@ -99,7 +103,7 @@ function pagedPreview(
 
 export const PreviewQaImport = defineAction({
   name: 'PreviewQaImport',
-  description: 'Preview the rows of a Q&A log or read them from a file path, without changing the deal',
+  description: 'Preview reviewed rows or a selected Q&A log, without changing the deal',
   confirms: false,
   input: PreviewInput,
   async run(store, input, transport) {
@@ -118,7 +122,7 @@ export const ApplyQaImport = defineAction({
   async run(store, request) {
     const given = await withRows(store, request);
     if (!given.ok) return given;
-    const { input } = given.value;
+    const input = given.value;
     const ready = await importable(store, input);
     if (!ready.ok) return ready;
     const done = await store.dispatch(ImportQuestions, commandInput(input));
@@ -166,10 +170,9 @@ function observeImport(
   });
 }
 
-export async function prepareHostedQaImport(store: Store, request: ApplyRequest, submissionId?: string) {
-  const given = await withRows(store, request);
-  if (!given.ok) return given;
-  const { input, read } = given.value;
+export async function prepareHostedQaImport(
+  store: Store, input: z.infer<typeof HostedQaApplyInput>, submissionId?: string,
+) {
   const ready = await importable(store, input);
   if (!ready.ok) return ready;
   const { dealId } = input;
@@ -179,20 +182,14 @@ export async function prepareHostedQaImport(store: Store, request: ApplyRequest,
   const canonical = commandInput(input);
   const pending = prepareGuardedCommand(store, {
     command: ImportQuestions, input: canonical, submissionId, hostedRequest: input,
-    observe(state) {
-      const taken = input.path && qaPathRefusal(store, dealId, input.path);
-      return taken ? fail(rejected(taken)) : observeImport(state, dealId, notes.value);
-    },
+    observe: (state) => observeImport(state, dealId, notes.value),
     shouldConfirm: () => true,
     affected: (_observation, plan) => plan.upserts.filter(({ kind }) => kind === 'question')
       .map(({ record, expectedRev }) => ({
         kind: 'question' as const, id: record.id, label: String(record.text),
         rev: expectedRev === 'any' ? null : expectedRev,
       })),
-    // #1772: A dropped file's approval reports what its read left out, as its preview does.
-    impact: (plan) => pagedPreview(
-      { ...importPreviewOf(state, canonical, plan as ImportPlan), ...read }, 'rows', undefined, read !== undefined,
-    ),
+    impact: (plan) => pagedPreview(importPreviewOf(state, canonical, plan as ImportPlan), 'rows'),
   });
   if (!pending.ok) return pending;
   return ok({
