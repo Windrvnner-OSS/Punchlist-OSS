@@ -573,7 +573,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   The content of a version is its items, in order. The name as typed, the file, and who brought the list in are
   bookkeeping fields. While a list is in two versions, deals get only the items that every version holds
   (`usableFirm`), and bringing the list in again is refused until a person chooses a version.
-- **A bring-in** adds new items to every deal that uses the list and is not marked Closed. `undo imports` restores the
+- **A bring-in** adds new items to every deal that uses the list and is not marked Closed. `undo imports --checklist` restores the
   list first. If the list changed or another PC brought in the same items, it undoes nothing. Otherwise, it undoes
   unchanged deal operations, leaving on any item another of the deal's lists still holds.
   The checklist import retains the reviewed destination items and General wording. `BringInList` checks the destination
@@ -638,7 +638,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   `ReadChecklistImport` captures the source and its model classifications. `ReviewChecklistImport` replays
   that reading with the chosen omissions or mapped columns and checks for repeats and rewordings. Apply uses
   the same reviewed rows through `--preview-handle`. The list and each affected deal have separate operations.
-  `undo imports` takes back the list and unchanged deal operations using the returned handles.
+  `undo imports --checklist` takes back the list and unchanged deal operations using the returned handles.
 - **An issues list** is attached or pasted as text, and read through `src/app/issuesList.ts`. The model reads the
   file once, then proposes titles and matches (`issuesList` in `src/backend/ai.ts`). The preview and import command
   resolve the same matches through `src/app/issuesListJoins.ts`.
