@@ -115,6 +115,21 @@ describe('ListQuestions filters', () => {
     expect(rows.every((question) => closedIds.has(question.id))).toBe(true);
   });
 
+  it('gives what the log\'s change replaced beside the changed fields, until the row is seen', async () => {
+    const { made, dealId } = await deal();
+    const state = made.store.get();
+    const [first, second] = dealQuestions(state, dealId);
+    const changed = { [first.id]: { response: 'Awaiting counsel', priority: 'Low' } };
+    state.deals[dealId].qaLogs = [{ last: { at: '2026-11-03', changed } } as never];
+    const marks = async (id: string) => (await list(made, dealId)).items.find((row) => row.id === id)?.marks;
+    expect(await marks(first.id)).toMatchObject({
+      changed: ['response', 'priority'], was: { response: 'Awaiting counsel', priority: 'Low' },
+    });
+    expect((await marks(second.id))?.was).toEqual({});
+    state.prefs.qaSeen[first.id] = '2026-11-03';
+    expect([(await marks(first.id))?.changed, (await marks(first.id))?.was]).toEqual([[], {}]);
+  });
+
   it('returns the workstream choices and how many listed questions each sender asked', async () => {
     const { made, dealId } = await deal();
     const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, from: 'COUNSEL' }));

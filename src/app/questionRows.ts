@@ -13,9 +13,13 @@ export interface QuestionFilter {
   from?: string;
 }
 
-/** What the Q&A list marks on a row: fields changed by the log, two versions, a number held twice. */
+/**
+ * What the Q&A list marks on a row: fields changed by the log, what each held before the log's value replaced it
+ * (the app's value, kept aside), two versions, a number held twice.
+ */
 export interface QuestionMarks {
   changed: string[];
+  was: Record<string, string>;
   versions: string;
   sameNumber: boolean;
 }
@@ -51,6 +55,12 @@ function listedApartFromStatus(state: State, dealId: string, filter: QuestionFil
   ));
 }
 
+/** What each field the log changed held before, for the fields `qaChanged` marks (#1739). */
+function logChangeWas(state: State, question: Question): Record<string, string> {
+  const held = state.deals[question.dealId]?.qaLogs[0]?.last?.changed?.[question.id] ?? {};
+  return Object.fromEntries(qaChanged(state, question).map((field) => [field, held[field]]));
+}
+
 /** The rows the filter lists, in the Q&A list's order, and the deal's status counts (the tabs' counts). */
 export function questionRows(state: State, dealId: string, filter: QuestionFilter) {
   const apart = listedApartFromStatus(state, dealId, filter);
@@ -62,6 +72,7 @@ export function questionRows(state: State, dealId: string, filter: QuestionFilte
       ...question,
       marks: {
         changed: qaChanged(state, question),
+        was: logChangeWas(state, question),
         versions: qaVersions(state, question),
         sameNumber: shared.has(question.n),
       },
