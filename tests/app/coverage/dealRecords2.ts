@@ -39,7 +39,7 @@ export const dealRecords2: CoverageRow[] = [
   },
   {
     id: 'dealRecords#65', what: 'Conflict view: the versions shown and which fields differ', command: 'conflicts',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'dealRecords#66', what: 'Menu: Import Q&A Log', command: 'import questions', step: 'public',
@@ -54,7 +54,7 @@ export const dealRecords2: CoverageRow[] = [
     id: 'dealRecords#69', what: 'Menu: Export Q&A Log', command: 'export questions', step: 'public',
   },
   {
-    id: 'dealRecords#70a', what: 'Menu: Deleted, the list of deleted questions', command: 'deleted', step: 3,
+    id: 'dealRecords#70a', what: 'Menu: Deleted, the list of deleted questions', command: 'deleted', step: 'public',
   },
   {
     id: 'dealRecords#70b', what: 'Menu: Deleted, Restore a question', command: 'restore questions', step: 'public',
@@ -77,11 +77,10 @@ export const dealRecords2: CoverageRow[] = [
   {
     id: 'dealRecords#75',
     what: 'Findings list rows with their marks: updated, reviewed, two versions, on the list, closed date',
-    command: 'findings', step: 3, gap: 'the row marks and the screen\'s order',
+    command: 'findings', step: 'public',
   },
   {
-    id: 'dealRecords#76', what: 'Filter findings by status, workstream and reviewed', command: 'findings', step: 3,
-    gap: 'the status, workstream and reviewed filters',
+    id: 'dealRecords#76', what: 'Filter findings by status, workstream and reviewed', command: 'findings', step: 'public',
   },
   {
     id: 'dealRecords#77', what: 'New Finding card and Create Finding', command: 'add findings', step: 'public',
@@ -104,7 +103,7 @@ export const dealRecords2: CoverageRow[] = [
   },
   {
     id: 'dealRecords#83', what: 'Finding history lines: raised by, last event, previous version, closed by',
-    command: 'history', step: 3,
+    command: 'history', step: 'public',
   },
   {
     id: 'dealRecords#84a', what: 'Open a source chip or citation in the side pane', step: 'display',
@@ -120,7 +119,7 @@ export const dealRecords2: CoverageRow[] = [
     id: 'dealRecords#85b', what: 'Menu: Export findings', command: 'export findings', step: 'public',
   },
   {
-    id: 'dealRecords#85c', what: 'Menu: Deleted, the list of deleted findings', command: 'deleted', step: 3,
+    id: 'dealRecords#85c', what: 'Menu: Deleted, the list of deleted findings', command: 'deleted', step: 'public',
   },
   {
     id: 'dealRecords#86', what: 'Finding links: Ask the Counterparty and add to the Asked list',
@@ -139,11 +138,11 @@ export const dealRecords2: CoverageRow[] = [
   {
     id: 'dealRecords#89',
     what: 'Checklist rows with their marks: result, need, why, sources, docs, turned off, asked, deleted finding',
-    command: 'items', step: 3, gap: 'the deleted-finding and two-versions marks and the screen\'s order',
+    command: 'items', step: 'public',
   },
   {
     id: 'dealRecords#90', what: 'Filter checklist items: all, gap, finding, open, satisfied, person, off',
-    command: 'items', step: 3, gap: 'the standing filters',
+    command: 'items', step: 'public',
   },
   {
     id: 'dealRecords#91', what: 'Refresh or retry loading the checklist', step: 'display',
@@ -154,8 +153,7 @@ export const dealRecords2: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#92b', what: 'See how many of the firm\'s items are not on this deal', command: 'items', step: 3,
-    gap: 'the offered items (items --offered)',
+    id: 'dealRecords#92b', what: 'See how many of the firm\'s items are not on this deal', command: 'items', step: 'public',
   },
   {
     id: 'dealRecords#93', what: 'Add All Unresolved to Q&A from the checklist menu', command: 'add unresolved',
@@ -193,8 +191,7 @@ export const dealRecords2: CoverageRow[] = [
     step: 'public',
   },
   {
-    id: 'dealRecords#100b', what: 'Search every deal at once', command: 'search', step: 3,
-    gap: 'the all-deals option (--all)',
+    id: 'dealRecords#100b', what: 'Search every deal at once', command: 'search', step: 'public',
   },
   {
     id: 'dealRecords#101', what: 'Open a search hit and focus it', step: 'display',
@@ -213,7 +210,7 @@ export const dealRecords2: CoverageRow[] = [
     reason: 'Menus and formatting stay in the window.',
   },
   {
-    id: 'dealRecords#105', what: 'Open a cited page in the document panel, and retry', command: 'read pages', step: 3,
+    id: 'dealRecords#105', what: 'Open a cited page in the document panel, and retry', command: 'read pages', step: 'public',
   },
   {
     id: 'dealRecords#106', what: 'Previous and next citation, close, zoom, page turn, Find in document, page keys',
@@ -221,11 +218,11 @@ export const dealRecords2: CoverageRow[] = [
   },
   {
     id: 'dealRecords#107', what: 'Document name menu and the page menu of a document\'s places', command: 'docs',
-    step: 3, gap: 'every place of a document',
+    step: 'public',
   },
   {
     id: 'dealRecords#108', what: 'Drafts of a document: the date button, the list and picking a draft',
-    command: 'families', step: 3, gap: 'each draft\'s date',
+    command: 'families', step: 'public',
   },
   {
     id: 'dealRecords#109a', what: 'Link documents as drafts of one family', command: 'link docs', step: 'public',

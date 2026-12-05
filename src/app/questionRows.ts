@@ -1,7 +1,10 @@
 /** The Q&A list as data: the rows a filter lists, each with the marks the screen showed, and the status counts. */
 import type { Question } from '../domain/model';
-import { namesMatch } from '../domain/names';
-import { dealQuestions, qaChanged, qaListed, qaVersions, sharedNumbers, type State } from './state';
+import { nameCanon, namesMatch } from '../domain/names';
+import { byName } from '../domain/order';
+import {
+  dealQuestions, qaChanged, qaListed, qaVersions, qaWorkstreamChoices, sharedNumbers, type State,
+} from './state';
 
 type QaStatus = State['ui']['qaFilter']['status'];
 
@@ -65,5 +68,14 @@ export function questionRows(state: State, dealId: string, filter: QuestionFilte
         sameNumber: shared.has(question.n),
       },
     }));
-  return { rows, counts: qaStatusCounts(state, dealQuestions(state, dealId)) };
+  const all = dealQuestions(state, dealId);
+  return { rows, counts: qaStatusCounts(state, all), workstreams: qaWorkstreamChoices(all), askers: askerCounts(rows) };
+}
+
+/** How many listed questions each sender asked (the export dialog's per-firm counts), A to Z, by the name rule. */
+function askerCounts(rows: Question[]): { name: string; count: number }[] {
+  const canon = nameCanon(rows.map(({ askedBy }) => askedBy));
+  const counts = new Map<string, number>();
+  for (const { askedBy } of rows) counts.set(canon(askedBy), (counts.get(canon(askedBy)) ?? 0) + 1);
+  return [...counts].map(([name, count]) => ({ name, count })).sort((a, b) => byName(a.name, b.name));
 }

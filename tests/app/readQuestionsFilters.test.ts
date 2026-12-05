@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { ListQuestions } from '../../src/app/actions/readQuestions';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';
-import { dealQuestions } from '../../src/app/state';
+import { dealQuestions, qaWorkstreamChoices } from '../../src/app/state';
 import { emptyDeal, make, QUESTIONS } from './dealKit';
 
 const SENDERS = ['Lender A', 'LENDER B', 'Counsel', 'Lender  A'];
@@ -113,6 +113,17 @@ describe('ListQuestions filters', () => {
     expect(versions.items[0].marks.versions).toBe('Two versions');
     const closedIds = new Set((await collect(made, dealId, { status: 'closed' })).map((question) => question.id));
     expect(rows.every((question) => closedIds.has(question.id))).toBe(true);
+  });
+
+  it('returns the workstream choices and how many listed questions each sender asked', async () => {
+    const { made, dealId } = await deal();
+    const result = await ListQuestions.run(made.store, ListQuestions.input.parse({ deal: dealId, from: 'COUNSEL' }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const asked = dealQuestions(made.store.get(), dealId).filter((question) => question.askedBy === 'Counsel');
+    expect(result.value.askers).toEqual([{ name: 'Counsel', count: asked.length }]);
+    expect(result.value.workstreams).toEqual(qaWorkstreamChoices(dealQuestions(made.store.get(), dealId)));
+    expect(result.value.workstreams.at(-1)).toBe('No workstream');
   });
 });
 

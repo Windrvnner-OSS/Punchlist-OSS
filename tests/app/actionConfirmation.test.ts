@@ -26,7 +26,7 @@ const shared = [
   'ChecklistStanding', 'Ask', 'CheckAnswer', 'CheckSuggestion', 'DismissSuggestion', 'RequestQuestionDraft',
   'ListDeals', 'GetDeal', 'ListQuestions',
   'GetQuestion', 'ListFindings', 'GetFinding', 'ListChecklistItems', 'GetChecklistItem', 'ListOfferedItems',
-  'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus', 'ListAvailableDeals', 'SearchAllDeals',
+  'ReadCitedPage', 'History', 'Conflicts', 'Deleted', 'DealStatus', 'AppStatus', 'ListAvailableDeals', 'SearchAllDeals',
   'ListDocuments', 'GetDocument',
   'ReadSuggestions',
   'RankDocuments', 'ListFamilies', 'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft',

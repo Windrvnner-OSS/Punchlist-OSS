@@ -18,8 +18,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A3',
     what: 'See every deal in the shared folder, flagged as in my deals or not, with its closed tag and a find box.',
     command: 'deals',
-    step: 3,
-    gap: 'a flag that lists the shared deals not yet in my list, with the in-my-deals flag and the closed tag',
+    step: 'public',
   },
   {
     id: 'shell#A4',
@@ -92,13 +91,13 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A12',
     what: 'See the app version in the settings header.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A13',
     what: 'See the signed-in person in the settings account row.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A14',
@@ -146,7 +145,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A20b',
     what: 'See that the app is read-only because nobody is signed in.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A21',
@@ -170,7 +169,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A24',
     what: 'See the network, shared folder, intelligence and sync state and the stale sync notice.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A25',
@@ -200,7 +199,7 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A27c',
     what: 'See the list of interrupted actions.',
     command: 'status',
-    step: 6,
+    step: 'public',
   },
   {
     id: 'shell#A28',
@@ -242,14 +241,13 @@ const shellControls: CoverageRow[] = [
     id: 'shell#A29e',
     what: 'See what can be put back: deleted questions, findings, versions and issues lists.',
     command: 'deleted',
-    step: 3,
+    step: 'public',
   },
   {
     id: 'shell#A30',
     what: 'See the cached dot beside a document.',
     command: 'docs',
-    step: 3,
-    gap: 'the cached-source state of each document',
+    step: 'public',
   },
   {
     id: 'shell#A31',

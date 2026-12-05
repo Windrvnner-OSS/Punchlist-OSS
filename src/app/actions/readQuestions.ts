@@ -28,7 +28,8 @@ const STATUSES = ['open', 'answered', 'closed', 'all', 'changed', 'versions'] as
 
 export const ListQuestions = defineAction({
   name: 'ListQuestions',
-  description: "List a deal's questions by number, a page at a time, with each row's marks and the status counts",
+  description: "List a deal's questions by number, a page at a time, with each row's marks, the status counts, "
+    + 'the workstreams and the senders',
   confirms: false,
   input: z.object({
     deal: dealField,
@@ -43,8 +44,8 @@ export const ListQuestions = defineAction({
   async run(store, input) {
     const deal = await readDeal(store, input.deal);
     if (!deal.ok) return deal;
-    const { rows, counts } = questionRows(store.get(), deal.value.id, input);
-    return { ok: true, value: { ...paged(rows, input.page), counts } };
+    const { rows, ...around } = questionRows(store.get(), deal.value.id, input);
+    return { ok: true, value: { ...paged(rows, input.page), ...around } };
   },
 });
 
