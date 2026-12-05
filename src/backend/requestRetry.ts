@@ -10,6 +10,10 @@ export function retryAfterMs(seconds: unknown): number | undefined {
   return Number.isFinite(value) && value >= 0 ? value * 1000 : undefined;
 }
 
+export function busy(status: number | undefined): boolean {
+  return status === 408 || status === 429 || (status !== undefined && status >= 500);
+}
+
 export function busyWait(retry: number, firstMs: number, afterMs?: number): number {
   return afterMs === undefined ? doubled(firstMs, retry) : Math.min(afterMs, RETRY_AFTER_MAX_MS);
 }

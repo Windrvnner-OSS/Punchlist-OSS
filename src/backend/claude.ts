@@ -15,7 +15,7 @@ import type { SignInToken } from './signInToken';
 import type { Converter } from './convert';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
-import { requestAborted, retryDroppedRequest } from './requestRetry';
+import { busy, requestAborted, retryDroppedRequest } from './requestRetry';
 import { storable } from './modelDocuments';
 
 /** the current Claude models for the three tiers (the control file can pass others in `models`) */
@@ -54,8 +54,6 @@ export interface ClaudeUse { calls: number; input: number; output: number; byMod
 
 /** a failure the app shows as "cannot be reached, retrying" rather than as one answer that failed */
 const unreachable = (e: unknown) => Object.assign(new Error(`${SERVICE} could not be reached: ${(e as Error).message}`), { code: 'unreachable' });
-/** a timeout (408), a rate limit (429), an overload (529) or a server error (500 and up): the service is there but cannot answer now */
-const busy = (status: number | undefined) => status === 408 || status === 429 || (status !== undefined && status >= 500);
 
 /** The SDK propagates middleware errors of this type immediately, leaving its HTTP retry rules in place. */
 class RequestEnded extends Error {

@@ -6,7 +6,7 @@
  */
 import { SERVICE } from '../control';
 import { tooLong } from './limits';
-import { readTextKeepingDenial, requestAborted } from './requestRetry';
+import { busy, credentialRefused, readTextKeepingDenial, requestAborted } from './requestRetry';
 
 /** fields the plan route refuses, so none is sent */
 const REFUSED_FIELDS = [
@@ -66,11 +66,9 @@ async function planFailure(response: Response, signal: AbortSignal): Promise<Pla
   const body = await planBody(response.clone(), signal);
   const code = errorCode(body);
   if (code === USAGE_LIMIT) throw new Error("the plan's usage limit is reached");
-  // Busy, sign-in and other failures are the connector's usual handling. Any other refusal ends the call and is
-  // told in neutral words, keeping its status, plain code and field: the service's text is never quoted.
-  // Sign-in (401) and busy (408, 429) failures stay with the connector, which does not read their text.
-  const refusal = response.status >= 400 && response.status < 500 && ![401, 408, 429].includes(response.status);
-  if (!refusal) return undefined;
+  // Sign-in and busy failures stay with the connector. Other 4xx failures keep only neutral details.
+  const { status } = response;
+  if (status < 400 || status >= 500 || credentialRefused(status) || busy(status)) return undefined;
   void response.body?.cancel().catch(() => undefined);
   const message = (code && STOPS[code]) || 'this request was refused';
   const text = JSON.stringify({ error: { message, code, param: fieldOf(body) } });

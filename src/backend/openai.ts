@@ -30,7 +30,7 @@ import { isStorableWorkbook, storable } from './modelDocuments';
 import { SERVICE, control } from '../control';
 import { cutOff as cutOffError, limitsOf, saysTooLong, tooLong } from './limits';
 import {
-  busyWait, credentialRefused, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+  busy, busyWait, credentialRefused, readTextKeepingDenial, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptRoute';
 import { planConversations } from './chatgptTalk';
@@ -60,7 +60,6 @@ export interface OpenAiOptions {
   timeoutMs?: number;
 }
 
-const busy = (status: number) => status === 408 || status === 429 || status >= 500;
 const away = (message: string) => Object.assign(new Error(message), { code: 'unreachable' });
 type Reply = Pick<Response, 'ok' | 'status'> & { text: string };
 type Attempt =

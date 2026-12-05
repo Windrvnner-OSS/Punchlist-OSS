@@ -29,7 +29,7 @@ import type { SignInToken } from './signInToken';
 import { SERVICE, control } from '../control';
 import { cutOff, limitsOf, saysTooLong, tooLong } from './limits';
 import {
-  busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS,
+  busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, requestAborted, RETRY_AFTER_MAX_MS,
   retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { doubled } from './retry';
@@ -111,7 +111,8 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
     method: string, path: string, body?: BodyInit, { json = true, continuation = false } = {},
   ): Promise<T> {
     const inference = path === '/v1/chat' && !continuation;
-    let busy = 0, dropped = 0;
+    let busyRetries = 0;
+    let dropped = 0;
     for (;;) {
       const token = await o.token.get();
       const init = requestInit(o, token, method, json, body);
@@ -136,8 +137,8 @@ export function northService(o: NorthOptions): ModelService & { chat(input: Para
         continue;
       }
       const e = await failure(reply, init.signal);
-      if (e.retryable && ++busy < (o.busyTries ?? control.limits.busyTries)) {
-        await sleep(Math.min(busyWait(busy - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
+      if (e.retryable && ++busyRetries < (o.busyTries ?? control.limits.busyTries)) {
+        await sleep(Math.min(busyWait(busyRetries - 1, REQUEST_RETRY_FIRST_MS, e.retryAfterMs), RETRY_AFTER_MAX_MS));
         continue;
       }
       if (e.retryable) throw Object.assign(e, { code: 'unreachable' });
@@ -268,8 +269,7 @@ async function failure(r: Response, signal: AbortSignal): Promise<NorthError> {
   const { status } = r;
   const code = b.error_code ?? r.headers.get('x-north-error-code') ?? '';
   const after = retryAfterMs(r.headers.get('retry-after')) ?? retryAfterMs(b.details?.retry_after_seconds);
-  const retryable = !permissionDenied(status) && (status === 408 || status === 429 || status >= 500
-    || b.is_retryable === true);
+  const retryable = !permissionDenied(status) && (busy(status) || b.is_retryable === true);
   const message = `${SERVICE} said ${status}${code ? ` ${code}` : ''}: ${b.message ?? r.statusText}`;
   return new NorthError(message, status, code, retryable, after);
 }

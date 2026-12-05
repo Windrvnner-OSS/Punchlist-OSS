@@ -9,7 +9,7 @@ import type { Converter } from './convert';
 import { type InlineDocument, inlineDocuments } from './inlineDocuments';
 import { saysTooLong, tooLong } from './limits';
 import {
-  busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
+  busy, busyWait, credentialRefused, permissionDenied, REQUEST_RETRY_FIRST_MS, retryAfterMs, retryDroppedRequest,
 } from './requestRetry';
 import { credentialFrom, type Credential, type SignInToken } from './signInToken';
 
@@ -132,8 +132,6 @@ async function request<T>(o: CloudClaudeOptions, model: string, payload: object,
     throw Object.assign(new Error(`${SERVICE} said ${reply.status}.`), { status: reply.status });
   }
 }
-
-const busy = (status: number) => status === 408 || status === 429 || status >= 500;
 
 async function waitForService(reply: Response | undefined, retries: number, retryMs: number) {
   const delay = reply?.headers.get('retry-after');
