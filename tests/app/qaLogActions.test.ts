@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Keeping an imported log and updating the log are actions: they return how they ended as data (#1628).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { RetryQaLog } from '../../src/app/actions/retryQaLog';
 import { keepImportedLog, updateQaLog } from '../../src/app/qaLog';
 import { dealQuestions } from '../../src/app/state';

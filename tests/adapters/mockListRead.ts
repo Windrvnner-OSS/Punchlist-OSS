@@ -5,7 +5,7 @@
  * kind, a title or a note is left out. The real one is a model's judgment.
  */
 import type { LineRead, ListReply } from '../../src/domain/listRead';
-import { suggestChecklistColumns } from '../../src/domain/checklistImport';
+import type { ChecklistMapping } from '../../src/domain/checklistImport';
 
 /** a numbered or bulleted line */
 const NUMBERED = /^\s*(\d+(\.\d+)*\.?|[a-z]\)|[-•])\s+\S/i;
@@ -13,6 +13,28 @@ const NUMBERED = /^\s*(\d+(\.\d+)*\.?|[a-z]\)|[-•])\s+\S/i;
 const ITEM_LABEL = /^(\d+(\.\d+)+|[a-z]\)|[-•])\s+/i;
 /** a footer, note, draft or confidentiality line */
 const NOTE = /^(page \d+ of \d+|note:|draft\b|confidential\b)/i;
+
+const squash = (c: string) => String(c ?? '').toLowerCase().replace(/[^a-z]/g, '');
+const ITEM_HEADINGS = [
+  'item', 'items', 'checklistitem', 'requirement', 'requirements', 'description', 'diligenceitem',
+  'request', 'requested', 'documentrequested', 'question', 'check', 'criterion', 'criteria', 'condition',
+  'text',
+];
+const SECTION_HEADINGS = [
+  'section', 'area', 'category', 'workstream', 'topic', 'heading', 'group', 'subject',
+];
+const SUBSECTION_HEADINGS = [
+  'subsection', 'subsections', 'subarea', 'subcategory', 'subtopic', 'subheading', 'subgroup',
+];
+
+/** The stand-in recognizes table columns by their headings. */
+function suggestChecklistColumns(columns: string[]): ChecklistMapping {
+  const find = (names: string[]) => {
+    const at = columns.findIndex((column) => names.includes(squash(column)));
+    return at < 0 ? null : at;
+  };
+  return { item: find(ITEM_HEADINGS), section: find(SECTION_HEADINGS), subsection: find(SUBSECTION_HEADINGS) };
+}
 
 /** the stand-in's reading of a table: its heading row, an item for each row with an item cell, its columns named */
 export function mockTableReading(lines: string[]): ListReply {

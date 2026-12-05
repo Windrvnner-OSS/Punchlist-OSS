@@ -9,7 +9,7 @@ import { mockAi, mockFirstPass } from '../adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse, UseAsResponse } from '../../src/app/commands/questions';
 import { CreateFinding } from '../../src/app/commands/findings';
-import { convKey, conversationDocs, docIndex, answerText, type Scope } from '../../src/app/conversations';
+import { convKey, answerText, type Scope } from '../../src/app/conversations';
 import { checkedOffer } from '../../src/app/answerOffer';
 import { SetDealMember } from '../../src/app/commands/members';
 import { dealFindings, type Message } from '../../src/app/state';
@@ -171,18 +171,6 @@ describe('conversations', () => {
     expect(s2.get().threads[convKey({ kind: 'deal', dealId })][1].state).toBe('failed');
   });
 
-  it('lists the documents a conversation refers to, one entry per page, and finds a source in it', async () => {
-    const { store, repo } = make(); const dealId = await deal(store);
-    await mockFirstPass(repo, dealId, 'Project Datum'); await sleep(20);
-    const f = dealFindings(store.get(), dealId).find((x) => /Lock-up/.test(x.title))!;
-    const scope: Scope = { kind: 'finding', dealId, findingId: f.id };
-    await ask(store, scope, 'Why does this matter?');
-    const docs = conversationDocs(store.get(), scope);
-    expect(docs.map((d) => d.doc)).toEqual(['Credit agreement (draft 1).pdf', 'Term sheet (signed).pdf']); // the answer cites the same pages: no duplicates
-    expect(docIndex(docs, f.sources[1])).toBe(1);                                             // found by the document's id
-    expect(docIndex(docs, { doc: 'Term sheet (signed).pdf', loc: 'p. 6', docId: 'doc_another_file_with_that_name' })).toBe(0); // a different file with the same name is not this one
-  });
-
   it('use as response records the text with chat provenance and leaves the status for a person ' +
     '', async () => {
     const { store } = make(); const dealId = await deal(store);
@@ -314,7 +302,7 @@ it('a staged chat file joins a finding only on request, once, and can be undone'
   const dealId = await deal(store);
   resultValue(await store.dispatch(CreateFinding, { dealId, title: 'Original', workstream: 'Legal' }));
   const [finding] = dealFindings(store.get(), dealId);
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     const doc = 'Side letter.pdf';
     const attached = resultValue(await session.dispatch({

@@ -10,7 +10,7 @@ import { deferred, processTimeout, seed } from '../host/hostLifecycleHarness';
 test('Retry refuses an absent or unreadable operation and one owned by a live window', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const opId = store.services.ids.next('op');
     const request = { name: 'Retry', input: { opId } };
     await expect(peer.dispatch(request)).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
@@ -34,7 +34,7 @@ test('Retry refuses an absent or unreadable operation and one owned by a live wi
     const transaction = vi.spyOn(repo, 'transaction');
     try {
       await expect(peer.dispatch(request)).resolves.toMatchObject({
-        ok: false, error: { kind: 'rejected', message: 'This action is still running in another window' },
+        ok: false, error: { kind: 'rejected', message: 'This action is still running in another host session' },
       });
       expect(transaction).not.toHaveBeenCalled();
     } finally {
@@ -67,7 +67,7 @@ test.each(['session', 'actor'] as const)('Retry rechecks its %s after awaiting a
       return read(kind, id);
     });
     const writes = vi.spyOn(repo, 'transaction');
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const pending = peer.dispatch({ name: 'Retry', input: { opId } });
     try {
       await entered.promise;
@@ -97,7 +97,7 @@ test.each([true, false])('an unjournaled Undo notice checks its original revisio
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
-    const window = createCatalogSession(store, { kind: 'outside' });
+    const window = createCatalogSession(store);
     const saved = resultValue(await repo.get('question', input.questionId))!;
     const base = saved.rev;
     const edit = resultValue(await window.dispatch({ name: 'EditQuestionField', input, base }));
@@ -140,7 +140,7 @@ test.each(journalRefusals)('Retry recovers a pending create after a lost journal
   let dealId!: string;
   await withCatalogHost(async (host) => {
     const { store, backend: { repo } } = host.active()!;
-    const window = createCatalogSession(store, { kind: 'outside' });
+    const window = createCatalogSession(store);
     await store.loadDeal(dealId, { gaps: false });
     const transaction = repo.transaction.bind(repo);
     const before = resultValue(await repo.list('question', dealId));

@@ -24,7 +24,7 @@ export function hostModel(holder: SignInToken) {
 }
 
 /** The key check beside the stand-in: it takes any key the person types, as the stand-in answers any request. */
-export function standInProbe(token: SignInToken) {
+function standInProbe(token: SignInToken) {
   return { async checkSignIn() { await token.get(); } };
 }
 

@@ -1,9 +1,10 @@
 // Editing the control file's `limits.titleMax`, `limits.dealNameMax` and `limits.folderLabelMax` changes the longest
 // title, deal name and folder label a person can give.
 import { describe, expect, it, vi } from 'vitest';
-import { CreateDeal, AddFolders, dealNameRoom } from '../../src/app/commands/deals';
+import { CreateDeal, AddFolders } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { recoveredName } from '../../src/app/recovered';
+import { make } from './conversationsKit';
 
 vi.mock('../../src/control', async (original) => {
   const actual = await original<typeof import('../../src/control')>();
@@ -20,9 +21,21 @@ describe('the longest title, name and label', () => {
     expect(made('t'.repeat(80))).toBe(true);
     expect(made('t'.repeat(81))).toBe(false);
   });
-  it('holds a deal name to limits.dealNameMax, and leaves room for "Project " in the name field', () => {
-    expect(dealNameRoom('Proseware')).toBe(50 - 8);
-    expect(dealNameRoom('Project Proseware')).toBe(50);
+  it('counts the added Project prefix against the configured deal name limit', async () => {
+    const { store } = make();
+    try {
+      await store.boot();
+      const create = (name: string) => store.dispatch(CreateDeal, { name, folders: [] });
+      expect(await create('a'.repeat(42))).toMatchObject({ ok: true });
+      expect(await create('b'.repeat(43))).toMatchObject({ ok: false, error: { kind: 'rejected' } });
+      expect(await create(`Project ${'c'.repeat(42)}`)).toMatchObject({ ok: true });
+      expect(Object.values(store.get().deals).map(({ name }) => name)).toEqual([
+        `Project ${'a'.repeat(42)}`, `Project ${'c'.repeat(42)}`,
+      ]);
+    } finally {
+      await store.quiesce();
+      store.dispose();
+    }
   });
   it('fits a recovered copy’s name within limits.dealNameMax', () => {
     const long = recoveredName(`Project ${'W'.repeat(200)}`);

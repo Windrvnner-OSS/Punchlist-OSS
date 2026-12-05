@@ -1,8 +1,9 @@
+import { callHosted } from './hostedCatalogCall';
 import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { expect, test, vi } from 'vitest';
 import { ulidIds } from '../../src/adapters/runtime';
-import { dispatchCatalog, type CatalogRequest } from '../../src/app/dispatchCatalog';
+import { type CatalogRequest } from '../../src/app/dispatchCatalog';
 import { composeBackend, type Backend } from '../../src/backend/compose';
 import { Operation, Question, Tombstone, wordingHash } from '../../src/domain/model';
 import { fail, ok, resultValue } from '../../src/domain/result';
@@ -16,8 +17,6 @@ import { base, fixture, processTimeout, seed } from './hostLifecycleHarness';
 type Fixture = ReturnType<typeof fixture>;
 type Target = Awaited<ReturnType<typeof seed>>;
 const at = new Date(base).toISOString();
-const internal = { kind: 'internal' } as const;
-const outside = { kind: 'outside' } as const;
 const edit = (target: Target) => ({ name: 'EditQuestionField', input: target });
 
 function startPeer(options: Fixture, label: string) {
@@ -57,7 +56,7 @@ test('catalog reports 101 sets of guarded alternatives in a full portfolio', asy
     await store.loadDeal(target.dealId);
     await noCatalogEffects(host, async (store) => {
       for (const { id, conflict } of conflicts) {
-        const result = await dispatchCatalog(store, edit({ ...target, questionId: id }), outside);
+        const result = await callHosted(store, edit({ ...target, questionId: id }));
         expect(result, id).toStrictEqual({
           ok: false,
           error: {
@@ -73,7 +72,7 @@ test('catalog reports 101 sets of guarded alternatives in a full portfolio', asy
       doc: 'Portfolio review.pdf', loc: 'p. 120', docId: 'portfolio-review',
     }));
     const control = await host.accept(({ store }) =>
-      dispatchCatalog(store, edit({ ...target, questionId: last.id }), outside));
+      callHosted(store, edit({ ...target, questionId: last.id })));
     expect(control).toMatchObject({ ok: true, value: { kind: 'command', opId: expect.any(String) } });
     expect((await readQuestion(backend, last.id)).envelope.data).toMatchObject({ text: target.value });
   }, async (options) => { portfolio = await seedScale(options); });
@@ -170,7 +169,7 @@ function sharedChanges(folder: string) {
 
 async function expectPending(host: RunningHost, gate: ReturnType<typeof armTarget>, request: CatalogRequest) {
   const { repo } = host.active()!.backend;
-  const admission = host.accept(({ store }) => dispatchCatalog(store, request, internal));
+  const admission = host.accept(({ store }) => callHosted(store, request, { kind: 'approve' }));
   try {
     const opId = await Promise.race([
       gate.gated,
@@ -238,13 +237,13 @@ async function expectPlanning(host: RunningHost, target: Target, deleting: boole
   const check = async () => {
     const row = await readQuestion(backend, questionId);
     await noCatalogEffects(host, async (store) => {
-      expectAlternatives(await dispatchCatalog(store, request, internal), target, row, false);
+      expectAlternatives(await callHosted(store, request, { kind: 'approve' }), target, row, false);
       expectDeletionSnapshot(row);
     }, questionId);
   };
   await check();
   const resolve = requestFor(target, 'keep live', before, false);
-  const result = resultValue(await host.accept(({ store }) => dispatchCatalog(store, resolve, internal)));
+  const result = resultValue(await host.accept(({ store }) => callHosted(store, resolve, { kind: 'approve' })));
   if (result.kind !== 'command') throw new Error('Expected a resolution operation');
   resultValue(await host.accept(({ store }) => store.undo(result.opId)));
   await check();
@@ -424,7 +423,7 @@ test.each([
   { name: 'UseAsResponse', current: '   ', seen: '', kind: 'rejected' },
   { name: 'AcceptDraft', current: '  Peer response.  ', seen: '  Peer response.  ', kind: 'conflict' },
   { name: 'AcceptDraft', current: '   ', seen: '   ', kind: 'conflict' },
-])('catalog $name returns the stale values it compared against "$current"', async ({ name, current, seen, kind }) => {
+])('Store $name returns the stale values it compared against "$current"', async ({ name, current, seen, kind }) => {
   let target!: Awaited<ReturnType<typeof seed>>;
   const confirmed = 'Response before confirmation';
   const intent = name === 'AcceptDraft' ? draftText : '  Chat response.  ';
@@ -434,7 +433,7 @@ test.each([
     await store.loadDeal(dealId);
     await noCatalogEffects(host, async (store) => {
       const input = { dealId, questionId: recordId, over: confirmed, replace: true, text: '  Chat response.  ' };
-      expect(await dispatchCatalog(store, { name, input }, internal)).toStrictEqual({
+      expect(await store.dispatch(store.commandNamed(name)!, input)).toStrictEqual({
         ok: false,
         error: { kind, reason: 'changedElsewhere', message: 'Changed elsewhere',
           stale: { recordId, base: confirmed, current: seen, intent } },

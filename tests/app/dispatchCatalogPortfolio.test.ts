@@ -1,6 +1,8 @@
+import { callHosted } from '../host/hostedCatalogCall';
 // @vitest-environment node
 import { expect, test, vi } from 'vitest';
-import { createCatalogSession, dispatchCatalog } from '../../src/app/dispatchCatalog';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
+import { RequestDraft } from '../../src/app/commands/drafts';
 import { Operation } from '../../src/domain/model';
 import { ok, resultValue } from '../../src/domain/result';
 import { seedCatalogPortfolio, withCatalogHost } from '../host/dispatchCatalogFixture';
@@ -25,11 +27,12 @@ test('a portfolio reserves 120 distinct draft targets independently and releases
       await release.promise;
       return ok({ status: 'none', text: '', sources: [] });
     };
-    const request = (name: string, questionId: string) => host.accept(({ store }) =>
-      dispatchCatalog(store, { name, input: { dealId, questionId } }, { kind: 'internal' }));
-    const first = Promise.all(targets.map((id) => request('RequestDraft', id)));
+    const request = (questionId: string) => host.accept(({ store }) =>
+      callHosted(store, { name: 'RequestQuestionDraft', input: { dealId, questionId } }));
+    const first = Promise.all(targets.map((questionId) => host.accept(({ store }) =>
+      store.dispatch(RequestDraft, { dealId, questionId }))));
     const duplicates = targets.filter((_, index) => index % 10 === 0)
-      .map((id) => request('RequestQuestionDraft', id));
+      .map(request);
     try {
       for (const result of await first) resultValue(result);
       for (const result of await Promise.all(duplicates)) {
@@ -42,7 +45,7 @@ test('a portfolio reserves 120 distinct draft targets independently and releases
       await Promise.allSettled([first, ...duplicates]);
       await store.quiesce();
     }
-    const retried = await Promise.all(targets.map((id) => request('RequestQuestionDraft', id)));
+    const retried = await Promise.all(targets.map(request));
     for (const [index, result] of retried.entries()) {
       expect(resultValue(result)).toMatchObject({ data: { questionId: targets[index], outcome: 'noAnswer' } });
     }
@@ -69,8 +72,8 @@ test(
       const journalBefore = resultValue(await repo.list('op')).filter(({ id }) => id !== opId);
       expect(resultValue(await repo.get('op', opId))?.envelope.data).toEqual(operation);
       expect(store.get().dealLoad[dealId]).toBeUndefined();
-      const first = createCatalogSession(store, { kind: 'outside' });
-      const second = createCatalogSession(store, { kind: 'outside' });
+      const first = createCatalogSession(store);
+      const second = createCatalogSession(store);
       const request = { name: 'Retry', input: { opId } };
       const retry = first.dispatch(request);
       await expect(second.dispatch(request)).resolves.toMatchObject({
@@ -112,7 +115,7 @@ test('a cold SearchAllDeals and full open share the portfolio record reads', asy
       }
       return list(kind, owner);
     });
-    const searcher = createCatalogSession(store, { kind: 'outside' });
+    const searcher = createCatalogSession(store);
     try {
       expect(store.get().dealLoad[dealId]).toBeUndefined();
       const search = searcher.dispatch({ name: 'SearchAllDeals', input: { query: '' } });

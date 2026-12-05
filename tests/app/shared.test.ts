@@ -30,7 +30,7 @@ import {
   liveFolders,
   RETRY,
 } from '../../src/app/indexing';
-import { sameContent, distinctVersions } from '../../src/domain/versions';
+import { sameContent } from '../../src/domain/versions';
 import { prepareImport, suggestMapping, questionsSheet } from '../../src/domain/importExport';
 import type { DocumentService, Repository, Session } from '../../src/ports';
 import { fail } from '../../src/domain/result';
@@ -82,12 +82,6 @@ describe('what counts as two versions', () => {
     expect(sameContent({ id: 'g', verdict: 'gap', createdAt: '2026-11-12T10:00:00Z', rev: 1 }, { id: 'g', verdict: 'gap', createdAt: '2026-11-12T10:05:00Z', rev: 1 })).toBe(true);
     expect(sameContent({ a: { x: 1, y: [1, 2] } }, { a: { y: [1, 2], x: 1 } })).toBe(true);
     expect(sameContent({ a: [1, 2] }, { a: [2, 1] })).toBe(false);
-  });
-  it('distinct versions are listed oldest first, each content once, the same way on every PC', () => {
-    const v = (id: string, at: string, text: string) => ({ id, at, data: { text, rev: 1 } });
-    const a = distinctVersions([v('v3', '2026-11-10T10:00:00Z', 'B'), v('v1', '2026-11-10T09:00:00Z', 'A'), v('v2', '2026-11-10T11:00:00Z', 'A')]);
-    const b = distinctVersions([v('v2', '2026-11-10T11:00:00Z', 'A'), v('v3', '2026-11-10T10:00:00Z', 'B'), v('v1', '2026-11-10T09:00:00Z', 'A')]);
-    expect(a.map((x) => x.id)).toEqual(['v1', 'v3']); expect(b.map((x) => x.id)).toEqual(['v1', 'v3']);
   });
 });
 

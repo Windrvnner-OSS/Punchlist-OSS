@@ -245,7 +245,7 @@ async function launch(args: string[], endpoint: string, local: Hello): Promise<R
   }
 }
 
-export async function connectOrStart(install: Install, _client: 'outside'): Promise<Result<HostConnection>> {
+export async function connectOrStart(install: Install): Promise<Result<HostConnection>> {
   if (!control.host.outsideAccess) return unavailable('Outside access is disabled.');
   try {
     const endpoint = await ownershipEndpoint(install);
@@ -255,7 +255,7 @@ export async function connectOrStart(install: Install, _client: 'outside'): Prom
     const attached = await probe(endpoint, local);
     if (attached) return attached;
     const args = await launchArgs(install);
-    if (!args) return unavailable('Saved settings, a Punchlist folder and LibreOffice are required.');
+    if (!args) return unavailable('Install LibreOffice and check that any saved Punchlist folder can be opened.');
     return await launch(args, endpoint, local);
   } catch (error) {
     return failedWith('Could not start the Punchlist host', error);

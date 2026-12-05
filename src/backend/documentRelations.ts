@@ -1,11 +1,11 @@
 /** Patterns shared by the document-family readers for a part that names its instrument. */
-export const RELATION_ORDINAL = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'
+const RELATION_ORDINAL = '(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'
   + '|eleventh|twelfth|thirteenth|fourteenth|fifteenth|\\d+(?:st|nd|rd|th))';
-export const RELATION_ID = '(?:(?:no\\.?|number|#)\\s*)?'
+const RELATION_ID = '(?:(?:no\\.?|number|#)\\s*)?'
   + '(?:\\d+(?:\\.\\d+)*[a-z]?(?:\\([a-z0-9]+\\))*|part\\s+[a-z0-9]+|[a-z](?:-\\d+)?'
   + '|[ivxlc]+|one|two|three|four|five|six|seven|eight|nine|ten)(?![a-z0-9])';
-export const RELATION_CONNECTOR = '(?:to|of|re|under|for)';
-export const RELATION_TARGET = RELATION_CONNECTOR + '\\s+(?:the\\s+)?';
+const RELATION_CONNECTOR = '(?:to|of|re|under|for)';
+const RELATION_TARGET = RELATION_CONNECTOR + '\\s+(?:the\\s+)?';
 
 const escapePattern = (text: string) => text.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
 /** These change-order abbreviations need a separator before the number. */

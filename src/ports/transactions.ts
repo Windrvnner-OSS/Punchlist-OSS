@@ -11,7 +11,7 @@ import type { AuditEntry, RecordKind } from '../domain/model';
 /**
  * `seen`: for a kind nobody is shown a choice for (a deletion note, a person's own list of deals), the versions the
  * writer had in front of it when the record had more than one. A write to such a record that has gained a version
- * the writer did not see is refused as a conflict, so a window that had not yet read another PC's deletion note
+ * the writer did not see is refused as a conflict, so a Store that had not yet read another PC's deletion note
  * cannot set it aside.
  * `alongside`, `deletedAlongside`: on a new record only, more versions of it that stand beside `data` as a choice
  * (other data, or the record deleted): a copy of a record that had two

@@ -68,7 +68,7 @@ describe('attachment carry after a restart (#744)', () => {
     const docs = standInDocumentFolders(B, dealId, delayUpload);
     const stop = followCopies(B.store);
     try {
-      const catalog = createCatalogSession(B.store, { kind: 'outside' });
+      const catalog = createCatalogSession(B.store);
       const attached = catalog.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'file' },
         () => ok({ name: docs.doc, arrayBuffer: async () => Uint8Array.of(1).buffer }));
       if (delayUpload) await docs.started.promise;

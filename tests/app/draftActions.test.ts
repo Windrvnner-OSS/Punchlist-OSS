@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Request a draft and draft all open questions are actions: they return how each question ended as data (#1626).
 import { describe, expect, it, vi } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { DraftAll, runDraftAll, StopDraftAll, stopDraftAll } from '../../src/app/actions/draftAll';
 import { RequestQuestionDraft } from '../../src/app/actions/requestQuestionDraft';
 import { DiscardDraft, RequestDraft } from '../../src/app/commands/drafts';
@@ -371,13 +371,13 @@ describe('local catalog diligence controls', () => {
       return standIn(input);
     });
     const dealId = await largeDeal(store, 9);
-    const session = createCatalogSession(store, { kind: 'outside' });
+    const session = createCatalogSession(store);
     const stop = { name: 'StopDraftAll', input: { dealId } } as const;
     const run = DraftAll.run(store, { dealId });
     try {
       await vi.waitFor(() => expect(asked).toHaveLength(4));
       const other = make();
-      expect(await createCatalogSession(other, { kind: 'outside' }).dispatch(stop)).toMatchObject({ ok: false });
+      expect(await createCatalogSession(other).dispatch(stop)).toMatchObject({ ok: false });
       const stopping = session.dispatch(stop);
       expect(store.get().activity.batch?.stopping).toBe(true);
       expect(await stopping).toMatchObject({ ok: true });

@@ -15,7 +15,7 @@ const action = (path: string) => ok({ kind: 'action', data: status(path) });
 
 function dispatchTeamFolder(host: RunningHost, input: { folder?: string }) {
   return host.accept(async ({ store, retired }) => {
-    const session = createCatalogSession(store, { kind: 'outside' }, retired);
+    const session = createCatalogSession(store, retired);
     try {
       return await session.dispatch({ name: 'TeamFolder', input });
     } finally {

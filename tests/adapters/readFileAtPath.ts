@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
-import { fail, failedWith, ok } from '../domain/result';
-import type { FileSystem } from '../ports';
+import { fail, failedWith, ok } from '../../src/domain/result';
+import type { FileSystem } from '../../src/ports';
 
 export const readFileAtPath: NonNullable<FileSystem['readPath']> = async (file) => {
   if (typeof file !== 'string' || !isAbsolute(file)) {

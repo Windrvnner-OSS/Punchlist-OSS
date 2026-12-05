@@ -3,7 +3,6 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, expect, test, vi } from 'vitest';
-import { dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { STALE_MS } from '../../src/app/store';
 import { composeBackend } from '../../src/backend/compose';
 import { Finding, Question, type Operation } from '../../src/domain/model';
@@ -47,7 +46,7 @@ test('killing the caller after the journal barrier leaves one durable edit and o
     await host.control.next('public detach');
     expect(await readDurable(options, input.questionId)).toEqual(pending);
     const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
-    const outside = resultValue(await connectOrStart(options.install, 'outside')) as {
+    const outside = resultValue(await connectOrStart(options.install)) as {
       epoch: string;
       close(): Promise<void>;
     };
@@ -115,7 +114,7 @@ test('public disconnect leaves other requests and the Store running', async () =
   try {
     const identity = await fixtureCall(host, 'identity');
     const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
-    const outside = await connectOrStart(options.install, 'outside');
+    const outside = await connectOrStart(options.install);
     expect(outside.ok).toBe(true);
     await host.command('hold public');
     const response = outside.value.catalog.describe();
@@ -282,7 +281,7 @@ test('failed folder switch restores the previous backend and saved setting', asy
     expect((await readDurable(other, otherInput.questionId)).text).toBe(otherInput.value);
     expect((await readDurable(options, input.questionId)).text).toBe('After rollback');
     const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
-    const outside = await connectOrStart(options.install, 'outside');
+    const outside = await connectOrStart(options.install);
     expect(outside.ok).toBe(true);
     expect(outside.value.epoch).toBe(host.hello.epoch);
     await outside.value.close();
@@ -377,7 +376,7 @@ test('the endpoint refuses services while the owning Store scans its journal', a
       await control.next('journal scan');
       const { connectOrStart } = await import(pathToFileURL(path.join(output, 'connect.mjs')).href);
       try {
-        expect(await connectOrStart(options.install, 'outside')).toMatchObject({
+        expect(await connectOrStart(options.install)).toMatchObject({
           ok: false, error: { kind: 'rejected', reason: 'busy' },
         });
       } finally {

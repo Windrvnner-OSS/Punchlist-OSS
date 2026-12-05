@@ -105,8 +105,11 @@ jobs:
         with:
           node-version-file: .nvmrc
           cache: npm
-      - run: sh scripts/ci-apt-install.sh libreoffice-calc
+      - run: >-
+          sh scripts/ci-apt-install.sh libreoffice-writer libreoffice-calc
+          libreoffice-impress fonts-crosextra-carlito
       - run: npm ci
+      - run: node scripts/office-check.mjs
       - run: node scripts/socket-test-build.mjs
       - run: node scripts/host-build.mjs
       - run: npm run cli:build

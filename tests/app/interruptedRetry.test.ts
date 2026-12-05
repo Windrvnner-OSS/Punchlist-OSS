@@ -17,7 +17,7 @@ import {
 } from './recoveryKit';
 
 async function discardFromWindow(app: RecoveryApp, opId: string) {
-  const window = createCatalogSession(app.store, { kind: 'outside' });
+  const window = createCatalogSession(app.store);
   const preview = await window.dispatch({ name: 'DiscardOperation', input: { opId } });
   if (!preview.ok || preview.value.kind !== 'confirmation') return preview;
   return window.confirm(preview.value.receipt, { kind: 'approve' });

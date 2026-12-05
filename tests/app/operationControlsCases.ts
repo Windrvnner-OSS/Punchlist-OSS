@@ -17,8 +17,8 @@ test('Discard serializes approvals and preserves the journal on a refused transa
   const opId = ulidIds.next('op');
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'internal' });
-    const other = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
+    const other = createCatalogSession(store);
     const request = { name: 'DiscardOperation', input: { opId } };
     const first = resultValue(await peer.dispatch(request));
     if (first.kind !== 'confirmation') throw new Error('Expected confirmation');
@@ -81,7 +81,7 @@ test('the window can retry a failed immediate hosted operation using its origina
     const failRename = vi.spyOn(repo, 'transaction').mockImplementation(async (tx) =>
       tx.writes.some(({ kind }) => kind === 'deal')
         ? { ok: false, error: { kind: 'storageFull', message: 'Folder full' } } : transaction(tx));
-    const peer = createCatalogSession(store, { kind: 'internal' });
+    const peer = createCatalogSession(store);
     try {
       await expect(peer.dispatch({ name: 'EditDeal', input: { dealId, name: 'Renamed' } })).resolves.toMatchObject({
         ok: false, error: { kind: 'storageFull' },
@@ -91,7 +91,7 @@ test('the window can retry a failed immediate hosted operation using its origina
     }
     const [failed] = store.interruptedOps();
     expect(failed.input).toMatchObject({ dealId, name: 'Project Renamed' });
-    const outside = createCatalogSession(store, { kind: 'outside' });
+    const outside = createCatalogSession(store);
     expect(outside.describe().find(({ name }) => name === 'Retry')).toMatchObject({ confirms: false });
     const request = { name: 'Retry', input: { opId: failed.id } };
     await expect(outside.dispatch({ ...request, input: { ...request.input, force: true } }))
@@ -141,7 +141,7 @@ test('Discard uses the displayed interruption when the marker could not be writt
     const [operation] = store.interruptedOps();
     expect(operation.state).toBe('interrupted');
     expect(resultValue(await repo.get('op', operation.id))?.envelope.data).toMatchObject({ state: 'pending' });
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const preview = resultValue(await peer.dispatch({ name: 'DiscardOperation', input: { opId: operation.id } }));
     if (preview.kind !== 'confirmation') throw new Error('Expected confirmation');
     await expect(peer.confirm(preview.receipt, { kind: 'approve' })).resolves.toMatchObject({ ok: true });
@@ -171,8 +171,8 @@ test('Discard checks a competing Retry under the shared operation lock', async (
       refuseEdit.mockRestore();
     }
     const [operation] = store.interruptedOps();
-    const internal = createCatalogSession(store, { kind: 'internal' });
-    const outside = createCatalogSession(store, { kind: 'outside' });
+    const internal = createCatalogSession(store);
+    const outside = createCatalogSession(store);
     const request = { name: 'DiscardOperation', input: { opId: operation.id } };
     const left = resultValue(await internal.dispatch(request));
     const right = resultValue(await outside.dispatch(request));
@@ -210,7 +210,7 @@ test('Discard checks a competing Retry under the shared operation lock', async (
 test('Undo refuses malformed, missing, pending and irreversible operations', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const undo = (opId: string) => peer.dispatch({ name: 'Undo', input: { opId } });
     await expect(undo('op_invalid')).resolves.toMatchObject({ ok: false, error: { kind: 'invalid' } });
     await expect(undo(ulidIds.next('op'))).resolves.toMatchObject({ ok: false, error: { kind: 'notFound' } });
@@ -235,14 +235,14 @@ test('Undo cannot use a different folder or PC journal after records sync', asyn
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host, options) => {
     const { store } = host.active()!;
-    const first = createCatalogSession(store, { kind: 'outside' });
+    const first = createCatalogSession(store);
     const edited = resultValue(await first.dispatch({ name: 'EditQuestionField', input }));
     if (edited.kind !== 'command') throw new Error('Expected command');
     const request = { name: 'Undo', input: { opId: edited.opId } };
     const inspectOtherJournal = async (other: Store) => {
       await other.loadDeal(input.dealId);
       expect(other.get().questions[input.questionId].text).toBe(input.value);
-      const peer = createCatalogSession(other, { kind: 'internal' });
+      const peer = createCatalogSession(other);
       await expect(peer.dispatch(request)).resolves.toMatchObject({
         ok: false, error: { kind: 'notFound' },
       });
@@ -265,7 +265,7 @@ test.each(['next write', 'restart'] as const)('hosted Undo recovers both receipt
   const { dealId } = await seed(home);
   const host = resultValue(await startHost({ ...home, storeServices: hostServices }));
   const { store, backend } = host.active()!;
-  const peer = createCatalogSession(store, { kind: 'outside' });
+  const peer = createCatalogSession(store);
   const file = path.join(home.backendOptions(home.folder).localPath, `ops-${backend.installId}.json`);
   let originalId!: string;
   let inverseId!: string;
@@ -334,7 +334,7 @@ test('Discard refuses a pending operation still running in another live window',
   });
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const request = { name: 'DiscardOperation', input: { opId } };
     expect(await peer.dispatch(request)).toMatchObject({ ok: true, value: { kind: 'confirmation' } });
     const row = resultValue(await backend.repo.get('op', opId))!;
@@ -345,7 +345,7 @@ test('Discard refuses a pending operation still running in another live window',
     }));
     expect(store.interruptedOps()).toContainEqual(expect.objectContaining({ id: opId, state: 'failed' }));
     await expect(peer.dispatch(request)).resolves.toMatchObject({
-      ok: false, error: { kind: 'rejected', message: 'This action is still running in another window' },
+      ok: false, error: { kind: 'rejected', message: 'This action is still running in another host session' },
     });
     expect(resultValue(await backend.repo.get('op', opId))?.envelope.data).toMatchObject(pending);
   }, async (options) => {
@@ -365,7 +365,7 @@ test('Undo refuses an inverse whose target changed in the queue', async () => {
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const { dealId, questionId } = input;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const edited = resultValue(await peer.dispatch({ name: 'EditQuestionField', input }));
     if (edited.kind !== 'command') throw new Error('Expected edit');
     resultValue(await store.dispatch(store.commandNamed('CreateQuestion')!, { dealId, text: 'Other question' }));
@@ -405,7 +405,7 @@ test('Retry refuses hosted Undo when only the original journal revision changed'
   let input!: Awaited<ReturnType<typeof seed>>;
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     const edited = resultValue(await peer.dispatch({ name: 'EditQuestionField', input }));
     if (edited.kind !== 'command') throw new Error('Expected command');
     const repo = backend.repo;
@@ -472,7 +472,7 @@ test('Retry checks a durable confirmation flag added while waiting for its recor
     const blocking = store.dispatch(edit, { ...input, value: 'First in queue' });
     try {
       await held.promise;
-      const peer = createCatalogSession(store, { kind: 'outside' });
+      const peer = createCatalogSession(store);
       const retry = peer.dispatch({ name: 'Retry', input: { opId } });
       await queued.promise;
       const previous = resultValue(await repo.get('op', opId))!;

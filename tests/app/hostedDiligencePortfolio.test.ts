@@ -16,7 +16,7 @@ async function stopPortfolioBatch(store: Store, dealId: string) {
     await release.promise;
     return ok({ status: 'none', text: '', sources: [] });
   };
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   const reviewed = await preview(catalog, { name: 'DraftAll', input: { dealId } });
   const run = catalog.confirm(reviewed.receipt, { kind: 'approve' });
   try {
@@ -41,7 +41,7 @@ async function applyOnePortfolioChoice(store: Store, dealId: string) {
     .mockImplementationOnce(async ({ items }) => ok(items.map((_, index) => index === 0 ? null : 'Provide evidence.')))
     .mockImplementationOnce(async ({ items }) => ok(items.map(() => 'Provide the missing evidence.')));
   store.services.ai.phrase = phrases;
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   const prepared = resultValue(await catalog.dispatch({ name: 'PreviewUnresolved', input: { dealId } }));
   if (prepared.kind !== 'action') throw new Error('Expected a prepared preview');
   type Point = { key: string; text: string; findingId?: string };

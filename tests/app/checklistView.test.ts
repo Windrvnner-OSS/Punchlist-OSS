@@ -1,9 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import {
-  checklistSourcePreview, foldedChecklistFilters, findingsRaisedOnItem, checklistView, gapSearches,
-} from '../../src/app/checklistView';
-import { initialState, type State } from '../../src/app/state';
+import { checklistRows, listedChecklistRows } from '../../src/app/checklistView';
+import { initialState } from '../../src/app/state';
 import { itemId, type Item } from '../../src/domain/checklist';
 import type { ChecklistRow } from '../../src/ports';
 import { scaleMemoInput } from '../fixtures/memoScale';
@@ -55,68 +53,39 @@ function checklistDeal() {
   return state;
 }
 
-type Filter = State['ui']['checklistFilter'];
-function viewFor(state: State, checklistFilter: Filter, selectedChecklist: string | null = null) {
-  return checklistView({ ...state, ui: { ...state.ui, checklistFilter, selectedChecklist } }, deal.id);
-}
-
 it('replaces stale results for off items and lists newly added items after the check is read', () => {
   const state = checklistDeal();
-  const { shown, counts, offIds } = viewFor(state, 'all');
+  const { active, offRows, counts } = checklistRows(state, deal.id);
+  const shown = [...active, ...offRows];
   expect(items.length).toBeGreaterThan(2000);
   expect(counts.all).toBe(items.length + 1);
-  expect(new Set(shown.map(({ row }) => row.id))).toEqual(new Set([...items.map((item) => item.id), legacy.id]));
-  expect(offIds).toEqual(new Set([stale.id, offUnseen.id]));
+  expect(new Set(shown.map(({ id }) => id))).toEqual(new Set([...items.map((item) => item.id), legacy.id]));
+  expect(offRows.map(({ id }) => id)).toEqual([stale.id, offUnseen.id]);
   for (const item of [stale, offUnseen, added]) {
-    expect(shown.find(({ row }) => row.id === item.id)?.row)
+    expect(shown.find(({ id }) => id === item.id))
       .toEqual({ id: item.id, text: item.text, result: 'unchecked', docs: [] });
   }
-  expect(shown.find(({ row }) => row.id === gap.id)?.row).toEqual(checkedRow(gap));
+  expect(shown.find(({ id }) => id === gap.id)).toEqual(checkedRow(gap));
   for (const checklists of [{}, { [deal.id]: 'failed' as const }]) {
-    const waiting = viewFor({ ...state, checklists }, 'all');
-    expect(waiting.shown.map(({ row }) => row.id)).toEqual([stale.id, offUnseen.id]);
-    expect(waiting.filters).toEqual(['all', 'off']);
+    const waiting = checklistRows({ ...state, checklists }, deal.id);
+    expect(waiting.active).toEqual([]);
+    expect(waiting.offRows.map(({ id }) => id)).toEqual([stale.id, offUnseen.id]);
   }
 });
 
-it('counts exactly the matching rows for every filter and keeps a selected exception visible', () => {
-  const state = checklistDeal();
-  const expected = {
-    all: [...items, legacy], finding: [flagged], gone: [deleted], gap: [gap, legacy], open: [added, unsettled],
-    person: [resolved], satisfied: items.slice(8), off: [stale, offUnseen],
-  };
-  expect(viewFor(state, 'all').filters).toEqual(Object.keys(expected));
-  for (const filter of viewFor(state, 'all').filters) {
-    const { counts, shown, on } = viewFor(state, filter);
-    expect(on).toBe(filter);
-    expect(counts[filter]).toBe(expected[filter].length);
-    expect(shown.length).toBe(counts[filter]);
-    expect(new Set(shown.map(({ row }) => row.id))).toEqual(new Set(expected[filter].map((item) => item.id)));
-  }
-  for (const [filter, selected] of [['off', flagged], ['finding', gap], ['gap', stale]] as const) {
-    const pinned = viewFor(state, filter, selected.id);
-    expect(pinned.shown.map(({ row }) => row.id)).toContain(selected.id);
-    expect(pinned.selected?.id).toBe(selected.id);
-    expect(pinned.shown.length).toBe(pinned.counts[filter] + 1);
-  }
+it('counts every standing without mixing off, new, or checked items', () => {
+  const { counts, kinds, offRows } = checklistRows(checklistDeal(), deal.id);
+  expect(counts).toEqual({
+    all: items.length + 1, finding: 1, gone: 1, gap: 2, open: 2, person: 1, satisfied: items.length - 8, off: 2,
+  });
+  expect(kinds.get(flagged.id)).toBe('finding');
+  expect(kinds.get(deleted.id)).toBe('gone');
+  expect(kinds.get(resolved.id)).toBe('person');
+  expect(kinds.get(added.id)).toBe('open');
+  expect(offRows.map(({ id }) => id)).toEqual([stale.id, offUnseen.id]);
 });
 
-it('hides empty optional filters, falls back to All, and keeps the standard filters on an active list', () => {
-  const state = checklistDeal();
-  state.items = {};
-  state.checklists = { [deal.id]: [legacy] };
-  const { filters, counts, on } = viewFor(state, 'off');
-  expect(filters).toEqual(['all', 'finding', 'gap', 'satisfied']);
-  expect(counts).toEqual({ all: 1, finding: 0, gone: 0, gap: 1, open: 0, person: 0, satisfied: 0, off: 0 });
-  expect(on).toBe('all');
-  state.checklists[deal.id] = [];
-  expect(viewFor(state, 'open').filters).toEqual(['all']);
-  for (const item of items) state.items[item.id] = { ...item, off: true };
-  expect(viewFor(state, 'finding').filters).toEqual(['all', 'off']);
-  expect(viewFor(state, 'finding').on).toBe('all');
-});
-
-it('puts each list, section and subsection in first-item order and counts its visible rows', () => {
+it('puts each list, section and subsection in first-item order', () => {
   const state = checklistDeal();
   // An item left without a source comes before the named lists in the deal's records.
   const unsourced = items[8];
@@ -136,79 +105,16 @@ it('puts each list, section and subsection in first-item order and counts its vi
   ] as const) {
     Object.assign(state.items[item.id], { from: [sector, product], section, subsection });
   }
-  const { shown } = viewFor(state, 'all');
-  const lists = shown.flatMap(({ heads }) => heads.filter((head) => head.level === 'list').map((head) => head.text));
-  expect(lists).toEqual(['Construction finance', 'General', 'Energy', 'Added on This Deal', 'Storage', 'Other']);
-  expect(shown.slice(0, 4).map(({ row }) => row.id)).toEqual([stale.id, unsettled.id, deleted.id, resolved.id]);
-  const names = (heads: typeof shown[number]['groups']) => heads.map(({ text, count }) => [text, count]);
-  expect(shown.slice(0, 4).map(({ heads }) => names(heads))).toEqual([
-    [['Construction finance', 4], ['Execution', 3], ['Consents', 2]], [], [['Waivers', 1]], [['Conditions', 1]],
-  ]);
-  expect(names(shown[1].groups)).toEqual(names(shown[0].heads));
-  expect(shown.slice(-2).map(({ row }) => row.id)).toEqual([unsourced.id, legacy.id]);
-  expect(shown.at(-2)?.heads[0]).toMatchObject({ level: 'list', text: 'Other', count: 2 });
-  const filtered = viewFor(state, 'off', deleted.id);
-  expect(names(filtered.shown[0].heads)).toEqual([['Construction finance', 2], ['Execution', 2], ['Consents', 1]]);
+  const checklist = checklistRows(state, deal.id);
+  const rows = listedChecklistRows(state, checklist, [...checklist.active, ...checklist.offRows]);
+  expect(rows.slice(0, 4).map(({ id }) => id)).toEqual([stale.id, unsettled.id, deleted.id, resolved.id]);
+  expect(rows.slice(-2).map(({ id }) => id)).toEqual([unsourced.id, legacy.id]);
 });
 
-it('groups a checklist without item records by standing, keeping check order within each standing', () => {
+it('orders rows without item records by standing, keeping check order within each standing', () => {
   const state = checklistDeal();
   state.items = {};
-  const { shown } = viewFor(state, 'all');
-  const heads = shown.flatMap((entry) => entry.heads);
-  expect(heads.map(({ text }) => text)).toEqual(['finding', 'gone', 'gap', 'open', 'person', 'satisfied']);
-  expect(heads.map(({ count }) => count)).toEqual([2, 1, 2, 1, 1, items.length - 8]);
-  expect(shown.slice(0, 5).map(({ row }) => row.id)).toEqual([flagged.id, stale.id, deleted.id, legacy.id, gap.id]);
-  expect(viewFor(state, 'gap').shown.map(({ groups }) => groups)).toEqual([[], []]);
-});
-
-it('lists a gap’s searches once each, in first-search order, with the text and count of the last record', () => {
-  const searched = [
-    { q: 'insurance advisor report final', n: 0 },
-    { q: 'Lenders insurance advisor', n: 1 },
-    { q: 'insurance due diligence report', n: 2 },
-    { q: 'INSURANCE ADVISOR REPORT FINAL', n: 3 },
-    { q: 'lenders insurance advisor', n: 0 },
-    { q: 'certificate of insurance', n: 1_204 },
-  ];
-  expect(gapSearches({ ...checkedRow(gap), searched })).toEqual([
-    { q: 'INSURANCE ADVISOR REPORT FINAL', n: 3 },
-    { q: 'lenders insurance advisor', n: 0 },
-    { q: 'insurance due diligence report', n: 2 },
-    { q: 'certificate of insurance', n: 1_204 },
-  ]);
-  expect(gapSearches(legacy)).toEqual([]);
-  expect(gapSearches({ ...legacy, searched: [] })).toEqual([]);
-});
-
-it('groups list-backed and legacy rows according to the effective filter and flagged heading', () => {
-  const state = checklistDeal();
-  expect(viewFor(state, 'finding')).toMatchObject({ grouped: true, flaggedAbove: false });
-  state.items = {};
-  expect(viewFor(state, 'all')).toMatchObject({ grouped: true, flaggedAbove: true });
-  expect(viewFor(state, 'finding')).toMatchObject({ grouped: false, flaggedAbove: true });
-  expect(viewFor(state, 'gap')).toMatchObject({ grouped: false, flaggedAbove: false });
-  expect(viewFor(state, 'off')).toMatchObject({ on: 'all', grouped: true, flaggedAbove: true });
-});
-
-it('previews the first citation or up to two documents and counts the remainder', () => {
-  const docs = ['Agreement.pdf', 'Model.xlsx', 'Lease.pdf'].map((name) => ({ docId: name, name }));
-  const sources = docs.map(({ docId, name }) => ({ doc: name, docId, loc: 'p. 4' }));
-  expect(checklistSourcePreview({ docs: [] })).toEqual({ parts: [], more: 0 });
-  expect(checklistSourcePreview({ docs: docs.slice(0, 2) }))
-    .toEqual({ parts: ['Agreement.pdf', 'Model.xlsx'], more: 0 });
-  expect(checklistSourcePreview({ docs, sources: [] })).toEqual({ parts: ['Agreement.pdf', 'Model.xlsx'], more: 1 });
-  expect(checklistSourcePreview({ docs, sources: sources.slice(1, 2) }))
-    .toEqual({ parts: ['Model.xlsx', 'p. 4'], more: 0 });
-  expect(checklistSourcePreview({ docs, sources })).toEqual({ parts: ['Agreement.pdf', 'p. 4'], more: 2 });
-});
-
-it('folds only the available rare filter entries, keeping their labels and order', () => {
-  const filters: [Filter, string][] = [
-    ['all', 'All 20'], ['person', 'Resolved by a Person 8'],
-    ['satisfied', 'Satisfied 9'], ['gone', 'Finding Deleted 3'],
-  ];
-  expect(foldedChecklistFilters(filters, true)).toEqual([filters[1], filters[3]]);
-  expect(foldedChecklistFilters(filters, false)).toEqual([]);
-  expect(foldedChecklistFilters([['off', 'Turned Off 1']], true)).toEqual([['off', 'Turned Off 1']]);
+  const checklist = checklistRows(state, deal.id);
+  const rows = listedChecklistRows(state, checklist, [...checklist.active]);
+  expect(rows.slice(0, 5).map(({ id }) => id)).toEqual([flagged.id, stale.id, deleted.id, legacy.id, gap.id]);
 });

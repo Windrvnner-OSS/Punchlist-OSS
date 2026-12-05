@@ -26,7 +26,7 @@ test('staging requires a name and a bytes frame', async () => {
   const options = fixture();
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     expect(await outside.catalog.stageFile({ name: 'é log.csv', bytes: new Uint8Array() })).toMatchObject({
       ok: true, value: { fileGrant: expect.any(String) },
@@ -65,8 +65,8 @@ workbookTest('outside file reads require a scoped one-use selection', async () =
   const { file, questions } = await workbook(options, soffice);
   const host = await processHost(options, undefined, { PUNCHLIST_FIXTURE_SOFFICE: soffice });
   const connect = await fixtureConnector(enabled);
-  const owner = resultValue(await connect(options.install, 'outside'));
-  const other = resultValue(await connect(options.install, 'outside'));
+  const owner = resultValue(await connect(options.install));
+  const other = resultValue(await connect(options.install));
   try {
     const input = { dealId, page: 96 };
     const preview = { name: 'PreviewQaImport', input };
@@ -87,7 +87,7 @@ workbookTest('outside file reads require a scoped one-use selection', async () =
     });
     const unused = resultValue(await owner.catalog.stageFile({ name, bytes }));
     await owner.close();
-    const reconnected = resultValue(await connect(options.install, 'outside'));
+    const reconnected = resultValue(await connect(options.install));
     try {
       expect(await reconnected.catalog.dispatch({ ...preview, ...unused })).toMatchObject({
         ok: false, error: { kind: 'notFound' },
@@ -107,7 +107,7 @@ test('one approved attachment carries exact bytes', async () => {
   const { dealId } = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     const bytes = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');
     const digest = createHash('sha256').update(bytes).digest('hex');
@@ -128,7 +128,7 @@ test('a typed path stages caller bytes and reports filesystem errors', async () 
   const { dealId } = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   const file = path.join(options.home, 'Questions été.csv');
   const csv = 'No.,Question,Submitted by\n2,Provide the signed agreement.,Counsel';
   writeFileSync(file, csv);
@@ -234,7 +234,7 @@ test('a 450 MiB file stages over the socket and attaches with the exact bytes', 
   const { dealId } = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     // A valid PDF followed by padding after its end marker, so the attach reads it as a real document.
     const pdf = readFileSync('tests/fixtures/data-room-away/e2e/Legal A/Agreement 0.pdf');

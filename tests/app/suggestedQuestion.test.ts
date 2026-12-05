@@ -217,7 +217,7 @@ it('offers each question under the newest answer that proposed it, and never one
   const operating = env.byText(OPERATING);
   expect([...env.cards().keys()]).toEqual([second.id]);
   expect(env.cards().get(second.id)).toMatchObject([{ question: { id: operating.id } }]);
-  val(await createCatalogSession(env.store, { kind: 'outside' }).dispatch({
+  val(await createCatalogSession(env.store).dispatch({
     name: 'DismissSuggestion',
     input: { conversation: convKey(env.scope), answerId: second.id, questionId: operating.id },
   }));
@@ -307,7 +307,7 @@ it('edited back to the same text, the proposal holds again; a dismissal stays by
   val(await edit(OPERATING));
   expect(env.cards().get(answer.id)?.map(({ question }) => question.id)).toEqual([q.id]);
   // put away, then reworded and put back: it was put away for this answer and question, so it stays away
-  val(await createCatalogSession(env.store, { kind: 'outside' }).dispatch({
+  val(await createCatalogSession(env.store).dispatch({
     name: 'DismissSuggestion', input: { conversation: convKey(env.scope), answerId: answer.id, questionId: q.id },
   }));
   val(await edit('Which lock-up ratio was agreed?'));

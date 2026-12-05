@@ -139,10 +139,11 @@ async function main() {
   async function teardown() {
     signin.close();
     accept = rejectPeer;
-    for (const peer of peers) peer.destroy();
     try {
       await host.close();
     } finally {
+      // #1739: Shutdown must not signal caller loss to a request that the host is still draining.
+      for (const peer of peers) peer.destroy();
       await owner.close();
     }
   }

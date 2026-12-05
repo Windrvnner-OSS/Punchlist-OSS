@@ -2,7 +2,8 @@ import { type Duplex } from 'node:stream';
 import { TextDecoder } from 'node:util';
 import { z } from 'zod';
 
-export const WIRE_VERSION = 3;
+// Version 4 removes the GUI-only service requests and event frames (#1882).
+export const WIRE_VERSION = 4;
 export const catalogMethods = ['catalog.describe', 'catalog.dispatch', 'catalog.confirm', 'catalog.stageFile'] as const;
 export const wirePayload = z.json();
 

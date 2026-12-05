@@ -29,8 +29,8 @@ test('public peers share catalog discovery, confirmation receipts and Undo', asy
   const input = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
-  const other = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
+  const other = resultValue(await connect(options.install));
   try {
     expect(outside.epoch).toBe(host.hello.epoch);
     expect(other.epoch).toBe(host.hello.epoch);
@@ -81,7 +81,7 @@ test('a second public peer sees a retried operation already settled', async () =
   }
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     const names = resultValue(await outside.catalog.describe());
     expect(names).toContainEqual(expect.objectContaining({ name: 'Retry', confirms: false }));
@@ -108,7 +108,7 @@ test('public confirmation commits and refuses a receipt from another install', a
   const other = fixture();
   await seed(other);
   const separate = await processHost(other);
-  const outside = resultValue(await connect(other.install, 'outside'));
+  const outside = resultValue(await connect(other.install));
   try {
     const request = { name: 'DeleteQuestion', input: { dealId, questionId } };
     const preview = resultValue(await callerRequest(host, 'catalog.dispatch', request) as Result<ActionOutcome>);
@@ -149,7 +149,7 @@ async function detachmentCase(stage: 'before' | 'after') {
   const input = await seed(options);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_CATALOG_BARRIER: stage });
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   const request = { name: 'EditQuestionField', input };
   try {
     if (stage === 'after') await host.command('arm', 'hold');
@@ -161,7 +161,7 @@ async function detachmentCase(stage: 'before' | 'after') {
     host.control.send(stage === 'before' ? 'release catalog' : 'release');
     await host.control.next(stage === 'before' ? 'catalog preaccept finished' : 'target');
     expect(await response).toMatchObject({ ok: false, error: { kind: 'unreachable' } });
-    const reconnected = resultValue(await connect(options.install, 'outside'));
+    const reconnected = resultValue(await connect(options.install));
     try {
       expect(reconnected.epoch).toBe(host.hello.epoch);
       const question = await reconnected.catalog.dispatch({
@@ -200,7 +200,7 @@ test('public catalog checks contend across peers in both directions', async () =
   const { dealId } = await seed(options);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_WORK: 'check' });
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   const firstPeer = (request: CatalogRequest) => callerRequest(host, 'catalog.dispatch', request);
   const publicRequest = (request: CatalogRequest) => outside.catalog.dispatch(request);
   let activeCheck: Promise<unknown> | undefined;
@@ -234,7 +234,7 @@ test('Reassess reaches the selected finding on both public peers', async () => {
   const { dealId } = await seed(options);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_WORK: 'check' });
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   const firstPeer = (request: CatalogRequest) => callerRequest(host, 'catalog.dispatch', request);
   const external = (request: CatalogRequest) => outside.catalog.dispatch(request);
   try {
@@ -266,7 +266,7 @@ test('public peers receive failures when catalog admission throws', async () => 
   const { dealId } = await seed(options);
   const host = await processHost(options, base, { PUNCHLIST_FIXTURE_CATALOG_BARRIER: 'throw' });
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     const request = { name: 'GetDeal', input: { deal: dealId } };
     const firstPeer = await callerRequest(host, 'catalog.dispatch', request);
@@ -286,7 +286,7 @@ test('catalog transport validates payloads and correlates concurrent responses',
   const { dealId, questionId } = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     for (const send of [
       (request: unknown) => callerRequest(host, 'catalog.dispatch', request),
@@ -320,7 +320,7 @@ test('catalog validates both deal deletion stages and invalidates a receipt on r
   const { dealId } = await seed(options);
   const connect = await fixtureConnector(enabled);
   const first = await processHost(options);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   const request = { name: 'DeleteDeal', input: { dealId } };
   let receipt: string;
   try {
@@ -332,7 +332,7 @@ test('catalog validates both deal deletion stages and invalidates a receipt on r
     await first.close();
   }
   const second = await processHost(options);
-  const current = resultValue(await connect(options.install, 'outside'));
+  const current = resultValue(await connect(options.install));
   try {
     expect(current.epoch).not.toBe(outside.epoch);
     await expect(current.catalog.confirm(receipt, { kind: 'typeName', name: 'Project Journal fixture' }))
@@ -361,7 +361,7 @@ test('one outside Undo reverses one portfolio import', async () => {
   const seeded = await seedUndoPortfolio(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     const rows = pastedRows();
     expect(rows).toHaveLength(2376);
@@ -430,7 +430,7 @@ test('incompatible and malformed public frames retire only the sending connectio
   await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   const endpoint = await ownershipEndpoint(options.install);
   try {
     for (const version of [WIRE_VERSION - 1, WIRE_VERSION]) {
@@ -457,7 +457,7 @@ test('Undo from a second peer takes back an import and refuses after a later edi
   const { dealId } = await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     const [row] = pastedRows();
     const imported = async (text: string) => {

@@ -34,7 +34,7 @@ import { assertOffered, planAttempt, rejectTooLong, replyBody } from './chatgptR
 import { planConversations } from './chatgptTalk';
 import { doubled } from './retry';
 
-export interface OpenAiOptions {
+interface OpenAiOptions {
   /** the server's API root, such as https://api.openai.com/v1 */
   base: string;
   /** which API to ask on: the Responses API (the default), or chat completions for a server without it */

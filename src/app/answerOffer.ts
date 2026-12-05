@@ -1,7 +1,7 @@
 /**
  * An action the model offers under its answer (#1054): opening a deal's page, or the Add All
  * Unresolved preview, or logging a question it drafted. The model only proposes; code checks the proposal against the
- * deals and the conversation, and nothing runs until a person presses the button.
+ * deals and the conversation, and nothing runs until a person makes a separate request.
  */
 import type { Scope } from './conversations';
 import { type State, myDeals } from './state';

@@ -216,7 +216,7 @@ async function caller() {
     places: () => ({ sharedPath: process.env.PUNCHLIST_FIXTURE_SHARED }),
     soffice: () => process.env.PUNCHLIST_FIXTURE_SOFFICE ?? process.execPath,
   };
-  const connected = await connectOrStart(install, 'outside');
+  const connected = await connectOrStart(install);
   channel.send('bootstrap', connected.ok ? { ok: true, epoch: connected.value.epoch } : connected);
   if (!connected.ok) return process.disconnect();
   for (;;) {

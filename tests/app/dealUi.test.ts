@@ -4,58 +4,10 @@ import { expect, it, vi } from 'vitest';
 import { checkedOffer } from '../../src/app/answerOffer';
 import { allHits, loadAllForSearch } from '../../src/app/search';
 import { myDeals } from '../../src/app/state';
-import { Item, itemId } from '../../src/domain/checklist';
 import { firstMember } from '../../src/domain/model';
 import { derivedId } from '../../src/domain/derivedId';
 import { PORTFOLIO_ASSETS } from '../fixtures/portfolioQuestions';
 import { recoveryApp, recoveryDeal } from './recoveryKit';
-
-it('settles off only on a mounted checklist after listeners see the triggering state', async () => {
-  const app = recoveryApp();
-  const { store } = app;
-  try {
-    const dealId = await recoveryDeal(app);
-    const route = { name: 'checklist', dealId } as const;
-    const turns: string[] = [];
-    store.subscribe((state) => turns.push(state.ui.checklistFilter));
-    store.ui({ route: { ...route, dealId: 'missing' }, checklistFilter: 'off' });
-    await Promise.resolve();
-    expect(store.get().ui.checklistFilter).toBe('off');
-    store.ui({ route });
-    store.ui({ route: { name: 'qa', dealId } });
-    await Promise.resolve();
-    expect(store.get().ui.checklistFilter).toBe('off');
-    store.ui({ route });
-    store.ui({ checklistFilter: 'gap', selectedChecklist: 'explicit' });
-    await Promise.resolve();
-    expect(store.get().ui).toMatchObject({ checklistFilter: 'gap', selectedChecklist: 'explicit' });
-    const text = 'Confirm lender consent to the transfer of the project company.';
-    const id = itemId(dealId, text);
-    const deal = store.get().deals[dealId];
-    store.get().items[id] = Item.parse({ id, dealId, text, off: true, rev: 1,
-      createdAt: deal.createdAt, updatedAt: deal.updatedAt });
-    store.ui({ checklistFilter: 'off' });
-    await Promise.resolve();
-    expect(store.get().ui.checklistFilter).toBe('off');
-    store.get().items = {};
-    for (const checked of [undefined, 'failed'] as const) {
-      if (checked) store.get().checklists[dealId] = checked;
-      else delete store.get().checklists[dealId];
-      turns.length = 0;
-      store.ui({ checklistFilter: 'off' });
-      expect(turns).toEqual(['off']);
-      await Promise.resolve();
-      expect(turns).toEqual(['off', 'all']);
-    }
-    turns.length = 0;
-    for (const filter of ['off', 'off', 'off'] as const) store.ui({ checklistFilter: filter });
-    await Promise.resolve();
-    expect(turns).toEqual(['off', 'off', 'off', 'all']);
-  } finally {
-    store.closing();
-    await app.repo.close();
-  }
-});
 
 it('uses the same twenty owned deals for search, loading and answers across a forty-deal portfolio', async () => {
   const app = recoveryApp();

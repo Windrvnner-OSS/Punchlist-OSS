@@ -20,7 +20,7 @@ async function fixture() {
   const { store } = app;
   const workbook = files();
   store.services.qaLogs = workbook.f;
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   cleanups.push(() => session.dispose());
   return {
     app, store, dealId, workbook,

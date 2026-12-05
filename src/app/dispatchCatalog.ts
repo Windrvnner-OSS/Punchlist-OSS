@@ -16,8 +16,8 @@ import { loadedDeal } from './actions/loadedDeal';
 import { prepareHostedQaImport } from './actions/qaImport';
 import { checklistImportFix, checklistPreviewRegistry } from './actions/checklistImportHeld';
 import { prepareHostedCloseSettled, prepareHostedUndoLastImport } from './actions/qaMaintenance';
-import { CATALOG, describeCatalog, hostedEntry, hostedInput, type CallContext, type CatalogEntry } from './catalog';
-import { admittedPolicy, hostedPolicy, publicRetry, type ReferenceSlot } from './catalogPolicy';
+import { describeCatalog, hostedEntry, hostedInput, type CatalogEntry } from './catalog';
+import { hostedPolicy, publicRetry, type ReferenceSlot } from './catalogPolicy';
 import { parseBase, staleBaseAdmission } from './staleBase';
 import { numberedIssuesLists } from './issuesList';
 import { dealFindings } from './state';
@@ -58,20 +58,10 @@ function lookupRefusal(entry: InputEntry, input: unknown, slot: ReferenceSlot, r
 }
 
 function adaptInput(
-  store: Store, entry: InputEntry, raw: unknown, slot?: ReferenceSlot, hosted = false,
+  store: Store, entry: InputEntry, raw: unknown, slot?: ReferenceSlot,
 ): Result<unknown> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return ok(raw);
   const input = raw as Record<string, unknown>;
-  // #1739: The deal creation follow-up owns the flag that suppresses Undo.
-  if (!hosted && entry.name === 'AddDealItems' && Object.hasOwn(input, 'fresh')) {
-    const message = 'The creation flag is supplied by the deal creation follow-up';
-    return fail(invalid(message, { fresh: message }));
-  }
-  // #1739: A caller's request cannot supply the observed deletion snapshot.
-  if (!hosted && entry.name === 'DeleteDeal' && Object.hasOwn(input, 'seen')) {
-    const message = 'The deletion snapshot is supplied by the host';
-    return fail(invalid(message, { seen: message }));
-  }
   const reference = slot ? input[slot] : undefined;
   if (!slot || typeof reference !== 'string') return ok(input);
   // #1739: ResolveConflict uses the literal empty deal ID for the firm list.
@@ -81,23 +71,16 @@ function adaptInput(
   return lookupRefusal(entry, { ...input, [slot]: validationDealId }, slot, resolved.error);
 }
 
-export function parseHostedRequest(store: Store, request: CatalogRequest) {
-  return parseCatalogRequest(store, request, { mode: 'hosted' });
-}
-
-type CatalogMode = { mode: 'hosted' } | { mode: 'inProcess'; context: CallContext };
-
-function parseCatalogRequest(store: Store, request: CatalogRequest, selection: CatalogMode) {
+function parseHostedRequest(store: Store, request: CatalogRequest) {
   const { name } = request;
-  const hosted = selection.mode === 'hosted';
-  const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, selection.context.kind);
-  const entry = hosted ? hostedEntry(name) : CATALOG.find((candidate) => candidate.name === name);
+  const policy = hostedPolicy(name);
+  const entry = hostedEntry(name);
   if (!entry || !policy) return fail(notFound('Catalog entry not found', request.name));
   const base = parseBase(name, request.base);
   if (!base.ok) return base;
-  const refused = catalogAdmission(store, entry, policy, hosted);
+  const refused = catalogAdmission(store, entry, policy);
   if (refused) return refused;
-  const parsed = parseCatalogInput(store, entry, request.input, policy.reference, hosted);
+  const parsed = parseCatalogInput(store, entry, request.input, policy.reference);
   return parsed.ok
     ? ok({ entry, policy, input: parsed.value, submissionId: request.submissionId, base: base.value })
     : parsed;
@@ -105,23 +88,22 @@ function parseCatalogRequest(store: Store, request: CatalogRequest, selection: C
 
 function parseCatalogInput(
   store: Store, entry: Parameters<typeof hostedInput>[0], input: unknown, slot: ReferenceSlot | undefined,
-  hosted: boolean,
 ) {
-  const schema = hosted ? hostedInput(entry) : entry.input;
-  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot, hosted);
+  const schema = hostedInput(entry);
+  const adapted = adaptInput(store, { ...entry, input: schema }, input, slot);
   if (!adapted.ok) return adapted;
   const parsed = schema.safeParse(adapted.value);
   if (!parsed.success) {
     return entry.kind === 'command' ? commandParseFailure(parsed.error) : actionParseFailure(parsed.error);
   }
-  return ok(hosted ? structuredClone(parsed.data) : parsed.data);
+  return ok(structuredClone(parsed.data));
 }
 
 function catalogAdmission(
-  store: Store, entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { writeAction?: boolean }, hosted: boolean,
+  store: Store, entry: Pick<CatalogEntry, 'name' | 'kind'>, policy: { writeAction?: boolean },
 ) {
   if (entry.kind === 'command' || policy.writeAction || entry.name === 'DiscardOperation') {
-    const quiet = hosted && (entry.name === 'Retry' || entry.name === 'DiscardOperation');
+    const quiet = entry.name === 'Retry' || entry.name === 'DiscardOperation';
     const refused = store.commandAdmission(entry.name, { quiet });
     if (entry.name === 'Chat' && refused && !refused.ok && 'reason' in refused.error
       && refused.error.reason === 'signedOut') return fail(chatSignIn(refused.error.message));
@@ -149,18 +131,6 @@ function prepareChecklistEdit(store: Store, input: ReturnType<typeof EditDeal.in
   return Promise.resolve(ok(undefined));
 }
 
-/** #1739: Use the internal catalog schemas for in-process callers. */
-export async function dispatchCatalog(
-  store: Store, request: CatalogRequest, context: CallContext,
-): Promise<Result<ActionOutcome>> {
-  const session = createCatalogSession(store, context, undefined, 'inProcess');
-  try {
-    return await session.dispatch(request);
-  } finally {
-    session.dispose();
-  }
-}
-
 function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: TakeIntake) {
   const needsFile = hostedIntakeRequired(request);
   if (needsFile && (!request.fileGrant || !takeIntake)) return stageFirst();
@@ -178,14 +148,13 @@ function parsePeerRequest(store: Store, request: CatalogRequest, takeIntake?: Ta
 
 /** #1739: Connections to one folder runtime share a hosted catalog session. */
 export function createCatalogSession(
-  store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
+  store: Store, signal?: AbortSignal,
   receipts?: ReceiptLifetime,
 ) {
   const confirmations = confirmationRegistry(signal, undefined, receipts);
   let disposed = false;
-  const live = () => confirmations.live() && !store.quiescing;
-  const admitted = mode === 'inProcess' ? confirmations.live : live;
-  const checklists = checklistPreviewRegistry(live);
+  // #1739: The host stops intake before quiescing. An admitted request keeps its session until retirement.
+  const checklists = checklistPreviewRegistry(confirmations.live);
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -198,12 +167,11 @@ export function createCatalogSession(
   async function dispatch(
     request: CatalogRequest, takeIntake?: TakeIntake, connection?: AbortSignal,
   ): Promise<Result<ActionOutcome>> {
-    if (!admitted() || connection?.aborted) return fail(notFound('Catalog session is no longer available'));
-    if (mode === 'inProcess') return dispatchInProcess(store, request, context);
+    if (!confirmations.live() || connection?.aborted) return fail(notFound('Catalog session is no longer available'));
     const parsed = parsePeerRequest(store, request, takeIntake);
     if (!parsed.ok) return checklistImportFix(request.name, parsed);
     const owned = ownedBy(confirmations, connection);
-    const run = () => runHostedRequest(store, parsed.value, owned.registry, context, connection);
+    const run = () => runHostedRequest(store, parsed.value, owned.registry, connection);
     try {
       return await checklists.route(store, parsed.value, request.name, owned.registry.live, run);
     } finally {
@@ -212,15 +180,10 @@ export function createCatalogSession(
   }
 
   return {
-    describe: () => describeCatalog(context.kind, mode),
+    describe: () => describeCatalog(),
     dispatch, dispose, hasReceipt: confirmations.hasReceipt,
     confirm: async (receipt: string, answer: unknown) => confirmations.confirm(receipt, answer),
   };
-}
-
-function dispatchInProcess(store: Store, request: CatalogRequest, context: CallContext) {
-  const parsed = parseCatalogRequest(store, request, { mode: 'inProcess', context });
-  return parsed.ok ? executeHostedRequest(store, parsed.value) : parsed;
 }
 
 /**
@@ -243,11 +206,10 @@ function ownedBy(confirmations: ConfirmationRegistry, connection?: AbortSignal) 
 type ParsedRequest = Extract<ReturnType<typeof parseHostedRequest>, { ok: true }>['value'];
 
 function runHostedRequest(
-  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, context: CallContext,
-  connection?: AbortSignal,
+  store: Store, request: ParsedRequest, confirmations: ConfirmationRegistry, connection?: AbortSignal,
 ): Promise<Result<ActionOutcome>> {
   const { entry, input, submissionId } = request;
-  if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations, context);
+  if (entry.name === 'Retry') return retryOperation(store, input as { opId: string }, confirmations);
   if (entry.name === 'Undo') {
     return undoOperation(store, input as { opId: string }, confirmations.live, submissionId);
   }
@@ -267,11 +229,11 @@ function restoreHostedFolder(store: Store, request: ParsedRequest) {
 }
 
 async function retryOperation(
-  store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry, context: CallContext,
+  store: Store, { opId }: { opId: string }, confirmations: ConfirmationRegistry,
 ): Promise<Result<ActionOutcome>> {
   const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-    if (context.kind === 'outside' && !publicRetry(operation.command)) {
+    if (!publicRetry(operation.command)) {
       return fail(notFound('Catalog entry not found', operation.command));
     }
   });

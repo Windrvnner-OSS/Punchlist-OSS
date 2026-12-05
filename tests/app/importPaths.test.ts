@@ -7,7 +7,7 @@ import { PreviewQaImport, ApplyQaImport, HostedQaApplyInput } from '../../src/ap
 import { PreviewIssuesList, ApplyIssuesList } from '../../src/app/actions/issuesList';
 import { PreviewChecklistImport, ApplyChecklistImport } from '../../src/app/actions/checklistImport';
 import { KeepImportedLog } from '../../src/app/actions/keepImportedLog';
-import { readFileAtPath } from '../../src/backend/importFile';
+import { readFileAtPath } from '../adapters/readFileAtPath';
 import { createCatalogPeer } from '../../src/host/catalogPeer';
 import type { FolderRuntime } from '../../src/host/runtime';
 import { dealQuestions } from '../../src/app/state';

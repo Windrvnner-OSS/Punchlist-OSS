@@ -17,8 +17,6 @@ import { startIndexing } from './indexing';
 const SUFFIX = ' (recovered)';
 /** the copy's name: the deal's own, cut so that the suffix fits in a deal's longest name */
 export const recoveredName = (name: string) => `${cleanName(name || 'Deal').slice(0, DEAL_NAME_MAX - SUFFIX.length).trim()}${SUFFIX}`;
-/** a copy's name as [the deal's own, " (recovered)"], so a heading short of room shortens the first and always shows the second; else [name, ''] */
-export const recoveredParts = (name: string): [string, string] => (name.endsWith(SUFFIX) && name.length > SUFFIX.length ? [name.slice(0, -SUFFIX.length), SUFFIX] : [name, '']);
 
 /** deals being kept now, so two looks at the shared folder close together make one copy */
 const busy = new WeakMap<Store, Set<string>>();
@@ -75,7 +73,7 @@ async function keepUnseenDeal(store: Store, deal: UnseenDeal, recover: Recover, 
   }
   await store.tookCopy(deal.dealId, result.value.dealId, result.value.ids);
   const copy = store.get().deals[result.value.dealId];
-  // #1739: Register the kept notice separately from its window presentation.
+  // #1739: Register the kept notice separately from the transient notice.
   store.keepNotice({ text: recoveredNotice(deal, store.get().user?.name), glyph: 'warn' });
   if (copy?.folders.length) store.track(startIndexing(store, copy.id, copy.folders));
 }

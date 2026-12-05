@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { findSoffice, placesFor, syncedFolders, teamFolders, type Places } from './platform';
 
-export interface InstallOptions {
+interface InstallOptions {
   appData: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;

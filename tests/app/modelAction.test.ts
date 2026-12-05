@@ -17,7 +17,7 @@ const result = (using: string) => ok({ kind: 'action', data: { default: 'standar
 
 function dispatch(host: RunningHost, input: { model?: string } = {}) {
   return host.accept(async ({ store, retired }) => {
-    const session = createCatalogSession(store, { kind: 'outside' }, retired);
+    const session = createCatalogSession(store, retired);
     try {
       return await session.dispatch({ name: 'Model', input });
     } finally {

@@ -35,7 +35,7 @@ it('applies a staged Q&A log without the caller re-sending its rows, and refuses
   const dealId = await largeDeal(made);
   const questions = dealQuestions(made.store.get(), dealId);
   const bytes = csvOf(questions.map(({ n, text }) => `${n},"${text}",Counsel,Sent.`));
-  const peer = createCatalogSession(made.store, { kind: 'outside' });
+  const peer = createCatalogSession(made.store);
   const unstaged = await peer.dispatch({ name: 'ApplyQaImport', input: { dealId } });
   expect(unstaged).toMatchObject({ ok: false, error: { message: expect.stringContaining('stage the file first') } });
   const pending = await applyStaged(peer, { dealId }, bytes);
@@ -52,7 +52,7 @@ it('applies a staged Q&A log without the caller re-sending its rows, and refuses
 it('refuses a staged apply whose file differs from the preview it names', async () => {
   const app = make();
   const dealId = await emptyDeal(app);
-  const peer = createCatalogSession(app.store, { kind: 'outside' });
+  const peer = createCatalogSession(app.store);
   const first = await previewId(peer, dealId, csvOf(['1,"Confirm the signed copy.",Counsel,']));
   if (!first.ok || first.value.kind !== 'action') throw new Error(JSON.stringify(first));
   const { previewId: identity } = first.value.data as { previewId: string };

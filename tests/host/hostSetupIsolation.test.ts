@@ -74,7 +74,7 @@ test('outside transport exposes public settings but rejects private setup names 
   await seed(options);
   const host = await processHost(options);
   const connect = await fixtureConnector(enabled);
-  const outside = resultValue(await connect(options.install, 'outside'));
+  const outside = resultValue(await connect(options.install));
   try {
     const description = resultValue(await outside.catalog.describe());
     await expectPublicSignIn(description, outside.catalog.dispatch);

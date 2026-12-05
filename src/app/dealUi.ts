@@ -4,7 +4,6 @@ import type { State } from './state';
 const DEAL_UI_DEFAULTS = {
   findingFilter: { status: 'open', workstream: '', reviewed: '' },
   qaFilter: { status: 'open', workstream: '', text: '' },
-  checklistFilter: 'all', selectedQuestion: null, selectedChecklist: null,
 } as const;
 
 // Each deal starts with its own mutable filters.

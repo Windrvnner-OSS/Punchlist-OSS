@@ -22,7 +22,7 @@ test('the host carries a published file to a recovered deal before sending it wi
   });
   store.services.docs.carryAttached = carry;
   const stop = startUnattended(store);
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     const attached = await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'file' },
       () => ok({ name: file.doc, arrayBuffer: async () => Uint8Array.of(1).buffer }));

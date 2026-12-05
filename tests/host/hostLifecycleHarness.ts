@@ -167,12 +167,17 @@ function instrumentShutdown(source: string) {
         }
         else if (kind === 'hold public') fixture.holdPublic = true;
         else if (kind === 'before Store') {
+          const catalog = createCatalogPeer(new AbortController().signal);
           const admitted = host.accept(async (runtime) => {
             fixture.control.send('before Store');
             await fixture.control.next('release before Store');
-            return fixtureRequest(runtime, ['edit', value]);
+            return ok(await catalog(runtime, {
+              method: 'catalog.dispatch', payload: { name: 'EditQuestionField', input: value },
+            }));
           });
-          void admitted.then((result) => fixture.control.send('Store result', result));
+          void admitted.then((reply) => {
+            fixture.control.send('Store result', { result: reply.ok ? reply.value : reply });
+          });
         }
         else if (kind === 'switch') fixture.control.send('fixture result', await host.changeFolder(value));
         else if (kind === 'work calls') fixture.control.send('fixture result', ok(fixture.workCalls));

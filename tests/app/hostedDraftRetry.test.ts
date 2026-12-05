@@ -9,7 +9,7 @@ import { deal, make } from './conversationsKit';
 test('hosted draft retry reuses the durable reply and original operation', async () => {
   const draft = vi.fn(async () => ok({ status: 'found' as const, text: 'Signed agreement', sources: [] }));
   const { store, repo } = make({ ai: { draft } });
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   let restore = () => {};
   try {
     const dealId = await deal(store);

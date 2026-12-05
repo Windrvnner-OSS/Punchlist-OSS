@@ -1,7 +1,5 @@
 /**
- * Rules for a conversation's list of messages that both the store and the conversation screens rely on, and where a
- * window keeps conversations when nothing else does. Kept apart from conversations.ts so the store can use them without
- * importing the screens' code.
+ * Merge stored and in-memory conversations. If no conversation port is supplied, keep them in local storage.
  */
 import { editLocal } from './localSettings';
 import { z } from 'zod';
@@ -65,10 +63,11 @@ function linkedReplies(messages: Message[]): Message[] {
 }
 
 /**
- * One conversation as kept (`kept`) and as this window holds it (`here`), merged by message id. A kept message stands
- * unless the kept copy is not answered and this window has it waiting for its answer, or answered (a retry whose saving
- * failed); a finished answer is never replaced by one that is not. A message only this window has stays. Returns the
- * messages in order, as pairs, and whether this window holds a finished message the kept copy lacks, or a stand-in answer
+ * One conversation as kept (`kept`) and as this Store holds it (`here`), merged by message id. A kept message stands
+ * unless the kept copy is not answered and this Store has it waiting for its answer, or answered (a retry whose saving
+ * failed); a finished answer is never replaced by one that is not. A message only this Store has stays. Returns the
+ * messages in order, as pairs, and whether this Store holds a finished message the kept copy lacks, or a stand-in
+ * answer
  * was added: then it is kept.
  */
 export function merged(kept: Message[], here: Message[]): { list: Message[]; unkept: boolean } {
@@ -156,9 +155,9 @@ function readLocalSuggestions(local: LocalStore) {
 
 /**
  * Conversations kept locally when no shared conversation store is supplied. A save adds
- * messages to a conversation by id and never writes the whole set back, so two windows asking in one conversation each
- * keep their messages. An answer still waiting is kept too, so another window shows it waiting. A finished answer is
- * never written over by a copy that is not (a window still showing another window's answer as waiting), so one window
+ * messages to a conversation by id and never writes the whole set back, so two Stores asking in one conversation each
+ * keep their messages. An answer still waiting is kept too, so another Store shows it waiting. A finished answer is
+ * never written over by a copy that is not (a Store still showing another Store's answer as waiting), so one Store
  * cannot take back another's answer. One damaged conversation does not cost the others.
  */
 export function localConversations(local: LocalStore): ConversationStore {

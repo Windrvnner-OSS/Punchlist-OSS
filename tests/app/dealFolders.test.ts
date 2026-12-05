@@ -41,7 +41,7 @@ describe('folder actions', () => {
     const { deal } = await createFixtureDeal(store, form);
     const message = 'The delete snapshot is unavailable';
     vi.spyOn(repo, 'seen').mockRejectedValue(new Error(message));
-    const catalog = createCatalogSession(store, { kind: 'outside' });
+    const catalog = createCatalogSession(store);
     expect(await catalog.dispatch({ name: 'DeleteDeal', input: { dealId: deal!.id } })).toMatchObject({
       ok: false, error: { message },
     });
@@ -103,7 +103,7 @@ describe('deal checks with the repository and document service', () => {
     const { deal } = await createFixtureDeal(store, form);
     const old = deferred<Awaited<ReturnType<NonNullable<typeof repo.seen>>>>();
     vi.spyOn(repo, 'seen').mockImplementationOnce(() => old.promise);
-    const catalog = createCatalogSession(store, { kind: 'outside' });
+    const catalog = createCatalogSession(store);
     const request = { name: 'DeleteDeal', input: { dealId: deal!.id } };
     const opening = catalog.dispatch(request);
     const current = await preview(catalog, request);
@@ -117,7 +117,7 @@ describe('deal checks with the repository and document service', () => {
     const { deal } = await createFixtureDeal(store, form);
     const match = deal!.name;
     const seen = vi.spyOn(repo, 'seen');
-    const catalog = createCatalogSession(store, { kind: 'outside' });
+    const catalog = createCatalogSession(store);
     const dialog = await preview(catalog, { name: 'DeleteDeal', input: { dealId: deal!.id } });
     expect(seen).toHaveBeenCalledExactlyOnceWith(deal!.id);
     expect(await catalog.confirm(dialog.receipt, { kind: 'typeName', name: 'Lucérne' })).toMatchObject({ ok: false });
@@ -151,7 +151,7 @@ it.each(changedNames)('DeleteDeal rejects %s and accepts the exact name', async 
 it.each(changedNames)('typeName rejects %s and accepts the exact name', async (_change, name) => {
   const { store } = await fixture();
   const { deal } = await createFixtureDeal(store, form);
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   const { receipt } = await preview(catalog, { name: 'DeleteDeal', input: { dealId: deal!.id } });
   expect(await catalog.confirm(receipt, { kind: 'typeName', name })).toMatchObject(nameMismatch);
   expect(await catalog.confirm(receipt, { kind: 'typeName', name: deal!.name })).toMatchObject({
@@ -168,7 +168,7 @@ it('requires exact delete confirmation across 120 deal names', async () => {
     for (const area of areas) {
       const name = `Project ${project} ${area}`;
       const { deal } = await createFixtureDeal(store, { ...form, name });
-      const catalog = createCatalogSession(store, { kind: 'outside' });
+      const catalog = createCatalogSession(store);
       const { receipt } = await preview(catalog, { name: 'DeleteDeal', input: { dealId: deal!.id } });
       const altered = `Project  ${project} ${area}`;
       expect(await catalog.confirm(receipt, { kind: 'typeName', name: altered }), name).toMatchObject(nameMismatch);

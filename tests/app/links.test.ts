@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { briefParts, withoutFindingLinks } from '../../src/app/conversations';
+import { withoutFindingLinks } from '../../src/app/threads';
 import { allHits } from '../../src/app/search';
 import { initialState } from '../../src/app/state';
 import { Finding, Question, firstMember } from '../../src/domain/model';
@@ -14,8 +14,6 @@ const questionId = derivedId('q', ['permits']);
 
 it('retains loose text and complete literal braces around several finding links', () => {
   const paragraph = ` Keep {literal} {Permit A|${findingId}} and {cl. 4|other} {B|${findingId}}.  `;
-  const parts = briefParts(paragraph).map((part) => typeof part === 'string' ? part : [part[1], part[2]]);
-  expect(parts).toEqual([' Keep {literal} ', ['Permit A', findingId], ' and {cl. 4|other} ', ['B', findingId], '.  ']);
   expect(withoutFindingLinks(paragraph)).toBe(' Keep {literal} Permit A and {cl. 4|other} B.  ');
 });
 

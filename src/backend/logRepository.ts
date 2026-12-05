@@ -182,13 +182,15 @@ const unreadable = (error: unknown): Failure => ({
   ...UNREADABLE,
   message: `${UNREADABLE.message}: ${errorText(error)}`,
 });
-// Said on screen as they are (an Undo's refusal, say), so they name no record id: the failure carries it as `recordId`.
+// Reported verbatim to the caller (an Undo's refusal, say), so they name no record id: the failure carries it as
+// `recordId`.
 // A held draft's notice tells this refusal apart by its type (`versionsOpen`), not by its words.
 const TWO_VERSIONS = 'Another PC changed this at the same time, and nobody has chosen between the two versions yet, so nothing was changed';
 /**
  * Is this a kind whose versions a person is asked to choose between? Only those refuse a write while the choice is open.
  * A deletion note or a person's own list of deals can have two versions too (a record deleted on two PCs writes two
- * notes), but no screen offers a choice between them, so refusing would shut the record for good: a deleted record could
+ * notes), but the catalog offers no choice between them, so refusing would shut the record for good: a deleted
+ * record could
  * never be restored, and a delete beside an edit could never be chosen between. A write to such a kind is
  * taken when the writer had seen every version there is (`seen` on the write); it is based on all of them, so it
  * replaces them all, on every PC. One that had not seen them all is refused as a conflict, to be read again first.
@@ -395,8 +397,8 @@ export class LogRepository implements Repository {
     }
     const changed = new Set<string>(); const whole = this.readFiles(mine, changed);
     if (!whole) this.miss = LOCKED;
-    // A file of the deal that cannot be opened just now leaves the deal unread: a read of it fails, not as unreachable (the window
-    // offers Retry) and a change to it is refused, rather than either going by part of it. The files that did open
+    // A file that cannot be opened leaves the deal unread. Refuse the read or write rather than use partial data.
+    // The files that did open
     // are kept, so a later try opens only the rest. There is no giving up: a deal read without one of its files would show
     // as complete when it is not, and a change made to it then could clash or repeat a question's number.
     if (!whole) { this.tellEarlier(changed, scope); return false; }

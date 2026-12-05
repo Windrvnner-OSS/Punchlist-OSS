@@ -23,7 +23,7 @@ import { missingCopiedFact } from '../domain/suggestionPair';
 import { suggestionLog, type SuggestionLine } from './conversationLogSuggestions';
 import { appendOwn, healOwn, holdsFailedAppend, readOwn, wholeLines } from './ownFile';
 
-export interface ConversationLogOptions {
+interface ConversationLogOptions {
   shared: Folder; local: Folder;
   /** this install's id (the repository's) */
   installId: string;

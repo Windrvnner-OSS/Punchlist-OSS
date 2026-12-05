@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Check everything is an action: it runs through the one catalog and returns the check's summary as data (#1624).
 import { afterEach, describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { CheckEverything, CHECK_RUNNING } from '../../src/app/actions/checkEverything';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { ImportQuestions } from '../../src/app/commands/importQuestions';

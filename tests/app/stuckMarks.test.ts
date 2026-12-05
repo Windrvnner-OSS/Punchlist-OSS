@@ -48,7 +48,7 @@ describe('a chat reply', () => {
     const reply = made.store.get().threads[convKey(scope)].at(-1)!;
     expect(reply).toMatchObject({ role: 'ai', state: 'failed' });
     answer.restore();
-    await createCatalogSession(made.store, { kind: 'internal' }).dispatch({
+    await createCatalogSession(made.store).dispatch({
       name: 'Chat', input: { dealId, retry: true },
     });
     expect(made.store.get().threads[convKey(scope)].at(-1)).toMatchObject({ id: reply.id, state: 'done' });

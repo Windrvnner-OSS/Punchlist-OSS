@@ -80,7 +80,7 @@ export interface Repository {
 export type PhraseItem = { kind: 'gap' | 'finding'; id: string; what: string; need: string };
 
 export type RankedDocuments = { items: RankedDocument[]; meaningIndex: MeaningIndexStatus };
-export type RankedDocument = { docId: string; name: string; folder: string; rank: number };
+type RankedDocument = { docId: string; name: string; folder: string; rank: number };
 
 export interface AiService {
   /** One deal's document ranking before chat batching, with one-based positions and index coverage. */
@@ -146,7 +146,7 @@ export interface AiService {
   memo?(dealId: string): Promise<Result<{ summary: string[]; ratings: Record<string, import('../domain/memo').Rating>; /** the open findings grouped into risks, the key ones written up (domain/memo `RiskGroup`); absent from a service that does not group them */ risks?: import('../domain/memo').RiskGroup[] }>>;
   /**
    * Optional. Whether an answer from a conversation addresses a question on the deal, asked only when a
-   * person presses the button on a suggested open question. The backend judges from the two texts, with no documents,
+   * person requests a check on a suggested open question. The backend judges from the two texts, with no documents,
    * and chooses the model. Only a verdict for the person to read, `why` in one short sentence: it changes nothing.
    */
   addresses?(input: { dealId: string; question: string; answer: string }): Promise<Result<{ verdict: 'yes' | 'partly' | 'no'; why: string }>>;
@@ -173,7 +173,7 @@ export interface AiService {
   /**
    * Optional. Given the top of each sheet of a spreadsheet, propose where the Q&A table is: which sheet, which row holds the
    * headings, and which heading is which field (by the heading's own text). It is a proposal only: the app checks it against
-   * the file, shows it in the import dialog, and the person can change every part before importing.
+   * the file, reports it in the import preview, and the person can change every part before importing.
    *
    * The backend decides how to ask: from `sheets` (the top rows as text, which keeps exact row numbers), or by uploading
    * `bytes` the way other documents are. No model is named: this is a small job for the backend's cheapest model.
@@ -199,7 +199,8 @@ export interface AiService {
    * with no document that settles it (`need` says what would), or an open finding (`what` is its title, `need` its next
    * step). Each question asks plainly for what would settle it, in the deal team's voice. A reply cut off or
    * missing items is asked for again in smaller parts; an item that gets no question even when asked alone is null, for
-   * the dialog to name, and the run fails only when no item got one (linking design, section 13). The fast model's job.
+   * the preview to identify, and the run fails only when no item got one (linking design, section 13). The fast
+   * model's job.
    * `id` is the item's record id, which the model is shown it by: a checklist item id for a gap, a finding id for a
    * finding (#1162).
    */
@@ -281,7 +282,7 @@ export interface Research { steps: ResearchStep[]; ms: number; read?: { docs: nu
  * the item was last checked. A backend that does not give them is shown without them; nothing is made up in their place.
  */
 /** A place a satisfied item stands on, with the result of checking its quote. */
-export interface ChecklistSource {
+interface ChecklistSource {
   doc: string;
   docId: string;
   loc: string;
@@ -459,7 +460,7 @@ export interface DraftFamily {
   mode: 'auto' | 'linked';
   drafts: { docId: string; path: string; current: boolean; gone: boolean; clues: { kind: string; text: string }[] }[];
 }
-export interface FamilyLinkVersion {
+interface FamilyLinkVersion {
   id: string;
   by: string;
   from: string;
@@ -484,17 +485,10 @@ export interface DraftRef {
   gone?: boolean;
   clues?: { kind: string; text: string }[];
 }
-/** `pages` is the document's page count when it is known, for stepping through its pages in reading mode */
+/** `pages` is the document's page count when it is known. */
 export type PageView = { kind: 'pdf'; url: string | null; page: number; pages?: number } | { kind: 'sheet'; name: string; cols: string[]; rows: { r: number; cells: string[] }[]; cell?: string };
 
 export * from './local';
-
-/** Existing kept maps for Checklist questions. Record IDs follow a deal when it is recovered as a copy. */
-export interface ChecklistDraftMaps {
-  texts: Map<string, string>;
-  targets: Map<string, string>;
-  movedId: (id: string) => string;
-}
 
 export type { FileSystem } from './files';
 

@@ -27,7 +27,7 @@ This file covers only the parts that are not built yet. The built parts are desc
 3. Identities are never guessed. Wording is compared only for an exact match, after the normalization in section 5.
 4. Each thing has one name. A finding is named by its title; its id is never cited.
 5. Nothing is lost silently. Tombstones (deleted records kept so they can be restored), Undo, and a person's choice between two versions make sure of it.
-6. Citations are shown on hover and open in reading mode on click.
+6. Citations include their document and location. Use `read pages` to read the cited source.
 7. Every PC shows the same thing in the same order, once it has the same files.
 
 ## 3. The shared notes, check, and room files

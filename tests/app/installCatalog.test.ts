@@ -31,7 +31,7 @@ test.each(contexts)('SignIn keeps credentials out of $kind replies and diagnosti
 
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
-    const session = createCatalogSession(store, context);
+    const session = createCatalogSession(store);
     try {
       const journal = resultValue(await backend.repo.list('op'));
       const catalog = session.describe();

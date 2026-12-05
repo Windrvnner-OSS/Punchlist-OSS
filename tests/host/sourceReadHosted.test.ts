@@ -40,7 +40,7 @@ test('discovers and dispatches spreadsheet and PDF reads through the outside hos
   try {
     const built = await import(pathToFileURL(path.join(directory, 'connect.mjs')).href);
     const connect: typeof connectOrStart = built.connectOrStart;
-    const outside = resultValue(await connect(options.install, 'outside'));
+    const outside = resultValue(await connect(options.install));
     try {
       const actions = resultValue(await outside.catalog.describe());
       expect(actions).toEqual(expect.arrayContaining([

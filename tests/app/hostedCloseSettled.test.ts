@@ -38,7 +38,7 @@ test('a hosted receipt closes only selected settled questions and keeps Undo', a
       refreshedBeforeWrite.push(closing.every((id) => store.get().questions[id].status !== 'closed'));
       return original(...args);
     });
-    const catalog = createCatalogSession(store, { kind: 'outside' });
+    const catalog = createCatalogSession(store);
     const all = selected.map(({ id }) => id);
     for (const questionIds of [[all[0]], all]) {
       refresh.mockClear();
@@ -70,7 +70,7 @@ async function refuseDeferredCloses(
 ) {
   const request = { name: 'CloseSettledQuestions', input: { dealId, questionIds } };
   for (const retire of [false, true]) {
-    const catalog = createCatalogSession(store, { kind: 'outside' });
+    const catalog = createCatalogSession(store);
     const entered = gate<void>();
     const release = gate<void>();
     store.services.ai.checklist = async () => {

@@ -9,7 +9,7 @@ import { hostFolderRequests, hostPlace, teamFolderProblem } from './hostPlace';
 import type { Install } from './install';
 import { createFolderRuntime, type FolderRuntime, type StoreServices } from './runtime';
 
-export interface HostOptions {
+interface HostOptions {
   install: Install;
   backendOptions(folder: string, person: string | null): BackendOptions;
   storeServices(backend: Backend): StoreServices;

@@ -188,7 +188,7 @@ async function checkUnstagedReads(search: MeaningSearch): Promise<void> {
     for (const { id, name, pages } of buildEnglishRoom(1).docs) {
       add({ docId: id, name, folder: RANKING_ROOM, rel: name, hash: id, size: 1, pages: pages.length }, null, deal);
     }
-    const catalog = createCatalogSession(made.store, { kind: 'outside' });
+    const catalog = createCatalogSession(made.store);
     const message = 'The medium meaning search model files are missing.';
     expect(await catalog.dispatch({ name: 'RankDocuments', input: { deal, query: 'credit' } })).toMatchObject({
       ok: false,

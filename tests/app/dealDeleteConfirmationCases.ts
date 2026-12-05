@@ -10,8 +10,8 @@ test.each(['typeDealName', 'deleteFinal'] as const)('deal deletion preserves a l
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const { dealId, questionId } = input;
-    const internal = createCatalogSession(store, { kind: 'internal' });
-    const outside = createCatalogSession(store, { kind: 'outside' });
+    const internal = createCatalogSession(store);
+    const outside = createCatalogSession(store);
     const requested = resultValue(await internal.dispatch({ name: 'DeleteDeal', input: { dealId } }));
     if (requested.kind !== 'confirmation') throw new Error('Expected confirmation');
     const typeName = { kind: 'typeName', name: 'Project Journal fixture' } as const;
@@ -34,7 +34,7 @@ test('deal deletion refuses local work that arrives after the journal is pending
   await withCatalogHost(async (host) => {
     const { store, backend } = host.active()!;
     const { dealId, questionId } = input;
-    const peer = createCatalogSession(store, { kind: 'internal' });
+    const peer = createCatalogSession(store);
     const typed = resultValue(await peer.dispatch({ name: 'DeleteDeal', input: { dealId } }));
     if (typed.kind !== 'confirmation') throw new Error('Expected confirmation');
     const final = resultValue(await peer.confirm(typed.receipt, { kind: 'typeName', name: 'Project Journal fixture' }));

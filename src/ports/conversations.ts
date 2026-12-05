@@ -5,8 +5,8 @@ import type { Research } from './index';
 import type { ModelThread } from './modelThread';
 
 /**
- * One message of a conversation, as it is kept. An answer still waiting (`pending`) is kept only in the window's
- * local store, so another window shows it waiting.
+ * One message of a conversation, as it is kept. An answer still waiting (`pending`) is kept only in the Store's
+ * local store, so another Store shows it waiting.
  */
 export interface KeptMessage {
   id: string;
@@ -30,7 +30,7 @@ export const ANSWER_OFFER_PAGES = ['overview', 'findings', 'checklist', 'qa'] as
 export type AnswerOfferPage = (typeof ANSWER_OFFER_PAGES)[number];
 
 /**
- * An action offered as a button under an answer (#1054), once the app has checked what the model proposed
+ * An action offered with an answer (#1054), once the app has checked what the model proposed
  * (app/answerOffer.ts).
  */
 export type AnswerOffer =
@@ -39,7 +39,7 @@ export type AnswerOffer =
   | { kind: 'question'; text: string };
 /**
  * A person's conversations follow them between PCs. The backend uses the synced folder
- * (`conversationLog.ts`). Without this optional port, the browser keeps them in the window's local store
+ * (`conversationLog.ts`). Without this port, the Store keeps them in local storage
  * (`localConversations` in `app/threads.ts`). Each read returns the signed-in person's history.
  */
 export interface ConversationStore {

@@ -1,7 +1,7 @@
 /**
  * Draft all: request a draft for every eligible open question, four in flight, stoppable, and say how each ended
  * (#1626). Progress lives in UI state; every change to a question still goes through RequestDraft/ApplyDraft, so a
- * stop or a reload leaves nothing half-done.
+ * stopping or restarting leaves no write half-done.
  */
 import { z } from 'zod';
 import { dealMissing, defineAction } from '../action';
@@ -42,7 +42,7 @@ export function stopDraftAll(store: Store, dealId: string) {
   return true;
 }
 
-/** One more question dealt with: the batch the window shows moves on. */
+/** Advance draft-batch progress after processing one question. */
 function countDone(store: Store, dealId: string) {
   store.activity(({ batch }) => ({
     batch: batch?.dealId === dealId ? { ...batch, done: batch.done + 1 } : batch,
@@ -160,7 +160,7 @@ function entriesOf(store: Store, todo: Question[], tally: Tally): DraftAllEntry[
 
 /**
  * The batch itself. `held`: a question whose response box holds text that is not saved, which a draft would hide: it
- * is left alone too. The batch the window shows ends here, however the run ends.
+ * is left alone too. The recorded batch ends here, however the run ends.
  */
 export function runDraftAll(
   store: Store, dealId: string, held?: Held, pauseForSignIn = true, approved?: Question[],

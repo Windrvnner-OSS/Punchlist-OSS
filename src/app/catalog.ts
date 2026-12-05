@@ -5,7 +5,7 @@ import type { Action } from './action';
 import { HostedQaApplyInput, HostedQaPreviewInput } from './actions/qaImport';
 import { ACTIONS } from './actions/all';
 import { hostedChecklistImportInput } from './actions/checklistImportHeld';
-import { admittedPolicy, hostedPolicy, mcpEnabled, type ReferenceSlot } from './catalogPolicy';
+import { hostedPolicy, mcpEnabled, type ReferenceSlot } from './catalogPolicy';
 import { inputSchemaOf } from './commandSchema';
 import { nonblankDealReference } from './dealReference';
 import type { Command } from './command';
@@ -16,11 +16,9 @@ import { DiscardOperation, Retry } from './operationControls';
 
 export type CatalogEntry = Command<any, any> | Action<any, any, any>;
 
-export const CATALOG: CatalogEntry[] = [...COMMANDS, ...ACTIONS];
-
 type HostedEntry = CatalogEntry | typeof DiscardOperation | typeof Retry;
 
-const hostedEntries: HostedEntry[] = [...CATALOG, Undo, DiscardOperation, Retry];
+const hostedEntries: HostedEntry[] = [...COMMANDS, ...ACTIONS, Undo, DiscardOperation, Retry];
 
 export function hostedEntry(name: string): HostedEntry | undefined {
   if (hostedPolicy(name)) return hostedEntries.find((entry) => entry.name === name);
@@ -40,9 +38,9 @@ const internalFields: Record<string, string[]> = {
 };
 
 const replacement = z.strictObject({
-  over: z.string().describe('The saved response the editor started from'),
-  typed: z.string().describe('The exact text currently in the editor'),
-}).optional().describe('The saved base and typed response when replacing editor text');
+  over: z.string().describe('The saved response before the edit'),
+  typed: z.string().describe('The exact response text to replace'),
+}).optional().describe('The saved base and typed response when replacing a response');
 
 const listRemovalByNumber = z.strictObject({
   dealId: z.string().min(1).describe('The deal id or name'),
@@ -71,9 +69,6 @@ export function hostedInput(entry: HostedEntry): z.ZodType {
   if (entry.name === 'AcceptDraft') shape.replacement = replacement;
   return z.strictObject(shape);
 }
-
-export type CallContext = { kind: 'internal' } | { kind: 'outside' };
-export type ClientKind = CallContext['kind'];
 
 export interface CatalogDescription {
   name: string;
@@ -105,25 +100,15 @@ function widenReference(schema: Schema, slot: ReferenceSlot) {
   for (const alternative of schema.anyOf ?? []) widenReference(alternative, slot);
 }
 
-function legacySchema(entry: HostedEntry): Schema {
-  const schema: Schema = inputSchemaOf(entry);
-  // #1739: In-process discovery still hides authority supplied by the host.
-  if (entry.name === 'DeleteDeal') delete schema.properties?.seen;
-  if (entry.name === 'AddDealItems') delete schema.properties?.fresh;
-  return schema;
-}
-
-export function describeCatalog(client: ClientKind, mode: 'hosted' | 'inProcess' = 'hosted'): CatalogDescription[] {
-  const hosted = mode === 'hosted';
-  const entries = hosted ? hostedEntries : CATALOG;
-  return entries.flatMap((entry) => {
+export function describeCatalog(): CatalogDescription[] {
+  return hostedEntries.flatMap((entry) => {
     const { name, kind, description } = entry;
-    const policy = hosted ? hostedPolicy(name) : admittedPolicy(name, client);
+    const policy = hostedPolicy(name);
     if (!policy) return [];
-    const schema: Schema = hosted ? inputSchemaOf({ input: hostedInput(entry) }) : legacySchema(entry);
+    const schema: Schema = inputSchemaOf({ input: hostedInput(entry) });
     if (policy.reference) widenReference(schema, policy.reference);
     // #1739: The host presents the conflict alternatives before accepting a selection.
-    const confirms = entry.confirms || (hosted && name === 'ResolveConflict');
+    const confirms = entry.confirms || name === 'ResolveConflict';
     const commandOutput = name === 'RemoveIssuesList'
       ? z.object({ kind: z.literal('command'), opId: z.string(), unchanged: z.boolean().optional() })
       : undefined;

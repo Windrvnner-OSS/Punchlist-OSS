@@ -17,7 +17,7 @@ test('lists and reads saved conversations through the host catalog, including af
     if (!accepted.ok) throw new Error(accepted.error.message);
     await accepted.value.done;
   }
-  const session = createCatalogSession(store, { kind: 'internal' });
+  const session = createCatalogSession(store);
   expect(await session.dispatch({ name: 'Chats', input: { deal: dealId, text: 'leas' } })).toMatchObject({
     ok: true, value: { data: { items: [{ number: 2, title: 'Check the lease' }] } },
   });
@@ -34,7 +34,7 @@ test('lists and reads saved conversations through the host catalog, including af
   });
   const again = make({ kv, local });
   await again.store.boot();
-  const restarted = createCatalogSession(again.store, { kind: 'internal' });
+  const restarted = createCatalogSession(again.store);
   expect(await restarted.dispatch(request)).toEqual(transcript);
 });
 
@@ -51,8 +51,8 @@ test('shows the live research of an answer started by another host session', asy
     research: async () => ok(live),
   } });
   await store.boot();
-  const writer = createCatalogSession(store, { kind: 'internal' });
-  const reader = createCatalogSession(store, { kind: 'internal' });
+  const writer = createCatalogSession(store);
+  const reader = createCatalogSession(store);
   const request = { name: 'Chats', input: { chat: '1' } };
   try {
     expect(await writer.dispatch({
@@ -86,7 +86,7 @@ test('names a pending reply that waits for sign-in', async () => {
   const get = store.get.bind(store);
   const signin = { out: true, sso: true, apiKey: true };
   const state = vi.spyOn(store, 'get').mockImplementation(() => ({ ...get(), signin }));
-  const session = createCatalogSession(store, { kind: 'internal' });
+  const session = createCatalogSession(store);
   const read = () => session.dispatch({ name: 'Chats', input: { chat: 'all' } });
   const withoutWait = expect.not.objectContaining({ waitingForSignIn: expect.anything() });
   const withMessages = (...messages: unknown[]) => ({ ok: true, value: { data: { messages } } });
@@ -135,7 +135,7 @@ test("says which sent files can be added to the finding's sources", async () => 
     attached: [lease, amendment],
   };
   for (const key of [finding, onDeal, onQuestion]) store.setThread(key, [sent]);
-  const session = createCatalogSession(store, { kind: 'internal' });
+  const session = createCatalogSession(store);
   const addSources = async (file: typeof lease) => resultValue(await session.dispatch({
     name: 'AttachDocumentToFinding', input: { dealId, findingId, ...file },
   }));

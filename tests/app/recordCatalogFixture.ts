@@ -12,7 +12,7 @@ export async function usingHostedCatalog(
   run: (world: ReturnType<typeof make>, session: Session) => Promise<void>,
 ) {
   const world = make();
-  const session = createCatalogSession(world.store, { kind: 'outside' });
+  const session = createCatalogSession(world.store);
   try {
     await run(world, session);
   } finally {
@@ -36,7 +36,7 @@ export async function usingPortfolio(run: (portfolio: Portfolio) => Promise<void
     await store.loadDeal(dealId);
     expect(Object.keys(store.get().questions)).toHaveLength(2376);
     expect(Object.keys(store.get().conflicts)).toHaveLength(101);
-    const session = createCatalogSession(store, { kind: 'outside' });
+    const session = createCatalogSession(store);
     try {
       await run({ store, repo, dealId, session });
     } finally {

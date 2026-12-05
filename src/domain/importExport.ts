@@ -16,7 +16,7 @@ export type Mapping = Record<ImportField, number | null>;
 /**
  * Which row of a sheet holds the column headings. A log often sits under a title and some padding, so this is the first
  * row, anywhere in the sheet, with a heading we recognize as the question column; failing that the first row. It is a
- * starting point only: the dialog shows it and the person can change it.
+ * starting point only: the import preview reports it, and the person can change it.
  */
 export function findHeaderRow(table: string[][]): number {
   const headingRow = table.findIndex((row) => suggestMapping(row).text != null);
@@ -53,21 +53,10 @@ const fullYear = (y: string) => (y.length === 4 ? +y : +y < 30 ? 2000 + +y : 190
 const TIME = /[ T]+([01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d+)?)?(?:\s*[AaPp]\.?[Mm]\.?)?$/;
 
 /**
- * A date as typed in a spreadsheet cell → YYYY-MM-DD, '' for blank, or null when it is not a real calendar date.
- * Never rolls an impossible date forward. On its own, a numeric date valid both ways gives its month-first reading; in an
- * import, prepareImport settles it from the dates around it (dateReadings). A year written with two digits is read as
- * Excel reads it. A month written as a word may come before or after the day, with an ordinal ("2nd") and with spaces,
- * hyphens or commas between. A date with a time is read as its date. A workbook's real date cell arrives as YYYY-MM-DD
- * (convert.ts), so it is never in doubt. A bare number (a serial date typed as text, or a cell with no date format) is not
- * read: it could as well be a plain number.
- */
-export function parseDate(v: unknown): string | null { const c = dateReadings(v); return c.length ? c[0] : null; }
-
-/**
  * Every way a date cell can be read: [''] for blank, [] when it is not a real calendar date, one date, or for a numeric
  * date valid both ways ("02.11.2026") the month-first reading then the day-first one. prepareImport chooses between the two.
  */
-export function dateReadings(v: unknown): string[] {
+function dateReadings(v: unknown): string[] {
   const one = (d: string | null) => (d === null ? [] : [d]);
   const s0 = String(v ?? '').trim(); if (!s0) return [''];
   let m: RegExpExecArray | null;
@@ -103,12 +92,12 @@ export interface ImportRow {
   cells?: Record<string, string>;
   columns?: Question['importedColumns'];
 }
-export interface SkippedRow {
+interface SkippedRow {
   line: number;
   cells: NonNullable<ImportRow['columns']>;
 }
 
-export interface Prepared {
+interface Prepared {
   rows: ImportRow[];
   skipped: number;
   skippedRows: SkippedRow[];
@@ -341,14 +330,8 @@ export function findingsSheet(rows: Finding[]): (string | number)[][] {
       reviewedOn(f), sources(f), f.note,
     ])];
 }
-/** A name Windows will accept: its nine forbidden characters and control characters go, letters of any language stay. */
-export const safeFileName = (name: string) => {
-  const n = name.replace(/[\\/:*?"<>|\u0000-\u001F\u007F]/g, '').replace(/\s+/g, ' ').trim().replace(/[. ]+$/, '').slice(0, 120).trim();
-  return !n || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i.test(n) ? 'export' : n;
-};
-
 /** Excel holds at most 32,767 characters in a cell. Longer text is cut to fit, visibly, and counted so the person is told. */
-export const EXCEL_CELL_MAX = 32767;
+const EXCEL_CELL_MAX = 32767;
 /**
  * Nothing that goes into a cell of the Q&A log or the findings export may be longer than one Excel cell holds, so an
  * export is always whole and comes back unchanged. One rule, checked by the store before anything is
@@ -356,8 +339,6 @@ export const EXCEL_CELL_MAX = 32767;
  * sent back to be shortened, never cut.
  */
 export const TEXT_MAX = EXCEL_CELL_MAX;
-/** Whether a text has reached the most one cell holds. */
-export const atLimit = (text: string): boolean => text.length >= TEXT_MAX;
 /** what the model is told to stay under (`limits.textShare` of one cell); text over it is sent back, never cut */
 export const MODEL_TEXT_MAX = Math.floor((EXCEL_CELL_MAX * control.limits.textShare) / 100);
 /** Whether one text, or paragraphs saved together in one cell with a blank line between, is longer than the target. */

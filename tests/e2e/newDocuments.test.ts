@@ -105,7 +105,7 @@ describe('documents added to a data room after it was indexed', () => {
     put(vdr, '01 Finance/Model audit report.pdf', pdf('the financial model has been audited', 4));
     const was = FOLDER_CHECK.every; FOLDER_CHECK.every = 60 * 60_000;
     const B = await officePc(root);
-    const session = createCatalogSession(B.store, { kind: 'outside' });
+    const session = createCatalogSession(B.store);
     try {
       expect(has(B, dealId, 'Model audit report.pdf')).toBe(false);
       const scan = await session.dispatch({ name: 'LookForNewDocuments', input: { dealId } });

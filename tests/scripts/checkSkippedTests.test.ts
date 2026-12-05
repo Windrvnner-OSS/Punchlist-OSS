@@ -116,12 +116,12 @@ describe('test files Vitest never runs', () => {
 
   it('reads the files Vitest runs from its own configuration, exclusions included', () => {
     const config = path.join(gateRoot, 'vitest.config.mjs');
-    const excluded = 'tests/scripts/browserReason.test.ts';
+    const excluded = 'tests/scripts/testShard.test.ts';
     const root = JSON.stringify(process.cwd());
-    writeFileSync(config, `export default { test: { root: ${root}, include: ['tests/scripts/browser*.test.ts'],
+    writeFileSync(config, `export default { test: { root: ${root}, include: ['tests/scripts/*Shard.test.ts'],
       exclude: [${JSON.stringify(excluded)}] } };`);
     const listed = vitestRunFiles(['--config', config]);
-    expect(listed).toContain('tests/scripts/browserShard.test.ts');
+    expect(listed).toContain('tests/scripts/vitestShard.test.ts');
     expect(listed).not.toContain(excluded);
   });
 

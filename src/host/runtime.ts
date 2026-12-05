@@ -22,8 +22,6 @@ export function hostServices(backend: Backend): StoreServices {
     session: backend.session,
     conversations: backend.conversations,
     fs: {
-
-
       checkPath: checkExportPath,
       writePath: writeFileAtPath,
     },
@@ -68,7 +66,6 @@ export function createFolderRuntime(
   }
 
   async function teardown() {
-    retirement.abort();
     store.retainHeartbeat();
     try {
       await readiness?.catch(() => undefined);
@@ -77,11 +74,13 @@ export function createFolderRuntime(
       stopUnattended();
       const quiescing = store.quiesce();
       await work.drain();
+      retirement.abort();
       await quiescing;
       // #1739: Admitted work can track a final write after the first Store drain completes.
       await store.quiesce();
       await backend.drain();
     } finally {
+      retirement.abort();
       try {
         store.closing();
       } finally {

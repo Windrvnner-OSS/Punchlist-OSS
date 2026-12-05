@@ -13,7 +13,7 @@ test('the public catalog refuses private requests and request fields', async () 
     const { dealId, questionId } = await seed(options);
     const host = await processHost(options);
     const connect = await fixtureConnector(enabled);
-    const outside = resultValue(await connect(options.install, 'outside'));
+    const outside = resultValue(await connect(options.install));
     try {
       const target = { dealId, questionId };
       const privateNames = [

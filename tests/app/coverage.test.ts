@@ -36,7 +36,7 @@ test('every row says what it covers', () => {
 });
 
 test('each coverage row points to a typed command published by the host', () => {
-  const hosted = new Set(describeCatalog('outside').map(({ name }) => name));
+  const hosted = new Set(describeCatalog().map(({ name }) => name));
   for (const { id, command } of all) {
     const row = typed(command);
     expect(row?.planned, `${id}: ${command} is not public`).toBeUndefined();

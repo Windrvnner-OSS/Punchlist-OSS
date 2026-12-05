@@ -16,7 +16,7 @@ it('requires replacement of the specific response the person confirmed', async (
   await update('Counsel is checking the executed agreement.');
   const conversation = convKey(scope);
   store.setThread(conversation, [answer]);
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   const request = shownAnswer(question(), conversation, answer);
   const approved = await preview(session, request);
   await update('Counsel filed the signed variation in the legal folder.');

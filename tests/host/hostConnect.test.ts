@@ -198,22 +198,22 @@ test('attaches before reading prerequisites and keeps one epoch', async () => {
   const spawn = observeLaunch();
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  const first = resultValue(await enabled(install, 'outside'));
+  const first = resultValue(await enabled(install));
   const probe = vi.fn(() => { throw new Error('preflight ran'); });
-  const attach = () => enabled({ ...install, places: probe, soffice: probe }, 'outside');
+  const attach = () => enabled({ ...install, places: probe, soffice: probe });
   const second = resultValue(await attach());
   expect(second).toMatchObject({ installId: first.installId, epoch: first.epoch });
   expect(probe).not.toHaveBeenCalled();
   expect(spawn).toHaveBeenCalledTimes(1);
   expect([...opened.values()]).toEqual([1]);
-  expect(await disabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await disabled(install)).toMatchObject(unavailable);
   await first.close();
   await second.close();
   const third = resultValue(await attach());
   expect(third.epoch).toBe(first.epoch);
   await third.close();
   await reap(children[0], 'SIGKILL');
-  const replacement = resultValue(await enabled(install, 'outside'));
+  const replacement = resultValue(await enabled(install));
   expect(replacement.installId).toBe(first.installId);
   expect(replacement.epoch).not.toBe(first.epoch);
   await replacement.close();
@@ -225,13 +225,13 @@ test('unreadable saved settings refuse setup and a valid folder starts normally'
   const settings = path.join(localPath, 'settings.json');
   await fs.mkdir(localPath, { recursive: true });
   await fs.writeFile(settings, '{');
-  expect(await enabled(install, 'outside')).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  expect(await enabled(install)).toMatchObject({ ok: false, error: { kind: 'failed' } });
   expect(await fs.readFile(settings, 'utf8')).toBe('{');
   expect(spawn.mock.calls[0][1]).toEqual([install.home, install.soffice(), 'setup']);
   expect(opened.size).toBe(0);
   await fs.unlink(settings);
   saveSharedFolder(localPath, shared);
-  await resultValue(await enabled(install, 'outside')).close();
+  await resultValue(await enabled(install)).close();
   expect(spawn.mock.calls[1][1]).toEqual([install.home, install.soffice()]);
 }, processTimeout);
 
@@ -240,11 +240,14 @@ test('a missing folder, a non-folder or missing Office is refused without launch
   const { install, shared, localPath } = await fixture();
   const absent = path.join(shared, 'absent');
   saveSharedFolder(localPath, absent);
-  expect(await enabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await enabled(install)).toMatchObject(unavailable);
   await fs.writeFile(absent, '');
-  expect(await enabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await enabled(install)).toMatchObject(unavailable);
   saveSharedFolder(localPath, shared);
-  expect(await enabled({ ...install, soffice: () => null }, 'outside')).toMatchObject(unavailable);
+  expect(await enabled({ ...install, soffice: () => null })).toMatchObject({
+    ok: false,
+    error: { message: 'Install LibreOffice and check that any saved Punchlist folder can be opened.' },
+  });
   expect(spawn).not.toHaveBeenCalled();
   expect(opened.size).toBe(0);
   expect(install.places().sharedPath).toBe(shared);
@@ -264,7 +267,7 @@ test.each(['version', 'install ID'])('incompatible live peer blocks another star
     void writeFrame(peer, hello).catch(() => peer.destroy());
   });
   try {
-    expect(await enabled(install, 'outside')).toMatchObject(unavailable);
+    expect(await enabled(install)).toMatchObject(unavailable);
     expect(spawn).not.toHaveBeenCalled();
   } finally {
     await listener.close();
@@ -277,16 +280,16 @@ test('racing starters compose one backend', async () => {
   saveSharedFolder(localPath, shared);
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
-  const starting = enabled(install, 'outside');
+  const starting = enabled(install);
   const child = await held;
   try {
-    expect(await enabled(install, 'outside')).toMatchObject(busy);
-    expect(await disabled(install, 'outside')).toMatchObject(unavailable);
+    expect(await enabled(install)).toMatchObject(busy);
+    expect(await disabled(install)).toMatchObject(unavailable);
   } finally {
     child.send('release');
   }
   const first = resultValue(await starting);
-  const second = resultValue(await enabled(install, 'outside'));
+  const second = resultValue(await enabled(install));
   expect(second.epoch).toBe(first.epoch);
   expect(spawn).toHaveBeenCalledTimes(1);
   expect([...opened.values()]).toEqual([1]);
@@ -303,7 +306,7 @@ test('clean EOF before hello reports busy without starting a host', async () => 
     peer.end();
   });
   try {
-    expect(await enabled(install, 'outside')).toMatchObject(busy);
+    expect(await enabled(install)).toMatchObject(busy);
     expect(spawn).not.toHaveBeenCalled();
   } finally {
     await listener.close();
@@ -323,7 +326,7 @@ test('a spawned contender loses ownership without composing', async () => {
   });
   barrier = true;
   const held = new Promise<ChildProcess>((resolve) => { onHeld = resolve; });
-  const attempts = [enabled(install, 'outside'), enabled(install, 'outside')];
+  const attempts = [enabled(install), enabled(install)];
   await ready;
   for (const child of contenders) child.send('release');
   const owner = await held;
@@ -352,9 +355,9 @@ test('fatal startup releases ownership for a new start', async () => {
   await backend.close();
   const blocked = path.join(localPath, `ops-${backend.installId}.json`);
   await fs.mkdir(blocked);
-  expect(await enabled(install, 'outside')).toMatchObject({ ok: false, error: { kind: 'failed' } });
+  expect(await enabled(install)).toMatchObject({ ok: false, error: { kind: 'failed' } });
   await fs.rmdir(blocked);
-  await resultValue(await enabled(install, 'outside')).close();
+  await resultValue(await enabled(install)).close();
 }, processTimeout);
 
 function bootstrap(name: 'enabled' | 'disabled', home: string, soffice: string) {
@@ -378,13 +381,13 @@ test('outside access off refuses launch and denies live socket peers without rel
   const spawn = observeLaunch();
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  expect(await disabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await disabled(install)).toMatchObject(unavailable);
   expect(spawn).not.toHaveBeenCalled();
   const child = bootstrap('disabled', install.home, install.soffice()!);
   await helloFrom(child);
   const peer = await connectLocal(endpoint);
   expect((await readFrames(peer).next()).done).toBe(true);
-  expect(await enabled(install, 'outside')).toMatchObject(busy);
+  expect(await enabled(install)).toMatchObject(busy);
 }, processTimeout);
 
 test('post-ownership setup failure releases ownership before reporting failure', async () => {
@@ -393,12 +396,12 @@ test('post-ownership setup failure releases ownership before reporting failure',
   saveSharedFolder(localPath, shared);
   barrier = true;
   onHeld = (child) => { child.send('fail setup'); };
-  expect(await enabled(install, 'outside')).toMatchObject({
+  expect(await enabled(install)).toMatchObject({
     ok: false, error: { kind: 'failed', message: 'Post-ownership setup failed' },
   });
   expect(opened.get(children[0])).toBe(1);
   barrier = false;
-  await resultValue(await enabled(install, 'outside')).close();
+  await resultValue(await enabled(install)).close();
   expect(spawn).toHaveBeenCalledTimes(2);
   await reap(children[0]);
   expect(children[0].exitCode).toBe(1);
@@ -408,7 +411,7 @@ test('raw service calls and forged peer roles retire only the sending socket', a
   observeLaunch();
   const { install, endpoint, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  const outside = resultValue(await enabled(install, 'outside'));
+  const outside = resultValue(await enabled(install));
   const hello = { kind: 'hello', version: WIRE_VERSION, installId: outside.installId, epoch: null } as const;
   const frames = [
     { id: 'list', method: 'describe', payload: null },
@@ -458,7 +461,7 @@ test('dropped catalog requests settle as unreachable when the host dies', async 
   const child = bootstrap('enabled', install.home, install.soffice()!);
   child.on('message', (message) => { if (message === 'request held') requestHeld?.(); });
   await helloFrom(child);
-  const outside = resultValue(await enabled(install, 'outside'));
+  const outside = resultValue(await enabled(install));
   try {
     const waiting = outside.catalog.dispatch({ name: 'ListDeals', input: {} });
     await accepted;
@@ -474,11 +477,11 @@ test('an incompatible bootstrap stops the child it launched', async () => {
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
   badBootstrap = true;
-  expect(await enabled(install, 'outside')).toMatchObject(unavailable);
+  expect(await enabled(install)).toMatchObject(unavailable);
   expect(children[0].connected).toBe(false);
   await vi.waitFor(() => expect(children[0].signalCode ?? children[0].exitCode).not.toBeNull());
   badBootstrap = false;
-  await resultValue(await enabled(install, 'outside')).close();
+  await resultValue(await enabled(install)).close();
   expect(spawn).toHaveBeenCalledTimes(2);
 }, processTimeout);
 
@@ -486,7 +489,7 @@ test('outside starter handles a child error after bootstrap', async () => {
   observeLaunch();
   const { install, shared, localPath } = await fixture();
   saveSharedFolder(localPath, shared);
-  const outside = resultValue(await enabled(install, 'outside'));
+  const outside = resultValue(await enabled(install));
   try {
     expect(() => children[0].emit('error', new Error('Late child error'))).not.toThrow();
   } finally {
@@ -499,7 +502,7 @@ test('inherited IPC is bootstrap-only and explicit shutdown releases the reserva
   saveSharedFolder(localPath, shared);
   const child = bootstrap('enabled', install.home, install.soffice()!);
   const hello = await helloFrom(child);
-  const outside = resultValue(await enabled(install, 'outside'));
+  const outside = resultValue(await enabled(install));
   expect(outside.epoch).toBe(hello.epoch);
   const replies: unknown[] = [];
   child.on('message', (response) => replies.push(response));

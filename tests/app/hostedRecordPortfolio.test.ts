@@ -54,11 +54,13 @@ test('RestoreVersion restores the selected retained copy of a deleted question',
 }, processTimeout);
 
 test('a pending hosted Reassess runs once and a model failure keeps the original finding', async () => {
-  await usingPortfolio(async ({ store, dealId, session }) => {
+  await usingPortfolio(async ({ store, repo, dealId, session }) => {
     resultValue(await store.dispatch(CreateFinding, {
       dealId, title: 'Original record', workstream: 'Legal', body: ['Kept'],
     }));
     const finding = Object.values(store.get().findings).find((row) => row.title === 'Original record')!;
+    const before = resultValue(await repo.get('finding', finding.id));
+    const history = resultValue(await repo.audit(finding.id));
     const started = deferred<void>();
     const release = deferred<void>();
     const reassess = vi.fn(async () => {
@@ -74,15 +76,19 @@ test('a pending hosted Reassess runs once and a model failure keeps the original
       if (submitted.kind !== 'command') throw new Error('Expected a reassessment operation');
       await started.promise;
       expect(await session.dispatch(request)).toMatchObject({ ok: false, error: { reason: 'busy' } });
-      expect(reassess).toHaveBeenCalledTimes(1);
     } finally {
       release.resolve();
       const submitted = await first;
       if (submitted.ok && submitted.value.kind === 'command') await store.settled(submitted.value.opId);
     }
-    expect(store.get().findings[finding.id].body).toEqual(['Kept']);
-    expect(store.get().ui.toasts.at(-1)).toMatchObject({
-      text: 'Couldn’t update the finding. Nothing was changed.', action: { label: 'Retry' },
+    expect(reassess).toHaveBeenCalledExactlyOnceWith({ dealId, findingId: finding.id });
+    expect(resultValue(await repo.get('finding', finding.id))).toEqual(before);
+    expect(resultValue(await repo.audit(finding.id))).toEqual(history);
+    expect(await session.dispatch({ name: 'AppStatus', input: {} })).toMatchObject({
+      ok: true,
+      value: { data: { notices: expect.arrayContaining([expect.objectContaining({
+        text: 'Couldn’t update the finding. Nothing was changed.', action: expect.objectContaining({ label: 'Retry' }),
+      })]) } },
     });
   });
 }, processTimeout);
@@ -125,6 +131,10 @@ test('a portfolio hosted receipt removes only the imported issues list findings'
     resultValue(await store.dispatch(ImportIssuesList, {
       dealId, doc, list: 'Issues.xlsx',
       points: [{ n: '1', title: 'Deadline', text: 'Check the deadline', workstream: 'Legal' }],
+    }));
+    resultValue(await store.dispatch(ImportIssuesList, {
+      dealId, doc: 'other-list', list: 'Other issues.xlsx',
+      points: [{ n: '1', title: 'Renewal', text: 'Confirm renewal terms', workstream: 'Legal' }],
     }));
     const before = resultValue(await repo.list('finding', dealId));
     const shown = await preview(session, { name: 'RemoveIssuesList', input: { dealId, doc } });

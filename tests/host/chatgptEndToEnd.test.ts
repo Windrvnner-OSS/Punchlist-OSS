@@ -55,7 +55,7 @@ it('signs in by command, asks the model, renews at expiry, and keeps the session
   const second = host();
   try {
     await withCatalogHost(async (active) => {
-      const catalog = createCatalogSession(active.active()!.store, { kind: 'outside' });
+      const catalog = createCatalogSession(active.active()!.store);
       try {
         const signedIn = await catalog.dispatch({ name: 'SignIn', input: { sso: true } });
         expect(signedIn).toMatchObject({ ok: true, value: { kind: 'action', data: { signedIn: true } } });

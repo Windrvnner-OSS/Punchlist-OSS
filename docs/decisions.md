@@ -1,6 +1,6 @@
 # Decisions
 
-This file lists the product decisions and standing rules in force. Each entry is one or two lines and cites the issue or pull request that holds its background; an entry that cites neither predates this file. [architecture.md](architecture.md) describes how the app does each thing, [design.md](design.md) describes how it looks, and the code and tests are the detailed specification.
+This file lists the product decisions and standing rules in force. Each entry is one or two lines and cites the issue or pull request that holds its background; an entry that cites neither predates this file. [architecture.md](architecture.md) describes how the app does each thing, [design.md](design.md) describes command syntax and output, and the code and tests are the detailed specification.
 
 To change a decision, replace its line; don't add history. See "Documentation and decisions" in [CLAUDE.md](../CLAUDE.md).
 
@@ -364,7 +364,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   restart; it is never recorded with no words or with only some pages' words (#1056).
 - Indexing reads every file in a deal folder, dot-named and empty files included. Only housekeeping files of the operating system and Office (`~$` lock files, `.DS_Store`, `Thumbs.db`, `desktop.ini`, `$RECYCLE.BIN`, `System Volume Information`) are left out. The indexing log names a file that cannot be read or whose details cannot be read, an attached file that is missing, and every empty file, once. A link to a file is read as that file; a link to a folder or to nothing is named.
 - A deal's folders are checked for changes every 5 minutes.
-- LibreOffice, bundled with the app, is the only document converter; a converted document that has tracked changes shows them as markup, and one with none is converted as it is.
+- Installed LibreOffice is the only document converter. A converted document shows tracked changes as markup.
 - Word comments, PowerPoint comments and speaker notes in OOXML decks, and Excel cell comments in .xlsx and .xlsm
   are indexed for search and sent with the document (#1782).
 - North uploads spreadsheets as text, with Excel cell comments after the grid, like the other model connectors (#1797).
@@ -404,7 +404,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   at most 2,147,483,647 ms): batches (`limits.checklistBatch`,
   `sameBatch`, `issuesBatch`, `memoRateBatch`, `heardBatch`,
   `arrivals`, `sortPaths`, `unzippedMB`) and parallel work (`describeAtOnce`, `sameAtOnce`, `folderAtOnce`);
-  retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`, `ssoTries`,
+  retries and waits (`describeTries`, `replyTries`, `logRetries`, `stuckParts`, `replanNow`,
   `recordTries`, `busyTries`,
   `dropTries`, `timings.describeRest`, `replyRetryFirst`, `replyRetryMax`, `logRetryEvery`, `recordWait`,
   `convertWait`, `processWait`); what is written (`memo.riskWords`, `summaryWords`, `riskTitleWords`,
@@ -555,7 +555,7 @@ decisions. Beyond it, these rules apply:
   Stored and displayed values keep their spelling, and a real edit from a file is written exactly as the file gives it.
   A group of workstreams is listed once, under the firm's configured spelling when it has one, else the first in
   collator order, and a group of party names uses its first spelling in collator order, ties by code unit. The
-  workstream pick lists in the editors show each group once and keep the stored value (#262).
+  workstream options list each group once and retain the stored value (#262).
 - Firm checklist list names, the person signed in, and a deal's product, sector and technology values match using the
   same name rule; a member's record ID and a list's record ID use its ID part (#262).
 - Deciding whether a person changed a value compares it character for character, so a change of capitals or

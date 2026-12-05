@@ -21,7 +21,7 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
   let choosing = false;
 
   const session = {
-    describe: () => describeCatalog('outside'),
+    describe: () => describeCatalog(),
     confirm: async () => fail(notFound('Confirmation is no longer available')),
     async dispatch(
       { name, input, base, fileGrant }: CatalogRequest, _take?: unknown, connection?: AbortSignal,

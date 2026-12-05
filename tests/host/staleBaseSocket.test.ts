@@ -12,7 +12,7 @@ test('an edit made from an old read is refused through the socket, and the curre
     const { dealId, questionId } = await seed(options);
     const host = await processHost(options);
     const connect = await fixtureConnector(enabled);
-    const outside = resultValue(await connect(options.install, 'outside'));
+    const outside = resultValue(await connect(options.install));
     try {
       const read = async () => {
         const got = resultValue(await outside.catalog.dispatch({

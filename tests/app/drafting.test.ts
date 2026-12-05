@@ -129,7 +129,7 @@ it('shares single-request rules while Draft all limits replacements on a portfol
 });
 
 async function acceptDraft(store: Store, question: Question, replacement?: { typed: string; over: string }) {
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   const { dealId, id: questionId } = question;
   try {
     const result = await session.dispatch({ name: 'AcceptDraft', input: { dealId, questionId, replacement } });

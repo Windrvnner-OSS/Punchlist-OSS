@@ -20,6 +20,7 @@ test('handshake validates install identity and returns the host epoch', async ()
 });
 
 test.each([
+  ['retired GUI protocol', client, { ...host, version: 3 }],
   ['version', client, { ...host, version: WIRE_VERSION + 1 }],
   ['install ID', client, { ...host, installId: 'other' }],
   ['missing fields', client, { kind: 'hello', version: WIRE_VERSION }],

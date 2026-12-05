@@ -1,7 +1,7 @@
 // @vitest-environment node
 // How far a deal's indexing has got is an action: it returns the poll and the review's progress as data.
 import { describe, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { IndexingProgress } from '../../src/app/actions/indexingProgress';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { mockFirstPass } from '../adapters/mocks';

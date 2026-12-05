@@ -9,7 +9,7 @@ import { addedFiles, addedText, branchRange } from './branch-commits.mjs';
 const all = process.argv.includes('--all');
 const cwd = process.cwd();
 const listFiles = all
-  ? ['ls-files', '--cached', '--others', '--exclude-standard', '-z']
+  ? ['ls-files', '-z']
   : ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'];
 const refuse = (lines) => {
   console.error(`Refused: secrets must stay in .env, which git ignores.\n  ${lines.join('\n  ')}`);
@@ -17,7 +17,7 @@ const refuse = (lines) => {
 };
 function listedFiles() {
   try {
-    return [...new Set(git(cwd, ...listFiles).split('\0').filter(Boolean))];
+    return git(cwd, ...listFiles).split('\0').filter(Boolean);
   } catch (error) {
     return refuse([error.message]);
   }
@@ -37,8 +37,9 @@ const KEY_SHAPES = [
 const KEY = new RegExp(`\\b(${KEY_SHAPES.join('|')})`);
 // and a private key in PEM form (a cloud service account) or PGP armor. It starts with dashes, where \b cannot match.
 const PRIVATE_KEY = /-----BEGIN ([A-Z]+ )*PRIVATE KEY( BLOCK)?-----/;
-// A key already supplied in the environment can be detected even when its format is unknown.
-const own = process.env.PUNCHLIST_AI_KEY?.trim() ?? '';
+// and the project's own key, whatever its shape, read from .env on this PC (never printed)
+let own = '';
+try { own = /^PUNCHLIST_AI_KEY=(.+)$/m.exec(fs.readFileSync('.env', 'utf8'))?.[1].trim() ?? ''; } catch { /* no .env here (CI) */ }
 
 const isEnvFile = (name) => {
   return /(^|\/)\.env($|\.)/.test(name) && !name.endsWith('.env.example');
@@ -54,8 +55,7 @@ for (const f of files) {
   let text;
   try {
     text = (all ? fs.readFileSync(f) : gitBytes(cwd, 'show', `:${f}`)).toString('latin1');
-  } catch (error) {
-    if (all && error.code === 'ENOENT') continue; // deleted in the working tree, never read from disk
+  } catch {
     bad.push(`${f} (could not be read to check)`);
     continue;
   }

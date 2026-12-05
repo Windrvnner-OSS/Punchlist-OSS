@@ -15,7 +15,7 @@ test('ReadCitedPage reads an uncited draft at its first page', async () => {
   const { store } = make({ docs: { page } });
   const dealId = await deal(store);
   const input = read(dealId);
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     expect(await session.dispatch({ name: 'ReadCitedPage', input })).toMatchObject({ ok: true });
     expect(store.get().pages[pageKeyFor(dealId, input)]).toEqual(view);
@@ -35,7 +35,7 @@ test('a page that is missing or refused is kept as such and read again by the ne
   const dealId = await deal(store);
   const input = read(dealId, 'p. 1');
   const key = pageKeyFor(dealId, input);
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     await session.dispatch({ name: 'ReadCitedPage', input });
     expect(store.get().pages[key]).toEqual({ kind: 'missing', message: 'Page missing' });
@@ -59,7 +59,7 @@ test('two reads of the same page at once share one read of the document', async 
   const { store } = make({ docs: { page } });
   const dealId = await deal(store);
   const input = read(dealId, 'p. 2');
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     const first = session.dispatch({ name: 'ReadCitedPage', input });
     const second = session.dispatch({ name: 'ReadCitedPage', input });
@@ -81,7 +81,7 @@ test('reading a page again preserves the reusable page when the new read fails',
   const dealId = await deal(store);
   const input = read(dealId, 'p. 1');
   const key = pageKeyFor(dealId, input);
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     await session.dispatch({ name: 'ReadCitedPage', input });
     const again = await session.dispatch({ name: 'ReadCitedPage', input });

@@ -11,7 +11,7 @@ export interface BrowserSignIn {
   fetch?: typeof fetch;
 }
 
-export interface OAuthOptions {
+interface OAuthOptions {
   authorize: string;
   token: string;
   clientId: string;
@@ -27,7 +27,7 @@ export interface OAuthOptions {
 }
 
 /** what the loopback callback delivered: the code, where it came back to, and a client id the provider issued */
-export interface Authorization { code: string; redirectUri: string; clientId: string | null }
+interface Authorization { code: string; redirectUri: string; clientId: string | null }
 
 const HOST = '127.0.0.1';
 export const nonce = () => randomBytes(32).toString('base64url');

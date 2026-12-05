@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it } from 'vitest';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { DeleteDeal } from '../../src/app/commands/deals';
 import { resultValue } from '../../src/domain/result';
@@ -105,7 +105,7 @@ it('loads all 2,000 family links on the first hosted record read', async () => {
   const { app, dealId } = await dealWithLinks();
   const { store } = appOn(app.saved);
   await store.boot();
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     expect(store.get().familyLinks).toEqual({});
     expect(await session.dispatch({ name: 'ListQuestions', input: { deal: dealId } })).toMatchObject({ ok: true });

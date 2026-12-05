@@ -4,7 +4,7 @@ import { readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { ACTIONS } from '../../src/app/actions/all';
-import { CATALOG } from '../../src/app/catalog';
+import { CATALOG } from '../fixtures/catalogEntries';
 import { inputSchemaOf } from '../../src/app/commandSchema';
 import { VENDOR } from './vendorNamesKit';
 

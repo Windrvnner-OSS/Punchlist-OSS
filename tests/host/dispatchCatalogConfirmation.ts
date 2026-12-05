@@ -5,23 +5,21 @@ import { noCatalogEffects, withCatalogHost } from './dispatchCatalogFixture';
 import { processTimeout } from './hostLifecycleHarness';
 
 const deferred = [
-  'KeepQaLog', 'MoveQaLogFolder', 'ImportQuestions', 'ImportIssuesList',
+  'KeepQaLog', 'MoveQaLogFolder', 'ImportQuestions', 'ImportIssuesList', 'RequestDraft', 'AddUnresolved',
   'RunNotice', 'DismissNotice', 'constructor',
 ];
 
-test('both hosted peers refuse deferred and private inputs before accessing them', async () => {
+test('the hosted catalog refuses deferred and private inputs before accessing them', async () => {
   await withCatalogHost((host) => noCatalogEffects(host, async (store) => {
-    for (const kind of ['internal', 'outside'] as const) {
-      const peer = createCatalogSession(store, { kind });
-      const names = describeCatalog(kind).map(({ name }) => name);
-      for (const name of deferred) {
-        expect(names).not.toContain(name);
-        expect(await peer.dispatch({
-          name,
-          get input(): never { throw new Error('Unexpected input access'); },
-        })).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: name } });
-      }
-      peer.dispose();
+    const peer = createCatalogSession(store);
+    const names = describeCatalog().map(({ name }) => name);
+    for (const name of deferred) {
+      expect(names).not.toContain(name);
+      expect(await peer.dispatch({
+        name,
+        get input(): never { throw new Error('Unexpected input access'); },
+      })).toMatchObject({ ok: false, error: { kind: 'notFound', recordId: name } });
     }
+    peer.dispose();
   }));
 }, processTimeout);

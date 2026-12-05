@@ -3,7 +3,7 @@
  *
  * A deal's items are only ever added. Undo of adding them turns them off, and a person can turn any item off and on.
  * Adding items for one deal is one operation; bringing in a list of the firm's is one operation for every deal it adds to.
- * Items are added only to a deal whose records are loaded in this window: what it holds already has to be known, so that
+ * Items are added only to a deal whose records are loaded in this Store: what it holds already has to be known, so that
  * an item it has is never written over (a turned-off item stays off).
  */
 import { z } from 'zod';
@@ -43,7 +43,10 @@ export function addItems(state: Pick<State, 'items'>, dealId: string, wanted: Wa
   return { upserts, ids };
 }
 
-/** The writes that turn items off or on. An item already as asked is left alone; one this window does not hold is refused. */
+/**
+ * The writes that turn items off or on. An item already as asked is left alone; one this Store does not hold is
+ * refused.
+ */
 export function setOff(
   state: Pick<State, 'items'>, dealId: string, ids: string[], off: boolean, ctx: Pick<PlanCtx, 'at'>,
   bySwap: ReadonlySet<string> = new Set(),
@@ -289,19 +292,8 @@ export function missingItems(state: Pick<State, 'items' | 'firmList' | 'conflict
 }
 
 /**
- * The deal's items whose wording is not in the firm's current lists for its layers, which the Checklist marks with an
- * icon, for information only (linking design, section 5, Other). A list in two versions counts every version's items,
- * so nothing is marked while a person has yet to choose. With no list of the firm's at hand, nothing is marked.
- */
-export function unlistedItems(state: Pick<State, 'items' | 'firmList' | 'conflicts'>, deal: { id: string; product?: string; sector?: string; technology?: string }): Set<string> {
-  if (!Object.keys(state.firmList).length) return new Set();
-  const listed = new Set(itemsFor(usableFirm(state, true), deal).map((w) => key(w.text)));
-  return new Set(Object.values(state.items).filter((it) => it.dealId === deal.id && !listed.has(key(it.text))).map((it) => it.id));
-}
-
-/**
  * What "Add them" would add on opening a deal's Checklist (section 5, "On opening a deal"): the firm's items the deal is
- * missing. Not offered on a deal marked Closed, one whose items are not loaded in this window, or one in two versions.
+ * missing. Not offered on a deal marked Closed, one whose items are not loaded in this Store, or one in two versions.
  */
 export function offeredItems(state: Pick<State, 'deals' | 'items' | 'firmList' | 'conflicts' | 'dealLoad'>, dealId: string): Wanted[] {
   const d = state.deals[dealId];

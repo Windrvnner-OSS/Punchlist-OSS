@@ -40,16 +40,9 @@ export const DEAL_NAME_MAX = control.limits.dealNameMax;
  * digit: "Project-Contoso", "Project: Contoso" and "Project" have it, "Projector" and "Project2" do not. Misspellings are
  * left as typed. A pattern's source, used after ^ with the "u" and "i" flags.
  */
-export const PROJECT_WORD = String.raw`project(?![\p{L}\p{M}\p{N}])`;
+const PROJECT_WORD = String.raw`project(?![\p{L}\p{M}\p{N}])`;
 const STARTS_WITH_PROJECT = new RegExp(`^${PROJECT_WORD}`, 'iu');
 const startsWithProject = (n: string) => STARTS_WITH_PROJECT.test(n);
-/** Remove the same Project word in both uses, keeping meaningful punctuation in display names (#628). */
-export function bareDealName(name: string, use: 'display' | 'navigation' = 'display') {
-  if (!startsWithProject(name)) return name;
-  const suffix = name.slice('Project'.length);
-  if (use === 'navigation') return suffix.replace(/^[^\p{L}\p{N}]*/u, '');
-  return suffix.replace(/^(?:\s+|[-:–—]\s*)/u, '') || name;
-}
 /**
  * A deal's name as kept, on a new deal and a rename alike: "Project " goes in front when the name doesn't already start
  * with it; when it does, only that word is written "Project" and the rest stays as typed.
@@ -58,13 +51,6 @@ export const withProject = (n: string) => {
   if (!startsWithProject(n)) return `Project ${n}`;
   return `Project${n.slice('project'.length)}`;
 };
-/** how long a name field lets the person type: a name without "Project", once cleaned as it will be kept, leaves room
- * for the 8 characters it gets */
-export const dealNameRoom = (typed: string) => {
-  if (startsWithProject(cleanName(typed))) return DEAL_NAME_MAX;
-  return DEAL_NAME_MAX - 8;
-};
-
 export const createDealInput = z.object({
   name: z.string().trim().min(1, 'Give the deal a name')
     .describe('The deal\'s name; "Project " is put in front when missing'),
@@ -80,8 +66,7 @@ export const createDealInput = z.object({
 export const CreateDeal = define({
   name: 'CreateDeal',
   description: 'Create a deal with its data room folders, and add it to the person\'s deals',
-  // The window asks first only when a deal of the same name or data room exists: the twin check
-  // The host confirms another deal with the same name.
+  // The host asks for approval if another deal has the same name or data room.
   confirms: true,
   input: createDealInput,
   targets: () => [],
@@ -101,9 +86,10 @@ export const CreateDeal = define({
     // two deals may have the same name: many deals do
     const deal = Deal.parse({
       id, rev: 0, createdAt: ctx.at, updatedAt: ctx.at, name,
-      // optional on the New deal form; also set at the top right of the deal page
+      // The deal details can be supplied at creation or edited later.
       counterparty: input.counterparty ?? '',
-      product: input.product ?? '', sector: input.sector ?? '', technology: input.technology ?? '',   // picked on the New deal form; their lists' items come with the general list
+      // The selected lists contribute items alongside the general list.
+      product: input.product ?? '', sector: input.sector ?? '', technology: input.technology ?? '',
       stage: input.folders.length ? 'indexing' : 'ready',
       folders: input.folders.map((f) => Folder.parse({ ...f, indexed: 0, reviewed: 0 })),
       log: input.folders.length ? [`Indexing ${input.folders.length} folder${input.folders.length > 1 ? 's' : ''}`] : [],
@@ -162,8 +148,7 @@ export const AddFolders = define({
       if (have.has(key)) return fail(rejected(`${f.label || f.path} is already on this deal`));
       have.add(key);
     }
-    // a folder inside one on the deal, or holding one, would have its documents read twice (the dialog says so first;
-    // this holds when a folder was put back while another inside it waited to be added)
+    // Refuse nested folders so their documents are not read twice, including after a concurrent restore.
     for (const [i, f] of input.folders.entries()) { const o = overlap([...d.folders, ...input.folders.slice(0, i).map((x) => Folder.parse(x))], f); if (o) return fail(rejected(o)); }
     // a removed folder added again is indexed again, in its own row: it is no longer listed as removed, and no row moves
     const folders = [...d.folders]; let removed = d.removed;
@@ -211,7 +196,7 @@ export const RecordIndexingProgress = define({
 
 /**
  * A person takes a folder off a deal. New checks and questions stop reading its documents; findings already made
- * keep their citations, which still open. The folder stays listed in the Folders dialog, under Removed, with Restore;
+ * keep their citations, which still open. The removed folder stays in the deal record for `restore folders`;
  * Restore and Undo put it back where it was, with its counts, and nothing is indexed again.
  */
 export const RemoveFolder = define({
@@ -244,8 +229,7 @@ export const RemoveFolder = define({
 });
 
 /**
- * A deal's folders with the ones taken off it, each where it stood: the Folders dialog lists the removed ones under
- * Removed, in this order. `at` is the folder's place in this list when it was removed, removed ones counted.
+ * List active and removed folders in their original order. `at` counts removed folders too.
  */
 export function foldersWithRemoved(d: Pick<Deal, 'folders' | 'removed'>): { f: Folder; gone?: Deal['removed'][number] }[] {
   const rows: { f: Folder; gone?: Deal['removed'][number] }[] = d.folders.map((f) => ({ f }));
@@ -258,7 +242,7 @@ export function foldersWithRemoved(d: Pick<Deal, 'folders' | 'removed'>): { f: F
   return rows;
 }
 
-/** Undo of RemoveFolder, and Restore in the Folders dialog: the folder goes back as it was, in its place. */
+/** Undo of RemoveFolder or a `restore folders` request: the folder goes back as it was, in its place. */
 export const RestoreFolder = define({
   name: 'RestoreFolder',
   description: 'Put a removed folder back on a deal, in its place and with its counts',
@@ -299,10 +283,9 @@ export const RestoreFolder = define({
   },
 });
 
-/** a deal's status, as one deal has it: "Pitch" */
-export const GROUP_LABEL: Record<Deal['group'], string> = { live: 'Live', monitor: 'Monitoring', pitch: 'Pitch', closed: 'Closed' };
-/** the same statuses as the list on the left names its sections, the deals under each: "Pitches". One name, in the number the place needs. */
-export const GROUP_HEADING: Record<Deal['group'], string> = { live: 'Live', monitor: 'Monitoring', pitch: 'Pitches', closed: 'Closed' };
+const GROUP_HEADING: Record<Deal['group'], string> = {
+  live: 'Live', monitor: 'Monitoring', pitch: 'Pitches', closed: 'Closed',
+};
 
 export const DealEditInput = z.object({
   dealId: DealId,
@@ -501,7 +484,7 @@ export const DeleteDeal = define({
       dealId: d.id,
       upserts: [{ kind: 'tombstone', record: tomb, expectedRev: null }],
       removes: [{ kind: 'deal', id: d.id, rev: d.rev }, ...Object.values(state.members).filter((m) => m.dealId === d.id).map((m) => ({ kind: 'member' as const, id: m.id, rev: m.rev }))],   // and it leaves everyone's list
-      // what the dialog promises: its findings, its Q&A log and their history go with it. A person confirmed twice; there is no Undo.
+      // The deletion includes the findings, Q&A log and history. A person confirmed twice; there is no Undo.
       purgeDeal: d.id,
       ...(input.seen ? { seen: input.seen } : {}),
       index: { dealId: '_', remove: [{ kind: 'deal', id: d.id }], add: [{ kind: 'tombstone', id: d.id }] },

@@ -53,24 +53,23 @@ test('raw and hosted draft requests share intake during cold loading and model w
       if (questionId === input.questionId) await model.hold();
       return ok({ status: 'none', text: '', sources: [] });
     });
-    const request = (name: string) => host.accept(({ store }) => call(store, name, input));
-    const first = request('RequestDraft');
+    const request = () => host.accept(({ store }) => call(store, 'RequestQuestionDraft', { dealId: input.dealId, questionId: input.questionId }));
+    const first = request();
     let duplicate: typeof first | undefined;
     try {
       expect(await Promise.race([load.entered.promise, first])).toBeUndefined();
       const before = repo.entries.length;
       const journal = resultValue(await backend.repo.list('op'));
-      duplicate = request('RequestQuestionDraft');
+      duplicate = request();
       const next = await Promise.race([duplicate, secondLoad.promise]);
       expect(next).toMatchObject(busy);
       expect(loading).toHaveBeenCalledTimes(1);
       expect(repo.entries).toHaveLength(before);
       expect(resultValue(await backend.repo.list('op'))).toEqual(journal);
       load.release.resolve();
-      expect((await first).ok).toBe(true);
       await model.entered.promise;
       expect(await store.dispatch(RequestDraft, input)).toMatchObject(busy);
-      expect(await request('RequestQuestionDraft')).toMatchObject(busy);
+      expect(await request()).toMatchObject(busy);
       expect(draft).toHaveBeenCalledTimes(1);
       const { dealId } = input;
       const { questions, conflicts } = store.get();
@@ -82,6 +81,8 @@ test('raw and hosted draft requests share intake during cold loading and model w
       })));
       expect(outcome).toMatchObject({ data: { outcome: 'noAnswer' } });
       expect(draft).toHaveBeenCalledTimes(2);
+      model.release.resolve();
+      expect(await first).toMatchObject({ ok: true, value: { data: { outcome: 'noAnswer' } } });
     } finally {
       load.release.resolve();
       model.release.resolve();
@@ -268,7 +269,7 @@ test.each(['refusal', 'exception'])('draft intake releases after cold load %s', 
     const load = vi.spyOn(store, 'loadDeal').mockImplementationOnce(async () => {
       if (failure === 'exception') throw new Error('Load fixture');
     });
-    const request = () => call(store, 'RequestQuestionDraft', input);
+    const request = () => call(store, 'RequestQuestionDraft', { dealId: input.dealId, questionId: input.questionId });
     try {
       if (failure === 'exception') {
         expect(await request()).toEqual(fail({ kind: 'failed', message: 'Load fixture' }));
@@ -300,7 +301,7 @@ test('a kept draft retries persistence without another model request', async () 
     const { store } = host.active()!;
     const draft = vi.fn(async () => ok({ status: 'found' as const, text: 'Draft answer', sources: [] }));
     store.services.ai.draft = draft;
-    const request = () => host.accept(({ store }) => call(store, 'RequestQuestionDraft', input));
+    const request = () => host.accept(({ store }) => call(store, 'RequestQuestionDraft', { dealId: input.dealId, questionId: input.questionId }));
     resultValue(await request());
     const opId = store.get().questions[input.questionId].draft?.opId;
     if (!opId) throw new Error('The first request did not leave a draft operation');
@@ -395,10 +396,11 @@ test('equivalent draft acceptances contend and a different base follows target o
   await withCatalogHost(async (host) => {
     const { store } = host.active()!;
     store.services.ai.draft = async () => ok({ status: 'found', text: 'Draft answer', sources: [] });
-    resultValue(await call(store, 'RequestQuestionDraft', input));
+    resultValue(await call(store, 'RequestQuestionDraft', { dealId: input.dealId, questionId: input.questionId }));
     resultValue(await store.dispatch(SetResponse, { ...input, response: 'Original response' }));
     armed = true;
-    const first = call(store, 'AcceptDraft', { ...input, replace: true, over: 'Original response' });
+    const accept = (over: string) => store.dispatch(AcceptDraft, { ...input, replace: true, over });
+    const first = accept('Original response');
     const queued = deferred<null>();
     let watchTargets = false;
     const targets = AcceptDraft.targets;
@@ -406,14 +408,14 @@ test('equivalent draft acceptances contend and a different base follows target o
       if (watchTargets) queued.resolve(null);
       return targets(...args);
     });
-    let duplicate: ReturnType<typeof call> | undefined;
+    let duplicate: ReturnType<typeof accept> | undefined;
     try {
       await Promise.race([held.entered.promise, first]);
       watchTargets = true;
-      duplicate = call(store, 'AcceptDraft', { ...input, replace: true, over: 'Original response' });
+      duplicate = accept('Original response');
       expect(await Promise.race([duplicate, queued.promise])).toMatchObject(busy);
       const moving = store.dispatch(SetResponse, { ...input, response: 'Moved response' });
-      const different = call(store, 'AcceptDraft', { ...input, replace: true, over: 'Other response' });
+      const different = accept('Other response');
       try {
         expect(await Promise.race([different, queued.promise])).toBeNull();
       } finally {

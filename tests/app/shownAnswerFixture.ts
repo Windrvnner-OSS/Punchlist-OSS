@@ -13,7 +13,7 @@ export function shownAnswer(question: Question, _conversation: string, answer: M
 }
 
 export async function applyShownAnswer(store: Store, request: CatalogRequest) {
-  const session = createCatalogSession(store, { kind: 'outside' });
+  const session = createCatalogSession(store);
   try {
     const result = await session.dispatch(request);
     return result.ok && result.value.kind === 'confirmation'

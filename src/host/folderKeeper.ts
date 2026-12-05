@@ -64,7 +64,7 @@ export function saveSharedFolder(localPath: string, folder: string) {
 }
 
 /** A switch is refused if the old backend is still saving at this deadline. */
-export const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
+const CHANGE_WAIT_MS = FOLDER_CHANGE_WAIT_MS;
 /** Wait this long before reopening a folder that failed to start. */
 export const REOPEN_EVERY_MS = 30_000;
 

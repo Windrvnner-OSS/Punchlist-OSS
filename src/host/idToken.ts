@@ -7,7 +7,7 @@ import { createPublicKey, createVerify } from 'node:crypto';
 
 type Jwk = Record<string, unknown> & { kid?: string };
 
-export interface IdTokenCheck {
+interface IdTokenCheck {
   issuer: string;
   audience: string;
   /** the nonce sent with the authorization request; not checked on a refresh, which carries none */
@@ -17,7 +17,7 @@ export interface IdTokenCheck {
   now?: number;
 }
 
-export interface IdClaims { sub: string; [claim: string]: unknown }
+interface IdClaims { sub: string; [claim: string]: unknown }
 
 /** a token part as JSON; a part that is not JSON says nothing of what it held */
 function part(text: string): Record<string, unknown> {

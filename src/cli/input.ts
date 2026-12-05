@@ -191,7 +191,7 @@ function arrayPresetSpec(
   return { parsed: { ...parsed, words: [], flags: flagged }, flags: rest };
 }
 
-export interface EntryChoice { name: string; inputSchema: object }
+interface EntryChoice { name: string; inputSchema: object }
 type PositionalsByEntry = Readonly<Record<string, readonly string[]>>;
 
 /**

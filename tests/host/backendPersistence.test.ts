@@ -1,3 +1,4 @@
+import { callHosted } from './hostedCatalogCall';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -8,7 +9,6 @@ import { Store } from '../../src/app/store';
 import { hostServices } from '../../src/host/runtime';
 import { convKey, submitConversation } from '../../src/app/conversations';
 import { ListDeals } from '../../src/app/actions/readDeals';
-import { dispatchCatalog } from '../../src/app/dispatchCatalog';
 import { MemoryLocal } from '../adapters/local';
 import { CreateDeal, DeleteDeal } from '../../src/app/commands/deals';
 import { CreateQuestion, SetResponse } from '../../src/app/commands/questions';
@@ -78,9 +78,9 @@ it('preserves the pending save marker after the conversation store refuses a ver
   store.setThread(conversation, [{
     id: answerId, role: 'ai', state: 'done', text: 'The June version.', at: '2026-11-01T00:00:00Z',
   }]);
-  const result = await dispatchCatalog(store, {
+  const result = await callHosted(store, {
     name: 'CheckSuggestion', input: { conversation, answerId, questionId },
-  }, { kind: 'outside' });
+  });
   expect(saveSuggested).toHaveBeenCalledExactlyOnceWith(conversation, {
     answer: answerId, question: questionId, text: question, verdict,
   });

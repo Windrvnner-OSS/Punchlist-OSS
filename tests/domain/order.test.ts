@@ -1,42 +1,31 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { alphabetical, byName, groupedWorkstreams, workstreamChoices } from '../../src/domain/order';
+import { byName, groupedWorkstreams } from '../../src/domain/order';
 import { WORKSTREAMS } from '../../src/domain/model';
 
 describe('the order of a list a person picks from', () => {
   it('is A to Z as a person reads it: case and accents aside, numbers by value', () => {
-    expect(alphabetical(['Wind', 'battery storage', 'Éolien', 'Phase 10', 'Phase 2', 'LNG', 'data centers']))
+    expect(['Wind', 'battery storage', 'Éolien', 'Phase 10', 'Phase 2', 'LNG', 'data centers'].sort(byName))
       .toEqual(['battery storage', 'data centers', 'Éolien', 'LNG', 'Phase 2', 'Phase 10', 'Wind']);
   });
 
-  it('lists each name once and leaves blanks to the caller, who puts its "No …" option last', () => {
-    expect(alphabetical(['Legal', '', '  ', 'Legal', 'Tax'])).toEqual(['Legal', 'Tax']);
-  });
-
   it('keeps names that differ only in case in one fixed order, whatever order they came in', () => {
-    expect(alphabetical(['legal', 'Legal'])).toEqual(alphabetical(['Legal', 'legal']));
+    expect(['legal', 'Legal'].sort(byName)).toEqual(['Legal', 'legal'].sort(byName));
     expect(byName('Legal', 'legal')).not.toBe(0);
   });
 
-  it('puts the app’s workstreams and any a record brought in one A to Z list', () => {
-    const ws = workstreamChoices(['Permitting', 'accounting', '', 'Legal']);
-    expect(ws).toEqual(['accounting', 'Antitrust & FDI', 'Commercial', 'Compliance', 'Environmental & social', 'Financial', 'HR & benefits', 'Insurance', 'IT & cyber', 'Legal', 'Permitting', 'Real estate', 'Regulatory & permits', 'Structure', 'Tax', 'Technical']);
-    expect(workstreamChoices()).toHaveLength(WORKSTREAMS.length);
-  });
-
-  it('sorts 2,000 names from 30 parties at once', () => {
-    const names = Array.from({ length: 2000 }, (_, i) => `Lender ${(i * 7919) % 30}`);
-    const out = alphabetical(names);
+  it('sorts 2,000 names from 30 workstreams at once', () => {
+    const names = Array.from({ length: 2000 }, (_, i) => `Workstream ${(i * 7919) % 30}`);
+    const out = groupedWorkstreams(names);
     expect(out).toHaveLength(30);
-    expect(out.slice(0, 4)).toEqual(['Lender 0', 'Lender 1', 'Lender 2', 'Lender 3']);
-    expect(out.at(-1)).toBe('Lender 29');
+    expect(out.slice(0, 4)).toEqual(['Workstream 0', 'Workstream 1', 'Workstream 2', 'Workstream 3']);
+    expect(out.at(-1)).toBe('Workstream 29');
   });
 });
 
-it('groups workstream filters while keeping every stored spelling selectable for editing', () => {
+it('groups matching workstream spellings and lists blank workstreams last', () => {
   const spellings = ['legal', ' Légal ', 'LEGAL', 'Phase 10', 'Phase 2', '', '  '];
   expect(groupedWorkstreams(spellings)).toEqual(['Legal', 'Phase 2', 'Phase 10', 'No workstream']);
-  expect(workstreamChoices(spellings)).toEqual(expect.arrayContaining(['legal', ' Légal ', 'LEGAL']));
 });
 
 it('labels a group with a configured workstream spelling when it has one, so a stray spelling never renames it', () => {

@@ -3,14 +3,14 @@
  * saying whose each is. The log is the team's own file on their NAS or drive, which people edit with or without the app;
  * the app records its location and mapped headers. The first spreadsheet imported into a deal is its log. A later
  * lender's list only adds and updates questions. An update reads the log as it is now and writes into it what the app
- * holds (logWrite), the version it replaces going to the folder's archive. The watcher updates linked logs without
- * a window. Replying to one party is an export filtered by Submitted by, not a write into their file.
+ * holds (logWrite) and archives the version it replaces. The host watches linked logs for updates. Replying to one
+ * party exports the questions filtered by Submitted by and does not write into their file.
  */
 import { control } from '../control';
 import {
   changedLog, finishLogWrite, savedLogWrite, type ExportOutcome, type ExportResult, type SavedLogWrite,
 } from './qaLogCommit';
-import { dialogReportsFailure, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
+import { reportFailureToCaller, resumeQaImportStep, type QaStepAdmission } from './qaImportJournal';
 import { settled } from './settled';
 import { loadedDeal } from './actions/loadedDeal';
 import { savePreferenceChange } from './localSettings';
@@ -96,7 +96,7 @@ export async function keepImportedLog(
   admit?: QaStepAdmission,
 ): Promise<Result<void>> {
   if (!t.path) return ok(undefined);
-  const opts = { ...dialogReportsFailure, quiet: true, idempotencyKey: key, admit };
+  const opts = { ...reportFailureToCaller, quiet: true, idempotencyKey: key, admit };
   const kept = await resumeQaImportStep(store, key, KeepQaLog.name, async () => {
     const choice = logChoice(store, dealId, t.path);
     if (!choice || (choice === 'new' && !t.make)) return ok(undefined);

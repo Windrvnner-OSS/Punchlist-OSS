@@ -217,18 +217,15 @@ describe('data integrity follow-ups', () => {
     ]);
   });
 
-  it('an export fits Excel: a cell over 32,767 characters is cut with a visible note, and file names keep letters of any language', async () => {
-    const { fitCells, safeFileName, EXCEL_CELL_MAX } = await import('../../src/domain/importExport');
+  it('an export fits Excel: a cell over 32,767 characters is cut with a visible note', async () => {
+    const { fitCells, TEXT_MAX } = await import('../../src/domain/importExport');
     const fit = fitCells([['#', 'Response'], [1, 'x'.repeat(40000)], [2, 'short']]);
     expect(fit.cut).toBe(1);
-    expect(String(fit.table[1][1]).length).toBe(EXCEL_CELL_MAX);
+    expect(String(fit.table[1][1]).length).toBe(TEXT_MAX);
     expect(String(fit.table[1][1])).toMatch(/\[cut: longer than Excel allows in one cell\]$/);
     expect(fit.table[2]).toEqual([2, 'short']);
     // nothing the app saves needs this any more (one cell is the limit for every exported text); it stays as a safety net
     expect((await csvCodec.write('Q&A log', fit.table)).ok).toBe(true);
-    expect(safeFileName('Projekt Übergröße: Q&A / log?')).toBe('Projekt Übergröße Q&A log');
-    expect(safeFileName('プロジェクト')).toBe('プロジェクト');
-    expect(safeFileName('con')).toBe('export'); expect(safeFileName(' .. ')).toBe('export');
   });
 
   it('a stored record with no data is skipped and reported, and the rest of the deal still loads', async () => {

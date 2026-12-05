@@ -111,7 +111,7 @@ describe('data integrity', () => {
     const op = opOf(await store.dispatch(AcceptDraft, { dealId: proseware, questionId: q.id }));
     expect(store.get().questions[q.id].status).toBe('answered');
     // the person is now on another deal
-    store.ui({ route: { name: 'qa', dealId: trey } });
+    await store.loadDeal(trey);
     expect((await store.undo(op)).ok).toBe(true);
     const saved = (await restarted(kv, proseware)).get().questions[q.id];
     expect(saved.status).toBe('open'); expect(saved.response).toBe('');

@@ -7,7 +7,9 @@ import { freshDealUi } from './dealUi';
 import { distinguishingWords, type TwinFocus } from './dealLabel';
 import { dealTwinGroups, dealTwins } from './dealNameKeys';
 import type { FamilyLink } from '../domain/familyLink';
-import type { Deal, Question, Finding, Tombstone, Member, Operation, DealId, QuestionId, FindingId, AuditEntry, Source, Folder, RecordKind, ClashKind } from '../domain/model';
+import type {
+  Deal, Question, Finding, Tombstone, Member, Operation, AuditEntry, Source, Folder, ClashKind,
+} from '../domain/model';
 import type { Item, ListRecord } from '../domain/checklist';
 import type { AnswerOffer, CheckState, ModelThread, Research } from '../ports';
 import type { PageView, SyncState } from '../ports';
@@ -21,7 +23,7 @@ import { capabilities, type Capabilities } from './capabilities';
 import { askBlock } from './asking';
 import { askedCandidates, canLinkUnresolved, type ApprovedLinks } from './unresolvedLinks';
 
-export type BootStage = 'session' | 'deals' | 'journal' | 'ready';
+type BootStage = 'session' | 'deals' | 'journal' | 'ready';
 
 export interface Message {
   id: string;
@@ -80,8 +82,8 @@ export interface Conflict {
   dealId: string;
   versions: ConflictVersion[];
 }
-/** Family links have a catalog resolver and no screen of their own (#1798). */
-export type FamilyLinkConflict = Omit<Conflict, 'kind'> & { kind: 'familyLink' };
+/** Family links have a catalog resolver  (#1798). */
+type FamilyLinkConflict = Omit<Conflict, 'kind'> & { kind: 'familyLink' };
 export type RecordConflict = Conflict | FamilyLinkConflict;
 
 /** Give callers the stored alternatives while the chooser uses parsed records (#1739). */
@@ -107,7 +109,7 @@ export interface Toast {
   stays?: boolean;
   /** Kept on this PC across restarts until closed. */
   kept?: boolean;
-  /** The full message to show on hover. */
+  /** The detailed notice text. */
   more?: string;
   /** The part of the message that gives way when it does not fit. */
   cut?: string;
@@ -117,18 +119,11 @@ export interface Toast {
   glyph: 'done' | 'warn';
 }
 
-export interface UiState extends HostActivity {
-  route: { name: 'home' } | { name: 'overview'; dealId: DealId } | { name: 'deal'; dealId: DealId } | { name: 'checklist'; dealId: DealId } | { name: 'qa'; dealId: DealId } | { name: 'finding'; dealId: DealId; findingId: FindingId }
-    | { name: 'chat'; dealId?: DealId; /** which conversation; none for the first one */ conv?: string } | { name: 'question'; dealId: DealId; questionId: QuestionId };
-  selectedQuestion: QuestionId | null;
-  /** the checklist item open beside the list on the Checklist page */
-  selectedChecklist: string | null;
+interface UiState extends HostActivity {
   /** `changed`: only questions with unseen changes taken from the Q&A log */
   qaFilter: { status: 'open' | 'answered' | 'closed' | 'all' | 'changed'; workstream: string; text: string };
   toasts: Toast[];
   findingFilter: { status: 'open' | 'reassess' | 'closed' | 'all'; workstream: string; reviewed: '' | 'yes' | 'no' };
-  /** which checklist items the Checklist page lists: all of them, or those that stand one way. `open` is the items not settled, `person` those resolved by a person, `gone` those whose finding was deleted. */
-  checklistFilter: 'all' | 'finding' | 'gone' | 'gap' | 'open' | 'person' | 'satisfied' | 'off';
 }
 
 export interface State {
@@ -226,7 +221,6 @@ export const initialState = (can = capabilities()): State => ({
   sync: null,
   indexing: {},
   ui: {
-    route: { name: 'home' },
     ...initialHostActivity(),
     ...freshDealUi(),
     toasts: [],
@@ -250,10 +244,6 @@ export const deleteWaits = (s: Pick<State, 'sync' | 'deals'>, dealId: string): s
   return `${s.deals[dealId]?.name ?? 'This deal'} can’t be deleted while changes to it from ${w.from.length === 1 ? w.from[0] : 'other PCs'} are still arriving`;
 };
 
-/** Is a document open beside the conversation? */
-
-export type BucketKind = Exclude<RecordKind, 'op' | 'audit'>;
-
 export const versionsWord = (n: number) => (n === 2 ? 'Two versions' : `${n} versions`);
 
 /**
@@ -265,21 +255,19 @@ export function qaChanged(s: Pick<State, 'deals' | 'prefs'>, q: Question): strin
   return f && s.prefs.qaSeen[q.id] !== last!.at ? Object.keys(f) : [];
 }
 /** the workstream a question is filtered under: its own, or "No workstream" */
-export const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
+const qaWorkstream = (r: Pick<Question, 'workstream'>) =>
   workstreamLabel(r.workstream);
 /** The Q&A workstream filter's choices: the workstreams A to Z, then "No workstream" once, last. */
 export const qaWorkstreamChoices = (rows: Pick<Question, 'workstream'>[]) =>
   groupedWorkstreams([...WORKSTREAMS, ...distinctWorkstreams(rows).map(qaWorkstream), NO_WORKSTREAM]);
-/** The workstream a question added under the Q&A filter `chosen` takes: that one, or none under "No workstream". */
-export const workstreamForNew = (chosen: string) => (chosen === NO_WORKSTREAM ? '' : chosen);
 /** The words for a question that two PCs each changed, or '' when it has one version. */
 export function qaVersions(s: Pick<State, 'conflicts'>, q: Question): string {
   const conflict = s.conflicts[q.id];
   return conflict ? versionsWord(conflict.versions.length) : '';
 }
-/** The Q&A statuses a list can be asked for: the screen's tabs, and the questions in two versions. */
+/** The Q&A statuses a list can be asked for: including questions in two versions. */
 export type QaListStatus = State['ui']['qaFilter']['status'] | 'versions';
-/** whether a question is in the Q&A list under the filter `F` (the open one is shown besides: see qa.tsx) */
+/** Whether a question matches the requested Q&A filter. */
 export function qaListed(
   s: Pick<State, 'conflicts' | 'deals' | 'prefs'>,
   r: Question,
@@ -312,10 +300,6 @@ export { NO_WORKSTREAM };
 // the name with spaces at its ends taken off, so " Legal" and "Legal" are one group; the workstream filter compares it too, so the
 // two always agree, and "No workstream" can be chosen there. A workstream actually named "No workstream" joins the empty ones.
 export const workstreamHead = (f: Pick<Finding, 'workstream'>) => workstreamLabel(f.workstream);
-/** The headings offered by the Findings and export filters. */
-export const findingWorkstreams = (findings: Pick<Finding, 'workstream'>[]) =>
-  groupedWorkstreams(distinctWorkstreams(findings).map(workstreamHead));
-
 /**
  * A deal's findings in the order the Findings list shows them: grouped by workstream, and in each group those
  * marked for an update first, then as they stand. The list and the queue beside an open finding both use this, so
@@ -472,7 +456,7 @@ const findingStatusListed = (f: Finding, status: State['ui']['findingFilter']['s
   status === 'all' || (status === 'reassess' ? f.status === 'open' && !!f.updated : f.status === status)
 );
 
-/** Group names once for a screen that may need labels for many deals. */
+/** Group names once for callers that need labels for many deals. */
 export function dealTwinLabels(deals: Iterable<Deal>) {
   const groupFor = dealTwinGroups(deals);
   function labelFor(deal: Deal, short: 'focus'): TwinFocus | undefined;
@@ -494,7 +478,7 @@ export function dealTwin(s: Pick<State, 'deals'>, d: Deal, short = false): strin
 }
 
 /**
- * A deal's name as a confirmation or notice says it: with the sidebar's short line in brackets when another deal shares
+ * A deal's name as a confirmation or notice says it: with the disambiguation label in brackets when another deal shares
  * the name, as "Project Kestrel (Wingtip)"; the name alone otherwise (#27). A notice splits its text at " · " into
  * title and body, so a line holding both counterparty and day joins them with a comma instead.
  */
@@ -502,5 +486,3 @@ export function dealLabel(s: Pick<State, 'deals'>, d: Deal): string {
   const twin = dealTwin(s, d, true).replaceAll(' · ', ', ');
   return twin ? `${d.name} (${twin})` : d.name;
 }
-
-export const showsResponder = (q: Question) => q.status !== 'open' || !!q.respondedBy || !!q.response;

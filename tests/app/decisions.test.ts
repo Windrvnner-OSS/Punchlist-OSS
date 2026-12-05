@@ -6,7 +6,7 @@ import { MemoryLocal } from '../adapters/local';
 import { csvCodec } from '../../src/adapters/spreadsheet';
 import { readCsv } from '../../src/domain/sheets';
 import { mockAi, mockDocuments, mockSession, mockFirstPass, type MockOptions } from '../adapters/mocks';
-import { CreateDeal, EditDeal, DeleteDeal, withProject, dealNameRoom } from '../../src/app/commands/deals';
+import { CreateDeal, EditDeal, DeleteDeal, withProject } from '../../src/app/commands/deals';
 import { SetDealMember } from '../../src/app/commands/members';
 import { checkedOffer } from '../../src/app/answerOffer';
 import {
@@ -32,7 +32,7 @@ import { tableFrom, type Sheet } from '../../src/domain/sheets';
 import type { SpreadsheetCodec } from '../../src/ports';
 import { allHits, fold } from '../../src/app/search';
 import { prepareImport, suggestMapping } from '../../src/domain/importExport';
-import { toParagraphs, withoutMarkers, splitCited } from '../../src/domain/cite';
+import { withoutMarkers, splitCited } from '../../src/domain/cite';
 
 let t = 0; const clock = { now: () => new Date(Date.UTC(2026, 10, 9, 16, 0, 0, t++)).toISOString() };
 let seq = 0; const ids = { next: (p: string) => `${p}_01HYYYYYYYYYYYYYYYV${String(seq++).padStart(7, '0')}` };
@@ -157,10 +157,10 @@ describe('a deal can be renamed, moved between groups, and told which way new qu
     await m.store.undo(opId(r));
     expect(m.store.get().deals[a].name).toBe('Project Wingtip Storage');
     await m.store.dispatch(CreateDeal, { name: 'Project\u0301 Adatum', folders: [] });   // an accent on the t
-    expect(Object.values(m.store.get().deals).some((d) => d.name === 'Project Project\u0301 Adatum')).toBe(true);
-    // the field's limit is worked out on the name as typed: a hidden space after "Project" still follows the word
-    expect(dealNameRoom('Project\u200Bx')).toBe(120);
-    expect(dealNameRoom('  project Contoso')).toBe(120);
+    await m.store.dispatch(CreateDeal, { name: 'Project\u200BAdatum', folders: [] });
+    const names = Object.values(m.store.get().deals).map(({ name }) => name);
+    expect(names).toContain('Project Project\u0301 Adatum');
+    expect(names).toContain('Project\u200BAdatum');
   });
 
   it('refuses a blank name; a name another deal has is fine, since many deals share one', async () => {
@@ -235,7 +235,7 @@ describe('a finding’s own words can be corrected after it exists', () => {
     await m.store.dispatch(ReviewFinding, { dealId: a, findingId: f.id, reviewed: true });
     const was = m.store.get().findings[f.id];
     const r = await m.store.dispatch(EditFinding, { dealId: a, findingId: f.id, title: 'Corrected title',
-      workstream: 'Tax', body: toParagraphs('First point. [1]\n\nSecond point. [2]\n') });
+      workstream: 'Tax', body: ['First point. [1]', 'Second point. [2]'] });
     const now = m.store.get().findings[f.id];
     expect(now).toMatchObject({ title: 'Corrected title', workstream: 'Tax', body: ['First point. [1]',
       'Second point. [2]'] });
@@ -247,7 +247,8 @@ describe('a finding’s own words can be corrected after it exists', () => {
 
   it('refuses an empty title, and saving without a change writes nothing', async () => {
     const m = make(); const a = await deal(m, 'Proseware');
-    await m.store.dispatch(CreateFinding, { dealId: a, title: 'As raised', workstream: 'Legal', body: toParagraphs('one\ntwo') }); const f = dealFindings(m.store.get(), a)[0];
+    await m.store.dispatch(CreateFinding, { dealId: a, title: 'As raised', workstream: 'Legal', body: ['one', 'two'] });
+    const f = dealFindings(m.store.get(), a)[0];
     expect(f.body).toEqual(['one', 'two']);                                     // each typed line is a paragraph
     expect((await m.store.dispatch(EditFinding, { dealId: a, findingId: f.id, title: ' ', workstream: 'Legal',
       body: f.body }, { quiet: true })).ok).toBe(false);

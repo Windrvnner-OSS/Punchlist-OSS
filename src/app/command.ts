@@ -80,7 +80,7 @@ export interface Command<I = unknown, In = I> {
   /** one line, for a person: what the command does */
   description: string;
   /**
-   * true when the window may ask the person first, in the app's own confirm, before the command runs; the comment on
+   * True when the caller may need to approve the command before it runs; the comment on
    * the attribute says when (some commands ask only in some cases)
    */
   confirms: boolean;

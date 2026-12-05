@@ -15,7 +15,7 @@ import { DealId } from './model';
 /** The layers in the order the checks and the Checklist page take them. `broad` is the general list, `product` the structure. */
 export const LAYERS = ['broad', 'product', 'sector', 'technology'] as const;
 export type Layer = typeof LAYERS[number];
-/** what each layer is called on screen, one list and several */
+/** The singular and plural labels for each checklist layer. */
 export const LAYER_NAMES: Record<Layer, { one: string; many: string }> = {
   broad: { one: 'General', many: 'General' }, product: { one: 'Structure', many: 'Structures' },
   sector: { one: 'Sector', many: 'Sectors' }, technology: { one: 'Technology', many: 'Technologies' },

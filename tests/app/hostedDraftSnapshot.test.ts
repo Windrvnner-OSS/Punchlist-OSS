@@ -23,7 +23,7 @@ async function readyDraft(linked = false) {
   const [questionId] = Object.keys(store.get().questions);
   const input = { dealId, questionId };
   if (linked) resultValue(await store.dispatch(SetResponse, { ...input, response: 'Prior response' }));
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   const started = resultValue(await catalog.dispatch({ name: 'RequestQuestionDraft', input }));
   expect(started).toMatchObject({ kind: 'action', data: { questionId, outcome: 'drafted' } });
   const { draft, response } = store.get().questions[questionId];

@@ -69,7 +69,7 @@ async function withPeers(
   const host = await processHost(options, base, {}, undefined, output);
   try {
     const connect = await fixtureConnector(output);
-    const socket = resultValue(await connect(options.install, 'outside'));
+    const socket = resultValue(await connect(options.install));
     try {
       await run(socket, host);
     } finally {
@@ -89,7 +89,7 @@ test('a socket sign-in serves a second outside client until the host restarts', 
   await withPeers(options, async (socket) => {
     const { dispatch } = socket.catalog;
     const connect = await fixtureConnector(output);
-    const peer = resultValue(await connect(options.install, 'outside'));
+    const peer = resultValue(await connect(options.install));
     try {
       const signedOut = action({ signedIn: false, sso: false, apiKey: true });
       expect(await dispatch(status)).toEqual(signedOut);

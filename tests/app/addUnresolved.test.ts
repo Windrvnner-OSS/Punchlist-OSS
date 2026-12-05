@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
 import {
-  narrowUnresolved, prepareUnresolved, submitUnresolved, retriedPreview, retryRequest, retryUnresolved,
+  prepareUnresolved, submitUnresolved, retryUnresolved,
   selectUnresolved, type UnresolvedPreview,
 } from '../../src/app/addUnresolved';
 import { RetryUnresolved } from '../../src/app/actions/unresolved';
@@ -115,7 +115,15 @@ it('retries only the missing question and keeps the selected link, unchecked poi
   expect(questions.some((q) => q.linkedItem?.id === rows[2].id)).toBe(false);
 });
 
-it('retries the unphrased points after a phrased one settled, and keeps what the screen dropped', async () => {
+function retryInput(dealId: string, preview: UnresolvedPreview) {
+  return {
+    dealId,
+    points: preview.points.map(({ key, text }) => ({ key, text })),
+    keys: preview.out.map(({ key }) => key),
+  };
+}
+
+it('retries the unphrased points after a phrased one settled, and omits the settled point', async () => {
   const missing = questionFor(ITEMS[4].t);
   let available = false;
   const env = await fixture((call) => {
@@ -127,13 +135,10 @@ it('retries the unphrased points after a phrased one settled, and keeps what the
   rows[0] = { ...rows[0], result: 'satisfied' };
   await store.refreshChecklist(dealId);
   available = true;
-  const answer = val(await RetryUnresolved.run(store, retryRequest(dealId, preview)));
-  const dropped = preview.points[1].key;
-  const shown = { ...preview, points: preview.points.filter(({ key }) => key !== dropped) };
-  const ready = retriedPreview(shown, answer);
-  expect(ready.out).toEqual([]);
-  expect(ready.points.map(({ key }) => key)).not.toContain(dropped);
-  expect(ready.points.some(({ text }) => text === missing)).toBe(true);
+  const answer = val(await RetryUnresolved.run(store, retryInput(dealId, preview)));
+  expect(answer.out).toEqual([]);
+  expect(answer.points.map(({ key }) => key)).not.toContain(`i:${rows[0].id}`);
+  expect(answer.points.some(({ text }) => text === missing)).toBe(true);
 });
 
 it('reads the checklist before it checks the points to retry, so a saved preview still retries', async () => {
@@ -147,8 +152,8 @@ it('reads the checklist before it checks the points to retry, so a saved preview
   const { preview } = await previewOf(env);
   (store as any).set({ ...store.get(), checklists: {} });
   available = true;
-  const answer = val(await RetryUnresolved.run(store, retryRequest(dealId, preview)));
-  expect(retriedPreview(preview, answer).out).toEqual([]);
+  const answer = val(await RetryUnresolved.run(store, retryInput(dealId, preview)));
+  expect(answer.out).toEqual([]);
 });
 
 it('refuses a retry for a point that is no longer unresolved, and changes nothing', async () => {
@@ -160,7 +165,7 @@ it('refuses a retry for a point that is no longer unresolved, and changes nothin
   expect(store.get().questions).toEqual(before);
 });
 
-it('writes nothing if a selected gap settles after the preview and narrows the still-open preview', async () => {
+it('writes nothing if a selected gap settles after the preview', async () => {
   const env = await fixture((call) => ({ items: reply(call) }));
   const { store, rows } = env;
   const { preview } = await previewOf(env);
@@ -170,7 +175,7 @@ it('writes nothing if a selected gap settles after the preview and narrows the s
   expect(result).toMatchObject({ kind: 'changed', count: 1 });
   if (result.kind !== 'changed') throw new Error('Expected the stale preview to be refused');
   expect(Object.values(store.get().questions)).toEqual([]);
-  expect(narrowUnresolved(preview, result)?.points).toEqual(preview.points.slice(1));
+  expect(result.keys.has(`i:${settled.id}`)).toBe(false);
 });
 
 it('says why a rejected phrase call failed, with its own text', async () => {

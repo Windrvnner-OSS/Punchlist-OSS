@@ -27,7 +27,7 @@ export interface CatalogClient {
   confirm(receipt: string, answer: ConfirmationAnswer): Promise<Result<ActionOutcome>>;
 }
 
-export interface Deps {
+interface Deps {
   argv: string[];
   home: string;
   pageSize: number;
@@ -215,7 +215,7 @@ function understand(deps: Deps, report: Reporter): Understood | number {
   if (stray) {
     return report.usage(row.name, `Unknown flag --${stray}. Run \`punchlist ${row.name} --help\` for its flags.`);
   }
-  // an entry with its own `base` input (the editor snapshot) takes `--base` as that input, not as a revision
+  // An entry with its own `base` input takes `--base` as that input, not as a revision.
   const ownsBase = allowedFlagNames(row.entries.map((name) => schemaOf(deps, name))).has('base');
   const global = GLOBAL_FLAGS.filter((name) => !(ownsBase && name === 'base'));
   const args: Parsed = {

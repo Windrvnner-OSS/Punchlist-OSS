@@ -22,7 +22,7 @@ test('import questions -f reads the staged file on the host and imports it after
   const home = mkdtempSync(path.join(tmpdir(), 'cli-qa-'));
   const file = path.join(home, 'QA.csv');
   writeFileSync(file, ['No.,Question,Submitted by,Response', ...lines].join('\n'));
-  const peer = createCatalogSession(made.store, { kind: 'outside' });
+  const peer = createCatalogSession(made.store);
   const files = new Map<string, { name: string; bytes: Uint8Array }>();
   const client: CatalogClient = {
     async dispatch(request) {
@@ -45,7 +45,7 @@ test('import questions -f reads the staged file on the host and imports it after
   const err: string[] = [];
   const stderr = new PassThrough().on('data', (chunk) => err.push(String(chunk)));
   const go = (...argv: string[]) => run({
-    argv, home, pageSize: 25, rows: TYPED_NAMES, descriptions: describeCatalog('outside'), positionals: POSITIONALS,
+    argv, home, pageSize: 25, rows: TYPED_NAMES, descriptions: describeCatalog(), positionals: POSITIONALS,
     io: { stdin, stdout, stderr }, connect: async () => ok(client),
   });
   const previewCode = await go('import', 'questions', '--deal', dealId, '-f', file, '--preview');

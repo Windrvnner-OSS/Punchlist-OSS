@@ -15,7 +15,7 @@ import type { AiService } from '../../src/ports';
 import { val } from '../backend/reviewKit';
 import { ITEMS } from '../fixtures/pastedList';
 import { portfolioQuestions } from '../fixtures/portfolioQuestions';
-import { actionData, outside } from './hostedChecklistFixture';
+import { actionData } from './hostedChecklistFixture';
 import { recoveryApp, recoveryDeal, type RecoveryApp } from './recoveryKit';
 
 const applications: RecoveryApp[] = [];
@@ -106,7 +106,7 @@ it('reads, reviews, and installs the master checklist with selected model sugges
   const sameMeaning = vi.fn(async () => ok({ pairs: [duplicate] }));
   store.services.ai.reword = reword;
   store.services.ai.sameMeaning = sameMeaning;
-  const peer = createCatalogSession(store, outside);
+  const peer = createCatalogSession(store);
   try {
     const text = ['Portfolio due diligence', ...questions].join('\n');
     const preview = await peer.dispatch({ name: PreviewChecklistImport.name, input: { layer: 'broad', text } });

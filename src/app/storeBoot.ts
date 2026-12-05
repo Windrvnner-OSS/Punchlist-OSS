@@ -77,7 +77,7 @@ export class StoreBoot {
     return this.booting;
   }
 
-  /** A closed sign-in window opens again only on mounted Retry. */
+  /** The sign-in flow waits for an explicit retry after closing. */
   retryBoot(): Promise<void> {
     if (this.booting && this.probingSession) {
       // A probe cannot ask the user to sign in again. Honor a mounted Retry if the passive read refused.

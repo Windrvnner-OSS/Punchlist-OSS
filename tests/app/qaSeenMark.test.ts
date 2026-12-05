@@ -32,7 +32,7 @@ it('the hosted catalog marks only the named questions seen', async () => {
     const marks = () => questions.map(({ id }) => qaChanged(store.get(), store.get().questions[id]));
     await markUpdate('2026-11-15T10:00:00.000Z');
     expect(marks()).toEqual([['response'], ['response'], ['response']]);
-    const catalog = createCatalogSession(store, { kind: 'outside' });
+    const catalog = createCatalogSession(store);
     const markSeen = () => catalog.dispatch({
       name: 'MarkQuestionsSeen', input: { dealId, questions: [questions[0].id, questions[2].id] },
     });

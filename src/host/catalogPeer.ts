@@ -49,7 +49,7 @@ function outsideSession(runtime: FolderRuntime): Session {
   let active = outsideSessions.get(runtime);
   if (!active) {
     const lifetimeMs = control.limits.receiptMinutes * 60_000;
-    active = createCatalogSession(runtime.store, { kind: 'outside' }, runtime.retired, 'hosted', { lifetimeMs });
+    active = createCatalogSession(runtime.store, runtime.retired, { lifetimeMs });
     outsideSessions.set(runtime, active);
   }
   return active;

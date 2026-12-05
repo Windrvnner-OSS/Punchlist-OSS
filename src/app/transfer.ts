@@ -206,7 +206,7 @@ function rowSuggestions(rows: ImportRow[], live: Question[], matched: ReadonlyMa
   }));
 }
 
-/** The window's overwrite list shows live edits. Hosted change pages include the fields restored with a question. */
+/** The import preview includes fields to be edited or restored with a question. */
 export function importFieldChanges(rows: ImportPreviewRow[], includeRestored = false) {
   const changes = rows.filter(({ outcome }) => outcome === 'updated' || (includeRestored && outcome === 'restored'))
     .flatMap((row) => row.changes);

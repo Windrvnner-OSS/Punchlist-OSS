@@ -20,11 +20,11 @@ async function main(): Promise<number> {
       home: install.home,
       pageSize: control.limits.searchPage,
       rows: TYPED_NAMES,
-      descriptions: describeCatalog('outside'),
+      descriptions: describeCatalog(),
       positionals: POSITIONALS,
       io: { stdin: process.stdin, stdout: process.stdout, stderr: process.stderr },
       async connect() {
-        const result = await connectOrStart(install, 'outside');
+        const result = await connectOrStart(install);
         if (!result.ok) return result;
         connection = result.value;
         return ok(result.value.catalog);

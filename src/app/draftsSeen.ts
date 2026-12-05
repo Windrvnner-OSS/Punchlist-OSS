@@ -37,7 +37,7 @@ export function seenSince(local: LocalStore, dealId: string, opIds: string[], no
       const current = storedTimes(value);
       const times = pendingTimes(current, opIds, now);
       const next: Record<string, number> = Object.assign(Object.create(null), Object.fromEntries(times));
-      // A draft another window just discovered was never part of this window's pending list.
+      // A draft another Store just discovered was never part of this Store's pending list.
       for (const [id, at] of Object.entries(current)) {
         if (!Object.hasOwn(observed, id) && !Object.hasOwn(next, id) && typeof at === 'number' && Number.isFinite(at)) {
           next[id] = at;

@@ -32,7 +32,7 @@ function exchange(index: number): Message[] {
 }
 
 function dismiss(store: Store, conversation: string, answerId: string, questionId: string) {
-  const catalog = createCatalogSession(store, { kind: 'outside' });
+  const catalog = createCatalogSession(store);
   return catalog.dispatch({ name: 'DismissSuggestion', input: { conversation, answerId, questionId } });
 }
 
@@ -117,7 +117,7 @@ it('discovers and dismisses a saved suggestion from a cold hosted catalog', asyn
     },
   });
   await cold.boot();
-  const peer = createCatalogSession(cold, { kind: 'outside' });
+  const peer = createCatalogSession(cold);
   try {
     expect(cold.get().threads[key]).toBeUndefined();
     expect(peer.describe().find(({ name }) => name === 'DismissSuggestion')).toMatchObject({

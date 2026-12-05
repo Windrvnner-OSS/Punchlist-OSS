@@ -33,7 +33,7 @@ import { doubled } from './retry';
 import type { Converter } from './convert';
 import { isStorableWorkbook, storable } from './claude';
 
-export interface NorthOptions {
+interface NorthOptions {
   /** the North instance, like https://north.example.com (control: models.address) */
   address: string;
   token: SignInToken;
@@ -58,7 +58,7 @@ export interface NorthOptions {
 }
 
 /** an error from North: its HTTP status, North's error code and whether North said to retry */
-export class NorthError extends Error {
+class NorthError extends Error {
   constructor(message: string, public status: number, public northCode: string, public retryable: boolean, public retryAfterMs?: number) { super(message); }
 }
 

@@ -36,7 +36,7 @@ function withSignIn(
 ) {
   return withCatalogHost(async (host) => {
     const runtime = host.active()!;
-    const session = createCatalogSession(runtime.store, { kind: 'outside' });
+    const session = createCatalogSession(runtime.store);
     try {
       await run(session, runtime);
     } finally {
@@ -56,7 +56,7 @@ test('one peer can paste a key and another can read the same status', async () =
     expect(await session.dispatch(request({ status: true }))).toEqual(action(signedOut));
     expect(holder.signedIn()).toBe(false);
     expect(await session.dispatch(request({ key }))).toEqual(action(signedIn));
-    const peer = createCatalogSession(store, { kind: 'outside' });
+    const peer = createCatalogSession(store);
     try {
       expect(await peer.dispatch(request({ status: true }))).toEqual(action(signedIn));
     } finally {
