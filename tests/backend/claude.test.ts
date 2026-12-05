@@ -3,6 +3,7 @@
 // No network and no key; the real API is tried by the live tests (tests/e2e/live.test.ts).
 import { describe, it, expect } from 'vitest';
 import type Anthropic from '@anthropic-ai/sdk';
+import { SERVICE } from '../../src/control';
 import { claudeService, CLAUDE_MODELS } from '../../src/backend/claude';
 import { StoreKeeper, fromStoreName } from '../../src/backend/storeKeeper';
 import type { Converter } from '../../src/backend/convert';
@@ -34,7 +35,7 @@ describe('the models on offer', () => {
   });
   it('whoami names the person given, and fails without one so the PC user is used', async () => {
     await expect(svc(fakeApi(), { who: 'adoe' }).whoami()).resolves.toEqual({ name: 'adoe' });
-    await expect(svc(fakeApi()).whoami()).rejects.toThrow();
+    await expect(svc(fakeApi()).whoami()).rejects.toThrow(`${SERVICE} does not say who is signed in`);
   });
 });
 

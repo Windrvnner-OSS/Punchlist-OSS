@@ -568,7 +568,7 @@ describe('answers', () => {
     const unmarked = setup(() => ({ text: 'Nothing found on tax.', sources: [] }), { d1: [SIDE, MINUTES] }); expect(val(await unmarked.ai.answer(ask('What is the tax position?'))).text).toBe('Nothing found on tax.'); expect([unmarked.calls.length, unmarked.turns.length]).toEqual([0, 1]);   // nothing matches: no document is read, and the main session says so
     const garbled = setup(() => 'I am sorry, I cannot');
     const g = await garbled.ai.answer(ask('lock-up'));
-    expect(!g.ok && g.error).toEqual({ kind: 'failed', message: 'The AI’s reply could not be read' });
+    expect(!g.ok && g.error).toEqual({ kind: 'failed', message: `${SERVICE}’s reply could not be read` });
     const down = setup(() => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; }); const d = await down.ai.answer(ask('lock-up')); expect(!d.ok && d.error.kind).toBe('unreachable');
     const broke = setup(() => { throw new Error('500'); }); const b = await broke.ai.answer(ask('lock-up')); expect(!b.ok && b.error.kind).toBe('failed');
   });
@@ -772,7 +772,7 @@ describe('the chat agent', () => {
     await deal(unread.repo);
     await finding(unread.repo, 'f_1', 'Lock-up ratio differs from the term sheet');
     const failed = val(await unread.ai.answer(ask('Catch me up')));
-    expect(unread.turns[1].prompt).toContain('the catch-up could not be written: The AI’s reply could not be read.');
+    expect(unread.turns[1].prompt).toContain(`the catch-up could not be written: ${SERVICE}’s reply could not be read.`);
     expect(failed.text).toBe('Done.');
     expect(failed.research!.steps[0].result).toBe('could not be written');
     // findings that cannot be read just now: named as such, no brief asked, and the answer goes on
@@ -1377,7 +1377,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     }
     const never = setup(() => 'no'); await deal(never.repo); await finding(never.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     const r = await never.ai.reassess({ dealId: 'd1', findingId: 'f_1' });
-    expect(!r.ok && r.error).toEqual({ kind: 'failed', message: 'The AI’s reply could not be read' });
+    expect(!r.ok && r.error).toEqual({ kind: 'failed', message: `${SERVICE}’s reply could not be read` });
     expect(never.calls.map((c) => c.model)).toEqual(['standard', 'standard', 'thorough']);
     const down = setup(() => { const e: any = new Error('ECONNREFUSED'); e.code = 'unreachable'; throw e; }); await deal(down.repo); await finding(down.repo, 'f_1', 'Lock-up differs', { sources: [{ doc: FA.name, loc: 'p. 14', docId: FA.docId }] });
     const d = await down.ai.reassess({ dealId: 'd1', findingId: 'f_1' }); expect(!d.ok && d.error.kind).toBe('unreachable'); expect(down.calls.length).toBe(1);        // a service that is down is not a reason to try a dearer model
@@ -1433,7 +1433,7 @@ describe('drafts, reassessments, the brief, the import layout and whether an ans
     const long = setup(() => ({ verdict: 'no', why: 'x'.repeat(500) })); expect(val(await long.ai.addresses!(i)).why).toHaveLength(500);
     const odd = setup(() => ({ verdict: 'maybe', why: 'Hard to say.' }));
     const oddResult = await odd.ai.addresses!(i);
-    expect(!oddResult.ok && oddResult.error.message).toBe('The AI’s reply could not be read');
+    expect(!oddResult.ok && oddResult.error.message).toBe(`${SERVICE}’s reply could not be read`);
     expect(odd.calls).toHaveLength(2);   // sent back once, then given up (#1058)
   });
 

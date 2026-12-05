@@ -233,7 +233,10 @@ export function claudeService(o: ClaudeOptions): ModelService & { use: ClaudeUse
     },
     outputLimit: () => MAX_TOKENS,
     inputLimit: () => MAX_INPUT,
-    async whoami() { if (!o.who) throw new Error('the Anthropic API does not say who is signed in'); return { name: o.who }; },
+    async whoami() {
+      if (!o.who) throw new Error(`${SERVICE} does not say who is signed in`);
+      return { name: o.who };
+    },
     async models() {
       const ids = o.routing ? [tiers.fast, tiers.standard, tiers.thorough] : [tiers.fast];
       const models = [...new Set(ids)].map((id) => ({ id, name: NAMES[id] ?? id }));
