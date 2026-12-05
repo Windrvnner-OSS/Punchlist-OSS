@@ -24,8 +24,8 @@ export function FileInput({ id, accept, inputRef, onFile }: {
 
 /**
  * The drop zone: its words and the "choose a file…" button come in as children. `compact` is the one-line area
- * under a list, with the
- * icon at 16px before its words (Folders). `onDrop` takes the whole drop, for folders, in place of `onFile`.
+ * under a list, with the icon at 16px before its words (Folders). `onDrop` takes the whole drop, for folders,
+ * in place of `onFile`.
  */
 export function DropZone({ id, onFile, onDrop, compact, children }: {
   id: string;
@@ -52,7 +52,7 @@ export function DropZone({ id, onFile, onDrop, compact, children }: {
   };
   const leave = () => setOver(false);
   return (
-    <div class={['dropzone', over ? 'over' : '', compact ? 'row' : ''].filter(Boolean).join(' ')}
+    <div class={`dropzone${over ? ' over' : ''}${compact ? ' row' : ''}`}
       id={id} onDragOver={dragOver} onDragLeave={leave} onDrop={drop}>
       <Icon name="import" size={compact ? 16 : 20} />
       <div>{children}</div>
