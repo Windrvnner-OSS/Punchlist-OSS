@@ -88,11 +88,14 @@ export const SignIn = defineAction({
     sso: z.literal(true).optional().describe('Start single sign-on'),
     status: z.literal(true).optional().describe('Read the current sign-in status'),
   }, { error: 'Invalid sign-in input.' }),
-  async run({ services: { signin } }, { key, sso, status }) {
+  async run(store, { key, sso, status }) {
+    const { signin } = store.services;
     const choices = [key, sso, status].filter((value) => value !== undefined);
     if (choices.length !== 1) return fail(invalid('Pass exactly one of key, sso, or status.'));
     if (status) return readSignIn(signin);
     const result = key !== undefined ? await pasteSignInKey(signin, key) : await startSignInSso(signin);
-    return result.ok ? readSignIn(signin) : result;
+    if (!result.ok) return result;
+    await store.settleSignIn();
+    return readSignIn(signin);
   },
 });

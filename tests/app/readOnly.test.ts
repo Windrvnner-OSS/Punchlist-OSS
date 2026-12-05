@@ -10,6 +10,7 @@ import { memRepo, disk } from '../adapters/memRepo';
 import { mockAi, mockDocuments, mockSession } from '../../src/adapters/mocks';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
 import { CreateQuestion } from '../../src/app/commands/questions';
+import { SignIn } from '../../src/app/actions/signIn';
 import { draftAll } from '../../src/app/drafting';
 import { ok } from '../../src/domain/result';
 import { csvCodec } from '../../src/adapters/spreadsheet';
@@ -88,6 +89,20 @@ describe('read-only while nobody is signed in', () => {
     si.st.signedIn = true; await tick(30);
     expect(store.readOnly()).toBeNull();
     expect((await store.dispatch(CreateQuestion, { dealId, text: 'Is the lease assignable?' }, { quiet: true })).ok).toBe(true);
+    stop();
+  });
+  it('a key pasted through SignIn returns once the session has loaded: the next command is not read-only', async () => {
+    const si = signIn(false);
+    si.s.paste = async () => { si.st.signedIn = true; si.st.revision++; return ok(undefined); };
+    const held = heldSession();
+    const store = makeStore(si.s, held.session); await store.boot();
+    const stop = store.watchSignIn(60_000); await tick(20);
+    expect(store.readOnly()).not.toBeNull();
+    const signing = SignIn.run(store, { key: 'sk-test' });
+    await tick(20); held.release();
+    expect((await signing).ok).toBe(true);
+    expect(store.readOnly()).toBeNull();
+    expect(store.get().models.length).toBeGreaterThan(0);
     stop();
   });
   it('without a sign-in service (the browser demo) nothing is ever read-only', async () => {

@@ -2133,28 +2133,40 @@ export class Store {
    * is loaded again, so the models on offer and the person's name from the service come in.
    */
   watchSignIn(every = 2000) {
+    if (!this.services.signin) return () => undefined;
+    this.lifetime.run(() => this.lookAtSignIn());
+    return this.repeat(every, () => this.lookAtSignIn());
+  }
+  private lookingAtSignIn = false;
+  /** one look at the sign-in: the screen state follows it, and a changed sign-in starts the session's reload */
+  private async lookAtSignIn() {
     const { signin } = this.services;
-    if (!signin) return () => undefined;
-    let busy = false;
-    const look = async () => {
-      if (busy) return; busy = true;
-      try {
-        const r = await readSignInRevision(signin);
-        if (!r.ok) return;
-        const next = { ...this.state.signin, out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
-        const was = this.state.signin;
-        if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
-          this.set({ ...this.state, signin: next });
-        }
-        if (!next.out) this.reloadAfterSignIn(r.value.revision);
-      } catch { /* looked at again on the next round */ } finally { busy = false; }
-    };
-    this.lifetime.run(look);
-    return this.repeat(every, look);
+    if (!signin || this.lookingAtSignIn) return;
+    this.lookingAtSignIn = true;
+    try {
+      const r = await readSignInRevision(signin);
+      if (!r.ok) return;
+      const next = { ...this.state.signin, out: !r.value.signedIn, sso: r.value.sso, apiKey: r.value.apiKey };
+      const was = this.state.signin;
+      if (!was || was.out !== next.out || was.sso !== next.sso || was.apiKey !== next.apiKey) {
+        this.set({ ...this.state, signin: next });
+      }
+      if (!next.out) this.reloadAfterSignIn(r.value.revision);
+    } catch { /* looked at again on the next round */ } finally { this.lookingAtSignIn = false; }
+  }
+  /**
+   * Looks at the sign-in now and waits until the session of the sign-in it sees has loaded, so a command that follows
+   * a sign-in is not refused as read-only while the next look is two seconds away (#1739).
+   */
+  async settleSignIn() {
+    await this.lookAtSignIn();
+    while (this.reloading) await this.reloading;
   }
   /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
   private loadedRevision: number | undefined;
   private reloadingSession = false;
+  /** the session reload under way, for `settleSignIn` to wait on */
+  private reloading: Promise<unknown> | undefined;
   /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
   private latestRevision: number | undefined;
   /**
@@ -2176,10 +2188,13 @@ export class Store {
     this.reloadingSession = true;
     if (changed) this.setSessionStale(true);
     // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
-    void this.track(this.reloadSession())
+    this.reloading = this.track(this.reloadSession())
       .then((loaded) => { if (loaded) this.loadedRevision = revision; })
       .catch(() => undefined)
-      .finally(() => this.reloadFinished(revision));
+      .finally(() => {
+        this.reloading = undefined;
+        this.reloadFinished(revision);
+      });
   }
   /**
    * A reload ended. A newer key seen meanwhile means loading again; the app stays read-only until the latest key's
