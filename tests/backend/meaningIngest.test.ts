@@ -8,6 +8,8 @@ import { composeBackend, type Backend } from '../../src/backend/compose';
 import type { nodeDocuments } from '../../src/backend/documents';
 import * as conversion from '../../src/backend/convert';
 import { openMeaningIndex } from '../../src/backend/meaningIndex';
+import { nodeFolder } from '../../src/backend/nodeFolder';
+import { wordIndex } from '../../src/backend/wordIndex';
 import type { MeaningEncoder } from '../../src/backend/meaningSearch';
 import type { MeaningModel } from '../../src/domain/meaningSearch';
 import { meaningModelSpec } from '../../src/backend/meaningModels';
@@ -152,7 +154,7 @@ it('reads workbook grids once and keeps worksheet windows and comments separate'
   expect(fixture.windows().some((window) => /Interest reserve.*Cash/.test(window))).toBe(false);
 });
 
-it('pauses streamed CSV at an acknowledgment and reads the long cell and final line once', async () => {
+it('pauses streamed CSV embedding at an acknowledgment and keeps the long cell and final line', async () => {
   const fixture = setup();
   const entered = deferred<void>();
   const release = deferred<void>();
@@ -171,15 +173,45 @@ it('pauses streamed CSV at an acknowledgment and reads the long cell and final l
   try {
     await Promise.race([entered.promise, indexing]);
     expect(fixture.encode).toHaveBeenCalledTimes(1);
-    const parser = streams.mock.results[1]?.value as fs.ReadStream;
+    const parser = streams.mock.results[2]?.value as fs.ReadStream;
     expect(parser.bytesRead).toBeLessThan(csv.length);
   } finally {
     release.resolve();
     await indexing;
   }
-  expect(streams).toHaveBeenCalledTimes(2); // room copy and streamed parsing of BOM-marked UTF-16
+  expect(streams).toHaveBeenCalledTimes(3); // room copy and two streamed parses of BOM-marked UTF-16
   expect(fixture.windows().some((window) => window.includes(longCell))).toBe(true);
   expect(fixture.windows()).toContain('Final evidence');
+});
+
+it('publishes all words from a 100,000-window CSV while the 384-dimension encoder is held', async () => {
+  const fixture = setup();
+  const entered = deferred<void>();
+  const release = deferred<void>();
+  const encode = fixture.encode.getMockImplementation()!;
+  fixture.encode.mockImplementationOnce(async (...args) => {
+    entered.resolve();
+    await release.promise;
+    return encode(...args);
+  });
+  const text = 'Lease maturity,Collateral\n'.repeat(100_000) + 'Final cross-default covenant';
+  const docId = idOf(text);
+  put(fixture.room, 'Credit register.csv', text);
+  const indexing = fixture.index();
+  try {
+    await Promise.race([entered.promise, indexing]);
+    expect(fixture.encode).toHaveBeenCalledTimes(1);
+    const words = wordIndex(nodeFolder(path.join(fixture.root, 'local')));
+    expect(words.has(dealId, docId)).toBe(true);
+    expect(words.score(dealId, new Set(['covenant']), [{ docId, named: new Set() }]).get(docId)).toBeGreaterThan(0);
+    expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
+    expect(await fixture.meaning.needs(dealId, docId)).toBe(true);
+  } finally {
+    release.resolve();
+    await indexing;
+  }
+  expect(fixture.windows()).toHaveLength(100_001);
+  expect(await fixture.meaning.needs(dealId, docId)).toBe(false);
 });
 
 it('commits attached documents once using the successful direct or paged extraction', async () => {
@@ -242,6 +274,26 @@ it('retries only the missing frame in an unchanged room of 1,000 documents and 1
   expect(look).toHaveBeenCalledTimes(1001);
   expect(fixture.dispose).toHaveBeenCalledTimes(2);
 }, 60_000);
+
+it('rechecks the listing before publishing vectors when a file grows during the room copy', async () => {
+  const fixture = setup();
+  await saveDeal(fixture.backend, [fixture.room]);
+  const name = 'Credit register.csv';
+  const text = 'Credit agreement,Term loan';
+  put(fixture.room, name, text);
+  const stream = fs.createReadStream.bind(fs);
+  vi.spyOn(fs, 'createReadStream').mockImplementationOnce((...args) => {
+    fs.appendFileSync(path.join(fixture.room, name), ',Final covenant');
+    return stream(...args);
+  });
+  const cover = vi.spyOn(fixture.meaning, 'cover');
+  await fixture.index();
+  expect(fixture.docs.records(dealId)[0]?.docId).toBe(idOf(text + ',Final covenant'));
+  expect(cover).not.toHaveBeenCalled();
+  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
+  await fixture.docs.settled(dealId);
+  expect(cover).toHaveBeenCalledWith(dealId, expect.objectContaining({ completeListing: true }));
+});
 
 it('requires complete listings even when the replacement already has frames for the closed folder', async () => {
   const original = setup({ model: 'medium' });
@@ -306,17 +358,39 @@ it('resumes from a synced attachment copy when the first place is missing', asyn
   expect(third.windows()).toContain('Independent auditor report, page 92');
 });
 
-it('finishes word extraction after a UTF-8 CSV inference failure without parsing twice', async () => {
+it('keeps the words and retries meaning after a UTF-8 CSV inference failure', async () => {
   const fixture = setup();
   const text = 'Lease maturity,Representations,Collateral\n'.repeat(1500) + 'Final cross-default covenant';
-  const streams = vi.spyOn(fs, 'createReadStream');
+  await saveDeal(fixture.backend, [fixture.room]);
   fixture.encode.mockRejectedValueOnce(new Error('encoder stopped'));
   put(fixture.room, 'Credit register.csv', text);
   await fixture.index();
   expect(fixture.encode).toHaveBeenCalledTimes(1);
-  expect(streams).toHaveBeenCalledTimes(3); // room copy, existing UTF-8 validation, and one parse
   expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
   expect(await fixture.meaning.needs(dealId, idOf(text))).toBe(true);
+  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
+  await fixture.docs.settled(dealId);
+  expect(await fixture.meaning.needs(dealId, idOf(text))).toBe(false);
+});
+
+it('keeps CSV words when the second pass cannot read the file', async () => {
+  const fixture = setup();
+  await saveDeal(fixture.backend, [fixture.room]);
+  const csv = Buffer.from('\uFEFFCredit agreement,Final covenant', 'utf16le');
+  const docId = idOf(csv);
+  put(fixture.room, 'Credit register.csv', csv);
+  const stream = fs.createReadStream.bind(fs);
+  vi.spyOn(fs, 'createReadStream')
+    .mockImplementationOnce(stream) // room copy
+    .mockImplementationOnce(stream) // word read
+    .mockImplementationOnce((...args) => stream(...args).destroy(new Error('The second read failed.')));
+  await fixture.index();
+  expect(fixture.docs.records(dealId)[0]?.words).toContain('covenant');
+  expect(await fixture.meaning.needs(dealId, docId)).toBe(true);
+
+  expect(val(await fixture.backend.docs.freshen!(dealId))).toBe('running');
+  await fixture.docs.settled(dealId);
+  expect(await fixture.meaning.needs(dealId, docId)).toBe(false);
 });
 
 it('switches models after the existing sheet reader reports a document unreadable', async () => {

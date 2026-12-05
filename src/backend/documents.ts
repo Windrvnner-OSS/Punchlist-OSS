@@ -925,6 +925,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     try {
       const found = await indexedSheetText(at, dealId, docId, () => sheetsOf(at), o.index, o.meaning);
       read.words = found.words;
+      read.embedSheet = found.embed;
       if (found.comments) read.comments = found.comments;
     } catch {
       read.words = undefined;
@@ -992,6 +993,7 @@ export function nodeDocuments(o: DocumentsOptions) {
     comments?: number;
     notes?: number;
     words?: string[];
+    embedSheet?: () => Promise<boolean>;
     stuck: boolean; unpageable: boolean; textUnread: boolean;
   }
   type ReadingFields = 'pages' | 'via' | 'tracked' | 'comments' | 'notes' | 'words' | 'properties';
@@ -1020,11 +1022,13 @@ export function nodeDocuments(o: DocumentsOptions) {
     const oldTimes = both(dealId).sight.get(docId)?.places.get(key)?.times?.[o.installId];
     const timeChanged = times.created !== oldTimes?.created || times.modified !== oldTimes?.modified;
     const needsProperties = had?.properties === undefined && supportsFileProperties(name);
-    if (!changed && !timeChanged && !needsProperties) return;
-    if (changed) folders.told.add(folder);
-    const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
-    if (needsProperties && properties === undefined) folders.unreadAt.add(key);
-    say(dealId, { ...line, ...fileReadingFields({ ...read, properties }), ...times });
+    if (changed || timeChanged || needsProperties) {
+      if (changed) folders.told.add(folder);
+      const properties = needsProperties ? await fileProperties(name, () => fs.readFileSync(src)) : had?.properties;
+      if (needsProperties && properties === undefined) folders.unreadAt.add(key);
+      say(dealId, { ...line, ...fileReadingFields({ ...read, properties }), ...times });
+    }
+    await read.embedSheet?.();
   }
 
   /**
@@ -1139,10 +1143,12 @@ export function nodeDocuments(o: DocumentsOptions) {
         unreadCount++;
         namedCount++;
       }
-      if (!wordsChanged(d.words, read.words) && read.pages === d.pages
-        && read.comments === d.comments && read.notes === d.notes) continue;
-      const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
-      say(dealId, { ...line, ...fileReadingFields(read) });
+      if (wordsChanged(d.words, read.words) || read.pages !== d.pages
+        || read.comments !== d.comments || read.notes !== d.notes) {
+        const line = { docId: d.docId, hash: d.hash, name: place.name, folder: ATTACHED, rel: place.rel, size: d.size };
+        say(dealId, { ...line, ...fileReadingFields(read) });
+      }
+      await read.embedSheet?.();
     }
     if (unreadCount) for (const f of folders) unreadAt.add(placeKey(f.path, ''));
     return namedCount;
@@ -1587,6 +1593,7 @@ export function nodeDocuments(o: DocumentsOptions) {
         docId, hash, name: file.name, folder: ATTACHED, rel, size: file.bytes.length,
         ...fileReadingFields({ ...read, properties }),
       });
+      await read.embedSheet?.();
     }
     const unloaded = `${file.name} could not be loaded`;
     try {
