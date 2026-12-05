@@ -222,7 +222,7 @@ test('inherited and public catalog checks contend in both directions', async () 
       host.control.send('release check');
       expect(await activeCheck).toMatchObject({ ok: true });
     }
-    const page = { name: 'OpenCitedPage', input: { dealId, doc: 'Doc.pdf', docId: 'doc', loc: '' } };
+    const page = { name: 'RetryDeal', input: { dealId } };
     for (const dispatch of [inherited, publicRequest]) {
       expect(await dispatch(page)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
     }

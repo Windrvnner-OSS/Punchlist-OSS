@@ -19,7 +19,7 @@ async function dealWithCitation(overrides: Parameters<typeof make>[0] = {}) {
 }
 
 describe('the read cited page action', () => {
-  it('is in the catalog as an action that the window does not ask about', () => {
+  it('is in the catalog as an action the window reads pages through', () => {
     const found = CATALOG.find((entry) => entry.name === 'ReadCitedPage');
     expect(found).toBe(ReadCitedPage);
     expect(found).toMatchObject({ kind: 'action', confirms: false });
@@ -29,6 +29,13 @@ describe('the read cited page action', () => {
     const { store, input } = await dealWithCitation();
     const result = await ReadCitedPage.run(store, input);
     expect(result.ok && result.value).toMatchObject({ kind: 'pdf', page: 7 });
+  });
+
+  it('returns the first page when the location is empty', async () => {
+    const { store, input } = await dealWithCitation();
+    expect(ReadCitedPage.input.safeParse({ ...input, loc: '' }).success).toBe(true);
+    const result = await ReadCitedPage.run(store, { ...input, loc: '' });
+    expect(result.ok && result.value).toMatchObject({ kind: 'pdf', page: 1 });
   });
 
   it('reads again although the page is already in the store', async () => {

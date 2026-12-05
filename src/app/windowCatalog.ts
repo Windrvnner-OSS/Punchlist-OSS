@@ -1,3 +1,4 @@
+import type { z } from 'zod';
 import type { PreferenceRequest } from './windowPreferences';
 import type { LifecycleRequest } from './windowLifecycle';
 import { sameConfirmationTarget, type ConfirmationAnswer, type ConfirmationPreview } from './actionConfirmation';
@@ -6,7 +7,7 @@ import { fail, ok, type Failure } from '../domain/result';
 import type { WindowUnresolvedRequest } from './windowUnresolvedChoices';
 import type { WindowDiligenceRequest } from './windowDiligenceIntents';
 import type { DraftCheckpoint, WindowDraftRequest } from './windowDraftCheckpoints';
-import type { WindowDealRead } from './actions/windowDealReads';
+import type { citedPageInput } from './actions/readCitedPage';
 import type { WindowDealOperation } from './actions/windowDealOperations';
 import type { WindowRecordRequest } from './windowRecordRequests';
 import type { WindowStartupRequest } from './windowStartup';
@@ -20,7 +21,7 @@ export type WindowRequest =
   | { name: 'MarkQuestionsSeen'; input: { dealId: string; questions: string[] } }
   | WindowRecordRequest
   | WindowDealOperation
-  | WindowDealRead
+  | { name: 'ReadCitedPage'; input: z.input<typeof citedPageInput> }
   | WindowStartupRequest
   | LifecycleRequest
   | PreferenceRequest
