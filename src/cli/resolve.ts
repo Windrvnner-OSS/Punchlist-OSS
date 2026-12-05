@@ -6,7 +6,7 @@ export interface TypedRow {
   aliases: readonly string[];
   /** The catalog names this typed name stands for. */
   entries: readonly string[];
-  /** Flag values this name presets, such as `enable items` presetting `off`. */
+  /** A spelling that presets a flag, as the table writes it: `reopen findings` is `--status open`. */
   flags?: Readonly<Record<string, string>>;
   /** Some of its entries are not public yet: the help leaves the name out until they are. */
   planned?: true;
@@ -15,6 +15,13 @@ export interface TypedRow {
 export type RowIndex = ReadonlyMap<string, TypedRow>;
 
 const MAX_WORDS = 2;
+
+/** `--status open` is the flag `status` with the value `open`; a flag with no value is on. */
+function presetOf(written: string | undefined): Record<string, string> {
+  if (!written) return {};
+  const [flag, ...value] = written.replace(/^--/, '').split(' ');
+  return { [flag]: value.join(' ') || 'true' };
+}
 
 /** Map every typed name and alias to its row, refusing a clash or a name over two words (#1739). */
 export function indexRows(rows: readonly TypedRow[]): RowIndex {
@@ -30,10 +37,13 @@ export function indexRows(rows: readonly TypedRow[]): RowIndex {
 }
 
 /** The longest leading words that name a row; what follows is the command's own arguments. */
-export function resolveWords(index: RowIndex, words: string[]): Result<{ row: TypedRow; rest: string[] }> {
+export function resolveWords(
+  index: RowIndex, words: string[],
+): Result<{ row: TypedRow; rest: string[]; preset: Record<string, string> }> {
   for (let count = Math.min(MAX_WORDS, words.length); count > 0; count -= 1) {
-    const row = index.get(words.slice(0, count).join(' '));
-    if (row) return ok({ row, rest: words.slice(count) });
+    const spelling = words.slice(0, count).join(' ');
+    const row = index.get(spelling);
+    if (row) return ok({ row, rest: words.slice(count), preset: presetOf(row.flags?.[spelling]) });
   }
   return fail({
     kind: 'notFound',

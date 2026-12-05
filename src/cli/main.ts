@@ -107,6 +107,7 @@ function openRow(deps: Deps, parsed: Parsed, deals: NumberedDeal[]): Opened | Re
 
 async function execute(
   deps: Deps, row: TypedRow, parsed: Parsed, globals: Globals, format: Format,
+  preset: Record<string, string>,
 ): Promise<number> {
   const connected = await deps.connect();
   if (!connected.ok) return print(deps, null, row.name, connected, format);
@@ -123,7 +124,7 @@ async function execute(
     const opened = openRow(deps, parsed, deals);
     return 'ok' in opened ? show(opened, null) : show(opened.outcome, opened.label);
   }
-  return runEntry(deps, client, row, parsed, chosen.value, format);
+  return runEntry(deps, client, row, { parsed, preset }, chosen.value, format);
 }
 
 function noDealChosen(deps: Deps, row: TypedRow, format: Format) {
@@ -132,10 +133,12 @@ function noDealChosen(deps: Deps, row: TypedRow, format: Format) {
 }
 
 async function runEntry(
-  deps: Deps, client: CatalogClient, row: TypedRow, parsed: Parsed, chosen: Chosen, format: Format,
+  deps: Deps, client: CatalogClient, row: TypedRow, typed: { parsed: Parsed; preset: Record<string, string> },
+  chosen: Chosen, format: Format,
 ): Promise<number> {
+  const { parsed, preset } = typed;
   const entries = row.entries.map((name) => ({ name, inputSchema: schemaOf(deps, name) ?? {} }));
-  const built = chooseRequest(entries, parsed, deps.positionals, row.flags ?? {}, chosen.id);
+  const built = chooseRequest(entries, parsed, deps.positionals, preset, chosen.id);
   const scoped = entries.every(({ inputSchema }) => dealSlot(inputSchema) !== undefined);
   if (!built.ok) return scoped && chosen.id === undefined && /^Missing deal/.test(built.error.message)
     ? noDealChosen(deps, row, format) : print(deps, chosen.label, row.name, built, format);
@@ -180,5 +183,5 @@ export async function run(deps: Deps): Promise<number> {
     booleans: new Set([...parsed.value.booleans].filter((name) => name !== 'help')),
   };
   const globals = { deal: flag(parsed.value, 'deal'), approve: flag(parsed.value, 'approve') };
-  return execute(deps, resolved.value.row, args, globals, format);
+  return execute(deps, resolved.value.row, args, globals, format, resolved.value.preset);
 }

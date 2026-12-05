@@ -7,7 +7,7 @@ const rows: TypedRow[] = [
   { name: 'add questions', aliases: ['add question'], entries: ['CreateQuestion'] },
   { name: 'delete deals', aliases: ['delete deal'], entries: ['DeleteDeal'] },
   { name: 'deals', aliases: ['deal'], entries: ['ListDeals', 'GetDeal'] },
-  { name: 'enable items', aliases: [], entries: ['SetItemsOff'], flags: { off: 'false' } },
+  { name: 'enable items', aliases: [], entries: ['SetItemsOff'], flags: { 'enable items': '--off false' } },
   { name: 'status', aliases: [], entries: ['Status'] },
 ];
 const index = indexRows(rows);
@@ -29,8 +29,9 @@ test('a verb and a noun resolve to the two-word row, with the rest after it', ()
   expect(resolved('delete', 'deals', '3')).toMatchObject({ row: { name: 'delete deals' }, rest: ['3'] });
 });
 
-test('an alias that presets a flag keeps the row flags', () => {
-  expect(resolved('enable', 'items').row.flags).toEqual({ off: 'false' });
+test('a spelling that presets a flag gives that flag', () => {
+  expect(resolved('enable', 'items').preset).toEqual({ off: 'false' });
+  expect(resolved('questions').preset).toEqual({});
 });
 
 test('an unknown word is refused and points to the help', () => {
