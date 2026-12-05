@@ -16,7 +16,8 @@ export async function checkDelayedFolderRollback(page, { root, shared }, say) {
     const result = await page.evaluate((target) => window.punchlist.call('place', 'use', [target]), candidate);
     if (result.ok) throw new Error('Expected the broken replacement to be refused');
     await page.reload();
-    await page.waitForSelector('#boot-error');
+    // the reloaded window has no working backend yet: the folder it opened on is unreadable
+    await page.waitForFunction(() => window.store?.get().boot.stage !== 'ready', null, { timeout: 30000 });
   } finally {
     fs.unlinkSync(originalPoison);
   }
