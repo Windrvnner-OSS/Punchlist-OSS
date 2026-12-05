@@ -27,18 +27,18 @@ export interface Standin {
   tokenReplies: ((body: URLSearchParams) => Reply)[];
 }
 
-export function standIn(): Standin {
+export function standIn(issuer = ISSUER): Standin {
   const tokenBodies: URLSearchParams[] = [];
   const tokenReplies: Standin['tokenReplies'] = [];
   const jwk = { ...pair.publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' };
   const answer = (reply: Reply) => new Response(JSON.stringify(reply.body), { status: reply.status ?? 200 });
   const fetcher = vi.fn<typeof fetch>(async (url, init) => {
     const address = String(url);
-    if (address === `${ISSUER}/.well-known/openid-configuration`) {
-      return answer({ body: { issuer: ISSUER, jwks_uri: `${ISSUER}/jwks`, revocation_endpoint: `${ISSUER}/revoke` } });
+    if (address === `${issuer}/.well-known/openid-configuration`) {
+      return answer({ body: { issuer, jwks_uri: `${issuer}/jwks`, revocation_endpoint: `${issuer}/revoke` } });
     }
-    if (address === `${ISSUER}/jwks`) return answer({ body: { keys: [jwk] } });
-    if (address === `${ISSUER}/api/accounts/oauth/token`) {
+    if (address === `${issuer}/jwks`) return answer({ body: { keys: [jwk] } });
+    if (address === `${issuer}/api/accounts/oauth/token`) {
       const body = new URLSearchParams(String(init?.body));
       tokenBodies.push(body);
       const reply = tokenReplies[Math.min(tokenBodies.length - 1, tokenReplies.length - 1)];
@@ -51,11 +51,11 @@ export function standIn(): Standin {
 
 /** a good token reply for a code exchange: the ID token carries the nonce the browser step was given */
 export function tokenReply(over: {
-  nonce: string; audience?: string; scope?: string; key?: KeyObject; exp?: number; expiresIn?: number;
+  nonce: string; issuer?: string; audience?: string; scope?: string; key?: KeyObject; exp?: number; expiresIn?: number;
 }) {
   const exp = over.exp ?? Math.floor(Date.now() / 1000) + 3600;
   const idToken = signedToken({
-    iss: ISSUER, aud: over.audience ?? ISSUED, exp, sub: 'account-1', nonce: over.nonce,
+    iss: over.issuer ?? ISSUER, aud: over.audience ?? ISSUED, exp, sub: 'account-1', nonce: over.nonce,
   }, over.key);
   return {
     access_token: 'access-1', refresh_token: 'refresh-1', id_token: idToken, token_type: 'Bearer',
