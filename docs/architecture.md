@@ -330,8 +330,9 @@ explicit `submissionId` to key a submission, and each deal allows one check at a
 the write finishes or, for model work, until the effect settles. Discarding a draft releases its reservation.
 
 Draft all checks live edits and kept response text before requesting each draft. A busy Q&A log retry stays bound
-to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. If the
-link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
+to the linked workbook and layout captured by its update. Each attempt reads the current merge baseline. A retry
+after a successful save uses the cells from that save as its baseline, leaving unapplied workbook edits pending.
+If the link changes, the update stops. After a host restart the poller can pick up the remaining workbook edits.
 Conversation intake waits for the submitting account’s restored history and acknowledges the question after it is
 kept on this PC. If history is unavailable, the composer keeps the question for another
 attempt. A question left without an answer by a host exit returns with Retry when its conversation is restored.

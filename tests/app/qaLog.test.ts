@@ -254,6 +254,52 @@ describe('a deal\'s Q&A log', () => {
       { snapshot: { response: 'Fabrikam Construction, app revision' } },
     ]);
   });
+  it('keeps a newer response when retrying a workbook take on another cell of the same question', async () => {
+    const { f } = files();
+    const { store, dealId } = await make(f);
+    const [, question] = dealQuestions(store.get(), dealId);
+    const { folder, file, sheet, headerRow } = logOf(store, dealId)!;
+    const location = { folder, file, sheet };
+    const logColumns = [...columns, 'Responded by'];
+    const respondent = 'Original editor';
+    expect((await store.dispatch(EditQuestionField, {
+      dealId, questionId: question.id, field: 'respondedBy', value: respondent,
+    })).ok).toBe(true);
+    expect(await f.save({
+      ...location, stamp: originalStamp, steps: [
+        { kind: 'cell', row: 0, col: 3, value: 'Responded by' },
+        { kind: 'cell', row: 2, col: 3, value: respondent },
+      ],
+    })).toMatchObject({ ok: true, value: { status: 'written' } });
+    expect((await keepImportedLog(store, dealId, {
+      ...importedLog, path: PATH, columns: logColumns, mapping: suggestMapping(logColumns),
+      rows: [LOG[0], [...LOG[1], respondent]],
+    })).ok).toBe(true);
+    const stamp = await f.stamp(location);
+    if (!stamp.ok) throw new Error(stamp.error.message);
+    await f.save({
+      ...location, stamp: stamp.value, steps: [{ kind: 'cell', row: 2, col: 3, value: 'Workbook editor' }],
+    });
+    const respond = async (response: string) => {
+      expect((await store.dispatch(SetResponse, { dealId, questionId: question.id, response })).ok).toBe(true);
+    };
+    await respond('B');
+    const save = f.save;
+    f.save = async (request) => {
+      f.save = save;
+      const saved = await save(request);
+      await respond('C');
+      return saved;
+    };
+
+    const outcome = await updateQaLog(store, dealId);
+    expect(store.get().questions[question.id]).toMatchObject({ response: 'C', respondedBy: 'Workbook editor' });
+    expect(outcome).toMatchObject({ kind: 'updated', counts: { changed: 1 } });
+    expect(await f.read(location, { sheet, headerRow })).toMatchObject({
+      ok: true, value: { rows: [LOG[0], [LOG[1][0], LOG[1][1], 'C', 'Workbook editor']] },
+    });
+    expect(entriesOf(store.get(), question.id)).toEqual([]);
+  });
   // a log that writes a status or a date its own way ("Outstanding", 11/20/2026) is read in the app's terms
   it('takes in a status or date only the log changed, written its own way, as Changed and not as two versions', async () => {
     const cols4 = ['No.', 'Question', 'Response', 'Status', 'Date'];

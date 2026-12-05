@@ -45,13 +45,30 @@ function logCommitRev(store: Store, dealId: string, log: QaLog): number | undefi
 }
 
 type SavedTable = Extract<WrittenTable, { status: 'written' }>;
-export type SavedLogWrite = Pick<SavedTable, 'archive' | 'stamp'> & Pick<LogWrite, 'added' | 'answered' | 'updated'>;
+export type SavedLogWrite = Pick<SavedTable, 'archive' | 'stamp'> &
+  Pick<LogWrite, 'added' | 'answered' | 'updated' | 'sent'>;
 
-// #1739: A take can retry after the file was saved. Keep the write's archive and counts across that retry.
-export function savedLogWrite(written: SavedTable, prior?: SavedLogWrite): SavedLogWrite {
+// #1739: Compare against our save on retry, but leave unapplied workbook edits pending.
+function retryBaseline(held: LogWrite['sent'], plan: LogWrite): LogWrite['sent'] {
+  const sent = { ...held, ...plan.sent };
+  for (const [id, taken] of Object.entries(plan.taken)) {
+    const row = { ...sent[id] };
+    for (const field of Object.keys(taken)) {
+      const previous = held[id]?.[field];
+      if (previous === undefined) delete row[field];
+      else row[field] = previous;
+    }
+    sent[id] = row;
+  }
+  return sent;
+}
+
+// #1739: A take can retry after the file was saved. Keep the write's archive, counts and baseline.
+export function savedLogWrite(written: SavedTable, held: LogWrite['sent'], prior?: SavedLogWrite): SavedLogWrite {
   if (!written.archive && prior) return prior;
   return {
     archive: written.archive, stamp: written.stamp,
+    sent: written.archive ? retryBaseline(held, written.plan) : held,
     added: written.plan.added + (prior?.added ?? 0),
     answered: written.plan.answered + (prior?.answered ?? 0),
     updated: written.plan.updated + (prior?.updated ?? 0),

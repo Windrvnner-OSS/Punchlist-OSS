@@ -218,7 +218,7 @@ async function writeLogFile(
   const read = await readLinkedLog(files, log, true);
   if (!read.ok) return read;
   const qs = dealQuestions(store.get(), dealId);
-  const held = log.last?.sent ?? {};
+  const held = prior?.sent ?? log.last?.sent ?? {};
   const sent = new Map(Object.entries(held));
   const current = () => sameContent(logOf(store, dealId), log);
   const written = await writeLinkedLog(files, log, read.value, qs, sent, place, current);
@@ -227,7 +227,7 @@ async function writeLogFile(
   // #1739: A busy save retries the association it used, including one created by this update.
   if (written.value.status === 'later') return { ...ok(written.value), retryLink: log, stamp, retainedRetryAfter };
   if (written.value.status === 'canceled') return { ...ok(current() ? written.value : changedLog), stamp };
-  const saved = savedLogWrite(written.value, prior);
+  const saved = savedLogWrite(written.value, held, prior);
   const finished = await finishLogWrite(store, dealId, files, log, qs, held, written.value, saved)
     .catch((error: unknown): WriteResult & { retryTake?: true } =>
       ({ ...fail({ kind: 'failed', message: errorText(error) }), stamp: saved.stamp }));
