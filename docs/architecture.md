@@ -268,7 +268,8 @@ the exact name in the header. Read actions load through their existing workflows
 operation ID and any unchanged marker. Actions return their own data, including any receipts they produce.
 A preview keeps parsed input, observed records and proposed writes private to one peer and runtime, except that the
 outside peers of one runtime share their receipts, so a later run of the command-line program can approve an earlier
-one until `limits.receiptMinutes` has passed. An answer consumes the receipt. Retirement invalidates it, and so does
+one until `limits.receiptMinutes` has passed (an expired receipt is dropped when the next one is issued or looked up, not
+at the moment it expires). A newer preview for a deal replaces an older one, whichever outside connection asked. An answer consumes the receipt. Retirement invalidates it, and so does
 a desktop peer's detach. The Store reserves targets and rechecks the approved records and
 writes in its queue. Repository preconditions check read and write revisions at commit.
 `PreviewQaImport` pages the outcomes, field changes, suggestions, or the unread dates and values of a path. Hosted path previews put the prepared input

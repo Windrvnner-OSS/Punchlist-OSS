@@ -205,7 +205,7 @@ async function dispatchNotice(
   return store.runNotice(input.data.intentId, (opId) => dispatch({ name: 'Retry', input: { opId } }), live);
 }
 
-/** #1739: Both hosted transports keep a catalog session for each peer on its current Store. */
+/** #1739: Desktop peers keep a catalog session each; the outside peers of a folder runtime share one. */
 export function createCatalogSession(
   store: Store, context: CallContext, signal?: AbortSignal, mode: 'hosted' | 'inProcess' = 'hosted',
   receipts?: ReceiptLifetime,
