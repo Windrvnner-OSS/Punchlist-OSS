@@ -296,7 +296,8 @@ async function launch(
         throw error;
       }
     }
-    return (await probe(endpoint, install, local.installId, client)) ?? unavailable('The started host is no longer available.');
+    const attached = await probe(endpoint, install, local.installId, client);
+    return attached ?? unavailable('The started host is no longer available.');
   } finally {
     // #1739: Only a successful private connection keeps the inherited channel.
     if (!inherited && child.connected) child.disconnect();

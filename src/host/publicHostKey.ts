@@ -38,7 +38,9 @@ async function readRecord(target: string, windows: boolean): Promise<Buffer> {
   const file = await open(target, flags);
   try {
     const info = await file.stat();
-    const validSizeAndAccess = windows ? info.size > 0 && info.size <= MAX_PROTECTED_KEY_BYTES : isPrivateLinuxKey(info);
+    const validSizeAndAccess = windows
+      ? info.size > 0 && info.size <= MAX_PROTECTED_KEY_BYTES
+      : isPrivateLinuxKey(info);
     if (!info.isFile() || !validSizeAndAccess) throw new Error('Invalid local host record.');
     const bytes = Buffer.alloc(info.size + 1);
     const { bytesRead } = await file.read(bytes);
