@@ -4,7 +4,7 @@
 // list against 126 findings, 23 points repeating a finding and 4 repeating an earlier point, and a 400-point list.
 import { describe, it, expect, vi } from 'vitest';
 import { setup, val, Mem, type Call, expectAskedAgainNaming } from './reviewKit';
-import { tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
+import { cutOff, tokensOf, tooLong, UNREAD_REPLY } from '../../src/backend/limits';
 
 const setting = vi.hoisted(() => ({ issuesBatch: 400 }));
 vi.mock('../../src/control', async (original) => {
@@ -59,14 +59,16 @@ function stand(L: P[], o: Opts = {}) {
     // a join named from opening words or titles is confirmed with both in full: by default, every pair is the same
     if (isConfirm(c)) return o.confirm ? o.confirm(c) : { same: [...c.prompt.matchAll(/^Pair (\d+)$/gm)].map((m) => +m[1]) };
     if (!isRead(c)) return {};
-    if (o.cut) throw Object.assign(new Error('cut off'), { code: 'cutoff' });
+    if (o.cut) throw cutOff('cut off', '{"points":[{"n":"1","text":"A complete point."},{"n":"2"');
     return o.edit ? o.edit(L) : { points: L };
   };
 }
 const plain = (len: number, label = (k: number) => `${k + 1}.`) => Array.from({ length: len }, (_, k) => ({ n: label(k), text: `Point ${k + 1} raises clause ${k} of the agreement here.` }));
 const ask = (s: ReturnType<typeof setup>) => s.ai.issuesList!({ dealId: 'd1', doc, findings: FINDINGS, workstreams: ['Legal', 'Financial'] });
-const read = async (f: (c: Call) => unknown) => {
-  const s = setup(f, { d1: rec }, { shared: new Mem(), installId: 'pc' });
+const issueSetup = (script: (c: Call) => unknown, retries?: number) =>
+  setup(script, { d1: rec }, { shared: new Mem(), installId: 'pc', retry: { retries, sleep: async () => {} } });
+const read = async (script: (c: Call) => unknown, retries?: number) => {
+  const s = issueSetup(script, retries);
   const r = await ask(s);
   return { r, s, n: r.ok ? r.value.points.length : r.error.message, reads: s.calls.filter(isRead) };
 };
@@ -104,18 +106,39 @@ describe('reading an issues list', () => {
     expect(reads[0].prompt).toContain('exactly as written. Never reword, shorten or merge');
     expect(reads[0].prompt).not.toContain('your own words');
   });
-  it('asks again, twice, for a reply that cannot be read, then succeeds or fails the import', async () => {
-    const unreadable = (until: number) => {
-      let tries = 0;
-      const answers = stand(LIST);
-      return (c: Call) => (isRead(c) && ++tries <= until ? 'Here are the points, in prose.' : answers(c));
+  it.each([
+    { retries: 0, tries: 1, reply: 'Here are the points, in prose.' },
+    { retries: 2, tries: 3, reply: 'Here are the points, in prose.' },
+    { retries: 0, tries: 1, reply: '{"points":{"n":"1","text":"A point."}}' },
+    { retries: 2, tries: 3, reply: '{"points":{"n":"1","text":"A point."}}' },
+  ])('uses $tries whole-file attempts for $reply at $retries retries', async ({ retries, tries, reply }) => {
+    const { n, s, reads } = await read(stand(LIST, { edit: () => reply }), retries);
+    expect(n).toBe(UNREAD_REPLY);
+    expect(reads).toHaveLength(tries);
+    expect(reads[0].files).toEqual([expect.objectContaining({ text: doc.doc })]);
+    for (const call of reads) expect(call.files).toEqual(reads[0].files);
+    expect(s.all).toHaveLength(tries);
+    expect(s.fixCalls).toHaveLength(0);
+  });
+  it('preserves the source words when the last allowed whole-file read succeeds', async () => {
+    let tries = 0;
+    const point = { n: '7.a ', text: '  Please confirm\n  the  date.\n' };
+    const edit = () => (++tries < 3 ? 'Here are the points, in prose.' : JSON.stringify([point]));
+    const { r, s, reads } = await read(stand([point], { edit }));
+    expect(val(r).points[0]).toMatchObject({ ...point, title: point.text });
+    expect(reads).toHaveLength(3);
+    expect(s.fixCalls).toEqual([]);
+  });
+  it('shares the whole-file attempt budget between transport failures and malformed output', async () => {
+    let tries = 0;
+    const edit = () => {
+      if (++tries === 1) throw new Error('The service timed out');
+      return tries < 4 ? 'Here are the points, in prose.' : { points: LIST };
     };
-    const twice = await read(unreadable(2));
-    expect(twice.reads.length).toBe(3);
-    expect(twice.n).toBe(164);
-    const never = await read(unreadable(9));
-    expect(never.reads.length).toBe(3);
-    expect(never.r.ok).toBe(false);
+    const { n, s, reads } = await read(stand(LIST, { edit }));
+    expect(n).toBe(UNREAD_REPLY);
+    expect(reads).toHaveLength(3);
+    expect(s.all).toEqual(reads);
   });
   it('reads a 400-point list in one call, whatever its length, with no paging and no check', async () => {
     const { n, reads, s } = await read(stand(plain(400)));
@@ -134,13 +157,17 @@ describe('reading an issues list', () => {
     setting.issuesBatch = 400;
   });
   it('reads a list whose reply is cut off at the length limit as failed, importing nothing', async () => {
-    const { r, reads } = await read(stand(LIST, { cut: true }));
+    const { r, s, reads } = await read(stand(LIST, { cut: true }));
     expect(r.ok).toBe(false);
     expect(reads.length).toBe(1);
+    expect(s.all).toHaveLength(1);
   });
-  it('fails, importing nothing, when the reply is not a list or has no points', async () => {
-    expect((await read(stand(LIST, { edit: () => 'no list here' }))).n).toBe(UNREAD_REPLY);
-    expect((await read(stand([]))).n).toBe('No points were found in it');
+  it('retries a blank reply but accepts an empty points array as a list with no points', async () => {
+    let tries = 0;
+    const { n, reads, s } = await read(stand([], { edit: () => (++tries === 1 ? '' : { points: [] }) }));
+    expect(n).toBe('No points were found in it');
+    expect(reads).toHaveLength(2);
+    expect(s.all).toEqual(reads);
   });
   it('keeps the points of a list whose own points repeat, numbered or not', async () => {
     const sort = (c: Call) => ({

@@ -1076,14 +1076,33 @@ export function nodeAi(o: AiOptions) {
     return unshownIdsReason(text, shown, named);
   };
 
+  type IssueArrayField = 'points' | 'same';
+  const issueArray = <T>(
+    reply: Record<string, unknown> | null | undefined, field: IssueArrayField,
+  ): T[] | undefined => {
+    const rows = reply?.[field];
+    return Array.isArray(rows) ? rows : undefined;
+  };
+  const arrayFieldUnusable = (text: string, field: IssueArrayField) => !issueArray(json(text, field), field);
+
+  /** Malformed issues-list replies share the call's retry budget, without a separate model repair (#1887). */
+  async function askIssueArray<T = unknown>(input: Ask, field: IssueArrayField): Promise<T[]> {
+    const check = input.unusable;
+    const unusable = (text: string) => arrayFieldUnusable(text, field) || check?.(text) || false;
+    const reply = await askJson({ ...input, unusable }, [field], undefined, false);
+    const rows = issueArray<T>(reply, field);
+    if (!rows) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
+    return rows;
+  }
+
   /**
    * An issues list's points, read from its file in one call, as every other document is read: the model gives each
    * point with the words the list gives it and the number or reference the list gives it (#1026). The reply is
-   * not paged, checked against the file's text or matched to it. A reply that cannot be read is asked for again
-   * (`tried`); one cut off at the length limit fails the read, as it does anywhere else.
+   * not paged, checked against the file's text or matched to it. The shared retry policy asks again for an unreadable
+   * reply. A reply cut off at the length limit fails the whole-file read.
    */
   async function readIssuePoints(
-    name: string, fileId: string, model: Ask['model'], tried: <T>(ask: () => Promise<T>) => Promise<T>,
+    name: string, fileId: string, model: Ask['model'],
   ): Promise<Result<{ n: string; text: string }[]>> {
     const prompt = [
       `${name} is an issues list: the points one party raises on a deal's documents. List every point of it, in order.`,
@@ -1094,12 +1113,7 @@ export function nodeAi(o: AiOptions) {
     ].join('\n');
     const ask: Ask = { kind: 'issuesList', split: true, model, system: JSON_ONLY, files: [fileId], prompt };
     try {
-      // a reply that is not an object with its points is asked for again (`tried`), as every other read is
-      const reply = await tried(async () => {
-        const got = await askJson<{ points?: unknown }>(ask, ['points']);
-        if (!got || !Array.isArray(got.points)) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
-        return got.points as { n?: unknown; text?: unknown }[];
-      });
+      const reply = await askIssueArray<{ n?: unknown; text?: unknown }>(ask, 'points');
       // the list's own words, number and point alike, are the reply's as given, spacing and line breaks included;
       // a point with no words (or only white space) is no point (#1059)
       const given = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -3183,7 +3197,7 @@ export function nodeAi(o: AiOptions) {
       const file = await issuesListFile(i);
       if (!file.ok) return file;
       const fast = (await models()).fast;
-      const got = await readIssuePoints(i.doc.doc, file.value, fast, tried);
+      const got = await readIssuePoints(i.doc.doc, file.value, fast);
       if (!got.ok) return got;
       const read = got.value;
       if (!read.length) return fail({ kind: 'failed', message: 'No points were found in it' });
