@@ -12,10 +12,10 @@ type Peer = App['peer'];
 
 async function importChecklist(app: App) {
   const { preview } = actionData<{ preview: string }>(await app.preview());
-  return actionData<{ undo: { handles: string[] } }>(await app.apply(preview)).undo.handles;
+  return actionData<{ undo: { handle: string } }>(await app.apply(preview)).undo.handle;
 }
 
-const undo = (peer: Peer, opIds: string[]) => peer.dispatch({ name: 'UndoChecklistImport', input: { opIds } });
+const undo = (peer: Peer, handle: string) => peer.dispatch({ name: 'UndoChecklistImport', input: { handle } });
 
 it('reports every reverted record when undo uses the handles after restart', async () => {
   const app = await checklistHost(2);
@@ -101,7 +101,7 @@ it('refuses an unrelated operation handle before touching any records', async ()
   const [item] = Object.values(app.store.get().items);
   const { opId } = resultValue(await app.store.dispatch(SetItemsOff, { dealId: item.dealId, off: [item.id] }));
   const before = app.snapshot();
-  expect(await undo(app.peer, [...handles, opId])).toMatchObject({ ok: false, error: { code: 'rejected' } });
+  expect(await undo(app.peer, `${handles},${opId}`)).toMatchObject({ ok: false, error: { code: 'rejected' } });
   expect(app.snapshot()).toEqual(before);
 });
 
@@ -109,16 +109,24 @@ it('reports no records for an empty handle list and writes nothing', async () =>
   const app = await checklistHost(1);
   await importChecklist(app);
   const before = app.snapshot();
-  expect(actionData(await undo(app.peer, []))).toEqual({
+  expect(actionData(await undo(app.peer, ''))).toEqual({
     reverted: { label: 'Checklist import', records: [], count: 0 }, left: [],
   });
+  expect(app.snapshot()).toEqual(before);
+});
+
+it.each(['a,,b', 'a,a', ','])('refuses the malformed handle %j without writing', async (handle) => {
+  const app = await checklistHost(1);
+  await importChecklist(app);
+  const before = app.snapshot();
+  expect(await undo(app.peer, handle)).toMatchObject({ ok: false, error: { code: 'rejected' } });
   expect(app.snapshot()).toEqual(before);
 });
 
 it('refuses an unknown undo handle without writing', async () => {
   const app = await checklistHost();
   const before = app.snapshot();
-  expect(await undo(app.peer, ['op_none'])).toMatchObject({ ok: false, error: {
+  expect(await undo(app.peer, 'op_none')).toMatchObject({ ok: false, error: {
     code: 'rejected', message: 'Changed since, so not undone: the firm’s checklist',
   } });
   expect(app.snapshot()).toEqual(before);

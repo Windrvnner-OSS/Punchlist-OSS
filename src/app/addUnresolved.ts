@@ -129,6 +129,28 @@ export async function retryUnresolved(store: Store, dealId: string, out: Unresol
   });
 }
 
+/** What the window sends to `RetryUnresolved`: the phrased points, for their order, and the keys left unphrased. */
+export const retryRequest = (dealId: string, preview: UnresolvedPreview) => ({
+  dealId,
+  points: preview.points.map(({ key, text }) => ({ key, text })),
+  keys: preview.out.map(({ key }) => key),
+});
+
+/**
+ * The retry's answer applied to the preview as it stands when the answer returns: a point the screen dropped in the
+ * meantime stays dropped, and only the points still unphrased stay in `out` (#1643).
+ */
+export function retriedPreview(preview: UnresolvedPreview, answer: unknown): UnresolvedPreview {
+  const retried = answer as Pick<UnresolvedPreview, 'points' | 'out'>;
+  const shown = new Set([...preview.points, ...preview.out].map(({ key }) => key));
+  const unphrased = new Set(retried.out.map(({ key }) => key));
+  return {
+    ...preview,
+    points: retried.points.filter(({ key }) => shown.has(key)),
+    out: preview.out.filter(({ key }) => unphrased.has(key)),
+  };
+}
+
 export function selectUnresolved(
   preview: UnresolvedPreview | null,
   off: ReadonlySet<string>,

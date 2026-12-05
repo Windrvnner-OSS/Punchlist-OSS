@@ -486,7 +486,7 @@ test('an occupied import key leaves the other submission identity available', as
 }, processTimeout);
 
 test.each([
-  'PrepareUnresolved', 'RetryUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview',
+  'PrepareUnresolved', 'KeepUnresolvedChoices', 'SubmitUnresolvedReview',
 ])(
   '%s is private to the window and validates its input',
   async (name) => {

@@ -6,7 +6,7 @@ import { prepareGuardedCommand } from '../actionConfirmation';
 import { CloseSettledQuestions } from '../commands/closeSettled';
 import { UndoImportId, UndoLastImport, undoLastImportPlan } from '../commands/importQuestions';
 import { operationChanged, readJournalOperation } from '../operationControls';
-import { settledChecklistAvailable, unreadChecklist } from '../settledView';
+import { settledChecklistAvailable, settledPreview, unreadChecklist } from '../settledView';
 import { settledQuestions, type State } from '../state';
 import type { Store } from '../store';
 import { loadedDeal } from './loadedDeal';
@@ -104,6 +104,13 @@ function settledRows(state: State, dealId: string) {
   return ok(close.map(({ q, item, where }) => ({ questionId: q.id, n: q.n, text: q.text, item, where })));
 }
 
+/** The settled-looking questions the close leaves out and why: the list the Close Settled screen shows (#1739). */
+function leftOutRows(state: State, dealId: string) {
+  return settledPreview(state, dealId, new Set()).out.map(({ q, why }) => ({
+    questionId: q.id, n: q.n, text: q.text, why,
+  }));
+}
+
 async function checklistReady(store: Store, { dealId }: Pick<PreviewInput, 'dealId'>) {
   const ready = await loadedDeal(store, dealId);
   if (!ready.ok) return ready;
@@ -113,14 +120,15 @@ async function checklistReady(store: Store, { dealId }: Pick<PreviewInput, 'deal
 
 export const PreviewCloseSettledQuestions = defineAction({
   name: 'PreviewCloseSettledQuestions',
-  description: 'List the questions whose checklist items are settled and what settled each item',
+  description: 'List the questions whose checklist items are settled and what settled each item, and those left out',
   confirms: false,
   input: previewInput,
   async run(store, input) {
     const ready = await checklistReady(store, input);
     if (!ready.ok) return ready;
     const rows = settledRows(store.get(), input.dealId);
-    return rows.ok ? ok(paged(rows.value, input.page)) : rows;
+    if (!rows.ok) return rows;
+    return ok({ ...paged(rows.value, input.page), out: paged(leftOutRows(store.get(), input.dealId), input.page) });
   },
 });
 

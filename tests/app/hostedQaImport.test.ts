@@ -134,6 +134,36 @@ test('previews every undo outcome, cancels without writing and restores only unt
   peer.dispose();
 });
 
+test('lists the settled questions left out of the close, with the reason for each', async () => {
+  const made = make();
+  const { store, repo } = made;
+  const dealId = await largeDeal(made);
+  const questions = dealQuestions(store.get(), dealId).slice(0, 130);
+  const settled = { id: 'facility-agreement', text: 'Executed facility agreement', docs: [] };
+  const orphan = { id: 'side-letter', text: 'Side letter', docs: [] };
+  const source = { docId: 'facility', doc: 'Facility Agreement.pdf', loc: 'p. 2' };
+  const itemOf = (index: number) => (index < 125 ? settled : orphan).id;
+  resultValue(await repo.transaction({
+    writes: questions.map((question, index) => ({
+      kind: 'question', id: question.id, expectedRev: question.rev,
+      data: { ...question, linkedItem: { id: itemOf(index) } },
+    })),
+  }));
+  await store.retryDeal(dealId);
+  store.services.ai.checklist = async () => ok([
+    { ...settled, result: 'satisfied', sources: [source] }, { ...orphan, result: 'satisfied', sources: [] },
+  ]);
+  const peer = createCatalogSession(store, { kind: 'outside' });
+  const preview = resultValue(await peer.dispatch({ name: 'PreviewCloseSettledQuestions', input: { dealId } }));
+  if (preview.kind !== 'action') throw new Error('Expected the preview rows');
+  expect(preview.data).toMatchObject({
+    total: 125, out: { total: 5, page: 1, pages: 1, items: questions.slice(125).map((question) => ({
+      questionId: question.id, n: question.n, text: question.text, why: 'Its document is no longer here',
+    })) },
+  });
+  peer.dispose();
+});
+
 test('lists the reasons settled questions will close and refuses stale checklist evidence', async () => {
   const made = make();
   const { store, repo } = made;

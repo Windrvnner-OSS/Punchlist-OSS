@@ -2,7 +2,6 @@ import { samePerson } from '../domain/names';
 import { z } from 'zod';
 import { fail, notFound, ok, rejected, signedOut, type Result } from '../domain/result';
 import { actionParseFailure } from './action';
-import { stopDraftAll } from './actions/draftAll';
 import { draftAll } from './drafting';
 import { typedResponse } from './typedResponse';
 import { dispatchWindowUnresolved } from './windowUnresolvedChoices';
@@ -12,21 +11,17 @@ import type { Store } from './store';
 const dealInput = z.strictObject({ dealId: z.string().min(1) });
 
 export type WindowDiligenceRequest =
-  { name: 'ConfirmDraftAll' | 'StopDraftAll'; input: z.input<typeof dealInput> };
+  { name: 'ConfirmDraftAll'; input: z.input<typeof dealInput> };
 
 const done = (data: unknown): Result<ActionOutcome> => ok({ kind: 'action', data });
 
 export function dispatchWindowDiligence(store: Store, request: CatalogRequest, live: () => boolean) {
-  if (request.name !== 'ConfirmDraftAll' && request.name !== 'StopDraftAll') {
+  if (request.name !== 'ConfirmDraftAll') {
     return dispatchWindowUnresolved(store, request);
   }
   const input = dealInput.safeParse(request.input);
   if (!input.success) return actionParseFailure(input.error);
   const { dealId } = input.data;
-  if (request.name === 'StopDraftAll') {
-    // #1739: The stop worker claims synchronously, including while the batch is paused for sign-in.
-    return stopDraftAll(store, dealId) ? done(null) : fail(notFound('No running draft batch', dealId));
-  }
   return confirmDraftAll(store, dealId, live);
 }
 

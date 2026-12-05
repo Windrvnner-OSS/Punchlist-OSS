@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { Question } from '../domain/model';
 import { fail, notFound, ok, type Result } from '../domain/result';
 import { actionParseFailure } from './action';
-import { prepareUnresolved, retryUnresolved, submitUnresolved, type UnresolvedPreview } from './addUnresolved';
+import { prepareUnresolved, submitUnresolved, type UnresolvedPreview } from './addUnresolved';
 import {
   clearAppliedUnresolvedChoices, keepUnresolvedChoices, unresolvedChoices, unresolvedChoicesInput,
 } from './addUnresolvedChoices';
@@ -23,7 +23,6 @@ const progress = z.strictObject({
   signal: z.instanceof(AbortSignal),
 });
 const prepareInput = dealInput.extend({ progress: progress.optional() });
-const retryInput = dealInput.extend({ out: z.array(point) });
 const keepInput = unresolvedChoicesInput.extend(dealInput.shape);
 const submitInput = dealInput.extend({
   points: z.array(drafted),
@@ -32,22 +31,19 @@ const submitInput = dealInput.extend({
 
 const unresolvedRequest = z.discriminatedUnion('name', [
   z.strictObject({ name: z.literal('PrepareUnresolved'), input: prepareInput }),
-  z.strictObject({ name: z.literal('RetryUnresolved'), input: retryInput }),
   z.strictObject({ name: z.literal('KeepUnresolvedChoices'), input: keepInput }),
   z.strictObject({ name: z.literal('SubmitUnresolvedReview'), input: submitInput }),
 ]);
 
 export type WindowUnresolvedRequest = z.input<typeof unresolvedRequest>;
 
-type RetryUpdate = Extract<Awaited<ReturnType<typeof retryUnresolved>>, { ok: true }>['value'];
 export type WindowUnresolvedOutcome =
   | { kind: 'unresolvedPrepared'; preview: UnresolvedPreview }
-  | { kind: 'unresolvedRetried'; update: RetryUpdate }
   | { kind: 'unresolvedApplied'; result: Awaited<ReturnType<typeof submitUnresolved>> };
 
 export function dispatchWindowUnresolved(store: Store, request: CatalogRequest) {
   const { name, input } = request;
-  if (name !== 'PrepareUnresolved' && name !== 'RetryUnresolved' &&
+  if (name !== 'PrepareUnresolved' &&
       name !== 'KeepUnresolvedChoices' && name !== 'SubmitUnresolvedReview') return undefined;
   const parsed = unresolvedRequest.safeParse({ name, input });
   if (!parsed.success) return actionParseFailure(parsed.error);
@@ -71,10 +67,6 @@ async function runUnresolvedReview(
       const result = await prepareUnresolved(store, dealId, request.input.progress, linked);
       if (!result) return ok({ kind: 'canceled' });
       return result.ok ? ok({ kind: 'unresolvedPrepared', preview: result.value }) : result;
-    }
-    case 'RetryUnresolved': {
-      const result = await retryUnresolved(store, dealId, request.input.out);
-      return result.ok ? ok({ kind: 'unresolvedRetried', update: result.value }) : result;
     }
     case 'SubmitUnresolvedReview': {
       const clearChoices = clearAppliedUnresolvedChoices(dealId);

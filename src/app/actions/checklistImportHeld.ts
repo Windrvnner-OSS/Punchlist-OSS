@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { control } from '../../control';
 import { fail, notFound, ok, rejected, type Failure, type Result } from '../../domain/result';
 import { LIST_CHANGED_SINCE_REVIEW, LIST_HAS_NO_ITEMS } from '../commands/checklist';
+import { importHandle } from '../checklistImportUndo';
 import type { Store } from '../store';
 import type { ActionOutcome } from '../dispatchCatalog';
 import { applyChecklist, PreviewChecklistImport } from './checklistImport';
@@ -84,7 +85,7 @@ export function checklistImportFix<T>(name: string, result: Result<T>): Result<T
 function checklistFix(name: string, error: Failure) {
   if (name === 'ApplyChecklistImport') return 'Run the preview, then pass its --preview-handle.';
   if (name === 'UndoChecklistImport') {
-    return 'Pass the handles from the import, or review the current list if it changed.';
+    return 'Pass the handle from the import, or review the current list if it changed.';
   }
   return restoreInstructions(error);
 }
@@ -104,7 +105,7 @@ async function applyHeldChecklist(store: Store, input: ApplyRequest, held: Revie
   const ops = store.get().ops;
   const count = handles.reduce((total, id) => total + Object.keys(ops[id]?.results ?? {}).length, 0);
   return ok({ kind: 'action' as const, data: {
-    ...counts, undo: { command: 'undo imports --checklist', handles, target: target.id, count },
+    ...counts, undo: { command: 'undo imports --checklist', handle: importHandle(handles), target: target.id, count },
   } });
 }
 

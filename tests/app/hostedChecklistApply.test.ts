@@ -6,7 +6,7 @@ import { actionData, checklistHost, generalId, outside } from './hostedChecklist
 import { failRecoveryWrite, holdRecoveryWrite, operationWrite } from './recoveryKit';
 
 type Preview = { preview: string };
-type Applied = { undo: { handles: string[] } };
+type Applied = { undo: { handle: string } };
 
 it('accepts the handle only once, even when a second apply arrives concurrently', async () => {
   const app = await checklistHost();
@@ -130,6 +130,6 @@ it('reports the missed deal and counts only records that were written', async ()
   expect(result).toMatchObject({ items: 3, deals: 1, missed: [{ deal: second.name, why: 'Deal is read-only' }], undo: {
     command: 'undo imports --checklist', target: generalId, count: 4,
   } });
-  expect(result.undo.handles).toHaveLength(2);
+  expect(result.undo.handle.split(',')).toHaveLength(2);
   expect(Object.values(app.store.get().items).map((item) => item.dealId)).toEqual(Array(3).fill(first.id));
 });

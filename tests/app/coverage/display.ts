@@ -268,15 +268,13 @@ const firstHalf: CoverageRow[] = [
     id: 'display#32a',
     what: 'The close-settled dialog shows which open questions are settled and which are left and why.',
     command: 'close settled',
-    step: 5,
-    gap: 'the left-out rows and the reason each is left',
+    step: 'public',
   },
   {
     id: 'display#32b',
     what: 'The add-unresolved dialog shows which gaps and findings have no question.',
     command: 'add unresolved',
-    step: 5,
-    gap: 'retrying points whose question could not be phrased',
+    step: 'public',
   },
   {
     id: 'display#33',

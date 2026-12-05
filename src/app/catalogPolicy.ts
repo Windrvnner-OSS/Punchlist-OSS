@@ -49,6 +49,9 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'RemoveFolder', 'DeleteDeal', 'SetDealMember',
   ]),
   ...policyEntries({ disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true }, ['DraftAll']),
+  ...policyEntries(
+    { disposition: 'desktop', hosted: true, reference: 'dealId', windowFallback: true }, ['StopDraftAll'],
+  ),
   ...policyEntries({
     disposition: 'desktop', hosted: true, reference: 'dealId', writeAction: true, hostedOnly: true, mcp: false,
   }, ['Chat', 'AttachChatFile']),
@@ -98,6 +101,8 @@ export const catalogPolicy: readonly (readonly [string, EntryPolicy])[] = [
     'ReadDocumentFile', 'ReadSheet', 'ScanDealFolder', 'ExportQuestions', 'ExportFindings',
     'MakeDealMemo',
   ]),
+  // #1739: The window retries unphrased points through the same public command.
+  ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['RetryUnresolved']),
   // #1739: The window reads a cited page through the same public command.
   ...policyEntries({ disposition: 'both', reference: 'dealId', windowFallback: true }, ['ReadCitedPage']),
   ...policyEntries({ disposition: 'both', reference: 'dealId', writeAction: true }, [

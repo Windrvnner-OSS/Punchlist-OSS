@@ -29,7 +29,7 @@ const confirming = [
   'SetDealMember', 'UseAsResponse', 'AcceptDraft', 'DraftAll',
 ];
 const fileNames = [
-  'KeepQaLog', 'RequestDraft', 'AddUnresolved',
+  'KeepQaLog', 'RequestDraft', 'AddUnresolved', 'StopDraftAll',
 ];
 const sharedNames = [
   'EditFinding', 'CreateQuestion', 'EditQuestionField', 'SetQuestionStatus', 'SetQuestionsStatus',
@@ -47,7 +47,8 @@ const sharedNames = [
   'ListAvailableDeals', 'SearchAllDeals', 'ListDocuments', 'GetDocument', 'ReadSuggestions', 'RankDocuments',
   'ListFamilies',
   'LinkDocuments', 'UnlinkDocuments', 'SetCurrentDraft', 'IndexingProgress', 'IndexDeal', 'LookForNewDocuments',
-  'SearchDeal', 'PreviewUnresolved', 'ApplyUnresolved', 'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
+  'SearchDeal', 'PreviewUnresolved', 'RetryUnresolved', 'ApplyUnresolved',
+  'ReadDocumentFile', 'ReadSheet', 'MakeDealMemo',
   'ExportQuestions', 'ExportFindings', 'SignIn', 'TeamFolder', 'Model',
   'AddFolders', 'RestoreFolder', 'ScanDealFolder', 'MissingFolders', 'LocateDealFolder', 'UseLocatedFolders',
   'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport', 'ApplyChecklistImport',
