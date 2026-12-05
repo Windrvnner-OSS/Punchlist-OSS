@@ -667,10 +667,10 @@ of a deleted deal, and the copied conversations keep the suggestion facts under 
 A suggestion retry saves the same fact to the conversation log.
 
 The desktop catalog registers `Chat` (`ask`) and `Chats` (`chats`). `Chat` saves the question before the answer
-worker runs and waits by default. Answers for one chat run in order. The saved reply names the model tier, and a
+worker runs and waits by default. Answers for one chat run in order. The saved reply names the model tier, a failed one too so a retry asks the same model, and a
 read of a running reply uses the host's live research steps. `Chats` pages saved chats with `limits.searchPage`
 and reads the full transcript by key or per-scope number. A finding or question has one unnumbered chat. The
-private `Ask` action only calls the model for the worker. File paths are not accepted by `Chat` yet (#1739).
+private `Ask` action only calls the model for the worker. Files reach `Chat` through `AttachChatFile`, one call per file (#1739).
 
 Once an answer on a deal's or a finding's conversation finishes, `suggestQuestion` asks the standard model which open
 questions it addresses, showing each question by its permanent id in calls sized to its input limit. When the open

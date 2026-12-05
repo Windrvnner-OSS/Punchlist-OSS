@@ -4,7 +4,7 @@ import { convKey } from '../../src/app/conversationScope';
 import { fail, ok, rejected } from '../../src/domain/result';
 import { deal, make } from './conversationsKit';
 
-test('saves the answering model tier across restart, but not on failed replies', async () => {
+test('saves the answering model tier across restart, on failed replies too', async () => {
   const reply = ok({ text: 'The answer.', sources: [] });
   const answer = vi.fn().mockResolvedValue(reply);
   const { store, kv, local } = make({ ai: { answer } });
@@ -24,6 +24,6 @@ test('saves the answering model tier across restart, but not on failed replies',
   expect(replies.map(({ state, model }) => [state, model])).toEqual([
     ['done', defaultTier],
     ['done', 'fast'],
-    ['failed', undefined],
+    ['failed', 'fast'],
   ]);
 });
