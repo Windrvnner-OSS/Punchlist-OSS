@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { northService } from '../../src/backend/north';
 import { tokenHolder } from '../../src/backend/signInToken';
+import { commentWorkbook } from './fixtures/commentWorkbook';
 import { DROP_PHASES, dropReply, failedBody } from './fixtures/transportFailure';
 
 const setting = vi.hoisted(() => ({ busyTries: 3, dropTries: 2, processWait: 5 * 60_000 }));
@@ -85,6 +86,14 @@ describe('North inference transport', () => {
     expect(waits).toEqual(expected);
   });
 
+  it('uses the second backoff wait when the service gives guidance only for the first retry', async () => {
+    const replies = [new Response(null, { status: 429, headers: { 'Retry-After': '7' } }), json({}, 503), answer()];
+    const waits: number[] = [];
+    const north = service(async () => replies.shift()!, { sleep: async (ms) => { waits.push(ms); } });
+    await expect(north.complete(question)).resolves.toBe('second answer');
+    expect(waits).toEqual([7000, 2000]);
+  });
+
   it('does not retry an ordinary 400', async () => {
     let attempts = 0;
     const north = service(async () => {
@@ -154,6 +163,25 @@ describe('North inference transport', () => {
     const file = { name: 'Memo.pdf', bytes: new TextEncoder().encode('%PDF-1.7 memo') };
     await expect(north.upload(file)).rejects.toMatchObject({ code: 'unreachable' });
     expect(uploads).toEqual(['%PDF-1.7 memo']);
+  });
+
+  it('uploads a workbook as its unchanged grid with the cell comments after it', async () => {
+    const convert = Object.assign(async () => '', {
+      id: 'stand-in',
+      sheets: async () => [{ name: 'Debt & Cash', grid: [['Item', 'Value'], ['Senior', '412.5']] }],
+    });
+    const north = service(async (url, init) => {
+      const request = new Request(url, init);
+      expect(new URL(request.url).pathname).toBe('/api/v1/files');
+      const file = (await request.formData()).get('file') as File;
+      expect(file).toMatchObject({ name: 'Model.xlsx.txt', type: 'text/plain' });
+      const [grid, comments] = (await file.text()).split('\n\nComments\n');
+      expect(grid).toBe('Sheet "Debt & Cash"\nItem\tValue\nSenior\t412.5');
+      expect(comments).toContain('Debt & Cash!A1 by Reviewer & Co: Legacy1');
+      expect(comments?.match(/Threadmarker\d+/g)).toEqual(['Threadmarker1', 'Threadmarker2']);
+      return json({ id: 'file_1', status: 'processed' });
+    }, { convert });
+    await expect(north.upload({ name: 'Model.xlsx', bytes: commentWorkbook(1, 2) })).resolves.toBe('file_1');
   });
 
   it.each([408, 502])('recovers after a single busy reply with status %i', async (status) => {

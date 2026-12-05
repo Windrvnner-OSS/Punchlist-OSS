@@ -225,7 +225,7 @@ describe('failures', () => {
     const svc = northService({ address: north.address, token: tokenHolder({ waitMs: 100, token: 'good-token' }), models: TIERS, sleep: async (ms) => { waits.push(ms); } });
     north.faults.push({ path: '/v1/chat', status: 429, retryAfter: 7 }, { path: '/v1/chat', status: 503 });
     expect(await svc.complete({ model: 'fast', prompt: 'q' })).toBe('ok');
-    expect(waits).toEqual([7000, 4000]);
+    expect(waits).toEqual([7000, 2000]);
   });
   it('busy for too long counts as unreachable, so the check carries on later', async () => {
     const { north, svc } = await setUp();

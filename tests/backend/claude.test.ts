@@ -111,7 +111,7 @@ describe('the file store', () => {
     const a = await s.upload({ name: 'a.pdf', bytes: PDF });
     const b = await s.upload({ name: 'Model.xlsx', bytes: zipOf({}) });
     const c = await s.upload({ name: 'notes.csv', bytes: text('x,y') });
-    expect(api.files.get(a)?.type).toBe('application/pdf');
+    expect(api.files.get(a)).toMatchObject({ type: 'application/pdf', text: '%PDF-1.7 a page' });
     expect(api.files.get(b)).toMatchObject({ type: 'text/plain', text: 'Sheet "Debt"\nItem\tValue\nSenior\t412.5' });
     expect(api.files.get(c)).toMatchObject({ type: 'text/plain', text: 'x,y' });
   });
