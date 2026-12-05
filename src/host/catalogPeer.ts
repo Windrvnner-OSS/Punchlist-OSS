@@ -56,13 +56,15 @@ function outsideSession(runtime: FolderRuntime): Session {
   return active;
 }
 
-function sessionReply(active: Session, method: Request['method'], payload: unknown, take?: TakeIntake) {
+function sessionReply(
+  active: Session, method: Request['method'], payload: unknown, connection: AbortSignal, take?: TakeIntake,
+) {
   if (method === 'catalog.describe') {
     return payload === null ? ok(active.describe()) : fail(invalid('Catalog discovery takes no input'));
   }
   if (method === 'catalog.dispatch') {
     const parsed = dispatchPayload.safeParse(payload);
-    return parsed.success ? active.dispatch(parsed.data, take) : fail(invalid('Invalid catalog request'));
+    return parsed.success ? active.dispatch(parsed.data, take, connection) : fail(invalid('Invalid catalog request'));
   }
   const parsed = confirmPayload.safeParse(payload);
   return parsed.success
@@ -112,7 +114,7 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
     const take: TakeIntake | undefined = kind === 'outside'
       ? (grant) => stagedRuntime === runtime.retired ? grants.take(grant) : unknownGrant()
       : undefined;
-    return sessionReply(session(runtime), method, payload, take);
+    return sessionReply(session(runtime), method, payload, peer, take);
   }
 
   return reply;
