@@ -273,7 +273,7 @@ export function DocPanel({ dealId, docs, index, aside, headed }: {
   const docChanged = [dealId, current.doc, current.docId, current.loc];
   useEffect(() => {
     const { doc, docId, loc } = current;
-    void windowCatalog(store).dispatch({ name: 'OpenCitedPage', input: { dealId, doc, docId, loc } });
+    void windowCatalog(store).dispatch({ name: 'ReadCitedPage', input: { dealId, doc, docId, loc } });
   }, docChanged);
   // a different document closes the list; done with the frame that shows it, so a key pressed straight after is not
   // undone
@@ -376,7 +376,7 @@ function DocPage({ page, dealId, current, shown, zoom, found, onPages }: {
   if (page.kind === 'failed' || page.kind === 'missing') {
     const retry = () => {
       const { doc, docId, loc } = current;
-      void windowCatalog(store).dispatch({ name: 'RetryCitedPage', input: { dealId, doc, docId, loc } });
+      void windowCatalog(store).dispatch({ name: 'ReadCitedPage', input: { dealId, doc, docId, loc } });
     };
     return (
       <article class="page"><p class="loadfail" id="doc-error">

@@ -14,9 +14,10 @@ import {
 } from '../../src/adapters/mocks';
 import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding, AttachDocumentToFinding } from '../../src/app/commands/findings';
-import { conversationDocs, docIndex, loadPage, pageKeyFor, convKey } from '../../src/app/conversations';
+import { conversationDocs, docIndex, pageKeyFor, convKey } from '../../src/app/conversations';
 import { allHits } from '../../src/app/search';
 import { dealFindings } from '../../src/app/state';
+import { readPage } from '../../src/app/actions/readCitedPage';
 import type { AiService, DocumentService } from '../../src/ports';
 import { ok } from '../../src/domain/result';
 
@@ -60,9 +61,11 @@ describe('which documents are loaded', () => {
     expect(Object.keys(m.store.get().cached).length).toBe(2);
     const out = all.find((s) => !m.store.get().cached[s.docId!])!;
     // opening a document that has rotated out is never refused: it loads, and is then reported as loaded
-    await loadPage(m.store, dealId, { doc: out.doc, docId: out.docId, loc: out.loc }); await m.store.refreshCached();
+    await readPage(m.store, dealId, { doc: out.doc, docId: out.docId, loc: out.loc });
+    await m.store.refreshCached();
     expect(m.store.get().pages[pageKeyFor(dealId, { ...out })]).toMatchObject({ kind: /pdf|sheet/ });
-    expect(m.store.get().cached[out.docId!]).toBe(true); expect(Object.keys(m.store.get().cached).length).toBe(2);
+    expect(m.store.get().cached[out.docId!]).toBe(true);
+    expect(Object.keys(m.store.get().cached).length).toBe(2);
   });
 
   it('chat is not limited to loaded documents: the request names the deal and nothing about what is loaded', async () => {
@@ -110,7 +113,7 @@ describe('documents are told apart by id, not name', () => {
     const m = make({ docs: { page: async (dealId, ref, loc) => { calls.push([ref, loc]); return { ok: false as const, error: { kind: 'notFound' as const, message: 'Agreement.pdf could not be found in the deal’s folders' } }; } } });
     await m.store.boot();
     const ref = { doc: 'Agreement.pdf', docId: 'doc_one', loc: 'p. 3 · p. 3' };
-    await loadPage(m.store, 'd_x', ref);
+    await readPage(m.store, 'd_x', ref);
     expect(calls).toEqual([[{ doc: 'Agreement.pdf', docId: 'doc_one' }, 'p. 3']]);
     expect(m.store.get().pages[pageKeyFor('d_x', ref)]).toEqual({ kind: 'missing', message: 'Agreement.pdf could not be found in the deal’s folders' });
     await sleep(200);
