@@ -2155,12 +2155,15 @@ export class Store {
   /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */
   private loadedRevision: number | undefined;
   private reloadingSession = false;
+  /** the newest sign-in revision looked at, which can move on while a reload for an older one is under way */
+  private latestRevision: number | undefined;
   /**
    * Loads the session again when the sign-in changed since it was loaded (a new key or account), or when it never
    * brought models in. Until a new sign-in's session has loaded the app stays read-only (readOnly()): a change must not
    * be saved under the previous account. The reload runs beside the look, so a sign-out meanwhile still makes the app read-only.
    */
   private reloadAfterSignIn(revision: number | undefined) {
+    this.latestRevision = revision;
     if (this.reloadingSession) return;
     const unseen = this.loadedRevision === undefined && this.state.models.length > 0;
     if (unseen) { this.loadedRevision = revision; return; }
@@ -2170,9 +2173,15 @@ export class Store {
     if (changed) this.setSessionStale(true);
     // tracked, so closing the app waits for a reload that is under way instead of leaving it to write after close
     void this.track(this.reloadSession())
-      .then((loaded) => { if (loaded) { this.loadedRevision = revision; this.setSessionStale(false); } })
+      .then((loaded) => { if (loaded) this.loadedRevision = revision; })
       .catch(() => undefined)
-      .finally(() => { this.reloadingSession = false; });
+      .finally(() => this.reloadFinished(revision));
+  }
+  /** A reload ended: a newer key meanwhile means loading again; the app stays read-only until the latest has loaded. */
+  private reloadFinished(revision: number | undefined) {
+    this.reloadingSession = false;
+    if (this.latestRevision !== revision) { this.reloadAfterSignIn(this.latestRevision); return; }
+    if (this.loadedRevision === revision) this.setSessionStale(false);
   }
   /** a new sign-in's session has not loaded yet (or has): the app is read-only meanwhile, and screens see it in state */
   private setSessionStale(stale: boolean) {
