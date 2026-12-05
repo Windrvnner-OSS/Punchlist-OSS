@@ -27,7 +27,10 @@ The look is defined in these files: `src/styles.css` (tokens, the shell, and con
 ## Layout
 
 - **Shell:** The window is a grid of the sidebar (236px; 208px at 1180px wide and narrower) and the page, 12px apart and 12px from the window edge (`--gap`). Any screenshot shows it.
-- **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and the + button, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and question pages, it folds to a slim rail of icons (06).
+- **Sidebar** (`.rail`): The sidebar is one glass pane with a 22px radius. From the top, it holds the app's mark and
+  the + button, Home, the deal groups (Live, Monitoring, Pitches, and Closed) with their counts, each shown only once
+  it has a deal, and the account row at the foot. It lists only deals: a deal's pages are its tabs. On finding and
+  question pages, it folds to a slim rail of icons (06).
 - **Page:** Content sits on the surface, not in a pane, in a column up to 900px wide. The deal pages (Overview,
   Findings, Checklist, and Q&A) use a wider column, up to 1,240px, and everything on them shares its edges: the
   trail, the header row, and the content. A deal page opens with the trail, the breadcrumb path at the top (Home
@@ -243,7 +246,8 @@ See reference screenshots 11 and 12.
   end of the name with a leading ellipsis. The document icon also shows the full filename on hover when space is
   tight (#441).
 - **Order:** A dropdown menu is A to Z, with "All …" or a prompt first and a "No …" or "None" option last, which in a long menu stays in view below the scrolling choices, under a 1px rule; the scrolling part shows whole rows only. Which dropdowns keep an order of their own is in [docs/decisions.md](decisions.md).
-- **Search.** Search is the `SearchAllDeals` and `SearchDeal` commands; the window has no search screen while the UI is rebuilt. A shortened counterparty keeps the words that distinguish same-name deals in a hit's location (#492).
+- **Search.** Search is the `SearchAllDeals` and `SearchDeal` commands; the window has no search screen while the UI
+  is rebuilt. A shortened counterparty keeps the words that distinguish same-name deals in a hit's location (#492).
 - When a question closes and its row is hidden by the active filter, focus returns to the Q&A filters.
 - **Lists and tables:** Rows are divided by 1px `--line` rules, no boxes. Column heads are set as in Type, in title style; on Q&A they stay in view above the list as it scrolls (with design C). The open row is the strongest; the row under the pointer is a step lighter.
 - **Links between records** (#2): A finding's page lists, under its text, its checklist item as a dotted link (as the Checklist pane links its finding), the questions asked (the Checklist pane's Asked list) and Ask the counterparty with its card (the same New question card). A question's panel says "Asked for “…”" on its Question label line, in `--ink-2` like the Response label's notes, with a dotted link. It stays beside the label and gives way to an ellipsis, whole in the tooltip, so the question keeps its lines.
