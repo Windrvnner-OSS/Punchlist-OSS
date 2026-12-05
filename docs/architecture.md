@@ -183,8 +183,8 @@ The app owns the business rules: statuses, numbering, links, **Undo**, import, a
 `composeBackend` (`src/backend/compose.ts`) builds the backend and returns `repo`, `ai`, `docs`, `session`, and `conversations`. The end-to-end tests use the same function, so what they run is what ships.
 
 **Model service.** The app reaches providers through `ModelService` in `src/backend/service.ts`. The `models.service`
-setting chooses North, a direct OpenAI-compatible or Claude API, a custom model gateway, Azure OpenAI, Bedrock, or
-Vertex AI. The gateway and Azure reuse the OpenAI-compatible connector, and Bedrock and Vertex use the Claude Messages
+setting chooses North, a direct OpenAI-compatible or Claude API, a custom model gateway, Azure OpenAI, Bedrock,
+Vertex AI, or a ChatGPT account. The gateway, Azure and the ChatGPT account reuse the OpenAI-compatible connector, and Bedrock and Vertex use the Claude Messages
 connector with a provider-specific transport. [Windows setup requirements](requirements.md) describes each route. Everything
 above the interface is tested against `StandInService`, and each connector is tested against a stand-in. A connector
 reports a lost connection, timeout, rate limit, or server error as `unreachable` so a check waits and resumes.
