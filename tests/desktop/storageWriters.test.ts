@@ -71,7 +71,7 @@ it('publishes whole values when two processes replace the same file', async () =
   const value = fs.readFileSync(path.join(root, 'shared.data'), 'utf8');
   expect(value === 'A'.repeat(2 * 1024 * 1024) || value === 'B'.repeat(2 * 1024 * 1024)).toBe(true);
   expect(fs.readdirSync(root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
-}, 15_000);
+}, processTimeout);
 
 it('keeps acknowledged imports from two processes in a readable manifest', async () => {
   const [first, second] = await startWriters();
@@ -93,7 +93,7 @@ it('keeps acknowledged imports from two processes in a readable manifest', async
   expect(acknowledged.length).toBeGreaterThan(0);
   expect(keys).toEqual(expect.arrayContaining(acknowledged));
   expect(fs.readdirSync(root).filter((name) => name.endsWith('.tmp'))).toEqual([]);
-}, 15_000);
+}, processTimeout);
 
 it('keeps every acknowledged import when publishes overlap', async () => {
   const [first, second] = await startWriters();
@@ -107,7 +107,7 @@ it('keeps every acknowledged import when publishes overlap', async () => {
     expect(typeof result).toBe('boolean');
     if (result) expect(keys).toContain(key);
   }
-}, 15_000);
+}, processTimeout);
 
 async function resumeWriter(child: ChildProcess) {
   const published = once(child, 'message');
@@ -128,7 +128,7 @@ it('merges a stale staged update into the manifest published by the other proces
   expect(await second.write('import', 'second')).toBe(true);
   expect(await resumeWriter(first.child)).toBe(true);
   expect(await freshImportKeys()).toEqual(['first', 'second']);
-}, 15_000);
+}, processTimeout);
 
 it('refuses a live lock within the retry budget and recovers after its owner exits', async () => {
   const [first, second] = await startWriters();
@@ -143,7 +143,7 @@ it('refuses a live lock within the retry budget and recovers after its owner exi
   expect(await second.write('import', 'after-exit')).toBe(true);
   expect(await freshImportKeys()).toEqual(['after-exit']);
   expect(fs.readdirSync(root).filter((name) => name.startsWith('window-imports.lock-'))).toEqual([]);
-}, 15_000);
+}, processTimeout);
 
 it('replaces a file whole when a plain reader has opened the old value', () => {
   const folder = nodeFolder(root, []);
