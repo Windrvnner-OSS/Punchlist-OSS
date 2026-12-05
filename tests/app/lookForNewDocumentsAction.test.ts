@@ -2,6 +2,7 @@
 // Looking for new documents is an action: it waits for the run it starts and records its counts.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { IndexDeal } from '../../src/app/actions/indexDeal';
 import { LookForNewDocuments } from '../../src/app/actions/lookForNewDocuments';
 import { CreateDeal, RecordIndexingProgress } from '../../src/app/commands/deals';
@@ -51,14 +52,16 @@ describe('the look for new documents action', () => {
     expect(await LookForNewDocuments.run(store, { dealId })).toEqual({ ok: true, value: { outcome: 'same' } });
   });
 
-  it('follows the run it starts, records its counts and gives finished', async () => {
+  it('follows the run it starts, records its counts and gives finished', async ({ onTestFinished }) => {
     const { store, dealId } = await readyDeal(() => running);
     // the deal's recorded counts fall behind what the data room has indexed
     const behind = store.get().deals[dealId].folders.map((folder) => ({ ...folder, indexed: 0 }));
     await store.dispatch(RecordIndexingProgress, { dealId, folders: behind, log: [], done: true }, { quiet: true });
     expect(store.get().deals[dealId].folders[0].indexed).toBe(0);
-    const result = await LookForNewDocuments.run(store, { dealId });
-    expect(result).toEqual({ ok: true, value: { outcome: 'finished' } });
+    const session = createCatalogSession(store, { kind: 'outside' });
+    onTestFinished(() => session.dispose());
+    const result = await session.dispatch({ name: 'LookForNewDocuments', input: { dealId } });
+    expect(result).toEqual(ok({ kind: 'action', data: { outcome: 'finished' } }));
     expect(store.get().deals[dealId].folders.map((folder) => folder.indexed)).toEqual([900, 420]);
   });
 

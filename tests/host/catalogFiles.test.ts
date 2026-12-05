@@ -84,18 +84,18 @@ test('attachment uses the selected PDF without modifying the composer', async ()
   const name = 'Accord été.pdf';
   const staged = await peer(runtime, { method: 'catalog.stageFile', payload: { name }, bytes });
   const { fileGrant } = resultValue(staged as Result<{ fileGrant: string }>);
-  const send = (id: string) => ({
-    method: 'catalog.dispatch' as const,
+  const send = (id: string, via = peer) => via(runtime, {
+    method: 'catalog.dispatch',
     payload: { name: 'AttachSelectedFile', input: { dealId: id }, fileGrant },
   });
-  expect(await peer(runtime, send('Unknown deal'))).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  expect(await peer(runtime, send(dealId))).toEqual({ ok: false, error: serviceError });
+  expect(await send('Unknown deal')).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(await send(dealId)).toEqual({ ok: false, error: serviceError });
   expect(attach).toHaveBeenCalledWith(dealId, { name, bytes: expect.any(Uint8Array) });
   const [, attached] = attach.mock.calls[0] as unknown as [string, { bytes: Uint8Array }];
   expect(hash(attached.bytes)).toBe(hash(bytes));
   expect(store.get().ui.attachments).toBe(composer);
-  expect(await peer(runtime, send(dealId))).toMatchObject({ ok: false, error: { kind: 'notFound' } });
-  expect(await desktop(runtime, send(dealId))).toMatchObject({
+  expect(await send(dealId)).toMatchObject({ ok: false, error: { kind: 'notFound' } });
+  expect(await send(dealId, desktop)).toMatchObject({
     ok: false, error: { message: 'stage the file first: pass the file with fileGrant' },
   });
   retirement.abort();

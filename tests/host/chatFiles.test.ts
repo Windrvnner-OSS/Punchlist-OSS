@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test } from 'vitest';
-import type { ActionOutcome } from '../../src/app/dispatchCatalog';
+import type { ActionOutcome, CatalogRequest } from '../../src/app/dispatchCatalog';
 import { resultValue, type Result } from '../../src/domain/result';
 import { docIdFor, hashBytes } from '../../src/backend/documents';
 import { StandInService } from '../../src/backend/service';
@@ -25,16 +25,16 @@ function hostedFiles(root: string, service?: StandInService) {
         Result<{ fileGrant: string }>;
     },
   } };
-  const dispatch = (name: string, input: object, fileGrant?: string) => {
-    const payload = { name, input, fileGrant };
-    return peer(runtime, { method: 'catalog.dispatch', payload }) as Promise<Result<ActionOutcome>>;
+  const session = {
+    dispatch: (payload: CatalogRequest) =>
+      peer(runtime, { method: 'catalog.dispatch', payload }) as Promise<Result<ActionOutcome>>,
   };
-  return { store, client, dispatch, close: () => controller.abort() };
+  return { store, client, session, close: () => controller.abort() };
 }
 
 test('stages each typed file separately and sends both in one hosted chat', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
-  const { store, client, dispatch, close } = hostedFiles(root);
+  const { store, client, session, close } = hostedFiles(root);
   try {
     const dealId = await deal(store);
     const attachments = [];
@@ -42,20 +42,20 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
       const source = path.join('tests/fixtures/data-room-away/e2e/Legal A', doc);
       const { fileGrant } = resultValue(await stageFileAtPath(client, source));
       const docId = docIdFor(hashBytes(readFileSync(source)));
-      const attached = resultValue(await dispatch('AttachChatFile', { dealId }, fileGrant));
+      const attached = resultValue(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }));
       expect(attached).toEqual({ kind: 'action', data: { doc, docId } });
       if (attached.kind !== 'action') throw new Error('Expected an attachment');
       attachments.push(attached.data);
-      expect(await dispatch('AttachChatFile', { dealId }, fileGrant))
+      expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }))
         .toMatchObject({ ok: false, error: { kind: 'notFound' } });
       expect(readFileSync(path.join(root, 'shared', 'attachments', dealId, 'office', docId + '.pdf')))
         .toEqual(readFileSync(source));
     }
-    expect(await dispatch('AttachChatFile', { dealId }, 'unknown'))
+    expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant: 'unknown' }))
       .toMatchObject({ ok: false, error: { kind: 'notFound' } });
-    expect(await dispatch('Chat', { dealId, message: 'Compare the agreements.', attachments }))
+    expect(await session.dispatch({ name: 'Chat', input: { dealId, message: 'Compare the agreements.', attachments } }))
       .toMatchObject({ ok: true, value: { data: { state: 'done' } } });
-    expect(await dispatch('Chats', { deal: dealId, chat: '1' }))
+    expect(await session.dispatch({ name: 'Chats', input: { deal: dealId, chat: '1' } }))
       .toMatchObject({ ok: true, value: { data: { messages: [{ attached: attachments }, { role: 'ai' }] } } });
   } finally {
     close();
@@ -65,7 +65,7 @@ test('stages each typed file separately and sends both in one hosted chat', asyn
 
 test.each(['pdf', 'xlsx'])('refuses a corrupt %s and does not leave an attachment or turn', async (extension) => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
-  const { store, client, dispatch, close } = hostedFiles(root);
+  const { store, client, session, close } = hostedFiles(root);
   try {
     const dealId = await deal(store);
     const doc = `Broken terms.${extension}`;
@@ -73,7 +73,7 @@ test.each(['pdf', 'xlsx'])('refuses a corrupt %s and does not leave an attachmen
     const bytes = Buffer.from('not a document');
     writeFileSync(source, bytes);
     const { fileGrant } = resultValue(await stageFileAtPath(client, source));
-    expect(await dispatch('AttachChatFile', { dealId }, fileGrant))
+    expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }))
       .toMatchObject({ ok: false, error: { kind: 'rejected', message: expect.stringContaining(doc) } });
     const docId = docIdFor(hashBytes(bytes));
     expect(() => readFileSync(path.join(root, 'shared', 'attachments', dealId, 'office', `${docId}.${extension}`)))
@@ -87,7 +87,7 @@ test.each(['pdf', 'xlsx'])('refuses a corrupt %s and does not leave an attachmen
 
 test('refuses foreign and deleted attachments without saving the question', async () => {
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
-  const { store, client, dispatch, close } = hostedFiles(root);
+  const { store, client, session, close } = hostedFiles(root);
   try {
     const dealId = await deal(store);
     const other = await deal(store, 'Other');
@@ -95,12 +95,13 @@ test('refuses foreign and deleted attachments without saving the question', asyn
     const source = path.join('tests/fixtures/data-room-away/e2e/Legal A', doc);
     const { fileGrant } = resultValue(await stageFileAtPath(client, source));
     const docId = docIdFor(hashBytes(readFileSync(source)));
-    expect(await dispatch('AttachChatFile', { dealId }, fileGrant)).toMatchObject({ ok: true });
+    expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }))
+      .toMatchObject({ ok: true });
     const input = { message: 'Read the terms.', attachments: [{ doc, docId }] };
-    expect(await dispatch('Chat', { ...input, dealId: other }))
+    expect(await session.dispatch({ name: 'Chat', input: { ...input, dealId: other } }))
       .toMatchObject({ ok: false, error: { kind: 'rejected' } });
     unlinkSync(path.join(root, 'shared', 'attachments', dealId, 'office', docId + '.pdf'));
-    expect(await dispatch('Chat', { ...input, dealId }))
+    expect(await session.dispatch({ name: 'Chat', input: { ...input, dealId } }))
       .toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(store.get().threads).toEqual({});
   } finally {
@@ -113,16 +114,17 @@ test('a refused upload does not publish the document or leave its copy', async (
   const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
   const service = new StandInService();
   service.capacity = 0;
-  const { store, client, dispatch, close } = hostedFiles(root, service);
+  const { store, client, session, close } = hostedFiles(root, service);
   try {
     const dealId = await deal(store);
     const doc = 'Agreement 0.pdf';
     const source = path.join('tests/fixtures/data-room-away/e2e/Legal A', doc);
     const { fileGrant } = resultValue(await stageFileAtPath(client, source));
-    expect(await dispatch('AttachChatFile', { dealId }, fileGrant))
+    expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }))
       .toMatchObject({ ok: false, error: { kind: 'failed', message: expect.stringContaining(doc) } });
     const docId = docIdFor(hashBytes(readFileSync(source)));
-    expect(await dispatch('Chat', { dealId, message: 'Read it.', attachments: [{ doc, docId }] }))
+    const input = { dealId, message: 'Read it.', attachments: [{ doc, docId }] };
+    expect(await session.dispatch({ name: 'Chat', input }))
       .toMatchObject({ ok: false, error: { kind: 'rejected' } });
     expect(() => readFileSync(path.join(root, 'shared', 'attachments', dealId, 'office', docId + '.pdf')))
       .toThrow(/ENOENT/);
@@ -136,7 +138,7 @@ test('a refused upload does not publish the document or leave its copy', async (
 test.each([['xlsx', 'xlsx'], ['csv', 'xlsx'], ['csv', 'pdf']])(
   'does not reuse bytes previously attached as %s when unreadable as %s', async (previousFormat, format) => {
     const root = mkdtempSync(path.join(tmpdir(), 'chat-files-'));
-    const { store, client, dispatch, close } = hostedFiles(root);
+    const { store, client, session, close } = hostedFiles(root);
     try {
       const dealId = await deal(store);
       const doc = `Broken terms.${format}`;
@@ -146,7 +148,7 @@ test.each([['xlsx', 'xlsx'], ['csv', 'xlsx'], ['csv', 'pdf']])(
       const source = path.join(root, doc);
       writeFileSync(source, bytes);
       const { fileGrant } = resultValue(await stageFileAtPath(client, source));
-      expect(await dispatch('AttachChatFile', { dealId }, fileGrant))
+      expect(await session.dispatch({ name: 'AttachChatFile', input: { dealId }, fileGrant }))
         .toMatchObject({ ok: false, error: { kind: 'rejected', message: expect.stringContaining(doc) } });
       const saved = path.join(root, 'shared', 'attachments', dealId, 'office', `${docId}.${previousFormat}`);
       expect(readFileSync(saved)).toEqual(bytes);

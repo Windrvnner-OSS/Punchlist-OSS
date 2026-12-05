@@ -44,6 +44,22 @@ test('creates a header-only deal through the window session', async () => {
   });
 });
 
+test('regroups a checklist item through the desktop hosted session', async ({ onTestFinished }) => {
+  await usingWindow(async ({ store }, window) => {
+    const dealId = await deal(store);
+    const text = 'Confirm delivery of the security documents';
+    const items = [{ text, from: [{ layer: 'broad' }] }];
+    resultValue(await window.dispatch({ name: 'AddDealItems', input: { dealId, items } }));
+    const { id } = Object.values(store.get().items).find((item) => item.dealId === dealId && item.text === text)!;
+    const groups = [{ id, section: 'Security', subsection: 'Perfection' }];
+    const session = createCatalogSession(store, { kind: 'desktop' });
+    onTestFinished(() => session.dispose());
+    const result = await session.dispatch({ name: 'RegroupDealItems', input: { dealId, groups } });
+    expect(result).toMatchObject({ ok: true, value: { kind: 'command', opId: expect.any(String) } });
+    expect(store.get().items[id]).toMatchObject({ dealId, text, ...groups[0] });
+  });
+});
+
 test('membership removal waits for a window receipt and cancellation preserves membership', async () => {
   await usingWindow(async ({ store }, session) => {
     const dealId = await deal(store);

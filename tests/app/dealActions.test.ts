@@ -3,6 +3,7 @@
 // catalog and returns its result as data, and the window reacts to that data (#1625).
 import { describe, expect, it, vi } from 'vitest';
 import { CATALOG } from '../../src/app/catalog';
+import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { Ask } from '../../src/app/actions/ask';
 import { CheckEverything } from '../../src/app/actions/checkEverything';
 import { CheckAnswer } from '../../src/app/actions/checkAnswer';
@@ -227,16 +228,16 @@ describe('the ask action', () => {
 describe('the answer check action', () => {
   const question = 'Does the facility agreement set the lock-up ratio at 1.25x?';
 
-  it('says whether an answer addresses a question: yes, partly, no', async () => {
+  it('says whether an answer addresses a question: yes, partly, no', async ({ onTestFinished }) => {
     const made = make();
     const dealId = await largeDeal(made);
-    const check = async (answer: string) => {
-      const result = await CheckAnswer.run(made.store, { dealId, question, answer });
-      return result.ok ? result.value.verdict : null;
-    };
-    expect(await check('The facility agreement sets the lock-up ratio at 1.25x.')).toBe('yes');
-    expect(await check('The facility agreement set it.')).toBe('partly');
-    expect(await check('Weather is mild.')).toBe('no');
+    const session = createCatalogSession(made.store, { kind: 'outside' });
+    onTestFinished(() => session.dispose());
+    const check = (answer: string) => session.dispatch({ name: 'CheckAnswer', input: { dealId, question, answer } });
+    const result = (verdict: string) => ok({ kind: 'action', data: { verdict } });
+    expect(await check('The facility agreement sets the lock-up ratio at 1.25x.')).toMatchObject(result('yes'));
+    expect(await check('The facility agreement set it.')).toMatchObject(result('partly'));
+    expect(await check('Weather is mild.')).toMatchObject(result('no'));
   });
 
   it('refuses when the backend cannot check an answer', async () => {
