@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Popups over the page (design.md, Glass → Popup glass): menus sit in the top layer over the popup backdrop. A press
 // on the backdrop closes the menu and reaches nothing under it; Escape closes it; a press on the backdrop never closes a
 // dialog; hover popovers and search results have no backdrop.
@@ -39,7 +39,7 @@ const menu = async (name, open, sel, under) => {
 };
 await page.goto(URL);
 await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-await createDeal(page, 'Proseware', ['reports']);
+await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
 await page.waitForSelector('.dtabs');
 await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
 const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);

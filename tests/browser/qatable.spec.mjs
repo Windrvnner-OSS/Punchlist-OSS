@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // The Q&A page as a full table for skimming: no question open = the list takes the whole width and shows the start of each
 // response; clicking a row opens its detail beside a narrower list; closing the detail gives the table back. Left as it was, per deal.
 import { launchChrome } from './chrome.mjs';
@@ -16,7 +16,7 @@ const ROWS = [
   ['Who holds the land rights, and when do they expire?', '', '', '', ''],
 ];
 async function newDeal(page, name) {
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   const id = await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name);
   await page.waitForFunction((d) => Object.values(store.get().findings).filter((f) => f.dealId === d).length === 3, id, { timeout: 30000 });

@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // What the reading list covers. Each check is the exact thing a person would do.
 import { launchChrome } from './chrome.mjs';
 import { openDelete } from './dealMenu.mjs';
@@ -16,7 +16,7 @@ async function start(scheme = 'light', name = 'Proseware') {
   await page.waitForTimeout(600);
   const loadClean = page.console.length === 0 && page.bad.length === 0 && page.errors.length === 0;
   const icon = await page.evaluate(() => document.querySelector('link[rel="icon"]')?.getAttribute('href'));
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name), loadClean, icon };
@@ -93,7 +93,7 @@ const shot = async (page, name, sels) => { if (!SHOTS) return; const c = await p
   // a deal name typed with a space after it is created, opened and indexed
   await page.goto(URL + '#deals');
   await page.waitForSelector('#new-deal');
-  await createDeal(page, 'Munson ', ['reports']);
+  await createDeal(page, 'Munson ', [REPORTS_FOLDER]);
   await page.waitForFunction(() => /^#deal-/.test(location.hash) && Object.values(store.get().deals).some((d) => d.name === 'Project Munson' && location.hash === '#deal-' + d.id), null, { timeout: 5000 }).catch(() => {});
   const made = await page.evaluate(() => {
     const d = Object.values(store.get().deals).find((x) => x.name === 'Project Munson');

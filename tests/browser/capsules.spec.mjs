@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Long values in capsules (design.md, Editable values): a capsule is as wide as its value, never cut. In the Q&A
 // header the details that do not fit on the top line go onto lines under it, each starting at the header's left edge, 10px apart,
 // with Q1, the status and the buttons staying on the top line; a list opens under its own capsule on whichever line it is; and
@@ -17,7 +17,7 @@ for (const [w, h] of [[1280, 736], [1024, 640]]) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h } }); const page = await ctx.newPage(); page.errors = []; page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(([dealId, labels]) => {

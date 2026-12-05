@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 import { waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -17,7 +17,7 @@ async function fresh() {
 }
 async function dealWithQuestions(page, texts) {
   // a deal with documents: a draft is only ever found in what the first pass read
-  await createDeal(page, 'Draft QA', ['reports']);
+  await createDeal(page, 'Draft QA', [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);

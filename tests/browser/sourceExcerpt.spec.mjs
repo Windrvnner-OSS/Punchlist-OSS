@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // A cited phrase's popover shows the quote of each document's first citation as a short excerpt: as stored, at most
 // three lines with an ellipsis, in both themes at both window sizes. SHOTS=<dir> also saves a picture of each.
 import { launchChrome } from './chrome.mjs';
@@ -24,7 +24,7 @@ for (const [width, height] of [[1280, 736], [1024, 640]]) {
     page.on('pageerror', (e) => page.errors.push(e.message));
     await page.goto(URL);
     await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-    await createDeal(page, 'Proseware', ['reports']);
+    await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
     await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
     // the stored quote goes on the first source of every finding, then the page is drawn again
     await page.evaluate((quote) => {

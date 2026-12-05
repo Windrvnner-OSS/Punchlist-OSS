@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Every list a person picks from is A to Z, with a "No …", "None" or "Not recorded" option last. Names
 // the app, the firm or an import brought sit together in one order: lower case, accents and numbers ("Phase 2" before
 // "Phase 10") as a person reads them. At deal scale: 2,000 questions from 30 parties, 40 technology lists.
@@ -22,7 +22,7 @@ async function start(size, scheme, room) {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', room ? ['reports'] : []);
+  await createDeal(page, 'Proseware', room ? [REPORTS_FOLDER] : []);
   await page.waitForSelector('#ov-details');
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.evaluate(async ([tech]) => {

@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 import { savedCount, waitForKeptDraft, waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -16,7 +16,7 @@ async function fresh() {
   return { ctx, page };
 }
 async function indexedDeal(page, name = 'Proseware') {
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForSelector('.flagrow', { timeout: 30000 });
   return page.evaluate(() => Object.values(store.get().deals)[0].id);

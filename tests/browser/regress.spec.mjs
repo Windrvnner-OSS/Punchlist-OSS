@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Reported bugs that need a real screen, each scenario set up in this app.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -11,7 +11,7 @@ async function start(name = 'Datum') {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
@@ -23,7 +23,7 @@ async function start(name = 'Datum') {
   await ctx.addInitScript(() => { if (sessionStorage.getItem('downOnce')) { sessionStorage.removeItem('downOnce'); window.__down = true; } });
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForFunction(() => { const d = Object.values(store.get().deals)[0]; const f = d && store.get().indexing[d.id]?.folders[0]; return f && f.indexed > 0 && f.indexed < f.files; }, null, { timeout: 15000 });
   await page.evaluate(() => sessionStorage.setItem('downOnce', '1')); await page.reload(); await page.waitForSelector('.netbar', { timeout: 8000 });
   const offline = await page.evaluate(() => store.get().boot.stage);

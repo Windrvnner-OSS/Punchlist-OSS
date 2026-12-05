@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Ten decisions on records, folders and imports. Each check is the thing a person would do.
 import { checkDecisionDetails } from './decisionsDetails.mjs';
 import { waitForSavedRecord } from './savedState.mjs';
@@ -16,7 +16,7 @@ async function start(scheme = 'dark', name = 'Proseware') {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
@@ -213,7 +213,7 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   // the backend refuses to start
   await page.evaluate(() => { window.__fail = { index: true }; });
-  await createDeal(page, 'Stalled', ['reports']);
+  await createDeal(page, 'Stalled', [REPORTS_FOLDER]);
   await page.waitForSelector('#ix-stalled'); const onFindings = await page.evaluate(() => ({ tab: document.querySelector('.dtabs a.on').textContent, docs: !!document.querySelector('.dcrow') }));
   await page.click('.dtabs a:has-text("Overview")'); await page.waitForSelector('#ov-docs .dcrow');      // the folders and how far they have got are on Overview; the stopped line is on both pages
   const s0 = await page.evaluate(() => { const d = Object.values(store.get().deals)[0]; return { stage: d.stage, indexed: d.folders.map((f) => f.indexed), text: document.getElementById('ix-stalled').textContent, tip: document.getElementById('ix-resume').title, sub: document.querySelector('#ov-docs .dcrow .rd').textContent, live: !!document.querySelector('#ov-docs .fbar .live'), toast: document.querySelector('#toast .ttext')?.textContent, toasts: [...document.querySelectorAll('.toast .ttext')].map((t) => t.textContent).join('|'), trail: document.querySelector('.trail .facts')?.textContent }; });
@@ -319,7 +319,8 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   await page.goto(URL + '#deal-' + id); await page.waitForSelector('.trail [aria-label="Counterparty"]');
   say('deal-facts-pinned-right-on-every-tab', onDeal.right === onDeal.headRight && onQa.right === onQa.headRight && onDeal.right === onQa.right && onDeal.left === onQa.left && onDeal.oneLine && onQa.oneLine, JSON.stringify({ onDeal, onQa }));
   say('the-deals-details-are-kept-and-sit-on-overview-only', facts.cp === 'Northwind Sponsor LP' && facts.product === 'Construction loan' && facts.sector === 'Battery storage' && facts.technology === 'Long-duration storage' && facts.trail === 'Counterparty' && facts.order === 'Structure,Sector,Technology' && facts.even && elsewhere.every(Boolean) && facts.scroll, JSON.stringify({ facts, elsewhere }));
-  say('folder-label-is-the-folders-own-name', facts.label === 'reports' && facts.path === 'reports', JSON.stringify([facts.label, facts.path]));
+  say('folder-label-is-the-folders-own-name', facts.label === 'reports' && facts.path === REPORTS_FOLDER,
+    JSON.stringify([facts.label, facts.path]));
   say('no-page-errors-round-two', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 

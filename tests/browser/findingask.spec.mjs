@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Ask the counterparty from a finding (#2; linking design, sections 6 and 13): a finding names the checklist item
 // that raised it and lists the questions asked about it or its item; Ask the counterparty logs a question linked to
 // both; what is typed is never lost; and an open question on the Q&A page says what it was asked for. At deal scale:
@@ -38,7 +38,7 @@ async function findingPage(scheme = 'light', questionCount = N) {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await run(page, 'ImportQuestions', { dealId: id, rows: logRows(questionCount) });

@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Shared work between PCs, as a person meets it: a record changed in two places, a deal whose changes cannot be read,
 // and how current the other PCs are. window.__peer stands in for the other PC (see shell/main.tsx).
 import { savedVersion, waitForSavedRetraction } from './savedState.mjs';
@@ -14,7 +14,7 @@ async function start(scheme = 'dark', name = 'Proseware') {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };
