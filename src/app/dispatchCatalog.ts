@@ -23,9 +23,6 @@ import { EditDeal } from './commands/deals';
 import { commandParseFailure } from './command';
 import { resolveDealReference } from './dealReference';
 import { previewDiscard, undoOperation } from './operationControls';
-import {
-  isCorrelatedQaImport, retainedQaImportInput, submitRetainedQaImport, type QaImportReopened, type QaKept,
-} from './qaImport';
 import { dispatchComposerSend, type ComposerSent } from './windowComposerSend';
 import { dispatchConversationFiles } from './windowConversationAttachments';
 import { dispatchWindowConversation } from './windowConversationIntents';
@@ -45,10 +42,9 @@ export type ActionOutcome =
   | { kind: 'canceled' }
   | { kind: 'reloadWindow' }
   | { kind: 'questionEditor'; actor: string }
-  | { kind: 'qaImportRestore'; form: QaKept; message: string }
   | ComposerSent
   | WindowUnresolvedOutcome | import('./windowDraftAcceptance').WindowDraftRefusal
-  | QaImportReopened | import('./windowCloseSettled').WindowCloseRefusal
+  | import('./windowCloseSettled').WindowCloseRefusal
   | ConfirmationPreview;
 
 // #1739: A syntactically valid value for sibling validation when lookup failed. It never reaches execution.
@@ -171,16 +167,6 @@ export async function dispatchCatalog(
   } finally {
     session.dispose();
   }
-}
-
-async function dispatchRetainedImport(
-  store: Store, request: CatalogRequest, live: () => boolean,
-): Promise<Result<ActionOutcome>> {
-  const input = retainedQaImportInput.safeParse(request.input);
-  if (!input.success) return actionParseFailure(input.error);
-  const result = await submitRetainedQaImport(store, input.data, live);
-  if (result.ok) return ok({ kind: 'action', data: null });
-  return result.restore ? ok({ kind: 'qaImportRestore', form: result.restore, message: result.error.message }) : result;
 }
 
 const runNoticeInput = z.strictObject({ intentId: z.uuid() });
@@ -332,7 +318,6 @@ async function dispatchWindowAction(
   if (request.name === 'RunNotice' || request.name === 'DismissNotice') {
     return dispatchNotice(store, request, dispatch, live);
   }
-  if (request.name === 'SubmitRetainedQaImport') return dispatchRetainedImport(store, request, live);
   if (request.name === 'SubmitConversation') return dispatchComposerSend(store, request, live);
   if (request.name === 'AttachConversationFiles') return dispatchConversationFiles(store, request, live);
   const windowOutcome = dispatchDraftCheckpoint(store, request) ?? dispatchWindowDiligence(store, request, live)
@@ -371,13 +356,12 @@ async function retryOperation(
 ): Promise<Result<ActionOutcome>> {
   const result = await store.retryOp(opId, { quietRefusal: () => true }, (operation) => {
     if (!confirmations.live()) return fail(notFound('Catalog session is no longer available'));
-    if (context.kind === 'outside' && !hostedPolicy(operation.command) && !isCorrelatedQaImport(operation)) {
+    if (context.kind === 'outside' && !hostedPolicy(operation.command)) {
       return fail(notFound('Catalog entry not found', operation.command));
     }
   });
   if (!result.ok) return result;
-  const { reopened, ...command } = result.value;
-  return ok(reopened ?? { kind: 'command', ...command });
+  return ok({ kind: 'command', ...result.value });
 }
 
 async function guardHostedRequest(

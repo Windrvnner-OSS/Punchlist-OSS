@@ -3,14 +3,9 @@ import { checkDecisionDetails } from './decisionsDetails.mjs';
 import { waitForSavedRecord } from './savedState.mjs';
 import { launchChrome } from './chrome.mjs';
 import { openRename } from './dealMenu.mjs';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { checkIndexingProgress } from './indexingProgress.mjs';
 import { openOnFindings } from './landing.mjs';
 import { noticeClock } from './noticeClock.mjs';
-import {
-  checkHeadingRecovery, checkHeadingRow, checkKeptHeading, checkMouseStep, checkPendingSheetStep,
-  checkManualLayout, headingWorkbook,
-} from './headingRow.mjs';
 const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 const results = []; const say = (id, ok, note = '') => { results.push([id, ok]); console.log(ok ? 'PASS' : 'FAIL', id, note); };
 const browser = await launchChrome();
@@ -309,69 +304,9 @@ const apart = (a, b) => !a || !b || a.r <= b.l || b.r <= a.l || a.b <= b.t || b.
   say('no-page-errors-indexing', page.errors.length === 0, JSON.stringify(page.errors));
   await ctx.close(); }
 
-{ // #380: an invalid heading row stays visible when another Q&A import choice redraws the dialog.
-  const { ctx, page, id } = await start('light');
-  await page.goto(URL + '#qa-' + id);
-  const open = async () => {
-    await page.click('#qa-cols');
-    await page.click('#qa-import');
-  };
-  await open();
-  const fixture = await headingWorkbook(page, 'im');
-  await page.waitForSelector('#im-header');
-  const manualLayout = await checkManualLayout(page, fixture);
-  const recovery = await checkHeadingRecovery(page, 'im', fixture);
-  const mouseStep = await checkMouseStep(page, 'im', fixture);
-  const pendingSheetStep = await checkPendingSheetStep(page, 'im');
-  const { invalid, ...checks } = await checkHeadingRow(page, 'im', fixture, '#im-answered');
-  const kept = await checkKeptHeading(page, 'im', fixture, open, `qa:${id}`);
-  const result = { ...checks, ...recovery, ...kept, mouseStep, pendingSheetStep, manualLayout };
-  say('Q&A heading-row edits preserve typed text and the accepted preview',
-    fixture.lastRow >= 2000 && invalid.every(Boolean) && Object.values(result).every(Boolean) && !page.errors.length,
-    JSON.stringify({ invalid, ...result, errors: page.errors }));
-  await ctx.close();
-}
-
 // ---- more decisions -------------------------------------------------------------------------------------------------
 { const { ctx, page, id } = await start('light');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dil-')); 
-  // a log the way they arrive: a cover sheet, then the table at D6 under a title, with padding
-  // a sheet as LibreOffice reads it: a grid of text from A1, with blocks of cells placed at their top-left cell
-  const sheet = (name, parts) => { const grid = []; for (const [origin, cells] of parts) { const m = /^([A-Z])(\d+)$/.exec(origin); const c0 = m[1].charCodeAt(0) - 65, r0 = +m[2] - 1; cells.forEach((row, i) => { row.forEach((v, j) => { while (grid.length <= r0 + i) grid.push([]); const r = grid[r0 + i]; while (r.length <= c0 + j) r.push(''); r[c0 + j] = String(v); }); }); } return { name, grid }; };
-  await page.evaluate((s) => { window.__sheets = s; }, {
-    'Proseware log.xlsx': [sheet('Cover', [['B3', [['Project Proseware'], ['Strictly confidential']]]]), sheet('Q&A', [['D2', [['Project Proseware: lender Q&A log'], [], ['Prepared November 9, 2026']]], ['D6', [['#', 'Question', 'Submitted by', 'Response'], [1, 'Is the EPC wrap fixed price?', 'Lender A', 'Yes, lump sum turnkey.'], [2, 'Who holds the interconnection agreement?', 'Lender A', '']]]])],
-    'odd.xlsx': [sheet('Log', [['B2', [['Queries', 'for', 'the sponsor']]], ['B5', [['Ref', 'Lender query', 'Sponsor reply'], ['A1', 'Is the debt sized on P90?', 'Yes']]]])],
-  });
-  const file = path.join(tmp, 'Proseware log.xlsx'); fs.writeFileSync(file, 'PK\u0003\u0004');               // the stand-in takes its sheets from __sheets
-  await page.goto(URL + '#qa-' + id); await page.waitForSelector('#qa-cols'); await page.click('#qa-cols'); await page.click('#qa-import'); await page.setInputFiles('#im-file', file); await page.waitForSelector('.immap');
-  const at = () => page.evaluate(() => ({ sheet: document.getElementById('im-sheet')?.value, sheets: [...(document.getElementById('im-sheet')?.options ?? [])].map((o) => o.value), row: document.getElementById('im-header').value, q: document.querySelector('[data-immap="text"]').selectedOptions[0].textContent, cols: [...document.querySelector('[data-immap="text"]').options].map((o) => o.textContent).slice(1), first: [...document.querySelectorAll('.imprev:not(.imchg) tbody tr:first-child td')].map((x) => x.textContent), line: document.getElementById('im-line').textContent, go: !document.getElementById('im-go').disabled }));
-  const i0 = await at();
-  say('import-finds-the-table-under-a-title-on-the-right-sheet', i0.sheet === 'Q&A' && i0.sheets.join() === 'Cover,Q&A' && i0.row === '6' && i0.q === 'Question' && i0.cols.join() === '#,Question,Submitted by,Response' && i0.first[0] === 'Is the EPC wrap fixed price?' && /Import 2 questions · 2 new/.test(i0.line) && i0.go, JSON.stringify(i0));
-  // the person can move the heading row; a wrong row is plainly wrong and Import stays off
-  await page.fill('#im-header', '2'); await page.waitForFunction(() => /Choose the question column/.test(document.getElementById('im-line').textContent));
-  const i1 = await at();
-  await page.fill('#im-header', '6'); await page.waitForFunction(() => /Import 2 questions/.test(document.getElementById('im-line').textContent));
-  await page.selectOption('#im-sheet', 'Cover'); await page.waitForFunction(() => document.getElementById('im-sheet').value === 'Cover' && !/Import 2/.test(document.getElementById('im-line').textContent));
-  const i2 = await at();
-  await page.selectOption('#im-sheet', 'Q&A'); await page.waitForFunction(() => /Import 2 questions/.test(document.getElementById('im-line').textContent));
-  say('heading-row-and-sheet-are-the-persons-to-change', i1.row === '2' && !i1.go && i2.sheet === 'Cover' && !i2.go && (await at()).row === '6', JSON.stringify({ i1: [i1.row, i1.line], i2: [i2.sheet, i2.line] }));
-  // a response with no status stays Open unless the person checks the box
-  const checked0 = await page.isChecked('#im-answered');
-  await page.check('#im-answered'); await page.click('#im-go'); await page.waitForFunction(() => !document.querySelector('.imdlg'));
-  const imported = await page.evaluate((i) => Object.values(store.get().questions).filter((q) => q.dealId === i).sort((a, b) => a.n - b.n).map((q) => [q.n, q.text, q.status, q.response]), id);
-  say('imported-response-answers-only-when-checked', !checked0 && imported.length === 2 && imported[0][2] === 'answered' && imported[0][3] === 'Yes, lump sum turnkey.' && imported[1][2] === 'open', JSON.stringify(imported));
-
-  // headings in words the app does not know: the model proposes the layout, it is shown as a proposal, and the person can still change it
-  { const oddFile = path.join(tmp, 'odd.xlsx'); fs.writeFileSync(oddFile, 'PK\u0003\u0004');
-    await page.evaluate(() => { window.__fail = { layout: true }; });
-    await page.click('#qa-cols'); await page.click('#qa-import'); await page.setInputFiles('#im-file', oddFile); await page.waitForSelector('.immap'); await page.waitForFunction(() => /Choose the question column/.test(document.getElementById('im-line').textContent));
-    const byHand = await page.evaluate(() => ({ file: document.querySelector('.imfile').textContent, go: !document.getElementById('im-go').disabled, ask: !!document.getElementById('im-ask') }));
-    await page.evaluate(() => { window.__fail = {}; }); await page.click('#im-ask'); await page.waitForFunction(() => /layout proposed by AI/.test(document.querySelector('.imfile').textContent), null, { timeout: 8000 });
-    const prop = await at();
-    await page.selectOption('[data-immap="n"]', ''); const changed = await page.evaluate(() => document.querySelector('[data-immap="n"]').value);
-    await page.click('#im-restart'); await page.click('#im-restart-ask-go'); await page.waitForSelector('#im-drop'); await page.keyboard.press('Escape'); await page.waitForSelector('.imdlg', { state: 'detached' });
-    say('ai-proposes-the-layout-and-the-person-decides', !/proposed by AI/.test(byHand.file) && !byHand.go && byHand.ask && prop.row === '5' && prop.q === 'Lender query' && prop.first[0] === 'Is the debt sized on P90?' && prop.go && changed === '', JSON.stringify({ byHand, prop: [prop.row, prop.q, prop.line] })); }
-
+  await page.goto(URL + '#qa-' + id);
   // a waiting draft stands in the response's place; the status control stays. Use as response makes it the response,
   // which can then be typed over
   await addQ(page, 'What lock-up test does the facility draft set?'); await page.waitForSelector('#q-draft'); await page.click('#q-draft'); await page.waitForSelector('.qpanel .draft:not(.pending)', { timeout: 8000 });

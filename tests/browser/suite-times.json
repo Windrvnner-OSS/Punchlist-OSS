@@ -16,7 +16,6 @@
   "findingask": 85,
   "findings": 84,
   "firmlist": 134,
-  "importback": 20,
   "issueslist": 40,
   "itemsoff": 62,
   "keyboard": 178,
@@ -53,9 +52,7 @@
   "surfaces": 45,
   "toolbars": 7,
   "transfer-findings": 14,
-  "transfer-import-review": 17,
   "transfer-qa": 10,
   "twinNames": 30,
-  "unattended": 4,
-  "undoimport": 4
+  "unattended": 4
 }

@@ -891,13 +891,6 @@
   {
     "file": "src/ui/qa.tsx",
     "kind": "list",
-    "line": "const what = w.ok ? [w.value.removed && `${count(w.value.removed, 'question goes', 'questions go')} to Deleted`, w.value.restored && `${count(w.value.restored, 'question comes', 'questions come')} back as ${w.value.restored === 1 ? 'it was' : 'they were'}`].filter(Boolean).join(' and ') : '';",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qa.tsx",
-    "kind": "list",
     "line": "const widest = (f: (r: Question) => string) => list.reduce((w, r) => { const v = f(r) ?? ''; return v.length > w.length ? v : w; }, '');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
@@ -942,20 +935,6 @@
     "kind": "pattern",
     "line": "const ids = options.map((o, i) => { let id = `${lid}-${o.v.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'none'}`; if (seen.has(id)) id += `-${i}`; seen.add(id); return id; });",
     "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qaImportForm.tsx",
-    "kind": "list",
-    "line": "].filter(Boolean);",
-    "count": 2,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/qaImportForm.tsx",
-    "kind": "list",
-    "line": "if (change.field === 'Status') return value.charAt(0).toUpperCase() + value.slice(1);",
-    "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
   },
   {

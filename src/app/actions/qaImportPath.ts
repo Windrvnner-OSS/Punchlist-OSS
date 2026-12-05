@@ -56,11 +56,14 @@ export async function readQaPath(store: Store, dealId: string, input: QaPath) {
   }
   const chosen = mappedQaColumns(table, mapping ?? {});
   if (!chosen.ok) return chosen;
-  const prepared = prepareQaImport(table, chosen.value).prepared;
+  const prepared = prepareQaImport(table, chosen.value);
   const source = {
     path, sheet: table.sheet, headerRow: table.headerRow, mapping: chosen.value,
     columns: table.columns, cols: table.cols, rows: table.rows,
   };
   const { rows: preparedRows, unread, skipped, skippedRows, badDates, unknownValues } = prepared;
-  return ok({ source, preparedRows, unread, skipped, skippedRows, badDates, unknownValues });
+  return ok({
+    source, preparedRows, unread, skipped, skippedRows, badDates, unknownValues,
+    sheets: table.sheets, proposedByAi: table.proposedByAi ?? false,
+  });
 }

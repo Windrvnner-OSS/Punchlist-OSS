@@ -6,9 +6,8 @@ import { render } from 'preact';
 import { act } from 'preact/test-utils';
 import { useLayoutEffect } from 'preact/hooks';
 import './keptTextSession';
-import { clickAndWaitForImportIdle } from './qaImportTestActions';
 import { MemoryKeptImports } from '../../src/adapters/keptImports';
-import { importKey, initializeKeptImports, keepImport, keptImport, keptImportsReady } from '../../src/app/keptImports';
+import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
 import { sendSave } from '../../src/app/saveOut';
 import { windowCatalog } from '../../src/app/windowCatalog';
 import { StoreContext } from '../../src/ui/hooks';
@@ -16,7 +15,6 @@ import { useSaveOut } from '../../src/ui/saveOut';
 import { AddUnresolvedDialog } from '../../src/ui/addUnresolved';
 import { CloseSettledDialog } from '../../src/ui/closeSettled';
 import { IssuesListDialog } from '../../src/ui/issuesList';
-import { ImportDialog } from '../../src/ui/qaImport';
 import { ExportQaDialog } from '../../src/ui/transfer';
 import { App } from '../../src/ui/app';
 import { QaPage } from '../../src/ui/qa';
@@ -44,8 +42,6 @@ vi.mock('../../src/app/settledView', async (original) =>
   swapped.wrap(await original(), ['settledPreview', 'settledChecklistAvailable']));
 vi.mock('../../src/app/issuesList', async (original) =>
   swapped.wrap(await original(), ['readIssuesList', 'readPastedIssuesList', 'submitIssuesList']));
-vi.mock('../../src/app/qaImport', async (original) =>
-  swapped.wrap(await original(), ['loadQaImport', 'replaceQaImport', 'clearQaImport']));
 vi.mock('../../src/app/transfer', async (original) => swapped.wrap(await original(), ['exportQuestions']));
 
 const screens: HTMLDivElement[] = [];
@@ -263,78 +259,6 @@ describe('Issues list', () => {
     await click(button(host, '#il-go'));
     expect(calls.count).toBe(2);
     expect(button(host, '#il-go').disabled).toBe(false);
-  });
-});
-
-const csvFile = () => new File(['Question,Response\nConfirm waiver,Executed\n'], 'Lender Q&A.csv',
-  { type: 'text/csv' });
-async function pickFile(host: HTMLElement) {
-  const input = host.querySelector<HTMLInputElement>('#im-file')!;
-  Object.defineProperty(input, 'files', { value: [csvFile()], configurable: true });
-  await inAct(() => input.dispatchEvent(new Event('change', { bubbles: true })));
-  await inAct(() => settle());
-}
-/** A send that did not finish leaves a submission with the kept file: the next read or clear must release it. */
-function keepSubmission(dealId: string) {
-  const key = importKey.qa(dealId);
-  const kept = keptImport(key) as { table: unknown; choices: unknown };
-  keepImport(key, { submission: { key: 'qa-import:one', table: kept.table, choices: kept.choices, rows: [] } });
-}
-const readingLine = (host: HTMLElement) => host.textContent?.includes('Reading the file');
-
-describe('Q&A import', () => {
-  it('stops reading when the file read rejects, and the next file reads', async () => {
-    const { store, dealId } = await bigDeal();
-    const read = store.services.sheets.read;
-    const calls = rejectingPort(store.services.sheets, 'read');
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
-    await pickFile(host);
-    expect(calls.count).toBe(1);
-    expect(readingLine(host)).toBe(false);
-    expect(host.textContent).toContain('Could not read Lender Q&A.csv: read rejected');
-    store.services.sheets.read = read;
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-  });
-
-  it('stops importing and says why when keeping the file rejects, and the next file reads', async () => {
-    const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    keepSubmission(dealId);
-    await click(button(host, '#im-back'));
-    const read = store.services.repo.list;
-    const calls = rejectingPort(store.services.repo, 'list');
-    await pickFile(host);
-    expect(calls.count).toBe(1);
-    expect(host.textContent).toContain('list rejected');
-    expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
-    store.services.repo.list = read;
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-  });
-
-  it('stops importing and says why when Start over rejects, and Start over works on the next click', async () => {
-    const { store, dealId } = await bigDeal();
-    const host = await mount(store, <ImportDialog dealId={dealId} />);
-    await vi.waitFor(() => expect(host.querySelector('#im-file')).not.toBeNull());
-    await pickFile(host);
-    await vi.waitFor(() => expect(host.querySelector('#im-go')).not.toBeNull());
-    keepSubmission(dealId);
-    const calls = rejectingPort(store.services.repo, 'list');
-    const startOver = async () => {
-      await click(button(host, '#im-restart'));
-      await clickAndWaitForImportIdle(host, '#im-restart-ask-go');
-    };
-    await startOver();
-    expect(calls.count).toBe(1);
-    expect(host.textContent).toContain('list rejected');
-    expect(host.querySelector<HTMLButtonElement>('.x[aria-label="Close"]')?.disabled).toBe(false);
-    await startOver();
-    expect(calls.count).toBe(2);
   });
 });
 

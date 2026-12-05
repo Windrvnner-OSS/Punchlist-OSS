@@ -227,6 +227,7 @@ it('carries skipped rows from a Q&A path through apply and omits an unchanged CL
   }] }];
   const input = ApplyQaImport.input.parse({ dealId, path: file });
   const first = value(await ApplyQaImport.run(store, input));
+  expect(first.skippedRows).toEqual(skippedRows);
   expect(store.get().ops[first.opId!].input).toEqual({ dealId, skippedRows });
   expect(value(await ApplyQaImport.run(store, input)).opId).toBeUndefined();
 });

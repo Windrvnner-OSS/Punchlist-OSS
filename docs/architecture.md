@@ -105,7 +105,7 @@ updates to the next animation frame (#359).
   An apply returns what it wrote with the id of its operation for **Undo**, or, for
   `ApplyChecklistImport`, the ids of its operations, which `UndoChecklistImport` takes back together through the
   window's own `undoBringIn`. Q&A import matches rows by number, wording and sender, then by wording and sender.
-  New questions get the next main-log numbers in file order. Hosted Q&A apply requires one approval. An action has
+  New questions get the next main-log numbers in file order. Applying a Q&A import requires one approval. An action has
   the same name, description, input schema and `confirms` as a command, and a `run(store, input)` that
   returns its result as data.
   `ACTIONS` (`src/app/actions/all.ts`) lists them. `CATALOG` (`src/app/catalog.ts`) holds the public commands and
@@ -236,8 +236,7 @@ Inherited IPC and the enabled public socket share catalog discovery, dispatch an
 correlate by request and carry a Store operation ID or action data. Hosted schemas accept deal IDs or names and omit
 fields supplied by confirmation or follow-ups. Desktop file selection and native exports keep their own paths. Window
 and hosted catalog sessions share Retry, Undo and Discard by operation ID. Retry rereads the journal entry and bases.
-Hosted Undo checks the original journal revision in the inverse transaction. Retry of an interrupted Q&A import
-restores its worksheet and choices for a separate Import request.
+Hosted Undo checks the original journal revision in the inverse transaction.
 
 The window uses strict catalog requests for record saves, deal work, document reads and indexing Resume. Linked Ask
 and answer cards use the record writers. Applying an answer carries the shown response, answer and finding link.
@@ -608,13 +607,10 @@ A deal's checklist is made up of its own item records, linked to the findings an
   before retained edits are applied. A log edit wins a simultaneous app edit to the same cell. The take and the
   displaced app snapshot share one commit and one Undo. `MarkQuestionsSeen` writes only local preferences, so it
   does not clear a Changed mark on another PC.
-- **Q&A import** reads and proposes a table layout through `src/app/transfer.ts`. Its preview uses prepared dates
-  where available. `src/app/qaImportLayout.ts` publishes the selected table and its accepted matches together. The
-  preview and `src/app/qaImport.ts` both send the accepted matches and prepared rows to `ImportQuestions`. The
-  submission workflow resumes the question write, log association, and log metadata through their original journal
-  entries. The form reports failures, and an interrupted-action notice reopens the correlated submission with its
-  original choices. Starting over or replacing the file discards unfinished entries. Committed and discarded entries
-  keep their correlation until local storage confirms removal, so a stale draft cannot write rows again.
+- **Q&A import** reads a typed path and uses `src/app/transfer.ts` to read and propose the worksheet layout.
+  `PreviewQaImport` pages the import plan without writing and returns an identity for its prepared rows and choices.
+  `ApplyQaImport` confirms the plan before dispatching `ImportQuestions`. Conflicted rows wait while the rest import.
+  The apply receipt returns the handle that `UndoLastImport` checks against the last import.
 - **The master checklist** is pasted or imported from a Word, RTF, OpenDocument text (`.odt`), or plain text file.
   The model reads it whole in one call (in halves through `parts.ts` when the service refuses it as too long or cuts
   the reply off). The thorough model rereads any unplaced lines, and the app accounts for every line (`src/app/listRead.ts`,
@@ -635,10 +631,7 @@ A deal's checklist is made up of its own item records, linked to the findings an
   resolve the same matches through `src/app/issuesListJoins.ts`.
 - **An import in progress** (the file, the model's reading, the choices, and the check marks) is kept on each PC,
   part by part, through the `KeptImports` port. The desktop backend keeps it in a file. The browser demo uses
-  IndexedDB. `src/app/keptImports.ts` keeps
-  the parts and coordinates Q&A submission checkpoints. A submission reaches the store before its operation starts
-  and keeps a unique journal correlation until both the rows and its Q&A log choice are finished. Reopening resumes
-  that submission without appending its rows again.
+  IndexedDB. `src/app/keptImports.ts` keeps the parts.
 - **The deal memo** (`src/app/memo.ts`, `src/domain/memo.ts`, `src/domain/memoDoc.ts`) asks the model only for the summary and each open finding's rating. Everything else is worked out from the records, and LibreOffice turns the result into Word and PDF files.
 
 ## Conversations

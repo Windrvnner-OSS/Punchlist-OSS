@@ -232,12 +232,13 @@ for (const scheme of ['dark', 'light']) {
   // the More menu: arrows over buttons and checkboxes alike; Tab leaves it
   await page.focus('#qa-cols'); await page.keyboard.press('Enter'); await page.waitForSelector('#colmenu'); const c1 = await active(page);
   const colsWas = await page.evaluate(() => JSON.stringify(store.get().prefs.hideCols ?? {}));
-  await page.keyboard.press('ArrowDown'); const cExport = await active(page);                                    // Deleted… has nothing in it yet and is passed over
   await page.keyboard.press('ArrowDown'); const c2 = await page.evaluate(() => document.activeElement.tagName + ':' + (document.activeElement.getAttribute('data-col') ?? ''));
   await page.keyboard.press('ArrowDown'); const c3 = await page.evaluate(() => document.activeElement.tagName + ':' + (document.activeElement.getAttribute('data-col') ?? ''));
   const colsNow = await page.evaluate(() => JSON.stringify(store.get().prefs.hideCols ?? {}));                     // moving over a checkbox does not check mark it
   await page.keyboard.press('Tab'); await page.waitForSelector('#colmenu', { state: 'detached' }); const cTab = await page.evaluate(() => !document.activeElement?.closest('#colmenu') && document.activeElement !== document.body);
-  say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`, c1 === '#qa-import' && cExport === '#qa-export' && c2 === 'INPUT:priority' && c3 === 'INPUT:askedBy' && colsNow === colsWas && cTab, JSON.stringify({ c1, cExport, c2, c3, colsWas, colsNow, cTab }));
+  say(`${scheme}:the-more-menu-takes-arrows-and-tab-leaves-it`,
+    c1 === '#qa-export' && c2 === 'INPUT:priority' && c3 === 'INPUT:askedBy' && colsNow === colsWas && cTab,
+    JSON.stringify({ c1, c2, c3, colsWas, colsNow, cTab }));
 
   // ---- the Deleted dialog: each Restore leaves the focus on the next Restore, so Enter keeps putting things back --------
   await page.evaluate(async (d) => { const qs = Object.values(store.get().questions).filter((q) => q.dealId === d).sort((a, b) => a.n - b.n); for (const q of qs.slice(2)) await store.dispatch(store.commandNamed('DeleteQuestion'), { dealId: d, questionId: q.id }); }, id);

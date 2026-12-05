@@ -172,8 +172,8 @@ export interface UiState extends HostActivity {
   palette: boolean;
   /** the import or export dialog that is open, if any (or the confirmation of Undo last import); its form state lives in the dialog */
   dialog: null | {
-    kind: 'importQa' | 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues'
-      | 'closeSettled' | 'addUnresolved' | 'undoImport';
+    kind: 'exportQa' | 'exportFindings' | 'deleted' | 'importIssues'
+      | 'closeSettled' | 'addUnresolved';
     dealId: DealId;
   };
   selectedQuestion: QuestionId | null;

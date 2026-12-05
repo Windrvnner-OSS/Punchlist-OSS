@@ -15,13 +15,12 @@ import { sharedNumbers, nextQuestionNumber, qaChanged, showsResponder, workstrea
   from '../app/state';
 import {
   changedColumnCells, openQuestionFor, optionOff, pickableValues, qaEditorWorkstreams,
-  qaConflictLabel, qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex, undoKeptLine,
+  qaConflictLabel, qaPageView, qaRowDraft, qaRowMark, selectedRowId, selectedRowIndex,
 } from '../app/qaView';
 import { shownWorkstream } from '../app/workstreamPick';
 import { settledQuestion } from '../app/settledView';
 import { SettledLine, CloseThisQuestion } from './closeSettled';
 import { ConflictView } from './conflict';
-import { DialogHead } from './dialogs';
 import { AskedFor } from './askedFor';
 import { QuestionLoadFailure, QuestionRenumber, QuestionResponseField, useQuestionRecordActions }
   from './questionRecordActions';
@@ -38,8 +37,6 @@ import { WORKSTREAMS, type Question, type QuestionStatus } from '../domain/model
 import { AI_LABEL } from '../control';
 import { MenuChoice, workstreamOptions } from './filterMenu';
 import { wholeRows } from './pickList';
-import { UndoLastImport, lastImport, undoLastImportPlan } from '../app/commands/importQuestions';
-import { Modal } from './dialogs';
 import { focusSearchResult } from './nav';
 
 export { WORKSTREAMS };
@@ -365,28 +362,26 @@ function WorkstreamFilter({ names, filter: F }: { names: string[]; filter: State
   );
 }
 
-/** The ⋯ menu: import and its undo, export, and which columns the list shows. */
+/** The ⋯ menu offers export, Deleted, and column choices. */
 export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestions: boolean }) {
   const store = useStore(); const s = useAppState(); const ro = useContext(ReadOnlyContext);   // read-only: what brings changes in is off
   const [open, setOpen] = useState(false); const wrap = useRef<HTMLSpanElement>(null);
   useDismiss(open, () => setOpen(false), '.colwrap');
-  const openDialog = (kind: 'importQa' | 'exportQa' | 'deleted' | 'undoImport') => { wrap.current?.querySelector('button')?.focus(); setOpen(false); store.ui({ dialog: { kind, dealId } }); };   // focus the ⋯ button first so closing the dialog returns there
+  const openDialog = (kind: 'exportQa' | 'deleted') => {
+    wrap.current?.querySelector('button')?.focus();
+    setOpen(false);
+    store.ui({ dialog: { kind, dealId } });
+  };
   return (
     <span class="colwrap" ref={wrap}>
       <button class={`btn sm ico ${open ? 'on' : ''}`} type="button" id="qa-cols" aria-label="More" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="more" size={16} /></button>
       {open && <div class="colmenu glass" id="colmenu" role="menu">
-        <button type="button" class="mi" role="menuitem" id="qa-import" disabled={!!ro} title={ro ?? undefined}
-          onClick={() => openDialog('importQa')}>Import Q&A Log…</button>
         <button type="button" class="mi" role="menuitem" id="qa-export" disabled={!hasQuestions}
           onClick={() => openDialog('exportQa')}>Export Q&A Log…</button>
-        {/* the seldom used ways back, apart from Import so neither is pressed for the other */}
         <div class="msep" />
         <button type="button" class="mi" role="menuitem" id="qa-deleted"
           disabled={!!ro || !visibleDeletedNotes(s, dealId).length} title={ro ?? undefined}
           onClick={() => openDialog('deleted')}>Deleted…</button>
-        {/* this PC's last import into the deal, at any time after, once confirmed */}
-        <button type="button" class="mi" role="menuitem" id="qa-unimport" disabled={!!ro || !lastImport(s, dealId)}
-          title={ro ?? undefined} onClick={() => openDialog('undoImport')}>Undo Last Import…</button>
         <div class="msep" /><div class="mlbl">Show in the List</div>
         <div class="mcols">{([['priority', 'Priority'], ['askedBy', 'Submitted By'], ['response', 'Response'],
           ['status', 'Status'], ['respondedBy', 'Responded By'], ['responded', 'Response Date']] as
@@ -401,34 +396,6 @@ export function MoreMenu({ dealId, hasQuestions }: { dealId: string; hasQuestion
   );
 }
 
-const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
-/**
- * "Undo the last import?" (a confirmation, not an Undo afterwards). It says what will happen before
- * anything changes: how many questions go to Deleted, how many come back as they were, and which questions changed since
- * and stay as they are. Keep the import has the focus.
- */
-export function UndoImportDialog({ dealId }: { dealId: string }) {
-  const store = useStore(); const s = useAppState();
-  const close = () => store.ui({ dialog: null });
-  const w = undoLastImportPlan(s, dealId);
-  const go = async () => { close(); await store.dispatch(UndoLastImport, { dealId }, { idempotencyKey: 'unimport-' + dealId }); };
-  const what = w.ok ? [w.value.removed && `${count(w.value.removed, 'question goes', 'questions go')} to Deleted`, w.value.restored && `${count(w.value.restored, 'question comes', 'questions come')} back as ${w.value.restored === 1 ? 'it was' : 'they were'}`].filter(Boolean).join(' and ') : '';
-  const named = w.ok ? w.value.named : [];
-  return (
-    <Modal onClose={close} label="Undo the last import?" blur className="sdlg dddlg">
-      <DialogHead title="Undo the last import?" onClose={close} />
-      <p class="ddtext" id="ui-what">{w.ok ? `${what}.` : w.error.message}</p>
-      {named.length > 0 && <p class="ddtext" id="ui-kept">{undoKeptLine(named)}</p>}
-      {/* refused, there is nothing to choose: the × closes it, as every dialog (design.md; #1069) */}
-      {w.ok && <div class="xfoot"><span class="grow" />
-        <button type="button" class="btn sm" id="ui-keep" data-autofocus onClick={close}>Keep the Import</button>
-        <button type="button" class="btn sm pri" id="ui-go" onClick={() => void go()}>Undo Import</button>
-      </div>}
-    </Modal>
-  );
-}
-
-/** where the log is, as the folder writes its paths */
 /** a question in two versions, in the panel's place: its number over its title, with the
  * stepper through the deal's other questions in two versions */
 function ConflictPanel({ q, busy, onClose, onKeyDown }: {

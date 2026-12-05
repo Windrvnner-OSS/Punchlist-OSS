@@ -106,10 +106,10 @@ export const QaLog = z.object({
     at: z.string().describe('When the last update was written'),
     by: z.string().describe('Who wrote the last update'),
     wrote: z.object({
-      added: z.number().int().nonnegative(),
-      answered: z.number().int().nonnegative(),
-      updated: z.number().int().nonnegative(),
-      changed: z.number().int().nonnegative(),
+      added: z.number().int().nonnegative().describe('Questions added to the workbook'),
+      answered: z.number().int().nonnegative().describe('Responses written to the workbook'),
+      updated: z.number().int().nonnegative().describe('Existing workbook rows updated'),
+      changed: z.number().int().nonnegative().describe('Questions changed in the app'),
     }).optional().describe('Counts of questions changed by the last update'),
     displaced: z.number().int().nonnegative().optional()
       .describe('Questions whose app values were kept aside when the log won'),

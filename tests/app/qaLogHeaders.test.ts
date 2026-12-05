@@ -3,15 +3,15 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { MemoryKeptImports } from '../../src/adapters/keptImports';
 import { SetResponse } from '../../src/app/commands/questions';
-import { importKey, initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
-import { loadQaImport, submitQaImport } from '../../src/app/qaImport';
-import { exportQaLog, logOf } from '../../src/app/qaLog';
+import { ApplyQaImport } from '../../src/app/actions/qaImport';
+import { readFileAtPath } from '../../src/backend/importFile';
+import { exportQaLog, keepImportedLog, logOf } from '../../src/app/qaLog';
+import { readImportFile } from '../../src/app/transfer';
 import { dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
 import { nodeQaLogs } from '../../src/backend/qaLogs';
-import { prepareImport, type Mapping } from '../../src/domain/importExport';
+import { type Mapping } from '../../src/domain/importExport';
 import { fail, rejected, type Result } from '../../src/domain/result';
 import { parseCsv } from '../../src/domain/sheets';
 import type { QaLogFiles, SpreadsheetCodec } from '../../src/ports';
@@ -40,8 +40,6 @@ afterEach(async () => {
 });
 
 async function linkedLog(columns: string[], rows: string[][], selected: Partial<Mapping> = {}) {
-  initializeKeptImports(new MemoryKeptImports());
-  await keptImportsReady;
   const app = recoveryApp();
   apps.push(app);
   const { store } = app;
@@ -50,7 +48,7 @@ async function linkedLog(columns: string[], rows: string[][], selected: Partial<
   folders.push(folder);
   const name = 'Portfolio lender inquiries.csv';
   const file = path.join(folder, name);
-  store.services.fs.pathFor = () => file;
+  store.services.fs.readPath = readFileAtPath;
   store.services.qaLogs = nodeQaLogs({});
 
   async function write(headings: string[], tableRows: string[][]) {
@@ -60,14 +58,11 @@ async function linkedLog(columns: string[], rows: string[][], selected: Partial<
   }
 
   async function link(headings: string[], tableRows: string[][], picks: Partial<Mapping>) {
-    const bytes = await write(headings, tableRows);
-    const loaded = value(await loadQaImport(store, dealId, new File([bytes], name)));
-    const mapping = { ...loaded.table.mapping, ...picks };
-    const choices = {
-      mapping, path: loaded.path, answered: false, makeLog: true, touched: true,
-    };
-    const prepared = prepareImport(loaded.table.rows, mapping);
-    value(await submitQaImport(store, dealId, { table: loaded.table, choices }, prepared.rows));
+    await write(headings, tableRows);
+    const table = value(await readImportFile(store, file));
+    const mapping = { ...table.mapping, ...picks };
+    value(await ApplyQaImport.run(store, { dealId, path: file, mapping }));
+    value(await keepImportedLog(store, dealId, { ...table, path: file, mapping, make: true }));
   }
 
   await link(columns, rows, selected);
@@ -126,7 +121,7 @@ it.each(['removed', 'duplicated'] as const)('leaves the file and archive alone w
   const original = fs.readFileSync(file);
   const last = logOf(store, dealId)?.last;
   expect(await exportQaLog(store, dealId)).toMatchObject({
-    ok: false, error: { kind: 'rejected', message: expect.stringContaining('Import Q&A Log') },
+    ok: false, error: { kind: 'rejected', message: expect.stringContaining('log --adopt') },
   });
   expect(fs.readFileSync(file)).toEqual(original);
   expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
@@ -181,7 +176,7 @@ async function expectRemap(store: Store, dealId: string, file: string, folder: s
   const original = fs.readFileSync(file);
   const log = structuredClone(logOf(store, dealId));
   expect(await exportQaLog(store, dealId)).toMatchObject({
-    ok: false, error: { kind: 'rejected', message: expect.stringContaining('Import Q&A Log') },
+    ok: false, error: { kind: 'rejected', message: expect.stringContaining('log --adopt') },
   });
   expect(fs.readFileSync(file)).toEqual(original);
   expect(fs.existsSync(path.join(folder, '01. Archive'))).toBe(false);
@@ -323,7 +318,8 @@ it('resolves the columns again when a save with kept edits is refused and the fi
     const files = store.services.qaLogs!;
     const saves: Parameters<QaLogFiles['save']>[0][] = [];
     const movedAgain = [RESPONSE, NUMBER, QUESTION, 'Notes'];
-    store.services.qaLogs = { ...files, async save(request) {
+    store.services.fs.readPath = readFileAtPath;
+  store.services.qaLogs = { ...files, async save(request) {
       saves.push(request);
       if (saves.length !== 1) return files.save(request);
       await write(movedAgain, [first, second].map(([n, q]) => ['', n, q, 'Keep these notes']));

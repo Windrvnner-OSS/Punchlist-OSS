@@ -64,38 +64,15 @@ async function waitForCheckpointOutcome(app, page) {
   }
 }
 
-export async function openImport(page, dealId) {
-  await page.evaluate((id) => { location.hash = '#qa-' + id; }, dealId);
-  await page.click('#qa-cols');
-  await page.click('#qa-import');
-  await page.waitForSelector('.imdlg');
-}
-
-export async function closeImport(page) {
-  await page.keyboard.press('Escape');
-  await page.waitForSelector('.imdlg', { state: 'detached' });
-}
-
 async function checkReplacementCheckpoint(app, page, fixture, say) {
-  const { folder, settingsFile, original, dealId, csv } = fixture;
+  const { folder, settingsFile, original, dealId } = fixture;
   await controlCheckpoints(app);
   try {
-    await openImport(page, dealId);
-    await page.setInputFiles('#im-file', csv);
-    await page.waitForSelector('.immap');
-    await closeImport(page);
-
     const cases = [
-      { refused: ['field'], choice: '' },
-      { refused: ['import'], choice: '2' },
-      { refused: ['field', 'import'], choice: '3' },
+      { refused: ['field'] },
     ];
-    for (const { refused, choice } of cases) {
-      await refuseCheckpoints(app, ['field', 'import']);
-      await openImport(page, dealId);
-      const mapping = page.locator('[data-immap="askedBy"]');
-      await mapping.selectOption(choice, { timeout: 15000 });
-      await closeImport(page);
+    for (const { refused } of cases) {
+      await refuseCheckpoints(app, ['field']);
       await page.evaluate(() => { location.hash = ''; });
       const draft = `  Draft before switching with refused ${refused.join(' and ')}.  `;
       await page.fill('#hask', draft);
@@ -114,7 +91,7 @@ async function checkReplacementCheckpoint(app, page, fixture, say) {
       const unchanged = saved === original && state.folder.value?.path === original
         && state.deals.ok && state.deals.value.length > 0 && state.draft === draft && state.editable;
       say(`replacement-refused-before-native-switch-${refused.join('-')}`,
-        unchanged && attempts.includes('field') && attempts.includes('import'), JSON.stringify({ saved, attempts }));
+        unchanged && attempts.includes('field'), JSON.stringify({ saved, attempts }));
       if (!unchanged) return null;
       const resumed = await page.evaluate(async ({ id, text }) => {
         const written = await store.dispatch(store.commandNamed('CreateQuestion'), { dealId: id, text });
@@ -124,7 +101,7 @@ async function checkReplacementCheckpoint(app, page, fixture, say) {
       await page.click('#s-close');
     }
     await pickReplacement(app, page, folder);
-    return { choice: cases.at(-1).choice };
+    return true;
   } finally {
     await app.evaluate(() => globalThis.restoreCheckpointTest());
   }
@@ -233,7 +210,7 @@ async function queueOriginalEdits(app, page, dealId) {
 }
 
 async function checkReplacementRetry(app, page, fixture, say) {
-  const { folder, original, dealId, choice } = fixture;
+  const { folder, original, dealId } = fixture;
   const draft = '  Draft after refusal.\nSecond line.  ';
   await page.click('#s-close');
   await page.fill('#hask', draft);
@@ -272,11 +249,6 @@ async function checkReplacementRetry(app, page, fixture, say) {
     && durable.interrupted.value?.envelope.data.state === 'interrupted');
   await page.waitForSelector('#hask');
   say('replacement-reload-restores-exact-draft', await page.inputValue('#hask') === draft);
-  await openImport(page, dealId);
-  const restored = await page.locator('[data-immap="askedBy"]').inputValue({ timeout: 15000 });
-  say('replacement-reload-restores-exact-import-choice', restored === choice, JSON.stringify({ restored, choice }));
-  await closeImport(page);
-
   await pickReplacement(app, page, original);
   await page.click('#s-shared-use');
   await page.waitForSelector('#s-shared-change');
@@ -326,12 +298,10 @@ async function holdNativeReply(app) {
 
 export async function checkSettingsReplacement(app, page, { root, home, shared, dealId }, say) {
   const folder = path.join(root, 'Refused');
-  const csv = path.join(root, 'Folder handoff.csv');
-  fs.writeFileSync(csv, 'Number,Question,Submitted by,Other contact\n1,What consents are outstanding?,Counsel,Analyst');
   const settingsFile = path.join(home, 'local', 'settings.json');
-  const fixture = { folder, settingsFile, original: shared, dealId, csv };
+  const fixture = { folder, settingsFile, original: shared, dealId };
   const checkpoint = await checkReplacementCheckpoint(app, page, fixture, say);
   if (!checkpoint) return false;
-  await checkReplacementRetry(app, page, { ...fixture, ...checkpoint }, say);
+  await checkReplacementRetry(app, page, fixture, say);
   return true;
 }

@@ -1,7 +1,6 @@
 import { createContext } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { dealRows, dismissInterrupted, interruptedView, railDealGroups } from '../app/dealView';
-import { showReopenedQaImport } from '../app/qaImport';
 import { windowCatalog, type WindowCatalog } from '../app/windowCatalog';
 import { commandLabel, commandPlace } from '../app/commandLabels';
 import {
@@ -12,7 +11,7 @@ import { Icon } from './icons';
 import { Notice, NoticeWords } from './notice';
 import type { Store } from '../app/store';
 import type { State } from '../app/state';
-import { QaPage, UndoImportDialog } from './qa';
+import { QaPage } from './qa';
 import { DealPage } from './deal';
 import { OverviewPage } from './overview';
 import { ChecklistPage } from './checklist';
@@ -22,7 +21,6 @@ import { scopeOfRoute, scopeValid } from '../app/conversations';
 import { AskFirst, NewDealDialog, DeleteDealDialog } from './dialogs';
 import { AddDealDialog, DealMore, RemoveDealDialog } from './addDeal';
 import { ExportQaDialog, ExportFindingsDialog } from './transfer';
-import { ImportDialog } from './qaImport';
 import { IssuesListDialog } from './issuesList';
 import { CloseSettledDialog } from './closeSettled';
 import { AddUnresolvedDialog } from './addUnresolved';
@@ -130,12 +128,10 @@ function ShellDialogs({ state: s }: { state: State }) {
 function DealDialog({ dialog }: { dialog: NonNullable<State['ui']['dialog']> }) {
   const { dealId } = dialog;
   switch (dialog.kind) {
-    case 'importQa': return <ImportDialog dealId={dealId} />;
     case 'exportQa': return <ExportQaDialog dealId={dealId} />;
     case 'deleted': return <DeletedDialog dealId={dealId} />;
     case 'importIssues': return <IssuesListDialog dealId={dealId} />;
     case 'closeSettled': return <CloseSettledDialog dealId={dealId} />;
-    case 'undoImport': return <UndoImportDialog dealId={dealId} />;
     case 'addUnresolved': return <AddUnresolvedDialog dealId={dealId} />;
     default: return <ExportFindingsDialog dealId={dealId} />;
   }
@@ -408,7 +404,7 @@ function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
   const [first, setFirst] = useState<string>();
   const [dismissed, setDismissed] = useState<string[]>([]);
   const bar = useRef<HTMLDivElement>(null);
-  const { showing, hidden, covered } = interruptedView(s, first, dismissed);
+  const { showing, hidden } = interruptedView(s, first, dismissed);
   const show = () => {
     setFirst(hidden[0].id);
     setDismissed([]);
@@ -423,7 +419,7 @@ function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
       {showing.map((op) => (
         <Interrupted catalog={catalog} key={op.id} id={op.id} what={commandLabel(op.command, op.input)}
           where={commandPlace(s, op.input)}
-          covered={covered.includes(op.id)} onHide={() => hide(op.id)} />))}
+          onHide={() => hide(op.id)} />))}
       {hidden.length > 0 && (
         <Notice glyph="warn" actions={[{ label: 'Show', run: show }]}>
           <NoticeWords text={`${hidden.length} more interrupted`} />
@@ -432,9 +428,9 @@ function InterruptedBar({ catalog }: { catalog: WindowCatalog }) {
   );
 }
 
-function Interrupted({ catalog, id, what, where, covered, onHide }: {
+function Interrupted({ catalog, id, what, where, onHide }: {
   catalog: WindowCatalog;
-  id: string; what: string; where: string; covered: boolean; onHide: () => void;
+  id: string; what: string; where: string; onHide: () => void;
 }) {
   const store = useStore();
   // Discard drops what was typed into the action, so it asks first in the app's confirm (#1055)
@@ -445,8 +441,7 @@ function Interrupted({ catalog, id, what, where, covered, onHide }: {
   const text = `${what} interrupted${place}`;
   const retry = async () => {
     const result = await catalog.dispatch({ name: 'Retry', input: { opId: id } });
-    if (result.ok && result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
-    else if (!result.ok) store.toast(result.error.message, 'warn');
+    if (!result.ok) store.toast(result.error.message, 'warn');
   };
   const askDiscard = async () => {
     // #1739: Keep one receipt from preview through the dialog's answer.
@@ -469,7 +464,7 @@ function Interrupted({ catalog, id, what, where, covered, onHide }: {
   };
   return (
     <>
-      <Notice id={`interrupted-${id}`} class={covered ? 'intop intop-covered' : 'intop'}
+      <Notice id={`interrupted-${id}`} class="intop"
         glyph="warn" full={text} onClose={onHide}
         actions={[
           { label: 'Retry', run: () => void retry() },

@@ -155,7 +155,7 @@ export async function checkHeadingRow(page, prefix, fixture, toggle) {
   const field = page.locator(`#${prefix}-header`);
   const body = page.locator(preview);
   const note = page.locator(unused);
-  const action = page.locator(prefix === 'cl' ? '#cl-next' : '#im-go');
+  const action = page.locator('#cl-next');
   const waitPreview = (text) => page.waitForFunction(
     ([selector, expected]) => document.querySelector(selector)?.rows[0]?.textContent.includes(expected),
     [preview, text],
@@ -273,25 +273,6 @@ export async function checkKeptHeading(page, prefix, fixture, reopen, key) {
 }
 
 /** Keep a failed layout proposal in flight until a manual row choice has taken over. */
-export async function checkManualLayout(page, fixture) {
-  await page.evaluate(() => {
-    store.services.ai.layout = async () => {
-      await new Promise((resolve) => { window.__finishLayout = resolve; });
-      return { ok: false, error: { kind: 'failed', message: 'Table not found' } };
-    };
-  });
-  await page.click('#im-ask');
-  await page.waitForFunction(() => !!window.__finishLayout);
-  await page.fill('#im-header', '3');
-  await page.evaluate(() => window.__finishLayout());
-  await ready(page, 'im');
-  const manualLayout = !(await page.locator(unused).isVisible()) && (await firstRow(page)).includes(fixture.next);
-  await page.fill('#im-header', '1');
-  await ready(page, 'im');
-  return manualLayout;
-}
-
-// The columns-by-hand fallback keeps the typed row separate from the accepted checklist preview (#380).
 export async function checkChecklistHeadings(start, say) {
   const { ctx, page } = await start();
   const open = async () => {

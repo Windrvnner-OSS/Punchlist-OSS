@@ -178,19 +178,6 @@ export function selectedRowIndex(list: { id: string }[], selectedId: string | nu
   return selectedId !== null ? list.findIndex((row) => row.id === selectedId) : -1;
 }
 
-/** How many questions the Undo-import confirmation names before "and N more". */
-const KEPT_LISTED = 20;
-
-/** The sentence naming the questions that changed since the import and stay as they are. */
-export function undoKeptLine(named: number[]): string {
-  const total = named.length.toLocaleString('en-US');
-  const subject = `${total} ${named.length === 1 ? 'question changed' : 'questions changed'}`;
-  const stays = named.length === 1 ? 'stays as it is' : 'stay as they are';
-  const listed = named.slice(0, KEPT_LISTED).map((n) => `Q${n}`).join(', ');
-  const more = named.length > KEPT_LISTED ? ` and ${(named.length - KEPT_LISTED).toLocaleString('en-US')} more` : '';
-  return `${subject} since and ${stays}: ${listed}${more}.`;
-}
-
 type PickChoice = { v: string; off?: boolean };
 
 /** The values a pick list lets a person choose now. */

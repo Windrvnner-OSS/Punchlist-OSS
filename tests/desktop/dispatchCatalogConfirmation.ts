@@ -9,7 +9,7 @@ const deferred = [
   'MakeDealMemo', 'ReadCitedPage', 'ReadChecklistImport', 'ReviewChecklistImport', 'PreviewChecklistImport',
   'ApplyChecklistImport', 'ImportQuestions', 'PreviewIssuesList', 'ApplyIssuesList',
   'UndoChecklistImport', 'RestoreFolder', 'RunNotice', 'DismissNotice',
-  'SubmitRetainedQaImport', 'constructor',
+  'constructor',
 ];
 
 test('both hosted peers refuse deferred and private inputs before accessing them', async () => {

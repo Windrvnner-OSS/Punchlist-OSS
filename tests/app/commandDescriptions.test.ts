@@ -117,7 +117,7 @@ describe('the schema walk', () => {
 // Every shape a confirm takes in src/ui: the app's confirm, the footer that asks before leaving an import, the
 // dialogs and prompts that stand in for it, and a button that asks again ("Draft 3 · confirm").
 const CONFIRM_SHAPES = new RegExp([
-  '<AskFirst', '<LeaveFoot', '<TwinConfirm', '<UndoImportDialog', '<RemoveDealDialog', '<DeleteDealDialog',
+  '<AskFirst', '<LeaveFoot', '<TwinConfirm', '<RemoveDealDialog', '<DeleteDealDialog',
   '<ReplacePrompt', 'role="alertdialog"', '· Confirm', '· confirm',
 ].join('|'), 'g');
 
@@ -137,7 +137,6 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
   ['DeleteDeal', ask('app.tsx', '<DeleteDealDialog', 'Delete a deal')],
   ['CreateDeal', ask('dialogs.tsx', '<TwinConfirm', 'Create a deal that has a twin, with or without folders', 2)],
   ['SetDealMember', ask('app.tsx', '<RemoveDealDialog', 'Remove from my deals')],
-  ['UndoLastImport', ask('app.tsx', '<UndoImportDialog', 'Undo the last import')],
   ['UseAsResponse', ask('answer.tsx', '<ReplacePrompt', 'Replace the response')],
   ['UseAsResponse', ask('answer.tsx', 'role="alertdialog"', 'its prompt')],
   ['UseAsResponse', ask('sidePane.tsx', 'role="alertdialog"', 'its prompt')],
@@ -149,7 +148,6 @@ const ASKS_OF_COMMANDS: [string, Ask][] = [
 const ASKS_NOT_OF_COMMANDS: Ask[] = [
   ask('app.tsx', '<AskFirst', 'Discard an interrupted action (DiscardOperation)'),
   ask('issuesList.tsx', '<LeaveFoot', 'Dropping an issues list import in progress', 2),
-  ask('qaImportForm.tsx', '<LeaveFoot', 'Dropping a Q&A import in progress'),
   ask('firmChecklistRead.tsx', '<LeaveFoot', 'Dropping a checklist import in progress'),
 ];
 
@@ -183,7 +181,7 @@ function uiSources(dir = 'src/ui'): Record<string, string> {
   return Object.fromEntries(files.map((file) => [file, readFileSync(file, 'utf8')]));
 }
 
-const HOSTED_CONFIRMATIONS = ['ApplyQaImport', 'CloseSettledQuestions'];
+const HOSTED_CONFIRMATIONS = ['ApplyQaImport', 'CloseSettledQuestions', 'UndoLastImport'];
 
 describe('entries that ask first', () => {
   it('are exactly the commands marked as confirming', () => {

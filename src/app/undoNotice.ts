@@ -9,7 +9,6 @@ import type { Plan } from './command';
 import type { Store } from './store';
 import { windowCatalog, type WindowCatalog } from './windowCatalog';
 import type { State } from './state';
-import { showReopenedQaImport } from './qaImport';
 import { keepNoticeAfter } from './noticeIntents';
 
 export { createNoticeIntent, noticeIntentsFor, type NoticeSignIn, type NoticeWork } from './noticeIntents';
@@ -70,10 +69,9 @@ export function keepUntilSignedIn(
 }
 
 // #1739: The notice stays available while a retryable failure or another click owns the intent.
-async function runNoticeIntent(store: Store, catalog: WindowCatalog, intentId: string) {
+async function runNoticeIntent(catalog: WindowCatalog, intentId: string) {
   const result = await catalog.dispatch({ name: 'RunNotice', input: { intentId } });
   if (!result.ok) return keepNoticeAfter(result) ? 'keep' : 'dismiss';
-  if (result.value.kind === 'qaImportReopened') showReopenedQaImport(store, result.value);
   return result.value.kind === 'reloadWindow' ? 'reload' : 'dismiss';
 }
 
@@ -85,7 +83,7 @@ export function noticeActions(store: Store, catalog: WindowCatalog) {
       return;
     }
     if (act?.intentId) {
-      const outcome = await runNoticeIntent(store, catalog, act.intentId);
+      const outcome = await runNoticeIntent(catalog, act.intentId);
       if (outcome === 'keep') return;
       await dismiss(t);
       if (outcome === 'reload') onReload?.();

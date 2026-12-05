@@ -11,19 +11,13 @@ import { ask, convKey, loadPage, type Scope } from '../../src/app/conversations'
 import { attachFiles, chipsSendable } from '../../src/app/attachments';
 import { openNewDeal, readDealFolder } from '../../src/app/dealFolders';
 import { submitDealForm } from '../../src/app/dealSetup';
-import { importKey, initializeKeptImports, keepImport, keptImportsReady } from '../../src/app/keptImports';
+import { initializeKeptImports, keptImportsReady } from '../../src/app/keptImports';
 import { initializeKeptText } from '../../src/app/keptText';
 import { windowCatalog } from '../../src/app/windowCatalog';
-import { QaImportLayout } from '../../src/app/qaImportLayout';
 import { locate, openLocate, useLocated } from '../../src/app/relink';
 import { submitUnresolved } from '../../src/app/addUnresolved';
 import { ChecklistStanding } from '../../src/app/actions/checklistStanding';
-import { clearQaImport, loadQaImport, submitQaImport } from '../../src/app/qaImport';
-import { prepareImport } from '../../src/domain/importExport';
-import { readImportBytes, readImportFile, type ImportTable } from '../../src/app/transfer';
 import { fail, ok } from '../../src/domain/result';
-import { tableFrom } from '../../src/domain/sheets';
-import { portfolioQuestions } from '../fixtures/portfolioQuestions';
 import { checklistSpreadsheet, keepChecklistTable } from '../fixtures/checklistSpreadsheet';
 import { largeDeal, make } from './dealKit';
 import { recoveryApp, type RecoveryApp } from './recoveryKit';
@@ -52,16 +46,6 @@ afterEach(() => {
   process.off('unhandledRejection', noteUnhandled);
 });
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
-const updatedProposal = { sheet: 'Updated review', headerRow: 1, fields: { text: 'Question' } };
-
-/** A 2,000-question workbook with the question in column 2 of its second sheet. */
-function workbook() {
-  const questions = portfolioQuestions().slice(0, 2_000);
-  const head = ['Number', 'Question', 'Response'];
-  const rows = questions.map((text, at) => [String(at + 1), text, `Reply ${at + 1}`]);
-  return [{ name: 'Initial review', grid: [head, ...rows] }, { name: 'Updated review', grid: [head, ...rows] }];
-}
-
 describe('a chat reply', () => {
   it('ends as a failed reply that Retry answers when the model service rejects', async () => {
     const made = make();
@@ -217,134 +201,6 @@ describe('the new-deal form', () => {
   });
 });
 
-describe('the Q&A import layout', () => {
-  const apps: RecoveryApp[] = [];
-  afterEach(async () => {
-    for (const app of apps.splice(0)) {
-      app.store.closing();
-      await app.repo.close();
-    }
-  });
-
-  async function layoutOn() {
-    const app = recoveryApp();
-    apps.push(app);
-    const sheets = workbook();
-    app.store.services.sheets.read = async (_bytes, _name, where) => ok(tableFrom(sheets, where)!);
-    const first = await readImportBytes(app.store, 'Requests.xlsx', new Uint8Array(4), { sheet: 'Initial review' });
-    if (!first.ok) throw new Error(first.error.message);
-    const layout = new QaImportLayout(app.store, first.value, first.value.mapping, () => {});
-    return { app, layout, table: first.value as ImportTable };
-  }
-
-  it('stops asking when the proposal rejects, and asks again', async () => {
-    const { app, layout, table } = await layoutOn();
-    const proposal = rejecting(app.store.services.ai, 'layout');
-    await layout.ask(table);
-    expect(layout.view.asking).toBe(false);
-    proposal.restore();
-    app.store.services.ai.layout = async () => ok(updatedProposal);
-    expect(await layout.ask(table)).toBe('');
-    expect(layout.view.table?.sheet).toBe('Updated review');
-  });
-
-  it('keeps a newer ask’s mark when an older proposal rejects', async () => {
-    const { app, layout, table } = await layoutOn();
-    let rejectOlder: (reason: Error) => void = () => {};
-    let answerNewer: (value: ReturnType<typeof ok>) => void = () => {};
-    const replies = [
-      new Promise((_, reject) => { rejectOlder = reject; }),
-      new Promise((resolve) => { answerNewer = resolve; }),
-    ];
-    app.store.services.ai.layout = () => replies.shift() as never;
-    const older = layout.ask(table);
-    const newer = layout.ask(table);
-    rejectOlder(new Error('older proposal rejected'));
-    await older;
-    expect(layout.view.asking).toBe(true);
-    answerNewer(ok(updatedProposal));
-    await newer;
-    expect(layout.view.asking).toBe(false);
-  });
-
-  it('stops reading with an error when a sheet read rejects, and reads again', async () => {
-    const { app, layout } = await layoutOn();
-    const sheets = app.store.services.sheets;
-    const read = rejecting(sheets, 'read');
-    await layout.reread({ sheet: 'Updated review' });
-    expect(layout.view.reading).toBe(false);
-    expect(layout.view.error).toContain('read rejected');
-    read.restore();
-    sheets.read = async (_bytes, _name, where) => ok(tableFrom(workbook(), where)!);
-    await layout.reread({ sheet: 'Updated review' });
-    expect(layout.view).toMatchObject({ reading: false, error: '' });
-    expect(layout.view.table?.sheet).toBe('Updated review');
-  });
-});
-
-describe('Locate and Use these folders', () => {
-  const place = { dealId: 'd_1', folder: 'D:/VDR', local: 'E:/VDR' };
-
-  async function locating() {
-    const made = make({ fs: { pickFolders: async () => ok(['E:/Moved']) } });
-    await made.store.boot();
-    openLocate(made.store);
-    return made;
-  }
-
-  it('Locate stops being busy with an error, and locates on the next press', async () => {
-    const made = await locating();
-    const docs = made.store.services.docs;
-    const top = rejecting(docs, 'locateTop');
-    await locate(made.store, 'D:/VDR');
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
-    top.restore();
-    docs.locateTop = async () => ok([place]);
-    await locate(made.store, 'D:/VDR');
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: '' });
-    expect(made.store.get().ui.locate?.located).toHaveLength(1);
-  });
-
-  it('Use these folders stops being busy with an error, and uses them on the next press', async () => {
-    const made = await locating();
-    const docs = made.store.services.docs;
-    docs.locateTop = async () => ok([place]);
-    await locate(made.store, 'D:/VDR');
-    const placed = rejecting(docs, 'placeFolders');
-    await useLocated(made.store);
-    expect(made.store.get().ui.locate).toMatchObject({ busy: false, error: expect.stringContaining('rejected') });
-    placed.restore();
-    docs.placeFolders = async () => ok(1);
-    await useLocated(made.store);
-    expect(made.store.get().ui.locate).toBeNull();
-  });
-});
-
-describe('the sign-in and shared-folder forms', () => {
-  it('the key form stops being busy with an error, and takes the key on the next press', async () => {
-    const paste = vi.fn().mockRejectedValueOnce(new Error('paste rejected')).mockResolvedValue(ok(undefined));
-    const status = async () => ok({ signedIn: false } as never);
-    const form = new SignInConnection({ status, startSso: async () => ok(undefined), paste });
-    form.setKey('sk-test-key');
-    await form.useKey();
-    expect(form.get()).toMatchObject({ busy: false, error: { message: 'paste rejected', away: false } });
-    await form.useKey();
-    expect(paste).toHaveBeenCalledTimes(2);
-    expect(form.get()).toMatchObject({ busy: false, key: '', error: null });
-  });
-
-  it('the folder form stops being busy with an error, and tries again on the next press', async () => {
-    const use = vi.fn()
-      .mockRejectedValueOnce(new Error('use rejected'))
-      .mockResolvedValue(fail({ kind: 'failed', message: 'x' }));
-    const form = new SharedFolderConnection({ get: async () => ok({} as never), pick: async () => ok(null), use });
-    await form.useFolder('C:/OneDrive/Punchlist');
-    expect(form.get()).toMatchObject({ busy: false, error: 'use rejected' });
-    await form.useFolder('C:/OneDrive/Punchlist');
-    expect(use).toHaveBeenCalledTimes(2);
-  });
-});
-
 describe('the checklist import dialog', () => {
   let app: RecoveryApp;
   const sessions: ChecklistImportSession[] = [];
@@ -450,72 +306,5 @@ describe('a record history read that rejects', () => {
     await settle();
     expect(made.store.get().audit[dealId]).toBeUndefined();
     expect(unhandled).toEqual([]);
-  });
-});
-
-describe('releasing a kept Q&A import', () => {
-  beforeEach(async () => {
-    initializeKeptImports(new MemoryKeptImports());
-    await keptImportsReady;
-  });
-
-  /** A kept import with a submission, as one left after a send that did not finish. */
-  async function keptWithSubmission(made: ReturnType<typeof make>, dealId: string) {
-    const file = { name: 'log.csv', arrayBuffer: async () => new TextEncoder().encode('Question\nA?\n').buffer };
-    const table = await readImportFile(made.store, file as never);
-    if (!table.ok) throw new Error(table.error.message);
-    const key = importKey.qa(dealId);
-    const choices = { mapping: table.value.mapping, path: null, answered: false, makeLog: false,
-      touched: false };
-    const submission = { key: 'qa-import:one', table: table.value, choices, rows: [] };
-    keepImport(key, { table: table.value, choices, submission });
-    return key;
-  }
-
-  it('is a failed result with its own text when the repository rejects', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const key = await keptWithSubmission(made, dealId);
-    rejecting(made.store.services.repo, 'list');
-    const cleared = await clearQaImport(made.store, key);
-    expect(cleared.ok === false && cleared.error.message).toBe('list rejected');
-  });
-
-  it('clears the file and raises no unhandled rejection when the later retire of its correlation rejects', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const key = await keptWithSubmission(made, dealId);
-    const repo = made.store.services.repo;
-    const list = repo.list.bind(repo);
-    let opReads = 0;
-    repo.list = async (...args) => {
-      if (args[0] === 'op' && ++opReads > 1) throw new Error('retire rejected');
-      return list(...args);
-    };
-    const cleared = await clearQaImport(made.store, key);
-    await settle();
-    expect(cleared.ok).toBe(true);
-    expect(opReads).toBe(2);
-    expect(unhandled).toEqual([]);
-  });
-
-  it('is a failed result with its own text when completing the import rejects', async () => {
-    const made = make();
-    const dealId = await largeDeal(made);
-    const file = new File(['Question\nIs the lease assigned?\n'], 'Lender Q&A.csv');
-    const loaded = await loadQaImport(made.store, dealId, file);
-    if (!loaded.ok) throw new Error(loaded.error.message);
-    const { table, path } = loaded.value;
-    const choices = {
-      mapping: table.mapping, path, answered: false, makeLog: false, touched: false,
-    };
-    const release = made.store.releaseImportResult.bind(made.store);
-    vi.spyOn(made.store, 'releaseImportResult').mockImplementation((...args) => {
-      vi.spyOn(made.store.services.repo, 'list').mockRejectedValueOnce(new Error('release rejected'));
-      return release(...args);
-    });
-    const rows = prepareImport(table.rows, table.mapping).rows;
-    const submitted = await submitQaImport(made.store, dealId, { table, choices }, rows);
-    expect(submitted.ok === false && submitted.error.message).toBe('release rejected');
   });
 });

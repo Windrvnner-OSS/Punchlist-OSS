@@ -11,7 +11,6 @@
     "tests/app/draftCrossed.test.ts": 24859,
     "tests/app/draftReplyKept.test.ts": 91080,
     "tests/app/issuesListTwoPcs.test.ts": 129442,
-    "tests/app/qaImport.test.ts": 5229,
     "tests/app/qaLogKept.test.ts": 19018,
     "tests/app/qaLogUpdate.test.ts": 6626,
     "tests/app/queuedFieldSaves.test.ts": 8789,

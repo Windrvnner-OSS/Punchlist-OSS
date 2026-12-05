@@ -3,10 +3,7 @@ import type { ProposalRequest } from './windowSuggestions';
 import type { LifecycleRequest } from './windowLifecycle';
 import { sameConfirmationTarget, type ConfirmationAnswer, type ConfirmationPreview } from './actionConfirmation';
 import { createCatalogSession } from './dispatchCatalog';
-import { importKey } from './keptImports';
 import { fail, ok, type Failure } from '../domain/result';
-import { type QaKept, type RetainedQaImportInput, qaSubmissionIdentity, submitQaImport } from './qaImport';
-import type { ImportRow } from '../domain/importExport';
 import type { WindowConversationRequest } from './windowConversationIntents';
 import type { ComposerSubmission } from './windowComposerSend';
 import type { ConversationFiles } from './windowConversationAttachments';
@@ -47,8 +44,7 @@ export type WindowRequest =
   | WindowUnresolvedRequest
   | WindowDraftRequest
   | { name: 'SubmitConversation'; input: ComposerSubmission }
-  | { name: 'AttachConversationFiles'; input: ConversationFiles }
-  | { name: 'SubmitRetainedQaImport'; input: RetainedQaImportInput };
+  | { name: 'AttachConversationFiles'; input: ConversationFiles };
 
 export type WindowCatalog = {
   dispatch(request: WindowRequest): ReturnType<Session['dispatch']>;
@@ -121,28 +117,6 @@ export function expandOpeningRailGroup(store: Store, group: string) {
   if (retired.has(store) || store.quiescing || folderAdmission(store)) return;
   savePreferenceChange(store, (current) => current.railOpen[group] === false
     ? {} : { railOpen: { ...current.railOpen, [group]: true } });
-}
-
-// #1739: The fresh-file workflow still owns its freshly prepared rows. A retained form sends only intent and choices.
-export async function submitWindowQaImport(
-  store: Store, dealId: string, current: QaKept, rows: ImportRow[], submission: string | undefined,
-): ReturnType<typeof submitQaImport> {
-  if (!submission) {
-    if (qaSubmissionIdentity(importKey.qa(dealId))) {
-      return fail({ kind: 'conflict', message: 'The saved import changed. Open it again before importing.' });
-    }
-    return submitQaImport(store, dealId, current, rows);
-  }
-  const { sheet, headerRow } = current.table;
-  const result = await windowCatalog(store).dispatch({
-    name: 'SubmitRetainedQaImport', input: { dealId, submission, sheet, headerRow, choices: current.choices },
-  });
-  if (!result.ok) return result;
-  if (result.value.kind === 'qaImportRestore') {
-    const { message, form } = result.value;
-    return { ok: false, error: { kind: 'rejected', message }, restore: form };
-  }
-  return ok(undefined);
 }
 
 /** Stage the local draft in the owning session before returning to the editor. */

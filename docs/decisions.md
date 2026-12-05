@@ -107,15 +107,10 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A typed response, or one taken from a conversation, doesn't change the status; a person marks the question Answered.
 - Emptying a response is announced in a notice with **Undo**.
 - A response on a question linked to a finding marks that finding; a response on an unlinked question is checked once against the open findings.
-- Import finds the table and its columns by the app's own rules and asks the model only when no question column is
-  found. Nothing is imported until the person clicks **Import**, and the whole import is one Undo. The form reports
-  a failed import and retries its saved choices. **Retry** on an interrupted import reopens that form. Starting
-  over or replacing the file retires unfinished actions before clearing the kept choices. The question and log
-  entries stay linked to the kept import until the PC confirms completion or removal (#270).
-- Q&A and checklist imports keep an unused heading row as typed and mark it “Not used.” The preview stays on the
-  last accepted table until another sheet or heading row is read (#380). Accepted Q&A matches stay with that sheet
-  when its heading row is read again. Reading another file or sheet clears those matches (#1210).
-- **Undo Last Import…** in the Q&A page's ⋯ menu takes back this PC's last import after a confirmation, with no Undo after it, and leaves alone questions changed since the import.
+- Q&A import finds the table and its columns in code and asks the model only when it cannot find a question column.
+  Checklist imports keep an unused heading row as typed and mark it “Not used” (#380, #1739).
+- `undo imports` takes back this PC’s last Q&A import after confirmation. It refuses a handle that no longer names
+  the last import and lists questions it leaves alone because they changed since (#1739).
 - A responder column is read as the response's author.
 - On import, real date cells are read as dates and plain numbers are not. An ambiguous date is settled by the row's other date, its neighbors, and the rule that no date is in the future; otherwise it is left blank and listed.
 - Q&A import keeps non-blank Number, Priority, Status, Received, and Responded cells verbatim. It keeps a sender cell
@@ -145,12 +140,9 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   file's own numbers can differ from the log's, so a row with a number matches the question of the same words and sender that holds it (#1770).
 - A question number is read one way, by the import and by log updates: digits with an optional prefix and a closing
   dot or parenthesis, such as 4, Q4, #004, A-4 and 4. (#1770).
-- A Q&A import has one behavior: update what matches and add the rest. The command line and MCP get the same full
-  preview as the window, one list at a time and a page at a time: every row with its outcome (updated with each field
-  from and to, unchanged, restored, new with the number it takes, or unmatched with its suggested question) and the rows
-  skipped, dates not read and values not known. Applying returns one confirmation and runs only when approved;
-  canceling, or a confirmation that is out of date, writes nothing. Undo Last Import and Close Settled Questions work the
-  same way (#1771, #1772, #1773, #1774, #1775).
+- `import questions -f <path>` updates matches and adds new questions in one approved import with one Undo. The
+  paged `--preview` reports outcomes, changes, suggestions and skipped rows without writing. A row that would
+  edit a conflicted question or linked finding waits for resolution without blocking other rows (#1739).
 - The same list imported on two PCs makes one set of questions, with IDs derived from the deal, number, the party in
   lowercase with Latin and Greek accents removed, and wording, so capitals and accents never make a duplicate and two
   parties that do not match never share an ID (#262).
@@ -162,13 +154,11 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
   An accepted AI draft exports as "AI draft, accepted on" a UTC date. Findings export Raised and Reviewed on as UTC
   dates and omit the reviewer. Who responded from outside the firm is kept. (#1779)
 - Each deal has one consolidated Q&A log, in the team's own folder and format; the app keeps no copy and never gates it. One file is one deal's Q&A log: a file another deal already uses as its log can't be imported into a second deal (#38).
-- An import can make a spreadsheet the deal's log ("Make this the deal's Q&A log", checked for a file with two or
-  more parties). A later party's file only adds and updates questions and is never written to.
 - `log --adopt` links a spreadsheet by path. `log --folder` creates the first log in the typed folder or
   records a move of the linked log (#1739).
 - Updates add no columns and never write to a formula cell. To reply to one party, use Export filtered by Submitted By.
 - A linked Q&A log follows the exact selected headings when columns move. A selected unnamed column needs a heading
-  and review in Import Q&A Log before a log update writes to the file. An update also asks for review if a saved
+  and a reviewed mapping before a log update writes to the file. An update also asks for review if a saved
   heading is missing or a moved heading cannot be identified. Retained cells in unnamed columns stay in the archive (#282).
 - A Q&A log update first archives the file it replaces and never deletes anything else.
   A log open elsewhere is retried every `timings.logRetryEvery` (default 30 seconds), up to `limits.logRetries`
@@ -464,7 +454,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A PC connects through the team folder's share link in the control file (`desktop.teamFolderLink`). On screen, the folder is called the "Punchlist folder", and its name defaults to Punchlist (`desktop.sharedFolder`).
 - A deal shows for the people who created or added it; this organizes deals but doesn't restrict access. There are currently no per-deal walls and no encryption.
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
-- An import in progress (Q&A, an issues list, or the master checklist) is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
+- An issues list or master checklist import in progress is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
 - The New Deal form is kept on its PC as it changes, folders still being read included, until the deal is created, so closing, reloading, or restarting loses nothing (#55, #113). Once Create is pressed, the form stays open until the deal is made or Create fails (#36).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - Text typed into a new finding (New finding or **Add as finding**) while **Create Finding** is saving goes to the finding made: its page opens in Edit with that text. A form that held only what was sent closes (#115).

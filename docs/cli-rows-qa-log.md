@@ -27,3 +27,13 @@ The update is not journaled, so the general operation retry cannot take it.
 `log` is read-only. The other entries write without a separate confirmation.
 A placement can also use `new` for a new row or `leave` to keep an edit in the archive.
 `tests/app/qaLogCommands.test.ts` exercises these entries through the hosted catalog.
+
+| Typed name | Catalog entry | Input | Output | Exposure |
+|---|---|---|---|---|
+| `import questions --preview -f <path>` | `PreviewQaImport` | Deal, spreadsheet path, choices and page | Preview identity, worksheet list, layout source and paged import outcomes | Desktop and MCP |
+| `import questions -f <path>` | `ApplyQaImport` | Deal, spreadsheet path and preview identity | Counts, skipped rows and Undo handle | Desktop and MCP |
+| `undo imports --preview` | `PreviewUndoLastImport` | Deal, optional import handle and page | Import handle and paged outcomes, including questions changed since | Desktop and MCP |
+| `undo imports` | `UndoLastImport` | Deal and import handle | Undo operation ID | Desktop and MCP |
+
+Previews are read-only. Apply and Undo require confirmation.
+`tests/app/qaImportCatalog.test.ts` exercises the hosted catalog from preview through apply and Undo.

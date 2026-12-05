@@ -108,7 +108,7 @@ async function csvRows(store: Store, cells: string[][]) {
   if (!csv.ok) throw new Error(csv.error.message);
   const table = await readImportBytes(store, 'qa.csv', csv.value.bytes);
   if (!table.ok) throw new Error(table.error.message);
-  return prepareQaImport(table.value, table.value.mapping).prepared.rows;
+  return prepareQaImport(table.value, table.value.mapping).rows;
 }
 
 const extraHeadings = ['Note', 'Date sent', 'Submitted by', 'Note', 'Team', 'Reference'];
@@ -166,7 +166,7 @@ it('uses the file position for a heading-less cell on a skipped row', async () =
   const csv = new TextEncoder().encode('Number,Question,,,  \n1,Confirm maturities,,,\n2,,,unheaded,spaced\n');
   const table = await readImportBytes(store, 'qa.csv', csv);
   if (!table.ok) throw new Error(table.error.message);
-  const { prepared } = prepareQaImport(table.value, table.value.mapping);
+  const prepared = prepareQaImport(table.value, table.value.mapping);
   expect(prepared.unread).toEqual(['Row 3 (no question) Number: 2; 4: unheaded;   : spaced']);
 });
 
@@ -207,7 +207,7 @@ async function exportRows(store: Store, dealId: string) {
   expect(exported.value.rows).toBe(2000);
   const table = await readImportBytes(store, exported.value.fileName, bytes);
   if (!table.ok) throw new Error(table.error.message);
-  return prepareQaImport(table.value, table.value.mapping).prepared.rows;
+  return prepareQaImport(table.value, table.value.mapping).rows;
 }
 
 it('leaves a 2,000-question export unchanged and applies only 150 real cell changes', async () => {

@@ -170,7 +170,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
   align-items:center;gap:8px;min-width:0;width:100%;padding:6px;color:var(--ink);
   animation:toastin var(--base) var(--ease);transition:transform var(--base) var(--ease),opacity var(--base) var(--ease)}
 /* Keep Retry available as the modal’s return focus while its notice is visually covered. */
-.notices .toast.intop-covered{position:absolute;opacity:0;pointer-events:none}
 .notices .toast:has(.tundo):not(:has(.tundo+.tundo)){grid-template-columns:24px minmax(0,1fr) auto 24px}
 .notices .toast:not(:has(.tundo)){grid-template-columns:24px minmax(0,1fr) 24px}
 .notices .toast:has(.tundo):not(:has(.tclose)){grid-template-columns:24px minmax(0,1fr) auto}
@@ -250,22 +249,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .delrow .btn{flex:none;margin-top:-2px}
 .delrow .dmeta{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
-/* ---- import: what a merge will overwrite ---- */
-.imchg{max-height:150px}
-.imchg td:nth-child(n+3) {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  text-overflow: clip;
-}
-.imchg td:first-child,.imchg th:first-child{width:44px}
-
-/* ---- import: rows that could slot in as a question ---- */
-.imsug{max-height:150px}
-.imsug td:first-child,.imsug th:first-child{width:44px}
-.imsug td:last-child,.imsug th:last-child{width:84px}
-.imsug td{vertical-align:middle}
-.imsug td:last-child{text-align:right}
-
 /* ---- search: a field in the rail, results drop from it ---- */
 .rsearch{margin:6px 12px 8px;height:34px;border:1px solid var(--line);background:var(--card);border-radius:var(--r-ctl);display:flex;align-items:center;gap:8px;padding:0 10px;color:var(--ink-2);font-size:13px;position:relative;z-index:1;cursor:text}
 .rsearch svg{flex:none}
@@ -299,7 +282,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .imdlg .shead{position:sticky;top:-22px;z-index:2;margin:-22px -26px 0;padding:22px 26px 6px;background:var(--menu-solid);border-radius:22px 22px 0 0;border-bottom:1px solid var(--line)}   /* the close button stays in reach too */
 .imdlg .shead + .srow{border-top:0}   /* the header's own rule stands in for the first row's */
 .imdlg .xfoot{position:sticky;bottom:0;z-index:2;margin:8px -26px 0;padding:14px 26px 22px;background:var(--menu-solid);border-radius:0 0 22px 22px}
-.imchg{max-height:124px}
 /* the preview fits its columns to the dialog: a long value ends in an ellipsis, in full on hover, never cut at the edge */
 .imprev table{table-layout:fixed}.imprev td{max-width:none}.imprev th{overflow:hidden;text-overflow:ellipsis}
 /* import dialogs: a label column only as wide as their longest label ("Existing questions"), so the preview's question and response get the width */
@@ -338,8 +320,6 @@ details.fsrcs .sgp .srcbtn:hover{color:var(--ink);text-decoration-color:var(--ac
 .ilf .ilr,.ilf .iln{content-visibility:auto;contain-intrinsic-size:auto 40px}.ilf .ilr{contain-intrinsic-size:auto 100px}
 /* "#3 on issues list" on a finding's page: the list and the point's words on hover */
 .ilh{cursor:default;outline-offset:2px}
-/* the preview's short fields keep a fixed width that fits their heading; the question and the response share the rest */
-.imprev th[data-k=received]{width:80px}.imprev th[data-k=responded]{width:64px}.imprev th[data-k=priority]{width:76px}.imprev th[data-k=status]{width:72px}.imprev th[data-k=askedBy],.imprev th[data-k=respondedBy],.imprev th[data-k=workstream]{width:108px}
 
 /* ---- import: where the table starts ---- */
 .imwhere{display:flex;align-items:center;gap:16px;flex-wrap:wrap}

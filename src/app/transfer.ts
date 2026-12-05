@@ -247,7 +247,7 @@ export interface ImportChange {
 }
 export interface ImportPreviewRow {
   line: number;
-  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion';
+  outcome: 'updated' | 'unchanged' | 'restored' | 'new' | 'unmatched-with-suggestion' | 'waiting';
   n: number;
   changes: ImportChange[];
   suggestion?: Suggestion;
@@ -258,6 +258,7 @@ export interface ImportPreview {
   rows: ImportPreviewRow[];
   created: number;
   updated: number;
+  waiting: number;
   /** deleted questions a row matches, brought back */
   restored: number;
   changes: ImportChange[];
@@ -292,13 +293,14 @@ export function importPreviewOf(state: State, input: ImportInput, plan: ImportPl
     const line = lineOf(row, index);
     const id = plan.rowIds.get(index)!;
     const was = live.get(id);
+    if (was && plan.waiting.has(index)) return { line, n: was.n, outcome: 'waiting', changes: [] };
     return previewRow(state, row, line, was, writes.get(id), suggestions.get(index));
   });
   const count = (outcome: ImportPreviewRow['outcome']) => rows.filter((row) => row.outcome === outcome).length;
   const cellChanges = retainedCellChanges(state, live, writes);
   return {
     rows, created: count('new') + count('unmatched-with-suggestion'), updated: count('updated'),
-    restored: count('restored'), changes: importFieldChanges(rows),
+    restored: count('restored'), waiting: plan.waiting.size, changes: importFieldChanges(rows),
     ...(cellChanges.length ? { cellChanges } : {}), suggestions: [...suggestions.values()],
   };
 }

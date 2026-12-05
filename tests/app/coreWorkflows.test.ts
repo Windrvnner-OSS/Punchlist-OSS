@@ -17,12 +17,8 @@ import { initializeKeptText } from '../../src/app/keptText';
 import {
   checklistItemsAsRead, checklistPaste, checklistReading, checklistRequests, checklistSourceLines, tieChecklistLines,
 } from '../../src/app/listRead';
-import {
-  keepQaImport, keptQaImport, loadQaImport, prepareQaImport, submitQaImport, type QaChoices,
-} from '../../src/app/qaImport';
 import { dealFindings, dealQuestions } from '../../src/app/state';
 import type { Store } from '../../src/app/store';
-import { proposeLayout } from '../../src/app/transfer';
 import { firmOf, listId, norm } from '../../src/domain/checklist';
 import { ok } from '../../src/domain/result';
 import type { AiService } from '../../src/ports';
@@ -183,56 +179,4 @@ it('reads, reviews, and installs the master checklist with selected model sugges
   expect(selected.some(({ text }) => text === norm(alternate))).toBe(false);
   val(await submitChecklist(key, () => bringInReviewed(store, target, selected, '')));
   expect(store.get().firmList[listId('broad', '')].items).toEqual(selected);
-});
-
-const LOG_NAME = 'Southridge lender requests.csv';
-const LOG_COLUMNS = ['Number', 'Lender inquiry', 'Sponsor reply'];
-const BASE_RESPONSE = 'Lender counsel received the draft EPC contract.';
-
-async function retainLenderLog(store: Store, dealId: string, rows: string[][]) {
-  const grid = [['Southridge lender requests'], LOG_COLUMNS, ...rows];
-  const { bytes } = val(await store.services.sheets.write('Sheet1', grid));
-  const file = new File([bytes.slice().buffer], LOG_NAME);
-  store.services.fs.pathFor = () => `/Due diligence/Southridge/${LOG_NAME}`;
-  const layout = vi.fn(async () => ok({
-    sheet: 'Sheet1', headerRow: 2, fields: { text: 'Lender inquiry', response: 'Sponsor reply' },
-  }));
-  store.services.ai.layout = layout;
-  const loaded = val(await loadQaImport(store, dealId, file));
-  expect(loaded.askForLayout).toBe(true);
-  const table = val(await proposeLayout(store, loaded.table));
-  expect(layout).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ fileName: LOG_NAME }));
-  expect(table).toMatchObject({ headerRow: 2, proposedByAi: true, mapping: { n: 0, text: 1, response: 2 } });
-  const choices: QaChoices = {
-    mapping: table.mapping, path: loaded.path, answered: true, makeLog: true, touched: true,
-  };
-  keepQaImport(importKey.qa(dealId), table, choices);
-  return { bytes, choices };
-}
-
-it('restores and applies a kept Q&A import', async () => {
-  const app = application();
-  const dealId = await recoveryDeal(app);
-  const port = new MemoryKeptImports();
-  initializeKeptImports(port);
-  await keptImportsReady;
-  const questions = portfolioQuestions().slice(0, 2_000);
-  const rows = questions.map((text, index) => [String(index + 1), text, index === 0 ? BASE_RESPONSE : '']);
-  const { bytes, choices } = await retainLenderLog(app.store, dealId, rows);
-  const key = importKey.qa(dealId);
-  await vi.waitFor(async () => expect(await port.read()).toContainEqual({ key, part: 'choices', value: choices }));
-  await closeApplication(app);
-
-  const { store } = application(app.saved);
-  await store.boot();
-  await store.loadDeal(dealId, { gaps: false });
-  initializeKeptImports(port);
-  await keptImportsReady;
-  const saved = keptQaImport(key);
-  expect(saved).toMatchObject({ table: { bytes, rows }, choices });
-  if (!saved) throw new Error('Expected the kept import to reopen');
-  const { prepared } = prepareQaImport(saved.table, saved.choices.mapping);
-  val(await submitQaImport(store, dealId, saved, prepared.rows));
-  expect(dealQuestions(store.get(), dealId).map(({ text }) => text)).toEqual(questions);
-  expect(keptQaImport(key)).toBeNull();
 });
