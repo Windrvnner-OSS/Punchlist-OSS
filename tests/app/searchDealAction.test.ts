@@ -228,11 +228,13 @@ const literalFindings = [
   { title: 'Résumé Covenant differs', body: [], doc: 'Résumé Covenant workbook.xlsx' },
   { title: 'The résumé covenant is missing', body: [], doc: 'Prior résumé covenant report.pdf' },
   {
-    title: 'Undated covenant', body: ['The résumé covenant has no effective date.'], doc: 'Résumé-covenant waiver.pdf',
+    title: 'Undated covenant', body: ['The résumé covenant has no effective date.'],
+    doc: 'Résumé-covenant waiver.pdf',
   },
   { title: 'Résumé', body: ['covenant still unsigned.'], doc: 'Draft résumé  covenant.xlsx' },
   {
-    title: 'Covenant order', body: ['The covenant résumé sets the wrong date.'], doc: 'Sponsor proRésumé covenant.pdf',
+    title: 'Covenant order', body: ['The covenant résumé sets the wrong date.'],
+    doc: 'Sponsor proRésumé covenant.pdf',
   },
   { title: 'Wrong space', body: ['Uses the résumé  covenant.'], doc: 'Financing résumé and covenant.pdf' },
 ];
