@@ -11,7 +11,7 @@ export const dealRecords2: CoverageRow[] = [
   },
   {
     id: 'dealRecords#58b', what: 'Close Settled dialog: the Left Out rows with their reasons',
-    command: 'close settled', step: 5, gap: 'the left-out rows with reasons in the preview',
+    command: 'close settled', step: 'public',
   },
   {
     id: 'dealRecords#59', what: 'Resolve button that opens the Resolve dialog', step: 2,

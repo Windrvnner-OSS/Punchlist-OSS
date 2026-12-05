@@ -104,6 +104,12 @@ function settledRows(state: State, dealId: string) {
   return ok(close.map(({ q, item, where }) => ({ questionId: q.id, n: q.n, text: q.text, item, where })));
 }
 
+/** The settled-looking questions the close leaves out and why, as the Close Settled screen lists them (#1739). */
+function leftOutRows(state: State, dealId: string) {
+  const { left } = settledQuestions(state, dealId);
+  return left.map(({ q, why }) => ({ questionId: q.id, n: q.n, text: q.text, why })).sort((a, b) => a.n - b.n);
+}
+
 async function checklistReady(store: Store, { dealId }: Pick<PreviewInput, 'dealId'>) {
   const ready = await loadedDeal(store, dealId);
   if (!ready.ok) return ready;
@@ -113,14 +119,15 @@ async function checklistReady(store: Store, { dealId }: Pick<PreviewInput, 'deal
 
 export const PreviewCloseSettledQuestions = defineAction({
   name: 'PreviewCloseSettledQuestions',
-  description: 'List the questions whose checklist items are settled and what settled each item',
+  description: 'List the questions whose checklist items are settled and what settled each item, and those left out',
   confirms: false,
   input: previewInput,
   async run(store, input) {
     const ready = await checklistReady(store, input);
     if (!ready.ok) return ready;
     const rows = settledRows(store.get(), input.dealId);
-    return rows.ok ? ok(paged(rows.value, input.page)) : rows;
+    if (!rows.ok) return rows;
+    return ok({ ...paged(rows.value, input.page), out: paged(leftOutRows(store.get(), input.dealId), input.page) });
   },
 });
 
