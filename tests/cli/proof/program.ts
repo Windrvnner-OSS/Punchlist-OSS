@@ -30,7 +30,8 @@ export function profile(
 ) {
   const run = (argv: string[], input = ''): Promise<Run> => new Promise((resolve) => {
     const name = typedNameOf(argv);
-    const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env }, maxBuffer: 1 << 28 },
+    const child = execFile('node', [file, ...argv], { env: { ...process.env, PUNCHLIST_HOME: home, ...env },
+      maxBuffer: 1 << 28 },
       (error, stdout, stderr) => {
         const code = error ? ((error as { code?: number }).code ?? 1) : 0;
         // a command counts as run when it did its work or is waiting for its approval
@@ -45,10 +46,12 @@ export function profile(
     return { ...result, body: result.stdout.trim() ? JSON.parse(result.stdout) : undefined };
   };
   /** Run a command on a terminal, as a person does, typing each answer the program asks for in turn. */
-  const terminal = (answers: string[], ...argv: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
+  const terminal = (answers: string[],
+    ...argv: string[]) => new Promise<{ code: number | null; out: string }>((resolve) => {
     const name = typedNameOf(argv);
     const command = ['node', file, ...argv].join(' ');
-    const child = spawn('script', ['-qec', command, '/dev/null'], { env: { ...process.env, PUNCHLIST_HOME: home, ...env } });
+    const child = spawn('script', ['-qec', command, '/dev/null'], { env: { ...process.env, PUNCHLIST_HOME: home,
+      ...env } });
     let out = '';
     child.stdout.on('data', (chunk) => { out += chunk; });
     for (const [at, answer] of answers.entries()) setTimeout(() => child.stdin.write(`${answer}\n`), 3000 + at * 2000);
@@ -67,7 +70,8 @@ export async function stopHostsUnder(folder: string) {
   const execute = promisify(execFile);
   if (process.platform === 'win32') {
     const match = `$_.CommandLine -like '*${folder}*' -and $_.ProcessId -ne $PID`;
-    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`;
+    const kill = 'ForEach-Object { Stop-Process -Id $_.ProcessId -Force }';
+    const command = `Get-CimInstance Win32_Process | Where-Object { ${match} } | ${kill}`;
     await execute('powershell', ['-NoProfile', '-Command', command]).catch(() => undefined);
     return;
   }

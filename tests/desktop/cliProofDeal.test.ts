@@ -43,7 +43,8 @@ office('unresolved points become questions, settled questions close, and the wor
   const retried = done(await pc.json('retry', 'unresolved', '--points', JSON.stringify([unresolved.points[0]]),
     '--keys', JSON.stringify([unresolved.points[1].key]), '--deal', '1'));
   expect(retried.points).toHaveLength(2);
-  const added = done(await pc.json('add', 'unresolved', '--points', JSON.stringify(unresolved.points), '--links', '[]', '--deal', '1'));
+  const added = done(await pc.json('add', 'unresolved', '--points', JSON.stringify(unresolved.points), '--links',
+    '[]', '--deal', '1'));
   expect(added).toMatchObject({ added: 2, linked: 0 });
   const questions = done(await pc.json('questions', '--deal', '1'));
   expect(questions.counts.all).toBe(2);
@@ -68,16 +69,19 @@ office('unresolved points become questions, settled questions close, and the wor
 }, processTimeout * 3);
 
 office('checklist items are listed, added, grouped, turned off and on, and a firm list is brought in', async () => {
-  const list = { layer: 'sector', name: 'Solar', items: [{ text: 'The panels carry a warranty' }, { text: 'The site is surveyed' }] };
+  const list = { layer: 'sector', name: 'Solar', items: [{ text: 'The panels carry a warranty' },
+    { text: 'The site is surveyed' }] };
   done(await pc.json('add', 'lists', '--list', JSON.stringify(list)));
   const wanted = list.items.map((item) => ({ ...item, from: [{ layer: 'sector', value: 'Solar' }] }));
   done(await pc.json('add', 'items', '--items', JSON.stringify(wanted), '--deal', '1'));
   const items = done(await pc.json('items', '--deal', '1')).items as { id: string; text: string }[];
   expect(items.map((item) => item.text)).toEqual(expect.arrayContaining(list.items.map((item) => item.text)));
   const [one, two] = items.filter((item) => list.items.some((added) => added.text === item.text));
-  done(await pc.json('group', 'items', '--groups', JSON.stringify([{ id: one.id, section: 'Equipment', subsection: 'Panels' }]),
+  done(await pc.json('group', 'items', '--groups', JSON.stringify([{ id: one.id, section: 'Equipment',
+    subsection: 'Panels' }]),
     '--deal', '1'));
-  expect(done(await pc.json('items', one.id, '--deal', '1'))).toMatchObject({ section: 'Equipment', subsection: 'Panels' });
+  expect(done(await pc.json('items', one.id, '--deal', '1'))).toMatchObject({ section: 'Equipment',
+    subsection: 'Panels' });
   done(await pc.json('disable', 'items', '--off', JSON.stringify([two.id]), '--deal', '1'));
   expect(done(await pc.json('items', '--standing', '--filter', 'off', '--deal', '1')).items).toHaveLength(1);
   done(await pc.json('enable', 'items', '--on', JSON.stringify([two.id]), '--deal', '1'));
@@ -98,7 +102,8 @@ office('an issues list is previewed, brought in and removed, and an import is un
   done(await pc.json('undo', brought.undo.handle));
   expect((await pc.json('findings', '--deal', '1')).body.data.items.some((f: { title: string }) =>
     f.title === 'Permit appeal is pending')).toBe(false);
-  done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc), '--points', JSON.stringify(preview.items),
+  done(await pc.json('import', 'issues', '--doc', JSON.stringify(preview.doc), '--points',
+    JSON.stringify(preview.items),
     '--deal', '1'));
   await approved(pc, 'remove', 'issues', '--list', '1', '--deal', '1');
 }, processTimeout * 3);

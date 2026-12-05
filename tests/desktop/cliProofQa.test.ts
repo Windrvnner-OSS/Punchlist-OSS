@@ -35,7 +35,8 @@ office('a 2,376-question log is previewed in full, imported, paged and filtered'
   const rows = await allPages(pc, (data) => data.items, 'import', 'questions', '--preview', '-f', file, '--deal', '1');
   expect(rows.rows.map((row: { n: number }) => row.n)).toEqual(questions.map((_, at) => at + 1));
 
-  const imported = await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal', '1');
+  const imported = await approved(pc, 'import', 'questions', '-f', file, '--preview-id', preview.previewId, '--deal',
+    '1');
   expect(imported.data).toMatchObject({ created: questions.length, updated: 0 });
   expect(imported.affected).toHaveLength(questions.length);
 
@@ -74,7 +75,8 @@ office('a question is added, edited, answered, closed, deleted and restored', as
 office('a workbook is read by sheet and range, a question is renumbered and the last import is undone', async () => {
   const { file } = await qaWorkbook(root, 40);
   const attached = done(await pc.json('add', 'docs', '-f', file, '--deal', '1'));
-  const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet', 'Q&A',
+  const sheet = done(await pc.json('read', 'sheets', '--doc', attached.doc, '--doc-id', attached.docId, '--sheet',
+    'Q&A',
     '--rows', '{"first":1,"last":3}', '--columns', '{"first":1,"last":3}', '--deal', '1'));
   expect(sheet).toMatchObject({ sheet: 'Q&A', rowCount: 41, columnCount: 3 });
   expect(Object.keys(sheet)).toContain('cells');

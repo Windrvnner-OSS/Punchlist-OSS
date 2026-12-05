@@ -44,11 +44,13 @@ office('an answer is checked, used for a question and its suggestion is checked 
   const checked = done(await pc.json('check', 'suggestions', '--conversation', key, '--answer-id', asked.messageId,
     '--question-id', question.id));
   expect(checked).toMatchObject({ verdict: 'partly' });
-  const verdict = done(await pc.json('check', 'answers', '--question', question.text, '--answer', asked.text, '--deal', '1'));
+  const verdict = done(await pc.json('check', 'answers', '--question', question.text, '--answer', asked.text,
+    '--deal', '1'));
   expect(verdict).toMatchObject({ verdict: 'partly' });
   done(await pc.json('use', 'answers', '--question-id', question.id, '--text', asked.text,
     '--sources', JSON.stringify(asked.sources), '--deal', '1'));
-  const used = done(await pc.json('questions', '--deal', '1')).items.find((row: { id: string }) => row.id === question.id);
+  const used = done(await pc.json('questions', '--deal',
+    '1')).items.find((row: { id: string }) => row.id === question.id);
   expect(used.response).toContain('1.25x');
   expect(done(await pc.json('suggestions', '--conversation', key))).toBeDefined();
   done(await pc.json('dismiss', 'suggestions', '--conversation', key, '--answer-id', asked.messageId,
@@ -57,7 +59,8 @@ office('an answer is checked, used for a question and its suggestion is checked 
   // a file is attached to a question on its own, then sent with the next ask
   put(root, 'Memo.pdf', pdf('side memo', 1));
   const attached = done(await pc.json('attach', 'files', '-f', path.join(root, 'Memo.pdf'), '--deal', '1'));
-  const again = done(await pc.json('ask', '--message', 'What does the memo say?', '--attachments', JSON.stringify([attached]),
+  const again = done(await pc.json('ask', '--message', 'What does the memo say?', '--attachments',
+    JSON.stringify([attached]),
     '--deal', '1'));
   expect(again.state).toBe('done');
 }, processTimeout * 3);

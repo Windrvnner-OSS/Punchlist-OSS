@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The proof (#1739), the question side: drafting, using and discarding responses, Draft All, answers and unresolved points.
+// The proof (#1739), the question side: drafting, using and discarding responses, Draft All, answers and unresolved
+// points.
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';

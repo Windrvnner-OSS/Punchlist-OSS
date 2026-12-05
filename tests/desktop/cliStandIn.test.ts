@@ -6,7 +6,8 @@ import { expect, test } from 'vitest';
 import { buildCli } from '../../scripts/cli-build.mjs';
 import { processTimeout } from './hostLifecycleHarness';
 
-test('a build can swap the host stand-in model for a scripted one, and refuses when the stand-in line moved', async () => {
+test('a build can swap the host stand-in model for a scripted one, and refuses when the stand-in line moved',
+  async () => {
   mkdirSync('out', { recursive: true });
   const dir = mkdtempSync(path.resolve('out/cli-standin-'));
   try {

@@ -72,7 +72,8 @@ function checkItems(c: Call) {
 /** a pasted checklist: a line that starts with "Section:" is a heading, every other line is one item */
 function readList(c: Call) {
   const lines = [...c.prompt.matchAll(/^\[(L\d+)\] (.*)$/gm)].map((m) => ({ handle: m[1], text: m[2] }));
-  const named = (heading: boolean) => lines.filter((l) => l.text.startsWith('Section:') === heading).map((l) => l.handle);
+  const named = (heading: boolean) =>
+    lines.filter((l) => l.text.startsWith('Section:') === heading).map((l) => l.handle);
   return { lines: { section: named(true), subsection: [], item: named(false), more: [], columns: [], left: [] } };
 }
 
@@ -107,7 +108,8 @@ export function standInScript(c: Call): string {
   }
   if (c.prompt.includes('Write the summary of a deal memo')) {
     const first = listedDocs(c)[0]?.id;
-    return json({ paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [1]', 'One open risk is rated High. [1]'],
+    return json({ paragraphs: ['A project-finance deal with a credit agreement and a term sheet. [1]',
+      'One open risk is rated High. [1]'],
       sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
   }
   if (c.prompt.includes('These are unresolved points in the due diligence of a project-finance deal')) {
@@ -116,7 +118,8 @@ export function standInScript(c: Call): string {
   }
   // an issues list's file is read as the two points the proof's list holds
   if (c.prompt.includes('is an issues list: the points one party raises')) {
-    return json({ points: [{ n: '1', text: 'Lock-up ratio differs between documents' }, { n: '2', text: 'Permit appeal is pending' }] });
+    return json({ points: [{ n: '1', text: 'Lock-up ratio differs between documents' }, { n: '2',
+      text: 'Permit appeal is pending' }] });
   }
   // an issues list's points each belong to Legal and repeat nothing already raised
   if (c.prompt.includes('{"points": [{"p": 1, "workstream"')) {
@@ -129,14 +132,16 @@ export function standInScript(c: Call): string {
   if (c.prompt.includes('{"question": "<an id above>" | "none"}')) {
     return json({ question: /^(q_\w+):/m.exec(c.prompt)?.[1] ?? 'none' });
   }
-  if (c.prompt.includes('{"verdict": "yes" | "partly" | "no"')) return json({ verdict: 'partly', why: 'It gives the ratio only.' });
+  if (c.prompt.includes('{"verdict": "yes" | "partly" | "no"')) return json({ verdict: 'partly',
+    why: 'It gives the ratio only.' });
   if (c.prompt.includes('These are the open findings on a deal:')) {
     const [id] = c.prompt.match(/\bf_[0-9A-Z]{26}\b/) ?? [];
     return json({ paragraphs: [id ? `One finding matters most: {the lock-up differs|${id}}.` : 'Nothing is open.'] });
   }
   // a draft first looks through the Q&A log for earlier responses; the proof's log has none to offer
   if (c.system?.includes('looking through a deal\'s Q&A log')) {
-    return json(c.prompt.includes('You searched Q&A') ? { text: 'None.' } : { tool: 'search', what: 'qa', query: 'earlier' });
+    return json(c.prompt.includes('You searched Q&A') ? { text: 'None.' } : { tool: 'search', what: 'qa',
+      query: 'earlier' });
   }
   if (c.system?.includes('You are researching a question about a project-finance deal')) return json(chatTurn(c));
   if (c.system?.includes('You are checking a batch of due-diligence')) return json(agent(c));
@@ -149,8 +154,10 @@ export function standInScript(c: Call): string {
     return json({ stands: false });
   }
   const log = process.env.PUNCHLIST_PROOF_UNHANDLED;
-  if (log) appendFileSync(log, `${JSON.stringify({ system: c.system?.slice(0, 200), prompt: c.prompt.slice(0, 400) })}\n`);
+  if (log) appendFileSync(log,
+    `${JSON.stringify({ system: c.system?.slice(0, 200), prompt: c.prompt.slice(0, 400) })}\n`);
   // any other ask is an answer drawn from the first document it lists
   const first = listedDocs(c)[0]?.id;
-  return json({ status: 'found', text: 'The lock-up is 1.25x in the agreement. [1]', sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
+  return json({ status: 'found', text: 'The lock-up is 1.25x in the agreement. [1]',
+    sources: first ? [quotedPage(first, 1, 'lock-up')] : [] });
 }

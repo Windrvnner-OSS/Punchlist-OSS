@@ -33,7 +33,8 @@ office('the Q&A log is linked, shown and retried, and the model and the deal lis
   const folder = path.join(root, 'questions');
   mkdirSync(folder);
   const linked = done(await pc.json('log', '--name', 'Proseware Q&A', '--folder', folder, '--deal', '1'));
-  expect(done(await pc.json('log', '--deal', '1'))).toMatchObject({ file: 'Project Proseware Q&A log.xlsx', state: 'idle' });
+  expect(done(await pc.json('log', '--deal', '1'))).toMatchObject({ file: 'Project Proseware Q&A log.xlsx',
+    state: 'idle' });
   expect(done(await pc.json('log', '--retry', '--deal', '1'))).toMatchObject({ kind: 'updated' });
   expect(linked.opId).toMatch(/^op_/);
   done(await pc.json('model', '--model', 'fast'));

@@ -48,7 +48,8 @@ office('120 questions edited on two PCs meet as conflicts, are settled, restored
   const b = profile(program.file, path.join(root, 'pc-b'));
   expect((await b.run(['login'], 'sk-proof\n')).code).toBe(0);
   done(await b.json('team', '--folder', sharedB));
-  const deals = await until('the deal to reach the second PC', () => b.json('deals'), (r) => r.body?.data?.items?.length > 0);
+  const deals = await until('the deal to reach the second PC', () => b.json('deals'),
+    (r) => r.body?.data?.items?.length > 0);
   const asked = (await b.json('questions', '--deal', '1')).body.data.items as { id: string }[];
   for (const [at, question] of asked.entries()) {
     const edits = await Promise.all([

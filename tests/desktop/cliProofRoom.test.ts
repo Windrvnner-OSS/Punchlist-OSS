@@ -57,9 +57,11 @@ test('a file is attached, folders are added, removed, restored and located, and 
   expect(attached).toMatchObject({ doc: 'Side.pdf', docId: expect.stringMatching(/^doc_/) });
   const second = path.join(root, 'room2');
   put(second, 'Legal/Permit.pdf', pdf('permit', 1));
-  const preview = done(await pc.json('add', 'folders', '--preview', '--paths', JSON.stringify([second]), '--deal', '1'));
+  const preview = done(await pc.json('add', 'folders', '--preview', '--paths', JSON.stringify([second]), '--deal',
+    '1'));
   expect(preview).toEqual([expect.objectContaining({ path: second, files: 1, alreadyListed: false })]);
-  done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: second, label: 'Second room' }]), '--deal', '1'));
+  done(await pc.json('add', 'folders', '--folders', JSON.stringify([{ path: second, label: 'Second room' }]),
+    '--deal', '1'));
   expect(done(await pc.json('index', '--deal', '1'))).toEqual({ started: true });
   await until('the second room to be indexed', docsOf, (docs) => docs.some((d) => d.doc === 'Permit.pdf'));
   await until('indexing to settle', () => pc.json('status', '--deal', '1'),
