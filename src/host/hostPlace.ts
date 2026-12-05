@@ -91,5 +91,7 @@ export function hostFolderRequests(active: () => FolderRuntime | null, change: C
       if (reserved === reply) reserved = undefined;
     }
   }
-  return { accept, use, withReply };
+  // #1739: Only the requesting reply can report the reserved selection before the runtime changes.
+  const pendingFolder = () => replies.getStore()?.folder;
+  return { accept, use, withReply, pendingFolder };
 }

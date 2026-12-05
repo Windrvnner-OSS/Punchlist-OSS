@@ -30,6 +30,13 @@ async function expectPublicSignIn(description: unknown, dispatch: Dispatch) {
   });
 }
 
+async function expectPublicTeamFolder(description: unknown, dispatch: Dispatch, path: string) {
+  expect(description).toContainEqual(expect.objectContaining({ name: 'TeamFolder' }));
+  expect(await dispatch({ name: 'TeamFolder', input: {} })).toMatchObject({
+    ok: true, value: { kind: 'action', data: { path } },
+  });
+}
+
 async function expectLocalSetupHidden(description: unknown, dispatch: Dispatch) {
   const requests = [
     { name: 'StartInstall', input: {} },
@@ -49,19 +56,20 @@ async function expectLocalSetupHidden(description: unknown, dispatch: Dispatch) 
   }
 }
 
-test('the outside catalog peer exposes sign-in without granting setup scope', async () => {
+test('the outside catalog peer exposes sign-in and the team folder without granting setup scope', async () => {
   const signin = hostSignIn({ holder: tokenHolder({ waitMs: 0 }), validate: async () => ok(undefined) });
-  await withCatalogHost(async (host) => {
+  await withCatalogHost(async (host, { folder }) => {
     const runtime = host.active()!;
     const peer = createCatalogPeer('outside', runtime.retired);
     const description = resultValue<unknown>(await peer(runtime, { method: 'catalog.describe', payload: null }));
     const dispatch: Dispatch = (payload) => peer(runtime, { method: 'catalog.dispatch', payload });
     await expectPublicSignIn(description, dispatch);
+    await expectPublicTeamFolder(description, dispatch, folder);
     await expectLocalSetupHidden(description, dispatch);
   }, undefined, (backend) => ({ ...hostServices(backend), signin }));
 });
 
-test('outside transport exposes public sign-in but refuses local setup and a copied window receipt', async () => {
+test('outside transport exposes public settings but refuses local setup and a copied window receipt', async () => {
   const options = fixture();
   const { dealId, questionId } = await seed(options);
   const host = await processHost(options);
@@ -70,6 +78,7 @@ test('outside transport exposes public sign-in but refuses local setup and a cop
   try {
     const description = resultValue(await outside.catalog.describe());
     await expectPublicSignIn(description, outside.catalog.dispatch);
+    await expectPublicTeamFolder(description, outside.catalog.dispatch, options.folder);
     const preview = await fixtureCall(host, 'window confirmation', { dealId, questionId }) as ActionOutcome;
     if (preview.kind !== 'confirmation') throw new Error('Expected a window receipt');
     await expectLocalSetupHidden(description, outside.catalog.dispatch);

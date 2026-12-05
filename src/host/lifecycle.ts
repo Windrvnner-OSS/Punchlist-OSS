@@ -37,7 +37,10 @@ export async function startHost(options: HostOptions): Promise<Result<RunningHos
   const listeners = new Set<RuntimeListener>();
   const active = (): FolderRuntime | null => stopping ? null : keeper.backend();
   const requests = hostFolderRequests(active, (folder) => changeFolder(folder, teamFolderProblem));
-  const place = hostPlace(install, () => keeper.state(), requests.use);
+  const place = hostPlace(install, () => {
+    const path = requests.pendingFolder();
+    return path ? { path } : keeper.state();
+  }, requests.use);
   const keeper = folderKeeper<FolderRuntime>({
     localPath: install.places().localPath,
     async startReady(folder, from) {
