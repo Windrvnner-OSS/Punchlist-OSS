@@ -192,7 +192,7 @@ A person decides on an item in these ways:
    - A response that came in or changed on a linked question, with its **Mark resolved**.
    - A note when a check line carrying this fingerprint found the item met: "The latest check disagrees: it found this met", with its places, **Use this place**, and **Keep my decision**.
 7. **No decision** (built, except `onBy`, "Turned on again", and checks that disagree): the check's result for the present `onBy`, which is one of these:
-   - A finding that a person has closed: "Raised "<finding title>" · closed by <name>", which counts as Resolved by a person
+   - A finding that a person has closed: "Raised “<finding title>” · closed", which counts as Resolved by a person (who closed it is in `History`)
    - A finding that was deleted: Finding deleted, "Its finding was deleted", still to resolve
    - Satisfied
    - Not settled

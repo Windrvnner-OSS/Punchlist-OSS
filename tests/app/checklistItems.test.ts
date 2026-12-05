@@ -587,7 +587,8 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     expect([count('finding'), count('item'), count('question')]).toEqual([1, 2, 1]);
     const hits = found.filter((h) => h.kind === 'item');
     expect(hits.map((h) => [h.title, h.where])).toEqual([['Lease term runs at least five years past the PPA term', 'Project Proseware'], ['Lease term runs at least five years past the PPA term', 'Project Wingtip']]);   // a turned-off item too, as its Checklist lists it
-    expect(hits[0]).toMatchObject({ hash: `checklist-${k}`, ui: { selectedChecklist: itemId(k, 'Lease term runs at least five years past the PPA term'), checklistFilter: 'all' } });
+    const leaseItem = itemId(k, 'Lease term runs at least five years past the PPA term');
+    expect(hits[0]).toMatchObject({ dealId: k, key: `item|${k}|${leaseItem}` });
     expect(new Set(allHits(A.store.get(), 'lease term').map((h) => h.key)).size).toBe(4);    // the same wording in two deals is two hits, each its own key
     // the words in their order, as elsewhere in search
     expect(allHits(A.store.get(), 'collateral lender')).toEqual([]);
@@ -605,8 +606,7 @@ describe('checklist items appear in search (decisions, Checklist; #2)', () => {
     await loadAllForSearch(A.store); await loadAllForSearch(A.store);
     expect(reads).toBe(1);
     expect(allHits(A.store.get(), 'reserve')[0]).toMatchObject({
-      kind: 'item', title: 'Debt service reserve covers six months', hash: `checklist-${k}`,
-      ui: { selectedChecklist: 'm1' },
+      kind: 'item', title: 'Debt service reserve covers six months', dealId: k, key: `item|${k}|m1`,
     });
   });
 

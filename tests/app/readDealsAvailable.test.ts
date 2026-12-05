@@ -6,6 +6,7 @@ import { CreateDeal } from '../../src/app/commands/deals';
 import { CreateFinding } from '../../src/app/commands/findings';
 import { memberId } from '../../src/domain/model';
 import { allHits } from '../../src/app/search';
+import { fail, ok } from '../../src/domain/result';
 import { make } from './dealKit';
 
 async function dealsOf(made: ReturnType<typeof make>, names: string[]) {
@@ -84,6 +85,29 @@ describe('SearchAllDeals', () => {
     expect(result.ok && result.value.unread).toEqual([
       { dealId: deals[1].id, deal: deals[1].name, kind: 'unreachable', message: expect.any(String) },
     ]);
+  });
+
+  it('names a deal whose checklist could not be read, with the reason, and still lists the other deals', async () => {
+    const GONE = 'The checklist could not be read: sheet gone';
+    let beta = '';
+    const made = make({ ai: { checklist: async (dealId: string) => (
+      dealId === beta ? fail({ kind: 'failed', message: GONE }) : ok([])
+    ) } });
+    const deals = await dealsOf(made, ['Alpha', 'Beta']);
+    beta = deals[1].id;
+    for (const deal of deals) {
+      await made.store.loadDeal(deal.id);
+      const input = { dealId: deal.id, title: `Lease issue in ${deal.name}`, workstream: 'Legal' };
+      await made.store.dispatch(CreateFinding, input, { quiet: true });
+    }
+    const state = made.store.get();
+    for (const [id, item] of Object.entries(state.items)) if (item.dealId === deals[1].id) delete state.items[id];
+    delete state.checklists[deals[1].id];
+    const result = await SearchAllDeals.run(made.store, SearchAllDeals.input.parse({ query: 'lease issue' }));
+    expect(result.ok && result.value.unread).toEqual([
+      { dealId: deals[1].id, deal: deals[1].name, kind: 'failed', message: GONE },
+    ]);
+    expect(result.ok && result.value.hits.some((hit) => hit.dealId === deals[0].id)).toBe(true);
   });
 
   it('pages a long result and matches nothing for an empty query', async () => {
