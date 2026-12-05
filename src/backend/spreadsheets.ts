@@ -23,10 +23,13 @@ const CONVERTED_KEPT = 2;
 async function convertWorkbook(convert: Converter, bytes: Uint8Array, ext: string): Promise<Sheet[]> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'punchlist-import-'));
   try {
-    const file = path.join(dir, `import${ext}`); fs.writeFileSync(file, bytes);
+    const file = path.join(dir, `import${ext}`);
+    fs.writeFileSync(file, bytes);
     // cells as the file shows them; a real date cell stays YYYY-MM-DD, which is how the import reads a date
     return cellsAsShown(await convert.sheets!(file), await convert.sheets!(file, true));
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export function libreOfficeSheets(convert: Converter): SpreadsheetCodec {
