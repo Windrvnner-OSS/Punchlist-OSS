@@ -1089,6 +1089,7 @@ export function nodeAi(o: AiOptions) {
   async function askIssueArray<T = unknown>(input: Ask, field: IssueArrayField): Promise<T[]> {
     const check = input.unusable;
     const unusable = (text: string) => arrayFieldUnusable(text, field) || check?.(text) || false;
+    // Disable the separate model repair explicitly. The repair shape is unused when repair is off.
     const reply = await askJson({ ...input, unusable }, [field], undefined, false);
     const rows = issueArray<T>(reply, field);
     if (!rows) throw Object.assign(new Error(UNREAD_REPLY), { code: 'unread' });
