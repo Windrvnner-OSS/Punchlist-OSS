@@ -32,7 +32,8 @@ test('a new team signs in and reads a data room through the program', async () =
   // the very next command after a sign-in is not refused as read-only
   const chat = done(await pc.json('ask', '--message', 'What is the lock-up?', '--deal', '1'));
   expect(chat).toMatchObject({ state: 'done', text: expect.stringContaining('1.25x') });
-  expect(chat.sources[0]).toMatchObject({ doc: 'Credit Agreement.pdf', loc: 'p. 1' });
+  // ranked by meaning, either lock-up document may come first: the stand-in cites the first one it is given
+  expect(chat.sources[0]).toMatchObject({ doc: expect.stringMatching(/^(Credit Agreement|Term sheet)/), loc: 'p. 1' });
 
   // documents: the list, each page of a PDF, and the file itself
   const docs = done(await pc.json('docs', '--deal', '1')).items;

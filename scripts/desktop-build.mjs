@@ -4,6 +4,7 @@
 import { build } from 'vite';
 import manifest from '../package.json' with { type: 'json' };
 import { builtinModules } from 'node:module';
+import { buildMeaningWorker } from './meaning-worker-build.mjs';
 const external = [
   'electron', /^node:/, ...builtinModules, 'jsonrepair', 'ulid', 'zod', /^pdfjs-dist/, /^@anthropic-ai\/sdk/,
   'onnxruntime-node',
@@ -15,25 +16,5 @@ const common = {
 };
 await build({ ...common, build: { ...common.build, emptyOutDir: true, ssr: 'src/desktop/main.ts', rollupOptions: { external, output: { format: 'es', entryFileNames: 'main.mjs' } } } });
 await build({ ...common, build: { ...common.build, ssr: 'src/desktop/preload.ts', rollupOptions: { external: ['electron'], output: { format: 'cjs', entryFileNames: 'preload.cjs' } } } });
-// Transformers.js checks for an image library at import time. The worker only accepts text (#1823).
-const textOnlyImages = {
-  name: 'meaning-text-only',
-  enforce: 'pre',
-  resolveId: (id) => id === 'sharp' ? '\0meaning-text-only' : undefined,
-  load: (id) => id === '\0meaning-text-only'
-    ? 'export default () => { throw new Error("Meaning search accepts text only."); };'
-    : undefined,
-};
-await build({
-  ...common,
-  plugins: [textOnlyImages],
-  ssr: { noExternal: ['@huggingface/transformers', 'sharp'] },
-  build: {
-    ...common.build, ssr: 'src/desktop/meaningWorkerEntry.ts',
-    rollupOptions: {
-      external,
-      output: { format: 'es', entryFileNames: 'meaning-worker.mjs', chunkFileNames: 'meaning-runtime-[hash].mjs' },
-    },
-  },
-});
+await buildMeaningWorker('dist-desktop', external, { define });
 console.log('dist-desktop/main.mjs, preload.cjs and meaning-worker.mjs built');

@@ -2,9 +2,11 @@
 // Both are ES modules for Node 22; npm dependencies stay outside the bundles and ship in node_modules, as in
 // scripts/desktop-build.mjs.
 import { builtinModules } from 'node:module';
+import { existsSync, symlinkSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'vite';
+import { buildMeaningWorker } from './meaning-worker-build.mjs';
 
 const external = [
   /^node:/, ...builtinModules, 'jsonrepair', 'ulid', 'zod', /^pdfjs-dist/, /^@anthropic-ai\/sdk/, 'onnxruntime-node',
@@ -61,6 +63,10 @@ export async function buildCli(outDir = 'dist-cli', { realModel = true, standIn 
   });
   await entry('src/cli/bin.ts', 'punchlist.mjs', true);
   await entry('src/host/main.ts', 'host.mjs', false);
+  await buildMeaningWorker(outDir, external);
+  // The meaning models go beside the program, as the installer puts them in resources/meaning-models.
+  const models = resolve('vendor/meaning-models');
+  if (existsSync(resolve(models, 'medium'))) symlinkSync(models, resolve(outDir, 'meaning-models'), 'dir');
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
