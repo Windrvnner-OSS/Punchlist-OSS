@@ -78,13 +78,49 @@ async function runCli(files: Record<string, string>, extra: (directory: string) 
 const getStub = '#!/bin/sh\n[ "$1 $2" = "api repos/example/project/pulls/42" ] && cat "$PR_STATE" || exit 2\n';
 const event = JSON.stringify({ pull_request: { number: 42 } });
 
-it('fails with the line to delete and never writes to the pull request', async () => {
-  const state = JSON.stringify({ title: 'Fix it', body: `Summary\n${session}\n` });
-  const result = await runCli(
-    { 'event.json': event, 'state.json': state },
+function checkPullRequest(title: string, body: string) {
+  return runCli(
+    { 'event.json': event, 'state.json': JSON.stringify({ title, body }) },
     (dir) => ({ GITHUB_EVENT_PATH: join(dir, 'event.json'), PR_STATE: join(dir, 'state.json') }),
     getStub,
   );
+}
+
+const address = ['fixture', 'not-an-example.com'].join('@');
+
+it('reports person attribution in the title and body without reproducing the text', async () => {
+  const title = `The ${'owner'} asked for another option`;
+  const result = await checkPullRequest(title, `Summary\r\nContact ${address}\r\n`);
+  expect(result.status).toBe(1);
+  expect(result.output).toBe(
+    'Title contains a decision credited to a person. Delete it from the title.\n' +
+    'Body line 2 contains an email address. Delete that line.\n',
+  );
+  expect(result.output).not.toContain(title);
+  expect(result.output).not.toContain(address);
+});
+
+it('locates wrapped credit and reports only the first kind per line', async () => {
+  const title = 'Fix it';
+  const lastLine = `See ${session} and contact ${address}.`;
+  const result = await checkPullRequest(title, ['Summary', `The ${'owner'}`, 'asked for blue.', lastLine].join('\r\n'));
+  expect(result.status).toBe(1);
+  expect(result.output).toBe(
+    'Body line 2 contains a decision credited to a person. Delete that line.\n' +
+    'Body line 4 contains a link to an AI chat or session site. Delete that line.\n',
+  );
+  expect(result.output).not.toContain(lastLine);
+  expect(result.output).not.toContain(address);
+});
+
+it('does not allow the commit-only sign-off address on a pull request', async () => {
+  const signOff = ['Signed-off-by: dependabot[bot] <support', 'github.com>'].join('@');
+  const result = await checkPullRequest('Fix it', signOff);
+  expect(result).toEqual({ status: 1, output: 'Body line 1 contains an email address. Delete that line.\n' });
+});
+
+it('fails with the line to delete and never writes to the pull request', async () => {
+  const result = await checkPullRequest('Fix it', `Summary\n${session}\n`);
   expect(result.status).toBe(1);
   expect(result.output).toContain('Body line 2');
   expect(result.output).toContain('Delete that line');
@@ -92,25 +128,15 @@ it('fails with the line to delete and never writes to the pull request', async (
 });
 
 it('fails and names the title when the title carries attribution', async () => {
-  const state = JSON.stringify({ title: `Fix it ${session}`, body: 'Clean' });
-  const result = await runCli(
-    { 'event.json': event, 'state.json': state },
-    (dir) => ({ GITHUB_EVENT_PATH: join(dir, 'event.json'), PR_STATE: join(dir, 'state.json') }),
-    getStub,
-  );
+  const result = await checkPullRequest(`Fix it ${session}`, 'Clean');
   expect(result.status).toBe(1);
   expect(result.output).toContain('Title');
   expect(result.output).not.toContain(session);
 });
 
-it('passes a clean pull request', async () => {
-  const state = JSON.stringify({ title: 'Fix it', body: 'Clean' });
-  const result = await runCli(
-    { 'event.json': event, 'state.json': state },
-    (dir) => ({ GITHUB_EVENT_PATH: join(dir, 'event.json'), PR_STATE: join(dir, 'state.json') }),
-    getStub,
-  );
-  expect(result.status).toBe(0);
+it('passes a clean pull request with ordinary role prose and allowed addresses', async () => {
+  const body = 'The record owner field is required. See fixture@example.org or 1+fixture@users.noreply.github.com.';
+  expect(await checkPullRequest('Fix it', body)).toEqual({ status: 0, output: '' });
 });
 
 it('fails closed when the API read fails', async () => {

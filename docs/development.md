@@ -227,8 +227,9 @@ constants.
 - `ci.yml` runs the repository checks. The `desktop-windows` job is non-gating for merges. It runs the packaged
   model smoke when the payload is staged. The manually dispatched installer job depends on this job and stages
   the pinned model asset before building, running the both-model check, and uploading the installer.
-- `pr-body-attribution.yml` uses the shared attribution patterns on a pull request's title and description. It only
-  reads: the check fails and names each line to delete, and fails when the GitHub API read fails.
+- `pr-body-attribution.yml` uses the shared AI-tool and person attribution rules on a pull request's title and
+  description. It only reads. The check names the offending location and kind, never the text, and fails when the
+  GitHub API read fails.
 
 A new browser suite needs an entry in `tests/browser/suite-times.json` (a unit test checks the file lists every suite).
 After `npm run check:all`, `npm run browser:times` rewrites the file from that run's suite times, scaled to CI speed,
