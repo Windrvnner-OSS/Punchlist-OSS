@@ -2157,7 +2157,23 @@ export class Store {
     }
     if (!out) {
       this.reloadAfterSignIn(revision);
-      while (waitForSession && this.reloadingSession) await this.reloadingSession;
+      if (waitForSession) await this.waitForSessionReload();
+    }
+  }
+  /** Bound the hosted reply, leaving the session read-only until its reload completes (#1739). */
+  private async waitForSessionReload() {
+    if (!this.reloadingSession) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), control.timings.modelWait);
+    });
+    try {
+      while (this.reloadingSession) {
+        const finished = await Promise.race([this.reloadingSession.then(() => true), timeout]);
+        if (!finished) return;
+      }
+    } finally {
+      clearTimeout(timer);
     }
   }
   /** the sign-in revision the session on screen was loaded under; undefined until the first look at a signed-in app */

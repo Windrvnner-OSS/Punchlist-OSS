@@ -92,9 +92,7 @@ interface UploadedFile {
   status_details?: string | null;
 }
 
-/** File metadata is polled separately from upload. Keep the original ID for failure cleanup (#1739).
- * https://private.docs.cohere.com/reference/files/retrieve
- */
+/** Poll metadata separately from upload and keep the original ID for failure cleanup (#1739). */
 async function waitForProcessing(
   file: UploadedFile, name: string, wait: number, poll: () => Promise<UploadedFile>,
 ) {

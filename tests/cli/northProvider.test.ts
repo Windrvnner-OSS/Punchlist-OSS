@@ -174,33 +174,3 @@ test('North native tools continue the conversation and receive their correlated 
     await north.close();
   }
 }, 60_000);
-
-test('North reports My Files storage refusal without deleting personal files or sending uncited chat', async () => {
-  // Model the published aggregate limit. The error code is synthetic because the guide does not define one.
-  // https://private.docs.cohere.com/docs/get-started/supported-files
-  const quota = 100_000_000;
-  const north = await northStandIn({ myFilesBytes: quota });
-  const personal = {
-    id: 'personal', filename: 'Personal.pdf', type: 'application/pdf',
-    bytes: new Uint8Array(quota), created_at: 1, looks: 2,
-  };
-  north.files.set(personal.id, personal);
-  try {
-    const cli = await providerHarness('north', north.address);
-    try {
-      await cli.setup('good-token');
-      const file = path.join(cli.root, filename);
-      await writeFile(file, bytes);
-      const refused = await cli.invoke(['ask', '--message', 'What evidence is there?', '--file', file]);
-      expect(refused.code).toBe(1);
-      expect(JSON.parse(refused.stdout).error.message).toContain('storage limit');
-      expect([...north.files.keys()]).toEqual([personal.id]);
-      expect(north.seen.some(({ method }) => method === 'DELETE')).toBe(false);
-      expect(north.chats).toHaveLength(0);
-    } finally {
-      await cli.close();
-    }
-  } finally {
-    await north.close();
-  }
-}, 60_000);

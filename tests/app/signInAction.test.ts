@@ -3,12 +3,13 @@ import { inspect } from 'node:util';
 import { afterEach, expect, test, vi } from 'vitest';
 import { createCatalogSession } from '../../src/app/dispatchCatalog';
 import { tokenHolder } from '../../src/backend/signInToken';
-import { SERVICE } from '../../src/control';
+import { control, SERVICE } from '../../src/control';
 import { fail, ok, resultValue } from '../../src/domain/result';
 import { hostSignIn } from '../../src/host/hostSignIn';
 import { hostServices, type FolderRuntime } from '../../src/host/runtime';
 import type { AiSignIn, SignInStatus } from '../../src/ports';
 import { id, withCatalogHost } from '../desktop/dispatchCatalogFixture';
+import { gate } from '../fixtures/gate';
 
 const methods = vi.hoisted(() => ({ apiKey: true }));
 vi.mock(import('../../src/control'), async (importOriginal) => {
@@ -305,6 +306,31 @@ test('hosted login clears the signed-out state before returning to the next comm
       expect(store.readOnly()).toBeNull();
     } finally {
       stop();
+    }
+  });
+});
+
+test('hosted login stops waiting for a stalled session without allowing writes', async () => {
+  await withSignIn(headlessSignIn(), async (session, { store }) => {
+    expect(await session.dispatch(request({ key }))).toEqual(action(signedIn));
+
+    const load = store.services.session.load.bind(store.services.session);
+    const stalled = gate<Awaited<ReturnType<typeof load>>>();
+    const reload = vi.spyOn(store.services.session, 'load').mockReturnValueOnce(stalled.promise);
+    vi.useFakeTimers();
+    const reply = vi.fn();
+    const login = session.dispatch(request({ key: 'replacement-test-token' })).then(reply);
+    try {
+      await vi.advanceTimersByTimeAsync(control.timings.modelWait - 1);
+      expect(reload).toHaveBeenCalledOnce();
+      expect(reply).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(reply).toHaveBeenCalledWith(action(signedIn));
+      expect(store.readOnly()).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+      stalled.resolve(await load());
+      await login;
     }
   });
 });

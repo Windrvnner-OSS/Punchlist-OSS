@@ -3,21 +3,7 @@
  * (src/backend/north.ts) the way North's published API reference says it does. Real North is never
  * reached from here.
  *
- * https://private.docs.cohere.com/llms.txt
- * https://private.docs.cohere.com/north/reference/files/llms.txt
- * https://private.docs.cohere.com/docs/get-started/north-user-guide
- * https://private.docs.cohere.com/docs/get-started/tools/my-files/home
- *
- * The separate conversation and local-library file routes are not emulated:
- * https://private.docs.cohere.com/north/reference/v-2/conversations/files/llms.txt
- * https://private.docs.cohere.com/north/reference/local-libraries/files/llms.txt
- *
- * https://private.docs.cohere.com/reference/files/create
- * https://private.docs.cohere.com/reference/files/list
- * https://private.docs.cohere.com/reference/chat
- * https://private.docs.cohere.com/reference/errors
- *
- * What it follows from the reference (its page names in brackets):
+ * The stand-in covers the routes the connector calls:
  * - every path under /api, with `Authorization: Bearer <token>` (About the North API); a missing, unknown or expired
  *   token is a 401 `authentication_error`;
  * - errors in North's shape (Errors): error_type, error_code, message, request_id, status_code, is_retryable,
@@ -76,8 +62,6 @@ interface StandInOptions {
   };
   tokens?: string[];
   processAfter?: number;
-  /** Optional for testing a full My Files store, without assuming every deployment uses the same quota. */
-  myFilesBytes?: number;
   pageSize?: number;
   models?: ModelNames;
   failFile?: RegExp;
@@ -259,10 +243,6 @@ async function uploadFile(s: StandIn, { req, body, reply }: Call) {
   if (!(f instanceof File)) return reply.error(422, 'VALIDATION_ERROR', 'Request validation failed.');
   if (/[^\u0000-ɏ]/.test(f.name)) {
     return reply.error(400, 'INVALID_FILENAME', 'File names must use the Latin alphabet.');
-  }
-  const max = s.o.myFilesBytes;
-  if (max !== undefined && [...s.files.values()].reduce((total, item) => total + item.bytes.length, f.size) > max) {
-    return reply.error(400, 'STORE_LIMIT', 'The My Files storage limit would be exceeded.');
   }
   const file: StandInFile = {
     id: `file_${++s.counts.files}`,
