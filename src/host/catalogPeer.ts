@@ -17,7 +17,26 @@ const confirmPayload = z.strictObject({
   answer: ConfirmationAnswer,
 });
 
-type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
+type Session = ReturnType<typeof createCatalogSession>;
+
+export type Request = { method: typeof catalogMethods[number]; payload: unknown; bytes?: Uint8Array };
+
+/** Validate a catalog frame's payload and pass it to a session; shared by the catalog and the setup host (#1739). */
+export function sessionReply(
+  active: Pick<Session, 'describe' | 'dispatch' | 'confirm'>, method: Request['method'], payload: unknown,
+) {
+  if (method === 'catalog.describe') {
+    return payload === null ? ok(active.describe()) : fail(invalid('Catalog discovery takes no input'));
+  }
+  if (method === 'catalog.dispatch') {
+    const parsed = dispatchPayload.safeParse(payload);
+    return parsed.success ? active.dispatch(parsed.data) : fail(invalid('Invalid catalog request'));
+  }
+  const parsed = confirmPayload.safeParse(payload);
+  return parsed.success
+    ? active.confirm(parsed.data.receipt, parsed.data.answer)
+    : fail(invalid('Invalid confirmation request'));
+}
 
 // #1739: Transport identity supplies the client kind. A session is scoped to that connection and one folder runtime.
 export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
@@ -35,18 +54,7 @@ export function createCatalogPeer(kind: ClientKind, peer: AbortSignal) {
 
   async function reply(runtime: FolderRuntime, { method, payload, bytes }: Request) {
     if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
-    const active = session(runtime);
-    if (method === 'catalog.describe') {
-      return payload === null ? ok(active.describe()) : fail(invalid('Catalog discovery takes no input'));
-    }
-    if (method === 'catalog.dispatch') {
-      const parsed = dispatchPayload.safeParse(payload);
-      return parsed.success ? active.dispatch(parsed.data) : fail(invalid('Invalid catalog request'));
-    }
-    const parsed = confirmPayload.safeParse(payload);
-    return parsed.success
-      ? active.confirm(parsed.data.receipt, parsed.data.answer)
-      : fail(invalid('Invalid confirmation request'));
+    return sessionReply(session(runtime), method, payload);
   }
 
   return reply;

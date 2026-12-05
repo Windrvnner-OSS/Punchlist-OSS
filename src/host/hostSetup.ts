@@ -1,13 +1,11 @@
-import { z } from 'zod';
 import { SignIn } from '../app/actions/signIn';
 import { TeamFolder } from '../app/actions/teamFolder';
 import { describeCatalog } from '../app/catalog';
 import type { Store } from '../app/store';
-import { fail, notFound, ok, unavailable, type Result } from '../domain/result';
+import type { ActionOutcome } from '../app/dispatchCatalog';
+import { fail, invalid, notFound, ok, rejected, unavailable, type Result } from '../domain/result';
 import type { AiSignIn, SharedPlace } from '../ports';
-import type { catalogMethods } from './socketFrames';
-
-const dispatchPayload = z.strictObject({ name: z.string().min(1), input: z.json() });
+import { sessionReply, type Request } from './catalogPeer';
 
 const noFolder = () => unavailable('No Punchlist folder is set. Run `punchlist team --folder <path>`.');
 
@@ -19,17 +17,27 @@ export function hostSetup({ place, signin }: { place: SharedPlace; signin: AiSig
   // Both actions read only `services`; the folder switch finds no runtime for a store it does not know.
   const setupStore = { services: { place, signin } } as unknown as Store;
   const actions = { SignIn, TeamFolder } as const;
+  // One folder choice at a time, so a reply never reports another client's folder.
+  let choosing = false;
 
-  return async function reply(
-    request: { method: typeof catalogMethods[number]; payload: unknown },
-  ): Promise<Result<unknown>> {
-    if (request.method === 'catalog.describe') return ok(describeCatalog('outside'));
-    if (request.method === 'catalog.confirm') return fail(notFound('Confirmation is no longer available'));
-    const parsed = dispatchPayload.safeParse(request.payload);
-    if (!parsed.success) return fail({ kind: 'invalid', message: 'Invalid catalog request' });
-    const { name, input } = parsed.data;
-    if (name !== 'SignIn' && name !== 'TeamFolder') return noFolder();
-    const result = await actions[name].run(setupStore, input as never, 'hosted');
-    return result.ok ? ok({ kind: 'action', data: result.value }) : result;
+  const session = {
+    describe: () => describeCatalog('outside'),
+    confirm: async () => fail(notFound('Confirmation is no longer available')),
+    async dispatch({ name, input }: { name: string; input: unknown }): Promise<Result<ActionOutcome>> {
+      if (name !== 'SignIn' && name !== 'TeamFolder') return noFolder();
+      if (choosing && name === 'TeamFolder') return fail(rejected('The Punchlist folder is being set.'));
+      choosing = name === 'TeamFolder';
+      try {
+        const result = await actions[name].run(setupStore, input as never, 'hosted');
+        return result.ok ? ok({ kind: 'action', data: result.value }) : result;
+      } finally {
+        if (name === 'TeamFolder') choosing = false;
+      }
+    },
+  };
+
+  return async function reply({ method, payload, bytes }: Request): Promise<Result<unknown>> {
+    if (bytes !== undefined) return fail(invalid('Catalog requests do not carry file contents'));
+    return sessionReply(session, method, payload);
   };
 }
