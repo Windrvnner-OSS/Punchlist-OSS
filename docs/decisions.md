@@ -61,7 +61,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - Search ellipsizes an oversized single counterparty word (#494) and keeps the start of right-to-left deal names (#490).
 - Search uses the usual separator spacing after an ellipsized single-word counterparty (#790).
 - `CreateDeal` requires a name and accepts a counterparty, structure, sector, technology, and folder paths.
-  The planned typed name is `add deals` (#1739).
+  The typed name is `add deals` (#1739).
 - `CreateDeal` asks for approval when the supplied folders hold a team deal's room, or when the name and
   non-blank counterparty both match an existing deal under the app's name rule (#262, #1739).
 - The folders hold a deal's data room when every document of the deal has a file among them with the same name (in any case) and size, and the smallest of those files is identical by content. Files attached in the app are not counted. (#1018)
@@ -371,7 +371,7 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - A folder can be removed from a deal after a confirmation, with Undo, and restored later; new checks stop reading it, and existing citations still open.
 - Punchlist reads linked data-room files in place. Each PC finds deal folders automatically where it can and reports
   missing folders without a notice action. `LocateDealFolder` finds local copies and `UseLocatedFolders` applies
-  the chosen nonempty copies. The planned typed name for discovery is `locate folders` (#1739).
+  the chosen nonempty copies. The typed name for discovery is `locate folders` (#1739).
 - A document's id is the SHA-256 hash of its bytes, so identical copies are one document.
 - ListDocuments and GetDocument cover every document in the deal's data room, with the findings that cite each, and each cited document no longer in it under its cited name (#1616).
 - Indexing builds each PC's word index and, when enabled, its local meaning index using the same readers.
@@ -470,8 +470,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 
 ## Storage and sharing between PCs
 
-- Decision: A path typed in the terminal is the caller's own selection: the caller reads it and stages the bytes,
-  and the host grants them once per connection (#1739).
+- Decision: An intake file typed in the terminal is read by the caller, which stages the bytes for a one-use
+  grant from the host (#1739). Relative data-room folder paths resolve against the terminal's working directory (#1885).
 
 - For now, the app is designed around one person at a time on each deal, across any of their own PCs, syncing through
   a shared folder such as OneDrive. This is a design focus, not a restriction: new multi-person features wait for a
@@ -484,7 +484,8 @@ Many entries refer to the control file, `src/control.ts`, where a deployment set
 - When a record has changed on two PCs, both versions are kept and a person chooses; the app never picks.
 - An import in progress is kept on its PC until it is done, replaced, or started over, so closing, reloading, or restarting loses nothing.
 - `ScanDealFolder` previews supplied paths without saving them. `CreateDeal` and `AddFolders` scan paths before saving.
-  `AddFolders` asks for approval if the paths hold another deal's room. Its planned typed name is `add folders` (#1739).
+  `AddFolders` asks for approval if the paths hold another deal's room. Its typed name is `add folders` (#1739).
+  New data-room folder paths and selected local copies must be full paths on the host before any lookup or save (#1885).
 - No design may lose or hide typed work. Every version not kept is listed under Deleted as "Superseded by" the person who chose, and can be restored.
 - Text typed into a new finding (New finding or **Add as finding**) while **Create Finding** is saving goes to the finding made: its page opens in Edit with that text. A form that held only what was sent closes (#115).
 - A form closed and opened again while its save is out shares one kept draft with it: the save settles that draft once when it lands, and the form on screen then closes only if nothing typed is kept, so the typing is in one place (#771).

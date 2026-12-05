@@ -199,13 +199,16 @@ function backendOn(root: string, label: string) {
 async function indexedDeal(drafts = [first, current]) {
   const root = tmp();
   const backend = backendOn(root, 'Office');
+  const room = path.join(root, 'vdr');
   const dealWrite = {
-    kind: 'deal' as const, id: DEAL, data: { id: DEAL, folders: [{ path: 'vdr' }] }, expectedRev: null,
+    kind: 'deal' as const, id: DEAL, data: { id: DEAL, folders: [{ path: room }] }, expectedRev: null,
   };
   val(await backend.repo.transaction({ writes: [dealWrite], index: { dealId: '_', add: [dealWrite] } }));
-  const lines = [...drafts, ...baseRoom()].map((record) => ({ v: 1, at: clock(), pc: 'office', ...record }));
+  const lines = [...drafts, ...baseRoom()].map((record) => ({
+    v: 1, at: clock(), pc: 'office', ...record, folder: record.folder === ATTACHED ? ATTACHED : room,
+  }));
   keepLines(root, lines, DEAL);
-  return { root, backend };
+  return { root, backend, room };
 }
 
 async function writeLinks(backend: ReturnType<typeof backendOn>) {
@@ -404,12 +407,12 @@ it.each([{ copy: false }, { copy: true }])(closedDraftTest,
       created: Date.parse(at),
     };
     const attachment = { ...closed, folder: ATTACHED, rel: `${DEAL}/office/${current.docId}.pdf` };
-    const { backend, root } = await indexedDeal(copy ? [open, closed, attachment] : [open, closed]);
+    const { backend, root, room } = await indexedDeal(copy ? [open, closed, attachment] : [open, closed]);
     if (copy) put(path.join(root, 'shared', 'attachments'), attachment.rel, FA);
     const read = fs.readdirSync;
-    const restricted = path.join('vdr', 'Restricted');
+    const restricted = path.join(room, 'Restricted');
     const folders = vi.spyOn(fs, 'readdirSync').mockImplementation(((folder: fs.PathLike, options?: never) => {
-      if (folder === 'vdr') return ['Finance', 'Restricted'];
+      if (folder === room) return ['Finance', 'Restricted'];
       if (folder === restricted) throw Object.assign(new Error('Permission denied'), { code: 'EACCES' });
       return read(folder, options);
     }) as typeof fs.readdirSync);

@@ -289,13 +289,6 @@
   {
     "file": "src/ui/docName.tsx",
     "kind": "pattern",
-    "line": "const shown = name.replace(/[\\u0000-\\u001F\\u007F-\\u009F\\u2028\\u2029]+/g, ' ');",
-    "count": 1,
-    "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."
-  },
-  {
-    "file": "src/ui/docName.tsx",
-    "kind": "pattern",
     "line": "export const docTitle = (name: string): string => displayName(name).replace(/\\.(pdf|docx?|xlsx?|pptx?)$/i, '');",
     "count": 1,
     "decision": "Formatting a value for display, and screen-only state such as focus, an open menu, or scroll position, stay in `src/ui` (#1384)."

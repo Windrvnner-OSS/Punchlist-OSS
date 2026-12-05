@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 export const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 
 export async function open(browser) {
@@ -12,7 +12,7 @@ export async function open(browser) {
 }
 
 export async function dealOnFindings(page, name = 'Proseware') {
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, {
     timeout: 30000,
   });

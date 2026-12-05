@@ -1,3 +1,5 @@
+export const REPORTS_FOLDER = 'C:/Deals/Proseware/reports';
+
 /** Seed a deal without using a window form, then open it at the configured landing page. */
 /** `quiet: false` keeps the "created" notice, as a person creating a deal sees it. */
 export async function createDeal(page, name, paths = [], details = {}, { quiet = true } = {}) {

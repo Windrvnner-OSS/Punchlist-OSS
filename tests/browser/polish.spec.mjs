@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Small layout and look fixes, each checked on the built app: the numbers are the GitHub issues they answer.
 import { launchChrome } from './chrome.mjs';
 import { openRename } from './dealMenu.mjs';
@@ -11,7 +11,7 @@ async function start(size = [1280, 736], scheme = 'dark') {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Datum', ['reports']);
+  await createDeal(page, 'Datum', [REPORTS_FOLDER]);
   await page.waitForFunction(() => Object.keys(store.get().findings).length >= 3 && Object.values(store.get().deals)[0].stage === 'ready', null, { timeout: 40000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };
 }

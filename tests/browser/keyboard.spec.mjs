@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Keyboard and reading aids, driven the way a person without a mouse would: Tab, arrows, Enter, Escape.
 import { launchChrome } from './chrome.mjs';
 import { openOnFindings } from './landing.mjs';
@@ -11,7 +11,7 @@ async function start(scheme = 'dark', name = 'Proseware') {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, name, ['reports']);
+  await createDeal(page, name, [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate((n) => Object.values(store.get().deals).find((d) => d.name === 'Project ' + n).id, name) };

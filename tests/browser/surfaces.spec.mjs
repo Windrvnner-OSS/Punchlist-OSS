@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Every popup, menu, dialog and floating bar must be readable over whatever is behind it:
 // either close to opaque, or translucent with a backdrop blur that is really applied in the built CSS (popup glass: 12px, design.md).
 import { launchChrome } from './chrome.mjs';
@@ -22,7 +22,7 @@ for (const scheme of ['light', 'dark']) {
   };
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);

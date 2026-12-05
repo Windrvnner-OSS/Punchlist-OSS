@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // The cached mark: shown beside a document that is loaded in the user's store right now, and nothing more.
 // A document without it still opens and can still be asked about.
 import { launchChrome } from './chrome.mjs';
@@ -75,7 +75,7 @@ async function start(scheme, limit) {
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   if (limit) await page.evaluate((n) => { window.__cacheLimit = n; }, limit);
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForSelector('.dtabs');
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   return { ctx, page, id: await page.evaluate(() => Object.values(store.get().deals)[0].id) };

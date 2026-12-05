@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Turning a deal's checklist items off and on, and the Turned off list (linking design, section 5), on a deal
 // holding a firm's list of 2,000 items. Runs on the mock services; the sample data room gives three findings.
 import { launchChrome } from './chrome.mjs';
@@ -22,7 +22,7 @@ async function start(size = [1280, 736], scheme = 'dark') {
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await page.evaluate((items) => store.dispatch(store.commandNamed('BringInList'), { list: { layer: 'broad', name: '', items, file: 'Firm checklist.xlsx', fileDate: '' } }), generalList());
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.waitForFunction((d) => Object.values(store.get().items).filter((i) => i.dealId === d).length === 2000, id, { timeout: 30000 });
@@ -107,7 +107,7 @@ const rowTexts = (page) => page.evaluate(() => [...document.querySelectorAll('#c
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 736 } }); const page = await ctx.newPage(); page.errors = [];
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Coho', ['reports']);
+  await createDeal(page, 'Coho', [REPORTS_FOLDER]);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.goto(URL + '#checklist-' + id); await page.waitForSelector('#ck-rows .ckrow'); await page.click('#ck-rows .ckrow'); await page.waitForSelector('#ck-detail');

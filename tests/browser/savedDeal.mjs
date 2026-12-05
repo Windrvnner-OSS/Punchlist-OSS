@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 /**
  * A deal made once through the browser test fixture and copied into each check's own browser context (#96). Making the
  * deal and waiting for its first pass takes most of a check's time, so a suite whose checks all start from the same
@@ -32,7 +32,7 @@ async function fresh(browser, width = 1280, height = 736, colorScheme = 'light',
 
 /** Makes the deal Proseware on the reports folder and waits for its first pass. */
 async function indexedDeal(page) {
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   return page.evaluate(() => Object.keys(store.get().deals)[0]);
 }

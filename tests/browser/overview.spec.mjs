@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // The Overview page a deal opens on, the Checklist page behind its figures, and the Settings choice of which page a deal opens on.
 // This suite does not choose a page first: it tests what happens when nothing has been chosen.
 import { waitForLocalSetting } from './savedState.mjs';
@@ -303,7 +303,7 @@ const blocksOf = (page) => page.evaluate(() => [...document.querySelectorAll('#o
     row: document.querySelector('.dealrow').getAttribute('href').replace(/-d_.*/, ''),
     pref: store.get().prefs.landing,
   }));
-  const id2 = await createDeal(page, 'Wingtip', ['reports']);
+  const id2 = await createDeal(page, 'Wingtip', [REPORTS_FOLDER]);
   await page.waitForSelector('#ck-none');
   const made = await page.evaluate(() => location.hash);
   // the filter chosen on one deal's checklist does not follow the person to another deal
@@ -394,7 +394,7 @@ for (const [scheme, width, height] of [['light', 1280, 736], ['dark', 1024, 640]
     const { dealLoad, progress, checklists } = store.get();
     return dealLoad[dealId] === 'loaded' && progress[dealId] && checklists[dealId];
   }, id);
-  await page.evaluate((dealId) => {
+  await page.evaluate(({ dealId, folder }) => {
     const state = store.get();
     const deal = state.deals[dealId];
     const deals = { ...state.deals };
@@ -410,7 +410,7 @@ for (const [scheme, width, height] of [['light', 1280, 736], ['dark', 1024, 640]
       questions[`q_${suffix}`] = { dealId, n: index, status: index <= 1000 ? 'open' : 'closed' };
       if (index <= 1001) findings[`f_${suffix}`] = { dealId, status: 'open' };
     }
-    const folders = [{ path: 'reports', label: 'Reports', files: 2000, indexed: 1277 }];
+    const folders = [{ path: folder, label: 'Reports', files: 2000, indexed: 1277 }];
     deals[dealId] = { ...deal, stage: 'indexing', folders };
     store.set({
       ...state, deals, members, findings, questions,
@@ -420,7 +420,7 @@ for (const [scheme, width, height] of [['light', 1280, 736], ['dark', 1024, 640]
       checklists: {},
       ui: { ...state.ui, indexStalled: [dealId], settings: true },
     });
-  }, id);
+  }, { dealId: id, folder: REPORTS_FOLDER });
   const counts = await page.evaluate(() => {
     const text = (selector) => document.querySelector(selector)?.textContent.trim();
     return {

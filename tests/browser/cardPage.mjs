@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Helpers for the suites that type into a finding's and an answer's forms (cardtyping, reopensave).
 export const URL = `http://127.0.0.1:${process.env.PUNCHLIST_PORT || 4178}/`;
 
@@ -23,7 +23,7 @@ export async function findingPage(browser) {
   page.on('pageerror', (e) => page.errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForFunction(() => document.querySelectorAll('.flagrow').length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await run(page, 'ImportQuestions', { dealId: id, rows: logRows(2000) });

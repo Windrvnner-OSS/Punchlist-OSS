@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // Browser workflow tests for slice 1. Run: node tests/browser/slice.spec.mjs (expects the static server on :4178)
 import { addQuestion } from './addQuestion.mjs';
 import { launchChrome } from './chrome.mjs';
@@ -18,7 +18,7 @@ async function fresh() {
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   return { ctx, page };
 }
-const newDeal = async (page, name, folder = 'reports') => {
+const newDeal = async (page, name, folder = REPORTS_FOLDER) => {
   await createDeal(page, name, folder ? [folder] : []);
   await page.waitForSelector('.dtabs');
   return page.evaluate(() => Object.values(store.get().deals)[0].id);
@@ -333,7 +333,8 @@ try {
   await ctx.close(); }
 
 // ---- a document's copies are counted once: Overview says how many a folder holds, and reading mode's list names the other folders ----
-{ const { ctx, page } = await fresh(); await page.evaluate(() => { window.__copies = { reports: 15 }; });
+{ const { ctx, page } = await fresh();
+  await page.evaluate((folder) => { window.__copies = { [folder]: 15 }; }, REPORTS_FOLDER);
   const dealId = await newDeal(page, 'Copies');
   await page.waitForFunction(() => Object.values(store.get().findings).length >= 3, null, { timeout: 30000 });
   await page.goto(`${URL}#overview-${dealId}`); await page.waitForSelector('#ov-docs .copies', { timeout: 15000 });

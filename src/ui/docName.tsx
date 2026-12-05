@@ -13,6 +13,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { showTip, hideTip } from './tip';
 import { presentationScheduler } from '../app/presentationScheduler';
 import { graphemes } from '../domain/graphemes';
+import { singleLineDisplayText } from '../domain/displayText';
 
 /**
  * File names come from other people's data rooms and are not clean. For display only:
@@ -20,7 +21,7 @@ import { graphemes } from '../domain/graphemes';
  * single line), and a name that is blank shows as "Unnamed file". The stored name is untouched.
  */
 export function displayName(name: string): string {
-  const shown = name.replace(/[\u0000-\u001F\u007F-\u009F\u2028\u2029]+/g, ' ');
+  const shown = singleLineDisplayText(name);
   return shown.trim() ? shown : 'Unnamed file';
 }
 /** A document's name as a title, without the file type at its end ("Technical advisor report"). */

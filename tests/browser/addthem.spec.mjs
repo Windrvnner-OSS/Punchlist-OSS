@@ -1,4 +1,4 @@
-import { createDeal } from './createDeal.mjs';
+import { createDeal, REPORTS_FOLDER } from './createDeal.mjs';
 // The firm's list against a deal's items on the Checklist (linking design, section 5): the icon on items no longer in the
 // firm's list, and "Add them" for the firm's items the deal does not hold, on a deal holding a general list of 2,000
 // items. Runs on the mock services. With SHOTS=<folder>, it also saves the page in both themes at both sizes.
@@ -31,7 +31,7 @@ async function start(size = [1280, 736], scheme = 'dark') {
   await page.goto(URL);
   await page.waitForFunction(() => window.store?.get().boot.stage === 'ready');
   await bring(page, generalList());
-  await createDeal(page, 'Proseware', ['reports']);
+  await createDeal(page, 'Proseware', [REPORTS_FOLDER]);
   await page.waitForFunction(() => Object.values(store.get().findings).length === 3, null, { timeout: 30000 });
   const id = await page.evaluate(() => Object.values(store.get().deals)[0].id);
   await page.waitForFunction((d) => Object.values(store.get().items).filter((i) => i.dealId === d).length === 2000, id, { timeout: 30000 });
