@@ -28,7 +28,7 @@ afterEach(async () => {
     await closed;
   }));
   fs.rmSync(root, { recursive: true, force: true });
-});
+}, processTimeout);
 
 async function startWriters() {
   const entry = path.join(root, 'storage.mjs');

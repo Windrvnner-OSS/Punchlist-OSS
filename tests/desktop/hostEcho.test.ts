@@ -67,7 +67,7 @@ it('holds only a current snapshot and ordered effects while a private view send 
   });
   connection.abort();
   view.dispose();
-}, processTimeout);
+});
 
 it('installs the snapshot before notifying once and delivering buffered progress in order', async () => {
   const state = initialState();
@@ -110,7 +110,7 @@ it('installs the snapshot before notifying once and delivering buffered progress
   await ready.promise;
   expect(observed).toEqual(['view 2', 'ms 1', 'ms 2']);
   client.close();
-}, processTimeout);
+});
 
 beforeAll(() => buildFixture(), processTimeout);
 afterAll(() => cleanFixture());
@@ -347,7 +347,7 @@ it.each(['update', 'terminal'] as const)('retires the private channel when a %s 
     controller.abort();
     view.dispose();
   }
-}, processTimeout);
+});
 
 it('preserves the last good replica when a gap reattachment fails and fences retired callbacks', async () => {
   const snapshot: ViewSnapshot = {
@@ -387,7 +387,7 @@ it('preserves the last good replica when a gap reattachment fails and fences ret
   expect(client.get()?.snapshot).toBe(snapshot);
   expect(actions.filter((action) => action === 'attachView')).toHaveLength(2);
   client.close();
-}, processTimeout);
+});
 
 it('isolates rejection of a retired send from a second subscription on the peer', async () => {
   const state = initialState();
@@ -422,7 +422,7 @@ it('isolates rejection of a retired send from a second subscription on the peer'
     controller.abort();
     view.dispose();
   }
-}, processTimeout);
+});
 
 it.each(['resolve', 'reject'] as const)(
   'fences a delayed installation that can %s while the host replaces its folder runtime',
@@ -470,7 +470,6 @@ it.each(['resolve', 'reject'] as const)(
     expect(observed).toEqual(['new']);
     client.close();
   },
-  processTimeout,
 );
 
 it('attach during a commit cannot miss the commit', async () => {
